@@ -1,0 +1,179 @@
+export function median(values) {
+  const v = values.filter(Number.isFinite).toSorted((a, b) => a - b)
+  if (!v.length) return null
+  return (v[Math.floor((v.length - 1) / 2)] + v[Math.floor(v.length / 2)]) / 2
+}
+const sum = (rows, key) => rows.reduce((n, r) => n + r[key], 0)
+export function score(row, task) {
+  const complete = row.status === 'complete'
+  const earned = (type) =>
+    complete ? task.tests[type].filter((_, i) => row[type][i] === true).length : 0
+  const visible = earned('public'),
+    held = earned('hidden')
+  const total = task.tests.public.length + task.tests.hidden.length
+  return {
+    ...row,
+    visible,
+    held,
+    total,
+    earned: visible + held,
+    solved: complete && visible + held === total && Object.keys(row.edits).length > 0,
+    output: sum(row.calls, 'output'),
+    input: sum(row.calls, 'input'),
+    cached: sum(row.calls, 'cached'),
+  }
+}
+const safeKey = (s) =>
+  typeof s === 'string' &&
+  /^[a-z0-9][a-z0-9_-]{0,35}$/.test(s) &&
+  !['constructor', 'prototype'].includes(s)
+const positive = (n) => Number.isSafeInteger(n) && n > 0
+const count = (n) => Number.isSafeInteger(n) && n >= 0
+const limitText = (s, max = 500) => typeof s === 'string' && s.length > 0 && s.length <= max
+export function validateTrials(report) {
+  const check = (ok, msg) => {
+    if (!ok) throw Error(msg || 'Incomplete Gauge coding report.')
+  }
+  check(report?.schema === 'gauge.coding.v1', 'Choose a Gauge coding report JSON.')
+  const { tasks, models, clients, attempts, policy } = report
+  check(
+    [tasks, models, clients, attempts].every((x) => Array.isArray(x) && x.length) &&
+      tasks.length <= 80 &&
+      models.length <= 12 &&
+      clients.length <= 10 &&
+      attempts.length <= 2000,
+  )
+  check(
+    positive(policy?.tokens) &&
+      positive(policy?.seconds) &&
+      positive(policy?.calls) &&
+      positive(report.rounds) &&
+      report.rounds <= 100,
+  )
+  for (const set of [tasks, models, clients]) {
+    check(new Set(set.map((t) => t.id)).size === set.length, 'Duplicate item in the manifest.')
+    for (const item of set) check(safeKey(item.id) && limitText(item.title, 100))
+  }
+  for (const task of tasks) {
+    check(limitText(task.prompt, 8000) && limitText(task.kind, 80) && limitText(task.fingerprint, 80))
+    for (const type of ['public', 'hidden'])
+      check(
+        Array.isArray(task.tests?.[type]) &&
+          task.tests[type].length > 0 &&
+          task.tests[type].every((s) => limitText(s)),
+      )
+    check(
+      Object.entries(task.before).length > 0 &&
+        Object.entries(task.before).every(
+          ([name, src]) =>
+            /^[\w.-]{1,100}$/.test(name) && typeof src === 'string' && src.length <= 65536,
+        ),
+    )
+  }
+  const seen = new Set()
+  for (const row of attempts) {
+    const task = tasks.find((t) => t.id === row.taskId)
+    check(
+      task && task.fingerprint === row.fingerprint,
+      'Task versions differ. Start a separate report.',
+    )
+    check(models.some((m) => m.id === row.model) && clients.some((c) => c.id === row.client))
+    check(
+      positive(row.round) &&
+        row.round <= report.rounds &&
+        count(row.wallMs) &&
+        limitText(row.status, 100),
+    )
+    const id = JSON.stringify([row.model, row.client, row.taskId, row.round])
+    check(!seen.has(id), 'Duplicate attempt in report.')
+    seen.add(id)
+    for (const type of ['public', 'hidden'])
+      check(
+        Array.isArray(row[type]) &&
+          row[type].length === task.tests[type].length &&
+          row[type].every((v) => v === true || v === false || v === null),
+      )
+    check(
+      Object.entries(row.edits).every(
+        ([file, text]) =>
+          Object.hasOwn(task.before, file) &&
+          typeof text === 'string' &&
+          text.length <= 65536 &&
+          text !== task.before[file],
+      ),
+    )
+    check(
+      Array.isArray(row.calls) &&
+        row.calls.length <= policy.calls &&
+        sum(row.calls, 'output') <= policy.tokens,
+    )
+    for (const call of row.calls)
+      check(
+        count(call.ms) &&
+          count(call.input) &&
+          count(call.output) &&
+          count(call.cached) &&
+          call.cached <= call.input &&
+          Array.isArray(call.tools) &&
+          call.tools.every((t) => limitText(t, 80)),
+      )
+    if (row.status === 'complete')
+      check(row.calls.length > 0 && row.calls[0].cached === 0, 'First prompt was not cold.')
+  }
+  return report
+}
+export function summarize(report, taskId = 'all', round = 0) {
+  const tasks = report.tasks.filter((t) => taskId === 'all' || t.id === taskId)
+  const expected = tasks.length * (round ? 1 : report.rounds)
+  const rows = report.models.flatMap((model) =>
+    report.clients.map((client) => {
+      const attempts = report.attempts
+        .filter(
+          (r) =>
+            r.model === model.id &&
+            r.client === client.id &&
+            (!round || r.round === round) &&
+            (taskId === 'all' || r.taskId === taskId),
+        )
+        .map((r) =>
+          score(
+            r,
+            tasks.find((t) => t.id === r.taskId),
+          ),
+        )
+      const solved = attempts.filter((r) => r.solved)
+      return {
+        model,
+        client,
+        attempts,
+        expected,
+        complete: attempts.length === expected,
+        solved: solved.length,
+        reliable: tasks.filter((t) => {
+          const a = attempts.filter((r) => r.taskId === t.id)
+          return a.length === (round ? 1 : report.rounds) && a.every((r) => r.solved)
+        }).length,
+        checks: sum(attempts, 'earned'),
+        total: sum(attempts, 'total'),
+        held: sum(attempts, 'held'),
+        medianMs: median(attempts.map((r) => r.wallMs)),
+        medianSuccess: median(solved.map((r) => r.wallMs)),
+        output: sum(attempts, 'output'),
+        wall: sum(attempts, 'wallMs'),
+      }
+    }),
+  )
+  if (rows.every((r) => r.complete))
+    rows.sort(
+      (a, b) =>
+        b.solved - a.solved || b.reliable - a.reliable || b.held - a.held || a.medianMs - b.medianMs,
+    )
+  return rows
+}
+
+export function withinBudget(rows, seconds) {
+  return rows.map((row) => ({
+    ...row,
+    onTime: row.attempts.filter((r) => r.solved && r.wallMs <= seconds * 1000).length,
+  }))
+}

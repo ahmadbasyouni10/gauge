@@ -1,0 +1,16 @@
+{
+ "hardware":"RTX 3060 · 12 GiB VRAM · 32 GB RAM",
+ "environment":"Windows 11 host · Ubuntu 26.04 WSL2 clients",
+ "engine":"llama.cpp b13171 · CUDA 12.4",
+ "arguments":["-ngl","99","-fa","on","-ctk","q8_0","-ctv","q8_0","-c","16384","-np","1","--cache-ram","0","--offline","--reasoning","off","--no-agent"],
+ "models":[
+ {"id":"gauge-9b","title":"Qwen3.5-9B","variant":"Q4_K_M · GPU","sha256":["03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"],"extra":[]},
+ {"id":"gauge-q4","title":"Qwen4-35B-A3B","variant":"IQ3_XXS · 29 CPU expert layers","sha256":["6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033","537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"],"extra":["--n-cpu-moe","29"]}
+ ],
+ "clients":[
+ {"id":"opencode","title":"OpenCode","version":"1.19.6","mode":"Build agent · file tools"},
+ {"id":"aider","title":"Aider","version":"0.86.2","mode":"Whole-file edits"}
+ ],
+ "rounds":2,
+ "tasks":["intervals","lru","pages","pool","csv"]
+}
