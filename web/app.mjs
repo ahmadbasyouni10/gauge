@@ -1,3 +1,8 @@
+import { playback } from './playback.mjs'
+import { home, preferences } from './home.mjs'
+import { observeMachine } from './monitor.mjs'
+import { benchmarks, examples } from './workspace.mjs'
+import reference from './reference.mjs'
 import { machineControl } from './machine.mjs'
 import { coding } from './coding.mjs'
 import { mountDiscovery } from './discovery.mjs'
@@ -5,7 +10,8 @@ import { replay } from './replay.mjs'
 import example from './sample.mjs'
 import { teach } from './guide.mjs'
 import { icons } from './icons.mjs'
-import { plan, searchHub } from './planner.mjs'
+import { shortlist } from './fit.mjs'
+import { searchHub } from './planner.mjs'
 import {
   num,
   depth,
@@ -44,12 +50,18 @@ const title = (name, sub, actions = '') =>
   `<div class="between heading"><div><h1>${name}</h1><p>${sub}</p></div><div class="row">${actions}</div></div>`
 const statusDot = (on) => `<span class="dot ${on ? 'on' : ''}"></span>`
 const chatLink = `<a class="btn" href="http://127.0.0.1:8080/" target="_blank" rel="noreferrer">Open chat ${icon('arrow-up-right')}</a>`
+let livePage,
+  syncing = false
+const primary = ['home', 'models', 'benchmarks', 'history']
 const tabs = {
+  home: ['cpu', 'Home'],
+  benchmarks: ['activity', 'Benchmarks'],
+  examples: ['layers', 'Examples'],
   overview: ['layout-dashboard', 'Overview'],
   coding: ['activity', 'Coding'],
-  history: ['history', 'Run history'],
+  history: ['history', 'Results'],
   lab: ['activity', 'Cache lab'],
-  models: ['boxes', 'Model finder'],
+  models: ['boxes', 'Models'],
   research: ['globe', 'Web tools'],
   guide: ['book-open', 'Field guide'],
 }
@@ -151,7 +163,7 @@ function rig() {
 }
 function sidebar() {
   const on = state.chat === 'running'
-  const canStart = state.chat === 'stopped'
+  const canStart = state.chat === 'stopped' && state.capabilities?.chat
   const control =
     state.task.state === 'running'
       ? btn('cancel', 'Cancel test', 'square')
@@ -161,8 +173,10 @@ function sidebar() {
           ? chatLink +
             `<button aria-label="Stop Qwen" data-do="stop" data-tip="Stop Qwen and release its GPU memory.">${icon('power')}</button>`
           : canStart
-            ? btn('start', 'Start 9B chat', 'play')
-            : esc(state.chat)
+            ? btn('start', 'Local chat', 'message-square')
+            : state.chat === 'stopped'
+              ? ''
+              : esc(state.chat)
   const markup = `<div class="row">${control}</div>`
   if ($('server').dataset.last !== markup) {
     $('server').innerHTML = markup
@@ -173,23 +187,39 @@ function sidebar() {
   if ($('rig')) $('rig').innerHTML = rig()
 }
 async function sync() {
+  if (syncing) return
+  syncing = true
+  try {
+    await readState()
+  } finally {
+    syncing = false
+  }
+}
+async function readState() {
   const before = state?.task.state
   try {
     state = await api('state')
+    observeMachine(state)
   } catch {
+    state = undefined
+    $('server').dataset.last = ''
+    $('server').textContent = 'Disconnected'
+    livePage?.(null)
     $('live').textContent = 'Disconnected · reopen Gauge.cmd'
     if ($('rig')) $('rig').textContent = 'Live readings unavailable'
     return
   }
   sidebar()
+  livePage?.(state)
   if (before === 'running' && state.task.state !== 'running') {
     if (state.task.state === 'done') {
       const fresh = await api('history')
       history = [...fresh.map(validate), ...history.filter((r) => r.imported)]
-      current = history[1] || history[0]
+      current = history[0]
       other = null
-      go('overview')
-      toast('Benchmark complete')
+      if (tab === 'benchmarks') go('overview')
+      else if (tab === 'history' || tab === 'home') route()
+      toast('Benchmark complete · saved to Results')
     } else toast(state.task.message)
   }
 }
@@ -200,7 +230,7 @@ function overview() {
     f = r.rows[0]
   const controls =
     btn('compare', 'Compare', 'git-compare-arrows') +
-    (snapshot ? '' : btn('new', 'New benchmark', 'plus', 'primary'))
+    (snapshot || !state?.capabilities?.benchmark ? '' : btn('new', 'New benchmark', 'plus', 'primary'))
   const filename = f.model_filename.replace(/\.gguf$/i, '').replace(/-00001-of-\d+$/, '')
   const main = filename.replace(/-(I?Q\d.*|MXFP4)$/i, '')
   const quant = filename.slice(main.length + 1)
@@ -219,13 +249,14 @@ function overview() {
     <div id="headline"></div><div id="legend" class="legend"></div><div id="plot" class="chart"></div><div class="axis">Tokens already in context</div>
     <div id="delta"></div>
   </section><section id="rig" class="panel rig">${rig()}</section></div>
-  <section class="panel results">
+  <div id="captured"></div><section class="panel results">
     <div class="between wrap"><h2>Measurements ${tip('Trials', spread + ' Click a time or speed to see how it was measured.')}</h2>
       <div class="row">${btn('settings', 'Run details', 'sliders-horizontal', 'plain')}${btn('export', 'Export JSON', 'download', 'plain')}</div></div>
     <div class="between wrap tools"><p id="table-note"></p><div class="segment"><button data-do="times" aria-pressed="${!rates}">Time</button><button data-do="rates" aria-pressed="${rates}">Tokens/s</button></div></div>
     <div class="tablewrap" id="numbers"></div>
   </section>
   <a href="#guide" class="readmore">${icon('book-open')} How to read these results ${icon('arrow-right')}</a>`
+  playback($('captured'), r.meta.telemetry)
   showTable()
   observer = new ResizeObserver(redraw)
   observer.observe($('plot'))
@@ -337,10 +368,12 @@ function settings() {
 function listRuns() {
   $('page').innerHTML =
     title(
-      'Run history',
+      'Results',
       'Compare recorded measurements. Imported runs stay in this tab.',
       btn('import', 'Import JSON', 'upload') +
-        (snapshot ? '' : btn('new', 'New benchmark', 'plus', 'primary')),
+        (snapshot || !state?.capabilities?.benchmark
+          ? ''
+          : btn('new', 'New benchmark', 'plus', 'primary')),
     ) +
     `<section class="panel"><h2>${history.length} saved and imported runs</h2><div class="tablewrap"><table><thead><tr><th>Model</th><th>Environment</th><th>Test time</th><th>Decode at 0</th><th>Actions</th></tr></thead><tbody>${history.map((r, i) => `<tr><td>${label(r)}</td><td>${esc(r.meta.profile)} · ${esc(r.meta.suite)}</td><td>${esc(stamp(r))}</td><td>${num(get(r, 0).avg_ts)} tok/s</td><td><div class="row">${btn('view:' + i, 'View')}${r !== current ? btn('versus:' + i, 'Compare to A') : '<span class="badge">A</span>'}</div></td></tr>`).join('')}</tbody></table></div></section>`
 }
@@ -355,13 +388,14 @@ function compare() {
     ${btn('import', 'Import a result.json file', 'upload')}<p>Quick tests have one point. Compare matched depths and check model, runtime and app conditions before attributing differences.</p>`,
   )
 }
-function newRun() {
+function newRun(file) {
   if (snapshot)
     return dialog(
       'Run a benchmark',
       '<p>Start Gauge.cmd from the Bench folder to connect the local runner.</p>' + launch,
     )
   if (!state) return toast('Waiting for the local runtime.')
+  if (!state.capabilities?.benchmark) return go('benchmarks')
   if (state.task.state === 'running')
     return dialog(
       'Benchmark running',
@@ -370,9 +404,9 @@ function newRun() {
   const ready = state.chat === 'stopped' && state.models.length > 0
   dialog(
     'New benchmark',
-    `${field('Local weights', 'model', state.models.map((m) => opt(m, m)).join(''))}
+    `${field('Local weights', 'model', state.models.map((m) => opt(m, m, m === file)).join(''))}
     <div class="split">${field('Desktop profile', 'scenario', ['Desktop', 'Quiet', 'Busy'].map((n) => opt(n, n)).join(''))}
-    ${field('Test suite', 'suite', opt('Full', 'Full · 4 depths') + opt('Quick', 'Quick · 1 depth'))}</div>
+    ${field('Test suite', 'suite', opt('Full', 'Full · 4 depths') + opt('Quick', 'Quick · 1 depth', true))}</div>
     <p>Desktop keeps your usual apps open. For Quiet, close optional apps yourself. Busy is for heavier workloads. Each test runs three times.</p>
     <label>Layers requested on GPU<input id="layers" type="number" min="0" max="999" value="99"></label>
     <p>99 requests all layers of this model. Lower it to move some work to system memory. Full tests 0, 4K, 8K and 16K prior tokens.</p>
@@ -388,81 +422,135 @@ function newRun() {
 }
 let discovery
 function modelFinder() {
-  const available = state?.gpu ? (state.gpu.totalMiB - state.gpu.usedMiB) / 1024 : 0
-  const priorUse = Number(current?.meta.gpu?.[0]?.split(',')[1])
-  const limit = state?.gpu?.totalMiB / 1024 || 0
-  const estimate = state?.chat === 'running' && Number.isFinite(priorUse) && priorUse < limit * 1024
-  const budget = estimate ? limit - priorUse / 1024 : available
+  const { manual, workload, context } = preferences()
+  const actual = shortlist({ state })
+  const budget = manual?.gpu ?? actual.gpuGiB
+  const ram = manual?.ram ?? actual.ramGiB
+  const layout = manual?.memory || (actual.ready ? actual.memory : 'discrete')
+  const installed = manual ? [] : (state?.inventory ?? [])
+  const input = (id, name, value) =>
+    `<label>${name}<input id="${id}" type="number" required step="any" min="0" max="1000000" value="${Math.floor(value * 100) / 100}"></label>`
   $('page').innerHTML =
-    title(
-      'Model finder',
-      'Choose a workload and memory budget to shortlist local trials.',
-      snapshot ? '' : btn('new', 'New benchmark', 'plus', 'primary'),
-    ) +
-    `<section class="panel"><h2>Trial preferences ${tip('Memory estimates', 'Model file + estimated FP16 cache for one sequence + 1 GiB runtime allowance. Actual allocations vary by engine, hardware and offload strategy.')}</h2>
-    <div id="machineControl" class="stack"></div>
-    <div class="stack" id="prefs"><div class="stats">
-    ${field('Workload', 'use', opt('code', 'Coding') + opt('agent', 'Coding agent') + opt('chat', 'Chat') + opt('math', 'Math'))}
-    ${field('Optimize for', 'priority', opt('balanced', 'Balanced') + opt('speed', 'Small footprint') + opt('quality', 'Task suitability'))}
-    ${field('Context window', 'context', [4096, 8192, 16384, 32768, 65536, 131072].map((n) => opt(n, depth(n), n === 16384)).join(''))}</div>
-    <div class="stats"><label>Available VRAM · GiB<input id="budget" type="number" step=".1" min="0" value="${budget.toFixed(1)}"></label>
-    <label>Keep free · GiB<input type="number" id="reserve" min="0" step=".5" value="1"></label>
-    <label>Max download · GB<input type="number" id="max" min="0" value="20"></label></div>
-    <p id="memoryNote">${snapshot ? 'Offline mode. Enter your available VRAM above. Set available RAM in the inspector below.' : estimate ? 'VRAM starts from the selected run’s pre-test snapshot. Qwen is loaded now.' : 'VRAM starts from the live reading.'} ${snapshot ? '' : 'Using ' + num(state?.ram.freeGiB || 0) + ' GiB available system memory as an upper bound.'} Adjust the budget for apps you want to keep open.</p></div></section>
+    title('Models', 'Inspect files you own or compare variants from Hugging Face.') +
+    `<section class="panel" id="prefs">
+    <div class="stats">${field('Workload', 'use', opt('chat', 'General') + opt('code', 'Coding') + opt('agent', 'Coding agent') + opt('math', 'Math'))}
+    ${field('Optimize for', 'priority', opt('balanced', 'Balanced') + opt('speed', 'Small footprint') + opt('quality', 'Workload suitability'))}
+    ${field('Context window', 'context', [4096, 8192, 16384, 32768, 65536, 131072].map((n) => opt(n, depth(n), n === context)).join(''))}</div>
+    <details id="budgets" ${!manual && !actual.ready ? 'open' : ''}><summary id="memoryNote">Memory settings</summary>
+    <div class="stack">
+    <div class="stats">
+    ${field('Memory layout', 'memlayout', opt('discrete', 'Dedicated GPU and RAM') + opt('unified', 'Unified memory') + opt('cpu', 'CPU only'))}
+    ${input('budget', 'Available VRAM · GiB', budget)}
+    ${input('hostmem', 'Available RAM · GiB', ram)}
+    ${input('reserve', 'Reserve VRAM · GiB', 1)}
+    ${input('hostreserve', 'Reserve RAM · GiB', 2)}
+    ${input('max', 'Maximum download · GB', 50)}</div>
+    <div id="machineControl"></div>
+    </div></details></section>
     <section class="panel stack" id="discovery"></section>
-    <section class="panel stack"><h2 id="count"></h2><p>Trial order is a heuristic. The starter list estimates memory use. Task accuracy needs a measured trial. Links open file details on Hugging Face.</p><div id="matches"></div></section>`
+    ${
+      installed.length
+        ? `<section class="panel stack"><h2>On this computer</h2><div>${installed
+            .map(
+              (item, i) => `<div class="specrow"><span>${esc(item.path)}</span>
+      <b>${num(item.bytes / 2 ** 30)} GiB</b>${item.complete ? `<button data-installed="${i}">Inspect</button>` : 'Incomplete set'}</div>`,
+            )
+            .join('')}</div></section>`
+        : ''
+    }
+    <details class="panel stack"><summary id="count"></summary><p>These are starting configurations. Workload hints do not measure correctness.</p><div id="matches"></div></details>`
+  $('memlayout').value = layout
+  $('use').value = workload
   discovery = mountDiscovery($('discovery'))
-  let ramGiB = state?.ram.freeGiB || 0
+  const scanner = discovery
+  function inspect(i) {
+    const item = installed[i]
+    if (!item?.complete) return
+    scanner.inspectLocal(() => api('inspect', { path: item.path }))
+    $('discovery').scrollIntoView({ block: 'start' })
+  }
+  for (const b of $('page').querySelectorAll('[data-installed]'))
+    b.onclick = () => inspect(+b.dataset.installed)
+  let origin = manual ? 'Manual budget' : actual.ready ? 'Hardware snapshot' : 'Enter available memory'
   machineControl($('machineControl'), (machine, gpu) => {
-    ramGiB = machine.ram ?? 0
-    $('budget').value = String(Math.floor((gpu?.free ?? 0) * 10) / 10)
-    const ram = $('discovery').querySelector('[data-ram]')
-    ram.value = String(Math.floor(ramGiB * 100) / 100)
-    ram.dispatchEvent(new Event('input'))
-    $('memoryNote').textContent =
-      'Using the imported snapshot. ' +
-      (gpu
-        ? 'GPU memory rounded down. '
-        : 'Enter available VRAM or select CPU or unified memory below. ') +
-      (machine.ram == null
-        ? 'Enter RAM manually.'
-        : num(machine.ram) + ' GiB RAM available when measured.')
+    $('hostmem').value = String(Math.floor((machine.ram ?? 0) * 100) / 100)
+    $('budget').value = String(Math.floor((gpu?.free ?? 0) * 100) / 100)
+    $('memlayout').value = gpu ? 'discrete' : /darwin|macos/i.test(machine.name) ? 'unified' : 'cpu'
+    origin = 'Using the imported snapshot'
     update()
   })
   function update() {
-    if ([...$('prefs').querySelectorAll('input')].some((n) => !n.value || !n.validity.valid)) {
-      discovery.update(null)
-      $('matches').textContent = 'Enter nonnegative budgets.'
-      $('count').textContent = 'Check inputs'
+    const memory = $('memlayout').value
+    const separate = memory === 'discrete'
+    for (const id of ['budget', 'reserve']) $(id).disabled = !separate
+    if (
+      [...$('prefs').querySelectorAll('input[type=number]')].some(
+        (n) => !n.disabled && !n.validity.valid,
+      )
+    ) {
+      scanner.update(null)
+      $('count').textContent = 'Check memory limits'
+      $('matches').textContent = ''
+      $('memoryNote').textContent = 'Enter valid memory and download limits.'
       return
     }
     const options = {
-      gpuGiB: +$('budget').value,
-      ramGiB,
-      reserveGiB: +$('reserve').value,
+      gpuGiB: separate ? +$('budget').value : 0,
+      ramGiB: +$('hostmem').value,
+      reserveGiB: separate ? +$('reserve').value : 0,
+      hostReserveGiB: +$('hostreserve').value,
       downloadGB: +$('max').value,
       context: +$('context').value,
       priority: $('priority').value,
       workload: $('use').value,
-      models: state?.models || [],
+      memory,
+      models: manual ? [] : (state?.models ?? []),
     }
-    discovery.update(options)
-    const results = plan(options)
+    $('memoryNote').textContent =
+      origin +
+      ' · ' +
+      (separate ? num(options.gpuGiB) + ' GiB VRAM · ' : '') +
+      num(options.ramGiB) +
+      ' GiB RAM · Adjust limits'
+    scanner.update(options)
+    const results = shortlist({
+      ...options,
+      state: {
+        gpu: { freeMiB: options.gpuGiB * 1024 },
+        ram: { freeGiB: options.ramGiB },
+        models: options.models,
+      },
+    }).candidates
     $('count').textContent =
-      results.filter((r) => r.eligible).length + ' of ' + results.length + ' within budget'
+      'Starter catalog · ' +
+      results.filter((r) => r.eligible).length +
+      ' of ' +
+      results.length +
+      ' within budget'
     $('matches').innerHTML = results
       .map(
         (
           r,
         ) => `<div class="model"><div><a href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.name)} ${icon('arrow-up-right')}</a><p>${esc(r.reason)}</p></div>
-      <div><b>${esc(r.quant)}</b><small>${r.installed ? 'Installed' : num(r.downloadGB, 2) + ' GB download'}</small></div>
-      <div><b>${num(r.estimatedGiB)} GiB</b><small>Est. total</small></div>
-      <span class="badge ${r.eligible ? 'good' : ''}">${r.eligible ? r.placement : 'Excluded'}</span></div>`,
+    <div><b>${esc(r.quant)}</b><small>${r.installed ? 'Installed' : num(r.downloadGB, 2) + ' GB download'}</small></div>
+    <div><b>${num(r.estimatedGiB)} GiB</b><small>Est. total</small></div><span class="badge ${r.eligible ? 'good' : ''}">${r.eligible ? r.placement : 'Excluded'}</span></div>`,
       )
       .join('')
   }
-  $('prefs').oninput = update
+  $('prefs').oninput = (e) => {
+    if (e.target.closest('#budgets') && !e.target.closest('#machineControl')) origin = 'Edited budget'
+    update()
+  }
   update()
+  if (location.hash.startsWith('#models/local/')) {
+    const name = location.hash.slice('#models/local/'.length)
+    const i = installed.findIndex((f) => encodeURIComponent(f.path) === name)
+    if (i >= 0)
+      requestAnimationFrame(() => {
+        if (discovery === scanner) inspect(i)
+      })
+    else toast('File unavailable. Refresh the live inventory.')
+  }
 }
 
 async function github(term, signal) {
@@ -544,34 +632,42 @@ async function ask() {
   }
 }
 function guide() {
-  teach($('page'), current || history[0])
+  teach($('page'), reference)
 }
 function go(name) {
   if (location.hash !== '#' + name) location.hash = name
   else route()
 }
 function route() {
+  livePage = null
   discovery?.dispose?.()
   discovery = undefined
   observer?.disconnect()
   $('tip').hidden = true
   const hash = location.hash.slice(1).split('/')[0] || document.body.dataset.initial
-  tab = Object.hasOwn(tabs, hash) ? hash : 'overview'
-  $('nav').innerHTML = Object.entries(tabs)
+  tab = Object.hasOwn(tabs, hash) ? hash : 'home'
+  const group = tab === 'overview' ? 'history' : tab
+  document.body.dataset.page = tab
+  $('nav').innerHTML = primary
+    .map((k) => [k, tabs[k]])
     .map(
       ([key, [image, text]]) =>
-        `<a href="#${key}" class="${tab === key ? 'selected' : ''}" ${tab === key ? 'aria-current="page"' : ''}>${text}</a>`,
+        `<a href="#${key}" class="${group === key ? 'selected' : ''}" ${group === key ? 'aria-current="page"' : ''}>${text}</a>`,
     )
     .join('')
   document.title = tabs[tab][1] + ' · Gauge'
-  if (!current && ['overview', 'history', 'guide'].includes(tab)) {
+  const ctx = { state, history, icon, esc, tip, dialog, newRun, snapshot, launch, refresh: sync }
+  if (!current && ['overview', 'history'].includes(tab)) {
     $('page').innerHTML = title(
       'No measurements yet',
-      'Run a local benchmark to get started.',
-      btn('new', 'New benchmark', 'plus', 'primary') + btn('import', 'Import', 'upload'),
+      'Run a local benchmark or import a result.json file. Sample studies are under Examples.',
+      '<a class="btn primary" href="#benchmarks">Benchmarks</a>' + btn('import', 'Import', 'upload'),
     )
   } else
     ({
+      home: () => (livePage = home($('page'), ctx)),
+      examples: () => examples($('page'), ctx),
+      benchmarks: () => (livePage = benchmarks($('page'), ctx)),
       overview,
       coding: () => coding($('page')),
       history: listRuns,
@@ -580,6 +676,15 @@ function route() {
       research,
       guide,
     })[tab]()
+  if (['lab', 'coding', 'research', 'guide'].includes(tab)) {
+    const bar = document.createElement('div')
+    bar.className = 'studycrumb'
+    bar.innerHTML =
+      tab === 'guide'
+        ? '<a href="#home">← Home</a> / Guide'
+        : '<a href="#examples">← Examples</a> / ' + tabs[tab][1]
+    $('page').prepend(bar)
+  }
   window.scrollTo(0, 0)
 }
 function compareTo(run) {
@@ -708,7 +813,8 @@ async function action(key, node) {
       }
       $('modal').close()
       await api('run', opts)
-      state.task.state = 'running'
+      state.task = { state: 'running', start: Date.now() }
+      go('benchmarks')
       await sync()
       return
     }
@@ -720,6 +826,14 @@ async function action(key, node) {
     case 'confirm':
       return control('stop')
     case 'start':
+      return dialog(
+        'Start local chat?',
+        '<p>The optional chat preset loads Qwen3.5-9B Q4_K_M in llama.cpp. It uses GPU memory until you stop the server. It is independent of the selected benchmark model.</p>' +
+          btn('launch-chat', 'Start 9B chat', 'play', 'primary') +
+          btn('close', 'Cancel'),
+      )
+    case 'launch-chat':
+      return control('start')
     case 'cancel':
       return control(name)
   }
@@ -738,20 +852,38 @@ document.addEventListener('click', (e) => {
 try {
   if (snapshot) {
     delete tabs.research
-    $('live').textContent = 'Saved report'
+    $('live').textContent = document.body.dataset.initial === 'home' ? 'Offline viewer' : 'Saved report'
     $('server').innerHTML = launch
   }
   const [saved] = snapshot
-    ? [[JSON.parse(snapshot.textContent)].flat()]
+    ? [document.body.dataset.initial === 'home' ? [] : [JSON.parse(snapshot.textContent)].flat()]
     : await Promise.all([api('history'), sync()])
   history = saved.map(validate)
   current = history[0]
   route()
   window.addEventListener('hashchange', route)
+  if (!snapshot) {
+    let checking = false
+    setInterval(async () => {
+      if (checking || document.hidden || state?.task?.state !== 'running' || tab !== 'benchmarks')
+        return
+      checking = true
+      try {
+        const progress = await api('progress')
+        if (progress.running && tab === 'benchmarks' && state?.task.state === 'running') {
+          state.progress = progress
+          livePage?.(state)
+        } else if (!progress.running) await sync()
+      } catch {
+      } finally {
+        checking = false
+      }
+    }, 500)
+  }
   if (!snapshot)
     setInterval(() => {
       if (!document.hidden) sync().catch((err) => toast(err.message))
-    }, 4500)
+    }, 3200)
 } catch (e) {
   $('page').textContent = 'Cannot load the workspace. ' + e.message
 }

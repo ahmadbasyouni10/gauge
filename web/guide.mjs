@@ -51,7 +51,7 @@ export function teach(root, run) {
     <p>A token is a piece of text. Depth counts how many tokens the model had already processed before the stopwatch started. Choose a depth to see the time for each test.</p>
     <div class="worksheet"><div class="wrap">${ds.map((d) => `<button data-depth="${d}">${d ? num(d, 0) : 'Empty'}</button>`).join('')}</div><div id="walk" aria-live="polite"></div></div>
     <p>These are separate llama-bench tests. Reading adds 512 input tokens. Writing generates 128. A real chat also spends time formatting the prompt, queuing, sampling and delivering each token. The reading time alone cannot predict when you’ll see the first word.</p>
-    <h3>Try it yourself</h3><p>In <a href="#overview">Overview</a>, switch between Writing and Reading. Click the first reading value under Measurements. The next chapter reconstructs it from the raw trials.</p>`,
+    <h3>Try it yourself</h3><p>Open a measured run in <a href="#history">Results</a> and switch between Writing and Reading. Select the first reading value under Measurements. This guide uses a separate recorded example.</p>`,
     ],
     [
       'Understand ±',
@@ -149,7 +149,7 @@ assert.equal(price(6), 44)</pre><details><summary>What should the grader accept?
     root
       .querySelectorAll('.chapters button')
       .forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)))
-    article.innerHTML = `<h2>${chapters[i][0]}</h2>${chapters[i][1]}<div class="between end"><span>${i + 1} / ${chapters.length}</span>${i + 1 < chapters.length ? ' <button data-chapter="' + (i + 1) + '" class="primary">' + chapters[i + 1][0] + ' →</button>' : '<a href="#overview">Return to results →</a>'}</div>`
+    article.innerHTML = `<h2>${chapters[i][0]}</h2>${chapters[i][1]}<div class="between end"><span>${i + 1} / ${chapters.length}</span>${i + 1 < chapters.length ? ' <button data-chapter="' + (i + 1) + '" class="primary">' + chapters[i + 1][0] + ' →</button>' : '<a href="#history">Return to results →</a>'}</div>`
     if (article.querySelector('#checkout')) exercise(article.querySelector('#checkout'), checkoutRun)
     if (i === 0) selectDepth(ds.at(-1))
     const boxes = [...article.querySelectorAll('input')]

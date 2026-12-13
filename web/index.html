@@ -7,12 +7,13 @@
     <title>Gauge · Local inference</title>
     <link rel="icon" href="/mark.svg" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="workspace.css" />
     <script type="module" src="app.mjs"></script>
   </head>
   <body>
     <header>
       <div class="mast">
-        <a href="#overview" class="brand" aria-label="Gauge home"
+        <a href="#home" class="brand" aria-label="Gauge home"
           ><svg
             width="34"
             height="32"
@@ -26,13 +27,13 @@
           >Gauge</a
         >
         <nav id="nav" aria-label="Main navigation"></nav>
-        <div id="server"></div>
+        <div class="utility"><a href="#examples">Examples</a><a href="#guide">Guide</a><div id="server"></div></div>
       </div>
     </header>
     <main id="page"></main>
     <footer>
       <div id="live" role="status">Checking hardware…</div>
-      <a href="#guide">How to read a benchmark ↗</a>
+      <a href="#guide/read">How to read a benchmark ↗</a>
     </footer>
     <dialog id="modal"></dialog>
     <div id="tip" role="tooltip" hidden></div>

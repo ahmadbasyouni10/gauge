@@ -10,7 +10,12 @@ const {
   values,
   positionals: [input, output, ...extra],
 } = parseArgs({
-  options: { study: { type: 'string' }, coding: { type: 'boolean' }, guide: { type: 'boolean' } },
+  options: {
+    study: { type: 'string' },
+    coding: { type: 'boolean' },
+    guide: { type: 'boolean' },
+    home: { type: 'boolean' },
+  },
   allowPositionals: true,
 })
 if (!input || !output || !/\.html?$/i.test(output))
@@ -62,10 +67,16 @@ const html = (await read('index.html'))
       ? '<body data-initial="coding">'
       : values.guide
         ? '<body data-initial="guide">'
-        : '<body>',
+        : values.home
+          ? '<body data-initial="home">'
+          : '<body data-initial="overview">',
   )
   .replace('/mark.svg', await dataURL('mark.svg', 'image/svg+xml'))
-  .replace(/<link rel="stylesheet"[^>]*>/, () => '<style>' + css + '</style>')
+  .replace('<link rel="stylesheet" href="workspace.css" />', '')
+  .replace(
+    /<link rel="stylesheet"[^>]*>/,
+    '<style>' + css + '\n' + (await read('workspace.css')).toString() + '</style>',
+  )
   .replace(
     /<script type="module".*<\/script>/,
     () =>

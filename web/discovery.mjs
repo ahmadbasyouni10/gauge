@@ -182,7 +182,7 @@ function save(rows, settings) {
 export function mountDiscovery(root, initial = null) {
   root.style.overflowWrap = 'anywhere'
   root.style.gridTemplateColumns = 'minmax(0,1fr)'
-  root.innerHTML = `<div><h2>Inspect more models</h2>
+  root.innerHTML = `<div><h2>Find a GGUF model</h2>
  <p>Search public Hugging Face GGUF repositories or choose files on this device.</p></div>
  <form class="wrap">
  <input class="grow" type="search" required maxlength="195" style="min-width:min(100%,210px)" aria-label="Public model or owner/model">
@@ -191,16 +191,9 @@ export function mountDiscovery(root, initial = null) {
  <input type="file" accept=".gguf" hidden multiple>
  </form>
  <small>Only search terms and public metadata requests go to the Hub. Inspecting a repository also looks up its tagged base configuration. Local files stay here. Choose all shards together.</small>
- <details style="padding-bottom:0">
- <summary>Memory layout and assumptions</summary>
- <div class="stats" style="margin-top:14px">
- <label>Memory layout<select data-mode><option value="discrete">Dedicated GPU + RAM</option><option value="unified">Unified memory</option><option value="cpu">CPU only</option></select></label>
- <label>Available RAM · GiB<input type="number" data-ram step="any" min="0" max="1000000" required></label>
- <label>RAM to keep free · GiB<input type="number" data-keep step="any" min="0" max="1000000" value="0" required></label>
- </div>
- <p>These controls affect inspected files only. Unified devices and CPU mode count available RAM once and ignore VRAM. Use the free space in that single pool. Set reserves for the other apps you need.</p>
- <p>One sequence, FP16 keys and values, weights at file size and a 1 GiB runtime allowance. Paging, offload granularity, compute buffers and backend support vary. A base configuration can differ from a conversion. Confirm fit with a trial. A Hub file counts against the download limit even if a local file shares its name.</p>
- <p>Balanced mode favors local files and starts with Q4_K_M when comparable. Small footprint prioritizes size. Task suitability puts workload keywords first. These hints come from names and tags. A smaller file can free memory but can also reduce answer quality. Always check licensing, the model card and runtime support.</p>
+ <details style="padding-bottom:0"><summary>How estimates work</summary>
+ <p>One sequence, FP16 keys and values, weights at file size and a 1 GiB runtime allowance. Model architecture, runtime, cache format and offload settings can change the allocation. A Hub file counts against the download limit even if a local file shares its name.</p>
+ <p>Balanced mode starts with Q4_K_M when variants are otherwise comparable. Workload suitability uses names and tags. Unknown architectures need manual review. Check licensing and verify the model with your own task.</p>
  </details>
  <div role="status" hidden></div>
  <div data-results hidden></div>
@@ -227,15 +220,11 @@ export function mountDiscovery(root, initial = null) {
     list = $('[data-rows]')
   const filter = $('[data-filter]'),
     quant = $('[data-quant]'),
-    hint = $('[data-hint]'),
-    memory = $('[data-mode]'),
-    ram = $('[data-ram]'),
-    keep = $('[data-keep]')
+    hint = $('[data-hint]')
   const sources = new Map()
   let budget = null,
     lastRequest,
-    page = 0,
-    manualRam = false
+    page = 0
 
   function notify(text) {
     message.hidden = !text
@@ -269,16 +258,11 @@ export function mountDiscovery(root, initial = null) {
     list.replaceChildren()
     download.hidden = true
     note.textContent = ''
-    if (!budget || !ram.validity.valid || !keep.validity.valid) {
+    if (!budget) {
       summary.textContent = 'Check memory and download settings.'
       return
     }
-    const options = {
-      ...budget,
-      memory: memory.value,
-      ramGiB: ram.valueAsNumber,
-      hostReserveGiB: keep.valueAsNumber,
-    }
+    const options = budget
     let ranked
     try {
       ranked = compareVariants([...sources.values()], options)
@@ -441,12 +425,7 @@ export function mountDiscovery(root, initial = null) {
       ({ sources, skipped }) => add(sources, skipped),
     )
   }
-  ram.oninput = () => {
-    manualRam = true
-    render()
-  }
-  keep.oninput = render
-  for (const control of [memory, filter, quant, hint])
+  for (const control of [filter, quant, hint])
     control.onchange = () => {
       page = 0
       render()
@@ -454,9 +433,13 @@ export function mountDiscovery(root, initial = null) {
   function update(options) {
     budget = options
     search.placeholder = 'Search ' + (examples[options?.workload] ?? 'coder') + ' or enter owner/model'
-    if (!manualRam) ram.value = String(options?.ramGiB ?? 0)
     render()
   }
   update(initial)
-  return { update, dispose: () => lastRequest?.abort() }
+  return {
+    update,
+    inspectLocal: (fetcher) =>
+      load('Reading model metadata…', fetcher, ({ sources, skipped }) => add(sources, skipped)),
+    dispose: () => lastRequest?.abort(),
+  }
 }
