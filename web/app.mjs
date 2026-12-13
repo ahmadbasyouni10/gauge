@@ -1,3 +1,4 @@
+import { mountDiscovery } from './discovery.mjs'
 import { replay } from './replay.mjs'
 import example from './sample.mjs'
 import { teach } from './guide.mjs'
@@ -382,6 +383,7 @@ function newRun() {
     }`,
   )
 }
+let discovery
 function modelFinder() {
   const available = state?.gpu ? (state.gpu.totalMiB - state.gpu.usedMiB) / 1024 : 0
   const priorUse = Number(current?.meta.gpu?.[0]?.split(',')[1])
@@ -392,7 +394,7 @@ function modelFinder() {
     title(
       'Model finder',
       'Choose a workload and memory budget to shortlist local trials.',
-      btn('new', 'New benchmark', 'plus', 'primary'),
+      snapshot ? '' : btn('new', 'New benchmark', 'plus', 'primary'),
     ) +
     `<section class="panel"><h2>Trial preferences ${tip('Memory estimates', 'Model file + estimated FP16 cache for one sequence + 1 GiB runtime allowance. Actual allocations vary by engine, hardware and offload strategy.')}</h2>
     <div class="stack" id="prefs"><div class="stats">
@@ -402,16 +404,19 @@ function modelFinder() {
     <div class="stats"><label>Available VRAM · GiB<input id="budget" type="number" step=".1" min="0" value="${budget.toFixed(1)}"></label>
     <label>Keep free · GiB<input type="number" id="reserve" min="0" step=".5" value="1"></label>
     <label>Max download · GB<input type="number" id="max" min="0" value="20"></label></div>
-    <p>${estimate ? 'VRAM starts from the selected run’s pre-test snapshot. Qwen is loaded now.' : 'VRAM starts from the live reading.'} Using ${num(state?.ram.freeGiB || 0)} GiB of available system memory as an upper bound. Adjust the budget for apps you want to keep open.</p></div></section>
-    <section class="panel stack"><h2 id="count"></h2><p>Trial order is a heuristic. These six configurations have size estimates, not measured accuracy scores. Links open file details on Hugging Face.</p><div id="matches"></div></section>`
+    <p>${snapshot ? 'Offline mode. Enter your available VRAM above. Set available RAM in the inspector below.' : estimate ? 'VRAM starts from the selected run’s pre-test snapshot. Qwen is loaded now.' : 'VRAM starts from the live reading.'} ${snapshot ? '' : 'Using '+num(state?.ram.freeGiB || 0)+' GiB available system memory as an upper bound.'} Adjust the budget for apps you want to keep open.</p></div></section>
+    <section class="panel stack" id="discovery"></section>
+    <section class="panel stack"><h2 id="count"></h2><p>Trial order is a heuristic. The starter list estimates memory use. Task accuracy needs a measured trial. Links open file details on Hugging Face.</p><div id="matches"></div></section>`
+  discovery = mountDiscovery($('discovery'))
   const ramGiB = state?.ram.freeGiB || 0
   function update() {
     if ([...$('prefs').querySelectorAll('input')].some((n) => !n.value || !n.validity.valid)) {
+      discovery.update(null)
       $('matches').textContent = 'Enter nonnegative budgets.'
       $('count').textContent = 'Check inputs'
       return
     }
-    const results = plan({
+    const options = {
       gpuGiB: +$('budget').value,
       ramGiB,
       reserveGiB: +$('reserve').value,
@@ -420,7 +425,9 @@ function modelFinder() {
       priority: $('priority').value,
       workload: $('use').value,
       models: state?.models || [],
-    })
+    }
+    discovery.update(options)
+    const results = plan(options)
     $('count').textContent =
       results.filter((r) => r.eligible).length + ' of ' + results.length + ' within budget'
     $('matches').innerHTML = results
@@ -524,6 +531,8 @@ function go(name) {
   else route()
 }
 function route() {
+  discovery?.dispose?.()
+  discovery = undefined
   observer?.disconnect()
   $('tip').hidden = true
   const hash = location.hash.slice(1).split('/')[0] || document.body.dataset.initial
@@ -699,7 +708,6 @@ document.addEventListener('click', (e) => {
 
 try {
   if (snapshot) {
-    delete tabs.models
     delete tabs.research
     $('live').textContent = 'Saved report'
     $('server').innerHTML = launch
