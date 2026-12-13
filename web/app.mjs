@@ -1,3 +1,4 @@
+import { teach } from './guide.mjs'
 import { icons } from './icons.mjs'
 import { plan, searchHub } from './planner.mjs'
 import {
@@ -62,7 +63,7 @@ let history = [],
   observer,
   toastTimer,
   working = false
-const label = (run) => esc(run.rows[0].model_filename.replace(/\.gguf$/i, ''))
+const label = (run) => esc(run.rows[0].model_filename.replace(/(-00001-of-\d+)?\.gguf$/i, ''))
 const stamp = (run) =>
   new Date(run.rows[0].test_time).toLocaleString('en-US', {
     month: 'short',
@@ -305,7 +306,7 @@ function redraw() {
       b = get(other, shared, gen).avg_ts
     const gap = 100 * (b / a - 1)
     $('delta').textContent =
-      `At ${num(shared, 0)} prior tokens, B ran at ${num(b)} versus A’s ${num(a)} tokens/s (${gap > 0 ? '+' : ''}${num(gap)}%). Check that the hardware and workload match before interpreting the difference.`
+      `At ${num(shared, 0)} prior tokens, B ran at ${num(b)} versus A’s ${num(a)} tokens/s (${gap > 0 ? '+' : ''}${num(gap)}%). ${current.meta.profile !== other.meta.profile ? 'Desktop conditions differ. This comparison cannot isolate the effect of the model.' : 'Check that the hardware and workload match before interpreting the difference.'}`
   } else if (d) {
     const gap = durationSeconds(last) - durationSeconds(first)
     $('delta').innerHTML =
@@ -511,42 +512,7 @@ async function ask() {
   }
 }
 function guide() {
-  const entries = [
-    [
-      'Why is decode retained 92.1%?',
-      'On the first desktop run, Qwen generated 54.80 tokens/sec with no history and 50.48 at 16,384 prior tokens. Dividing the second speed by the first gives 92.1%. Speed fell 7.9%. This tells you nothing about recall or coding accuracy.',
-    ],
-    [
-      'How do I stop Qwen?',
-      'Select the power icon next to Open chat and confirm. Closing a chat tab leaves the process running. Stopping the model frees its GPU allocation and leaves the GGUF file on disk. Gauge runs separately.',
-    ],
-    [
-      'How do I measure the cost of my apps?',
-      'Run Full with Desktop selected. Save your work, close optional apps, then repeat Full as Quiet. Open Run history, view one as A and compare the other as B. Reverse the order once to check ordinary variation. Profiles are labels. Gauge never closes other apps for you.',
-    ],
-    ['What are the timed tests?', pre + ' ' + dec + ' ' + prior + ' ' + spread],
-    [
-      'Does 16K measure the maximum context?',
-      'No. A 16K-depth test starts with 16,384 existing tokens and then processes more tokens. The benchmark allocates a separate cache. The chat server instead has a 16,384 token total budget.',
-    ],
-    [
-      'How does the model finder work?',
-      'It filters by total memory estimate, download budget and native context. Balanced prioritizes GPU placement and installed files. Small footprint prefers lower memory. Task suitability follows a curated order, with no accuracy claims.',
-    ],
-    [
-      'Can local Qwen go online?',
-      'Inference runs on the PC. An application has to retrieve outside information and include it in the prompt. Web tools lets you explicitly search public GitHub or Hugging Face metadata. The direct chat is a separate app with its own tool settings.',
-    ],
-  ]
-  $('page').innerHTML =
-    title('Field guide', 'How to read your results and control the runtime.') +
-    '<section class="panel">' +
-    entries
-      .map(
-        ([q, a], i) => `<details ${i === 0 ? 'open' : ''}><summary>${q}</summary><p>${a}</p></details>`,
-      )
-      .join('') +
-    '</section>'
+  teach($('page'), current || history[0])
 }
 function go(name) {
   if (location.hash !== '#' + name) location.hash = name
@@ -555,7 +521,7 @@ function go(name) {
 function route() {
   observer?.disconnect()
   $('tip').hidden = true
-  const hash = location.hash.slice(1)
+  const hash = location.hash.slice(1) || document.body.dataset.initial
   tab = Object.hasOwn(tabs, hash) ? hash : 'overview'
   $('nav').innerHTML = Object.entries(tabs)
     .map(
@@ -564,7 +530,7 @@ function route() {
     )
     .join('')
   document.title = tabs[tab][1] + ' · Gauge'
-  if (!current && ['overview', 'history'].includes(tab)) {
+  if (!current && ['overview', 'history', 'guide'].includes(tab)) {
     $('page').innerHTML = title(
       'No measurements yet',
       'Run a local benchmark to get started.',
@@ -721,7 +687,7 @@ try {
     $('server').innerHTML = launch
   }
   const [saved] = snapshot
-    ? [[JSON.parse(snapshot.textContent)]]
+    ? [[JSON.parse(snapshot.textContent)].flat()]
     : await Promise.all([api('history'), sync()])
   history = saved.map(validate)
   current = history[0]

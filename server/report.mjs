@@ -4,13 +4,16 @@ import { validate } from '../web/data.mjs'
 const read = (name) => readFile(new URL('../web/' + name, import.meta.url))
 const dataURL = async (name, type) => `data:${type};base64,${(await read(name)).toString('base64')}`
 const [input, output] = process.argv.slice(2)
-const result = validate(JSON.parse((await readFile(input, 'utf8')).replace(/^\uFEFF/, '')))
+const readRun = async (file) =>
+  validate(JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')))
+const extra = process.argv.slice(4).filter((arg) => arg !== '--guide')
+const result = await Promise.all([input, ...extra].map(readRun))
 const json = JSON.stringify(result).replaceAll('<', '\\u003c')
 const css = (await read('style.css'))
   .toString()
   .replace('url(inter.woff2)', 'url(' + (await dataURL('inter.woff2', 'font/woff2')) + ')')
 let app = (await read('app.mjs')).toString()
-for (const name of ['icons', 'data', 'plot', 'planner', 'hardware']) {
+for (const name of ['icons', 'data', 'plot', 'planner', 'hardware', 'guide']) {
   let source = (await read(name + '.mjs')).toString()
   source = source.replace('./data.mjs', await dataURL('data.mjs', 'text/javascript'))
   app = app.replace(
@@ -20,6 +23,7 @@ for (const name of ['icons', 'data', 'plot', 'planner', 'hardware']) {
 }
 const html = (await read('index.html'))
   .toString()
+  .replace('<body>', process.argv.includes('--guide') ? '<body data-initial="guide">' : '<body>')
   .replace('/mark.svg', await dataURL('mark.svg', 'image/svg+xml'))
   .replace(/<link rel="stylesheet"[^>]*>/, () => '<style>' + css + '</style>')
   .replace(

@@ -883,3 +883,203 @@ dialog th {
     transition: none !important;
   }
 }
+.book {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 830px);
+  gap: clamp(18px, 5vw, 80px);
+  align-items: start;
+}
+.chapters {
+  height: fit-content;
+  display: grid;
+  gap: 4px;
+  position: sticky;
+  top: 20px;
+}
+.chapters button {
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 13px 12px;
+  font-size: 14px;
+  background: transparent;
+  border: none;
+  color: #50565f;
+}
+.chapters span,
+.end span,
+.flow small {
+  font: 13px var(--mono);
+  color: var(--muted);
+}
+.chapters button[aria-pressed='true'],
+.chapters button:hover {
+  background: #e7ebf7;
+  color: var(--blue);
+}
+.lesson {
+  padding: clamp(20px, 3vw, 44px);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.lesson p,
+.lesson li {
+  font-size: 15px;
+  line-height: 1.78;
+  margin: 14px 0;
+  color: #444b55;
+}
+.lesson .lead {
+  font-size: 20px;
+  line-height: 1.5;
+  letter-spacing: -0.03em;
+}
+.lesson h2 {
+  font-size: 27px;
+}
+.lesson h3 {
+  margin-top: 28px;
+  font-size: 19px;
+  font-weight: 600;
+}
+.lesson code {
+  font: 14px var(--mono);
+  background: var(--faint);
+  color: #20242c;
+  padding: 2px 4px;
+}
+.lesson pre {
+  padding: 15px;
+  background: #eff1f5;
+  font: 14px/1.6 var(--mono);
+  border-radius: 6px;
+}
+.lesson a {
+  color: var(--blue);
+  font-weight: 550;
+}
+.lesson ol {
+  padding-left: 20px;
+}
+.lesson label {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font: 14px/1.5 Inter;
+  margin-bottom: 12px;
+}
+.worksheet {
+  margin: 22px 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.worksheet table {
+  white-space: normal;
+}
+.worksheet td,
+.worksheet th {
+  padding: 10px;
+}
+.worksheet button[aria-pressed='true'] {
+  background: var(--blue);
+  color: white;
+}
+.worksheet .between {
+  margin-top: 20px;
+}
+.bar {
+  background: #edf0f4;
+  height: 12px;
+  margin-top: 6px;
+}
+.bar div {
+  background: var(--blue);
+  height: 100%;
+}
+.bar:nth-of-type(4) div {
+  background: #202631;
+}
+.flow {
+  display: flex;
+  gap: 24px;
+  align-items: stretch;
+  margin: 26px 0;
+}
+.flow > div {
+  flex: 1;
+  position: relative;
+  background: var(--faint);
+  border-top: 2px solid #1e2632;
+  padding: 12px;
+  font-size: 14px;
+}
+.flow small {
+  display: block;
+  margin-bottom: 13px;
+  color: var(--blue);
+}
+.flow > div + div:before {
+  position: absolute;
+  left: -20px;
+  top: 43%;
+  content: '→';
+  color: var(--blue);
+}
+.end {
+  border-top: 1px solid var(--line);
+  margin-top: 30px;
+  padding-top: 23px;
+}
+@media (max-width: 930px) {
+  .book {
+    display: block;
+  }
+  .chapters {
+    display: flex;
+    position: static;
+    padding: 0 0 12px;
+    overflow: auto;
+  }
+  .chapters button {
+    padding: 10px;
+  }
+  .flow > div {
+    font-size: 13px;
+  }
+}
+@media (max-width: 580px) {
+  .flow {
+    flex-direction: column;
+    gap: 21px;
+  }
+  .flow > div + div:before {
+    left: 15px;
+    top: -22px;
+    content: '↓';
+  }
+  .flow small {
+    display: inline;
+    margin-right: 14px;
+  }
+  .flow br {
+    display: none;
+  }
+  .flow b {
+    margin-left: 7px;
+  }
+  .worksheet {
+    padding: 11px;
+  }
+  .worksheet td,
+  .worksheet th {
+    padding: 6px 4px;
+    font-size: 12px;
+  }
+  .lesson .lead {
+    font-size: 17px;
+  }
+  .lesson p,
+  .lesson li {
+    font-size: 14px;
+  }
+}

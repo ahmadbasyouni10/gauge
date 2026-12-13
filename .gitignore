@@ -3,3 +3,5 @@ runs/
 node_modules/
 .env
 Report.html
+Field-guide.html
+Qwen4.html
