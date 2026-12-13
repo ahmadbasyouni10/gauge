@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Context sweep · Local inference</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:4vw 5vw 45px;max-width:1120px;background:#f5f5ef;color:#142e29;font:16px/1.5 'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
+header,nav,.row,.key,.tabs{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header,nav{justify-content:space-between}
+header{border-bottom:1px solid #a8bbb1;padding-bottom:18px}small,.tag,th{font:12px/1.5 Consolas,monospace;letter-spacing:.05em;text-transform:uppercase}
+.tag{letter-spacing:.16em;font-weight:bold}.tag:before{content:'';display:inline-block;background:#0a7667;width:20px;height:12px;margin-right:10px;transform:skew(-26deg)}
+h1{font-size:clamp(32px,5vw,56px);font-weight:550;line-height:1.08;letter-spacing:-.045em;margin:36px 0 10px}h2{font-size:20px;font-weight:600;margin:0}
+p{margin:0 0 16px;color:#48625a}button,.upload{border:1px solid #a2b6ac;border-radius:6px;padding:9px 15px;font:600 14px 'Segoe UI';background:transparent;color:inherit;cursor:pointer}
+button:hover,.upload:hover{border-color:#142e29}button[aria-pressed=true],.upload{background:#143931;color:#fff}.upload:focus-within{outline:3px solid #b1561b}
+input{position:absolute;width:1px;height:1px;opacity:0}.tabs{gap:4px}.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px;margin:26px 0 36px}
+strong{display:block;font-weight:550;letter-spacing:-.035em;font-size:33px}.summary div{border-top:2px solid #adc5b8;padding-top:10px}
+section{background:#fff;border-radius:12px;padding:clamp(14px,3vw,32px);box-shadow:0 1px 3px #14393112}.key{font-size:14px;margin:16px 0;color:#405a52}
+.key span:before{content:'';display:inline-block;width:10px;height:10px;background:#087869;margin-right:7px}.key span+span:before,.bar.b{background:#bd592d}
+.line{display:grid;grid-template-columns:68px 1fr 82px;align-items:center;gap:10px;margin:8px 0;font:15px Consolas,monospace}.line span:last-child{text-align:right}
+.track{background:#eef1eb}.bar{height:21px;background:#087869;transform-origin:left;animation:grow .38s ease-out}
+@keyframes grow{from{transform:scaleX(0)}}@media(prefers-reduced-motion:reduce){.bar{animation:none}}
+.group{padding:8px 0;border-top:1px solid #edf1eb}article{margin-top:32px}table{width:100%;border-collapse:collapse;text-align:right}
+th,td{padding:12px 3px;border-bottom:1px solid #d8dfd7}th:first-child,td:first-child{text-align:left}td{font:14px Consolas,monospace}
+details{margin-top:22px}summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 Consolas,monospace}
+#error{color:#943615}#caption{font-size:14px;margin:16px 0 0}#desc,.key span{overflow-wrap:anywhere}
+@media(max-width:550px){.line{grid-template-columns:45px 1fr 65px;font-size:13px}.summary{grid-template-columns:1fr 1fr}td,th{font-size:11px}strong{font-size:26px}}
+</style>
+<header><span class="tag">Local inference / 01</span><div class="row"><button hidden id="clear">Remove comparison</button><label class="upload">Compare JSON<input id="file" type="file" accept=".json"></label></div></header>
+<main>
+<h1>Context sweep</h1>
+<p id="desc"></p><div id="error" role="alert"></div>
+<div class="summary" id="metrics"></div>
+<section>
+<nav><h2 id="title"></h2><div class="tabs"><button id="decode" aria-pressed="true">Decode</button><button id="prefill" aria-pressed="false">Prefill</button></div></nav>
+<div class="key" id="legend"></div>
+<small>Prior tokens &nbsp; / &nbsp; Tokens per second</small>
+<div id="chart" aria-live="polite"></div>
+<p id="caption"></p>
+</section>
+<article><h2>Measurements</h2><p>Each row lists the mean and sample standard deviation in tokens per second.</p>
+<table><thead><tr><th>Run</th><th>Prior tokens</th><th>Prefill 512</th><th>Decode 128</th></tr></thead><tbody id="table"></tbody></table>
+<details><summary>Run settings and hardware</summary><pre id="meta"></pre></details></article>
+<p style="margin-top:24px">Run with your usual apps open, repeat with optional apps closed, then compare the two result.json files. Both files stay on this device.</p>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+const el=id=>document.getElementById(id)
+function add(parent,tag,txt='',cls=''){const e=document.createElement(tag);e.textContent=txt;e.className=cls;parent.append(e);return e}
+function check(run){
+ if(!run.meta || run.meta.schema!==1 || !Array.isArray(run.rows) || !run.rows.length || run.rows.length>100) throw Error('Select a result.json from this runner.')
+ const seen=new Set()
+ for(const r of run.rows){
+  const key=r.n_depth+'-'+r.n_gen
+  if(seen.has(key)||!Number.isSafeInteger(r.n_depth)||r.n_depth<0||!Number.isFinite(r.avg_ts)||r.avg_ts<=0||!Number.isFinite(r.stddev_ts)||
+     !((r.n_prompt===512&&r.n_gen===0)||(r.n_prompt===0&&r.n_gen===128))) throw Error('Unexpected test or duplicate depth.')
+  seen.add(key)
+ }
+ if(!seen.has('0-0')||run.rows.some(r=>!seen.has(r.n_depth+'-'+(r.n_gen?0:128))))throw Error('Missing paired tests or baseline.')
+ return run
+}
+const raw=el('data').textContent.trim()
+const runs=raw.startsWith('{')?[check(JSON.parse(raw))]:[]
+let gen=128
+const fmt=x=>x.toLocaleString('en-US',{maximumFractionDigits:1,minimumFractionDigits:1})
+const pick=(run,d,g)=>run.rows.find(r=>r.n_depth===d&&r.n_gen===g)
+function render(){
+ for(const id of ['chart','legend','table','metrics'])el(id).replaceChildren()
+ if(!runs.length){el('desc').textContent='Load a result.json to begin.';return}
+ const a=runs[0], first=a.rows[0], maxD=Math.max(...a.rows.map(r=>r.n_depth))
+ el('desc').textContent=[first.model_filename,first.gpu_info,first.backends,'llama.cpp b'+first.build_number].join('   /   ')
+ el('clear').hidden=runs.length<2
+ el('decode').setAttribute('aria-pressed',String(!!gen));el('prefill').setAttribute('aria-pressed',String(!gen))
+ el('title').textContent=gen?'Generation speed':'Prompt processing speed'
+ const base=pick(a,0,gen).avg_ts, last=pick(a,maxD,gen).avg_ts
+ function metric(label,value){const div=add(el('metrics'),'div');add(div,'small',label);add(div,'strong',value)}
+ metric('A · empty context',fmt(base)+' t/s')
+ if(maxD){metric('A · '+maxD.toLocaleString('en-US')+' prior tokens',fmt(last)+' t/s');metric('A · speed retained',fmt(100*last/base)+'%')}
+ metric('A · available RAM at start',fmt(a.meta.freeKiB/1048576)+' GiB')
+ const depths=[...new Set(runs.flatMap(r=>r.rows.map(x=>x.n_depth)))].sort((x,y)=>x-y)
+ const peak=Math.max(...runs.flatMap(r=>r.rows.filter(x=>x.n_gen===gen).map(x=>x.avg_ts)))
+ const labels=['A','B']
+ runs.forEach((r,i)=>add(el('legend'),'span',labels[i]+' · '+r.meta.profile+' / '+r.rows[0].model_filename))
+ for(const d of depths){
+  const group=add(el('chart'),'div','','group')
+  runs.forEach((run,i)=>{
+   const r=pick(run,d,gen),line=add(group,'div','','line')
+   add(line,'span',i?'B':(d%1024===0&&d?d/1024+'K':d)+(runs.length===2?' A':''))
+   const t=add(line,'div','','track')
+   if(r)add(t,'div','',i?'bar b':'bar').style.width=(100*r.avg_ts/peak)+'%'
+   add(line,'span',r?fmt(r.avg_ts):'—')
+   if(!r)return
+   const tr=add(el('table'),'tr')
+   add(tr,'td',labels[i]);add(tr,'td',d.toLocaleString('en-US'))
+   for(const g of [0,128]){const v=pick(run,d,g);add(tr,'td',fmt(v.avg_ts)+' ± '+v.stddev_ts.toFixed(2))}
+  })
+ }
+ el('caption').textContent=(gen?'128 generated tokens':'512 additional input tokens')+' per test. Depth means tokens already in the cache. '+(runs.length===2?'A dash means that depth was skipped. Check settings before attributing differences to apps.':'These timing tests do not measure answer quality.')
+ el('meta').textContent=runs.map((r,i)=>labels[i]+'  '+r.rows[0].test_time+'   '+r.rows[0].cpu_info+'   '+r.rows[0].samples_ts?.length+' repeats   '+JSON.stringify(r.meta,null,2)).join('\n\n')
+}
+el('prefill').onclick=()=>{gen=0;render()}
+el('decode').onclick=()=>{gen=128;render()}
+el('clear').onclick=()=>{runs.splice(1);render()}
+el('file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ try{if(file.size>2000000)throw Error('File exceeds 2 MB.');const b=check(JSON.parse(await file.text()));runs.splice(1,1,b);el('error').textContent='';render()}
+ catch(err){el('error').textContent=err.message}
+ finally{e.target.value=''}
+}
+render()
+</script>
+</html>

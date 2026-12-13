@@ -1,0 +1,69 @@
+# Gauge
+
+Measure how a local language model responds as its context fills. Compare runs with your everyday applications open and closed.
+
+## Start here
+
+Double-click **Gauge.cmd** to open [the live workspace](http://127.0.0.1:4317/). Qwen runs separately at [port 8080](http://127.0.0.1:8080/). Closing the browser leaves both processes running. Use the power button next to **Open chat** to unload Qwen.
+
+- **Overview** shows recorded speeds alongside current hardware readings. Hover, focus or tap an info icon or chart point. The recorded example generated 54.80 tokens/s at depth zero and 50.48 at 16K. Dividing those speeds gives 92.1% retained.
+- **Run history** compares measured speeds at shared depths. Open one run and compare another against it. Check the engine build, model, hardware and test settings before drawing conclusions.
+- **Model finder** screens six GGUF variants with an approximate memory budget. Trial order is a suggestion. Accuracy and fit need testing.
+- **Web tools** sends your explicit search to a public GitHub or Hugging Face index. Select public metadata to include in a local Qwen question. The model sees those records only. Check the linked sources before relying on a generated citation.
+
+## Reproduce a test
+
+1. Finish your conversation and stop Qwen in the sidebar.
+2. Choose **New benchmark**, **Desktop** and **Full** with regular development apps open.
+3. Save your work, close optional apps yourself and repeat under **Quiet**. Compare in Run history.
+4. Reverse the order once. Look for changes larger than ordinary run-to-run variation. Restart chat from the sidebar.
+
+Quick tests depth zero. Full tests 0, 4096, 8192 and 16384 prior tokens. Each depth gets separate 512-token prefill and 128-token decode tests with three repetitions. Depth 16384 plus 512 tokens exceeds the chat preset's capacity. The benchmark allocates its own cache. Results record starting RAM and GPU memory, model hash, runtime settings and the individual measurements. Desktop profiles are self-reported. Live app names and peak memory are not stored.
+
+## Developer setup
+
+Use Node.js 24 and PowerShell 7 on Windows. The launcher also detects the bundled Codex runtime. No package install is required. Put the llama.cpp Windows CUDA binaries, their DLLs and GGUF files in a sibling directory named LocalAI. Chat uses Qwen3.5-9B-Q4_K_M.gguf. Other local GGUF files are selectable for benchmarking. Model weights and new runs stay outside Git. Baseline.json is an example measured on an RTX 3060.
+
+Run the following commands from this folder. Stop the foreground dashboard with Ctrl+C.
+
+```powershell
+node --test
+node server/report.mjs Baseline.json Report.html
+node server/app.mjs
+```
+
+Report.html is a portable offline snapshot. Live controls, machine monitoring and search require the local app. The server binds to IPv4 loopback. It reads NVIDIA counters via nvidia-smi, memory via Node and a small allowlist of application names via tasklist. It never closes desktop applications.
+
+Start reading the [HTTP routes](server/app.mjs), [Windows adapter](server/runtime.mjs), [measurement formulas](web/data.mjs), [model budgets](web/planner.mjs), [chart renderer](web/plot.mjs) or [interface](web/app.mjs). The [Inter font](web/Inter-LICENSE.txt) and [Lucide icons](web/Lucide-LICENSE.txt) are bundled locally.
+
+## Build plan and ownership
+
+| Milestone | Your experiment | Engineering work | Exit test |
+|---|---|---|---|
+| 1. Establish a baseline | Compare Quiet and Desktop | Windows runner and offline viewer | Reproduce the same settings and inspect raw samples |
+| 2. Select candidates | Pick C++, web or repository fixes and set a time budget | Build a Rust CLI with CPU, OS, RAM and GPU probes behind separate interfaces | Explain why each candidate was kept or skipped on two different machines |
+| 3. Tune placement | Compare 9B Q4 and Q8, then a larger MoE | Sweep GPU layers, CPU experts, KV precision and depth within limits | Record OOM, cancellation and timeout as distinct outcomes |
+| 4. Evaluate correctness | Write five small tasks with reference solutions | Run generated solutions in disposable, isolated environments with hidden tests, no credentials, restricted network and deadlines | Correct reference passes and a deliberately broken solution fails |
+| 5. Evaluate agents | Replay a repository repair through OpenCode | Record steps, input tokens reused, tool latency, retries, pass rate and time to success | Hold model and tasks fixed while varying prefix reuse or harness |
+| 6. Compare engines | Finish the toy and implement one real architecture | Add a compatible runtime adapter and compare against llama.cpp | Match reference logits within a declared tolerance before optimizing |
+
+## How recommendations should work
+
+Ask for workload, expected context, usual open applications, minimum available memory, maximum wait, download budget and whether tool use is required. Show the current hardware snapshot and let the user label it. Keep app names local and optional.
+
+Use the [Hugging Face Hub API](https://huggingface.co/docs/hub/en/api) to index public metadata incrementally. Group variants by base checkpoint and revision. Separate open weights from license permissions. Exclude unsupported architectures, formats and incomplete shards. Account for required side files. Never execute model repository code during discovery.
+
+Estimate memory for weights, KV and recurrent state, compute buffers and desktop headroom. Label estimates separately from measured results. Ask before large downloads. Start with three plausible candidates. Run cheap probes, discard failures and spend the remaining budget on finalists. Test one factor at a time first. Compare the fastest correct configuration with the highest pass rate within the deadline. Show uncertainty and an explicit no-fit outcome.
+
+Use JSON while results fit in a folder. Add SQLite when model revisions, configurations, tasks and repeated trials need joins. Keep raw traces as separate files. Reuse the browser UI across OSes. Add a desktop shell only when tray controls or packaging warrant it.
+
+## Separate engine track
+
+Finish the four-token toy with independent Q/K/V and reference tests. Then support one small decoder checkpoint end to end. Keep weight loading, model-specific operations, KV allocation and scheduling separate. Build a CPU baseline, then a continuous batching scheduler that admits and retires requests at token boundaries. Test cancellation, block reuse and fairness with mixed prompt lengths. Profile before writing CUDA. A new checkpoint may reuse an existing architecture, while a new attention or routing operation can require runtime changes.
+
+## Reading for design reviews
+
+- [Cursor's harness evaluation](https://cursor.com/en-US/blog/continually-improving-agent-harness) pairs repeatable tasks with observations from actual usage.
+- [Anthropic's agent evaluations](https://www.anthropic.com/research/demystifying-evals-for-ai-agents) distinguish task, trial, transcript, grader and outcome.
+- [OpenAI's harness engineering](https://openai.com/index/harness-engineering/) describes isolated workspaces and observable execution.
+- [llama-bench](https://github.com/ggml-org/llama.cpp/blob/master/tools/llama-bench/README.md) documents context depth and output formats.

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="session" content="SESSION_KEY" />
+    <title>Gauge · Local inference</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <aside>
+      <a href="#overview" class="brand"
+        ><svg width="34" height="30" viewBox="0 0 34 30" fill="currentColor" aria-hidden="true">
+          <path d="M0 26 11 4h7L7 26zm11 0L22 4h7L18 26zm11 0 7-14 4 7-3.5 7z" /></svg
+        >Gauge</a
+      >
+      <nav id="nav"></nav>
+      <div class="rail-bottom">
+        <div id="server"></div>
+        <button id="help" class="plain"></button>
+      </div>
+    </aside>
+    <div class="shell">
+      <header>
+        <div id="crumb"></div>
+        <div id="live" role="status">Checking hardware…</div>
+      </header>
+      <main id="page"></main>
+    </div>
+    <dialog id="modal"></dialog>
+    <div id="tip" role="tooltip" hidden></div>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

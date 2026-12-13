@@ -1,0 +1,5 @@
+runs/
+*.gguf
+node_modules/
+.env
+Report.html
