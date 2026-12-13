@@ -10,7 +10,7 @@ const css = (await read('style.css'))
   .toString()
   .replace('url(inter.woff2)', 'url(' + (await dataURL('inter.woff2', 'font/woff2')) + ')')
 let app = (await read('app.mjs')).toString()
-for (const name of ['icons', 'data', 'plot', 'planner']) {
+for (const name of ['icons', 'data', 'plot', 'planner', 'hardware']) {
   let source = (await read(name + '.mjs')).toString()
   source = source.replace('./data.mjs', await dataURL('data.mjs', 'text/javascript'))
   app = app.replace(

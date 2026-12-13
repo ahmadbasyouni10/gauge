@@ -52,3 +52,12 @@ export function scoreTip(run, d, gen = 128) {
     pct = (100 * b) / a
   return `At ${num(d, 0)} prior tokens, ${gen ? 'decode' : 'prefill'} runs at ${num(b, 2)} ÷ ${num(a, 2)} = ${num(pct)}% of its empty-context speed. ${pct === 100 ? 'This is the baseline.' : num(Math.abs(100 - pct)) + '% ' + (pct < 100 ? 'slower' : 'faster') + '.'} This measures speed only.`
 }
+export function durationSeconds(row) {
+  return row.avg_ns > 0 && Number.isFinite(row.avg_ns)
+    ? row.avg_ns / 1e9
+    : (row.n_prompt + row.n_gen) / row.avg_ts
+}
+export function duration(row) {
+  const s = durationSeconds(row)
+  return s < 1 ? num(s * 1000, 0) + ' ms' : num(s, 2) + ' s'
+}

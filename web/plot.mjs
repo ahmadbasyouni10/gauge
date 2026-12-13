@@ -1,18 +1,7 @@
 import { get, stages, num, depth } from './data.mjs'
-export const colors = ['#68e4bc', '#ad9aff']
+export const colors = ['#204cdb', '#b44616']
 
-export function spark(values, color) {
-  if (values.length < 2) return ''
-  const lo = Math.min(...values),
-    range = Math.max(...values) - lo || 1
-  const points = values.map((n, i) => [
-    4 + (i * 100) / (values.length - 1),
-    6 + 30 * (1 - (n - lo) / range),
-  ])
-  return `<svg class="spark" viewBox="0 0 108 44" aria-hidden="true"><polyline points="${points.join(' ')}" stroke="${color}" stroke-width="2" fill="none" stroke-linejoin="round"/>${points.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="${color}" stroke="#15181e"/>`).join('')}</svg>`
-}
-
-export function draw(target, runs, gen) {
+export function draw(target, runs, gen, selected) {
   const w = target.clientWidth,
     h = target.clientHeight
   if (!w || !h) return
@@ -22,55 +11,65 @@ export function draw(target, runs, gen) {
     min = Math.min(...vals),
     range = Math.max(max - min, max * 0.08)
   const factor = 10 ** Math.floor(Math.log10(range / 4))
-  const step = [1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10].find((k) => k * factor >= range / 4) * factor
-  const lower = Math.max(0, Math.floor((min - step * 0.3) / step) * step),
-    upper = Math.ceil((max + step * 0.3) / step) * step
+  const step = ([1, 2, 2.5, 3, 4, 5, 7.5, 10].find((k) => k * factor >= range / 4) ?? 10) * factor
+  const lower = Math.max(0, Math.floor((min - step * 0.2) / step) * step),
+    upper = Math.ceil((max + step * 0.2) / step) * step
   const ds = [...new Set(runs.flatMap(stages))].sort((a, b) => a - b),
     end = ds.at(-1)
-  const left = gen ? 34 : 48,
-    right = w - 26,
+  const left = gen ? 37 : 53,
+    right = w - 24,
     top = 22,
-    bottom = h - 31
+    bottom = h - 30
   const X = (d) => (end ? left + ((right - left) * d) / end : (left + right) / 2)
   const Y = (v) => bottom - ((v - lower) / (upper - lower)) * (bottom - top)
   const out = [
-    `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${gen ? 'Decode' : 'Prefill'} speed in tokens per second at each measured context depth">`,
+    `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${gen ? 'Decode' : 'Prefill'} speed in tokens per second by prior context">
+    <defs><pattern id="ink" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M-1 1l2 -2M0 6l6 -6M5 7l2 -2" stroke="#254bd6" opacity=".23" stroke-width="1"/></pattern></defs>`,
   ]
   for (let n = lower; n <= upper + step * 0.01; n += step) {
     out.push(
-      `<line x1="${left}" y1="${Y(n)}" x2="${right}" y2="${Y(n)}" stroke="#30353e" stroke-dasharray="3 4"/><text x="${left - 11}" y="${Y(n) + 4}" text-anchor="end">${num(n, Number.isInteger(step) ? 0 : 1)}</text>`,
+      `<line x1="${left}" y1="${Y(n)}" x2="${right}" y2="${Y(n)}" stroke="#dadbdf" stroke-dasharray="2 3"/><text x="${left - 12}" y="${Y(n) + 4}" text-anchor="end">${num(n, Number.isInteger(step) ? 0 : 1)}</text>`,
     )
   }
   let prev = -Infinity
   for (const d of ds) {
-    if (X(d) - prev < 35 && d !== end) continue
+    if ((X(d) - prev < 36 || X(end) - X(d) < 36) && d !== end) continue
     prev = X(d)
-    out.push(`<text x="${X(d)}" y="${h - 7}" text-anchor="middle">${depth(d)}</text>`)
+    out.push(`<text x="${X(d)}" y="${h - 6}" text-anchor="middle">${depth(d)}</text>`)
   }
   const hits = []
   points.forEach((series, i) => {
     const color = colors[i]
     const path = series.map((p) => X(p.n_depth) + ',' + Y(p.avg_ts)).join(' ')
-    out.push(`<defs><linearGradient id="shade${i}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".24"/><stop offset="1" stop-color="${color}" stop-opacity=".012"/></linearGradient></defs>
-      <polygon points="${X(0)},${bottom} ${path} ${X(series.at(-1).n_depth)},${bottom}" fill="url(#shade${i})"/>
-      <polyline pathLength="1" class="trace" points="${path}" fill="none" stroke="${color}" stroke-linejoin="round" stroke-width="2.5"/>`)
+    if (!i)
+      out.push(
+        `<polygon fill="url(#ink)" points="${X(0)},${bottom} ${path} ${X(series.at(-1).n_depth)},${bottom}"/>`,
+      )
+    out.push(
+      `<polyline class="trace" points="${path}" fill="none" stroke="${color}" stroke-linejoin="round" stroke-width="2.5" ${i ? 'stroke-dasharray="7 4"' : ''}/>`,
+    )
     series.forEach((p) => {
       const x = X(p.n_depth),
         y = Y(p.avg_ts)
-      const tip = `${i ? 'B' : 'A'} · ${num(p.n_depth, 0)} prior tokens\n${num(p.avg_ts, 2)} ± ${num(p.stddev_ts, 2)} tok/s\nTrials: ${p.samples_ts.map((v) => num(v, 2)).join(' · ')}`
+      const active = !i && p.n_depth === selected
+      const tip = `${i ? 'B' : 'A'} · ${num(p.n_depth, 0)} prior tokens\n${num(p.avg_ts, 2)} ± ${num(p.stddev_ts, 2)} tokens/s\nTrials: ${p.samples_ts.map((v) => num(v, 2)).join(' · ')}`
+      if (active)
+        out.push(
+          `<path d="M${x} ${y}V${bottom}" stroke="${color}" stroke-dasharray="3 3"/><circle cx="${x}" cy="${y}" r="11" fill="${color}" opacity=".14"/>`,
+        )
       out.push(
-        `<circle cx="${x}" cy="${y}" r="8" fill="${color}" opacity=".14"/><circle cx="${x}" cy="${y}" r="4.5" stroke="${color}" stroke-width="2.5" fill="#15181e"/>`,
+        `<circle cx="${x}" cy="${y}" r="4.5" stroke="${color}" stroke-width="2.5" fill="${active ? color : 'white'}"/>`,
       )
       if (
         points.length === 1 &&
-        (series.length <= 4 || p.n_depth === end) &&
-        (w > 375 || p.n_depth === 0 || p.n_depth === end)
+        series.length <= 4 &&
+        (w > 380 || p.n_depth === 0 || p.n_depth === end)
       )
         out.push(
-          `<text class="point" x="${x}" y="${y - 16}" text-anchor="${x === left ? 'start' : x === right ? 'end' : 'middle'}">${num(p.avg_ts)}</text>`,
+          `<text class="point" x="${x}" y="${y - 14}" text-anchor="${x === left ? 'start' : x === right ? 'end' : 'middle'}">${num(p.avg_ts)}</text>`,
         )
       hits.push(
-        `<button class="hit" style="left:${x}px;top:${y}px" data-tip="${tip}" aria-label="${tip}"></button>`,
+        `<button class="hit" style="left:${x}px;top:${y}px" data-do="inspect:${i}:${p.n_depth}" data-tip="${tip}" aria-label="${tip}"></button>`,
       )
     })
   })

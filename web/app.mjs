@@ -1,7 +1,18 @@
 import { icons } from './icons.mjs'
 import { plan, searchHub } from './planner.mjs'
-import { num, depth, get, retained, scoreTip, validate, stages } from './data.mjs'
-import { colors, draw, spark } from './plot.mjs'
+import {
+  num,
+  depth,
+  get,
+  retained,
+  scoreTip,
+  validate,
+  stages,
+  duration,
+  durationSeconds,
+} from './data.mjs'
+import { board } from './hardware.mjs'
+import { colors, draw } from './plot.mjs'
 
 const $ = (id) => document.getElementById(id)
 const snapshot = $('snapshot')
@@ -46,6 +57,7 @@ let history = [],
   other,
   state,
   gen = 128,
+  rates = false,
   tab,
   observer,
   toastTimer,
@@ -108,26 +120,25 @@ function dialog(name, content) {
     `<div class="between"><h2>${name}</h2><button class="plain" aria-label="Close" data-do="close">${icon('x')}</button></div><div class="stack">${content}</div>`
   $('modal').showModal()
 }
+
 function rig() {
-  if (snapshot) {
-    const m = current.meta,
-      gpu = m.gpu[0]?.split(',') || []
-    return `<h2>Recorded system</h2><div class="device">${esc(current.rows[0].gpu_info)}</div>
-      <div>${num(m.freeKiB / 1048576)} GiB RAM available<br><small>Before the benchmark</small></div>
-      <div>${gpu[1] ? num(+gpu[1] / 1024) + ' GiB GPU memory in use' : 'No GPU reading'}<br><small>Before the benchmark</small></div>
-      <div class="apps"><p>For live monitoring, model search and chat controls, start Gauge.cmd and open the live app.</p></div>`
+  const m = current.meta,
+    before = m.gpu[0]?.split(',') ?? []
+  const gpu = snapshot
+    ? { name: current.rows[0].gpu_info, usedMiB: +before[1], totalMiB: +before[2] }
+    : state?.gpu
+  const ram = snapshot ? { totalGiB: m.totalKiB / 1048576, freeGiB: m.freeKiB / 1048576 } : state?.ram
+  function meter(name, used, total) {
+    if (!Number.isFinite(used) || !(total > 0)) return ''
+    return `<div><div class="between"><span>${name}</span><b>${num(used)} <span class="muted">/ ${num(total)} GiB</span></b></div>
+      <div class="meter" role="meter" aria-label="${name}" aria-valuenow="${Math.round((100 * used) / total)}"><div style="width:${(100 * used) / total}%"></div></div></div>`
   }
-  if (!state) return 'Reading device counters…'
-  const { gpu, ram, apps } = state
-  function meter(name, used, total, color) {
-    return `<div><div class="between"><span class="muted">${name}</span><span>${num(used)} <span class="muted">/ ${num(total)} GiB</span></span></div>
-      <div class="meter"><div style="background:${color};width:${(100 * used) / total}%"></div></div></div>`
-  }
-  return `<div class="between"><h2>System load ${tip('About live usage', 'Current totals for the whole machine. Includes apps and Windows. These are not historical measurements from this run.')}</h2><span class="row good">${statusDot(true)} Live</span></div>
-    <div class="device row">${icon('microchip')}${esc(gpu?.name?.replace('NVIDIA GeForce ', '') || 'GPU unavailable')}</div>
-    ${gpu ? meter('GPU memory', gpu.usedMiB / 1024, gpu.totalMiB / 1024, colors[0]) : ''}
-    ${meter('System RAM', ram.totalGiB - ram.freeGiB, ram.totalGiB, colors[1])}
-    <div class="apps"><small>Detected apps</small><div class="wrap">${apps.map((name) => `<span class="chip">${esc(name)}</span>`).join('') || 'None detected'}</div></div>`
+  return `<div class="between"><h2>${snapshot ? 'Test machine' : 'Your machine'}</h2><small class="live">${snapshot ? 'Before test' : state ? statusDot(true) + ' Live' : 'Offline'}</small></div>
+    <div class="hardware">${board()}</div>
+    <div class="identity">${esc(gpu?.name || 'GPU unavailable')}</div>
+    ${gpu ? meter('VRAM used', gpu.usedMiB / 1024, gpu.totalMiB / 1024) : ''}
+    ${ram ? meter('RAM used', ram.totalGiB - ram.freeGiB, ram.totalGiB) : ''}
+    <div class="apps">${snapshot ? esc(m.os) : state?.apps.length ? 'Open now · ' + state.apps.map(esc).join(', ') : 'No tracked apps detected'}</div>`
 }
 function sidebar() {
   const on = state.chat === 'running'
@@ -143,7 +154,7 @@ function sidebar() {
           : canStart
             ? btn('start', 'Start Qwen', 'play')
             : esc(state.chat)
-  const markup = `<div class="between"><b>Local Qwen</b>${statusDot(on)}</div><small>${on ? 'Running · 16K context' : canStart ? 'Stopped · GPU released' : esc(state.chat)}</small><div class="row">${control}</div>`
+  const markup = `<div class="row">${control}</div>`
   if ($('server').dataset.last !== markup) {
     $('server').innerHTML = markup
     $('server').dataset.last = markup
@@ -173,79 +184,135 @@ async function sync() {
     } else toast(state.task.message)
   }
 }
-function stat(name, symbol, n, unit, context, help, values, color) {
-  const pct = parseFloat(n)
-  const ring = `<svg class="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="31" fill="none" stroke="#353740" stroke-width="7"/><circle cx="40" cy="40" r="31" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.min(pct, 100)} 100" transform="rotate(-90 40 40)"/></svg>`
-  return `<div class="stat" style="--tone:${color}"><div class="row">${icon(symbol)}${name} ${tip(name, help)}</div><div><strong>${n}</strong><small>${unit}</small></div><small>${context}</small>${symbol === 'gauge' && pct <= 100 ? ring : spark(values, color)}</div>`
-}
+
 function overview() {
   const r = current,
     ds = stages(r),
-    last = ds.at(-1),
-    m = r.meta,
-    f = r.rows[0],
-    values = (g) => ds.map((d) => get(r, d, g).avg_ts)
+    f = r.rows[0]
   const controls =
     btn('compare', 'Compare', 'git-compare-arrows') +
     (snapshot ? launch : btn('new', 'New benchmark', 'plus', 'primary'))
-  const main = esc(f.model_filename.replace(/\.gguf$/i, '').replace(/[-.](Q\d.*|I?Q\d.*|MXFP4)$/i, ''))
-  const quant = f.model_filename.match(/[-.](I?Q\d.*|MXFP4)\.gguf$/i)?.[1]
+  const filename = f.model_filename.replace(/\.gguf$/i, '').replace(/-00001-of-\d+$/, '')
+  const main = filename.replace(/-(I?Q\d.*|MXFP4)$/i, '')
+  const quant = filename.slice(main.length + 1)
+  const shell = `<div class="between heading"><div>
+    <div class="eyebrow">${icon('activity')} Benchmark report</div>
+    <div class="title"><h1>${esc(main)}</h1>${quant ? '<span class="badge">' + esc(quant) + '</span>' : ''}</div>
+    <p>${esc(r.meta.profile)} · ${esc(r.meta.suite)} run <span class="sep">/</span> ${esc(stamp(r))} <span class="sep">/</span> llama.cpp b${esc(f.build_number)}</p></div><div class="row">${controls}</div></div>`
   $('page').innerHTML =
-    `<div class="between heading"><div><div class="title"><h1>${main}</h1>${quant ? '<span class="badge">' + esc(quant) + '</span>' : ''}</div>
-    <p>${esc(m.profile)} · ${esc(m.suite)} run · ${esc(stamp(r))} · llama.cpp b${esc(f.build_number)}</p></div><div class="row">${controls}</div></div>
-    <div class="stats">
-    ${stat('Decode speed', 'zap', num(get(r, 0).avg_ts), 'tok/s', 'Empty context', dec, values(128), colors[0])}
-    ${stat('Prefill speed', 'layers', num(get(r, 0, 0).avg_ts, 0), 'tok/s', 'Empty context', pre, values(0), colors[1])}
-    ${stat('Decode retained', 'gauge', last ? num(retained(r, last)) + '%' : '—', '', last ? 'At ' + depth(last) + ' prior tokens' : 'Run a full sweep', last ? scoreTip(r, last) : 'A quick test measures only empty context.', [], '#ffbf78')}
+    shell +
+    `<div class="grid">
+  <section class="chartpanel panel">
+    <div class="between wrap">
+      <h2>Speed by context ${tip('Prior context', prior + ' Select a point for the individual trials.')}</h2>
+      <div class="segment"><button data-do="decode" aria-pressed="${!!gen}">Writing · Decode</button><button data-do="prefill" aria-pressed="${!gen}">Reading · Prefill</button></div>
     </div>
-    <div class="grid"><section class="panel chartpanel">
-    <div class="between"><h2>Context performance ${tip('Context performance', prior + ' The vertical scale adjusts to the data. Hover or focus each point to inspect all trials.')}</h2>
-    <div class="segment"><button data-do="decode" aria-pressed="${!!gen}">Decode</button><button data-do="prefill" aria-pressed="${!gen}">Prefill</button></div></div>
-    <div id="legend" class="legend"></div><div id="plot" class="chart"></div><small class="axis">Prior context (tokens)</small><div id="delta"></div>
-    </section><section id="rig" class="panel rig">${rig()}</section></div>
-    <section class="panel"><div class="between wrap"><h2>Measurements ${tip('Trials', 'Means ± sample standard deviation. Expand each depth to see every repetition.')}</h2>
-    <div class="row">${btn('settings', 'Run details', 'sliders-horizontal', 'plain')}${btn('export', 'Export JSON', 'download', 'plain')}</div></div>
-    <div class="tablewrap"><table><thead><tr><th>Prior tokens${tip('Prior tokens', prior)}</th><th>Prefill · tok/s${tip('Prefill', pre)}</th><th>Decode · tok/s${tip('Decode', dec)}</th><th>Decode retained${tip('Decode retained', scoreTip(r, last))}</th><th>Trials${tip('Spread', spread)}</th></tr></thead><tbody>
-    ${[r, other]
-      .filter(Boolean)
-      .map((run, i) =>
-        stages(run)
-          .map((d) => {
-            const pp = get(run, d, 0),
-              tg = get(run, d)
-            const value = (p) => `${num(p.avg_ts)} <small>± ${num(p.stddev_ts, 2)}</small>`
-            return `<tr><td><button class="plain" aria-expanded="false" data-do="expand">${icon('chevron-right')}${other ? (i ? 'B · ' : 'A · ') : ''}${num(d, 0)}</button></td><td>${value(pp)}</td><td>${value(tg)}</td>
-      <td><span class="good" tabindex="0" data-tip="${scoreTip(run, d)}">${num(retained(run, d))}%</span></td><td>${tg.samples_ts.length}</td></tr>
-      <tr hidden><td class="expand" colspan="5">Prefill · ${pp.samples_ts.map((n) => num(n, 2)).join(' / ')}<br>Decode · ${tg.samples_ts.map((n) => num(n, 2)).join(' / ')} tok/s</td></tr>`
-          })
-          .join(''),
-      )
-      .join('')}</tbody></table></div></section>`
+    <div id="headline"></div><div id="legend" class="legend"></div><div id="plot" class="chart"></div><div class="axis">Tokens already in context</div>
+    <div id="delta"></div>
+  </section><section id="rig" class="panel rig">${rig()}</section></div>
+  <section class="panel results">
+    <div class="between wrap"><h2>Measurements ${tip('Trials', spread + ' Click a time or speed to see how it was measured.')}</h2>
+      <div class="row">${btn('settings', 'Run details', 'sliders-horizontal', 'plain')}${btn('export', 'Export JSON', 'download', 'plain')}</div></div>
+    <div class="between wrap tools"><p id="table-note"></p><div class="segment"><button data-do="times" aria-pressed="${!rates}">Time</button><button data-do="rates" aria-pressed="${rates}">Tokens/s</button></div></div>
+    <div class="tablewrap" id="numbers"></div>
+  </section>
+  <a href="#guide" class="readmore">${icon('book-open')} How to read these results ${icon('arrow-right')}</a>`
+  showTable()
   observer = new ResizeObserver(redraw)
   observer.observe($('plot'))
   redraw()
 }
+
+function showTable() {
+  $('table-note').textContent = rates
+    ? 'Average speed ± sample standard deviation. Higher speed is better.'
+    : 'Average time per test. Shorter is faster. Select a value for the math.'
+  function cell(p, i) {
+    const name = p.n_gen ? 'Decode' : 'Prefill'
+    const content = rates ? `${num(p.avg_ts)} <small>± ${num(p.stddev_ts, 2)}</small>` : duration(p)
+    const message = `${name} · ${p.n_gen || p.n_prompt} tokens\n${duration(p)} on average at ${num(p.avg_ts)} tokens/s.\nClick for individual trials.`
+    return `<td><button data-do="inspect:${i}:${p.n_depth}:${p.n_gen}" class="cell" data-tip="${message}">${content}</button></td>`
+  }
+  const runs = [current, other].filter(Boolean)
+  const rows = [...new Set(runs.flatMap(stages))]
+    .sort((a, b) => a - b)
+    .flatMap((d) =>
+      runs.map((r, i) => {
+        const read = get(r, d, 0),
+          write = get(r, d)
+        if (!write) return ''
+        const samples = (p) => p.samples_ts.map((v) => num(v, 2)).join('  /  ')
+        const rate = retained(r, d)
+        return `<tr><td><button class="plain expander" aria-expanded="false" data-do="expand">${icon('chevron-right')}${other ? (i ? 'B · ' : 'A · ') : ''}${d ? num(d, 0) : 'Empty'}</button></td>
+      ${cell(read, i)}${cell(write, i)}
+      <td><button class="cell" data-tip="${scoreTip(r, d)}" data-do="inspect:${i}:${d}:128">${num(rate)}% <i class="mini"><i style="width:${Math.min(rate, 100)}%"></i></i></button></td>
+      <td>${write.samples_ts.length}</td></tr>
+      <tr hidden><td class="expand" colspan="5">Read · ${samples(read)} tokens/s<br>Write · ${samples(write)} tokens/s</td></tr>`
+      }),
+    )
+    .join('')
+  $('numbers').innerHTML =
+    `<table><thead><tr><th>Prior tokens${tip('Prior tokens', prior)}</th><th>Read 512 tokens${tip('Reading', pre)}</th><th>Write 128 tokens${tip('Writing', dec)}</th><th>Writing speed kept${tip('Speed kept', scoreTip(current, stages(current).at(-1)))}</th><th>Trials${tip('Spread', spread)}</th></tr></thead><tbody>${rows}</tbody></table>`
+}
+
+function inspect(run, d, g) {
+  const row = get(run, d, g),
+    n = row.n_gen || row.n_prompt,
+    count = row.samples_ts.length
+  const name = g ? 'Writing' : 'Reading'
+  const spreadRate = (100 * row.stddev_ts) / row.avg_ts
+  const samples = row.samples_ts
+    .map(
+      (v, i) =>
+        `<tr><td>${i + 1}</td><td>${num(v, 2)} tokens/s</td><td>${num((1000 * n) / v, 1)} ms</td></tr>`,
+    )
+    .join('')
+  dialog(
+    name + ' ' + n + ' tokens',
+    `<p>${d ? num(d, 0) + ' prior tokens' : 'Starting with empty context'} · ${g ? 'Decode' : 'Prefill'}</p>
+    <div class="formula">${num(row.avg_ts)} <span>± ${num(row.stddev_ts, 2)}</span> <small>tokens/s</small></div>
+    <p>Across ${count} trials the model ${g ? 'wrote' : 'read'} ${n} tokens in ${duration(row)} on average. The rate tells you how much it could process in one second at that pace.</p>
+    <table><thead><tr><th>Trial</th><th>Speed</th><th>Time</th></tr></thead><tbody>${samples}</tbody></table>
+    <p><b>${num(row.avg_ts)}</b> is the average of the trial speeds. <b>± ${num(row.stddev_ts, 2)}</b> is the sample standard deviation, about ${num(spreadRate, 2)}% of the average. It describes variation between runs, not a guaranteed range.</p>
+    <p>${scoreTip(run, d, g)}</p>
+    <a href="#guide" class="link" data-do="guide">Explore the full explanation ${icon('arrow-right')}</a>`,
+  )
+}
 function redraw() {
   if (!$('plot')) return
   const runs = [current, other].filter(Boolean)
-  $('legend').innerHTML =
-    runs
-      .map(
-        (r, i) =>
-          `<span><i class="swatch" style="background:${colors[i]}"></i>${other ? (i ? 'B' : 'A') + ' · ' + label(r) + ' · ' : ''}${esc(r.meta.profile)} · ${esc(r.meta.suite)}</span>`,
-      )
-      .join('') + `<small>tok/s</small>${other ? btn('remove', 'Remove B', 'x', 'plain') : ''}`
-  draw($('plot'), runs, gen)
+  const d = stages(current).at(-1),
+    first = get(current, 0, gen),
+    last = get(current, d, gen)
+  const labelText = gen ? 'write 128' : 'read 512'
+  $('headline').innerHTML =
+    `<div><strong>${num(first.avg_ts)}</strong> <span>tokens/s</span> ${tip('Starting speed', gen ? dec : pre)}</div>
+    <p>${duration(first)} to ${labelText} tokens with empty context${d ? ' · ' + duration(last) + ' at ' + depth(d) : ''}</p>`
+  $('legend').innerHTML = other
+    ? runs
+        .map(
+          (r, i) =>
+            `<span><i class="swatch" style="background:${colors[i]}"></i>${i ? 'B' : 'A'} · ${label(r)} · ${esc(r.meta.profile)} · ${esc(r.meta.suite)}</span>`,
+        )
+        .join('') + btn('remove', 'Remove B', 'x', 'plain')
+    : ''
+  draw($('plot'), runs, gen, d)
   if (other) {
-    const d = stages(current)
+    const shared = stages(current)
       .filter((depth) => get(other, depth, gen))
       .at(-1)
-    const a = get(current, d, gen).avg_ts,
-      b = get(other, d, gen).avg_ts
+    const a = get(current, shared, gen).avg_ts,
+      b = get(other, shared, gen).avg_ts
     const gap = 100 * (b / a - 1)
     $('delta').textContent =
-      `At ${num(d, 0)} prior tokens, B ran at ${num(b)} versus A’s ${num(a)} tok/s (${gap > 0 ? '+' : ''}${num(gap)}%). Only matching depths are compared.`
-  }
+      `At ${num(shared, 0)} prior tokens, B ran at ${num(b)} versus A’s ${num(a)} tokens/s (${gap > 0 ? '+' : ''}${num(gap)}%). Check that the hardware and workload match before interpreting the difference.`
+  } else if (d) {
+    const gap = durationSeconds(last) - durationSeconds(first)
+    $('delta').innerHTML =
+      `${icon('clock-3')}<span>${depth(d)} of history ${gap >= 0 ? 'added' : 'saved'} <b>${num(1000 * Math.abs(gap), 0)} ms</b> for this ${gen ? 'reply' : 'prompt'}. ${num(retained(current, d, gen))}% of the starting speed remained.</span>${tip('Calculation', scoreTip(current, d, gen))}`
+  } else
+    $('delta').textContent =
+      'Only empty context was measured. Use a Full run to see the effect of longer history.'
 }
 function settings() {
   const details = [current, other]
@@ -311,7 +378,7 @@ function newRun() {
 }
 function modelFinder() {
   const available = state?.gpu ? (state.gpu.totalMiB - state.gpu.usedMiB) / 1024 : 0
-  const priorUse = Number(current.meta.gpu?.[0]?.split(',')[1])
+  const priorUse = Number(current?.meta.gpu?.[0]?.split(',')[1])
   const limit = state?.gpu?.totalMiB / 1024 || 0
   const estimate = state?.chat === 'running' && Number.isFinite(priorUse) && priorUse < limit * 1024
   const budget = estimate ? limit - priorUse / 1024 : available
@@ -492,11 +559,10 @@ function route() {
   tab = Object.hasOwn(tabs, hash) ? hash : 'overview'
   $('nav').innerHTML = Object.entries(tabs)
     .map(
-      ([key, [image, text]], i) =>
-        `${i === 0 ? '<div class="eyebrow">Workspace</div>' : i === 2 ? '<div class="eyebrow">Explore</div>' : ''}<a href="#${key}" class="${tab === key ? 'selected' : ''}" ${tab === key ? 'aria-current="page"' : ''}>${icon(image)}${text}</a>`,
+      ([key, [image, text]]) =>
+        `<a href="#${key}" class="${tab === key ? 'selected' : ''}" ${tab === key ? 'aria-current="page"' : ''}>${text}</a>`,
     )
     .join('')
-  $('crumb').innerHTML = '<span class="muted">Workspace</span>' + icon('chevron-right') + tabs[tab][1]
   document.title = tabs[tab][1] + ' · Gauge'
   if (!current && ['overview', 'history'].includes(tab)) {
     $('page').innerHTML = title(
@@ -554,7 +620,17 @@ async function action(key, node) {
   const [name, id] = key.split(':')
   switch (name) {
     case 'guide':
+      $('modal').close()
       return go('guide')
+    case 'times':
+    case 'rates':
+      rates = name === 'rates'
+      for (const b of node.parentNode.children) b.setAttribute('aria-pressed', String(b === node))
+      return showTable()
+    case 'inspect': {
+      const [, i, d, g] = key.split(':')
+      return inspect([current, other][i], +d, g === undefined ? gen : +g)
+    }
     case 'compare':
       return compare()
     case 'settings':
@@ -617,7 +693,7 @@ async function action(key, node) {
     case 'stop':
       return dialog(
         'Stop local Qwen?',
-        `<p>This interrupts any active generation and releases model memory. The weights stay installed. Restart anytime from the sidebar.</p>${btn('confirm', 'Stop Qwen', 'power', 'danger')}${btn('close', 'Keep running')}`,
+        `<p>This interrupts any active generation and releases model memory. The weights stay installed. Restart anytime from the top bar.</p>${btn('confirm', 'Stop Qwen', 'power', 'danger')}${btn('close', 'Keep running')}`,
       )
     case 'confirm':
       return control('stop')
@@ -636,8 +712,7 @@ document.addEventListener('click', (e) => {
       toast(err.message)
     })
 })
-$('help').innerHTML = icon('terminal') + ' Run details'
-$('help').onclick = () => (current ? settings() : go('guide'))
+
 try {
   if (snapshot) {
     delete tabs.models

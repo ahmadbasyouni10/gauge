@@ -10,25 +10,30 @@
     <script type="module" src="app.mjs"></script>
   </head>
   <body>
-    <aside>
-      <a href="#overview" class="brand"
-        ><svg width="34" height="30" viewBox="0 0 34 30" fill="currentColor" aria-hidden="true">
-          <path d="M0 26 11 4h7L7 26zm11 0L22 4h7L18 26zm11 0 7-14 4 7-3.5 7z" /></svg
-        >Gauge</a
-      >
-      <nav id="nav"></nav>
-      <div class="rail-bottom">
+    <header>
+      <div class="mast">
+        <a href="#overview" class="brand" aria-label="Gauge home"
+          ><svg
+            width="34"
+            height="32"
+            viewBox="0 0 36 36"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            aria-hidden="true"
+          >
+            <path d="M3 29V18M9 29V11M15 29V5M21 29V9M27 29V14M33 29V24" /></svg
+          >Gauge</a
+        >
+        <nav id="nav" aria-label="Main navigation"></nav>
         <div id="server"></div>
-        <button id="help" class="plain"></button>
       </div>
-    </aside>
-    <div class="shell">
-      <header>
-        <div id="crumb"></div>
-        <div id="live" role="status">Checking hardware…</div>
-      </header>
-      <main id="page"></main>
-    </div>
+    </header>
+    <main id="page"></main>
+    <footer>
+      <div id="live" role="status">Checking hardware…</div>
+      <a href="#guide">How to read a benchmark ↗</a>
+    </footer>
     <dialog id="modal"></dialog>
     <div id="tip" role="tooltip" hidden></div>
     <div id="toast" role="status" hidden></div>
