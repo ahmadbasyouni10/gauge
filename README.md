@@ -4,7 +4,7 @@ Choose a local coding setup using measured results. Gauge compares patches again
 
 ## Try it without a GPU
 
-From the project root run `node server/report.mjs Baseline.json Gauge.html --coding` with Node 24. Open `Gauge.html` in your browser. The offline report contains both studies and the field guide. Nothing needs to run in the background.
+From the project root run `node server/report.mjs Baseline.json Gauge.html --coding` with Node 24. Open `Gauge.html` in your browser. The offline report contains both original studies, the second-pass experiment and the field guide. Nothing needs to run in the background.
 
 On one RTX 3060 workstation, Qwen4-35B-A3B with OpenCode solved 6 of 10 attempts. With Aider it solved 5 of 10 and delivered more correct edits within 20 seconds. Both Qwen3.5-9B configurations scored 0 of 10. These were five small JavaScript tasks run twice. A separate Gauge regression had two successful OpenCode repairs with Qwen4. Review the failures and try your own workload before choosing.
 
@@ -42,6 +42,8 @@ Use the [dedicated Qwen4 launcher](qwen4/README.md) for the split 35B model. The
 Quick tests depth zero. Full tests 0, 4096, 8192 and 16384 prior tokens. Each depth gets separate 512-token prefill and 128-token decode tests with three repetitions. Depth 16384 plus 512 tokens exceeds the chat preset's capacity. The benchmark allocates its own cache. Results record starting RAM and GPU memory, model hash, runtime settings and the individual measurements. Desktop profiles are self-reported. Live app names and peak memory are not stored.
 
 ## Developer setup
+
+See [Contributing](CONTRIBUTING.md) for the minimal test matrix, how to propose a new task and what a benchmark result can establish.
 
 Use Node.js 24 and PowerShell 7 on Windows. The launcher also detects the bundled Codex runtime. No package install is required. Put the llama.cpp Windows CUDA binaries, their DLLs and GGUF files in a sibling directory named LocalAI. Chat uses Qwen3.5-9B-Q4_K_M.gguf. Other local GGUF files are selectable for benchmarking. Model weights and new runs stay outside Git. Baseline.json is an example measured on an RTX 3060.
 

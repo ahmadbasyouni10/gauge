@@ -1,0 +1,46 @@
+name: Gauge checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Test the dashboard and runner
+        run: node --test
+      - name: Check broken and reference fixtures
+        run: node coding/tasks/check.mjs
+      - name: Exercise reference invariants
+        run: node --test coding/tasks/references.mjs
+      - name: Build a standalone report
+        run: node server/report.mjs Baseline.json Gauge.html --coding
+      - name: Check CPU calculations without a GPU
+        run: python3 -IB -m unittest discover -s cuda
+        if: runner.os != 'Windows'
+      - name: Run native tests
+        run: cargo test --locked --manifest-path native/Cargo.toml
+      - name: Check native formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --manifest-path native/Cargo.toml --all -- --check
+      - name: Lint the native CLI
+        if: runner.os == 'Linux'
+        run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings

@@ -11,6 +11,16 @@
 
 ## Connect the right client
 
+### Interpreting this workstation
+
+Both clients used one llama.cpp server slot on Windows, CUDA and local WSL2 workspaces. The 9B model fit on the GPU. The larger MoE put 29 layers of experts on the CPU. The Qwen4 runtime logged 30 unused tensors in block 40, including next-token prediction tensors. We measured the loaded configuration and did not validate its logits against a reference implementation. Model family, quantization and placement change together. Treat this as an end-to-end recommendation for these files and this build.
+
+Use the deadline control for a time-sensitive decision. Use **Where did the time go?** for the cost of completing a batch. For example, the main Qwen4 OpenCode comparison made 36 calls with 166,128 total input tokens. The server reused 120,450 and processed 45,678 fresh tokens. Aider sent 12,674 fresh tokens in ten calls. Reuse percentage alone does not measure efficiency. Only a paired cache-off control can estimate time saved.
+
+The report limits client permissions to file operations. It cannot establish which client works better when allowed to run builds or retry using test feedback. Applications and background load can vary across trials. Reverse ordering mitigates drift but does not remove it.
+
+### Client versions
+
 Check `opencode --version` and `aider --version` inside the environment where you installed them. On this Windows setup, 9B chat uses `http://127.0.0.1:8080/v1` with ID `local-qwen`. The [35B launcher](../qwen4/README.md) uses port 8081 and ID `local-qwen4`. Verify the running ID with `curl.exe http://127.0.0.1:8080/v1/models`, adjusting the port. The benchmark uses its own local bridge and separate settings. A WSL shell may have a different loopback interface.
 
 | Client | What to check |
