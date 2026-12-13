@@ -41,6 +41,8 @@ The installer runs `uv pip check`, saves the resolved versions in `installed.txt
 
 ## 3. Preview before running
 
+Once `GAUGE_TOOLS` is set, run `node coding/study.mjs --check` from the host or choose **4** in `Coding.cmd`. This runs version and tokenizer checks inside Linux isolation without loading a model. Each full study repeats them before reading model weights. If a temporary installation expires, install into a new directory under your Linux home and update `GAUGE_TOOLS`.
+
 Use the host where llama.cpp runs. The example paths point to the Windows bundle. Adapt [study.example.json](study.example.json) for another machine, including the server, hardware label, model files and matching hashes. Relative paths start at the config file. Use the same task list, budgets and desktop conditions for each candidate.
 
 **Windows host with WSL clients.** Return to PowerShell with `exit`. This host needs its own Node.js 24 on PATH. Set the same Linux path you selected earlier.

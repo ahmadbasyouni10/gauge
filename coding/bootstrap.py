@@ -252,12 +252,20 @@ def main():
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--install", action="store_true", help="Download and install into this new directory")
     actions.add_argument("--self-test", action="store_true", help="Run offline installer tests on Ubuntu")
+    actions.add_argument("--verify", action="store_true", help="Check an existing installation offline")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
     root = args.directory
     if root is None:
         parser.error("choose an absolute destination or pass --self-test")
+    if args.verify:
+        if not root.is_absolute() or not root.is_dir() or root.resolve() != root or ":" in str(root):
+            parser.error("choose the installed absolute Linux directory from GAUGE_TOOLS")
+        if os.geteuid() == 0:
+            parser.error("run as your ordinary Linux user")
+        verify(root)
+        return
     print("Destination:", root)
     print("Versions:", json.dumps(VERSIONS))
     preflight(root)

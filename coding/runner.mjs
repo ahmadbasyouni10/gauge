@@ -18,6 +18,23 @@ function linux(path) {
   if (!/^[A-Za-z]:\\/.test(path)) throw Error('Expected a local drive')
   return '/mnt/' + path[0].toLowerCase() + path.slice(2).replaceAll('\\', '/')
 }
+export function checkClients() {
+  if (!tools?.startsWith('/')) throw Error('Set GAUGE_TOOLS to your installed Linux tools directory.')
+  const args = ['python3', '-IB', linux(join(root, 'bootstrap.py')), '--verify', tools]
+  const result = spawnSync(
+    windows ? 'wsl.exe' : args[0],
+    windows ? ['-d', process.env.GAUGE_DISTRO || 'Ubuntu', '--exec', ...args] : args.slice(1),
+    { windowsHide: true, encoding: 'utf8', timeout: 240000, maxBuffer: 65536 },
+  )
+  if (result.status !== 0)
+    throw Error(
+      'Client verification failed. See coding/INSTALL.md. ' +
+        String(result.error?.message || result.stderr || result.stdout || '')
+          .trim()
+          .slice(0, 600),
+    )
+  return result.stdout.trim()
+}
 function isolated(mode, path, ...args) {
   if (!tools?.startsWith('/')) throw Error('Set GAUGE_TOOLS to the absolute Linux tooling directory')
   const launch = ['bash', linux(join(root, 'isolate.sh')), tools, mode, linux(path), ...args]

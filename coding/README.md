@@ -49,4 +49,4 @@ On this PC start `qwen4/Qwen4.cmd` and choose **5**. Wait for port 8081. Open **
 node coding/suggest.mjs --model 35b --client opencode --file coding/tasks/intervals/fixture/ranges.mjs --issue "Merge adjacent intervals and preserve all input pairs."
 ```
 
-For 9B use the dashboard's Start Qwen button and `--model 9b`. To try Aider change `--client` to `aider`. Inputs must be UTF-8 text with distinct simple names, up to six files and 24 KB combined. They are flattened into one working directory. The size limit cannot guarantee a particular token count. Stay well within the context window. The input and transcript remain on disk, so use public examples and keep private work separate.
+For 9B use the dashboard's Start 9B chat button and `--model 9b`. To try Aider change `--client` to `aider`. Inputs must be UTF-8 text with distinct simple names, up to six files and 24 KB combined. They are flattened into one working directory. The size limit cannot guarantee a particular token count. Stay well within the context window. The input and transcript remain on disk, so use public examples and keep private work separate.

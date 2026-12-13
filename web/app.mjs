@@ -161,7 +161,7 @@ function sidebar() {
           ? chatLink +
             `<button aria-label="Stop Qwen" data-do="stop" data-tip="Stop Qwen and release its GPU memory.">${icon('power')}</button>`
           : canStart
-            ? btn('start', 'Start Qwen', 'play')
+            ? btn('start', 'Start 9B chat', 'play')
             : esc(state.chat)
   const markup = `<div class="row">${control}</div>`
   if ($('server').dataset.last !== markup) {

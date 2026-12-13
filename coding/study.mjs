@@ -7,7 +7,7 @@ import { createServer } from 'node:net'
 import { dirname, resolve, join, basename } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { runTrial, policy } from './runner.mjs'
+import { runTrial, policy, checkClients } from './runner.mjs'
 import { pack } from './pack.mjs'
 
 const root = import.meta.dirname
@@ -240,6 +240,7 @@ export async function study(file, execute) {
   if (!process.env.GAUGE_TOOLS) throw Error('Set GAUGE_TOOLS first. See coding/INSTALL.md.')
   if (!['win32', 'linux'].includes(process.platform))
     throw Error('This runner uses Linux isolation or WSL2. The portable benchmark CLI is in native/.')
+  console.log(checkClients())
   const version = spawnSync(exe, ['--version'], {
     timeout: 15000,
     windowsHide: true,
@@ -297,8 +298,13 @@ export async function study(file, execute) {
 
 if (import.meta.main) {
   const { values } = parseArgs({
-    options: { config: { type: 'string' }, execute: { type: 'boolean' } },
+    options: { config: { type: 'string' }, execute: { type: 'boolean' }, check: { type: 'boolean' } },
   })
-  if (!values.config) throw Error('Pass --config path/to/study.json')
-  await study(values.config, values.execute)
+  if (values.check) {
+    if (values.execute || values.config) throw Error('Use --check alone for an offline check.')
+    console.log(checkClients())
+  } else {
+    if (!values.config) throw Error('Pass --config path/to/study.json')
+    await study(values.config, values.execute)
+  }
 }
