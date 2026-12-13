@@ -2,14 +2,15 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { policy } from './runner.mjs'
-import { validateTrials } from '../web/coding-data.mjs'
+import { score, validateTrials } from '../web/coding-data.mjs'
 const root = import.meta.dirname
 const read = (file) => readFile(file, 'utf8')
 const json = async (file) => JSON.parse(await read(file))
 const sha = (text) => createHash('sha256').update(text).digest('hex')
 const plainId = (s) => typeof s === 'string' && /^[a-z0-9][a-z0-9_-]{0,35}$/.test(s)
 
-async function manifest(id) {
+export async function manifest(id) {
+  if (!plainId(id)) throw Error('Invalid task ID')
   const path = join(root, 'tasks', id)
   const task = await json(join(path, 'task.json'))
   const inputs = {}
@@ -25,6 +26,8 @@ async function manifest(id) {
 
 export function readTap(tap, names) {
   const rows = [...tap.matchAll(/^(not ok|ok) (\d+) - (.+)$/gm)]
+  if (new Set(rows.map((m) => Number(m[2]))).size !== rows.length)
+    throw Error('Duplicate test number in TAP')
   return names.map((name, i) => {
     const actual = rows.find((m) => +m[2] === i + 1 && m[3].trim() === name)
     return actual ? actual[1] === 'ok' : null
@@ -74,6 +77,8 @@ async function attempt(dir, task, round, model, client) {
     if (entry[suite].filter(Boolean).length !== row[suite].passed)
       throw Error('Unexpected test name or count in ' + dir)
   }
+  if (score(entry, task).solved !== row.pass)
+    throw Error('Process exit and per-test results disagree in ' + dir)
   return entry
 }
 

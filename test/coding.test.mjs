@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { constrain, telemetry } from '../coding/runner.mjs'
 import { plan, engineFlags } from '../coding/study.mjs'
-import { readTap } from '../coding/pack.mjs'
+import { readTap, manifest } from '../coding/pack.mjs'
 import { withinBudget, validateTrials, summarize, median, workload } from '../web/coding-data.mjs'
 import { lineDiff } from '../web/coding.mjs'
 import sample from '../web/coding-sample.mjs'
@@ -142,8 +142,15 @@ test('accounts for streaming tools and an independent final usage frame', () => 
   assert.equal(telemetry(JSON.stringify({ usage, timings }), false).readMs, 15)
 })
 test('a syntax error never counts as a one-test assignment', () => {
+  assert.throws(() => readTap('ok 1 - a\nnot ok 1 - a\n', ['a']), /Duplicate/)
   assert.deepEqual(readTap('not ok 1 - public.mjs\n1..1', ['a', 'b']), [null, null])
   assert.deepEqual(readTap('ok 1 - a\nnot ok 2 - b\n', ['a', 'b']), [true, false])
+})
+test('bundled task inputs and graders match their recorded fingerprints', async () => {
+  await assert.rejects(manifest('../test'), /Invalid task/)
+  for (const task of [...sample.tasks, ...regression.tasks]) {
+    assert.deepEqual(await manifest(task.id), task)
+  }
 })
 test('matrix validates the task fingerprint and rejects duplicate and warm starts', () => {
   assert.equal(validateTrials(sample), sample)

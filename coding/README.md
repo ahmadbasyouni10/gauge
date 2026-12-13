@@ -27,6 +27,8 @@ The first command checks the plan, without starting a process or transferring we
 
 ## Check the evidence
 
+With the [isolated client tooling](INSTALL.md) installed and `GAUGE_TOOLS` set, run `node coding/verify.mjs`. This regrades the two bundled studies in new directories. It checks fixture fingerprints, every recorded test outcome and whole-suite success without an inference server or GPU. It skips attempts that ran out of budget. The verifier accepts no external reports. This verifies the stored edits, not the origin of the model output or the timing measurements.
+
 For a portable, interactive copy of a new experiment run `node server/report.mjs Baseline.json review.html --study runs/example/coding.json`. Replace the last path with your own report. The file opens on **Saved study**. The two built-in studies remain available as examples. The Overview tab uses the separate inference snapshot you passed as the first argument. Replace `Baseline.json` if you also measured throughput locally. The coding report can contain source code. Review it before sharing.
 
 Run `node coding/tasks/check.mjs` and `node --test coding/tasks/references.mjs`. Read a candidate under `runs/coding/<study>/<model>-r1/<task>-<client>/grade`. The corresponding client log, TAP transcripts and result.json stay local. A budget abort may have no usable final patch. The browser exports original task source, candidate edits, test names, model fingerprints and timings. Inspect this before distributing results. Raw prompts from third-party tools, user paths, chat histories and system credentials are excluded from the bundled sample.
