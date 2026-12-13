@@ -1,0 +1,55 @@
+# What does a repeated prompt cost?
+
+**Question.** After a coding tool returns a test log, how much time can the server save by reusing the preceding request?
+
+## First run
+
+Finish gaming first. Start **one** local llama.cpp server with one slot and at least 8K context. Finish any active chat before measuring. This replay replaces cached tokens in slot zero and leaves the model loaded. It uses a hardcoded arithmetic test, no private code, and executes no model output.
+
+Double-click **Replay.cmd**. Select the active port and Quick. Or from the Bench folder with Node.js 24 run
+
+```powershell
+node lab/replay.mjs --dry-run
+node lab/replay.mjs --port 8080 --save
+node lab/replay.mjs --port 8081 --matrix --repeats 3 --save
+```
+
+The last command is an optional larger experiment for a separate server on 8081. The dry run performs no network requests. With `--save`, the summary prints to the console and raw records go to `runs/replays/`. Without it, stdout is JSON. These files use a separate schema from the throughput dashboard.
+
+## Read the experiment
+
+```text
+Cold seed → replay with reuse off → grade answer and record times
+Cold seed → replay with reuse on  → grade answer and record times
+                                    ↓
+                    compare identical replay inputs
+```
+
+Each seed requests one token with prefix reuse disabled. Each replay inserts a fixed assistant turn, then a simulated tool result as a user message. The model must answer exactly `45` for `price(6) = 6 × 7 + 3`. This isolates prompt processing from tool execution. The suite does not measure a real agent's coding ability. Turning off prefix reuse still allows KV caching within an individual generation.
+
+Quick sends four chat requests. Matrix sends 32 per repeat across all four factors. Every second repeat reverses the off/on order.
+
+| Factor | Controlled difference |
+|---|---|
+| Prefix reuse | `cache_prompt` false or true on the measured request |
+| System instruction | Keep the first word or change Alpha to Beta between seed and replay |
+| Log | Return the failing test alone or prepend roughly 1,024 tokens of unrelated passing tests |
+| Prior depth | Add zero or roughly 4,096 tokens of synthetic code comments to both turns |
+
+The depth and log settings are padding targets. Chat formatting and token boundaries change actual lengths. Use `cacheTokens + promptTokens` for the measured input count. [llama.cpp documents the counters and cache controls](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md).
+
+**Read a pair in this order.**
+
+1. Check `comparable` and `passBoth`. Missing timing fields, unexpected warm seeds, cache hits while disabled or different input sizes invalidate the comparison. Never count an incorrect output as a win.
+2. Check `hit`. Zero reuse on an enabled request is possible. Without a positive control hit on a stable long prefix, investigate server support, cache eviction and competing requests before drawing conclusions.
+3. Read `prefillSavedMs` and `wallSavedMs`. Both subtract the enabled time from the disabled time. A positive number means time saved. Wall time covers one complete HTTP replay including generation, excluding the seed, and can move in either direction.
+4. Inspect per-request `rows` for cached, newly evaluated and generated token counts. Repeat at least three times and compare medians. Keep build, model hash, quantization, GPU placement and other desktop load consistent.
+
+## Comparing actual harnesses next
+
+For an agent comparison, fix the model and change the software that decides which files to read and tools to invoke. Start with [OpenCode](https://opencode.ai/docs/) and [Aider](https://aider.chat/docs/install.html). Install each from its official guide and record its version. Use disposable copies of the same small public fixture, isolated from credentials. Keep a hidden grader outside both copies.
+
+- **OpenCode.** Use its [custom provider recipe](https://opencode.ai/docs/providers/#custom) with provider ID `local`, base URL `http://127.0.0.1:8080/v1` and model ID `local-qwen`. Select `local/local-qwen`. Check `opencode run --help` for the installed version's model flag and use [noninteractive run mode](https://opencode.ai/docs/cli/).
+- **Aider.** In a fresh shell, set session-only `$env:OPENAI_API_BASE='http://127.0.0.1:8080/v1'` and `$env:OPENAI_API_KEY='local'`. Use [OpenAI-compatible routing](https://aider.chat/docs/llms/openai-compat.html) with [scripted mode](https://aider.chat/docs/scripting.html), for example `aider --model openai/local-qwen --message "Fix the cart total bug" cart.js`. Provide both harnesses the same initial file list. Confirm the local endpoint and model from server logs.
+
+Run one task per fresh copy. Alternate which harness goes first. Fix wall deadline, tool access, total generation budget and starting cache conditions. Score the final repository with the same hidden tests and record failed runs, timeouts, tool calls, total tokens, cache hits and total wall time. Compare solo versus planner plus implementer separately with the same combined budget. A one-slot server serializes simultaneous model requests. This is a coordination experiment, not a concurrency benchmark.
