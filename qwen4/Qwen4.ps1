@@ -16,7 +16,7 @@ $manifest = Get-Content "$PSScriptRoot\files.json" -Raw | ConvertFrom-Json
 $weights = Join-Path $dir $manifest.files[0].target
 $origin = 'http://127.0.0.1:8081'
 $common = @('-ngl','99','--n-cpu-moe',"$CpuExperts",'-fa','on','-ctk','q8_0','-ctv','q8_0')
-$reasoning = if ($Action -eq 'Replay') { '--reasoning','off' } else { '--reasoning-effort','low' }
+$reasoning = if ($Action -eq 'Replay') { '--reasoning','off','--cache-ram','0' } else { '--reasoning-effort','low' }
 $chatArgs = $common + @('-a','local-qwen4','-c','8192','-np','1') + $reasoning +
     @('--offline','--host','127.0.0.1','--port','8081','--cors-origins',$origin,'--no-agent')
 $depths = if ($Sweep) { '0,4096,8192,16384' } else { '0' }

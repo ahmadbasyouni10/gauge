@@ -1,3 +1,4 @@
+import { comparablePair, trialStatus } from '../web/replay-data.mjs'
 import { parseArgs } from 'node:util'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -23,12 +24,12 @@ export function conditions(matrix, repeats) {
   return cases
 }
 
-function localClient(port, send) {
+export function localClient(port, send, deadline = Infinity) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid loopback port.')
   return async (path, body) => {
     const response = await send('http://127.0.0.1:' + port + path, {
       redirect: 'error',
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(Math.max(0, Math.min(120_000, deadline - Date.now()))),
       method: body ? 'POST' : 'GET',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -80,22 +81,18 @@ const ms = (value) => (Number.isFinite(value) && value >= 0 ? round(value) : nul
 function observation(scenario, cold, measured, wallMs) {
   const timings = measured.timings ?? {}
   const seedCache = count(cold.timings?.cache_n)
+  const seedTokens = count(cold.timings?.prompt_n)
   const cacheTokens = count(timings.cache_n)
   const promptTokens = count(timings.prompt_n)
   const decodeTokens = count(timings.predicted_n)
   const prefillMs = ms(timings.prompt_ms)
   const decodeMs = ms(timings.predicted_ms)
-  const incomplete = [seedCache, cacheTokens, promptTokens, decodeTokens, prefillMs, decodeMs].includes(
-    null,
-  )
-  const unexpectedHit = seedCache > 0 || (!scenario.cache && cacheTokens > 0)
-  const status = unexpectedHit ? 'contaminated' : incomplete ? 'unverified' : 'measured'
   const answer = measured.choices?.[0]?.message?.content
   if (typeof answer !== 'string') throw Error('Missing assistant answer.')
-  return {
+  const row = {
     ...scenario,
-    status,
     seedCache,
+    seedTokens,
     cacheTokens,
     promptTokens,
     decodeTokens,
@@ -105,13 +102,13 @@ function observation(scenario, cold, measured, wallMs) {
     answer: answer.trim(),
     pass: answer.trim() === '45',
   }
+  return { ...row, status: trialStatus(row) }
 }
 
 function compare(pair) {
   const on = pair.find((r) => r.cache)
   const off = pair.find((r) => !r.cache)
-  const comparable =
-    pair.every((r) => r.status === 'measured') && on.cacheTokens + on.promptTokens === off.promptTokens
+  const comparable = comparablePair(on, off)
   const { repeat, depth, system, tool } = on
   return {
     repeat,

@@ -96,3 +96,21 @@ test('strict grading rejects prose and failures are explicit', async () => {
     /404/,
   )
 })
+test('rejects apparently fast replies that reuse more than the preceding seed', async () => {
+  const { send } = fixture((r, req) => {
+    if (req.max_tokens === 1) r.timings.prompt_n = 53
+  })
+  const report = await run({}, send)
+  assert.equal(report.rows[1].status, 'contaminated')
+  assert.equal(report.pairs[0].prefillSavedMs, null)
+})
+test('a changed first word cannot legitimately reuse the entire preceding turn', async () => {
+  const { send } = fixture((r, req) => {
+    if (req.cache_prompt) {
+      r.timings.cache_n = 60
+      r.timings.prompt_n = 40
+    }
+  })
+  const { pairs } = await run({ matrix: true }, send)
+  assert.ok(pairs.every((p) => p.comparable === (p.system === 'stable')))
+})
