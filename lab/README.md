@@ -1,5 +1,7 @@
 # What does a repeated prompt cost?
 
+For measured OpenCode and Aider results, see [the separate coding study](../coding/README.md). The replay here isolates prefix reuse.
+
 **Question.** After a coding tool returns a test log, how much time can the server save by reusing the preceding request?
 
 ## First run

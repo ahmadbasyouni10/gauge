@@ -1,14 +1,24 @@
 # Gauge
 
-Measure how a local language model responds as its context fills. Compare runs with your everyday applications open and closed.
+Choose a local coding setup using measured results. Gauge compares patches against tests, times the full editing workflow and shows where an inference engine spends its time.
 
-## Start here
+## Try it without a GPU
+
+From the project root run `node server/report.mjs Baseline.json Gauge.html --coding` with Node 24. Open `Gauge.html` in your browser. The offline report contains both studies and the field guide. Nothing needs to run in the background.
+
+On one RTX 3060 workstation, Qwen4-35B-A3B with OpenCode solved 6 of 10 attempts. With Aider it solved 5 of 10 and delivered more correct edits within 20 seconds. Both Qwen3.5-9B configurations scored 0 of 10. These were five small JavaScript tasks run twice. A separate Gauge regression had two successful OpenCode repairs with Qwen4. Review the failures and try your own workload before choosing.
+
+- [Study protocol](coding/README.md) and [client installation](coding/INSTALL.md) cover the CLI runs, constraints and grading.
+- [Engineering decisions](docs/engineering.md) explain the experiment design and what to test next.
+- [Native CLI](native/README.md) covers machine discovery and benchmarking. [Model discovery](docs/discovery.md) explains the shortlist. [CUDA exercise](cuda/README.md) measures device memory reads separately.
+
+## Live workspace on Windows
 
 Double-click **Gauge.cmd** to open [the live workspace](http://127.0.0.1:4317/). Qwen runs separately at [port 8080](http://127.0.0.1:8080/). Closing the browser leaves both processes running. Use the power button next to **Open chat** to unload Qwen.
 
 - **Overview** shows recorded speeds alongside current hardware readings. Hover, focus or tap an info icon or chart point. The recorded example generated 54.80 tokens/s at depth zero and 50.48 at 16K. Dividing those speeds gives 92.1% retained.
 - **Run history** compares measured speeds at shared depths. Open one run and compare another against it. Check the engine build, model, hardware and test settings before drawing conclusions.
-- **Model finder** screens six GGUF variants with an approximate memory budget. Trial order is a suggestion. Accuracy and fit need testing.
+- **Model finder** screens GGUF variants with an approximate memory budget. Trial order is a suggestion. Accuracy and fit need testing.
 - **Web tools** sends your explicit search to a public GitHub or Hugging Face index. Select public metadata to include in a local Qwen question. The model sees those records only. Check the linked sources before relying on a generated citation.
 - **Cache lab** shows how prefix reuse affects reading time and total latency. [Run the experiment](lab/README.md) or load a JSON replay from `runs/replays/`. The bundled example uses Qwen4 and a simulated tool response.
 - **Field guide** walks through the numbers, a code review checklist, hardware choices, agent comparisons and the [proposed upstream test](docs/upstream.md). Open `Field-guide.html` for an offline copy.
@@ -48,16 +58,9 @@ Report.html is a portable offline snapshot. Live controls, machine monitoring an
 
 Start reading the [HTTP routes](server/app.mjs), [Windows adapter](server/runtime.mjs), [measurement formulas](web/data.mjs), [model budgets](web/planner.mjs), [chart renderer](web/plot.mjs) or [interface](web/app.mjs). The [Inter font](web/Inter-LICENSE.txt) and [Lucide icons](web/Lucide-LICENSE.txt) are bundled locally.
 
-## Build plan and ownership
+## Roadmap
 
-| Milestone | Your experiment | Engineering work | Exit test |
-|---|---|---|---|
-| 1. Establish a baseline | Compare Quiet and Desktop | Windows runner and offline viewer | Reproduce the same settings and inspect raw samples |
-| 2. Select candidates | Pick C++, web or repository fixes and set a time budget | Build a Rust CLI with CPU, OS, RAM and GPU probes behind separate interfaces | Explain why each candidate was kept or skipped on two different machines |
-| 3. Tune placement | Compare 9B Q4 and Q8, then a larger MoE | Sweep GPU layers, CPU experts, KV precision and depth within limits | Record OOM, cancellation and timeout as distinct outcomes |
-| 4. Evaluate correctness | Write five small tasks with reference solutions | Run generated solutions in disposable, isolated environments with hidden tests, no credentials, restricted network and deadlines | Correct reference passes and a deliberately broken solution fails |
-| 5. Evaluate agents | Replay a repository repair through OpenCode | Record steps, input tokens reused, tool latency, retries, pass rate and time to success | Hold model and tasks fixed while varying prefix reuse or harness |
-| 6. Compare engines | Finish the toy and implement one real architecture | Add a compatible runtime adapter and compare against llama.cpp | Match reference logits within a declared tolerance before optimizing |
+Test the native CLI on additional machines, extend the grading suite to multiple languages and add an independently sandboxed test-and-repair loop. Use a separate experiment for tool access, multi-agent delegation or changes in context depth. Compare each against its single-client control.
 
 ## How recommendations should work
 

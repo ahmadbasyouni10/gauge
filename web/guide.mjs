@@ -1,3 +1,4 @@
+import { lessons } from './learn.mjs'
 import checkoutRun from './checkout-run.mjs'
 import { exercise } from './checkout.mjs'
 import { get, stages, num, duration, durationSeconds, retained } from './data.mjs'
@@ -13,7 +14,17 @@ const goals = [
   'Trace one result from llama-bench through JSON into the chart.',
   'Stop local chat when you finish and check the change in GPU memory.',
 ]
-const chaptersBySlug = ['read', 'spread', 'code', 'models', 'agents', 'patch']
+const chaptersBySlug = [
+  'read',
+  'spread',
+  'code',
+  'models',
+  'agents',
+  'patch',
+  'setup',
+  'evaluate',
+  'study',
+]
 export function teach(root, run) {
   const ds = stages(run),
     read = get(run, 0, 0),
@@ -27,7 +38,7 @@ export function teach(root, run) {
   const chapters = [
     [
       'Read a run',
-      `<p class="lead">How long does it take the model to read your prompt and write a reply?</p>
+      `<p class="lead">How long does it take the model to read your prompt and write a reply?</p><p>New here? <a href="#guide/setup">Set up a computer</a> · <a href="#guide/evaluate">Read the coding results</a> · <a href="#guide/study">Study the systems</a></p>
     ${flow('Split text<br><b>Tokens</b>', 'Read input<br><b>Prefill</b>', 'Reuse work<br><b>KV cache</b>', 'Write output<br><b>Decode</b>')}
     <details><summary>Why keep a key/value cache?</summary>
 <p>Imagine adding one line to a 500-line file. At each ordinary attention layer the new token produces a query, key and value. A query scores earlier keys. Those scores determine how much each stored value contributes. Keeping old keys and values avoids computing them again. Recomputing the same history correctly should give equivalent results within numerical precision. A cache alone doesn’t make the model smarter.</p>
@@ -89,7 +100,7 @@ node --test</pre>`,
     <div class="worksheet"><p>Example task</p><pre>function price(n) { return n * 7 + 3 }
 assert.equal(price(6), 44)</pre><details><summary>What should the grader accept?</summary><p>Exactly 45. Check correctness and identical input lengths before comparing timings. Positive time saved means reuse was faster for that pair.</p></details></div>
     <p>The matrix varies stable or changed system prompts, short or long tool outputs, no extra padding or roughly 4K tokens, and reuse off or on. Two requests per condition × 16 conditions = 32 calls per repetition. Open <a href="#lab">Cache lab</a> to inspect the recorded Qwen4 experiment. Switch between a stable and changed prompt. Check how many tokens the model reused.</p>
-    <h3>2. Compare real harnesses</h3><p>Install ${link('https://opencode.ai/docs/', 'OpenCode')} and ${link('https://aider.chat/docs/install.html', 'Aider')} in separate test environments. Connect both to the same model and give each a clean copy of the same small public repository. Run identical hidden tests outside both copies. See <code>lab/README.md</code> for the settings.</p>
+    <h3>2. Compare real harnesses</h3><p>Gauge ran both clients on five JavaScript maintenance tasks. <a href="#coding">Inspect their code and results</a>. To repeat it, install ${link('https://opencode.ai/docs/', 'OpenCode')} and ${link('https://aider.chat/docs/install.html', 'Aider')} in separate test environments. Connect both to the same model and give each a clean copy of the same small public repository. Run identical hidden tests outside both copies. See <code>lab/README.md</code> for the settings.</p>
     <h3>3. Compare solo and team runs</h3><p>Give the entire team the same deadline and total token budget as the solo agent. Record failures, retries, tool calls, cached tokens and elapsed time. With one server slot, requests queue. The planner needs to prevent enough mistakes to justify extra latency.</p>
     <div class="worksheet" id="checkout"></div>
     <p>Run <code>node lab/checkout.mjs --prepare</code> in the Bench folder to create separate task copies for OpenCode and Aider. The grader stays outside those copies. Use <code>lab/README.md</code> for the commands.</p>`,
@@ -116,6 +127,7 @@ assert.equal(price(6), 44)</pre><details><summary>What should the grader accept?
     <p>The patch applied cleanly to the inspected workflow. A Windows CPU fixture passed and five corrupted outputs failed. Full upstream Ubuntu CI is outstanding. No pull request has been submitted.</p>`,
     ],
   ]
+  chapters.push(...lessons)
   root.innerHTML = `<div class="heading"><div class="eyebrow">Gauge / Field guide</div><h1>Inside one benchmark</h1></div>
     <div class="book"><nav class="chapters" aria-label="Guide chapters">${chapters.map(([title], i) => `<button data-chapter="${i}"><span>0${i + 1}</span> ${title}</button>`).join('')}</nav>
     <article class="panel lesson" id="lesson"></article></div>`

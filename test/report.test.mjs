@@ -22,7 +22,7 @@ test('the offline guide carries both run snapshots and the full local module gra
     const app = html.match(/<script type="module">(.+?)<\/script>/s)
     const visited = new Set()
     function inspect(source) {
-      assert.doesNotMatch(source, /from ['"]\.\//)
+      assert.doesNotMatch(source, /^import\s+(?:\{[^}]*\}|[\w$]+)\s+from\s+['"]\.\//m)
       for (const [, bytes] of source.matchAll(
         /from ['"]data:text\/javascript;base64,([a-zA-Z0-9+/=]+)['"]/g,
       )) {

@@ -1,3 +1,5 @@
+import { machineControl } from './machine.mjs'
+import { coding } from './coding.mjs'
 import { mountDiscovery } from './discovery.mjs'
 import { replay } from './replay.mjs'
 import example from './sample.mjs'
@@ -44,6 +46,7 @@ const statusDot = (on) => `<span class="dot ${on ? 'on' : ''}"></span>`
 const chatLink = `<a class="btn" href="http://127.0.0.1:8080/" target="_blank" rel="noreferrer">Open chat ${icon('arrow-up-right')}</a>`
 const tabs = {
   overview: ['layout-dashboard', 'Overview'],
+  coding: ['activity', 'Coding'],
   history: ['history', 'Run history'],
   lab: ['activity', 'Cache lab'],
   models: ['boxes', 'Model finder'],
@@ -397,6 +400,7 @@ function modelFinder() {
       snapshot ? '' : btn('new', 'New benchmark', 'plus', 'primary'),
     ) +
     `<section class="panel"><h2>Trial preferences ${tip('Memory estimates', 'Model file + estimated FP16 cache for one sequence + 1 GiB runtime allowance. Actual allocations vary by engine, hardware and offload strategy.')}</h2>
+    <div id="machineControl" class="stack"></div>
     <div class="stack" id="prefs"><div class="stats">
     ${field('Workload', 'use', opt('code', 'Coding') + opt('agent', 'Coding agent') + opt('chat', 'Chat') + opt('math', 'Math'))}
     ${field('Optimize for', 'priority', opt('balanced', 'Balanced') + opt('speed', 'Small footprint') + opt('quality', 'Task suitability'))}
@@ -404,11 +408,27 @@ function modelFinder() {
     <div class="stats"><label>Available VRAM · GiB<input id="budget" type="number" step=".1" min="0" value="${budget.toFixed(1)}"></label>
     <label>Keep free · GiB<input type="number" id="reserve" min="0" step=".5" value="1"></label>
     <label>Max download · GB<input type="number" id="max" min="0" value="20"></label></div>
-    <p>${snapshot ? 'Offline mode. Enter your available VRAM above. Set available RAM in the inspector below.' : estimate ? 'VRAM starts from the selected run’s pre-test snapshot. Qwen is loaded now.' : 'VRAM starts from the live reading.'} ${snapshot ? '' : 'Using '+num(state?.ram.freeGiB || 0)+' GiB available system memory as an upper bound.'} Adjust the budget for apps you want to keep open.</p></div></section>
+    <p id="memoryNote">${snapshot ? 'Offline mode. Enter your available VRAM above. Set available RAM in the inspector below.' : estimate ? 'VRAM starts from the selected run’s pre-test snapshot. Qwen is loaded now.' : 'VRAM starts from the live reading.'} ${snapshot ? '' : 'Using ' + num(state?.ram.freeGiB || 0) + ' GiB available system memory as an upper bound.'} Adjust the budget for apps you want to keep open.</p></div></section>
     <section class="panel stack" id="discovery"></section>
     <section class="panel stack"><h2 id="count"></h2><p>Trial order is a heuristic. The starter list estimates memory use. Task accuracy needs a measured trial. Links open file details on Hugging Face.</p><div id="matches"></div></section>`
   discovery = mountDiscovery($('discovery'))
-  const ramGiB = state?.ram.freeGiB || 0
+  let ramGiB = state?.ram.freeGiB || 0
+  machineControl($('machineControl'), (machine, gpu) => {
+    ramGiB = machine.ram ?? 0
+    $('budget').value = String(Math.floor((gpu?.free ?? 0) * 10) / 10)
+    const ram = $('discovery').querySelector('[data-ram]')
+    ram.value = String(Math.floor(ramGiB * 100) / 100)
+    ram.dispatchEvent(new Event('input'))
+    $('memoryNote').textContent =
+      'Using the imported snapshot. ' +
+      (gpu
+        ? 'GPU memory rounded down. '
+        : 'Enter available VRAM or select CPU or unified memory below. ') +
+      (machine.ram == null
+        ? 'Enter RAM manually.'
+        : num(machine.ram) + ' GiB RAM available when measured.')
+    update()
+  })
   function update() {
     if ([...$('prefs').querySelectorAll('input')].some((n) => !n.value || !n.validity.valid)) {
       discovery.update(null)
@@ -550,7 +570,16 @@ function route() {
       'Run a local benchmark to get started.',
       btn('new', 'New benchmark', 'plus', 'primary') + btn('import', 'Import', 'upload'),
     )
-  } else ({ overview, history: listRuns, lab, models: modelFinder, research, guide })[tab]()
+  } else
+    ({
+      overview,
+      coding: () => coding($('page')),
+      history: listRuns,
+      lab,
+      models: modelFinder,
+      research,
+      guide,
+    })[tab]()
   window.scrollTo(0, 0)
 }
 function compareTo(run) {
