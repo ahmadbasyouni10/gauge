@@ -14,9 +14,11 @@ node lab/replay.mjs --port 8080 --save
 node lab/replay.mjs --port 8081 --matrix --repeats 3 --save
 ```
 
-The last command is an optional larger experiment for a separate server on 8081. The dry run performs no network requests. With `--save`, the summary prints to the console and raw records go to `runs/replays/`. Without it, stdout is JSON. These files use a separate schema from the throughput dashboard.
+The last command is an optional larger experiment for a separate server on 8081. The dry run performs no network requests. With `--save`, the summary prints to the console and raw records go to `runs/replays/`. Without it, stdout is JSON. Open replay files in Cache lab and throughput files in Run history.
 
 ## Read the experiment
+
+To reproduce the bundled Qwen4 experiment on Windows, start PowerShell 7 in the Bench folder. Run `.\qwen4\Qwen4.ps1 -Action Replay -CpuExperts 29`. This uses the pinned weights with llama.cpp b13171, Q8_0 KV cache, one slot, 8,192 context tokens and reasoning disabled. Wait for port 8081. In a second terminal run `node lab/replay.mjs --port 8081 --matrix --repeats 3 --save`. Use **Cache lab → Import replay** to load the file. Press Ctrl+C in the server terminal when finished. Running other workloads during the experiment may change the results.
 
 ```text
 Cold seed → replay with reuse off → grade answer and record times

@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan', 'Menu', 'Download', 'Verify', 'Bench', 'Chat')]
+    [ValidateSet('Plan', 'Menu', 'Download', 'Verify', 'Bench', 'Chat', 'Replay')]
     [string]$Action = 'Plan',
     [ValidateRange(0, 40)][int]$CpuExperts = 24,
     [ValidateSet('Desktop', 'Busy', 'Quiet')][string]$Scenario = 'Desktop',
@@ -16,8 +16,9 @@ $manifest = Get-Content "$PSScriptRoot\files.json" -Raw | ConvertFrom-Json
 $weights = Join-Path $dir $manifest.files[0].target
 $origin = 'http://127.0.0.1:8081'
 $common = @('-ngl','99','--n-cpu-moe',"$CpuExperts",'-fa','on','-ctk','q8_0','-ctv','q8_0')
-$chatArgs = $common + @('-a','local-qwen4','-c','8192','-np','1','--reasoning-effort','low',
-    '--offline','--host','127.0.0.1','--port','8081','--cors-origins',$origin,'--no-agent')
+$reasoning = if ($Action -eq 'Replay') { '--reasoning','off' } else { '--reasoning-effort','low' }
+$chatArgs = $common + @('-a','local-qwen4','-c','8192','-np','1') + $reasoning +
+    @('--offline','--host','127.0.0.1','--port','8081','--cors-origins',$origin,'--no-agent')
 $depths = if ($Sweep) { '0,4096,8192,16384' } else { '0' }
 $benchArgs = $common + @('-p','512','-n','128','-d',$depths,'-r','3','-o','json')
 
@@ -117,7 +118,7 @@ if ($Action -ne 'Verify') {
         (!$AllowGaming -and (Get-Process -Name cod -ErrorAction SilentlyContinue))) {
         throw 'Finish gaming and stop any llama.cpp server or benchmark first. No process was closed.'
     }
-    if ($Action -eq 'Chat' -and (Get-NetTCPConnection -LocalPort 8081 -State Listen -ErrorAction SilentlyContinue)) {
+    if ($Action -in 'Chat','Replay' -and (Get-NetTCPConnection -LocalPort 8081 -State Listen -ErrorAction SilentlyContinue)) {
         throw 'Port 8081 is occupied.'
     }
 }

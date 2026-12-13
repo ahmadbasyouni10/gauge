@@ -16,10 +16,12 @@ choice /c 12Q /m "1 Qwen 9B on 8080, 2 Qwen4 on 8081, Q quit"
 if errorlevel 3 exit /b 0
 if not errorlevel 1 exit /b 0
 if errorlevel 2 set "PORT=8081"
-choice /c 12Q /m "1 Quick pair (4 requests), 2 Full matrix (32 requests), Q quit"
-if errorlevel 3 exit /b 0
+choice /c 123Q /m "1 Quick pair (4 requests), 2 Full matrix (32 requests), 3 Three repeats (96 requests), Q quit"
+if errorlevel 4 exit /b 0
 if not errorlevel 1 exit /b 0
-if errorlevel 2 (
+if errorlevel 3 (
+    "%NODE%" replay.mjs --port %PORT% --save --matrix --repeats 3
+) else if errorlevel 2 (
     "%NODE%" replay.mjs --port %PORT% --save --matrix
 ) else (
     "%NODE%" replay.mjs --port %PORT% --save
