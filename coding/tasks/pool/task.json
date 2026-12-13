@@ -1,0 +1,9 @@
+{
+  "id": "pool",
+  "title": "Cancel queued work without stealing a slot",
+  "kind": "Concurrency",
+  "description": "Extend a bounded async scheduler with priorities and cancellation for work that has not started.",
+  "tags": ["JavaScript", "Promises", "Cancellation"],
+  "prompt": "Extend createPool(limit) in pool.mjs. It returns submit(run, { priority = 0, signal } = {}) which always returns a Promise. The limit is a positive integer. Start run() synchronously when a slot is available. Otherwise queue it. Take highest numeric priority first, FIFO on ties. Never preempt running work. If the optional AbortSignal is already aborted or aborts while queued, reject immediately with signal.reason, never run that job and never free an occupied slot. Ignore aborts after starting. Forward values, synchronous throws and async failures unchanged. Refill freed slots before the next event loop turn. Public tests are in public.mjs.",
+  "editable": ["pool.mjs"]
+}

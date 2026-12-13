@@ -1,0 +1,9 @@
+{
+  "id": "lru",
+  "title": "Add expiration to an LRU cache",
+  "kind": "Feature",
+  "description": "Add per-entry expiry to a bounded cache while preserving recency and falsy hits.",
+  "tags": ["JavaScript", "Caching", "Clock injection"],
+  "prompt": "Extend createCache in cache.mjs to accept an optional clock function now (default Date.now) and set(key, value, ttlMs) with an optional nonnegative lifetime in milliseconds. A write replaces any old lifetime. Omitted ttlMs means no expiry. Zero removes the entry. At or after its deadline an entry counts as absent, including for capacity checks. Evict expired entries before evicting the least recently used live entry. Reads refresh recency but never extend a deadline. Preserve the current API and support capacity zero. Assume nonnegative integer capacity and a nondecreasing clock. Use no timers. Public tests are in public.mjs.",
+  "editable": ["cache.mjs"]
+}

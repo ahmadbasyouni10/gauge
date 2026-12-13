@@ -1,0 +1,9 @@
+{
+  "id": "csv",
+  "title": "Parse streamed CSV across chunk boundaries",
+  "kind": "Parsing",
+  "description": "Preserve quoted data, escaped quotes and incomplete line endings as chunks arrive.",
+  "tags": ["JavaScript", "Streaming", "State machines"],
+  "prompt": "Extend createReader() in csv.mjs. Every write(chunk) must return newly completed rows immediately, as arrays of untrimmed strings. Outside quotes, comma separates fields and LF or CRLF ends a row. A blank line is one empty field. A field can start with a double quote. Inside it, preserve commas and line breaks exactly, and decode doubled quotes as one quote. Chunks can split anywhere, even between doubled quotes or CR and LF. A closing quote must be followed by a delimiter, row ending or EOF. Throw SyntaxError for a quote inside an unquoted field, junk after a closing quote, bare CR outside quotes or unterminated quotes, by finish() at latest. finish() is called once and returns any remaining unterminated row, including trailing empty fields. Empty input or a final row ending adds no extra row. Public tests are in public.mjs.",
+  "editable": ["csv.mjs"]
+}

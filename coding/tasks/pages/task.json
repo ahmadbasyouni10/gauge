@@ -1,0 +1,9 @@
+{
+  "id": "pages",
+  "title": "Sync a paginated change feed",
+  "kind": "Integration",
+  "description": "Follow opaque cursors, bound retries and merge conflicting revisions in order.",
+  "tags": ["JavaScript", "Async I/O", "Deduplication"],
+  "prompt": "Finish syncFeed(fetchPage) in sync.mjs and mergeRows(rows) in merge.mjs. Fetch pages sequentially starting with cursor null. A page is { rows, next }, where only next === null ends the feed. Empty strings are valid cursors. Before following a repeated cursor, throw an Error with message 'Cursor cycle'. Retry a failed fetch once on the same cursor only if error.retryable === true. Each page gets its own retry. Propagate all other failures unchanged. Return mergeRows over all rows, including duplicates within one page. Each row has a string id and integer revision. Keep one whole row per id, with the highest revision, breaking ties in favor of the last occurrence. Keep ids in first-seen order. Do not mutate the input. Preserve both exports. Public tests are in public.mjs.",
+  "editable": ["merge.mjs", "sync.mjs"]
+}

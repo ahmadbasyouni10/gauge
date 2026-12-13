@@ -1,0 +1,9 @@
+{
+  "id": "intervals",
+  "title": "Fix timeline merging",
+  "kind": "Bug fix",
+  "description": "Repair a calendar’s timeline union without changing the source meetings.",
+  "tags": ["JavaScript", "Intervals", "Immutability"],
+  "prompt": "Fix mergeBusy in ranges.mjs. It receives unsorted [start, end) pairs of integer timestamps with start < end. Return the union as sorted pairs. Merge overlaps and touching ranges, including chains and nested ranges. Do not mutate the input or reuse input pairs in the result. Keep the existing API. The public tests are in public.mjs.",
+  "editable": ["ranges.mjs"]
+}
