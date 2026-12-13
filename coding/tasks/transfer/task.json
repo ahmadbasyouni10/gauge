@@ -1,0 +1,9 @@
+{
+  "id": "transfer",
+  "title": "Reject impossible cache hits in Gauge",
+  "kind": "Project transfer",
+  "description": "Reconstruct a real replay validation defect from the first Qwen4 experiment.",
+  "tags": ["JavaScript", "Gauge", "Measurement validity"],
+  "prompt": "Fix replay-data.mjs. Gauge reported 5,232 reused tokens after a 4,150-token seed. Preserve the trialStatus and comparablePair APIs and existing checks. Missing or invalid counters and timings stay 'unverified'. A valid seedTokens count must be positive. A replay is 'contaminated' if cacheTokens exceeds seedTokens. When system === 'changed', only the fixed header can match, at most 32 tokens. Stable prompts can reuse the entire seed. Imported status labels may be stale. comparablePair(on, off) must require stored and recomputed 'measured' statuses for both rows, equal seed lengths and equal total inputs. Public tests are in public.mjs.",
+  "editable": ["replay-data.mjs"]
+}

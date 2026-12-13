@@ -10,6 +10,7 @@ const expected = {
   lru: { public: [2, 3], hidden: [3, 6] },
   pages: { public: [1, 3], hidden: [2, 7] },
   pool: { public: [1, 3], hidden: [3, 6] },
+  transfer: { public: [1, 3], hidden: [2, 8] },
 }
 const folders = readdirSync(tasks, { withFileTypes: true })
   .filter((d) => d.isDirectory() && !d.name.startsWith('.'))

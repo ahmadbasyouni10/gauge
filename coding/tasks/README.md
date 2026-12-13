@@ -1,6 +1,6 @@
 # Small JavaScript maintenance tasks
 
-These five fixtures exercise distinct edits. Each starts with working behavior worth preserving, visible failures and held-out cases. The baseline already passes 17 of the 45 checks. A useful result fixes the remaining failures without introducing regressions.
+The five primary fixtures exercise distinct edits. Each starts with working behavior worth preserving, visible failures and held-out cases. The baseline already passes 17 of the 45 checks. A useful result fixes the remaining failures without introducing regressions.
 
 | Task | Files to edit | Initial public | Initial held-out | Reference |
 |---|---:|---:|---:|---:|
@@ -9,6 +9,14 @@ These five fixtures exercise distinct edits. Each starts with working behavior w
 | [Change feed](pages/task.json) | 2 | 1/3 | 2/7 | 10/10 |
 | [Async worker pool](pool/task.json) | 1 | 1/3 | 3/6 | 9/9 |
 | [Streaming CSV](csv/task.json) | 1 | 1/3 | 2/6 | 9/9 |
+
+## Separate project transfer task
+
+[Reject impossible cache hits](transfer/task.json) asks whether a configuration can apply its skills to a real Gauge defect. Report this task separately from the five primary tasks. Its starter passes **1/3 public and 2/8 held-out checks**. The [reference](transfer/reference/replay-data.mjs) is a snapshot of [Gauge’s validator](../../web/replay-data.mjs) and passes all 11.
+
+The [first sweep](../../lab/README.md) reported 5,232 cached tokens after a 4,150-token seed. The starter reconstructs the defect by removing the seed checks, changed-prompt guard and validation of imported rows. It preserves the original API. An edit must catch excess reuse while accepting a stable prompt that reuses the entire seed. When the first word changes, the suite allows up to 32 shared header tokens, bounded by the seed length. This limit belongs to the Alpha/Beta experiment. Different templates may require a different bound.
+
+To try it yourself, copy only `transfer/fixture/` to a scratch directory, read the issue in `transfer/task.json`, then run `node --test public.mjs` there. Inspect the held-out tests and reference only after your attempt.
 
 ## Reproduce the checks
 
