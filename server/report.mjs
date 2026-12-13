@@ -1,12 +1,34 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile, stat } from 'node:fs/promises'
+import { parseArgs } from 'node:util'
+import { resolve } from 'node:path'
+import { validateTrials } from '../web/coding-data.mjs'
 import { validate } from '../web/data.mjs'
 
 const read = (name) => readFile(new URL('../web/' + name, import.meta.url))
 const dataURL = async (name, type) => `data:${type};base64,${(await read(name)).toString('base64')}`
-const [input, output] = process.argv.slice(2)
+const {
+  values,
+  positionals: [input, output, ...extra],
+} = parseArgs({
+  options: { study: { type: 'string' }, coding: { type: 'boolean' }, guide: { type: 'boolean' } },
+  allowPositionals: true,
+})
+if (!input || !output || !/\.html?$/i.test(output))
+  throw Error('Use node server/report.mjs run.json output.html [--study coding.json] [more-runs.json]')
+if ([input, ...extra, values.study].some((file) => file && resolve(file) === resolve(output)))
+  throw Error('Choose a separate HTML output.')
+let study = ''
+if (values.study) {
+  const info = await stat(values.study)
+  if (!info.isFile() || info.size > 8000000) throw Error('Choose a coding report up to 8 MB.')
+  const data = validateTrials(JSON.parse((await readFile(values.study, 'utf8')).replace(/^\uFEFF/, '')))
+  study =
+    '<script id="study" type="application/json">' +
+    JSON.stringify(data).replaceAll('<', '\\u003c') +
+    '</script>'
+}
 const readRun = async (file) =>
   validate(JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')))
-const extra = process.argv.slice(4).filter((arg) => !['--guide', '--coding'].includes(arg))
 const result = await Promise.all([input, ...extra].map(readRun))
 const json = JSON.stringify(result).replaceAll('<', '\\u003c')
 const css = (await read('style.css'))
@@ -36,9 +58,9 @@ const html = (await read('index.html'))
   .toString()
   .replace(
     '<body>',
-    process.argv.includes('--coding')
+    values.coding || values.study
       ? '<body data-initial="coding">'
-      : process.argv.includes('--guide')
+      : values.guide
         ? '<body data-initial="guide">'
         : '<body>',
   )
@@ -47,6 +69,6 @@ const html = (await read('index.html'))
   .replace(
     /<script type="module".*<\/script>/,
     () =>
-      `<script id="snapshot" type="application/json">${json}</script><script type="module">${app}</script>`,
+      `<script id="snapshot" type="application/json">${json}</script>${study}<script type="module">${app}</script>`,
   )
 await writeFile(output, html)

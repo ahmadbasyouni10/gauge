@@ -1,10 +1,39 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import regression from '../web/transfer-sample.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+
+test('embed a saved study as inert JSON, reject malformed inputs and preserve previous output', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gauge-study-'))
+  try {
+    const output = join(dir, 'result.html')
+    const input = join(dir, 'coding.json')
+    const report = structuredClone(regression)
+    report.tasks[0].prompt = '</script><p>untrusted text</p>'
+    const render = () =>
+      promisify(execFile)(
+        process.execPath,
+        ['server/report.mjs', 'Baseline.json', output, '--study', input],
+        { cwd: join(import.meta.dirname, '..') },
+      )
+    await writeFile(input, '\uFEFF' + JSON.stringify(report))
+    await render()
+    const html = await readFile(output, 'utf8')
+    assert.match(html, /<body data-initial="coding">/)
+    assert.ok(!html.includes(report.tasks[0].prompt))
+    const match = html.match(/<script id="study" type="application\/json">(.+?)<\/script>/s)
+    assert.deepEqual(JSON.parse(match[1]), report)
+    await writeFile(input, '{}')
+    await assert.rejects(render, /Choose a Gauge coding report/)
+    assert.equal(await readFile(output, 'utf8'), html)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 test('the offline guide carries both run snapshots and the full local module graph', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gauge-report-'))

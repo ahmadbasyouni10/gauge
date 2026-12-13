@@ -126,15 +126,19 @@ function download(data) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
-let imported
+let imported, embedded
 export function coding(root) {
   const source = location.hash.split('/')[1]
+  const study = document.getElementById('study')
+  if (study && !embedded) embedded = validateTrials(JSON.parse(study.textContent))
   let report = validateTrials(
-      source === 'transfer' && transfer
-        ? transfer
-        : source === 'import' && imported
-          ? imported
-          : sample,
+      embedded && (source === 'study' || !location.hash)
+        ? embedded
+        : source === 'transfer' && transfer
+          ? transfer
+          : source === 'import' && imported
+            ? imported
+            : sample,
     ),
     mode = 'quality',
     pane = 'checks',
@@ -149,6 +153,7 @@ export function coding(root) {
    <h1>Coding trials</h1><p>Same tasks, fresh workspaces and a separate test runner. Every failed attempt counts.</p></div>
    <div class="row"><button id="loadcoding">Import JSON</button><button class="primary" id="savecoding">Export results ↗</button></div></div>
    <div class="between wrap studybar"><div class="segment">
+    ${embedded ? `<a href="#coding/study" aria-current="${report === embedded}">Saved study</a>` : ''}
     <a href="#coding" aria-current="${report === sample}">Five coding tasks</a>
     ${transfer ? `<a href="#coding/transfer" aria-current="${report === transfer}">Gauge regression</a>` : ''}
     ${imported ? `<a href="#coding/import" aria-current="${report === imported}">Imported</a>` : ''}
@@ -195,7 +200,7 @@ export function coding(root) {
           const f = input.files[0]
           if (!f) return
           if (f.size > 8000000) throw Error('File exceeds 8 MB.')
-          const next = validateTrials(JSON.parse(await f.text()))
+          const next = validateTrials(JSON.parse((await f.text()).replace(/^\uFEFF/, '')))
           imported = next
           if (location.hash === '#coding/import') coding(root)
           else location.hash = 'coding/import'

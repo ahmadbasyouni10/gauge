@@ -27,6 +27,8 @@ The first command checks the plan, without starting a process or transferring we
 
 ## Check the evidence
 
+For a portable, interactive copy of a new experiment run `node server/report.mjs Baseline.json review.html --study runs/example/coding.json`. Replace the last path with your own report. The file opens on **Saved study**. The two built-in studies remain available as examples. The Overview tab uses the separate inference snapshot you passed as the first argument. Replace `Baseline.json` if you also measured throughput locally. The coding report can contain source code. Review it before sharing.
+
 Run `node coding/tasks/check.mjs` and `node --test coding/tasks/references.mjs`. Read a candidate under `runs/coding/<study>/<model>-r1/<task>-<client>/grade`. The corresponding client log, TAP transcripts and result.json stay local. A budget abort may have no usable final patch. The browser exports original task source, candidate edits, test names, model fingerprints and timings. Inspect this before distributing results. Raw prompts from third-party tools, user paths, chat histories and system credentials are excluded from the bundled sample.
 
 For an interrupted experiment keep the failed directory. To inspect only the completed attempts, use a fresh destination file.
