@@ -129,7 +129,7 @@ export function engineFlags(plan, config) {
 function placement(m) {
   return ['-ngl', String(m.gpuLayers), ...(m.cpuExperts ? ['--n-cpu-moe', String(m.cpuExperts)] : [])]
 }
-async function sha256(file) {
+export async function sha256(file) {
   const hash = createHash('sha256')
   for await (const part of createReadStream(file)) hash.update(part)
   return hash.digest('hex')
@@ -165,7 +165,7 @@ async function stop(child, closed) {
     await closed
   }
 }
-async function runBlock({ folder, block, manifest, exe, configDir, signal }) {
+export async function runBlock({ folder, block, manifest, exe, configDir, signal }) {
   await available()
   const model = block.model
   const alias = 'gauge-' + model.id
@@ -211,6 +211,19 @@ async function runBlock({ folder, block, manifest, exe, configDir, signal }) {
   }
 }
 
+export function engineVersion(exe) {
+  const version = spawnSync(exe, ['--version'], {
+    timeout: 15000,
+    windowsHide: true,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  if (version.status !== 0) throw Error('llama-server --version failed')
+  return (
+    (version.stdout + '\n' + version.stderr).match(/version:\s*([^\n\r]+)/i)?.[1] || 'version unknown'
+  )
+}
+
 export async function study(file, execute) {
   const config = JSON.parse(await readFile(file, 'utf8'))
   const schedule = plan(config)
@@ -241,15 +254,7 @@ export async function study(file, execute) {
   if (!['win32', 'linux'].includes(process.platform))
     throw Error('This runner uses Linux isolation or WSL2. The portable benchmark CLI is in native/.')
   console.log(checkClients())
-  const version = spawnSync(exe, ['--version'], {
-    timeout: 15000,
-    windowsHide: true,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  if (version.status !== 0) throw Error('llama-server --version failed')
-  const engine =
-    (version.stdout + '\n' + version.stderr).match(/version:\s*([^\n\r]+)/i)?.[1] || 'version unknown'
+  const engine = engineVersion(exe)
   const models = []
   for (const model of config.models) {
     const hashes = []

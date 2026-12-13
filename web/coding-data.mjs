@@ -126,6 +126,29 @@ export function validateTrials(report) {
           call.tools.every((t) => limitText(t, 80)),
       )
     if (row.calls.length) check(row.calls[0].cached === 0, 'First prompt was not cold.')
+    if (row.reviewAt != null || report.reviewPrompt != null) {
+      check(limitText(report.reviewPrompt, 2000), 'Missing review instructions.')
+      if (row.client === 'review') {
+        const draft = attempts.find(
+          (a) =>
+            a.client === 'aider' &&
+            a.taskId === row.taskId &&
+            a.model === row.model &&
+            a.round === row.round,
+        )
+        check(
+          positive(row.reviewAt) &&
+            draft?.status === 'complete' &&
+            draft.calls.length === row.reviewAt &&
+            row.calls[row.reviewAt]?.cached === 0 &&
+            row.wallMs >= draft.wallMs &&
+            draft.calls.every((call, i) =>
+              ['input', 'output', 'ms', 'cached'].every((k) => call[k] === row.calls[i][k]),
+            ),
+          'Review must start cold and include the matching draft cost.',
+        )
+      } else check(row.client === 'aider' && row.reviewAt == null, 'Unexpected review pairing.')
+    }
     if (row.status === 'complete') {
       check(row.calls.length > 0, 'A complete attempt needs at least one request.')
       check(row.wallMs <= policy.seconds * 1000, 'A complete attempt exceeded its time budget.')
@@ -187,6 +210,24 @@ export function withinBudget(rows, seconds) {
     ...row,
     onTime: row.attempts.filter((r) => r.solved && r.wallMs <= seconds * 1000).length,
   }))
+}
+
+export function reviewEffects(rows) {
+  const drafts = rows.find((row) => row.client.id === 'aider')?.attempts ?? []
+  const reviews = rows.find((row) => row.client.id === 'review')?.attempts ?? []
+  const pairs = []
+  for (const review of reviews) {
+    const draft = drafts.find(
+      (a) => a.model === review.model && a.taskId === review.taskId && a.round === review.round,
+    )
+    if (draft) pairs.push({ draft, review })
+  }
+  return {
+    pairs,
+    repaired: pairs.filter(({ draft, review }) => !draft.solved && review.solved).length,
+    lost: pairs.filter(({ draft, review }) => draft.solved && !review.solved).length,
+    extraMs: median(pairs.map(({ draft, review }) => review.wallMs - draft.wallMs)),
+  }
 }
 
 export function workload(row) {

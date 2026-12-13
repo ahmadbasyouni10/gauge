@@ -109,6 +109,22 @@ export function grade(dir, suite, expected) {
     error: run.error?.code,
   }
 }
+export const reviewPrompt =
+  'Review the existing draft from another client against the following original issue. Correct any defects you find. If it is already correct, leave the files unchanged. '
+
+export function remainingBudget(draft) {
+  const tokens = policy.tokens - (draft?.calls ?? []).reduce((s, c) => s + c.output, 0)
+  const calls = policy.calls - (draft?.calls.length ?? 0)
+  const ms = policy.seconds * 1000 - (draft?.wallMs ?? 0)
+  if (
+    ![tokens, calls, ms].every((n) => Number.isSafeInteger(n) && n > 0) ||
+    tokens > policy.tokens ||
+    ms > policy.seconds * 1000
+  )
+    throw Error('Draft leaves no usable review budget')
+  return { tokens, calls, ms }
+}
+
 export async function runTrial({
   taskId,
   model,
@@ -117,6 +133,7 @@ export async function runTrial({
   signal,
   context = 16384,
   source,
+  draft,
   port = 18444,
 }) {
   if (!safeId.test(taskId) || !safeId.test(model) || !['opencode', 'aider'].includes(client))
@@ -153,13 +170,35 @@ export async function runTrial({
     calls: [],
     status: 'error',
   }
-  const [bin, args] = isolated('client', taskDir, client, model, String(context))
+  const budget = remainingBudget(draft)
+  let clientDir = taskDir
+  if (draft) {
+    if (
+      source ||
+      draft.taskId !== taskId ||
+      draft.model !== model ||
+      draft.status !== 'complete' ||
+      draft.fingerprint !== run.fingerprint
+    )
+      throw Error('Review draft and task do not match')
+    clientDir = join(dir, 'review')
+    await mkdir(join(clientDir, 'fixture'), { recursive: true })
+    for (const file of Object.keys(inputs)) {
+      const content = file === 'public.mjs' ? inputs[file] : (draft.edits[file] ?? inputs[file])
+      await writeFile(join(clientDir, 'fixture', file), content, { flag: 'wx' })
+    }
+    await writeFile(
+      join(clientDir, 'task.json'),
+      JSON.stringify({ ...task, prompt: reviewPrompt + task.prompt }),
+    )
+  }
+  const [bin, args] = isolated('client', clientDir, client, model, String(context))
   const start = performance.now()
   const ctrl = new AbortController()
   const proc = spawn(bin, args, { windowsHide: true, stdio: 'pipe' })
   let logs = '',
     result,
-    left = policy.tokens,
+    left = budget.tokens,
     timeout = false,
     failed
   const cancel = () => {
@@ -170,7 +209,7 @@ export async function runTrial({
   const timer = setTimeout(() => {
     timeout = true
     cancel()
-  }, policy.seconds * 1000)
+  }, budget.ms)
   signal?.addEventListener('abort', cancel, { once: true })
   if (signal?.aborted) cancel()
   proc.stderr.on('data', (b) => {
@@ -189,7 +228,7 @@ export async function runTrial({
         result = msg.result
         continue
       }
-      if (run.calls.length >= policy.calls || left <= 0) {
+      if (run.calls.length >= budget.calls || left <= 0) {
         failed = 'budget'
         proc.stdin.end()
         break

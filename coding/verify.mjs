@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile, copyFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import sample from '../web/coding-sample.mjs'
 import regression from '../web/transfer-sample.mjs'
+import review from '../web/review-sample.mjs'
 import { validateTrials, score } from '../web/coding-data.mjs'
 import { manifest, readTap } from './pack.mjs'
 import { grade } from './runner.mjs'
@@ -17,12 +18,23 @@ let graded = 0,
   skipped = 0,
   correct = 0,
   checks = 0
-for (const data of [sample, regression]) {
+for (const data of [sample, regression, review]) {
   const report = validateTrials(data)
   for (const task of report.tasks) {
     assert.deepEqual(await manifest(task.id), task, 'Task contents or tests have changed')
     const root = join(import.meta.dirname, 'tasks', task.id)
     for (const row of report.attempts.filter((a) => a.taskId === task.id)) {
+      if (report === review && row.client === 'aider') {
+        const saved = sample.attempts.find(
+          (a) =>
+            a.taskId === row.taskId &&
+            a.round === row.round &&
+            a.model === row.model &&
+            a.client === row.client,
+        )
+        assert.deepEqual(row, saved)
+        continue
+      }
       if (row.status !== 'complete') {
         assert.equal(score(row, task).earned, 0)
         skipped++
