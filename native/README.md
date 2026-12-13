@@ -77,7 +77,7 @@ Run `node verify.mjs PATH_TO_GAUGE` for a round trip into the dashboard's actual
 
 | Target | Verification | Still to test |
 | --- | --- | --- |
-| Windows x86-64 GNU | Windows execution of the cross-built release, hardware discovery, model header checks and report conversion | Live child benchmark on Windows, MSVC build |
+| Windows x86-64 GNU | Windows execution of the cross-built release, hardware discovery, model header checks, a live CUDA 9B benchmark and report conversion | MSVC build |
 | Linux x86-64 GNU | Unit tests and command-line process tests in Ubuntu on WSL 2 | Separate bare-metal Linux installation |
 | Linux x86-64 musl | Static build, WSL 2 smoke tests | Other Linux distributions |
 | macOS Apple Silicon | Rust target type check only | Native linking, execution and Metal telemetry |

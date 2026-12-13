@@ -1,0 +1,36 @@
+{
+  "nvrtc": "12.9",
+  "ptx_bytes": 6378,
+  "schema": "gauge.cuda.read.v1",
+  "device": 0,
+  "name": "NVIDIA GeForce RTX 3060",
+  "compute_capability": "8.6",
+  "cuda_driver_api": 13050,
+  "l2_bytes": 2359296,
+  "input_bytes_per_pass": 268435456,
+  "output_bytes_per_pass": 131072,
+  "passes_per_sample": 8,
+  "checksums_per_validation": 32768,
+  "validated": true,
+  "cache_warning": false,
+  "samples_ms": [
+    6.785855770111084,
+    6.342656135559082,
+    7.7649922370910645,
+    6.830080032348633,
+    7.3021440505981445,
+    6.677504062652588,
+    7.137279987335205
+  ],
+  "read_GB_s": [
+    316.46467604849283,
+    338.57797145276066,
+    276.55966450836974,
+    314.4155907147626,
+    294.08946647992957,
+    321.59975162140574,
+    300.8826404191256
+  ],
+  "median_read_GB_s": 314.4155907147626,
+  "median_ms_per_pass": 0.8537600040435791
+}
