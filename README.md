@@ -10,13 +10,24 @@ Double-click **Gauge.cmd** to open [the live workspace](http://127.0.0.1:4317/).
 - **Run history** compares measured speeds at shared depths. Open one run and compare another against it. Check the engine build, model, hardware and test settings before drawing conclusions.
 - **Model finder** screens six GGUF variants with an approximate memory budget. Trial order is a suggestion. Accuracy and fit need testing.
 - **Web tools** sends your explicit search to a public GitHub or Hugging Face index. Select public metadata to include in a local Qwen question. The model sees those records only. Check the linked sources before relying on a generated citation.
+- **Cache lab** shows how prefix reuse affects reading time and total latency. [Run the experiment](lab/README.md) or load a JSON replay from `runs/replays/`. The bundled example uses Qwen4 and a simulated tool response.
+- **Field guide** walks through the numbers, a code review checklist, hardware choices, agent comparisons and the [proposed upstream test](docs/upstream.md). Open `Field-guide.html` for an offline copy.
+
+## Short review path
+
+1. Open [the reading exercise](http://127.0.0.1:4317/#guide/read) and toggle between empty and 16K context. Match the bars to `Baseline.json` and the conversion functions in `web/data.mjs`.
+2. Open [Cache lab](http://127.0.0.1:4317/#lab). Change the first word at 4K depth. Look at tokens reused before looking at time saved. Check `trialStatus` in `web/replay-data.mjs` for the contamination checks.
+3. Try [the checkout exercise](http://127.0.0.1:4317/#guide/agents). Edit the five fields and run the checks. Compare your result with the local model. Find the boundary cases in `web/checkout.mjs`.
+4. Read [the contribution walkthrough](http://127.0.0.1:4317/#guide/patch). Predict the four expected rows before expanding the test.
 
 ## Reproduce a test
 
-1. Finish your conversation and stop Qwen in the sidebar.
+Use the [dedicated Qwen4 launcher](qwen4/README.md) for the split 35B model. The following controls apply to 9B.
+
+1. Finish your conversation and stop Qwen in the top bar.
 2. Choose **New benchmark**, **Desktop** and **Full** with regular development apps open.
 3. Save your work, close optional apps yourself and repeat under **Quiet**. Compare in Run history.
-4. Reverse the order once. Look for changes larger than ordinary run-to-run variation. Restart chat from the sidebar.
+4. Reverse the order once. Look for changes larger than ordinary run-to-run variation. Restart chat from the top bar.
 
 Quick tests depth zero. Full tests 0, 4096, 8192 and 16384 prior tokens. Each depth gets separate 512-token prefill and 128-token decode tests with three repetitions. Depth 16384 plus 512 tokens exceeds the chat preset's capacity. The benchmark allocates its own cache. Results record starting RAM and GPU memory, model hash, runtime settings and the individual measurements. Desktop profiles are self-reported. Live app names and peak memory are not stored.
 
@@ -29,6 +40,7 @@ Run the following commands from this folder. Stop the foreground dashboard with 
 ```powershell
 node --test
 node server/report.mjs Baseline.json Report.html
+node server/report.mjs Baseline.json Field-guide.html --guide
 node server/app.mjs
 ```
 

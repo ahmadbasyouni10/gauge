@@ -1,3 +1,5 @@
+import { replay } from './replay.mjs'
+import example from './sample.mjs'
 import { teach } from './guide.mjs'
 import { icons } from './icons.mjs'
 import { plan, searchHub } from './planner.mjs'
@@ -15,6 +17,7 @@ import {
 import { board } from './hardware.mjs'
 import { colors, draw } from './plot.mjs'
 
+let trial = example
 const $ = (id) => document.getElementById(id)
 const snapshot = $('snapshot')
 const launch =
@@ -41,6 +44,7 @@ const chatLink = `<a class="btn" href="http://127.0.0.1:8080/" target="_blank" r
 const tabs = {
   overview: ['layout-dashboard', 'Overview'],
   history: ['history', 'Run history'],
+  lab: ['activity', 'Cache lab'],
   models: ['boxes', 'Model finder'],
   research: ['globe', 'Web tools'],
   guide: ['book-open', 'Field guide'],
@@ -192,7 +196,7 @@ function overview() {
     f = r.rows[0]
   const controls =
     btn('compare', 'Compare', 'git-compare-arrows') +
-    (snapshot ? launch : btn('new', 'New benchmark', 'plus', 'primary'))
+    (snapshot ? '' : btn('new', 'New benchmark', 'plus', 'primary'))
   const filename = f.model_filename.replace(/\.gguf$/i, '').replace(/-00001-of-\d+$/, '')
   const main = filename.replace(/-(I?Q\d.*|MXFP4)$/i, '')
   const quant = filename.slice(main.length + 1)
@@ -331,7 +335,8 @@ function listRuns() {
     title(
       'Run history',
       'Compare recorded measurements. Imported runs stay in this tab.',
-      btn('import', 'Import JSON', 'upload') + btn('new', 'New benchmark', 'plus', 'primary'),
+      btn('import', 'Import JSON', 'upload') +
+        (snapshot ? '' : btn('new', 'New benchmark', 'plus', 'primary')),
     ) +
     `<section class="panel"><h2>${history.length} saved and imported runs</h2><div class="tablewrap"><table><thead><tr><th>Model</th><th>Environment</th><th>Test time</th><th>Decode at 0</th><th>Actions</th></tr></thead><tbody>${history.map((r, i) => `<tr><td>${label(r)}</td><td>${esc(r.meta.profile)} · ${esc(r.meta.suite)}</td><td>${esc(stamp(r))}</td><td>${num(get(r, 0).avg_ts)} tok/s</td><td><div class="row">${btn('view:' + i, 'View')}${r !== current ? btn('versus:' + i, 'Compare to A') : '<span class="badge">A</span>'}</div></td></tr>`).join('')}</tbody></table></div></section>`
 }
@@ -521,7 +526,7 @@ function go(name) {
 function route() {
   observer?.disconnect()
   $('tip').hidden = true
-  const hash = location.hash.slice(1) || document.body.dataset.initial
+  const hash = location.hash.slice(1).split('/')[0] || document.body.dataset.initial
   tab = Object.hasOwn(tabs, hash) ? hash : 'overview'
   $('nav').innerHTML = Object.entries(tabs)
     .map(
@@ -536,7 +541,7 @@ function route() {
       'Run a local benchmark to get started.',
       btn('new', 'New benchmark', 'plus', 'primary') + btn('import', 'Import', 'upload'),
     )
-  } else ({ overview, history: listRuns, models: modelFinder, research, guide })[tab]()
+  } else ({ overview, history: listRuns, lab, models: modelFinder, research, guide })[tab]()
   window.scrollTo(0, 0)
 }
 function compareTo(run) {
@@ -545,7 +550,18 @@ function compareTo(run) {
   if ($('modal').open) $('modal').close()
   go('overview')
 }
-function importFile() {
+function lab() {
+  replay($('page'), trial)
+  $('loadtrial').onclick = loadTrial
+  function loadTrial() {
+    importFile((data) => {
+      replay($('page'), data)
+      trial = data
+      $('loadtrial').onclick = loadTrial
+    })
+  }
+}
+function importFile(onReplay) {
   const f = document.createElement('input')
   f.type = 'file'
   f.accept = '.json'
@@ -553,7 +569,9 @@ function importFile() {
     try {
       const file = f.files[0]
       if (file.size > 2e6) throw Error('Max file size is 2 MB.')
-      const data = validate(JSON.parse(await file.text()))
+      const data = JSON.parse(await file.text())
+      if (onReplay) return onReplay(data)
+      validate(data)
       data.imported = true
       history.push(data)
       compareTo(data)

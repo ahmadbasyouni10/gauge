@@ -1,3 +1,5 @@
+import checkoutRun from './checkout-run.mjs'
+import { exercise } from './checkout.mjs'
 import { get, stages, num, duration, durationSeconds, retained } from './data.mjs'
 const flow = (...items) =>
   `<div class="flow">${items.map((name, i) => `<div><small>0${i + 1}</small>${name}</div>`).join('')}</div>`
@@ -11,6 +13,7 @@ const goals = [
   'Trace one result from llama-bench through JSON into the chart.',
   'Stop local chat when you finish and check the change in GPU memory.',
 ]
+const chaptersBySlug = ['read', 'spread', 'code', 'models', 'agents', 'patch']
 export function teach(root, run) {
   const ds = stages(run),
     read = get(run, 0, 0),
@@ -26,6 +29,13 @@ export function teach(root, run) {
       'Read a run',
       `<p class="lead">How long does it take the model to read your prompt and write a reply?</p>
     ${flow('Split text<br><b>Tokens</b>', 'Read input<br><b>Prefill</b>', 'Reuse work<br><b>KV cache</b>', 'Write output<br><b>Decode</b>')}
+    <details><summary>Why keep a key/value cache?</summary>
+<p>Imagine adding one line to a 500-line file. At each ordinary attention layer the new token produces a query, key and value. A query scores earlier keys. Those scores determine how much each stored value contributes. Keeping old keys and values avoids computing them again. Recomputing the same history correctly should give equivalent results within numerical precision. A cache alone doesn’t make the model smarter.</p>
+<p>Grouped-query attention shares fewer key/value heads across more query heads. Heads are learned projections, without fixed meanings such as “variables” or “syntax”. The cache in a standard transformer grows with the length of the sequence.</p>
+<pre>KV bytes per sequence ≈
+2 × tokens × attention layers
+  × KV heads × head width × bytes per element</pre>
+<p>For 4,096 tokens, 32 layers, 8 KV heads of width 128 and two bytes per element, that’s 512 MiB. This example assumes full attention at every layer. Hybrid models need separate accounting for recurrent state, attention layers and other buffers.</p></details>
     <h3>Explore your context depths</h3>
     <p>A token is a piece of text. Depth counts how many tokens the model had already processed before the stopwatch started. Choose a depth to see the time for each test.</p>
     <div class="worksheet"><div class="wrap">${ds.map((d) => `<button data-depth="${d}">${d ? num(d, 0) : 'Empty'}</button>`).join('')}</div><div id="walk" aria-live="polite"></div></div>
@@ -61,6 +71,8 @@ node --test</pre>`,
       'Choose a model',
       `<p class="lead">Fit depends on memory. Speed depends on the work per token. Usefulness depends on getting the job right.</p>
     ${flow('SSD<br><b>Weights</b>', 'RAM + VRAM<br><b>Placement</b>', 'History<br><b>Cache</b>', 'Task result<br><b>Grade</b>')}
+    <details><summary>Where did my RAM go? Windows, WSL and CUDA</summary><p>Gauge runs Windows binaries directly. Your 15 GiB reading from <code>free -h</code> describes memory visible to the WSL virtual machine. Windows still sees roughly 31 GiB usable. A setting like <code>swap=8GB</code> provides disk space for evicted pages. It adds neither physical RAM nor GPU VRAM. No WSL change is needed here.</p>
+<p>CUDA drivers let llama.cpp use your GPU. A prebuilt CUDA release already contains compiled kernels. You need the toolkit when you compile CUDA code yourself. In Linux <code>./build/bin/llama-server</code> means the executable under build/bin relative to the current directory. Ollama is a separate way to manage models.</p></details>
     <h3>9B versus 35B</h3><p>The 9B Q4_K_M file uses four bits for many weights and higher precision for some tensors. The 35B-A3B mixture of experts routes each token through about three billion active parameters. Other weights still need storage. Expert offloading moves selected computation and weights to the CPU, so RAM bandwidth and competing apps matter.</p>
     <p>Qwen4 has a separate, memory-mapped n-gram table. Its 15.54 GB IQ3_XXS file and 21.76 GB Q8 table total 37.30 GB on disk. The OS brings table pages into RAM as needed. The weight quantization, lookup table format and attention cache precision are independent choices.</p>
     <h3>What the RTX 3060 actually did</h3><div class="worksheet"><table><thead><tr><th>Empty context</th><th>Read 512</th><th>Write 128</th></tr></thead><tbody><tr><td>9B · Desktop</td><td>261 ms</td><td>2.34 s</td></tr><tr><td>35B · Busy</td><td>1.04 s</td><td>5.42 s</td></tr></tbody></table></div>
@@ -72,12 +84,15 @@ node --test</pre>`,
       'Test agents',
       `<p class="lead">A harness decides what goes in context, which tool to call and when to stop. The model predicts what to do next. Test them separately.</p>
     ${flow('Bug report<br><b>Harness</b>', 'Read a file<br><b>Tool output</b>', 'Try a fix<br><b>Model</b>', 'Run tests<br><b>Grader</b>')}
+    <details><summary>Why can’t Qwen just browse?</summary><p>An OpenAI-compatible API lets a client send familiar requests like <code>POST /v1/chat/completions</code> to a local server. It describes message format. It grants no browsing or file access. A harness can offer tools, check a requested action against permissions, run it and return the result to the model. Gauge’s Web tools send the search you choose to GitHub or Hugging Face. Never send private code to a public search service.</p></details>
     <h3>1. Isolate prefix caching</h3><p>Run <code>lab/Replay.cmd</code> with one model active. It seeds a conversation, appends a simulated test result and asks for a number. Each replay runs with prefix reuse off and on. Disabling reuse between requests still allows KV caching within a reply.</p>
     <div class="worksheet"><p>Example task</p><pre>function price(n) { return n * 7 + 3 }
 assert.equal(price(6), 44)</pre><details><summary>What should the grader accept?</summary><p>Exactly 45. Check correctness and identical input lengths before comparing timings. Positive time saved means reuse was faster for that pair.</p></details></div>
-    <p>The matrix varies stable or changed system prompts, short or long tool outputs, no extra padding or roughly 4K tokens, and reuse off or on. Two requests per condition × 16 conditions = 32 calls per repetition. Start with the four-request quick test.</p>
+    <p>The matrix varies stable or changed system prompts, short or long tool outputs, no extra padding or roughly 4K tokens, and reuse off or on. Two requests per condition × 16 conditions = 32 calls per repetition. Open <a href="#lab">Cache lab</a> to inspect the recorded Qwen4 experiment. Switch between a stable and changed prompt. Check how many tokens the model reused.</p>
     <h3>2. Compare real harnesses</h3><p>Install ${link('https://opencode.ai/docs/', 'OpenCode')} and ${link('https://aider.chat/docs/install.html', 'Aider')} in separate test environments. Connect both to the same model and give each a clean copy of the same small public repository. Run identical hidden tests outside both copies. See <code>lab/README.md</code> for the settings.</p>
-    <h3>3. Compare solo and team runs</h3><p>Give the entire team the same deadline and total token budget as the solo agent. Record failures, retries, tool calls, cached tokens and elapsed time. With one server slot, requests queue. The planner needs to prevent enough mistakes to justify extra latency.</p>`,
+    <h3>3. Compare solo and team runs</h3><p>Give the entire team the same deadline and total token budget as the solo agent. Record failures, retries, tool calls, cached tokens and elapsed time. With one server slot, requests queue. The planner needs to prevent enough mistakes to justify extra latency.</p>
+    <div class="worksheet" id="checkout"></div>
+    <p>Run <code>node lab/checkout.mjs --prepare</code> in the Bench folder to create separate task copies for OpenCode and Aider. The grader stays outside those copies. Use <code>lab/README.md</code> for the commands.</p>`,
     ],
     [
       'Review the patch',
@@ -123,6 +138,7 @@ assert.equal(price(6), 44)</pre><details><summary>What should the grader accept?
       .querySelectorAll('.chapters button')
       .forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)))
     article.innerHTML = `<h2>${chapters[i][0]}</h2>${chapters[i][1]}<div class="between end"><span>${i + 1} / ${chapters.length}</span>${i + 1 < chapters.length ? ' <button data-chapter="' + (i + 1) + '" class="primary">' + chapters[i + 1][0] + ' →</button>' : '<a href="#overview">Return to results →</a>'}</div>`
+    if (article.querySelector('#checkout')) exercise(article.querySelector('#checkout'), checkoutRun)
     if (i === 0) selectDepth(ds.at(-1))
     const boxes = [...article.querySelectorAll('input')]
     function update() {
@@ -147,10 +163,9 @@ assert.equal(price(6), 44)</pre><details><summary>What should the grader accept?
     const node = e.target.closest('button')
     if (!node) return
     if (node.dataset.chapter != null) {
-      show(+node.dataset.chapter)
-      window.scrollTo(0, 0)
+      location.hash = 'guide/' + chaptersBySlug[+node.dataset.chapter]
     }
     if (node.dataset.depth != null) selectDepth(+node.dataset.depth)
   }
-  show(0)
+  show(Math.max(0, chaptersBySlug.indexOf(location.hash.split('/')[1])))
 }

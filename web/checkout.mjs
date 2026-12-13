@@ -78,7 +78,8 @@ function showAttempts(root, report) {
  <p>Each attempt has 192 output tokens and a two-minute deadline. Solo makes one request. Reviewed gives two separate calls 96 tokens each. The second receives the first draft. We grade only the final file.</p>
  <div style="overflow:auto"><table><thead><tr><th>Attempt</th><th>Checks</th><th>Time</th><th>Output tokens</th></tr></thead><tbody></tbody></table></div>
  <p>Pick a row to read its exact replies. Each attempt repeats the same small task. A correct configuration edit tells us little about fixing an unfamiliar repository.</p>
- <pre></pre>`
+ <pre></pre>
+ <p><b>Why did review hurt?</b> The solo answer uses ≥ 5,000 cents. It passes all eight shipping examples, but misses the exact threshold required in the file. The reviewer sets the minimum to 4,999 and keeps ≥. Now a $49.99 order ships free, breaking two examples. A correct edit uses 4,999 and sets inclusive to false.</p>`
   const body = panel.querySelector('tbody')
   const trace = panel.querySelector('pre')
   for (const [index, attempt] of report.results.entries()) {
