@@ -1,0 +1,39 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+
+test('the offline guide carries both run snapshots and the full local module graph', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gauge-report-'))
+  try {
+    const output = join(dir, 'report.html')
+    await promisify(execFile)(
+      process.execPath,
+      ['server/report.mjs', 'Baseline.json', output, '--guide', 'Baseline.json'],
+      { cwd: join(import.meta.dirname, '..') },
+    )
+    const html = await readFile(output, 'utf8')
+    assert.match(html, /<body data-initial="guide">/)
+    const data = html.match(/<script id="snapshot" type="application\/json">(.+?)<\/script>/s)
+    assert.equal(JSON.parse(data[1]).length, 2)
+    const app = html.match(/<script type="module">(.+?)<\/script>/s)
+    const visited = new Set()
+    function inspect(source) {
+      assert.doesNotMatch(source, /from ['"]\.\//)
+      for (const [, bytes] of source.matchAll(
+        /from ['"]data:text\/javascript;base64,([a-zA-Z0-9+/=]+)['"]/g,
+      )) {
+        if (visited.has(bytes)) continue
+        visited.add(bytes)
+        inspect(Buffer.from(bytes, 'base64').toString('utf8'))
+      }
+    }
+    inspect(app[1])
+    assert.ok(visited.size > 1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
