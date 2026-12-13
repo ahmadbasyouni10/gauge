@@ -47,7 +47,25 @@ The depth and log settings are padding targets. Chat formatting and token bounda
 3. Read `prefillSavedMs` and `wallSavedMs`. Both subtract the enabled time from the disabled time. A positive number means time saved. Wall time covers one complete HTTP replay including generation, excluding the seed, and can move in either direction.
 4. Inspect per-request `rows` for cached, newly evaluated and generated token counts. Repeat at least three times and compare medians. Keep build, model hash, quantization, GPU placement and other desktop load consistent.
 
-## Comparing actual harnesses next
+### A failure worth reproducing
+
+A prior sweep reported 5,232 cached tokens on a 5,236-token input after a 4,150-token seed. That seed cannot account for all those hits. Disabling reuse on the seed did not isolate the next request from older prompts. The Replay preset now uses `--cache-ram 0` to disable llama.cpp’s separate RAM cache while keeping same-slot prefix reuse available. The runner records seed length and rejects hits beyond it. For this Alpha/Beta fixture it also excludes more than 32 shared header tokens when the first word changes. This conservative bound can exclude legitimate hits on templates with lengthy fixed headers. Reports without seed lengths are unverified.
+
+## A checkout task with an independent grader
+
+`node lab/checkout.mjs --port 8081` runs solo → reviewed → reviewed → solo. Both workflows use the same model and a two-minute deadline per attempt. Solo gets one 192-token output budget. Reviewed gets 96 tokens for the draft and another 96 in a fresh conversation to return the final edit. The reviewer receives the draft and the original issue. Both calls count toward latency. Input tokens differ by design.
+
+The request is a small shipping policy change, graded with eight order examples and a threshold check. The runner parses only JSON. It never executes generated code. See `web/checkout.mjs` for the same grader used in the guide. The four attempts share one deterministic task, so the success rate cannot predict general coding quality.
+
+## Compare third-party harnesses
+
+From the Bench folder run `node lab/checkout.mjs --prepare`. It creates two identical fresh folders under `runs/checkout/<id>/`. Give each program access only to its own folder. These folders separate inputs but provide no OS sandbox. Run the programs in disposable workspaces without credentials or access to the parent repository. Use the same instruction in both.
+
+> Read ISSUE.md and edit policy.json to fix the shipping bug. Only modify policy.json.
+
+Use `node lab/checkout.mjs --grade <folder>` on each completed folder from the Bench directory. This grades the saved file. Inspect other changes separately. The recipes below have not been run against installed third-party clients.
+
+For 35B use port 8081 and model ID `local-qwen4`. See [opencode.example.json](opencode.example.json) for the documented `providers` schema. On a matching release place a copy named `opencode.jsonc` in the disposable OpenCode folder. Its endpoint is local. Confirm the selected model in the server logs. For Aider use `openai/local-qwen4` and include `--no-git --read ISSUE.md` with `policy.json` as the editable file. The 9B setup below uses a different port and model ID.
 
 For an agent comparison, fix the model and change the software that decides which files to read and tools to invoke. Start with [OpenCode](https://opencode.ai/docs/) and [Aider](https://aider.chat/docs/install.html). Install each from its official guide and record its version. Use disposable copies of the same small public fixture, isolated from credentials. Keep a hidden grader outside both copies.
 
