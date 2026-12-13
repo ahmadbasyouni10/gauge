@@ -1438,6 +1438,16 @@ dialog th {
 .coding .protocol {
   margin-top: 20px;
 }
+.auditnote {
+  margin: 16px 0;
+  border-left: 3px solid #b56d26;
+  padding: 4px 0 4px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.auditnote a {
+  color: var(--blue);
+}
 .coding .protocol p {
   max-width: 90ch;
 }

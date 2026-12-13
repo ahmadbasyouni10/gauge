@@ -1,5 +1,13 @@
 import transfer from './transfer-sample.mjs'
-import { withinBudget, summarize, validateTrials, median, workload } from './coding-data.mjs'
+import {
+  withinBudget,
+  summarize,
+  validateTrials,
+  median,
+  workload,
+  reviewEffects,
+} from './coding-data.mjs'
+import review from './review-sample.mjs'
 import sample from './coding-sample.mjs'
 
 const html = (text) =>
@@ -51,6 +59,14 @@ function patch(task, row) {
     .join('')
 }
 
+function reviewDiff(task, draft, current) {
+  if (current.status !== 'complete') return '<p>No completed review.</p>'
+  const before = { ...task.before, ...draft.edits }
+  const after = { ...task.before, ...current.edits }
+  const edits = Object.fromEntries(Object.entries(after).filter(([key, text]) => before[key] !== text))
+  if (!Object.keys(edits).length) return '<p>The reviewer kept the draft unchanged.</p>'
+  return patch({ before }, { edits })
+}
 function checks(task, row) {
   if (row.status !== 'complete')
     return `<p class="empty">${html(row.status)}. No test credit. The attempt remains in the denominator.</p>`
@@ -76,7 +92,7 @@ function timeline(row) {
   return `<p>Model requests in order. The bars show input processing and token generation. Total elapsed time also includes client startup, file tools and transport.</p>${row.calls
     .map(
       (c, i) => `<div class="request">
-  <div class="between"><b>${i + 1} · ${html(c.tools.join(' + ') || c.finish || 'Response')}</b>${secs(c.ms)}</div>
+  <div class="between"><b>${i + 1} · ${row.reviewAt ? (i >= row.reviewAt ? 'Review · ' : 'Draft · ') : ''}${html(c.tools.join(' + ') || c.finish || 'Response')}</b>${secs(c.ms)}</div>
   <div><span style="width:${Math.min(100, (c.readMs / total) * 100)}%"></span><i style="width:${Math.min(100, (c.writeMs / total) * 100)}%"></i></div>
   <small>${count(c.input)} in · ${count(c.cached)} reused · ${count(c.output)} out</small>
  </div>`,
@@ -91,7 +107,7 @@ function costs(rows) {
       const parts = w.timed ? [w.timed.read, w.timed.write, w.timed.other] : []
       const timing = parts.length ? parts.map(secs).join(' / ') : 'Timing split unavailable'
       return `<div class="costrow">
-      <div><b>${label(r)}</b><small>${w.requests} calls · ${w.limits} hit a limit</small></div>
+      <div><b>${label(r)}</b><small>${w.requests} calls · ${w.limits} attempts at limit</small></div>
       <div class="durations" aria-label="Read, write, other">
         <div class="strip">${parts.map((ms) => `<i style="width:${(ms * 100) / ceiling}%"></i>`).join('')}</div>
         <small>${timing}</small>
@@ -134,11 +150,13 @@ export function coding(root) {
   let report = validateTrials(
       embedded && (source === 'study' || !location.hash)
         ? embedded
-        : source === 'transfer' && transfer
-          ? transfer
-          : source === 'import' && imported
-            ? imported
-            : sample,
+        : source === 'review' && review
+          ? review
+          : source === 'transfer' && transfer
+            ? transfer
+            : source === 'import' && imported
+              ? imported
+              : sample,
     ),
     mode = 'quality',
     pane = 'checks',
@@ -149,16 +167,18 @@ export function coding(root) {
   const el = (id) => root.querySelector('#' + id)
   function layout() {
     root.innerHTML = `<div class="coding">
-   <div class="between heading"><div><div class="eyebrow">${html(report.hardware)} / ${report.attempts.length} attempts</div>
+   <div class="between heading"><div><div class="eyebrow">${html(report.hardware)} / ${report.reviewPrompt ? report.attempts.filter((a) => a.reviewAt).length + ' paired reviews' : report.attempts.length + ' attempts'}</div>
    <h1>Coding trials</h1><p>Same tasks, fresh workspaces and a separate test runner. Every failed attempt counts.</p></div>
    <div class="row"><button id="loadcoding">Import JSON</button><button class="primary" id="savecoding">Export results ↗</button></div></div>
    <div class="between wrap studybar"><div class="segment">
     ${embedded ? `<a href="#coding/study" aria-current="${report === embedded}">Saved study</a>` : ''}
     <a href="#coding" aria-current="${report === sample}">Five coding tasks</a>
     ${transfer ? `<a href="#coding/transfer" aria-current="${report === transfer}">Gauge regression</a>` : ''}
+    ${review ? `<a href="#coding/review" aria-current="${report === review}">Second pass</a>` : ''}
     ${imported ? `<a href="#coding/import" aria-current="${report === imported}">Imported</a>` : ''}
    </div><a href="#guide/evaluate" class="howto">How to use these results ↗</a></div>
    ${report === transfer ? '<p class="transfernote">A separate test on the cache validator from this project. The starting code accepts impossible cache hits. Both clients must repair it without breaking valid reuse.</p>' : ''}
+   ${report.reviewPrompt ? '<p class="transfernote">OpenCode reviewed saved Aider drafts without seeing grades. Both stages share a single budget for generated tokens, requests and elapsed time. The two-stage workflow includes the original draft time and the new review time.</p>' : ''}
    <div id="fileerror" role="alert"></div>
    <section class="panel scorecard">
    <div class="between wrap"><div class="wrap selectors"><select aria-label="Filter tasks" id="taskFilter">${opt('all', 'All tasks') + report.tasks.map((t) => opt(t.id, t.title)).join('')}</select>
@@ -166,6 +186,7 @@ export function coding(root) {
    <div id="metrics"></div></div>
    <div id="board"></div>
    <div id="finding" aria-live="polite"></div>
+   <div id="effects"></div>
    </section>
    <section class="panel patience">
    <div class="limit">
@@ -236,6 +257,12 @@ export function coding(root) {
       mode,
     )
     el('finding').innerHTML = conclusion(rows, tasks)
+    if (report.reviewPrompt) {
+      const { pairs, repaired, lost, extraMs } = reviewEffects(rows)
+      el('effects').innerHTML = pairs.length
+        ? `<p>Of ${pairs.length} matched drafts, <b>${repaired} became correct</b> and <b>${lost} lost a full pass</b>. Review added a median ${secs(extraMs)}. Select a reviewed result to inspect the second edit.</p>`
+        : ''
+    }
     el('costs').innerHTML = costs(rows)
     function applyDeadline() {
       const seconds = Number(el('deadline').value)
@@ -344,6 +371,15 @@ export function coding(root) {
   }
   function inspect({ row, task, group }) {
     const current = group.find((a) => a.round === attempt) || group[0]
+    const draft =
+      current.reviewAt &&
+      report.attempts.find(
+        (a) =>
+          a.client === 'aider' &&
+          a.model === current.model &&
+          a.round === current.round &&
+          a.taskId === current.taskId,
+      )
     el('case').innerHTML =
       `<div class="between wrap evidence"><div><div class="eyebrow">${label(row)}</div><h2>${html(task.title)}</h2></div>
     ${
@@ -357,7 +393,7 @@ export function coding(root) {
     }</div>
     <div class="trialgrid"><section class="panel filepanel"><div class="between"><h2>Submitted edit</h2><span class="badge">${current.solved ? 'Solved' : current.status === 'complete' ? 'Failed tests' : html(current.status)}</span></div>
     <details><summary>Read the issue</summary><p>${html(task.prompt)}</p></details>
-    ${patch(task, current)}</section>
+    ${draft ? `<details open><summary>What the reviewer changed · +${secs(current.wallMs - draft.wallMs)}</summary>${reviewDiff(task, draft, current)}</details><details><summary>Full change against original</summary>${patch(task, current)}</details><details><summary>Reviewer instructions</summary><p>${html(report.reviewPrompt)}</p></details>` : patch(task, current)}</section>
     <section class="panel casepanel"><div class="between wrap"><h2>${current.earned} / ${current.total} checks</h2>
     ${buttons(
       'pane',
@@ -368,6 +404,11 @@ export function coding(root) {
       pane,
     )}</div>
     <p>${secs(current.wallMs)} · ${current.calls.length} calls · ${count(current.output)} output tokens</p>
+    ${
+      report === review && current.reviewAt && task.id === 'pool'
+        ? '<div class="auditnote"><b>Two follow-up checks failed.</b> The worker kept an abort listener and delayed the next job. These checks were added after grading. <a href="#guide/evaluate">Read the code walkthrough ↗</a></div>'
+        : ''
+    }
     ${pane === 'checks' ? checks(task, current) : timeline(current)}</section></div>`
     el('case')
       .querySelectorAll('[data-attempt]')

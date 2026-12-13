@@ -27,6 +27,9 @@ result = [[1,5], [6,8]]
 
 What if Object.freeze protects every input pair?</pre>
 <p>In the score table, select any cell. Read the original issue, inspect additions and deletions, then look at the held-out cases. Switch to Requests to see how much text went in, how much was reused and how many calls the client needed. The second round reverses the order. On the 35B study, try the 20-second and 30-second deadlines to see how the choice changes. A client can pass once and fail next time.</p>
+<h3>A practical choice for the measured PC</h3>
+<p>Start with Qwen4 and OpenCode for an issue that needs inspection across files. For a small change where you know the file, Qwen4 with Aider is a useful first pass. In the five-task sample OpenCode solved six attempts and Aider solved five. The only difference in full solves was one change-feed repair. At a 20-second deadline Aider delivered three passing patches and OpenCode delivered none.</p>
+<p>OpenCode made 36 requests and reused 120,450 of 166,128 input tokens. It still processed 45,678 fresh tokens. Aider processed 12,674. For a batch of ten attempts OpenCode took 349 seconds and Aider took 171. Divide by their six and five successes for 58.2 and 34.1 seconds of client time per successful edit. This includes time lost on failed tasks.</p>
 <h3>How one missing check changed the answer</h3>
 <p>Open the <a href="#coding/transfer">Gauge regression</a> and inspect Qwen4 with Aider. Both edits passed 10 of 11 tests. The missing case is precise. If a system prompt changes, the replay can reuse up to 32 fixed header tokens. A row claiming 33 must be marked contaminated even when viewed alone. Checking only when two rows are compared lets the bad row through. Qwen4 with OpenCode passed all 11 twice.</p>
 <p>In the <a href="#coding">five-task study</a>, neither client fully solved the concurrent worker pool or CSV parser. For those jobs, break the problem into smaller invariants and ask for tests before trusting a patch. The six budget failures with 9B and OpenCode are a reason to retest with more room for tool calls.</p>
@@ -39,6 +42,20 @@ What if Object.freeze protects every input pair?</pre>
 <h3>Why clients differ</h3>
 <div class="flow"><div><small>AIDER</small>Files up front<br><b>Full rewrite</b></div><div><small>OPENCODE</small>Read and edit<br><b>Tool calls</b></div><div><small>GAUGE</small>Same rules<br><b>Test files</b></div></div>
 <p>Here Aider gets the target files and visible tests up front. It returns complete file replacements. OpenCode can inspect files and use targeted edits. Each model request competes for the same 2,048-token output budget. Extra tool calls can prevent a bad edit, or exhaust the budget. The comparison includes client startup and retries. Neither client sees the held-out tests or has permission to run a shell in the study.</p>
+<h3>Does a second agent help?</h3>
+<p>Open <a href="#coding/review">Second pass</a>. In this experiment two clients run sequentially on one model. Aider drafts an edit. OpenCode gets only the issue, current files and visible tests in a fresh session. It can fix a defect, keep the draft or introduce a regression. Neither stage knows the grade.</p>
+<div class="flow"><div><small>01</small>Saved edit<br><b>Aider</b></div><div><small>02</small>Subtract<br><b>Draft cost</b></div><div><small>03</small>Cold review<br><b>OpenCode</b></div><div><small>04</small>Compare<br><b>Same tests</b></div></div>
+<p>Track which failures became correct, which correct edits broke and the added time per attempt. If an answer changes from seven to eight passing checks but still misses one, it remains unsolved. A parallel swarm would run several independent candidates, then pay for a way to select or combine them. That requires its own experiment, including GPU contention and the cost of selection.</p>
+<p>Qwen4 improved from five to eight full passes with a second agent. The three gains came from one change-feed edit and two worker-pool edits. The reviewer used up the budget on both CSV attempts. That explains why total checks fell from 75 to 72 even as full passes increased. Review added a median 31.2 seconds per draft.</p>
+<details open><summary>How can a 9/9 worker pool still have bugs?</summary>
+<p>In Second pass, filter to the worker pool and inspect the reviewed edit in round one. All nine original checks pass. Follow the lifetime of a single queued job through the code.</p>
+<ol><li>A queued job subscribes to an abort signal. When work begins, the code removes the listener only for jobs admitted immediately. A queued job leaves a listener attached after it finishes. A long-lived signal can hold completed jobs in memory.</li>
+<li>The promise resolves before the continuation that releases the slot. A caller awaiting the result can submit another job before the pool marks the worker free. That job starts late.</li></ol>
+<pre>await submit(() =&gt; 1)
+let started = false
+const next = submit(() =&gt; { started = true })
+// Is started already true here?</pre>
+<p>The reviewed patch returned false at that point. The reference returned true. Read <code>coding/audit/probe.mjs</code> and run <code>node coding/audit.mjs</code> with the isolated tools installed. Both checks were written after reading the edit. They are excluded from the published scores. Add them to a future version before comparing new models.</p></details>
 <h3>Reproduce it</h3>
 <p>Run these from the Bench directory. The first command only prints a plan. The second checks the reference solutions.</p>
 <pre>node coding/study.mjs --config coding/study.example.json

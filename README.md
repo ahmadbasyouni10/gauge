@@ -8,6 +8,8 @@ From the project root run `node server/report.mjs Baseline.json Gauge.html --cod
 
 On one RTX 3060 workstation, Qwen4-35B-A3B with OpenCode solved 6 of 10 attempts. With Aider it solved 5 of 10 and delivered more correct edits within 20 seconds. Both Qwen3.5-9B configurations scored 0 of 10. These were five small JavaScript tasks run twice. A separate Gauge regression had two successful OpenCode repairs with Qwen4. Review the failures and try your own workload before choosing.
 
+The **Second pass** experiment gave OpenCode the ten saved Qwen4 Aider drafts, with only the remaining budget. Full passes rose from five to eight. Both reviewed worker-pool patches then failed two new [audit probes](coding/audit/probe.mjs). The new probes are separate from the original score.
+
 - [Study protocol](coding/README.md) and [client installation](coding/INSTALL.md) cover the CLI runs, constraints and grading.
 - [Engineering decisions](docs/engineering.md) explain the experiment design and what to test next.
 - [Native CLI](native/README.md) covers machine discovery and benchmarking. [Model discovery](docs/discovery.md) explains the shortlist. [CUDA exercise](cuda/README.md) measures device memory reads separately.

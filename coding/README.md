@@ -27,7 +27,7 @@ The first command checks the plan, without starting a process or transferring we
 
 ## Check the evidence
 
-With the [isolated client tooling](INSTALL.md) installed and `GAUGE_TOOLS` set, run `node coding/verify.mjs`. This regrades the two bundled studies in new directories. It checks fixture fingerprints, every recorded test outcome and whole-suite success without an inference server or GPU. It skips attempts that ran out of budget. The verifier accepts no external reports. This verifies the stored edits, not the origin of the model output or the timing measurements.
+With the [isolated client tooling](INSTALL.md) installed and `GAUGE_TOOLS` set, run `node coding/verify.mjs`. This regrades the bundled studies in new directories. It checks fixture fingerprints, every recorded test outcome and whole-suite success without an inference server or GPU. It skips attempts that ran out of budget and counts shared drafts once. The verifier accepts no external reports. This checks the stored edits. It cannot authenticate the model output or timing measurements.
 
 For a portable, interactive copy of a new experiment run `node server/report.mjs Baseline.json review.html --study runs/example/coding.json`. Replace the last path with your own report. The file opens on **Saved study**. The two built-in studies remain available as examples. The Overview tab uses the separate inference snapshot you passed as the first argument. Replace `Baseline.json` if you also measured throughput locally. The coding report can contain source code. Review it before sharing.
 
@@ -40,6 +40,18 @@ node coding/pack.mjs <study-dir> <study-dir>/manifest.json partial.json --partia
 ```
 
 The main experiment was launched in four blocks through `runner.mjs`. Its hardware and settings are recorded in [rtx3060.json](rtx3060.json). The follow-up [Gauge regression](tasks/transfer/task.json) also exercises the automatic study controller, from hash checks through server shutdown. Do not pool it into the original five-task ranking.
+
+## Reproduce a blind second pass
+
+With `GAUGE_TOOLS` set, run `node coding/review.mjs` to preview and add `--execute` to run. The default replays the ten bundled Qwen4 Aider edits. To point at the same weights elsewhere use `--config path/to/local.json`. Model hashes, placement, task fingerprints, context and sampling policy must match. Use the same engine and hardware to interpret the time totals as a local estimate.
+
+Each reviewer receives the issue, edited files and visible tests. It sees no test results or draft transcript. The runner subtracts the first stage's generated tokens, calls and elapsed time before opening a cold session. The sample contains two stages measured separately and sums their client times. Server loading, handoff and grading stay outside that sum. A failed review receives zero credit even if the saved draft had passed.
+
+This tests one sequential handoff. Comparing against the exact same drafts avoids mixing up review effects with different starting patches. These ten drafts are reused observations. Do not add them to the original sample size.
+
+## Audit a passing edit
+
+Run `node coding/audit.mjs` with `GAUGE_TOOLS` set. The two [follow-up probes](audit/probe.mjs) check cancellation listener cleanup and synchronous admission after awaiting a completed job. We wrote these after inspecting the reviewed worker pool. That candidate passed the nine original tests in round one and missed both additional probes. The reference passes both. These observations belong in the next task version. They do not alter the original scores.
 
 ## Ask for a proposed edit
 
