@@ -1,0 +1,27 @@
+diff --git a/.github/workflows/build-cpu.yml b/.github/workflows/build-cpu.yml
+--- a/.github/workflows/build-cpu.yml
++++ b/.github/workflows/build-cpu.yml
+@@ -130,6 +130,23 @@
+           ./bin/llama-convert-llama2c-to-ggml --copy-vocab-from-model ./tok512.bin --llama2c-model stories260K.bin --llama2c-output-model stories260K.gguf
+           ./bin/llama-completion -m stories260K.gguf -p "One day, Lily met a Shoggoth" -n 500 -c 256
+
++      - name: Test llama-bench JSON at two context depths
++        run: |
++          cd build
++          ./bin/llama-bench -m stories260K.gguf -t 1 -ngl 0 -p 16 -n 4 -d 0,8 -r 2 -o json > bench.json
++          python3 - <<'PY'
++          import json
++
++          with open("bench.json") as f:
++              rows = json.load(f)
++
++          expected = [(0, 0, 4), (0, 16, 0), (8, 0, 4), (8, 16, 0)]
++          actual = sorted((row["n_depth"], row["n_prompt"], row["n_gen"]) for row in rows)
++          assert actual == expected, actual
++          for row in rows:
++              assert len(row["samples_ns"]) == len(row["samples_ts"]) == 2, row
++          PY
++
+   windows:
+     name: windows / ${{ matrix.build }}
+     runs-on: windows-2025
