@@ -121,8 +121,7 @@ if (client === 'opencode') {
     '--no-fancy-input',
     '--map-tokens',
     '0',
-    '--read',
-    'public.mjs',
+    ...(task.suggestion ? [] : ['--read', 'public.mjs']),
     '--message',
     prompt,
     ...task.editable,
@@ -139,10 +138,12 @@ for (const name of task.editable) {
     if (info.isFile() && info.size <= 65536) files[name] = readFileSync(name, 'utf8')
   } catch {}
 }
-let touchedTests = true
-try {
-  touchedTests = readFileSync('/fixture/public.mjs', 'utf8') !== readFileSync('/job/public.mjs', 'utf8')
-} catch {}
+let touchedTests = !task.suggestion
+if (!task.suggestion)
+  try {
+    touchedTests =
+      readFileSync('/fixture/public.mjs', 'utf8') !== readFileSync('/job/public.mjs', 'utf8')
+  } catch {}
 const extras = readdirSync('/job').filter(
   (n) => !task.editable.includes(n) && n !== 'public.mjs' && !n.startsWith('.aider'),
 )

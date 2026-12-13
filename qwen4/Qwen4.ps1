@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan', 'Menu', 'Download', 'Verify', 'Bench', 'Chat', 'Replay')]
+    [ValidateSet('Plan', 'Menu', 'Download', 'Verify', 'Bench', 'Chat', 'Replay', 'Coding')]
     [string]$Action = 'Plan',
     [ValidateRange(0, 40)][int]$CpuExperts = 24,
     [ValidateSet('Desktop', 'Busy', 'Quiet')][string]$Scenario = 'Desktop',
@@ -15,9 +15,17 @@ $dir = Join-Path $runtime 'qwen4'
 $manifest = Get-Content "$PSScriptRoot\files.json" -Raw | ConvertFrom-Json
 $weights = Join-Path $dir $manifest.files[0].target
 $origin = 'http://127.0.0.1:8081'
+Write-Host "Qwen4 35B   IQ3_XXS + Q8_0 n-gram   37.30 GB from scratch"
+Write-Host $dir
+if ($Action -eq 'Menu') {
+    $choice = Read-Host '1 Download / resume   2 Verify   3 Quick benchmark   4 Chat   5 Coding (16K)   Enter to exit'
+    $Action = switch ($choice) { '1' {'Download'} '2' {'Verify'} '3' {'Bench'} '4' {'Chat'} '5' {'Coding'} default {'Exit'} }
+}
+if ($Action -eq 'Coding' -and !$PSBoundParameters.ContainsKey('CpuExperts')) { $CpuExperts = 29 }
+$contextSize = if ($Action -eq 'Coding') { '16384' } else { '8192' }
 $common = @('-ngl','99','--n-cpu-moe',"$CpuExperts",'-fa','on','-ctk','q8_0','-ctv','q8_0')
-$reasoning = if ($Action -eq 'Replay') { '--reasoning','off','--cache-ram','0' } else { '--reasoning-effort','low' }
-$chatArgs = $common + @('-a','local-qwen4','-c','8192','-np','1') + $reasoning +
+$reasoning = if ($Action -in 'Replay','Coding') { '--reasoning','off','--cache-ram','0' } else { '--reasoning-effort','low' }
+$chatArgs = $common + @('-a','local-qwen4','-c',$contextSize,'-np','1') + $reasoning +
     @('--offline','--host','127.0.0.1','--port','8081','--cors-origins',$origin,'--no-agent')
 $depths = if ($Sweep) { '0,4096,8192,16384' } else { '0' }
 $benchArgs = $common + @('-p','512','-n','128','-d',$depths,'-r','3','-o','json')
@@ -97,12 +105,7 @@ function Invoke-QwenBenchmark {
     Write-Host 'Refresh Gauge and open Run history to compare against the 9B baseline.'
 }
 
-Write-Host "Qwen4 35B   IQ3_XXS + Q8_0 n-gram   37.30 GB from scratch"
-Write-Host $dir
-if ($Action -eq 'Menu') {
-    $choice = Read-Host '1 Download / resume   2 Verify   3 Quick benchmark   4 Chat   Enter to exit'
-    $Action = switch ($choice) { '1' {'Download'} '2' {'Verify'} '3' {'Bench'} '4' {'Chat'} default {'Exit'} }
-}
+
 switch ($Action) {
     'Exit' { return }
     'Plan' {
@@ -118,7 +121,7 @@ if ($Action -ne 'Verify') {
         (!$AllowGaming -and (Get-Process -Name cod -ErrorAction SilentlyContinue))) {
         throw 'Finish gaming and stop any llama.cpp server or benchmark first. No process was closed.'
     }
-    if ($Action -in 'Chat','Replay' -and (Get-NetTCPConnection -LocalPort 8081 -State Listen -ErrorAction SilentlyContinue)) {
+    if ($Action -in 'Chat','Replay','Coding' -and (Get-NetTCPConnection -LocalPort 8081 -State Listen -ErrorAction SilentlyContinue)) {
         throw 'Port 8081 is occupied.'
     }
 }

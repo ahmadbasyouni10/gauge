@@ -13,7 +13,6 @@ const read = (file) => readFile(file, 'utf8')
 const safeId = /^[a-z0-9][a-z0-9_-]{0,35}$/
 export const policy = { tokens: 2048, calls: 8, seconds: 180, temperature: 0, seed: 42 }
 const tools = process.env.GAUGE_TOOLS
-const endpoint = 'http://127.0.0.1:18444'
 function linux(path) {
   if (!windows) return path
   if (!/^[A-Za-z]:\\/.test(path)) throw Error('Expected a local drive')
@@ -93,13 +92,28 @@ export function grade(dir, suite, expected) {
     error: run.error?.code,
   }
 }
-export async function runTrial({ taskId, model, client, out, signal, context = 16384 }) {
+export async function runTrial({
+  taskId,
+  model,
+  client,
+  out,
+  signal,
+  context = 16384,
+  source,
+  port = 18444,
+}) {
   if (!safeId.test(taskId) || !safeId.test(model) || !['opencode', 'aider'].includes(client))
     throw Error('Invalid identifiers')
   signal?.throwIfAborted()
-  const taskDir = join(root, 'tasks', taskId)
+  if (source ? ![8080, 8081].includes(port) : port !== 18444) throw Error('Invalid local service')
+  const endpoint = 'http://127.0.0.1:' + port
+  const taskDir = source || join(root, 'tasks', taskId)
   const task = JSON.parse(await read(join(taskDir, 'task.json')))
-  if (task.id !== taskId || !task.editable.every((f) => /^[a-z0-9-]+\.mjs$/.test(f)))
+  if (
+    task.id !== taskId ||
+    Boolean(source) !== Boolean(task.suggestion) ||
+    !task.editable.every((f) => /^[a-z0-9][a-z0-9_.-]*\.[a-z0-9]+$/i.test(f))
+  )
     throw Error('Invalid manifest')
   const meta = await (
     await fetch(endpoint + '/v1/models', { redirect: 'error', signal: AbortSignal.timeout(5000) })
@@ -107,11 +121,12 @@ export async function runTrial({ taskId, model, client, out, signal, context = 1
   if (meta.data.length !== 1 || meta.data[0]?.id !== model) throw Error('Wrong active model')
   const dir = join(out, taskId + '-' + client)
   await mkdir(dir, { recursive: false })
-  const gradeDir = join(dir, 'grade')
+  const gradeDir = join(dir, source ? 'proposal' : 'grade')
   await mkdir(gradeDir)
   const inputs = {}
-  for (const f of [...task.editable, 'public.mjs']) inputs[f] = await read(join(taskDir, 'fixture', f))
-  const hidden = await read(join(taskDir, 'hidden.mjs'))
+  for (const f of source ? task.editable : [...task.editable, 'public.mjs'])
+    inputs[f] = await read(join(taskDir, 'fixture', f))
+  const hidden = source ? '' : await read(join(taskDir, 'hidden.mjs'))
   const run = {
     taskId,
     client,
@@ -218,6 +233,10 @@ export async function runTrial({ taskId, model, client, out, signal, context = 1
     if (src === undefined && result) run.status = 'missing file'
     if (src !== undefined && src !== inputs[f]) run.changed.push(f)
     await writeFile(join(gradeDir, f), src ?? inputs[f])
+  }
+  if (source) {
+    await writeFile(join(dir, 'result.json'), JSON.stringify(run, null, 2))
+    return run
   }
   await writeFile(join(gradeDir, 'public.mjs'), inputs['public.mjs'])
   await writeFile(join(gradeDir, 'hidden.mjs'), hidden)

@@ -27,3 +27,6 @@ Interactive chat starts with one 8,192-token slot and low reasoning effort. The 
 The 9B baseline used FP16 cache and a different architecture. This compares whole setups. To compare coding ability, give both the same clean task, tests, tool permissions and time limit. Record correctness separately. DASLab used the larger BF16 n-gram table and maximum reasoning effort for its published quality results, so those results cannot be assumed for this preset.
 
 [DASLab release and instructions](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/5ad37d0645bfce69cab202c1077fad1243e25bed) · [Benchmark flags, b13171](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/llama-bench/README.md) · [Server flags, b13171](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md)
+## Use the measured coding preset
+
+Choose **5** in Qwen4.cmd or run `.\Qwen4.ps1 -Action Coding`. This selects 29 CPU expert layers, 16,384 context tokens and one slot, disables reasoning and the auxiliary RAM prompt cache, and listens on 127.0.0.1:8081. Wait until the server is listening. Use **Suggest.cmd** in the Bench folder with model **35b** to request a proposed edit. Do not start two servers on this GPU. Press Ctrl+C in the server terminal after the request finishes.
