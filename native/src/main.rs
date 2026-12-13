@@ -1,0 +1,293 @@
+#![forbid(unsafe_code)]
+
+mod machine;
+mod model;
+mod process;
+mod report;
+
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use machine::{Doctor, Runtime, Snapshot};
+use report::Measurements;
+use serde_json::{Value, json};
+use std::{ffi::OsString, fs::OpenOptions, io::Write, path::PathBuf};
+
+const SNAPSHOT: &str = "gauge.machine.v1";
+
+#[derive(Parser)]
+#[command(
+    name = "gauge",
+    version,
+    about = "Inventory local hardware and measure llama.cpp prompt processing and generation."
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+    /// Write a new JSON file instead of printing it. Existing files are never overwritten.
+    #[arg(long, global = true)]
+    output: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Read memory, check runtime availability and optionally inspect GGUF shards.
+    Doctor {
+        #[arg(long)]
+        runtime_dir: Option<PathBuf>,
+        #[arg(long)]
+        model: Option<PathBuf>,
+        /// Explicit path to a trusted nvidia-smi. Omit for no external probes.
+        #[arg(long)]
+        nvidia_smi: Option<PathBuf>,
+    },
+    /// Inspect the model and preview flags without loading weights or launching a process.
+    Plan(Workload),
+    /// Run the llama-bench executable in the specified trusted directory.
+    Run {
+        #[command(flatten)]
+        workload: Workload,
+        #[arg(long)]
+        runtime_dir: PathBuf,
+        /// Explicit path to a trusted nvidia-smi.
+        #[arg(long)]
+        nvidia_smi: Option<PathBuf>,
+        /// Stop llama-bench after this many seconds. Excludes model hashing.
+        #[arg(long,default_value_t=900,value_parser=clap::value_parser!(u64).range(1..=86400))]
+        timeout: u64,
+        #[arg(long, value_enum)]
+        profile: Profile,
+    },
+    /// Verify rates, timing dispersion and row pairings in a Gauge or raw llama-bench file.
+    Check {
+        #[arg(long)]
+        input: PathBuf,
+    },
+    /// Pair a raw llama-bench JSON array with its pre-run doctor snapshot.
+    Ingest {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        snapshot: PathBuf,
+        #[arg(long, value_enum)]
+        profile: Profile,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum, Debug)]
+enum Profile {
+    Quiet,
+    Desktop,
+    Busy,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Cache {
+    F16,
+    #[value(name = "q8_0", alias = "q8-0")]
+    Q8_0,
+}
+
+#[derive(Args)]
+struct Workload {
+    /// A local GGUF file. For split models choose shard 00001.
+    #[arg(long)]
+    model: PathBuf,
+    /// Comma-separated prior token counts. Include 0. For a sweep try 0,4096,8192,16384.
+    #[arg(long,default_value="0",value_delimiter=',',value_parser=clap::value_parser!(u32).range(0..=1048576))]
+    depths: Vec<u32>,
+    #[arg(long,default_value_t=3,value_parser=clap::value_parser!(u32).range(1..=100))]
+    repeats: u32,
+    /// Layers requested on the GPU. Zero is the conservative starting point.
+    #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u32).range(0..=999))]
+    gpu_layers: u32,
+    /// Keep expert tensors for this many initial mixture-of-experts layers on CPU.
+    #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u32).range(0..=999))]
+    cpu_experts: u32,
+    /// KV cache format. Q8_0 also requests flash attention.
+    #[arg(long, value_enum, default_value = "f16")]
+    cache: Cache,
+    /// Override the benchmark's thread count.
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..=4096))]
+    threads: Option<u32>,
+    /// Request flash attention. Required for Q8_0 value caching.
+    #[arg(long)]
+    flash: bool,
+}
+
+impl Workload {
+    fn flags(&mut self) -> Result<Vec<String>> {
+        self.depths.sort_unstable();
+        ensure!(
+            self.depths.first() == Some(&0)
+                && self.depths.len() <= 64
+                && self.depths.windows(2).all(|w| w[0] != w[1]),
+            "provide 1–64 distinct depths including 0"
+        );
+        let mut args = Vec::new();
+        let mut push = |key: &str, value: String| args.extend([key.to_owned(), value]);
+        push("-ngl", self.gpu_layers.to_string());
+        if self.cpu_experts > 0 {
+            push("--n-cpu-moe", self.cpu_experts.to_string());
+        }
+        if let Some(t) = self.threads {
+            push("-t", t.to_string());
+        }
+        if self.flash || matches!(self.cache, Cache::Q8_0) {
+            push("-fa", "on".into());
+        }
+        let cache = match self.cache {
+            Cache::F16 => "f16",
+            Cache::Q8_0 => "q8_0",
+        };
+        push("-ctk", cache.into());
+        push("-ctv", cache.into());
+        push("-p", "512".into());
+        push("-n", "128".into());
+        push(
+            "-d",
+            self.depths
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+        push("-r", self.repeats.to_string());
+        push("-o", "json".into());
+        Ok(args)
+    }
+}
+
+fn execute(command: Command) -> Result<Value> {
+    match command {
+        Command::Doctor {
+            runtime_dir,
+            model,
+            nvidia_smi,
+        } => {
+            let machine = Snapshot::capture(nvidia_smi.as_deref())?;
+            let runtime = Runtime::discover(runtime_dir.as_deref());
+            let model = model.as_deref().map(model::inspect).transpose()?;
+            let mut notes = machine.notes(model.as_ref());
+            if !runtime.bench {
+                notes.push("llama-bench missing. Point --runtime-dir to an unpacked llama.cpp release for this OS and CPU.");
+            }
+            Ok(serde_json::to_value(Doctor {
+                schema: SNAPSHOT,
+                machine,
+                runtime,
+                model,
+                notes,
+            })?)
+        }
+        Command::Plan(mut workload) => {
+            let flags = workload.flags()?;
+            let model = model::inspect(&workload.model)?;
+            let machine = Snapshot::capture(None)?;
+            Ok(
+                json!({"mode":"preview","model":model,"benchmarkArgs":flags,"notes":machine.notes(Some(&model))}),
+            )
+        }
+        Command::Run {
+            mut workload,
+            runtime_dir,
+            nvidia_smi,
+            timeout,
+            profile,
+        } => {
+            let flags = workload.flags()?;
+            let exe = runtime_dir.join(machine::program("llama-bench"));
+            ensure!(exe.is_file(), "llama-bench missing in runtime directory");
+            let model = model::inspect(&workload.model)?;
+            eprintln!("Hashing {} GGUF file(s) before timing", model.shards);
+            let hashes = model.hashes()?;
+            let mut argv = vec![
+                OsString::from("-m"),
+                workload.model.canonicalize()?.into_os_string(),
+            ];
+            argv.extend(flags.iter().map(OsString::from));
+            let machine = Snapshot::capture(nvidia_smi.as_deref())?;
+            let data = process::invoke(&exe, &argv, timeout, report::LIMIT)?;
+            let result = Measurements::parse(
+                serde_json::from_slice(&data).context("llama-bench returned invalid JSON")?,
+            )?;
+            result.verify_request(&model.name, &workload.depths, workload.repeats)?;
+            Ok(result.report(&machine, &format!("{profile:?}"), &flags, &hashes))
+        }
+        Command::Check { input } => {
+            let mut value = report::read_json(&input)?;
+            if value.is_object() {
+                ensure!(value["meta"]["schema"] == 1, "unsupported Gauge schema");
+                value = value["rows"].take();
+            }
+            Ok(Measurements::parse(value)?.summary())
+        }
+        Command::Ingest {
+            input,
+            snapshot,
+            profile,
+        } => {
+            let mut snap = report::read_json(&snapshot)?;
+            ensure!(
+                snap["schema"] == SNAPSHOT,
+                "use a doctor snapshot from this machine captured before timing"
+            );
+            let machine: Snapshot = serde_json::from_value(snap["machine"].take())?;
+            machine.validate()?;
+            let measurements = Measurements::parse(report::read_json(&input)?)?;
+            if let Some(name) = snap["model"]["name"].as_str() {
+                measurements.verify_model(name)?;
+            }
+            Ok(measurements.report(&machine, &format!("{profile:?}"), &[], &[]))
+        }
+    }
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    if let Some(path) = &cli.output {
+        ensure!(!path.try_exists()?, "choose a new --output filename");
+    }
+    process::listen()?;
+    let output = execute(cli.command)?;
+    process::check_cancel()?;
+    let mut bytes = serde_json::to_vec_pretty(&output)?;
+    bytes.push(b'\n');
+    ensure!(
+        bytes.len() <= report::LIMIT,
+        "report exceeds Gauge's 2 MB limit"
+    );
+    if let Some(path) = cli.output {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .context("cannot create output")?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+    } else {
+        std::io::stdout().lock().write_all(&bytes)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validates_depths_and_flags() {
+        let mut cmd = Cli::try_parse_from([
+            "gauge", "plan", "--model", "a.gguf", "--depths", "512,0", "--cache", "q8-0",
+        ])
+        .unwrap();
+        let Command::Plan(ref mut work) = cmd.command else {
+            panic!()
+        };
+        let flags = work.flags().unwrap();
+        assert!(flags.contains(&"0,512".to_owned()));
+        assert!(flags.contains(&"q8_0".to_owned()));
+        work.depths = vec![0, 0];
+        assert!(work.flags().is_err());
+        work.depths = vec![128];
+        assert!(work.flags().is_err());
+    }
+}
