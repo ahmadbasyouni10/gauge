@@ -5,7 +5,8 @@ param(
     [ValidateSet('Desktop','Quiet','Busy')][string]$Scenario,
     [ValidateSet('Quick','Full')][string]$Suite,
     [ValidateRange(0,999)][int]$Layers = 99,
-    [switch]$NoOpen
+    [switch]$NoOpen,
+    [switch]$ShowProgress
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -35,6 +36,7 @@ Write-Host 'Available RAM (GiB)' ([math]::Round($os.FreePhysicalMemory/1MB,2))
 $id = (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + $Scenario
 $folder = New-Item -ItemType Directory -Path "runs\$id"
 $flags = @('-ngl',"$Layers",'-fa','on','-p','512','-n','128','-d',$depths,'-r','3','-o','json')
+if ($ShowProgress) { $flags += '--progress' }
 $meta = [ordered]@{
     schema=1; profile=$Scenario; suite=$Suite; os=$os.Caption; freeKiB=$os.FreePhysicalMemory
     totalKiB=$os.TotalVisibleMemorySize; gpu=$gpu; args=$flags

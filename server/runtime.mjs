@@ -1,7 +1,10 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile, readdir } from 'node:fs/promises'
-import { freemem, totalmem } from 'node:os'
+import { readFile } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
+import { diagnostics } from './telemetry.mjs'
+import { marker, recordTrace, saveTrace } from './trace.mjs'
+import { scanInventory } from './inventory.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -13,11 +16,14 @@ const local = join(root, 'LocalAI')
 const system = join(process.env.SystemRoot || 'C:\\Windows', 'System32')
 const modelFile = 'Qwen3.5-9B-Q4_K_M.gguf'
 const chatURL = 'http://127.0.0.1:8080'
+const windows = process.platform === 'win32'
 const shell =
+  windows &&
   [
     join(process.env.ProgramFiles || 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe'),
     resolve(dirname(process.execPath), '../../powershell/pwsh.exe'),
-  ].find((path) => existsSync(path)) || 'pwsh.exe'
+    resolve(dirname(process.execPath), '../../native/powershell/pwsh.exe'),
+  ].find((path) => existsSync(path))
 const psArgs = ['-NoLogo', '-NoProfile', '-NonInteractive', '-File']
 const probe = { windowsHide: true, timeout: 3500 }
 
@@ -37,21 +43,6 @@ async function chatState() {
     if (error.cause?.code === 'ECONNREFUSED') return 'stopped'
   }
   return 'occupied'
-}
-
-async function gpuInfo() {
-  const { stdout } = await exec(
-    join(system, 'nvidia-smi.exe'),
-    [
-      '--id=0',
-      '--query-gpu=name,memory.used,memory.total,driver_version',
-      '--format=csv,noheader,nounits',
-    ],
-    probe,
-  )
-  const [name, used, total, driver] = stdout.trim().split(/,\s*/)
-  if (!Number.isFinite(+used) || !(+total > 0)) return null
-  return { name, usedMiB: +used, totalMiB: +total, driver }
 }
 
 const appNames = {
@@ -77,36 +68,32 @@ async function commonApps() {
     .map((key) => appNames[key])
 }
 
-async function modelsOnDisk() {
-  const files = await readdir(local, { withFileTypes: true }).catch((error) => {
-    if (error.code === 'ENOENT') return []
-    throw error
-  })
-  return files
-    .filter(
-      (file) =>
-        file.isFile() &&
-        /\.gguf$/i.test(file.name) &&
-        !/^mmproj/i.test(file.name) &&
-        !/-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(file.name),
-    )
-    .map((file) => file.name)
-    .sort()
+function canBenchmark() {
+  return Boolean(shell && existsSync(join(local, 'llama-bench.exe')))
+}
+
+function canChat(inventory) {
+  return Boolean(
+    shell &&
+      inventory.some((m) => m.complete && m.path === modelFile) &&
+      existsSync(join(local, 'llama-server.exe')),
+  )
 }
 
 export async function status() {
-  const [chat, gpu, apps, models] = await Promise.all([
+  const benchmark = canBenchmark()
+  const [chat, hardware, apps, disk] = await Promise.all([
     chatState(),
-    gpuInfo().catch(() => null),
-    commonApps().catch(() => []),
-    modelsOnDisk(),
+    diagnostics(),
+    windows ? commonApps().catch(() => null) : null,
+    scanInventory(local, benchmark),
   ])
   return {
+    ...hardware,
+    ...disk,
     chat: chatAction === 'start' ? 'starting' : chat,
-    gpu,
-    apps,
-    models,
-    ram: { freeGiB: freemem() / 2 ** 30, totalGiB: totalmem() / 2 ** 30 },
+    apps: apps ?? [],
+    capabilities: { benchmark, chat: canChat(disk.inventory), appDetection: apps !== null },
   }
 }
 
@@ -122,8 +109,8 @@ export async function startChat() {
     if (state === 'running') return true
     if (state !== 'stopped')
       throw new Error('Port 8080 is in use. Check its listener before starting Qwen.')
-    if (!(await modelsOnDisk()).includes(modelFile))
-      throw new Error('Qwen weights are missing from LocalAI.')
+    if (!canChat((await scanInventory(local, false)).inventory))
+      throw new Error('Chat requires the Windows runtime, PowerShell 7 and Qwen weights in LocalAI.')
     const child = spawn(
       join(local, 'llama-server.exe'),
       [
@@ -177,6 +164,7 @@ export async function stopChat() {
     const state = await chatState()
     if (state === 'stopped') return true
     if (state === 'occupied') throw new Error('The listener could not be verified as Qwen.')
+    if (!shell) throw new Error('Stopping chat requires Windows and PowerShell 7.')
     await exec(shell, [...psArgs, join(bench, 'server', 'StopChat.ps1')], {
       windowsHide: true,
       timeout: 20_000,
@@ -189,7 +177,9 @@ export async function stopChat() {
 }
 
 export function getProgress() {
-  return { running: Boolean(benchmark), message: benchmark?.message ?? 'Ready' }
+  if (!benchmark) return { running: false, message: 'Ready' }
+  const { message, model, phase, step, total, repeat, repeats } = benchmark
+  return { running: true, message, model, phase, step, total, repeat, repeats }
 }
 
 export async function cancelBench() {
@@ -218,10 +208,21 @@ export async function runBench({ scenario, suite, model = modelFile, layers = 99
   if (!['Quick', 'Full'].includes(suite)) throw new Error('Invalid benchmark suite.')
   if (!Number.isInteger(layers) || layers < 0 || layers > 999)
     throw new Error('Invalid GPU layer count.')
-  const job = { message: 'Checking model and chat status', cancelled: false }
+  const job = {
+    message: 'Checking model and chat status',
+    cancelled: false,
+    model,
+    phase: 'loading',
+    step: 0,
+    total: 0,
+    repeat: 0,
+    repeats: 0,
+  }
+  let stopTrace
   benchmark = job
   try {
-    if (!(await modelsOnDisk()).includes(model)) throw new Error('Select an installed GGUF file.')
+    if (!(await scanInventory(local, canBenchmark())).models.includes(model))
+      throw new Error('Select an installed GGUF file supported by the Windows runner.')
     if ((await chatState()) !== 'stopped') throw new Error('Stop Qwen before benchmarking.')
     if (job.cancelled) throw new Error('Benchmark cancelled.')
     job.message = 'Reading model and checking its SHA-256'
@@ -239,20 +240,35 @@ export async function runBench({ scenario, suite, model = modelFile, layers = 99
         '-Layers',
         String(layers),
         '-NoOpen',
+        '-ShowProgress',
       ],
       { cwd: bench, windowsHide: true },
     )
     job.child = execution.child
-    job.child.stdout.on('data', (chunk) => {
-      if (!job.cancelled && chunk.includes('Running ')) job.message = 'Measuring prefill and decode'
-    })
+    stopTrace = recordTrace(job)
+    for (const input of [job.child.stderr, job.child.stdout]) {
+      createInterface({ input, crlfDelay: Infinity }).on('line', (line) => {
+        if (job.cancelled) return
+        const event = marker(line)
+        if (event) Object.assign(job, event)
+        else if (!job.step && line.startsWith('Running ')) job.message = 'Loading model'
+        else if (line.startsWith('Saved ')) stopTrace()
+      })
+    }
     const { stdout } = await execution
+    const telemetry = stopTrace()
+    if (job.cancelled) throw new Error('Benchmark cancelled.')
     const id = stdout.match(
       /^Saved .*?[\\/](\d{8}-\d{6}-\d{3}-(?:Desktop|Busy|Quiet))[\\/]result\.json\s*$/m,
     )?.[1]
     if (!id) throw new Error('The benchmark produced no result file.')
     const result = await readFile(join(bench, 'runs', id, 'result.json'), 'utf8')
-    return JSON.parse(result.replace(/^\uFEFF/, ''))
+    const run = JSON.parse(result.replace(/^\uFEFF/, ''))
+    if (telemetry.length) {
+      await saveTrace(join(bench, 'runs', id), telemetry)
+      run.meta.telemetry = telemetry
+    }
+    return run
   } catch (error) {
     if (job.cancelled) throw new Error('Benchmark cancelled.')
     if (error.cmd)
@@ -261,6 +277,7 @@ export async function runBench({ scenario, suite, model = modelFile, layers = 99
       )
     throw error
   } finally {
+    stopTrace?.()
     benchmark = null
   }
 }

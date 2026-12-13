@@ -1,6 +1,8 @@
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { history } from './history.mjs'
+import { installedModel } from './installed.mjs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { status, startChat, stopChat, runBench, cancelBench, getProgress } from './runtime.mjs'
@@ -29,28 +31,6 @@ async function machine() {
   }
   await pending
   return lastStatus.value
-}
-
-async function history() {
-  const entries = await readdir(join(root, 'runs'), { withFileTypes: true }).catch(() => [])
-  const files = entries
-    .filter((e) => e.isDirectory())
-    .map((e) => e.name)
-    .sort()
-    .reverse()
-    .slice(0, 60)
-  const rows = await Promise.all(
-    ['Baseline', ...files].map(async (id) => {
-      try {
-        const path =
-          id === 'Baseline' ? join(root, 'Baseline.json') : join(root, 'runs', id, 'result.json')
-        return { id, ...JSON.parse(await readFile(path, 'utf8')) }
-      } catch {
-        return null
-      }
-    }),
-  )
-  return rows.filter(Boolean)
 }
 
 async function ask({ question, sources }) {
@@ -86,6 +66,16 @@ async function ask({ question, sources }) {
 }
 
 async function action(path, data) {
+  if (path === '/api/inspect') {
+    if (busy || task.state === 'running')
+      throw Error('Finish the active operation before inspecting files.')
+    busy = true
+    try {
+      return await installedModel(join(root, '../LocalAI'), data?.path)
+    } finally {
+      busy = false
+    }
+  }
   if (path === '/api/cancel') return { cancelled: await cancelBench() }
   if (path === '/api/ask') return ask(data)
   if (busy || task.state === 'running') throw Error('Another action is in progress.')
@@ -124,9 +114,10 @@ createServer(async (req, res) => {
     if (req.headers.host !== origin.slice(7)) return send(403, { error: 'Loopback only' })
     const path = new URL(req.url, origin).pathname
     if (req.method === 'GET') {
-      if (path === '/api/state')
+      if (path === '/api/progress') return send(200, getProgress())
+      if (path === '/api/state' || path === '/api/status')
         return send(200, { ...(await machine()), busy, task, progress: getProgress() })
-      if (path === '/api/history') return send(200, await history())
+      if (path === '/api/history') return send(200, await history(join(root, 'runs')))
       const file = path === '/' ? 'index.html' : path.slice(1)
       const type = types[file.split('.').pop()]
       if (!type || !/^[-a-z0-9]+\.(html|mjs|css|woff2|svg)$/.test(file)) return send(404, {})
