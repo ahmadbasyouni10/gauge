@@ -1,5 +1,5 @@
 import transfer from './transfer-sample.mjs'
-import { withinBudget, summarize, validateTrials, median } from './coding-data.mjs'
+import { withinBudget, summarize, validateTrials, median, workload } from './coding-data.mjs'
 import sample from './coding-sample.mjs'
 
 const html = (text) =>
@@ -83,6 +83,25 @@ function timeline(row) {
     )
     .join('')}<div class="key"><b>■</b> Reading <strong>■</strong> Writing</div>`
 }
+function costs(rows) {
+  const ceiling = Math.max(1, ...rows.map((r) => r.wall))
+  return rows
+    .map((r) => {
+      const w = workload(r)
+      const parts = w.timed ? [w.timed.read, w.timed.write, w.timed.other] : []
+      const timing = parts.length ? parts.map(secs).join(' / ') : 'Timing split unavailable'
+      return `<div class="costrow">
+      <div><b>${label(r)}</b><small>${w.requests} calls · ${w.limits} hit a limit</small></div>
+      <div class="durations" aria-label="Read, write, other">
+        <div class="strip">${parts.map((ms) => `<i style="width:${(ms * 100) / ceiling}%"></i>`).join('')}</div>
+        <small>${timing}</small>
+      </div>
+      <div>${count(w.fresh)} fresh<small>${count(w.cached)} reused</small></div>
+      <div>${secs(r.wall)} total<small>${w.perSolve == null ? 'No solves' : secs(w.perSolve) + ' per solve'}</small></div>
+    </div>`
+    })
+    .join('')
+}
 function conclusion(rows, tasks) {
   if (!rows.every((r) => r.complete))
     return 'Collection in progress. Rankings appear when every pairing has the same tasks and repetitions.'
@@ -152,6 +171,13 @@ export function coding(root) {
    </div>
    <div id="deadlines"></div>
    </section>
+   <details class="panel protocol costview">
+     <summary>Where did the time go?</summary>
+     <p>Total client time across the selected attempts. The bars share one scale. The input counts cover every request, including repeated prompts.</p>
+     <div class="costkey"><span>Reading input</span><span>Writing output</span><span>Other time</span></div>
+     <div id="costs"></div>
+     <p>Other time includes startup, tools and transport. Fresh tokens were processed by the model. Reused tokens came from the cache. Time per solve divides all client time, including failed attempts, by the number of correct edits. A high reuse count alone cannot tell you how many seconds you saved. For that, <a href="#lab">compare paired requests</a>.</p>
+   </details>
    <div id="case"></div>
    <details class="panel protocol"><summary>How the comparison works</summary>
    <p>${html(report.environment)} · ${html(report.engine)}. Each pairing had a limit of ${count(report.policy.tokens)} generated tokens across ${report.policy.calls} requests and ${report.policy.seconds} seconds per attempt. The clock starts when the CLI launches and ends when it exits. Loading weights and running the grader are outside the clock.</p>
@@ -205,6 +231,7 @@ export function coding(root) {
       mode,
     )
     el('finding').innerHTML = conclusion(rows, tasks)
+    el('costs').innerHTML = costs(rows)
     function applyDeadline() {
       const seconds = Number(el('deadline').value)
       const values = withinBudget(rows, seconds)
@@ -281,7 +308,7 @@ export function coding(root) {
     if (selected) {
       chosen = selected
       inspect(selected)
-    }
+    } else el('case').textContent = 'No recorded attempts for this selection.'
     el('board')
       .querySelectorAll('[data-score]')
       .forEach(

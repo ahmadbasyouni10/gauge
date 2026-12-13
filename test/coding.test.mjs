@@ -4,10 +4,28 @@ import { readFileSync } from 'node:fs'
 import { constrain, telemetry } from '../coding/runner.mjs'
 import { plan, engineFlags } from '../coding/study.mjs'
 import { readTap } from '../coding/pack.mjs'
-import { withinBudget, validateTrials, summarize, median } from '../web/coding-data.mjs'
+import { withinBudget, validateTrials, summarize, median, workload } from '../web/coding-data.mjs'
 import { lineDiff } from '../web/coding.mjs'
 import sample from '../web/coding-sample.mjs'
 import regression from '../web/transfer-sample.mjs'
+
+test('time per solve includes lost attempts and the breakdown needs complete timings', () => {
+  const [first, , , last] = summarize(sample)
+  const w = workload(first)
+  assert.equal(w.input, 166128)
+  assert.equal(w.cached, 120450)
+  assert.equal(w.fresh, 45678)
+  assert.equal(w.perSolve, 348997 / 6)
+  assert.equal(w.requests, 36)
+  assert.equal(Math.round(w.timed.read + w.timed.write + w.timed.other), first.wall)
+  assert.equal(workload(last).perSolve, null)
+  assert.equal(workload(last).limits, 6)
+  first.attempts = structuredClone(first.attempts)
+  first.attempts[0].calls[0].readMs = null
+  assert.equal(workload(first).timed, null)
+  first.attempts[0].calls[0].readMs = first.wall
+  assert.equal(workload(first).timed, null)
+})
 
 test('bundled reports keep the two workloads separate and reproduce the published scores', () => {
   const main = summarize(validateTrials(sample))
@@ -66,6 +84,8 @@ test('reverses blocks, tasks and client pair order between rounds', () => {
 })
 test('reject bad model labels, duplicate tasks, context, rounds and injection in cache', () => {
   for (const patch of [
+    { tasks: ['all'] },
+    { tasks: Array.from({ length: 80 }, (_, i) => 'job' + i), rounds: 10 },
     { models: [...base.models, ...base.models] },
     { clients: ['other'] },
     { tasks: ['lru', 'lru'] },
@@ -130,6 +150,9 @@ test('matrix validates the task fingerprint and rejects duplicate and warm start
   for (const edit of [
     (r) => r.attempts.push(r.attempts[0]),
     (r) => (r.attempts[0].fingerprint = 'other'),
+    (r) => (r.attempts[0].wallMs = r.policy.seconds * 1000 + 1),
+    (r) => (r.attempts[0].calls[0].readMs = -7),
+    (r) => (r.attempts[0].calls[0].writeMs = '120'),
     (r) => (r.attempts[0].calls[0].cached = 1),
     (r) => r.attempts[0].hidden.pop(),
     (r) => (r.attempts[0].edits['unknown.mjs'] = 'bogus'),

@@ -63,7 +63,10 @@ export function plan(config) {
     !tasks.length ||
     tasks.length > 80 ||
     new Set(tasks).size !== tasks.length ||
-    !tasks.every((t) => typeof t === 'string' && idPattern.test(t))
+    !tasks.every(
+      (t) =>
+        typeof t === 'string' && idPattern.test(t) && !['all', 'prototype', 'constructor'].includes(t),
+    )
   )
     throw Error('Provide a list of distinct task IDs.')
   const clients = config.clients ?? allowedClients.map((c) => c.id)
@@ -74,6 +77,8 @@ export function plan(config) {
     clients.some((id) => !allowedClients.some((c) => c.id === id))
   )
     throw Error('Select distinct supported clients.')
+  if (clients.length * tasks.length * config.models.length * total > 2000)
+    throw Error('Split the study into reports of at most 2,000 attempts.')
   const blocks = []
   for (let round = 1; round <= total; round++) {
     const models = round % 2 ? config.models : config.models.toReversed()
@@ -81,10 +86,12 @@ export function plan(config) {
       const reverse = (config.models.indexOf(model) + round) % 2 === 0
       const order = reverse ? tasks.toReversed() : tasks
       const attempts = order.flatMap((taskId) =>
-        ((tasks.indexOf(taskId) % 2 === 1) !== reverse ? clients.toReversed() : clients).map((client) => ({
-          taskId,
-          client,
-        })),
+        ((tasks.indexOf(taskId) % 2 === 1) !== reverse ? clients.toReversed() : clients).map(
+          (client) => ({
+            taskId,
+            client,
+          }),
+        ),
       )
       blocks.push({ round, model, attempts })
     }

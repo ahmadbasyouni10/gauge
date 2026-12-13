@@ -1441,6 +1441,65 @@ dialog th {
 .coding .protocol p {
   max-width: 90ch;
 }
+.costrow {
+  display: grid;
+  grid-template-columns: 1.1fr 1.6fr 0.65fr 0.65fr;
+  gap: 18px;
+  align-items: center;
+  padding: 15px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.costrow small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.costkey {
+  display: flex;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+.strip {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+.costkey span::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+}
+.strip i:first-child,
+.costkey span:first-child::before {
+  background: #213264;
+}
+.strip i:nth-child(2),
+.costkey span:nth-child(2)::before {
+  background: #446df0;
+}
+.strip i:last-child,
+.costkey span:last-child::before {
+  background: #b7c1d8;
+}
+@media (max-width: 800px) {
+  .costrow {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .costrow > :first-child,
+  .durations {
+    grid-column: 1/-1;
+  }
+}
 @media (max-width: 1030px) and (min-width: 931px) {
   #nav {
     gap: 12px;
@@ -1589,9 +1648,32 @@ dialog th {
   font-size: 13px;
 }
 
-.studybar{margin:-5px 0 15px}
-.studybar .segment{background:#e9eaed;max-width:100%;overflow:auto}
-.studybar .segment a{padding:7px 12px;color:var(--muted);font-size:13px;font-weight:550;white-space:nowrap;border-radius:6px}
-.studybar .segment a[aria-current=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #15171c16}
-.studybar .howto{color:var(--blue);font-size:13px}
-.transfernote{margin:8px 0 20px;max-width:90ch}
+.studybar {
+  margin: -5px 0 15px;
+}
+.studybar .segment {
+  background: #e9eaed;
+  max-width: 100%;
+  overflow: auto;
+}
+.studybar .segment a {
+  padding: 7px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+.studybar .segment a[aria-current='true'] {
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 1px 4px #15171c16;
+}
+.studybar .howto {
+  color: var(--blue);
+  font-size: 13px;
+}
+.transfernote {
+  margin: 8px 0 20px;
+  max-width: 90ch;
+}

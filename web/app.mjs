@@ -169,7 +169,7 @@ function sidebar() {
     $('server').dataset.last = markup
   }
   $('live').innerHTML =
-    `${statusDot(true)} ${state.task.state === 'running' ? esc(state.progress.message) : 'Local runtime connected'}`
+    `${statusDot(true)} ${state.task.state === 'running' ? esc(state.progress.message) : 'Gauge server connected'}`
   if ($('rig')) $('rig').innerHTML = rig()
 }
 async function sync() {

@@ -29,6 +29,7 @@ const safeKey = (s) =>
   !['constructor', 'prototype'].includes(s)
 const positive = (n) => Number.isSafeInteger(n) && n > 0
 const count = (n) => Number.isSafeInteger(n) && n >= 0
+const duration = (n) => Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER
 const limitText = (s, max = 500) => typeof s === 'string' && s.length > 0 && s.length <= max
 export function validateTrials(report) {
   const check = (ok, msg) => {
@@ -55,7 +56,12 @@ export function validateTrials(report) {
     for (const item of set) check(safeKey(item.id) && limitText(item.title, 100))
   }
   for (const task of tasks) {
-    check(limitText(task.prompt, 8000) && limitText(task.kind, 80) && limitText(task.fingerprint, 80))
+    check(
+      task.id !== 'all' &&
+        limitText(task.prompt, 8000) &&
+        limitText(task.kind, 80) &&
+        limitText(task.fingerprint, 80),
+    )
     for (const type of ['public', 'hidden'])
       check(
         Array.isArray(task.tests?.[type]) &&
@@ -110,6 +116,8 @@ export function validateTrials(report) {
     for (const call of row.calls)
       check(
         count(call.ms) &&
+          (call.readMs == null || duration(call.readMs)) &&
+          (call.writeMs == null || duration(call.writeMs)) &&
           count(call.input) &&
           count(call.output) &&
           count(call.cached) &&
@@ -117,8 +125,11 @@ export function validateTrials(report) {
           Array.isArray(call.tools) &&
           call.tools.every((t) => limitText(t, 80)),
       )
-    if (row.status === 'complete')
-      check(row.calls.length > 0 && row.calls[0].cached === 0, 'First prompt was not cold.')
+    if (row.calls.length) check(row.calls[0].cached === 0, 'First prompt was not cold.')
+    if (row.status === 'complete') {
+      check(row.calls.length > 0, 'A complete attempt needs at least one request.')
+      check(row.wallMs <= policy.seconds * 1000, 'A complete attempt exceeded its time budget.')
+    }
   }
   return report
 }
@@ -176,4 +187,29 @@ export function withinBudget(rows, seconds) {
     ...row,
     onTime: row.attempts.filter((r) => r.solved && r.wallMs <= seconds * 1000).length,
   }))
+}
+
+export function workload(row) {
+  const calls = row.attempts.flatMap((a) => a.calls)
+  const input = sum(calls, 'input')
+  const cached = sum(calls, 'cached')
+  const timed =
+    row.attempts.length > 0 &&
+    row.attempts.every(
+      (a) =>
+        a.calls.length &&
+        a.calls.every((c) => duration(c.readMs) && duration(c.writeMs)) &&
+        sum(a.calls, 'readMs') + sum(a.calls, 'writeMs') <= a.wallMs,
+    )
+  const read = sum(calls, 'readMs')
+  const write = sum(calls, 'writeMs')
+  return {
+    requests: calls.length,
+    input,
+    cached,
+    fresh: input - cached,
+    timed: timed ? { read, write, other: Math.max(0, row.wall - read - write) } : null,
+    perSolve: row.solved ? row.wall / row.solved : null,
+    limits: row.attempts.filter((r) => r.status === 'budget' || r.status === 'timeout').length,
+  }
 }
