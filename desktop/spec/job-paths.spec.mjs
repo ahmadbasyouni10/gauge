@@ -149,7 +149,7 @@ test('a saved Arithmetic repeat uses its own checks and new cost despite a more 
   data.history = [newer,selected]
   data.reviewable = {[newer.id]:setup.model.id,[selected.id]:setup.model.id}
   Object.assign(setup,{last:newer,checkRunId:newer.id})
-  const {page,action,dialog,calls,picker} = await visit(t,{data})
+  const {page,action,dialog,calls,picker,capture} = await visit(t,{data})
   await page.evaluate(()=>{
     const api = window.__TAURI__.core
     const invoke = api.invoke
@@ -187,6 +187,18 @@ test('a saved Arithmetic repeat uses its own checks and new cost despite a more 
   assert.equal(offer.choices.level,'math')
   assert.equal(offer.identity,selected.identity)
   assert.equal(offer.modelBytes,setup.model.files[0].bytes)
+  await page.evaluate(()=>{window.stage={stage:'file',job:'test',fraction:0.42}})
+  await page.getByRole('heading',{name:'Downloading the model',exact:true}).waitFor()
+  assert.equal(await page.getByRole('progressbar').getAttribute('value'),'0.42')
+  assert.equal(await page.locator('main .reason').innerText(),'42% complete')
+  assert(await action('cancel').isEnabled())
+  await capture('test-downloading-fixture')
+  await page.evaluate(()=>{window.stage={stage:'load',job:'test',fraction:null}})
+  await page.getByRole('heading',{name:'Loading the model',exact:true}).waitFor()
+  assert.equal(await page.locator('progress').getAttribute('value'),null)
+  assert.doesNotMatch(await page.locator('main').innerText(),/% complete/)
+  assert(await action('cancel').isEnabled())
+  await capture('test-loading-model-fixture')
   await page.evaluate(()=>{window.stage={stage:'check',fraction:1/3}})
   await page.getByText('1 of 3 answers checked').waitFor()
   assert.match(await page.locator('main').innerText(),/arithmetic/i)
@@ -251,7 +263,7 @@ test('a writing sample under different settings still names the task that passed
 // another call, or only its acknowledgement can be delayed.
 for (const delayed of ['dispatch','acknowledgement']) {
   test('Cancel accounts for a delayed start '+delayed, async t=>{
-    const {page,picker,action,calls} = await visit(t)
+    const {page,picker,action,calls,capture} = await visit(t)
     await picker.selectOption('tools')
     await page.evaluate(delayed=>{
       const api = window.__TAURI__.core
@@ -271,6 +283,10 @@ for (const delayed of ['dispatch','acknowledgement']) {
     await action('cancel').press('Enter')
     const cancelled = page.getByRole('heading',{name:'Test cancelled'})
     const premature = delayed==='dispatch' && await cancelled.isVisible()
+    await page.getByRole('heading',{name:'Releasing memory'}).waitFor()
+    assert.equal(await action('cancel').count(),0)
+    assert.equal((await calls('start')).length,delayed==='dispatch'?0:1)
+    if (delayed==='dispatch') await capture('test-stop-pending-fixture')
     await page.evaluate(()=>window.deliver())
     await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'))
     await cancelled.waitFor()

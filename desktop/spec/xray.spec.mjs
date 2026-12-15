@@ -33,6 +33,41 @@ async function mount(data) {
   return handle
 }
 
+test('Home opens a completed untimed recording through Setup details', async t => {
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  await page.evaluate(trace=>{
+    const bridge = window.__TAURI__.core
+    const invoke = bridge.invoke
+    bridge.invoke = async (name,args) => {
+      const reply = await invoke(name,args)
+      if (name === 'start' && args.offer.job === 'xray') {
+        window.stage = {stage:'complete',job:'xray',graph:trace}
+      }
+      return reply
+    }
+  },sample)
+  await action('setup').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button',{name:'Run X-ray'}).press('Enter')
+  const slider = page.getByRole('slider',{name:'Recorded operation'})
+  await slider.waitFor()
+  assert.equal(await dialog.isVisible(),false)
+  assert.equal(await page.locator('.chat,.result').count(),0)
+  assert.match(await page.locator('.xray .origin').innerText(),/Untimed run/i)
+  assert.equal(await slider.getAttribute('max'),String(sample.prefill.nodes.length))
+  await slider.press('ArrowRight')
+  assert.match(await slider.getAttribute('aria-valuetext'),/Prefill.*Attention.*FLASH_ATTN_EXT/)
+  await capture('xray-complete-fixture')
+  await action('home').press('Enter')
+  await action('test').waitFor()
+  assert.equal(await slider.count(),0)
+  const offers = await page.evaluate(()=>window.commands.filter(c=>c.name==='start').map(c=>c.args.offer))
+  assert.equal(offers.length,1)
+  assert.equal(offers[0].job,'xray')
+  assert.equal(offers[0].modelBytes+offers[0].runtimeBytes,0)
+})
+
 test('X-ray pairs positions, preserves anonymous operations and switches between unequal passes', async () => {
   const {page, close, capture} = await mount(sample)
   const slider = page.getByRole('slider',{name:'Recorded operation'})
@@ -60,6 +95,9 @@ test('X-ray pairs positions, preserves anonymous operations and switches between
   assert.equal(await slider.inputValue(),'2')
   assert.equal(await page.locator('.xr-stage h2').innerText(),'Unlabeled stage')
   assert.equal(await page.getByRole('combobox',{name:/by layer/}).count(),0)
+  assert.match(await slider.getAttribute('aria-valuetext'),/Decode.*Operation 2 of 2.*ADD.*Buffer unknown/)
+  assert.equal(await pair.last().getAttribute('data-active'),'true')
+  await capture('xray-next-token-fixture')
   await page.getByRole('button',{name:'Previous operation'}).click()
   assert.equal(await slider.inputValue(),'1')
   await page.evaluate(() => window.viewer.dispose())

@@ -273,6 +273,8 @@ test('a cut-off chat reply keeps its text and lets the user continue', async () 
   await field.fill('long')
   await page.keyboard.press('Enter')
   await page.getByText('Part one',{exact:true}).waitFor()
+  assert(await page.getByRole('button',{name:'Send message'}).isDisabled())
+  assert.equal(await page.locator('#messages > :last-child').getAttribute('aria-hidden'),'true')
   await page.evaluate(() => { window.stage = {...window.stage, stage:'ready', output:'Part one ended', truncated:true} })
   await page.getByText(/reply reached its limit/).waitFor()
   await page.getByText('Part one ended',{exact:true}).waitFor()
@@ -369,10 +371,18 @@ for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n   * 
         if(name!=='send') return invoke(name,args)
         window.stage={stage:'reply',output:part,replyId:args.replyId}
       }
-    },part)
+    },part.split('\n```')[0])
     await page.keyboard.press('Enter')
     const line=page.locator('#messages [aria-hidden]')
     await line.filter({hasText:part.startsWith('*')?'At noon':'Reading…'}).waitFor()
+    if (part.startsWith('*')) {
+      await line.locator('.bullet.nested').waitFor()
+      assert.equal(await line.locator('pre').count(),0)
+      assert(await page.getByRole('button',{name:'Send message'}).isDisabled())
+      await capture('chat-streaming-fixture')
+      await page.evaluate(text=>{window.stage.output=text},part)
+      await line.locator('pre').waitFor()
+    }
     await page.evaluate(()=>{window.stage={stage:'failed',error:'The local model stopped.'}})
     await page.getByRole('button',{name:'New chat'}).waitFor()
     const log=page.locator('#messages')
@@ -556,6 +566,10 @@ test('a slow stop across monitor ticks releases chat and restores live sampling'
     const invoke = window.__TAURI__.core.invoke
     window.__TAURI__.core.invoke = async (name,args) => {
       if (name === 'stop') { window.stage = {stage:'stopping',job:'chat',fraction:null}; return }
+      if (name === 'sample') {
+        window.data.machine.at += 2000
+        window.data.machine.gpus[0].temperature = 47
+      }
       return invoke(name,args)
     }
   })
@@ -573,6 +587,10 @@ test('a slow stop across monitor ticks releases chat and restores live sampling'
   })
   await action('test').waitFor()
   await page.waitForFunction(()=>window.commands.some(c=>c.name==='sample'),null,{timeout:6000})
+  await page.locator('#degrees').filter({hasText:'47 °C'}).waitFor()
+  assert.equal(await page.locator('#messages,textarea,.chat-status').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await capture('chat-stopped-home-fixture')
 })
 
 test('Saving has no Cancel button once the worker owns the write', async () => {
@@ -630,18 +648,23 @@ test('history never substitutes different bytes for the same model name', async 
   const data = fixture()
   const known = data.history[0]
   data.reviewable = {[known.id]:data.setup.model.id}
-  const {page,action,close} = await open(browser,{data})
+  const {page,action,capture,close} = await open(browser,{data})
   t.after(close)
   await action('history').click()
   await page.locator('.history button').nth(1).click()
   assert.equal(await action('review').count(),0)
+  await page.getByRole('dialog').getByText('Measured setup').waitFor()
+  await capture('history-unavailable-file-fixture')
   await page.getByRole('button',{name:'All tests'}).click()
   await page.locator('.history button').first().click()
   await page.evaluate(()=>{ window.data.setup.model.files[0].sha256 = '9'.repeat(64) })
   await action('review').click()
   await page.getByRole('heading',{name:'File changed'}).waitFor()
   assert.equal(await action('test').count(),0)
+  assert.equal(await action('refresh').count(),0)
+  assert.equal(await action('home').innerText(),'Back to Home')
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+  await capture('history-file-changed-fixture')
 })
 
 test('a fitting list with only failed options leads to evidence and cannot suggest chat', async () => {

@@ -63,6 +63,13 @@ test('one answer from local readings before questions, with the right prior evid
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'record')
   await action('history').click()
   await capture('history')
+  const rows = dialog.locator('.history [data-action="record"]')
+  const before = await rows.count()
+  await action('results').click()
+  await dialog.getByRole('status').filter({hasText:'1 already saved'}).waitFor()
+  assert.equal(await rows.count(),before)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await capture('history-duplicate-import-fixture')
   await page.locator('dialog .history [data-action="record"]').nth(2).click()
   assert.match(await dialog.innerText(), /cache format/)
   assert.match(await dialog.innerText(), /unknown conversation limit/)
@@ -73,7 +80,14 @@ test('one answer from local readings before questions, with the right prior evid
   assert.match(await dialog.innerText(), /Q4_K_M/)
   await capture('setup')
   await action('models').click()
-  await dialog.getByText(/No complete file/).waitFor()
+  const missing = dialog.getByText(/No complete file/)
+  await missing.waitFor()
+  await dialog.getByRole('heading',{name:'Inside a forward pass'}).evaluate(el=>el.scrollIntoView({block:'start'}))
+  const feedback = await missing.boundingBox()
+  assert(feedback.y >= 0 && feedback.y + feedback.height <= page.viewportSize().height)
+  assert(await action('models').isEnabled())
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await capture('model-folder-empty-fixture')
   await page.keyboard.press('Escape')
   await action('theme').click()
   await capture('light')
@@ -179,6 +193,9 @@ test('replacing a rejected model asks for the same parts and returns to a fresh 
   for (const c of pick) assert.deepEqual(c.args,{source:'models',replacing:identity})
   assert.equal(calls.filter(c=>c.name==='home').at(-1).args.choices.selected,id)
   assert.equal(calls.filter(c=>c.name==='start').length,1)
+  assert.equal(await action('test').innerText(),'Test this model')
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded/)
+  await capture('model-replacement-quote-fixture')
 })
 
 test('an occupied engine folder offers a separate quote without starting work',async t=>{
@@ -300,6 +317,8 @@ test('a cancelled or failed transfer never becomes measured', async () => {
   await page.evaluate(()=>{window.stage = {stage:'failed',error:'Check free space.'}})
   await page.getByText('Check free space.').waitFor()
   assert.equal(await page.getByRole('button',{name:'Retry download'}).count(),0)
+  assert.equal(await action('test').count(),0)
+  await capture('transfer-no-retry-fixture')
   await close()
 })
 
@@ -318,6 +337,26 @@ test('a completed test opens chat and treats model output as inert text', async 
   const field = page.getByRole('textbox',{name:'Message'})
   await field.waitFor()
   await capture('chat-ready')
+  await page.evaluate(()=>{
+    const bridge = window.__TAURI__.core
+    const invoke = bridge.invoke
+    bridge.invoke = async (name,args) => {
+      const result = await invoke(name,args)
+      if (name === 'send') {
+        window.stage.output = 'For the bike ride\n\n* Two water bottles\n* One bike bell'
+        bridge.invoke = invoke
+      }
+      return result
+    }
+  })
+  await field.fill('Turn this packing note into a list for the bike ride. Two water bottles and one bike bell.')
+  await field.press('Enter')
+  const answer = page.getByRole('log').getByRole('group',{name:fixture().setup.model.title})
+  await answer.filter({hasText:'For the bike ride'}).waitFor()
+  assert.equal(await answer.locator('.bullet').count(),2)
+  assert(await page.getByRole('button',{name:'Send message'}).isEnabled())
+  assert.equal(await field.inputValue(),'')
+  await capture('chat-complete-fixture')
   await field.fill('**Answer** <img src=x onerror=alert(1)> ```js\nalert(1)\n```')
   await page.keyboard.press('Enter')
   await page.locator('#messages pre').waitFor()
