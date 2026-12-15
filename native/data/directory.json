@@ -1,19 +1,23 @@
 {
   "schema": 1,
-  "asOf": "2026-12-15T09:49:21.836Z",
+  "asOf": "2026-12-15T10:21:13.874Z",
   "tools": [
     {
       "id": "opencode",
       "kind": "harness",
       "name": "OpenCode",
       "repo": "anomalyco/opencode",
-      "summary": "Plans code changes and edits project files from a terminal or desktop app.",
+      "summary": "Use Plan to explore a project or Build to change its files.",
       "local": "Start Ollama, LM Studio or vLLM. OpenCode can find the models they serve on this computer.",
       "caveat": "OpenCode starts with tools off for models it finds through vLLM. Check tool support before asking it to edit files.",
       "links": [
         {
           "title": "Local model discovery",
           "url": "https://opencode.ai/docs/providers/"
+        },
+        {
+          "title": "How Plan and Build handle files",
+          "url": "https://opencode.ai/docs/agents/"
         }
       ]
     },
@@ -24,7 +28,7 @@
       "repo": "Aider-AI/aider",
       "summary": "Edits the files you choose and can save each change in Git.",
       "local": "Connect Aider to Ollama or another local server that accepts OpenAI-style requests.",
-      "caveat": "A long chat can crowd out parts of your code. Start with just the files needed for the change.",
+      "caveat": "In whole-file mode, even a one-line fix needs room for the entire file in the reply. Start with a small file.",
       "links": [
         {
           "title": "Using Ollama",
@@ -33,6 +37,10 @@
         {
           "title": "Other compatible servers",
           "url": "https://aider.chat/docs/llms/openai-compat.html"
+        },
+        {
+          "title": "Whole-file edits and smaller changes",
+          "url": "https://aider.chat/docs/more/edit-formats.html"
         }
       ]
     },
@@ -43,7 +51,7 @@
       "repo": "QwenLM/qwen-code",
       "summary": "Reads a project, edits code and runs commands in your terminal.",
       "local": "Use the local server address from Ollama, LM Studio or vLLM and the model name it shows.",
-      "caveat": "The server must understand how your model requests tools. Ask it to read a file before trusting it with edits.",
+      "caveat": "If vLLM or SGLang gives a Qwen3.x model a name like chat, Qwen Code can miss its context limit and thinking settings. Set both to match the server.",
       "links": [
         {
           "title": "Local servers and tools",
@@ -76,12 +84,16 @@
       "name": "Pi",
       "repo": "earendil-works/pi",
       "summary": "A terminal coding assistant that lets you switch models during a conversation.",
-      "local": "Pi can find GGUF model files through llama.cpp and load them as needed.",
+      "local": "The llama.cpp router can find GGUF files in your Hugging Face cache or a folder you choose. Pick one in Pi with /model.",
       "caveat": "For Ollama, LM Studio or vLLM, add the server address to Pi's models.json settings file.",
       "links": [
         {
           "title": "Connecting local models",
           "url": "https://docs.pi.dev/latest/models"
+        },
+        {
+          "title": "Using GGUF files already on disk",
+          "url": "https://docs.pi.dev/latest/llama-cpp"
         }
       ]
     },
@@ -110,8 +122,8 @@
       "name": "Cline",
       "repo": "cline/cline",
       "summary": "Helps you change code in VS Code, a desktop app or a terminal.",
-      "local": "Open Local Models in Cline to set up Ollama or LM Studio and choose a model.",
-      "caveat": "Switching between the two leaves earlier downloads on disk. Check the model list before downloading another copy.",
+      "local": "Use Local Models in VS Code or Cline Desktop to set up Ollama or LM Studio. In the terminal, use cline local.",
+      "caveat": "Switching providers in Cline Desktop leaves earlier downloads on disk. Check the model list before downloading another copy.",
       "links": [
         {
           "title": "Local models in Cline",
@@ -129,7 +141,7 @@
       "name": "OpenHands",
       "repo": "OpenHands/OpenHands",
       "summary": "Works through a coding task in its own workspace and can run the project tests.",
-      "local": "Connect the workspace to a model served by LM Studio, Ollama or vLLM.",
+      "local": "Connect the workspace to a model served by LM Studio, Ollama, vLLM or SGLang.",
       "caveat": "Inside Docker, localhost means the container. Check that OpenHands can reach the model server on your computer.",
       "links": [
         {
@@ -144,8 +156,8 @@
       "name": "Hermes Agent",
       "repo": "NousResearch/hermes-agent",
       "summary": "An assistant that remembers previous work and can save a procedure as a skill.",
-      "local": "Local Models can set up llama.cpp or use a server you already have running.",
-      "caveat": "The desktop installer leaves out the engine. A fresh setup needs space for both the engine and the model.",
+      "local": "In Local Models, choose Add model file to link an existing GGUF without copying it. Hermes can also use a running llama-server.",
+      "caveat": "The desktop installer leaves out llama.cpp. If Hermes manages the engine, it downloads a separate build for your hardware.",
       "links": [
         {
           "title": "Local model setup",
@@ -177,8 +189,8 @@
       "kind": "harness",
       "name": "DeepSeek Harness",
       "repo": "deepseek-ai/deepseek-harness",
-      "summary": "DeepSeek's coding assistant lets you add tools as plugins in a web workspace.",
-      "local": "Choose Custom model API to connect your own model server. Match the address, protocol and model name.",
+      "summary": "DeepSeek’s coding assistant is in developer preview. Add tools as plugins in its web workspace.",
+      "local": "Choose Custom model API for a server you run. Check which protocol it accepts. OpenAI Chat Completions and OpenAI Responses are separate options.",
       "caveat": "A local web page can still send requests to a hosted model. Check the selected provider before sharing code.",
       "links": [
         {
@@ -216,7 +228,7 @@
       "name": "Ollama",
       "repo": "ollama/ollama",
       "summary": "Manages a collection of models and lets other apps use them by name.",
-      "local": "Choose an installed model or import a GGUF file. For a split model, keep all the parts together with their original names.",
+      "local": "Choose an installed model or import a GGUF file. For split files, keep the original shard names and use a pattern that includes every part.",
       "caveat": "Cloud models run on Ollama's servers even if your app connects to Ollama on this computer.",
       "links": [
         {
@@ -235,8 +247,8 @@
       "name": "LM Studio",
       "repo": null,
       "summary": "A desktop app for chatting with models, asking about documents and serving other apps.",
-      "local": "Run a GGUF file with llama.cpp on Windows, Linux or an Apple silicon Mac. Apple silicon Macs can also use MLX.",
-      "caveat": "Check the chip on an older Mac. LM Studio does not support Intel Macs.",
+      "local": "Run GGUF files with llama.cpp on Windows, Linux or an Apple silicon Mac. Apple silicon Macs can also use MLX. Intel Macs are unsupported.",
+      "caveat": "The lms import command moves the file by default. Choose a hard link or symbolic link to keep the original in place without storing a second copy.",
       "links": [
         {
           "title": "Local chat and serving",
@@ -245,6 +257,10 @@
         {
           "title": "System requirements",
           "url": "https://lmstudio.ai/docs/app/system-requirements"
+        },
+        {
+          "title": "Import options for existing files",
+          "url": "https://lmstudio.ai/docs/cli/local-models/import"
         }
       ]
     },
@@ -254,8 +270,8 @@
       "name": "vLLM",
       "repo": "vllm-project/vllm",
       "summary": "Serves a model to several users or apps at once.",
-      "local": "Start a local model server, then connect apps that can use an OpenAI-compatible address.",
-      "caveat": "The Windows guide uses the Windows Subsystem for Linux. Check support for your graphics card first.",
+      "local": "Connect apps to the local server through its OpenAI-compatible API. The Windows guide uses the Windows Subsystem for Linux.",
+      "caveat": "GGUF support is experimental and requires the separate vllm-gguf-plugin. Check that your graphics card and model are supported before choosing this runtime.",
       "links": [
         {
           "title": "Local server guide",
@@ -264,6 +280,10 @@
         {
           "title": "GPU requirements",
           "url": "https://docs.vllm.ai/en/stable/getting_started/installation/gpu/"
+        },
+        {
+          "title": "Experimental GGUF support",
+          "url": "https://docs.vllm.ai/en/stable/features/quantization/gguf/"
         }
       ]
     },
@@ -292,8 +312,8 @@
       "name": "NVIDIA NemoClaw",
       "repo": "NVIDIA/NemoClaw",
       "summary": "Bundles a harness such as OpenClaw or Hermes Agent with the OpenShell runtime and a choice of models.",
-      "local": "The OpenShell sandbox limits what the agent can access. Ollama, vLLM or llama.cpp can run an open model locally.",
-      "caveat": "The same bundle can use a hosted model. Check where the model runs. On Windows, NVIDIA's setup guide uses Linux through WSL2.",
+      "local": "OpenShell limits what the agent can access. A separate service runs the model. NVIDIA documents local options with Ollama, vLLM and llama.cpp.",
+      "caveat": "NVIDIA’s OpenClaw tutorial uses a hosted model that can incur charges. Its managed llama.cpp service uses a CUDA GPU. The Windows guide uses Linux through WSL2.",
       "links": [
         {
           "title": "Agents and OpenShell",
@@ -306,6 +326,10 @@
         {
           "title": "Hardware requirements",
           "url": "https://docs.nvidia.com/nemoclaw/v1/prerequisites"
+        },
+        {
+          "title": "Where the OpenClaw tutorial runs inference",
+          "url": "https://docs.nvidia.com/nemoclaw/v1/get-started"
         }
       ]
     },
@@ -357,7 +381,7 @@
       "name": "LiveBench",
       "repo": "LiveBench/LiveBench",
       "summary": "Tests how well an agent uses tools to finish work such as coding or analyzing data.",
-      "local": "LiveBench 2.0 offers sample tasks and a small demo suite that runs in Docker.",
+      "local": "LiveBench 2.0 offers sample tasks in Docker. The images target x86-64. On Apple silicon, emulation may be slow or fail.",
       "caveat": "The leaderboard uses private tasks. Running the public examples gives you a different test.",
       "links": [
         {

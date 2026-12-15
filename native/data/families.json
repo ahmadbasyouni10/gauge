@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "asOf": "2026-12-15T09:58:04Z",
+  "asOf": "2026-12-15T10:21:06.455Z",
   "families": [
     {
       "source": "Qwen/Qwen2.5-0.5B-Instruct",
@@ -9,7 +9,7 @@
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
       "purpose": "Try this small Qwen text model for a short reply or to turn a few rows of text into JSON.",
       "tools": "Qwen’s chat template accepts tool definitions and asks for a function name and arguments in JSON. The client runs the function.",
-      "caveat": "Qwen lists a 32,768-token limit including the reply. Your local context setting can be smaller.",
+      "caveat": "Qwen lists up to 8,192 tokens per reply within a 32,768-token conversation. Your local context setting can be smaller.",
       "links": [
         {
           "title": "Qwen model card",
@@ -25,7 +25,7 @@
         },
         {
           "title": "Qwen’s tool request template",
-          "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/tokenizer_config.json"
+          "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/7ae557604adf67be50417f59c2c2f167def9a775/tokenizer_config.json"
         },
         {
           "title": "Transformers batching issue report",
@@ -42,9 +42,9 @@
       "released": "2026-03-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Try Qwen’s smallest 3.5 chat model for short questions when memory is tight. Thinking is off by default.",
-      "tools": "Qwen shows how to read tool requests in vLLM and SGLang. A compatible client must run the tool and return its result.",
-      "caveat": "Qwen reports that thinking can repeat without reaching an answer, even at the suggested settings.",
+      "purpose": "Try Qwen’s smallest 3.5 model for short questions when memory is tight. Gauge takes text only.",
+      "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
+      "caveat": "Qwen warns that thinking can repeat without reaching an answer. Gauge asks for direct replies, the default for this model.",
       "links": [
         {
           "title": "Qwen model card and published scores",
@@ -73,9 +73,9 @@
       "released": "2026-03-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "A compact Qwen model for following instructions in several languages. Its default mode answers directly.",
-      "tools": "Qwen shows how to read tool requests in vLLM and SGLang. A compatible client must run the tool and return its result.",
-      "caveat": "Qwen warns that enabling thinking can lead to a loop. Stop the reply if the same reasoning keeps repeating.",
+      "purpose": "Try following up in another language with this compact Qwen model. Gauge takes text only.",
+      "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
+      "caveat": "Qwen warns that thinking can loop. Gauge asks for direct replies, the default for this model.",
       "links": [
         {
           "title": "Qwen model card and published scores",
@@ -104,9 +104,9 @@
       "released": "2026-03-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Qwen’s 4B chat model can work through math and coding questions. Thinking is on by default.",
-      "tools": "Qwen shows how to read tool requests in vLLM and SGLang. A compatible client must run the tool and return its result.",
-      "caveat": "A user reports that the chat template can write true or false in a form that breaks JSON. Check these values when passing earlier tool calls back to the model.",
+      "purpose": "Try math and coding questions in text. Qwen enables thinking by default. Gauge requests direct replies.",
+      "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
+      "caveat": "A contributor reports that Qwen’s chat template can write True or None in earlier tool calls. JSON needs lowercase true or null.",
       "links": [
         {
           "title": "Qwen model card and published scores",
@@ -121,7 +121,7 @@
           "url": "https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news"
         },
         {
-          "title": "Report on true and false in tool calls",
+          "title": "Proposed fix for true and null in tool calls",
           "url": "https://huggingface.co/Qwen/Qwen3.5-4B/discussions/36"
         },
         {
@@ -135,9 +135,9 @@
       "released": "2026-03-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Try Qwen’s 9B model for questions about longer passages, including code. Thinking is on by default.",
-      "tools": "Qwen shows how to read tool requests in vLLM and SGLang. A compatible client must run the tool and return its result.",
-      "caveat": "A user saw some 3-bit and 4-bit GGUFs repeat themselves on long reasoning tasks. Test a longer question with the file you choose.",
+      "purpose": "Ask about a long passage of text or code. Qwen enables thinking by default. Gauge requests direct replies.",
+      "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
+      "caveat": "A user saw some 3-bit and 4-bit files repeat themselves on long reasoning tasks. The report gives no file hash to compare with your selection.",
       "links": [
         {
           "title": "Qwen model card and published scores",
@@ -167,7 +167,7 @@
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
       "purpose": "Qwen tuned this model to write, explain and repair code from instructions.",
-      "tools": "Qwen’s template asks for tool requests in a specific format. The client must recognize that format to run the tool.",
+      "tools": "Qwen’s template wraps a function name and JSON arguments in tool_call tags. The client needs to recognize those tags.",
       "caveat": "A vLLM user saw a function request appear as ordinary text. Check that the tool actually ran before relying on its output.",
       "links": [
         {
@@ -184,7 +184,7 @@
         },
         {
           "title": "Qwen’s tool request template",
-          "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/blob/main/tokenizer_config.json"
+          "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/blob/c03e6d358207e414f1eca0bb1891e29f1db0e242/tokenizer_config.json"
         },
         {
           "title": "Report on missed tool calls in vLLM",
@@ -201,8 +201,8 @@
       "released": "2025-07-31T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Qwen designed this model to work across files with coding assistants such as Qwen Code and Cline.",
-      "tools": "The client needs to understand Qwen3-Coder’s own format for requesting tools and passing back results.",
+      "purpose": "Qwen designed this model for changes across files. It uses 3.3 billion parameters per token. The download contains all 30.5 billion.",
+      "tools": "Qwen names Qwen Code and Cline as compatible clients. The server must understand Qwen3-Coder’s tool format.",
       "caveat": "Qwen updated its chat template and tool parser to handle lists and objects. Check both versions if a tool loses part of its input.",
       "links": [
         {
@@ -214,8 +214,8 @@
           "url": "https://arxiv.org/abs/2505.09388"
         },
         {
-          "title": "Qwen3-Coder 30B release and code",
-          "url": "https://github.com/QwenLM/Qwen3-Coder/tree/1e8a9dcf48e00cef7d33da80cfe619ce4bc124fc#latest-news"
+          "title": "Qwen3-Coder 30B release announcement",
+          "url": "https://github.com/QwenLM/Qwen3-Coder/commit/1e8a9dcf48e00cef7d33da80cfe619ce4bc124fc"
         },
         {
           "title": "Qwen’s tool parser fix",
@@ -232,7 +232,7 @@
       "released": "2026-04-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Google DeepMind designed E4B for chat and reasoning on personal devices. This setup takes text only.",
+      "purpose": "Text chat on personal devices. E4B means 4.5 billion effective parameters. The model stores 8 billion including lookup tables.",
       "tools": "Gemma 4 can request a function by name. The client must run it and pass the result back.",
       "caveat": "A user reports that the chat template can move an explanation after a tool result and end the turn early. Check that you got a final answer.",
       "links": [
@@ -263,9 +263,9 @@
       "released": "2026-12-04T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Qwen designed this model for jobs that take several turns, such as planning and revising a code change.",
+      "purpose": "For tasks that take several turns, such as planning and revising a code change. This setup takes text only.",
       "tools": "Qwen4 can request tools from a compatible client. Qwen Cloud’s built-in tools are a separate service.",
-      "caveat": "DASLab tested its GGUF files with a BF16 lookup table. Its published scores don’t cover the smaller Q8_0 table used here.",
+      "caveat": "Both files are required. The Q8_0 lookup table is larger than the IQ3_XXS model file. DASLab used a BF16 table for its scores.",
       "links": [
         {
           "title": "Qwen model card and published scores",
@@ -281,7 +281,11 @@
         },
         {
           "title": "Qwen4 tokenizer and tool formats",
-          "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/README-tokenizer.md"
+          "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/README-tokenizer.md"
+        },
+        {
+          "title": "DASLab’s two-file setup and BF16 table results",
+          "url": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/blob/5ad37d0645bfce69cab202c1077fad1243e25bed/README.md"
         },
         {
           "title": "Report on spacing in tool results",
@@ -357,7 +361,7 @@
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
       "purpose": "Try Mistral’s instruction model to translate a message or extract fields from a document. This setup takes text only.",
-      "tools": "Ministral can request functions. Mistral recommends giving it only the tools needed for the task and using a client that recognizes its requests.",
+      "tools": "Mistral recommends giving the model only the tools needed for the task. Its vLLM examples use the mistral parser for function requests.",
       "caveat": "The older chat template can leave a placeholder for today’s date. Include the exact date when asking about deadlines.",
       "links": [
         {
@@ -388,8 +392,8 @@
       "license": "mit",
       "terms": "The MIT license allows commercial use and changes. Include Microsoft’s copyright and permission notices in copies or substantial portions.",
       "purpose": "Microsoft designed Phi-4 mini for math and logic questions on devices with limited memory.",
-      "tools": "Phi can request functions. Its chat template looks for the list of tools inside the system message.",
-      "caveat": "A user reports that sending tools separately can leave Phi unaware of them. Check that your client actually ran the requested function.",
+      "tools": "Microsoft’s original chat template looks for tool definitions inside the system message. A server may adapt the request.",
+      "caveat": "A user reports that Phi can miss a separate list of tools. Gauge sends the list separately. Standard and Deep can check for a valid request without running the function.",
       "links": [
         {
           "title": "Microsoft model card and published scores",
@@ -409,7 +413,7 @@
         },
         {
           "title": "Microsoft’s MIT license",
-          "url": "https://huggingface.co/microsoft/Phi-4-mini-instruct/blob/main/LICENSE"
+          "url": "https://huggingface.co/microsoft/Phi-4-mini-instruct/blob/cfbefacb99257ffa30c83adab238a50856ac3083/LICENSE"
         }
       ]
     }
