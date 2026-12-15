@@ -59,6 +59,13 @@ fn auto(m: &Machine, id: &str) -> Setup {
     s
 }
 
+fn local_file(m: &Machine, id: &str) -> Setup {
+    let mut s = auto(m, id);
+    s.installed = true;
+    s.model_bytes = 0;
+    s
+}
+
 fn run(s: &Setup, at: u64, speed: f64, verdict: Option<bool>) -> Run {
     let driver = (s.backend == "cuda").then_some(CUDA_DRIVER);
     let mut trial: Run = serde_json::from_value(json!({
@@ -673,13 +680,16 @@ fn completion_rechecks_the_database_even_if_home_predates_a_cli_failure() {
 #[test]
 fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
     let m = desktop();
-    let mut big = auto(&m, "q35-9");
-    big.installed = true;
+    let big = local_file(&m, "q35-9");
     let small = auto(&m, "q35-4");
     let bad = vec![run(&big, 1, 99.0, Some(false)), run(&big, 2, 101.0, None)];
     for p in [Priority::Balanced, Priority::Quality, Priority::Speed] {
         let h = pick(m.clone(), vec![big.clone(), small.clone()], bad.clone(), p);
         assert_eq!(h.setup.model.id, "q35-4");
+        assert_eq!(h.local_review_id.as_deref(), Some("test-1"));
+        assert_eq!(h.reviewable["test-1"], big.model.id);
+        assert_eq!(h.history.len(), 2);
+        assert!(h.setup.check_run_id.is_none() && !h.setup.failed_checks);
     }
     let rejected = pick(
         m.clone(),
@@ -688,6 +698,7 @@ fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
         Priority::Balanced,
     );
     assert!(rejected.setup.failed_checks);
+    assert!(rejected.local_review_id.is_none());
     assert_eq!(rejected.setup.check_run_id.as_deref(), Some("test-1"));
     assert!(rejected.setup.blocked.is_none());
     let mut fixed = bad;
@@ -696,6 +707,149 @@ fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
     assert_eq!(h.setup.model.id, "q35-9");
     assert!(!h.setup.failed_checks);
     assert_eq!(h.setup.check_run_id.as_deref(), Some("test-3"));
+    assert!(h.local_review_id.is_none());
+}
+
+#[test]
+fn review_uses_the_newest_decisive_local_failure_for_the_job() {
+    let m = desktop();
+    let first = local_file(&m, "q35-9");
+    let second = local_file(&m, "q35-4");
+    let next = auto(&m, "q35-2");
+    let mut deep = run(&first, 2, 51., None);
+    set_checks(&mut deep, Level::Deep, false);
+    let mut json = run(&second, 6, 61., None);
+    set_checks(&mut json, Level::Json, false);
+    let mut rows = vec![
+        run(&first, 1, 51., Some(false)),
+        deep,
+        run(&second, 3, 61., Some(false)),
+        run(&first, 4, 52., Some(false)),
+        run(&first, 5, 53., Some(true)),
+        json,
+        run(&next, 7, 81., None),
+        // The faster local writer has the older unresolved failure.
+        run(&first, 8, 78., None),
+    ];
+    for _ in 0..2 {
+        for (job, id) in [
+            (Level::Quick, Some("test-3")),
+            (Level::Deep, Some("test-3")),
+            (Level::Json, Some("test-6")),
+            (Level::Tools, None),
+        ] {
+            let h = pick_level(
+                m.clone(),
+                vec![first.clone(), second.clone(), next.clone()],
+                rows.clone(),
+                Priority::Speed,
+                job,
+            );
+            assert_eq!(h.setup.model.id, next.model.id);
+            assert_eq!(h.setup.last.as_ref().unwrap().id, "test-7");
+            assert!(h.setup.check_run_id.is_none());
+            assert_eq!(h.local_review_id.as_deref(), id);
+            assert_eq!((h.fits, h.measured), (3, 3));
+            if let Some(id) = id {
+                assert_eq!(h.reviewable[id], second.model.id);
+                assert_eq!(json!(h)["localReviewId"], id);
+            } else {
+                assert!(json!(h).get("localReviewId").is_none());
+            }
+        }
+        rows.reverse();
+    }
+}
+
+#[test]
+fn local_review_requires_an_exact_failure_and_no_install_or_copy() {
+    let m = desktop();
+    let local = local_file(&m, "q35-9");
+    let next = auto(&m, "q35-2");
+    let review = |file, trial| {
+        let h = pick(
+            m.clone(),
+            vec![file, next.clone()],
+            vec![trial, run(&next, 2, 90., None)],
+            Priority::Speed,
+        );
+        assert_eq!(h.setup.model.id, next.model.id);
+        h.local_review_id
+    };
+    let mut miss = run(&local, 1, 42., Some(false));
+    miss.grade();
+    assert_eq!(review(local.clone(), miss.clone()), Some(miss.id.clone()));
+    let changes: [fn(&mut Setup); 7] = [
+        |s| s.runtime_bytes = MIB,
+        |s| s.runtime_id.clear(),
+        |s| s.model_bytes = MIB,
+        |s| s.local_copy_bytes = MIB,
+        |s| s.installed = false,
+        |s| s.blocked = Some("memory".into()),
+        |s| s.model.family = "code".into(),
+    ];
+    for (i, change) in changes.into_iter().enumerate() {
+        let mut file = local.clone();
+        change(&mut file);
+        let trial = run(&file, 1, 42., Some(false));
+        assert!(review(file, trial).is_none(), "setup {i}");
+    }
+    let changes: [fn(&mut Run); 9] = [
+        |r| r.identity = "a".repeat(64),
+        |r| r.quant = "Q8_0".into(),
+        |r| r.context = Some(8192),
+        |r| r.build.push_str("-older"),
+        |r| r.cpu.push_str("-other"),
+        |r| r.gpu.push_str("-other"),
+        |r| r.environment.as_mut().unwrap().status = crate::conditions::Status::Device,
+        |r| r.reported_layers = Some(0),
+        |r| r.checks[0].name.clear(),
+    ];
+    for (i, change) in changes.into_iter().enumerate() {
+        let mut trial = miss.clone();
+        change(&mut trial);
+        assert!(review(local.clone(), trial).is_none(), "trial {i}");
+    }
+    for answers in [None, Some(true)] {
+        assert!(review(local.clone(), run(&local, 1, 2., answers)).is_none());
+    }
+}
+
+#[test]
+fn only_a_new_automatic_download_can_suggest_a_local_review() {
+    let m = desktop();
+    let local = local_file(&m, "q35-9");
+    let next = auto(&m, "q35-4");
+    let cat = catalog();
+    let choose = |machine, offer, opts: Choices, extra: Option<Run>| {
+        let mut rows = vec![run(&local, 1, 41., Some(false))];
+        rows.extend(extra);
+        let h = select(machine, &cat, rows, &opts, vec![local.clone(), offer]).unwrap();
+        assert_eq!(h.reviewable["test-1"], local.model.id);
+        h.local_review_id
+    };
+    let changes: [fn(&mut Machine, &mut Choices); 6] = [
+        |m, _| m.busy = true,
+        |m, _| m.unavailable = true,
+        |m, _| m.apps_known = false,
+        |_, c| c.selected = Some("q35-4".into()),
+        |_, c| c.layers = Some(0),
+        |_, c| c.repair_engine = true,
+    ];
+    for (i, change) in changes.into_iter().enumerate() {
+        let mut host = m.clone();
+        let mut opts = Choices::default();
+        change(&mut host, &mut opts);
+        assert!(choose(host, next.clone(), opts, None).is_none(), "case {i}");
+    }
+    let auto = Choices::default();
+    for trial in [run(&next, 2, 35., Some(true)), run(&next, 2, 2., None)] {
+        assert!(choose(m.clone(), next.clone(), auto.clone(), Some(trial)).is_none());
+    }
+    let mut installed = local_file(&m, &next.model.id);
+    assert!(choose(m.clone(), installed.clone(), auto.clone(), None).is_none());
+    installed.runtime_bytes = MIB;
+    assert_eq!(choose(m, installed, auto, None).as_deref(), Some("test-1"));
 }
 
 #[test]
@@ -979,9 +1133,24 @@ fn a_quick_pass_at_the_history_boundary_cannot_erase_a_deep_failure() {
     assert_eq!(home.setup.last.unwrap().id, "test-501");
     assert_eq!(home.history.len(), 501);
     assert_eq!(home.history.last().unwrap().id, deep.id);
-    let auto = pick(m.clone(), vec![file.clone(), other], &db, Priority::Speed);
+    let auto = pick(
+        m.clone(),
+        vec![file.clone(), other.clone()],
+        &db,
+        Priority::Speed,
+    );
     assert_eq!(auto.setup.model.id, "q35-4");
     assert_eq!(auto.history.len(), 500);
+    assert!(auto.local_review_id.is_none());
+
+    let local = local_file(&m, "q35-9");
+    let review = pick(m.clone(), vec![local, other], &db, Priority::Speed);
+    assert_eq!(review.setup.model.id, auto.setup.model.id);
+    assert_eq!(review.ruled_out_chat, 1);
+    assert_eq!(review.local_review_id.as_deref(), Some("test-1"));
+    assert_eq!(review.history.len(), 501);
+    assert_eq!(review.history.last().unwrap().id, deep.id);
+    assert_eq!(review.reviewable[&deep.id], file.model.id);
 
     let mut complete = run(&file, 502, 40., None);
     set_checks(&mut complete, Level::Deep, true);
