@@ -1,6 +1,7 @@
 // The native controller owns the lock, model files, runtime and cancellation.
 // Each child receives one request via stdin. Only the block sees a private key.
 import { lstat, readFile, mkdir, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkClients, grade, policy, runTrial, StudyError, validateConnection } from './runner.mjs'
@@ -12,6 +13,15 @@ const label = (s) =>
   typeof s === 'string' && s.trim().length > 0 && s.length <= 256 && !/[\p{Cc}\p{Cf}\\/]/u.test(s)
 const writeNew = (path, data) => writeFile(path, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' })
 const blockPath = (dir, block) => join(dir, block.model.id + '-r' + block.round)
+
+// The report groups attempts by client. The runner interleaves them. Bind
+// the same rows and settings in either order, without hashing credentials.
+function completion(study, entries) {
+  const hash = createHash('sha256').update(JSON.stringify([study, policy]))
+  for (const row of entries.map((entry) => JSON.stringify(entry)).sort())
+    hash.update('\n').update(row)
+  return hash.digest('hex') + '\n'
+}
 
 export function describe(config) {
   const schedule = scheduleStudy(config)
@@ -87,11 +97,20 @@ export async function adapter({ action, config, directory, model, round, connect
   if (!isDeepStrictEqual(JSON.parse(await readFile(file, 'utf8')), study))
     throw new StudyError('Study settings changed.')
   if (action === 'pack') {
-    for (const block of schedule.blocks) {
-      const marker = await lstat(join(blockPath(directory, block), 'complete'))
-      if (!marker.isFile() || marker.size !== 0) throw Error('Incomplete block.')
-    }
     const report = await pack(directory, study, { strict: true })
+    for (const block of schedule.blocks) {
+      const file = join(blockPath(directory, block), 'complete')
+      const marker = await lstat(file)
+      const entries = report.attempts.filter(
+        (row) => row.round === block.round && row.model === 'gauge-' + block.model.id,
+      )
+      if (
+        !marker.isFile() ||
+        marker.size !== 65 ||
+        (await readFile(file, 'utf8')) !== completion(study, entries)
+      )
+        throw new StudyError('Incomplete or changed study block.')
+    }
     signal?.throwIfAborted()
     await writeNew(join(directory, 'coding.json'), report)
     console.error('Packed', report.attempts.length, 'attempts.')
@@ -104,6 +123,7 @@ export async function adapter({ action, config, directory, model, round, connect
   const out = blockPath(directory, block)
   const id = 'gauge-' + model
   const tasks = await Promise.all(study.tasks.map(manifest))
+  const entries = []
   await mkdir(out)
   for (const { taskId, client } of block.attempts) {
     signal?.throwIfAborted()
@@ -113,10 +133,11 @@ export async function adapter({ action, config, directory, model, round, connect
     const dir = join(out, taskId + '-' + client)
     const entry = await readAttempt(dir, task, round, id, client, true)
     validateTrials({ ...study, schema: 'gauge.coding.v1', tasks, policy, attempts: [entry] })
+    entries.push(entry)
     console.error(entry.status, entry.wallMs + 'ms', entry.calls.length, 'calls')
   }
   signal?.throwIfAborted()
-  await writeFile(join(out, 'complete'), '', { flag: 'wx' })
+  await writeFile(join(out, 'complete'), completion(study, entries), { flag: 'wx' })
 }
 
 if (import.meta.main) {

@@ -4,7 +4,7 @@ import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { EventEmitter, once } from 'node:events'
 import { PassThrough } from 'node:stream'
-import { createServer } from 'node:http'
+import http, { createServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 const tools = process.env.GAUGE_TOOLS
 process.env.GAUGE_TOOLS = '/unused'
 const { adapter, describe } = await import('../coding/adapter.mjs')
-const { constrain, validateConnection } = await import('../coding/runner.mjs')
+const { constrain, runTrial, validateConnection } = await import('../coding/runner.mjs')
 const { manifest } = await import('../coding/pack.mjs')
 const { plan } = await import('../coding/study.mjs')
 if (tools === undefined) delete process.env.GAUGE_TOOLS
@@ -65,6 +65,25 @@ test('accept only native endpoint fields and text or tool history', () => {
   assert.equal(run.status, 1)
   assert.equal(run.stdout, '')
   assert.equal(run.stderr.trim(), 'Study step failed.')
+})
+
+test('legacy connection failures retain the startup hint without exposing private diagnostics', async (t) => {
+  t.mock.method(http, 'request', () => {
+    const req = new EventEmitter()
+    const error = Object.assign(Error('private diagnostic'), { code: 'ECONNREFUSED' })
+    req.end = () => req.emit('error', error)
+    return req
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  const args = { taskId: 'intervals', model: 'gauge-q35-9', client: 'aider' }
+  await assert.rejects(runTrial(args), { cause: { code: 'ECONNREFUSED' } })
+  const connection = { port: 3000, key, alias }
+  await assert.rejects(runTrial({ ...args, connection }), (err) =>
+    !err.cause && err.message === 'The local runtime is unavailable.')
 })
 
 function tap(suite, syntax) {
@@ -163,6 +182,9 @@ async function fixture(t) {
 test('authenticated streaming and JSON trials pack with stable client IDs and no credentials', async (t) => {
   const { observed, job } = await fixture(t)
   const { directory, block, pack } = await job('complete')
+  const bad = cli(JSON.stringify({ ...block, connection: { ...block.connection, key: 'invalid' } }))
+  assert.equal(bad.status, 1)
+  assert.equal(bad.stderr.trim(), 'Invalid private runtime connection.')
   await assert.rejects(adapter({ ...block, round: 2 }))
   await assert.rejects(adapter({ ...block, config: { ...config, engine: 'changed' } }))
   await assert.rejects(adapter(pack))
@@ -218,6 +240,10 @@ test('incomplete or invalid measurements fail the block and cannot be packed', a
   assert.ok(!observed.replies.join('').includes(key))
   const changed = await job('changed')
   await adapter(changed.block)
+  const result = join(changed.directory, 'q35-9-r1', 'intervals-opencode', 'result.json')
+  const row = JSON.parse(await readFile(result))
+  await writeFile(result, JSON.stringify({ ...row, wallMs: row.wallMs + 5 }))
+  await assert.rejects(adapter(changed.pack), /changed study block/)
   await writeFile(join(changed.directory, 'q35-9-r1', 'intervals-opencode', 'public.tap'), '')
   await assert.rejects(adapter(changed.pack), /Incomplete grader transcript/)
   const { directory, block, pack } = await job('interrupted')

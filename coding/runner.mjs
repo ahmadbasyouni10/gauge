@@ -114,7 +114,10 @@ async function localRequest(port, connection, signal, body) {
     req.on('error', reject)
   })
   req.end(body && JSON.stringify(body))
-  const res = await response.catch(() => {
+  const res = await response.catch((cause) => {
+    // The legacy suggestion command uses ECONNREFUSED for its startup hint.
+    if (!connection && cause.code === 'ECONNREFUSED')
+      throw Error('The local runtime is unavailable.', { cause: { code: 'ECONNREFUSED' } })
     throw new StudyError('The local runtime is unavailable.')
   })
   if (res.statusCode !== 200) {
