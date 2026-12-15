@@ -1,0 +1,217 @@
+const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;')
+  .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
+const link = (path, label) => `<a href="${esc(path)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`
+const num = (n, digits = 0) => n.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits })
+const date = t => new Date(t).toLocaleDateString('en-GB', { timeZone:'UTC', day:'numeric', month:'short', year:'numeric' })
+const size = n => num(n/2**30, 2) + ' GiB'
+const { variants, study, timing } = book
+const catalog = link(book.catalogFile, 'File catalog') + ' · ' + date(book.asOf)
+const llamaDocs = path => 'https://github.com/ggml-org/llama.cpp/tree/master/tools/' + path
+const metric = (value, description) => `<div class="metric">${esc(value)} <span>${esc(description)}</span></div>`
+function bar(label, text, fraction) {
+  return `<div><div class="row"><span>${esc(label)}</span><strong>${esc(text)}</strong></div>
+    <div class="track" aria-hidden="true"><i style="width:${100 * Math.min(1,Math.max(0,fraction))}%"></i></div></div>`
+}
+function slider(id, name, min, max, value, step = 1) {
+  return `<div class="range">
+    <label for="${id}">${name}<output for="${id}" id="${id}-label"></output></label>
+    <input id="${id}" type="range" min="${min}" max="${max}" value="${value}" step="${step}">
+  </div>`
+}
+function select(id, name, labels) {
+  return `<label>${name}<select id="${id}">${labels.map((label,i) => `<option value="${i}">${esc(label)}</option>`).join('')}</select></label>`
+}
+
+const lessons = [
+  {
+    id: 'tokens', label: 'Tokens', title: 'A space can change the token count',
+    intro: 'A tokenizer turns text into a sequence of vocabulary entries. Its integer IDs are what the model consumes. One word may use several entries.',
+    source: 'Toy vocabulary · Try changing the space before score',
+    controls: `<label for="line">Code to split</label><input id="line" type="text" maxlength="80" value="return score;" spellcheck="false" autocomplete="off">`,
+    render({ line }) {
+      const words = ['return',' score','sc','ore','ing','ed','const',' +',' =',' value']
+      const pieces = []
+      while (line) {
+        const token = words.find(w => line.startsWith(w)) || String.fromCodePoint(line.codePointAt(0))
+        pieces.push(token)
+        line = line.slice(token.length)
+      }
+      return metric(pieces.length, 'tokens in this example') +
+        `<div class="tokens">${pieces.map(t => `<span>${esc(t.replaceAll(' ', '␣'))}</span>`).join('')}</div>
+        <p>␣ marks a space. This miniature tokenizer takes the first match in its list, then falls back to one Unicode character.</p>
+        <p>Its whole list is ${words.map(w=>`<code>${esc(w.replaceAll(' ', '␣'))}</code>`).join(' ')}.</p>`
+    },
+    takeaway: 'Real models have their own vocabulary, merge rules and chat template. For the true count, use that model’s tokenizer on the full formatted conversation, including tool definitions.',
+    refs: link('https://huggingface.co/docs/transformers/en/tokenizer_summary', 'Hugging Face · Tokenization algorithms'),
+  },
+  {
+    id: 'attention', label: 'Attention', title: 'Which prior token matters here?',
+    intro: 'A query describes what the current position seeks. Prior positions supply keys for matching and values to combine. In causal attention, future positions are hidden.',
+    source: 'Toy head · One number per vector',
+    controls: slider('query','Query',-4,4,1,.25),
+    render({ query }) {
+      const keys = [-1,0,1], values = [2,6,10]
+      const scores = keys.map(k => Math.exp(query*k))
+      const weights = scores.map(x => x/scores.reduce((a,b)=>a+b))
+      const value = weights.reduce((n,w,i) => n + w*values[i], 0)
+      return keys.map((k,i) => bar(`Key ${k} · value ${values[i]}`,num(weights[i]*100,1)+'%',weights[i])).join('') +
+        metric(num(value,2),'weighted output') +
+        `<p>Scores come from query × key. Softmax exponentiates them and divides each by their sum. The resulting weights blend the values. At zero each gets a third.</p>`
+    },
+    takeaway: 'A real head uses vectors and scales the dot products by the square root of the key dimension. Different heads can learn different relationships. No head has a guaranteed human-readable job.',
+    refs: link('https://arxiv.org/abs/1706.03762', 'Vaswani et al. · Attention Is All You Need'),
+  },
+  {
+    id: 'cache', label: 'KV cache', title: 'Keep old keys and values',
+    intro: 'At each generation step the prefix grows by one token. Reusing earlier keys and values avoids rebuilding them. The new query still needs to read relevant history.',
+    source: 'Projection arithmetic · Illustrative single sequence',
+    controls: slider('length','Sequence length',1,64,16) +
+      select('window','Cache capacity',[2048,4096,8192,16384,32768].map(n => num(n)+' tokens')),
+    render({ length, window }) {
+      const all = length*(length+1)/2
+      const capacity = 2048 * 2**window
+      const perToken = variants[0].kvBytes
+      return bar('Recompute every prefix',num(all)+' pairs',1) + bar('Append once per position',num(length)+' pairs',length/all) +
+        metric(size(capacity * perToken),'estimated KV budget at selected capacity') +
+        `<p>The first two rows count key/value projections per layer over ${length} steps. The separate memory estimate uses ${esc(variants[0].title)} at ${num(perToken)} bytes per token from the planner. It excludes weights, recurrent state and scratch space.</p>`
+    },
+    takeaway: 'With unchanged inputs and precision, caching should preserve the calculation up to numerical differences. It saves work. It cannot recover text that has fallen outside the context window. Grouped-query attention shares KV heads among groups of queries.',
+    refs: catalog + ' · ' + link('https://huggingface.co/docs/transformers/en/cache_explanation','How caching works') + ' · ' +
+      link('https://arxiv.org/abs/2305.13245', 'Grouped-query attention'),
+  },
+  {
+    id: 'quant', label: 'Quantization', title: 'One model, different bytes',
+    intro: 'Learned weights need space. Quantization stores many of them with fewer bits, usually with scales for blocks of values. Rounding can alter the answer.',
+    source: 'Catalog file sizes · Same model family',
+    controls: select('variant','Weight format', variants.map(v=>v.quant)),
+    render({ variant }) {
+      const current = variants[variant], largest = Math.max(...variants.map(m=>m.bytes))
+      return metric(size(current.bytes), current.title + ' · ' + current.quant) +
+        variants.map((v,i)=>bar((i === variant?'Selected · ':'') + v.quant,size(v.bytes),v.bytes/largest)).join('') +
+        `<p>${esc(current.repo)} · ${num(current.bytes)} bytes. The SHA-256 fingerprint starts with <code>${esc(current.sha256.slice(0,12))}</code>.</p>
+        <p>For Q4_K_M, K names a block quantization family and M means Medium. The recipe can mix precisions across tensors. Four bits per parameter alone will not predict the actual file size.</p>`
+    },
+    takeaway: 'Keep weight format separate from cache format. A Q4 file can use a higher-precision KV cache. Test each file on the same task before estimating what quality it gives up.',
+    refs: catalog + ' · ' + link(llamaDocs('quantize'),'llama.cpp quantization'),
+  },
+  {
+    id: 'experts', label: 'Experts', title: 'Active weights and stored weights',
+    intro: 'In a mixture-of-experts layer, a router scores small networks called experts and selects some for each token. The next token can activate a different set.',
+    source: 'Toy router · Six experts of equal size',
+    controls: select('word','Current token',['Fix',' the',' cache']) + slider('top','Experts per token',1,6,2),
+    render({ word, top }) {
+      const order = [[2,4,1,5,0,3],[0,2,3,4,1,5],[5,3,0,2,1,4]][word].slice(0,top)
+      return `<div class="strip" aria-hidden="true">${repeat(6,i=>`<span class="${order.includes(i)?'on':''}"></span>`)}</div>` +
+        metric(`${top} of 6`, 'experts active · all six stored') +
+        `<p>This illustration uses a fixed routing order per token. Selected experts in order are ${order.map(i=>i+1).join(', ')}. A real router learns scores from the hidden state, including context.</p>
+        <p>The catalog’s ${esc(book.moe.title)} file set occupies ${size(book.moe.bytes)}. Its active parameter count does not shrink the files you download.</p>`
+    },
+    takeaway: 'A runtime can keep some expert weights in system memory. The cost depends on which experts run, where their data sits and how much memory traffic each step creates.',
+    refs: catalog + ' · ' + link('https://arxiv.org/abs/1701.06538', 'Shazeer et al. · Sparsely gated experts'),
+  },
+  {
+    id: 'offload', label: 'Offloading', title: 'Where do the weights go?',
+    intro: 'A dedicated GPU has its own memory. Offloading puts some computation and data there. If it cannot fit everything, the CPU may have to do part of the work.',
+    source: 'Weight-only estimate · Equal-sized slots',
+    controls: slider('layers','GPU slots',0,variants[0].layers+1,Math.floor(variants[0].layers/2)),
+    render({ layers }) {
+      const v = variants[0], slots = v.layers + 1
+      const gpu = Math.floor(v.bytes * layers / slots)
+      return bar('Graphics memory',size(gpu),layers/slots) + bar('System memory',size(v.bytes-gpu),1-layers/slots) +
+        `<p>The planner’s simple split treats ${v.layers} blocks and the output as ${slots} equal slots. This divides ${size(v.bytes)} of ${esc(v.title)} file bytes. Real layers have different shapes.</p>`
+    },
+    takeaway: 'Allow extra space for cache, work buffers and the display. File mapping can also change physical RAM use. Only live readings show the actual allocation. A Mac with unified memory has a single shared budget.',
+    refs: catalog + ' · ' + link('native/src/plan.rs','Gauge placement code') + ' · ' + link(llamaDocs('llama-bench'),'llama-bench options'),
+  },
+  {
+    id: 'timing', label: 'Prefill & decode', title: `Why ${num(timing.pairs[0].read.mean)} tokens/s can feel slow`,
+    intro: 'Prefill processes the prompt, often many positions at once. Decode writes new tokens one after another. A fast prefill figure tells you little about the wait for a long answer.',
+    source: 'Measured rates · Estimated reply time',
+    controls: select('depth','Earlier tokens',timing.pairs.map(r=>num(r.depth))) +
+      slider('prompt','New prompt tokens',128,4096,512,128) + slider('reply','Answer tokens',20,1000,500,20),
+    render({ depth, prompt, reply }) {
+      const { read, write } = timing.pairs[depth]
+      const a = prompt / read.mean, b = reply / write.mean
+      const rate = r => num(r.mean,1) + ' ± ' + num(r.spread,2) + ' tokens/s'
+      return metric(num(a+b,2)+' seconds','estimated without loading or client overhead') +
+        bar('Read · '+rate(read),num(a,2)+' s',a/(a+b)) +
+        bar('Write · '+rate(write),num(b,2)+' s',b/(a+b)) +
+        `<p>The mean and the ± standard deviation come from ${read.samples.length} trials. Reading samples were ${read.samples.map(x=>num(x,2)).join(', ')} tokens/s. The spread describes variation between runs.</p>
+        <p>Measured separately on ${esc(timing.device)} with llama-bench b${timing.build}, ${esc(variants[0].title)} ${esc(variants[0].quant)} and ${esc(timing.cache)} cache. The original prompt had ${read.tokens} tokens and the output ${write.tokens}.</p>`
+    },
+    takeaway: 'Divide each length by its own rate and add the seconds. This assumes constant rates and separate phases. Time to the first visible answer also depends on loading, queuing and the client. This microbenchmark does not measure that latency.',
+    refs: link(timing.file,'Saved speed study') + ' · ' + date(timing.pairs[0].read.at) + ' UTC · ' + link(llamaDocs('llama-bench'),'llama-bench methodology'),
+  },
+  {
+    id: 'harnesses', label: 'Harnesses', title: 'A fast model can fail every repair',
+    intro: 'A coding harness chooses the prompt, tools and edit format. It places the model inside a loop that reads files, requests changes and returns a patch. Test that whole combination.',
+    source: 'Measured coding study · RTX 3060 · JavaScript',
+    controls: select('model','Model',study.models.map(m=>m.title)) + select('client','Harness',study.clients.map(c=>c.title)),
+    render({ model, client }) {
+      const m = study.models[model], c = study.clients[client]
+      const runs = study.outcomes.filter(a=>a.model === m.id && a.client === c.id)
+      const solved = runs.filter(a=>a.passed).length
+      const stops = runs.filter(a=>a.status === 'budget').length
+      const ungraded = runs.filter(a=>a.status === 'complete' && a.public.every(v => v === null)).length
+      const publicOnly = runs.filter(a=>a.status === 'complete' && a.public.every(Boolean)).length
+      const example = runs.find(a=>a.status === 'complete' && a.public.every(Boolean) && a.misses.length)
+      return metric(`${solved} / ${runs.length}`,'fully solved attempts') +
+        bar('All visible tests passed',`${publicOnly} / ${runs.length}`,publicOnly/runs.length) +
+        bar('Visible and hidden tests passed',`${solved} / ${runs.length}`,solved/runs.length) +
+        `<p>${esc(c.title)} ${esc(c.version)} · ${esc(c.mode)}. ${esc(m.variant)}. The client had up to ${num(study.policy.tokens)} output tokens, ${study.policy.calls} calls and ${study.policy.seconds} seconds per attempt.</p>
+        ${example ? `<p><strong>${esc(example.task)}, round ${example.round}.</strong> The visible checks passed. A hidden case failed — “${esc(example.misses[0])}”.</p>` : ''}
+        <p>${stops ? stops + ' attempts exhausted the budget. ' : ''}${ungraded ? ungraded + ' finished without a grade. ' : ''}${stops || ungraded ? 'Both conditions count as unsolved.' : 'Every attempt finished within budget and received a grade.'}</p>
+        ${patchEvidence(runs.find(a=>a.example))}`
+    },
+    takeaway: 'The two rounds repeated the same five tasks. Neither client could run a repair loop with test feedback. This small study identifies failures under that policy. It cannot rank unrelated tasks or predict performance on your repository.',
+    refs: link(study.file,'Saved coding study') + ' · ' + date(study.outcomes[0].at) + ' UTC · ' + link('coding/README.md','Held-out grading method'),
+  },
+]
+
+function patchEvidence(run) {
+  const {sort,push} = run.example
+  const cause = sort.includes('ranges.sort(')
+    ? 'This sorts the original array in place. A frozen input exposes the mutation.'
+    : push.includes('push(range)')
+      ? 'The outer array is copied. Pushing the original pair still aliases the input, so changing the merged end can mutate a source pair.'
+      : 'This sorts a fresh array and pushes a fresh pair. The selected patch passed every check in this task.'
+  return `<details><summary>Read the timeline patch · Round 1</summary>
+    <p>The task requires an unchanged input. Compare these two lines from different parts of the edit.</p>
+    <pre>${esc(sort)}\n\n${esc(push)}</pre><p>${cause}</p></details>`
+}
+
+function lesson(index) {
+  const page = lessons[index]
+  const next = lessons[index+1]
+  content.innerHTML = title('What changes the answer?', 'Try a small calculation, then compare it with evidence from the repository.') + `
+    <div class="split">
+      ${sidebar('concepts',lessons,index)}
+      <article class="lesson" id="reading" tabindex="-1" aria-labelledby="detail">
+        <div class="kicker">Concept ${step(index)} · ${esc(page.label)}</div>
+        <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.intro)}</p>
+        <div class="experiment">
+          <span class="label">${esc(page.source)}</span>${page.controls}
+          <div id="result" aria-live="polite" aria-atomic="true"></div>
+        </div>
+        <p class="note">${esc(page.takeaway)}</p>
+        <div class="ref">${page.refs}</div>
+        <div class="pager">
+          <a class="btn ghost" href="#concepts">All concepts</a>
+          <a class="btn primary" href="${next ? '#concepts/'+next.id : '#review'}">${next ? next.label : 'First edits'}${svg('next')}</a>
+        </div>
+      </article>
+    </div>`
+  const panel = content.querySelector('.experiment')
+  function update() {
+    const params = {}
+    for (const control of panel.querySelectorAll('input,select')) {
+      params[control.id] = control.type === 'text' ? control.value : Number(control.value)
+      if (control.type === 'range') {
+        document.getElementById(control.id+'-label').textContent = Number(control.value).toLocaleString('en-US')
+      }
+    }
+    panel.querySelector('#result').innerHTML = page.render(params)
+  }
+  panel.addEventListener('input',update)
+  update()
+}

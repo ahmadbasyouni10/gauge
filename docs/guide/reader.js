@@ -1,0 +1,158 @@
+const content = document.getElementById('content')
+const theme = document.getElementById('theme')
+const smallScreen = matchMedia('(max-width: 900px)')
+const step = i => String(i + 1).padStart(2, '0')
+function setTheme(light) {
+  document.documentElement.classList.toggle('light', light)
+  theme.title = light ? 'Use dark theme' : 'Use light theme'
+  theme.setAttribute('aria-label', theme.title)
+  theme.innerHTML = svg(light ? 'moon' : 'sun')
+}
+setTheme(false)
+theme.addEventListener('click', () => setTheme(!document.documentElement.classList.contains('light')))
+
+function snippet({ file, line, code }) {
+  const last = line + code.split('\n').length - 1
+  const lines = last > line ? `L${line}–${last}` : `L${line}`
+  // Keep the exact source in the book, trimming common indentation for display.
+  const indent = Math.min(...code.split('\n').filter(s => s.trim()).map(s => s.match(/^ */)[0].length))
+  const text = code.split('\n').map(s=>s.slice(indent)).join('\n')
+  return `<figure class="inspect">
+    <figcaption class="source">${link(file + '#L' + line, file)}<span>${lines}</span></figcaption>
+    <pre>${esc(text)}</pre></figure>`
+}
+
+function title(name, copy, actions = '') {
+  return `<div class="title"><div><h1>${name}</h1><p>${copy}</p></div>${actions}</div>`
+}
+
+function pager(group, index, size, end) {
+  const previous = index === 0 ? '#system' : `#${group}/${index-1}`
+  const next = index === size-1 ? end : [`#${group}/${index+1}`, group === 'review' ? 'Next edit' : 'Next']
+  return `<div class="pager">
+    <a class="btn ghost" href="${previous}">${svg('back')}${index === 0 ? 'Map' : 'Back'}</a>
+    <span class="muted">${index+1} of ${size}</span>
+    <a class="btn primary" href="${next[0]}">${next[1]}${svg('next')}</a>
+  </div>`
+}
+
+function map(group, index) {
+  const pages = book[group]
+  const page = pages[index]
+  const walking = group !== 'system'
+  const caption = { test:'Test walkthrough', sensor:'Temperature walkthrough', cli:'Command line' }[group]
+  const parts = book.system.map(({ id, label }, i) => `
+    <a href="#system/${i}" class="node" ${id === page.id ? 'aria-current="step"' : ''}>
+      ${part(id, i)}<span>${label}</span>
+    </a>`).join('')
+  const choices = walking
+    ? '<a class="btn" href="#system">Exit walkthrough</a>'
+    : `<a class="btn ghost" href="#sensor/0">Trace a reading</a><a class="btn primary" href="#test/0">Trace a test ${svg('next')}</a>`
+  const progress = walking
+    ? pager(group, index, pages.length, ['#system','Finish'])
+    : `<div class="actions">
+        <a class="btn back-to-map ghost" href="#system">Map</a>
+        <a class="btn" href="${index < pages.length-1 ? '#system/'+(index+1) : '#concepts/timing'}">
+        ${index < pages.length-1 ? 'Next · ' + pages[index+1].label : 'Try the timing calculator'}${svg('next')}</a>
+      </div>`
+  return title('Inside Gauge', walking
+    ? { test:'Follow one click from the desktop to the saved result.',
+        sensor:'Follow the temperature from an NVIDIA card to the display.',
+        cli:'Start from a terminal and follow the shared Rust code.' }[group]
+    : 'Pick a part to read its code, or follow one request end to end.',
+    `<div class="actions">${choices}</div>`) + `
+    <div class="layout">
+      <div class="map">
+        <div class="map-head"><span class="label">System map</span><span class="muted">${walking ? caption : '<a href="#cli/0">Where the CLI joins</a>'}</span></div>
+        <div class="net" role="group" aria-label="System map">${parts}</div>
+        <div class="legend">
+          <a href="#concepts/timing">Read timings ${svg('next')}</a>
+          <a href="#concepts/harnesses">Inspect a patch ${svg('next')}</a>
+        </div>
+      </div>
+      <article class="stage ${walking ? 'walkthrough' : ''}" id="reading" tabindex="-1" aria-labelledby="detail">
+        ${walking ? progress : `<div class="kicker">Part · ${step(index)} / ${String(pages.length).padStart(2,'0')}</div>`}
+        <h2 id="detail">${esc(page.title)}</h2>
+        <p class="lead">${esc(page.what)}</p>
+        ${snippet(page.snippet)}
+        <p class="muted">${esc(page.note)}</p>
+        <p><strong>Why this way?</strong> ${esc(page.why)}</p>
+        ${!walking && page.reject ? `<p><strong>Tradeoff</strong> · ${esc(page.reject)}</p>` : ''}
+        ${walking ? '' : progress}
+      </article>
+    </div>`
+}
+
+function sidebar(group, items, index) {
+  return `<div class="menu" role="group" aria-label="${group === 'review' ? 'First edits' : 'Concepts'}">
+    ${items.map((page, i)=>`<a href="#${group}/${page.id || i}" ${i === index ? 'aria-current="page"' : ''}>
+      <span class="label">${step(i)}</span> ${esc(page.label)}</a>`).join('')}
+  </div>`
+}
+
+function review(index) {
+  const page = book.edits[index]
+  return title('Your first edit', 'Make one change, then check it from the repository root.') + `
+    <div class="split">
+      <div>${sidebar('review', book.edits, index)}
+        <p class="reading-list">Read the <a href="#system/2">planner</a> first. Then inspect the <a href="#test/3">session lock</a> and the <a href="#system/7">SQLite write</a>.</p>
+      </div>
+      <article class="lesson" id="reading" tabindex="-1" aria-labelledby="detail">
+        <div class="kicker">Edit ${step(index)} · ${esc(page.label)}</div>
+        <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.what)}</p>
+        ${snippet(page.snippet)}
+        <p>${esc(page.edit)}</p>
+        <pre class="inspect">${esc(page.patch)}</pre>
+        <h3>Check the change</h3>
+        <pre class="inspect command">${page.check.split(' ').map(s => `<span>${esc(s)}</span>`).join(' ')}</pre>
+        <p>${esc(page.expect)}</p>
+        <p class="muted">If the edit changes a quoted line, rebuild this page with <code>node docs/guide/build.mjs</code>. Verify it with <code>node docs/guide/build.mjs --check</code>.</p>
+        ${pager('review', index, book.edits.length, ['#system','Back to map'])}
+      </article>
+    </div>`
+}
+
+function render(initial = false) {
+  const [group, value] = location.hash.slice(1).split('/')
+  const section = ['concepts','review'].includes(group) ? group : 'system'
+  for (const link of document.querySelectorAll('nav a')) {
+    if (link.hash === '#' + section) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  }
+  const index = Number(value)
+  const valid = pages => Number.isInteger(index) && pages[index] ? index : 0
+  if (section === 'review') content.innerHTML = review(valid(book.edits))
+  else if (section === 'concepts') lesson(Math.max(lessons.findIndex(p => p.id === value), 0))
+  else {
+    const kind = ['sensor','test','cli'].includes(group) ? group : 'system'
+    content.innerHTML = map(kind, valid(book[kind]))
+  }
+  if (initial && !value) return
+  const target = value ? document.getElementById('reading') : content
+  target.focus({ preventScroll: true })
+  if (value && smallScreen.matches) target.scrollIntoView()
+  else window.scrollTo(0,0)
+}
+window.addEventListener('hashchange', () => render())
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return
+  if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+  const walk = event.target.closest('.walkthrough')
+  if (!walk) return
+  event.preventDefault()
+  const buttons = walk.querySelectorAll('.pager a')
+  buttons[event.key === 'ArrowRight' ? 1 : 0].click()
+})
+document.addEventListener('click', event => {
+  const anchor = event.target.closest('a[href^="#"]')
+  if (anchor?.hash === '#content') {
+    event.preventDefault()
+    content.focus()
+    return
+  }
+  if (anchor && anchor.hash === location.hash) {
+    event.preventDefault()
+    render()
+  }
+})
+render(true)
