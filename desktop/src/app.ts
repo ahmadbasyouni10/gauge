@@ -851,6 +851,8 @@ async function replaceCopy(button: HTMLButtonElement) {
   }
 }
 
+// Reopening the sheet can start a second read without leaving the page.
+let folderRead = 0
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
   const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
@@ -865,9 +867,10 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       : added ? `Found ${added} matching file set${added === 1 ? '' : 's'}. Home has been updated.`
         : 'No complete file matches. Choose the folder that contains the GGUF files.'
     status.textContent = feedback
-    if (added > 0 && home) {
+    if (added > 0 && home && turn === epoch) {
+      const read = ++folderRead
       const updated = await api.home(choices)
-      if (epoch !== turn || root.hasAttribute('aria-busy')) return
+      if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
       if (view === 'home') {
         if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
         home = updated
@@ -878,6 +881,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       } else {
         home.history = updated.history
         home.reviewable = updated.reviewable
+        explorer?.historyChanged(home.history)
       }
       if (sheet.open && sheet.contains(button)) {
         if (source === 'results') history(home)
