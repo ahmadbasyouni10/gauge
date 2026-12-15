@@ -858,6 +858,14 @@ async function replaceCopy(button: HTMLButtonElement) {
 
 // Reopening the sheet can start a second read without leaving the page.
 let folderRead = 0
+function reportSummary(added: number, duplicates: number, skipped: number) {
+  const lines = []
+  if (added) lines.push(`${added} measurement${added === 1 ? '' : 's'} added`)
+  if (duplicates) lines.push(`${duplicates} already saved`)
+  if (skipped) lines.push(`${skipped} incomplete or unknown report${skipped === 1 ? '' : 's'}`)
+  return lines.length ? `${lines.join(' · ')}.` : 'No Gauge reports found in this folder.'
+}
+
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
   const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
@@ -868,7 +876,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     if (!response) { status.textContent = ''; return }
     const {added, duplicates, skipped} = response
     const feedback = source === 'results'
-      ? `${added} measurement${added === 1 ? '' : 's'} added · ${duplicates} already saved · ${skipped} incomplete or unknown report${skipped === 1 ? '' : 's'}.`
+      ? reportSummary(added,duplicates,skipped)
       : added ? `Found ${added} matching file set${added === 1 ? '' : 's'}. Home has been updated.`
         : 'No complete file matches. Choose the folder that contains the GGUF files.'
     status.textContent = feedback

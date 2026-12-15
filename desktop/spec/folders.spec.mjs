@@ -40,6 +40,13 @@ test('import keeps existing history visible and lists only the accepted reports'
   assert(await button.evaluate(el=>el===document.activeElement && !el.disabled))
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
   await capture('history-import-partial-fixture')
+  const again = await chooseFolder(page,button,status)
+  await again.release({added:0,duplicates:2,skipped:0})
+  await status.filter({hasText:/^2 already saved\.$/}).waitFor()
+  const empty = await chooseFolder(page,button,status)
+  await empty.release({added:0,duplicates:0,skipped:0})
+  await status.filter({hasText:/^No Gauge reports found in this folder\.$/}).waitFor()
+  assert.deepEqual(await ids(),history.map(run=>run.id))
 })
 
 test('an interrupted model folder check offers a retry for the same file', async t => {

@@ -43,7 +43,7 @@ test('import refreshes the exact 9B in the current Explore search without a down
   await search.fill('9B Q4_K_M')
   await add()
   await dialog.locator('.history').getByText('52.4').waitFor()
-  assert.match(await dialog.getByRole('status').innerText(),/^1 measurement added/)
+  assert.equal(await dialog.getByRole('status').innerText(),'1 measurement added.')
   assert.match(await dialog.locator('.history').innerText(),/Q4_K_M · Speed only/)
   assert.doesNotMatch(await dialog.locator('.history').innerText(),/0 prior tokens/)
   await capture('import-9b-history')
