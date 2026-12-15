@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const [installed, mode = '--smoke'] = process.argv.slice(2)
+const [installed, mode = '--smoke', shortcut, launcher] = process.argv.slice(2)
 assert(installed && ['--smoke', '--smoke-explore', '--smoke-test'].includes(mode), 'Expected an installed app path and smoke mode')
 const windows = process.platform === 'win32'
 const explore = mode === '--smoke-explore'
@@ -14,40 +15,57 @@ const automatic = trial && process.env.GAUGE_DEFAULT_TEST === 'true'
 const bundled = trial && process.env.GAUGE_CPU_SHA256
 if (automatic) assert(bundled, 'The first-choice test requires the packaged CPU engine')
 assert(!trial || windows, 'The optional CPU download test is scoped to Windows')
+if (shortcut !== undefined) {
+  assert(shortcut && windows && !explore && process.env.RUNNER_ENVIRONMENT === 'github-hosted',
+    'Expected a Start menu shortcut on the disposable Windows runner')
+  assert(launcher && isAbsolute(launcher) && basename(launcher).toLowerCase() === 'pwsh.exe',
+    'Expected the absolute path of the shortcut test host')
+  if (trial) assert(bundled, 'The Start menu trial requires the packaged CPU engine')
+}
 const app = resolve(installed)
 const cli = join(dirname(app), windows ? 'gauge.exe' : 'gauge')
 const profile = mkdtempSync(join(tmpdir(), 'Gauge Ω '))
-const env = { ...process.env, GAUGE_HOME: profile, GAUGE_RECORD_FIRST_OFFER: '1' }
+const env = { ...process.env }
 for (const key of Object.keys(env)) {
-  if (/^(GAUGE_LIBRARY|PATH|NODE_.*|CARGO_.*|GITHUB_.*|ACTIONS_.*|RUNNER_.*)$/i.test(key)) delete env[key]
+  if (/^(GAUGE|WEBVIEW2|HF|NODE|CARGO|GITHUB|ACTIONS|RUNNER)_/i.test(key) ||
+      /^(PATH|OLLAMA_MODELS|HUGGINGFACE_HUB_CACHE)$/i.test(key)) delete env[key]
 }
+env.GAUGE_HOME = profile
+env.GAUGE_RECORD_FIRST_OFFER = '1'
 if (windows) {
   env.PATH = process.env.SystemRoot + '\\System32;' + process.env.SystemRoot
   env.WEBVIEW2_USER_DATA_FOLDER = join(profile, 'WebView2')
   if (bundled) {
     assert.match(bundled, /^[a-f0-9]{64}$/)
     env.GAUGE_USE_BUNDLED_CPU = '1'
-    delete env.GAUGE_CPU_SHA256
   }
 } else {
   env.PATH = '/usr/bin:/bin'
 }
 
 function launch(file, arg, timeout, expected = 0) {
-  const child = spawnSync(file, [arg], {
-    cwd: profile, env, timeout, killSignal: 'SIGKILL',
+  const child = spawnSync(file, Array.isArray(arg) ? arg : [arg], {
+    cwd: profile, env, timeout, killSignal: 'SIGKILL', windowsHide: file !== app,
     stdio: ['ignore', file === cli ? 'pipe' : 'ignore', 'inherit'],
     encoding: 'utf8',
   })
   if (child.error) throw child.error
-  assert.equal(child.status, expected, arg + ' failed, status ' + child.status + ', signal ' + child.signal)
+  const step = Array.isArray(arg) ? 'Start menu launch' : arg
+  assert.equal(child.status, expected, step + ' failed, status ' + child.status + ', signal ' + child.signal)
   return child.stdout
 }
 
 const limit = trial ? 720_000 : 60_000
+const action = automatic ? '--smoke-default' : mode
 const launchedAt = Date.now()
 const start = performance.now()
-launch(app, automatic ? '--smoke-default' : mode, limit)
+if (shortcut) {
+  const helper = fileURLToPath(new URL('./windows/launch-shortcut.ps1', import.meta.url))
+  launch(launcher, ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-File', helper,
+    '-Shortcut', shortcut, '-App', app, '-Mode', action.slice(2)], limit)
+} else {
+  launch(app, action, limit)
+}
 const elapsed = Math.ceil(performance.now() - start)
 assert(elapsed <= limit, 'Installed app exceeded its startup budget')
 const ready = Number(readFileSync(join(profile, 'first-offer-ms'), 'ascii')) - launchedAt
@@ -64,14 +82,15 @@ if (trial) {
     ? m.files.map(f => f.sha256).join('.') === run.identity : m.id === 'q25-05')
   assert(model, 'The trial did not use the expected catalog file')
   if (bundled) assert.equal(run.build, 'b13171-win-static-' + bundled)
-  if (automatic) {
+  if (automatic || shortcut) {
     let bytes = 0
     for (const file of model.files) {
       assert.equal(statSync(join(profile,'models',model.id,file.name)).size,file.bytes)
       bytes += file.bytes
     }
     assert(bytes > 0 && bytes <= 6_000_000_000)
-    console.log('First CPU choice · ' + model.title + ' ' + model.quant + ' · ' + bytes + ' bytes')
+    const label = automatic ? 'First CPU choice' : 'Small CPU trial'
+    console.log(label + ' · ' + model.title + ' ' + model.quant + ' · ' + bytes + ' bytes')
   }
   assert.match(run.id, /^local-/)
   assert.equal(run.identity, model.files.map(f => f.sha256).join('.'))
@@ -104,7 +123,6 @@ if (trial) {
 if (windows && mode === '--smoke' && process.env.GAUGE_CPU_SHA256) {
   // Check the actual installed payload with both compiled pins. A passing
   // hash in the installer record alone could mask a stale desktop build.
-  delete env.GAUGE_CPU_SHA256
   for (const file of [app,cli]) launch(file,'--check-cpu-package',30_000)
   if (process.env.RUNNER_ENVIRONMENT === 'github-hosted') {
     // Only modify a disposable test fixture. Never tamper with the install.
@@ -124,7 +142,7 @@ if (windows && mode === '--smoke' && process.env.GAUGE_CPU_SHA256) {
 
 const step = automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result'
   : explore ? 'offline Explore selection and fresh Home quote' : 'first recommendation'
-const message = 'Installed ' + process.platform + ' ' + process.arch + ' · ' + step +
+const message = 'Installed ' + process.platform + ' ' + process.arch + (shortcut ? ' via Start menu' : '') + ' · ' + step +
   ', first offer in ' + ready + ' ms, launch through exit in ' + elapsed + ' ms'
 console.log(message)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n')

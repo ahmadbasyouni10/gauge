@@ -34,8 +34,7 @@ if (-not $hasWebView) {
     if (-not (Test-GaugeWebView)) { throw "WebView2 setup did not complete (exit $($setup.ExitCode))." }
 }
 
-& "$PSScriptRoot\test-installer.ps1" -Installer $package.FullName -DesktopExe $exe -Launch `
-    -DownloadTest:($env:GAUGE_CPU_TEST -in @('1', 'true'))
+& "$PSScriptRoot\test-installer.ps1" -Installer $package.FullName -DesktopExe $exe -Launch
 
 # Exercise the previous installer format using today's app and CLI. This
 # checks migration of installed files and ownership. App data is untested.
@@ -47,4 +46,5 @@ $previous = & $previousScript -DesktopExe $exe -CliExe (Join-Path $env:GAUGE_BIN
     -PreviousInstaller $previous.FullName
 
 # This final check exercises the actual current-user install on the disposable runner.
-& "$PSScriptRoot\test-shortcut.ps1" -Installer $package.FullName
+& "$PSScriptRoot\test-shortcut.ps1" -Installer $package.FullName `
+    -DownloadTest:($env:GAUGE_CPU_TEST -in @('1', 'true'))

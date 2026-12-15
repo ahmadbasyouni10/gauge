@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 # Unlike test-installer.ps1 this exercises normal per-user registration.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer, [switch]$DownloadTest)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or
@@ -108,40 +108,21 @@ function Invoke-GaugeShortcutCheck([int]$Slot) {
 $expectedApp = Get-GaugeFileHash (Join-Path $env:GAUGE_BIN 'gauge-desktop.exe')
 $shell = New-Object -ComObject WScript.Shell
 
-# Open the original link before occupying any slots. The argument applies
-# to this launch only. The installed GUI must acknowledge a rendered Home.
+# When requested, the only trial is the very first launch through Gauge.lnk.
+# Keep the offline shortcut check in its own fresh profile either way.
 Invoke-GaugeShortcutCheck 1
-$launchHome = Join-Path $env:RUNNER_TEMP ('gauge-home-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $launchHome | Out-Null
-$launchMs = Invoke-GaugeSystemPath {
-    $savedHome = $env:GAUGE_HOME
-    $savedLibrary = $env:GAUGE_LIBRARY
-    $savedWebView = $env:WEBVIEW2_USER_DATA_FOLDER
-    try {
-        $env:GAUGE_HOME = $launchHome
-        $env:GAUGE_LIBRARY = $null
-        $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $launchHome 'WebView2'
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        $process = Start-Process -FilePath $primary -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
-        $exited = $process -and $process.WaitForExit(60000)
-        $timer.Stop()
-        if (-not $exited -or $timer.Elapsed.TotalSeconds -gt 60) {
-            throw 'The Start menu shortcut did not complete the launch check within 60 seconds.'
-        }
-        if ($process.ExitCode -ne 0) { throw "Shortcut launch failed with exit code $($process.ExitCode)." }
-        [Math]::Ceiling($timer.Elapsed.TotalMilliseconds)
-    } finally {
-        $env:GAUGE_HOME = $savedHome
-        $env:GAUGE_LIBRARY = $savedLibrary
-        $env:WEBVIEW2_USER_DATA_FOLDER = $savedWebView
-    }
+if ((Get-GaugeFileHash (Join-Path $dest 'gauge.exe')) -ne (Get-GaugeFileHash (Join-Path $env:GAUGE_BIN 'gauge.exe'))) {
+    throw 'Incorrect installed CLI.'
 }
-$db = Get-Item -LiteralPath (Join-Path $launchHome 'gauge.sqlite3') -Force
-if ($db.PSIsContainer -or ($db.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $db.Length -lt 512) {
-    throw 'The Start menu launch did not initialize the fresh profile.'
+$smoke = Join-Path $PSScriptRoot '..\smoke.mjs'
+$launcher = Join-Path $PSHOME 'pwsh.exe'
+if ($DownloadTest) {
+    & node $smoke $app --smoke-test $primary $launcher
+    if ($LASTEXITCODE -ne 0) { throw 'Start menu CPU trial failed.' }
 }
+& node $smoke $app --smoke $primary $launcher
+if ($LASTEXITCODE -ne 0) { throw 'Offline Start menu launch failed.' }
 Invoke-GaugeShortcutCheck 0
-Write-Output "Start menu shortcut opened Home and exited in $launchMs ms."
 
 $scratch = Join-Path $env:RUNNER_TEMP ('gauge-link-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
