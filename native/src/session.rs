@@ -24,6 +24,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod activity;
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Job {
@@ -208,6 +210,12 @@ impl Stage {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Interruption {
+    Game,
+}
+
 #[derive(Default, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -218,6 +226,8 @@ pub struct Status {
     pub reply_id: Option<u32>,
     pub truncated: bool,
     pub retry_download: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interruption: Option<Interruption>,
     pub run: Option<Run>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_failure: Option<Box<Run>>,
@@ -260,6 +270,25 @@ impl Progress {
         Ok(())
     }
 
+    fn stop(&self, reason: Option<Interruption>) {
+        let mut s = self.lock();
+        if s.stage.done() || s.stage == Stage::Saving || self.stopped() {
+            return;
+        }
+        self.cancelled.store(true, Ordering::Relaxed);
+        s.stage = Stage::Stopping;
+        s.fraction = None;
+        s.output.clear();
+        s.truncated = false;
+        s.interruption = reason;
+    }
+
+    fn observe(&self, machine: &gauge_sensors::Machine) {
+        if machine.has_game() {
+            self.stop(Some(Interruption::Game));
+        }
+    }
+
     fn finish(&self, result: Result<Outcome>) {
         let mut s = self.lock();
         s.fraction = None;
@@ -269,6 +298,14 @@ impl Progress {
                 s.stage = Stage::Complete;
                 s.run = Some(*run);
                 s.previous_failure = earlier;
+            }
+            _ if s.interruption == Some(Interruption::Game) => {
+                s.stage = Stage::Failed;
+                s.error = Some(match s.job {
+                    Some(Job::Chat) => "Gauge detected a game and stopped local chat. Try again when the game is closed.",
+                    Some(Job::Xray) => "Gauge stopped the trace without saving a graph. Try again when the game is closed.",
+                    _ => "Gauge stopped the test without saving a result. Try again when the game is closed.",
+                }.into());
             }
             _ if self.stopped() => s.stage = Stage::Cancelled,
             Ok(Outcome::Graph(graph)) => {
@@ -322,14 +359,7 @@ impl Controller {
     pub fn stop(&self) {
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(job) = slot.as_ref() {
-            let mut state = job.progress.lock();
-            if !state.stage.done() && state.stage != Stage::Saving {
-                job.progress.cancelled.store(true, Ordering::Relaxed);
-                state.stage = Stage::Stopping;
-                state.fraction = None;
-                state.output.clear();
-                state.truncated = false;
-            }
+            job.progress.stop(None);
         }
     }
 
@@ -481,7 +511,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
 fn execute(
     root: &Path,
     offer: Offer,
-    p: &Progress,
+    p: &Arc<Progress>,
     inbox: mpsc::Receiver<String>,
 ) -> Result<Outcome> {
     let began = Instant::now();
@@ -506,11 +536,13 @@ fn execute(
             "The earlier test or the open apps changed. Review the comparison again."
         );
     }
+    let _watch = activity::Watch::start(p)?;
     let prepared = files(&library, &h.setup, p, &p.cancelled)?;
     let launch = &prepared.spec;
     p.check()?;
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
+    p.observe(&m);
     offer.check_activity(&m)?;
     let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));
     ensure!(
@@ -524,7 +556,10 @@ fn execute(
         p.check()?;
         return Ok(Outcome::Graph(Arc::new(graph)));
     }
-    let recorder = Recorder::start(offer.job, sampled_at, root, &m, launch);
+    let observer = p.clone();
+    let recorder = Recorder::start(offer.job, sampled_at, root, &m, launch, move |sample| {
+        observer.observe(sample)
+    });
     let launch_server = if recorder.is_some() && launch.layers > 0 {
         gauge_runner::start_with_placement
     } else {
@@ -639,6 +674,8 @@ fn measure(
     );
     p.check()?;
     let after = gauge_sensors::sample(root);
+    p.observe(&after);
+    p.check()?;
     let trace = recorder
         .zip(answer.arrivals)
         .and_then(|(r, times)| r.finish(times, &after, &machine.apps));
@@ -716,6 +753,7 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
         if messages.len() >= 96 {
             bail!("Start a new chat to keep the conversation within memory.")
         }
+        p.check_game(gauge_sensors::game_running())?;
         messages.push(json!({"role":"user","content":text}));
         let response = server.stream(
             json!({
@@ -814,6 +852,22 @@ mod tests {
         quiet.check(&h).unwrap();
         h.machine.unavailable = true;
         assert!(quiet.check_activity(&h.machine).is_err());
+    }
+
+    #[test]
+    fn a_busy_card_cannot_stop_its_own_run_but_a_game_in_a_partial_scan_can() {
+        let mut machine = fixture().machine;
+        machine.busy = true;
+        machine.apps = vec!["inference".into()];
+        let progress = Progress::default();
+        progress.stage(Stage::Generate, None);
+        progress.observe(&machine);
+        progress.check().unwrap();
+        machine.apps_known = false;
+        machine.apps.push("game".into());
+        progress.observe(&machine);
+        assert_eq!(progress.lock().interruption, Some(Interruption::Game));
+        assert!(progress.stopped());
     }
 
     #[test]

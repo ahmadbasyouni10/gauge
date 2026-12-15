@@ -26,6 +26,7 @@ export interface Status {
   replyId?: number | null
   truncated?: boolean
   retryDownload?: boolean
+  interruption?: 'game'
   run: Run | null
   previousFailure?: Run
   error: string | null

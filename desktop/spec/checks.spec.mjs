@@ -291,6 +291,50 @@ test('a cut-off chat reply keeps its text and lets the user continue', async () 
   await close()
 })
 
+test('opening a game releases chat without losing a draft or launching a replacement', async t => {
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.fill('How many meetings overlapped?')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button',{name:'Send'}).waitFor()
+  await page.locator('#messages > :last-child').filter({hasText:'meetings overlapped'}).waitFor()
+  await field.fill('Draft stays here')
+  await page.evaluate(()=>{window.stage={stage:'stopping',interruption:'game'}})
+  await page.getByText(/Game detected/).waitFor()
+  assert(await field.evaluate(el=>Boolean(el.closest('[inert]'))))
+  await capture('game-chat-stopping')
+  await page.evaluate(()=>{
+    window.stage={stage:'failed',interruption:'game',error:'Gauge detected a game and stopped local chat. Try again when the game is closed.'}
+  })
+  const exit = page.getByRole('button',{name:'Clear & close'})
+  await exit.waitFor()
+  assert.equal(await page.getByRole('textbox',{name:'Unsent draft'}).inputValue(),'Draft stays here')
+  assert.equal(await action('chat').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+  assert.match(await page.locator('#messages').innerText(),/meetings overlapped/)
+  await capture('game-chat-stopped')
+  await exit.press('Enter')
+  await action('test').waitFor()
+})
+
+test('a game stopping an active writing sample never shows a result or a download retry', async t=>{
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(()=>{
+    window.stage={stage:'failed',job:'test',interruption:'game',error:'Gauge stopped the test without saving a result. Try again when the game is closed.'}
+  })
+  await page.getByRole('heading',{name:'Game detected'}).waitFor()
+  assert.equal(await action('test').count(),0)
+  await capture('game-during-test')
+  await action('home').click()
+  await action('test').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+})
+
 test('a stopped chat keeps the conversation and an unsent draft until a fresh start', async () => {
   const {page,action,capture,close} = await open(browser)
   await action('chat').click()

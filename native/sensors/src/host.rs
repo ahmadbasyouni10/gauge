@@ -246,9 +246,13 @@ fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> (Vec<String>, bool)
     (apps, usable)
 }
 
+pub(super) fn has_game(apps: &[String]) -> bool {
+    apps.iter().any(|app| app == "game")
+}
+
 pub(super) fn busy(apps: &[String], gpus: &[Gpu]) -> bool {
     // A launcher or idle browser alone isn't evidence of contention.
-    apps.iter().any(|app| app == "game")
+    has_game(apps)
         || gpus
             .iter()
             .any(|gpu| gpu.utilization.is_some_and(|pct| pct >= 70.0))

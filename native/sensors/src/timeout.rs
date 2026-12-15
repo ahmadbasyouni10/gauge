@@ -1,4 +1,4 @@
-//! One process-wide reader isolates potentially blocking OS and driver calls.
+//! One shared reader per probe isolates potentially blocking OS and driver calls.
 //! Only one request can wait behind an active probe. A wedged driver costs
 //! one worker, regardless of how often the monitor asks for fresh readings.
 use super::{Machine, probe, unavailable};
@@ -13,18 +13,18 @@ use std::{
     time::Instant,
 };
 
-struct Request {
-    root: PathBuf,
+struct Request<I, T> {
+    input: I,
     deadline: Instant,
-    reply: SyncSender<Machine>,
+    reply: SyncSender<T>,
 }
 
 #[derive(Clone)]
-struct Reader(SyncSender<Request>);
+struct Reader<I, T>(SyncSender<Request<I, T>>);
 
-impl Reader {
-    fn start(mut sample: impl FnMut(&Path) -> Machine + Send + 'static) -> Option<Self> {
-        let (tx, rx) = mpsc::sync_channel::<Request>(1);
+impl<I: Send + Clone + 'static, T: Send + Clone + 'static> Reader<I, T> {
+    fn start(mut sample: impl FnMut(I) -> T + Send + 'static) -> Option<Self> {
+        let (tx, rx) = mpsc::sync_channel::<Request<I, T>>(1);
         thread::Builder::new()
             .name("gauge-sensors".into())
             .spawn(move || {
@@ -34,7 +34,7 @@ impl Reader {
                     }
                     // Dropping this reply on panic or a timeout wakes only
                     // this caller. A later poll always gets its own channel.
-                    if let Ok(snapshot) = catch_unwind(AssertUnwindSafe(|| sample(&request.root)))
+                    if let Ok(snapshot) = catch_unwind(AssertUnwindSafe(|| sample(request.input)))
                         && Instant::now() < request.deadline
                     {
                         let _ = request.reply.try_send(snapshot);
@@ -45,14 +45,14 @@ impl Reader {
         Some(Self(tx))
     }
 
-    fn read(&self, root: &Path, deadline: Instant) -> Option<Machine> {
+    fn read(&self, input: impl Into<I>, deadline: Instant) -> Option<T> {
         if Instant::now() >= deadline {
             return None;
         }
         let (reply, result) = mpsc::sync_channel(1);
         self.0
             .try_send(Request {
-                root: root.to_owned(),
+                input: input.into(),
                 deadline,
                 reply,
             })
@@ -61,22 +61,37 @@ impl Reader {
         let snapshot = result.recv_timeout(remaining).ok()?;
         (Instant::now() < deadline).then_some(snapshot)
     }
-}
 
-fn shared() -> Option<Reader> {
-    static READER: Mutex<Option<Reader>> = Mutex::new(None);
-    // Only the sender is shared. No sensor or reply wait holds this lock.
-    let mut slot = READER.lock().unwrap_or_else(|poison| poison.into_inner());
-    if slot.is_none() {
-        *slot = Reader::start(probe);
+    fn shared(slot: &Mutex<Option<Self>>, probe: fn(I) -> T) -> Option<Self> {
+        // Only the sender is shared. No sensor or reply wait holds this lock.
+        let mut slot = slot.lock().unwrap_or_else(|poison| poison.into_inner());
+        if slot.is_none() {
+            *slot = Self::start(probe);
+        }
+        slot.clone()
     }
-    slot.clone()
 }
 
 pub(super) fn read(root: &Path, deadline: Instant) -> Machine {
-    shared()
+    static READER: Mutex<Option<Reader<PathBuf, Machine>>> = Mutex::new(None);
+    Reader::shared(&READER, |path| probe(&path))
         .and_then(|reader| reader.read(root, deadline))
         .unwrap_or_else(unavailable)
+}
+
+// A driver stall must not prevent Gauge from noticing a game. This probe
+// reads process categories only and never submits work to a graphics card.
+pub(super) fn game(deadline: Instant) -> Option<bool> {
+    static APPS: Mutex<Option<Reader<(), Option<bool>>>> = Mutex::new(None);
+    Reader::shared(&APPS, |()| {
+        let (apps, known) = super::host::apps();
+        match (super::host::has_game(&apps), known) {
+            (true, _) => Some(true),
+            (false, true) => Some(false),
+            _ => None,
+        }
+    })?
+    .read((), deadline)?
 }
 
 #[cfg(test)]
@@ -96,7 +111,7 @@ mod tests {
     fn a_stalled_probe_cannot_block_callers_or_publish_a_late_or_cross_folder_result() {
         let (release, gate) = mpsc::sync_channel(1);
         let (calls, seen) = mpsc::channel();
-        let reader = Reader::start(move |root| {
+        let reader = Reader::start(move |root: PathBuf| {
             calls
                 .send((root.to_owned(), thread::current().id()))
                 .unwrap();
@@ -139,7 +154,7 @@ mod tests {
 
     #[test]
     fn a_panicking_probe_does_not_take_down_the_reader() {
-        let reader = Reader::start(|root| {
+        let reader = Reader::start(|root: PathBuf| {
             if root == Path::new("fault") {
                 panic!("simulated sensor fault");
             }

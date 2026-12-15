@@ -208,8 +208,8 @@ summary { padding-block: 12px }
 .chat-bar p { font-size: 14px; margin-top: 4px }
 #messages { overflow: auto; flex: 1 1 auto; min-height: 96px }
 .chat-status { font-size: 14px; max-width: none; overflow-wrap: anywhere; color: var(--fault) }
-#compose:has([data-action="chat"]) { align-items: center; flex-wrap: wrap; justify-content: flex-end }
-#compose:has([data-action="chat"]):has([hidden]) { padding: 0; background: none; border: 0 }
+#compose:has(textarea[readonly]) { align-items: center; flex-wrap: wrap; justify-content: flex-end }
+#compose:has(textarea[readonly][hidden]) { padding: 0; background: none; border: 0 }
 #compose .primary[data-action="chat"] { width: auto; padding-inline: 24px }
 #compose textarea[readonly] { flex-basis: 240px }
 #messages p { white-space: pre-wrap; max-width: 90%; overflow-wrap: anywhere; margin-bottom: 24px }

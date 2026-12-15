@@ -280,7 +280,7 @@ async function checkSession() {
     if (await reconnectEdit(turn)) return
     const st = await api.status()
     if (turn !== epoch) return
-    if (st.stage === 'failed') return fail(st.error || 'The worker stopped.')
+    if (st.stage === 'failed') return workerFailed(st)
     if (terminal(st)) return refresh()
     const job = st.job ?? active
     const message = root.querySelector<HTMLElement>('[role="status"]')
@@ -340,8 +340,8 @@ async function sampleCurrentView() {
     try {
       const st = await api.status()
       if (turn === epoch && st.stage === 'idle') await refresh()
-      if (turn === epoch && st.stage === 'failed') endChat(st.error)
-      if (turn === epoch && view === 'chat') chatConnection(true)
+      if (turn === epoch && st.stage === 'failed') return workerFailed(st)
+      if (turn === epoch && view === 'chat') chatConnection(true,st.interruption==='game')
     } catch { if (turn === epoch && view === 'chat') chatConnection(false) }
   }
 }
@@ -370,18 +370,25 @@ async function start(job: Job) {
   }
 }
 
+function workerFailed(state: Status) {
+  if (view === 'chat') return endChat(state.error, state.interruption==='game')
+  if (smokeTrial) return fail(state.error)
+  if (state.interruption==='game' && state.error) {
+    return show('message',notice('Game detected',state.error))
+  }
+  if (home && active==='test' && state.retryDownload && state.error) {
+    return show('message', interrupted(home, state.error))
+  }
+  return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
+}
+
 async function poll(turn: number, job: Job) {
   if (turn !== epoch || !home) return
   try {
     const state = await api.status()
     if (turn !== epoch) return
     switch (state.stage) {
-      case 'failed':
-        if (view === 'chat') return endChat(state.error)
-        if (job === 'test' && state.retryDownload && state.error && !smokeTrial) {
-          return show('message', interrupted(home, state.error))
-        }
-        return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
+      case 'failed': return workerFailed(state)
       case 'idle': case 'cancelled':
         if (job === 'chat') return refresh()
         if (job === 'xray') return show('message', notice('X-ray cancelled','The model has stopped. No graph was saved.'))
@@ -422,6 +429,10 @@ async function poll(turn: number, job: Job) {
         break
       default: {
         const focus = document.activeElement?.matches('[data-action="cancel"]')
+        if (view === 'chat' && state.interruption === 'game') {
+          chatConnection(true,true)
+          break
+        }
         if (view === 'chat') {
           displayed = state.stage
           show('test', working(home, state, false))
@@ -445,16 +456,18 @@ async function poll(turn: number, job: Job) {
   }
 }
 
-function chatConnection(connected: boolean) {
+function chatConnection(connected: boolean, stopping = false) {
   const status = root.querySelector<HTMLElement>('.chat-status')!
-  if (status.hidden === connected) return
-  status.hidden = connected
-  status.textContent = connected ? '' : 'Lost contact with the model. Reconnecting…'
+  const message = stopping ? 'Game detected. Stopping the model…' :
+    connected ? '' : 'Lost contact with the model. Reconnecting…'
+  if (status.textContent === message && status.hidden === !message) return
+  status.hidden = !message
+  status.textContent = message
   const form = root.querySelector<HTMLFormElement>('#compose')!
-  form.inert = !connected
+  form.inert = !!message
 }
 
-function endChat(error: string | null) {
+function endChat(error: string | null, game: boolean) {
   const turn = ++epoch
   view = 'ended'
   active = undefined
@@ -479,7 +492,7 @@ function endChat(error: string | null) {
   if (field.value) {
     const label = document.createElement('span')
     label.className = 'note'
-    label.textContent = 'Unsent draft · Copy it before starting over.'
+    label.textContent = 'Unsent draft · Copy it before closing.'
     form.prepend(label)
   }
   const start = form.querySelector('button')!
@@ -489,7 +502,11 @@ function endChat(error: string | null) {
   start.textContent = 'New chat'
   start.disabled = false
   if (follow) log.scrollTop = log.scrollHeight
-  start.focus()
+  if (game) {
+    start.remove()
+    if (!field.value) form.remove()
+    close.focus()
+  } else start.focus()
   clearConversation = window.setTimeout(() => {
     if (turn === epoch && view === 'ended') void refresh()
   }, 600_000)
