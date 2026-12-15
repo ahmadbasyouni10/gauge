@@ -1,6 +1,6 @@
-import type { Grade, Run } from './types.js'
+import type { Grade, Run, Task } from './types.js'
 import { duration, esc, rate, size, time, writing } from './format.js'
-import { tests, sampleWarning } from './prediction.js'
+import { isChat, question, testName, tests, sampleWarning } from './prediction.js'
 import { icon } from './icons.js'
 
 export const grades: Record<Grade, string> = {
@@ -8,6 +8,10 @@ export const grades: Record<Grade, string> = {
   simmering: 'Simmering',
   cooked: 'Cooked',
   ungraded: 'No verdict',
+}
+
+export function tryLabel(task: Exclude<Task,'tools'>): string {
+  return {json:'Try JSON in chat', math:'Try arithmetic in chat', recall:'Try lookup in chat'}[task]
 }
 
 export function totals(r: Run): string {
@@ -26,11 +30,11 @@ export function summary(r: Run): string {
   const count = totals(r)
   const missed = r.checks.filter(c => !c.passed)
   if (missed.length) {
-    const list = new Intl.ListFormat('en').format(missed.map(c => `“${c.name}”`))
+    const list = new Intl.ListFormat('en').format(missed.map(c => `“${question(c.name)}”`))
     return `${count}. Missed ${list}.`
   }
   return v.passed === v.expected
-    ? `All ${v.expected} ${r.checkLevel ? tests[r.checkLevel].title + ' ' : ''}checks passed.`
+    ? `All ${v.expected} ${r.checkLevel && isChat(r.checkLevel) ? tests[r.checkLevel].title + ' ' : ''}checks passed.`
     : `${count}. The check was incomplete.`
 }
 
@@ -40,11 +44,11 @@ function explanation(r: Run): string {
   const pace = `At this speed a 500-token reply would take about ${writing(r)} after startup.`
   switch (r.verdict?.reason) {
     case 'failed': return summary(r)
-    case 'passed': return `It passed all ${r.verdict.expected} checks and started replying within two seconds.`
-    case 'late': return `The answers passed. It took ${duration(r.firstMs)} to start replying.`
+    case 'passed': return `It passed all ${r.verdict.expected} checks. The writing sample started within two seconds.`
+    case 'late': return `The answers passed. The writing sample started after ${duration(r.firstMs)}.`
     case 'firstUnknown': return 'All answers passed. The time to start replying wasn’t recorded.'
     case 'slow': return `The answers passed. ${pace}`
-    case 'verySlow': return `${pace} Try a smaller model for conversation.`
+    case 'verySlow': return `${pace} Try a smaller model.`
     case 'incomplete': return 'There wasn’t enough evidence to judge this reply. Review the details before trying again.'
     case 'placement': return 'The model loaded differently from the plan. Check the recorded setup before trying again.'
     default: return `${pace} This test only measured speed.`
@@ -57,7 +61,7 @@ export function checkList(r: Run): string {
   const remaining = Math.max(0,(r.verdict?.expected ?? 0)-r.checks.length)
   return `<div class="checks">${r.checks.map(c => `
     <details ${c.passed ? '' : 'class="missed" open'}>
-      <summary><span>${esc(c.name)}</span><b>${icon(c.passed ? 'check' : 'close')}${c.passed ? 'Passed' : 'Failed'}</b>${icon('down')}</summary>
+      <summary><span>${esc(question(c.name))}</span><b>${icon(c.passed ? 'check' : 'close')}${c.passed ? 'Passed' : 'Failed'}</b>${icon('down')}</summary>
       <p>${esc(c.detail)}</p>
     </details>`).join('')}</div>
     ${remaining && r.verdict?.reason === 'failed' ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after ${r.checks.length - r.verdict.passed} misses.</p>` : ''}`
@@ -65,34 +69,44 @@ export function checkList(r: Run): string {
 
 export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): string {
   const verdict = r.verdict
-  const unresolved = previousFailure?.checkLevel && verdict &&
-    (verdict.grade === 'cooking' || verdict.grade === 'simmering') ? previousFailure : undefined
-  const clockConflict = unresolved && unresolved.at >= r.at
+  const passed = verdict?.grade === 'cooking' || verdict?.grade === 'simmering'
+  const task = r.checkLevel && !isChat(r.checkLevel) ? r.checkLevel : undefined
+  const tools = task === 'tools'
   const negative = verdict?.grade === 'cooked'
-  const retest = unresolved?.checkLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)
-  const approved = !unresolved && (verdict?.grade === 'cooking' || verdict?.grade === 'simmering')
+  const earlier = previousFailure?.checkLevel
+  const chatMiss = task && earlier && isChat(earlier) ? tests[earlier].title : undefined
+  const missedLevel = passed && earlier && !chatMiss ? earlier : undefined
+  const clockConflict = missedLevel && previousFailure && previousFailure.at >= r.at
+  const retest = missedLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)
+  const chatLabel = task && !tools && passed ? tryLabel(task)
+    : passed && !missedLevel ? 'Use this model' : 'Try it in chat'
   const speedOnly = !r.checks.length && !r.checkLevel
   const title = speedOnly ? rate(r.decode) + ' tokens/s' : grades[verdict?.grade ?? 'ungraded']
-  const label = r.checkLevel ? tests[r.checkLevel].title + ' chat test' : 'Writing speed'
+  const label = r.checkLevel ? testName(r.checkLevel) : 'Writing speed'
   const reply = rate(r.decode) + ' tokens/s'
   return `<section class="result">
     <button class="link" data-action="home">${icon('back')}Home</button>
     <div class="result-body">
       <div>
         <p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${label}</p>
-        <h1>${unresolved ? 'More to check' : title}</h1>
-        <p class="reason">${unresolved
+        <h1>${chatMiss && passed ? 'Task passed' : missedLevel ? 'More to check' : title}</h1>
+        <p class="reason">${chatMiss && task
+          ? `${passed ? `All 3 ${{json:'JSON extraction',tools:'tool request',math:'arithmetic',recall:'record lookup'}[task]} checks passed.` : esc(explanation(r))} The ${chatMiss} chat test failed.`
+          : missedLevel
           ? (clockConflict
             ? 'A failed test has the same or a later date. Check the computer clock before retesting.'
-            : `This test passed, but the earlier ${tests[unresolved.checkLevel!].title} test failed. Repeat it to check the missed answers.`)
+            : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)
           : esc(explanation(r))}</p>
-        ${unresolved ? `<button class="link" data-action="record" data-id="${esc(unresolved.id)}">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
+        ${previousFailure && (chatMiss || missedLevel) ? `<button class="link" data-action="record" data-id="${esc(previousFailure.id)}">${chatMiss ? 'See the chat result' : clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
+        ${tools ? '<p class="note">No tools ran. The built-in chat only returns text.</p>' : ''}
         <p class="note">Saved ${time(r.at)}. The model is unloaded.</p>
-        ${localCopyBytes ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
+        ${localCopyBytes && !tools ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}
           ${retest ? `<button class="primary" data-action="retest" data-value="${retest}">Review ${tests[retest].title} retest</button>` : ''}
-          <button class="${negative || retest ? 'link' : 'primary'}" data-action="chat">${approved ? 'Use this model' : 'Try it in chat'}</button>
+          ${tools
+            ? (passed && !retest ? '<button class="primary" data-action="harnesses">Browse harnesses</button>' : '')
+            : `<button class="${negative || retest ? 'link' : 'primary'}" data-action="chat">${chatLabel}</button>`}
           <button class="link" data-action="record">Test details ${icon('next')}</button>
         </div>
       </div>

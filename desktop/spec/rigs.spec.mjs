@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
-import { fixture, launch, open } from './browser.mjs'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { fixture, open } from './browser.mjs'
 import { indexFixture } from './catalog-fixture.mjs'
-
-let browser
-before(async()=>{ browser = await launch() })
-after(async()=>{ await browser?.close() })
 
 async function visit(t,index=indexFixture(),custom={}) {
   const ui = await open(browser,{index,...custom})
@@ -38,6 +35,19 @@ test('published checks keep misses and skips distinct and require a new local of
   await page.locator('.decision').waitFor()
   assert.equal((await calls('home')).at(-1).choices.selected,'q35-9')
   assert.deepEqual(await calls('start'),[])
+})
+
+test('a shared task keeps its own names even when there are as many answers as Quick',async t=>{
+  const index = indexFixture()
+  const names = ['Calculate totals','Apply a discount','Split a budget']
+  index.rigs.taskNames = {math:names}
+  Object.assign(index.rigs.reports[0].report,{level:'math',checks:[false,true,true]})
+  const {button,dialog,capture} = await visit(t,index)
+  assert.match(await button('report',0).innerText(),/Arithmetic/)
+  await button('report',0).click()
+  for (const name of names) await dialog.getByText(name,{exact:true}).waitFor()
+  assert.doesNotMatch(await dialog.innerText(),/Chat follow-up/)
+  await capture('rigs-math')
 })
 
 test('unknown or unmatched hardware, removed data and warnings never fill the matched list',async t=>{
@@ -124,6 +134,8 @@ async function share(t) {
 
 test('copy uses the exact preview and an explicit click opens only the blank issue',async t=>{
   const {page,calls,button,dialog,capture,messages,finish,field} = await share(t)
+  const first = dialog.locator('select option').first()
+  assert.match(await first.textContent(),/^Deep · Qwen3\.5 4B · Q4_K_M · 15 Dec 2026 · 01:25$/)
   await capture('rigs-loading-fixture')
   await finish(0,{payload:messages[0],flag:null,duplicate:false})
   assert.equal(await field.inputValue(),messages[0])

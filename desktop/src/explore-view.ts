@@ -1,11 +1,11 @@
 import { esc, findGpu, memorySize, number, rate, size, time } from './format.js'
 import { icon } from './icons.js'
-import { grades } from './results.js'
+import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
-import { tests } from './prediction.js'
-import { age, answerFor, appStatus, day, days, eligible, list, pairs, purpose, purposes, sections, status, toolList, trend, views,
+import { isChat, question, tests } from './prediction.js'
+import { age, appStatus, day, days, eligible, hasFocused, list, pairs, purpose, purposes, sections, skipped, status, toolList, trend, trialFor, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -22,17 +22,28 @@ function why(data: Index, f: Filters) {
     return since && through ? `Gain in ${what} · ${day(since)} to ${day(through)} UTC.` : `Gain in ${what} over seven days.`
   }
   if (f.section !== 'models') return about[f.section]
+  const {level} = data.choices
   switch (f.view) {
-    case 'personal': return f.job === 'code' ? 'Best measured pair for repairs you’ll review. Check every change.' :
-      purpose(f.job).check ? 'Files that fit and passed this one check here. Open one to see the other answers.' :
-      `Files that fit and passed at least your ${tests[data.choices.level].title} chat checks here.`
+    case 'personal': {
+      if (f.job === 'code') return 'Best measured pair for repairs you’ll review. Check every change.'
+      if (isChat(level)) return `Files that fit and passed at least your ${tests[level].title} chat checks here.`
+      const matches = data.rows.filter(r=>eligible(data,r,f.job,false))
+      if (!matches.length) return ''
+      if (matches.every(r=>r.focused?.checkLevel === level)) return 'These files fit and passed all three questions here.'
+      if (matches.some(r=>r.focused?.checkLevel === level)) return 'Files that fit and passed all three questions come first. Chat results cover one question each.'
+      return 'These files fit and passed one question in chat. Choose a file to test all three on Home.'
+    }
     case 'top': {
       if (f.job === 'code') return 'Files with a passing attempt. Their best tools rank by repairs solved every round.'
-      const unchecked = data.rows.some(r => {
-        const a = answerFor(r,purpose(f.job).check)
-        return a && appStatus(data,a) === 'unreported' && eligible(data,r,f.job,true)
+      const matches = data.rows.filter(r=>eligible(data,r,f.job,true))
+      if (!matches.length) return ''
+      const unchecked = matches.some(r => {
+        const a = trialFor(r,level)
+        return a && appStatus(data,a) === 'unreported'
       })
-      return 'Fastest local writing samples that passed the selected task with the same app categories open.' +
+      const scope = isChat(level) ? `at least the ${tests[level].title} chat checks` :
+        hasFocused(data,level) ? `all three ${tests[level].title} checks` : `one chat question, “${question(purpose(level).check ?? '')}”`
+      return `Ranked by writing speed here with matching app categories. Each file passed ${scope}.` +
         (unchecked ? ' Graphics driver versions weren’t available.' : '')
     }
     case 'new': return `Original models released in the 90 days through ${day(data.families.asOf)}. One file per model.`
@@ -42,7 +53,7 @@ function why(data: Index, f: Filters) {
   }
 }
 
-function reason(row: Entry, data: Index, filters: Filters): [string,string] {
+function reason(row: Entry, data: Index, filters: Filters): [reading:string, note:string, date?:string, scope?:string] {
   const {setup} = row
   const m = setup.model
   if (filters.view === 'new') {
@@ -50,16 +61,23 @@ function reason(row: Entry, data: Index, filters: Filters): [string,string] {
     return [released ? day(released) : 'No date','Released']
   }
   if (filters.view === 'hot') return ['+'+number(trend(data.trends.likes[m.source])), 'Likes over 7 days']
-  const task = filters.view === 'all' ? undefined : purpose(filters.job).check
-  const answer = answerFor(row,task)
-  if (answer && answer.verdict) {
+  const {level} = data.choices
+  const task = purpose(level).check
+  const answer = trialFor(row,level)
+  if (answer?.checkLevel && answer.verdict) {
     const missed = answer.checks.filter(c=>!c.passed).length
-    const detail = task ? 'Passed this check' :
-      answer.verdict.reason === 'verySlow' ? 'Too slow' :
+    const single = task && isChat(answer.checkLevel) && answer.checks.find(c=>c.name === task)
+    const detail = single ? (single.passed ? 'Passed this check' : 'Missed this check') :
+      answer.verdict.reason === 'verySlow' ? 'Too slow' : task ? totals(answer) :
       missed ? `${missed} missed` : grades[answer.verdict.grade]
-    return [`${rate(answer.decode)} tokens/s`, `${detail} · ${time(answer.at,true)}`]
+    const scope = single ? 'One chat question' : isChat(answer.checkLevel) ? tests[answer.checkLevel].title+' chat' : undefined
+    return [`${rate(answer.decode)} tokens/s`, detail, time(answer.at,true), scope]
   }
-  if (setup.last) return [`${rate(setup.last.decode)} tokens/s`, `Earlier test · ${time(setup.last.at,true)}`]
+  const sample = setup.last
+  if (sample) {
+    const source = sample.checkLevel ? tests[sample.checkLevel].title + (isChat(sample.checkLevel) ? ' chat' : '') : 'Earlier test'
+    return [`${rate(sample.decode)} tokens/s`, source, time(sample.at,true)]
+  }
   const download = setup.modelBytes + setup.runtimeBytes
   if (download) return [size(download),setup.modelBytes ? 'Download' : 'Engine only']
   if (setup.localCopyBytes) return [size(setup.localCopyBytes),'Temporary copy']
@@ -113,7 +131,7 @@ function budget(row: Entry, data: Index) {
 function fileRow(row: Entry, data: Index, filters: Filters) {
   const s = row.setup
   const m = s.model
-  const [result, note] = reason(row,data,filters)
+  const [result, note, date, scope] = reason(row,data,filters)
   const repairs = filters.job === 'code' && ['personal','top'].includes(filters.view)
   const best = repairs && pairs(data,row)[0]
   if (best && data.coding) {
@@ -124,11 +142,13 @@ function fileRow(row: Entry, data: Index, filters: Filters) {
       <span class="reading">${best.reliable}/${tasks.length} repairs solved ${rounds===2?'twice':'every round'}
         <small>${best.solved}/${best.attempts} attempts passed</small></span>${icon('next')}</button>`
   }
-  const installed = s.installed && !!(row.answer ?? s.last)
+  const installed = s.installed && !!(row.focused ?? row.answer ?? s.last)
   return `<button class="catalog-row" data-index="model" data-id="${esc(m.id)}" aria-haspopup="dialog">
     <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}</small></span>
     ${budget(row,data)}
-    <span class="reading">${esc(result)}<small>${esc(note)}</small></span>${icon('next')}</button>`
+    <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}
+      <small>${esc(note)}${date ? `<span class="separator"> · </span><time class="file-measure">${esc(date)}</time>` : ''}</small>
+    </span>${icon('next')}</button>`
 }
 
 function toolRow(tool: Tool, data: Index, f: Filters) {
@@ -156,18 +176,26 @@ function empty(data: Index, f: Filters) {
   }
   if (f.view === 'new') return none('No recent releases','There are no new models with a confirmed release date in this period.')
   if (f.job === 'code') return none('No match for repairs','Open the coding comparison to check failures, driver changes and memory limits.','Compare coding tools','comparison')
-  const {check,level} = purpose(f.job)
+  const {level} = data.choices
+  const {check} = purpose(level)
+  const checked = data.rows.some(r=>trialFor(r,level)?.verdict)
+  const focused = hasFocused(data,level)
+  if (f.view !== 'top' && !data.rows.some(r=>!r.setup.blocked)) {
+    return none('No available setups', 'Open a file to see what it needs on this computer.')
+  }
+  if (check && !checked && data.rows.some(r=>skipped(r,level))) {
+    return none(`“${question(check)}” was never asked`,`Chat stopped early. Choose a file to run the three-question ${tests[level].title} test on Home.`)
+  }
   if (f.view === 'top') return none('No comparable passes',data.machine.unavailable || !data.machine.appsKnown ?
     'Gauge couldn’t check which apps are open. Reopen Explore to try again.' :
+    focused ? 'Top needs all three answers to pass with matching settings and apps. A single chat answer can’t qualify.' :
     'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
-  const checked = data.rows.filter(r=>answerFor(r,check)?.verdict)
-  const fits = data.rows.filter(r=>!r.setup.blocked).length
-  if (!fits) return none('No available setups', 'Open a file to see what it needs on this computer.')
-  if (checked.length) return none('No matches yet',check ?
-    `No fitting file passed “${check}” on its latest attempt at this conversation length.` :
+  if (checked) return none('No matches yet',focused ?
+    `No fitting file qualified for ${tests[level].title}. Open a file to see its results and test conditions.` : check ?
+    `No fitting file passed “${question(check)}” on its latest attempt at this conversation length.` :
     `A file needs to fit, pass your ${tests[data.choices.level].title} chat test and clear any earlier failures on longer tests.`)
   return none('No local answers to compare',check ?
-    `Choose a file and run at least the ${tests[level].title} test. It includes “${check}”.` :
+    `Choose a file to run the three-question ${tests[level].title} test on Home.` :
     'A file can fit and still give the wrong answer. Run a test on Home to see which choices pass here.')
 }
 
@@ -187,13 +215,13 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const task = models && (f.view==='personal' || f.view==='top')
   const study = task && f.job==='code' ? data.coding?.report.study : null
   const noRepairs = study && !list(data,{...f,search:''}).length
-  const measured = data.rows.filter(r=>r.setup.last||r.answer).length
+  const measured = data.rows.filter(r=>r.setup.last||r.answer||r.focused).length
   const fits = data.rows.filter(r=>!r.setup.blocked).length
   const date = f.section==='rigs' ? data.rigs.asOf : models ? data.catalogDate : data.directory.asOf
   const stamp = age(date)>30*days ? 'Older index' : 'Index'
   const label = 'Search '+sections[f.section].toLowerCase()
   const select = `<select aria-label="Task" data-filter="job">
-    ${Object.entries(purposes).filter(([k])=>k!=='code' || data.coding).map(([key,v])=>
+    ${Object.entries(purposes).filter(([k])=>k!=='code' || (task && data.coding)).map(([key,v])=>
       `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>`
   const modes = models ? views : { all:'All '+sections[f.section].toLowerCase(), hot:'Hot' }
   const heading = `<section class="catalog">
@@ -214,6 +242,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>`
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
+  const explanation = why(data,f)
   return `${filters}
         <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="Search" value="${esc(f.search)}"></label>
       </div>
@@ -221,13 +250,13 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
         <div class="catalog-tabs" role="group" aria-label="Show">
           ${Object.entries(modes).map(([k,v])=>`<button data-index="view" data-id="${k}" aria-pressed="${k===f.view}">${v}</button>`).join('')}
         </div>
-        ${task ? select : ''}
+        ${models ? select : ''}
       </div>
-      <p class="catalog-why">${esc(why(data,f))}</p>
+      ${explanation ? `<p class="catalog-why">${esc(explanation)}</p>` : ''}
       ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
         models ? `<div class="catalog-summary"><span>${number(data.rows.length)} files · ${fits} estimated fits · ${measured} measured</span>
-        ${budgetNote(data)}
+        ${explanation ? budgetNote(data) : ''}
         <label>Conversation length <select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
           `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select></label></div>`:''}
       <div class="catalog-results">${entries(data,f)}</div>

@@ -4,7 +4,7 @@ import { Script } from 'node:vm'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { manual } from './manual.mjs'
-import { graph, recording, chatStudies, pairedStudies } from './examples.mjs'
+import { graph, recording, chatStudies, pairedStudies, jobStudy, questionNames } from './examples.mjs'
 
 const here = import.meta.dirname
 const root = resolve(here, '../..')
@@ -124,12 +124,13 @@ for (const [n,bytes] of order.entries()) {
   assert(point.gpuNeeded + point.reserveGpu <= example.gpuFree && point.ramNeeded + point.reserveRam <= example.ramFree)
 }
 example.layoutDate = layouts.asOf
-const questions = Array.from(read('native/src/checks.rs').matchAll(/\(Task::\w+, "([^"]+)", \d+\),/g), m => m[1])
+const questions = questionNames(read('native/src/checks.rs'))
 assert.equal(questions.length, 6, 'Review the retest example against the new chat suite')
 const chat = chatStudies(read, catalog, questions)
+const jobs = jobStudy(read, catalog, questions)
 const paired = pairedStudies(read, catalog)
 const book = { ...manual(excerpt, example), example, graph: graph(asset, example, variants[0]),
-  catalogFile, asOf: catalog.asOf, variants, questions, chat, paired,
+  catalogFile, asOf: catalog.asOf, variants, questions, chat, jobs, paired,
   moe: model('q4-35'), timing: timing(), study: study() }
 const code = ['drawing.js', 'figures.js', 'evidence.js', 'lessons.js', 'reader.js'].map(asset).join('\n')
 const script = `"use strict"\nconst book = ${JSON.stringify(book, null, 2).replaceAll('<','\\u003c')}\n${code}`

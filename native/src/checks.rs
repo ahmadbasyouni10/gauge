@@ -1,4 +1,4 @@
-//! Fixed local chat checks. Keep responses, prompts and reasoning out of history.
+//! Fixed local checks. Keep responses, prompts and reasoning out of history.
 use crate::history::Check;
 use anyhow::{Result, ensure};
 use gauge_runner::{Response, Server};
@@ -10,17 +10,53 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+mod focused;
 mod grade;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    clap::ValueEnum,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     #[default]
     Quick,
     Standard,
     Deep,
+    Json,
+    Tools,
+    Math,
+    Recall,
+}
+
+impl Level {
+    pub fn is_chat(self) -> bool {
+        matches!(self, Self::Quick | Self::Standard | Self::Deep)
+    }
+
+    fn suite(self) -> &'static [(Task, &'static str, u32)] {
+        match self {
+            Self::Quick => &SUITE[..3],
+            Self::Standard => &SUITE[..5],
+            Self::Deep => &SUITE,
+            Self::Json => &focused::JSON,
+            Self::Tools => &focused::TOOLS,
+            Self::Math => &focused::MATH,
+            Self::Recall => &focused::RECALL,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,6 +67,14 @@ enum Task {
     Tool,
     Math,
     Recall,
+    OpenOrders,
+    Correction,
+    Lookup,
+    SkipLookup,
+    Discount,
+    Budget,
+    LatestBin,
+    Route,
 }
 
 // Order, names and output limits are part of the suite.
@@ -44,15 +88,11 @@ const SUITE: [(Task, &str, u32); 6] = [
 ];
 
 pub fn expected(level: Level) -> usize {
-    match level {
-        Level::Quick => 3,
-        Level::Standard => 5,
-        Level::Deep => SUITE.len(),
-    }
+    level.suite().len()
 }
 
 pub(crate) fn names(level: Level) -> impl Iterator<Item = &'static str> {
-    SUITE[..expected(level)].iter().map(|&(_, name, _)| name)
+    level.suite().iter().map(|&(_, name, _)| name)
 }
 
 fn stop_early(done: usize, total: usize, failures: usize) -> bool {
@@ -113,7 +153,7 @@ fn run_with(
     let mut checks = Vec::with_capacity(total);
     let mut failures = 0;
     progress(0, total);
-    for &(task, name, limit) in &SUITE[..total] {
+    for &(task, name, limit) in level.suite() {
         active()?;
         let reply = exchange(request(task, context, limit))?;
         active()?;
@@ -125,12 +165,8 @@ fn run_with(
         let result = grade::answer(task, &reply, context);
         let passed = result.is_ok();
         let mut detail = result.unwrap_or_else(|reason| reason).to_owned();
-        if task == Task::Recall {
-            detail.push_str(&format!(
-                " {} records, {} prompt tokens.",
-                rows(context),
-                reply.prompt
-            ));
+        if let Some(count) = record_count(task, context) {
+            write!(detail, " {count} records, {} prompt tokens.", reply.prompt).unwrap();
         }
         failures += usize::from(!passed);
         let done = checks.len() + 1;
@@ -152,8 +188,11 @@ fn run_with(
     Ok(checks)
 }
 
+fn user(prompt: &str) -> Value {
+    json!({"messages":[{"role":"user", "content":prompt}]})
+}
+
 fn request(task: Task, context: u32, limit: u32) -> Value {
-    let user = |prompt: &str| json!({"messages":[{"role":"user", "content":prompt}]});
     let mut body = match task {
         Task::Chat => json!({"messages":[
             {"role":"user","content":"The atlas is on the oak shelf. The dictionary is on the pine shelf."},
@@ -188,12 +227,28 @@ fn request(task: Task, context: u32, limit: u32) -> Value {
              integer fields: packs (full packs) and loose (cards left over).",
         ),
         Task::Recall => user(&register(context)),
+        Task::OpenOrders => user(focused::OPEN_ORDERS),
+        Task::Correction => user(focused::CORRECTION),
+        Task::Lookup => focused::library(focused::HOURS),
+        Task::SkipLookup => focused::library(focused::NOTICE),
+        Task::Discount => user(focused::DISCOUNT),
+        Task::Budget => user(focused::BUDGET),
+        Task::LatestBin => user(&focused::moves(context)),
+        Task::Route => user(&focused::roster(context)),
     };
     body["temperature"] = json!(0);
     body["seed"] = json!(123);
     body["cache_prompt"] = json!(false);
     body["max_tokens"] = json!(limit);
     body
+}
+
+fn record_count(task: Task, context: u32) -> Option<u32> {
+    match task {
+        Task::Recall | Task::LatestBin => Some(rows(context)),
+        Task::Route => Some(focused::roster_rows(context)),
+        _ => None,
+    }
 }
 
 // Each ASCII row costs 14 bytes. Reserve 512 for instructions, chat template

@@ -1,4 +1,4 @@
-# How Gauge picks a first chat test
+# How Gauge picks a setup to test
 
 The recommendation chooses a file to try. A speed result says how quickly the model wrote text. Only a separate check can say whether an answer was right.
 
@@ -6,23 +6,23 @@ The recommendation chooses a file to try. A speed result says how quickly the mo
 
 [The planner](../../native/src/plan.rs) reads one machine snapshot, the last reviewed local catalog, local file locations and saved runs. It makes no network requests. Explore counts file choices across the catalog. A split model counts once. Home chooses from chat models unless the operator explicitly selected a file.
 
-[The comparison](../../native/src/plan/evidence.rs) first checks fit, then correctness, then the requested preference. A passing check wins over an untested setup, which wins over a failed one. Among otherwise equal candidates, prefer room to load before comparing speed. All three can be tested again. An explicit selection keeps its file identity even when the setup is blocked.
+[The planner compares](../../native/src/plan/evidence.rs) files that fit first. It tries another fitting file before repeating a setup that missed an answer for this job or wrote below 3 tokens/s in a comparable test. Among viable choices, [passed checks](verdict.md) take priority over missing results. Room to load comes before the requested preference. An explicit selection keeps its file identity even when the setup is blocked.
 
 | Preference | With equal fit and correctness |
 | --- | --- |
 | Balanced | Reuse an installed candidate. Prefer a comparable writing test, then full placement. Older timings stay visible without influencing speed when the computer, driver or app activity could not be matched. For a new download, favor room for other apps, a dense model and the most compact file available for each original model. Break remaining ties toward the larger file. |
 | Speed | Use the highest comparable writing rate. Without a comparable rate, prefer a single processor or GPU over a split, then the smaller file. |
 | Quiet | Favor a single device and a smaller file. Use one quarter of available processor threads, rounded up and capped at four. This cannot guarantee a particular fan speed. |
-| Larger file | Favor full placement, then the largest fitting file. More bytes could mean more weights, a different quantization or additional tables. File size cannot predict accuracy. |
+| Larger | Favor full placement, then the largest fitting file. More bytes could mean more weights, a different quantization or additional tables. File size cannot predict accuracy. |
 
-The default thread count is half the available threads, rounded up and capped at twelve. At least one thread is requested. The thread limits and memory reserves are policies, not measured performance limits. For a first download on a processor or shared memory, Balanced favors files using at most half of the unreserved free memory when such a file exists. A file already on disk does not incur that preference.
+The default thread count is half the available threads, rounded up and capped at twelve. Gauge requests at least one thread. Thread limits and memory reserves are planning rules. On a processor or shared memory, Balanced favors files using at most half of the unreserved free memory when other factors above are equal.
 
 ## Two meanings of measured
 
-- **This file.** Match every ordered SHA-256, the processor name and, for accelerated runs, a GPU name on this computer. Show the latest zero-depth speed test for that file, including an older `llama-bench` run. This lets a previous test stay visible after changing settings.
-- **This setup.** For a ranking comparison, require all 128 generated tokens, no contradiction from any reported layer count, the desktop writing protocol, runtime build, backend, selected GPU, quantization, context length, cache format, processor threads, layer placement and CPU expert count. Read the last actual check separately from the last speed test. A new speed-only run cannot erase a known failure. Rates also require the same coarse application categories. Apps with the same label can use different amounts of memory.
+- **This file** requires the same ordered SHA-256 hashes, processor name and, for accelerated runs, a GPU name on this computer. An earlier test with no prior tokens can stay visible after a settings change, including a `llama-bench` run.
+- **This setup** requires the same writing test, runtime build, backend, GPU, quantization, context, cache, processor threads, layer placement and CPU expert count. Any reported layer count must agree. To compare speeds, Gauge also requires a full 128-token sample, stable app categories matching the current ones and [matching system readings](../../native/src/conditions.rs). Metal and Vulkan allow a missing driver version on both sides. Apps in the same category can use different amounts of memory.
 
-The visible history and speed comparisons cover the latest 500 rows. The planner checks older answer failures as well. Matching a hardware name does not establish the same clock settings, driver or power limit. A long-context run, an agent score or another quantization cannot silently become a chat speed measurement.
+`gauge history` lists up to 500 recent measurements. [Home and Explore](../../native/src/history.rs) also check older records from each file’s first answer check onward. If the recent list has no comparable speed, the planner keeps the latest matching speed from those older records, including a later speed-only test. That speed cannot clear a failed answer. Home includes the records behind the choice, including any unresolved chat failure beside a focused test.
 
 ## What fits
 

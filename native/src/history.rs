@@ -113,7 +113,7 @@ impl Run {
 
     pub(crate) fn grade(&mut self) {
         self.verdict = (self.check_level.is_some() || !self.checks.is_empty())
-            .then(|| crate::verdict::chat(self));
+            .then(|| crate::verdict::assess(self));
     }
 
     /// Both local comparisons and public previews rely on the same writing trial.
@@ -125,9 +125,9 @@ impl Run {
                 .all(|part| crate::catalog::digest(part, 64))
                 && self.id == format!("local-{}-{}", self.at, &self.identity[..12])
                 && verdict::complete_sample(self)
-                && verdict::chat(self).grade != Grade::Ungraded
+                && verdict::assess(self).grade != Grade::Ungraded
                 && trace.valid_for(self.output),
-            "Choose a complete, locally recorded chat test."
+            "Choose a complete, locally recorded test with answer checks."
         );
         let layers = u32::try_from(self.layers)?;
         // The two monotonic offsets are floored separately. Allow a single
@@ -429,20 +429,29 @@ impl History {
         Ok(result)
     }
 
-    /// The visible page and any older checks must describe a single snapshot.
+    /// Keep older checks and any subsequent writing samples in the same
+    /// snapshot. A later speed-only run may have changed the measured rate.
     /// Use the database boundary even if a damaged summary was skipped.
     pub(crate) fn for_plan(&self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
         let tx = self.0.unchecked_transaction()?;
         let mut remaining = LEGACY_REPLAY_LIMIT;
         let recent = self.recent(&mut remaining)?;
+        // Give the time index a lower bound, too. Profiles can have many
+        // imported benchmarks predating their first local answer check.
         self.summaries(
             &format!(
-                "WHERE {} AND (recorded_at, id) < (
+                "JOIN (
+                    SELECT identity, min(recorded_at) AS first_check
+                    FROM measurements WHERE {checked} GROUP BY identity
+                 ) USING (identity)
+                 WHERE recorded_at >= first_check
+                   AND recorded_at >= (SELECT min(recorded_at) FROM measurements WHERE {checked})
+                   AND (recorded_at, id) < (
                     SELECT recorded_at, id FROM measurements
                     ORDER BY recorded_at DESC, id DESC LIMIT 1 OFFSET {})
                  ORDER BY recorded_at DESC, id DESC",
-                has_checks(),
                 RECENT - 1,
+                checked = has_checks(),
             ),
             None,
             &mut remaining,

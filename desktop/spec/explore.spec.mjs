@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
 import { catalog, indexFixture, read } from './catalog-fixture.mjs'
-import { test, before, after } from 'node:test'
-import { fixture, launch, open } from './browser.mjs'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { fixture, open } from './browser.mjs'
 import { data as codingFixture } from './coding-fixture.mjs'
-
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
 
 const GiB = 1024 ** 3
 
@@ -30,6 +27,22 @@ function answer(data,id,failed = false,decode = 21) {
   return row.answer
 }
 
+// Synthetic task results share the first question with chat but use a
+// separate suite, clock and verdict. Browse returns only the requested one.
+function extraction(data,id,decode,failed = false) {
+  const row = entry(data,id)
+  const chat = row.answer
+  const base = chat ?? answer(data,id)
+  row.answer = chat
+  row.focused = {...structuredClone(base),id:'json-'+id,at:Date.parse('2025-08-07T18:00:00Z'),
+    checkLevel:'json',decode,checkMs:4100,elapsedMs:18000,
+    checks:['Extract JSON','List open orders','Apply a correction'].map((name,i)=>({
+      name,passed:!failed || i!==1,detail:'Fixture only'})),
+    verdict:{grade:failed?'cooked':'cooking',reason:failed?'failed':'passed',expected:3,passed:failed?2:3}}
+  if (!chat) row.setup.last = row.focused
+  return row.focused
+}
+
 async function visit(t,index = indexFixture(),options = {}) {
   const home = fixture()
   home.coding = index.coding
@@ -38,6 +51,21 @@ async function visit(t,index = indexFixture(),options = {}) {
   const {page,action} = ui
   const button = (name,id) => page.locator(`[data-index="${name}"]` + (id ? `[data-id="${id}"]` : ''))
   const calls = name => page.evaluate(key=>window.commands.filter(c=>c.name===key).map(c=>c.args),name)
+  if (index.rows.some(r=>r.focused)) await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const next = api.invoke
+    api.invoke = async(name,args)=>{
+      const data = await next(name,args)
+      if (name==='browse') for (const row of data.rows) {
+        const {level} = args.choices
+        if (row.focused?.checkLevel!==level) delete row.focused
+        const proof = ['quick','standard','deep'].includes(level) ? row.answer : row.focused
+        row.setup.checkRunId = proof?.id
+        row.setup.failedChecks = row.ruledOut = proof?.verdict.reason==='failed'
+      }
+      return data
+    }
+  })
   if (!options.smoke) {
     await action('explore').press('Enter')
     await page.locator('.catalog').waitFor()
@@ -180,7 +208,13 @@ test('a new missed question leaves both lists and stays visible beside the older
   await button('view','top').click()
   assert.equal(await page.locator('.catalog-row').count(),0)
   await button('all').press('Enter')
-  const row = button('model','q35-9')
+  const row = page.locator('.catalog-row[data-id="q35-9"]')
+  assert.equal(await page.getByLabel('Task').inputValue(),'json')
+  assert.match(await row.innerText(),/One chat question · 59 tokens\/s\s+Missed this check · 22 Aug 2025/)
+  await row.press('Enter')
+  assert.match(await dialog.innerText(),/Extract JSON failed\.[\s\S]*Find two records[\s\S]*Review test on Home\s+JSON extraction · 3 questions/)
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Task').selectOption('chat')
   assert.match(await row.innerText(),/80 tokens\/s\s+1 missed · 5 Aug 2025/)
   await row.press('Enter')
   const text = await dialog.innerText()
@@ -216,18 +250,20 @@ test('task rows, ranking, version details and retest respect the separate dates 
   assert.match(await dialog.innerText(),/Q4_K_M and Q5_K_M differed on “Extract JSON”/)
   await capture('explore-task-passed')
   const other = dialog.locator('[data-id="q35-9-q5_k_m"]')
-  assert.match(await other.innerText(),/65 tokens\/s\s+Quick · Extract JSON failed · 22 Aug 2025/)
+  assert.match(await other.innerText(),/65 tokens\/s\s+One chat question · Quick · Extract JSON failed · 22 Aug 2025/)
   await other.click()
   assert.match(await lead.innerText(),/Extract JSON failed\.[\s\S]*The reply was not valid JSON\./)
   await dialog.locator('[data-id="q35-9"]').click()
   await page.setViewportSize({width:320,height:640})
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
   await capture('explore-task-narrow')
+  assert.equal(await button('choose').innerText(),'Review test on Home')
+  assert.match(await dialog.innerText(),/JSON extraction · 3 questions/)
   await button('choose').press('Enter')
   await page.locator('.decision').waitFor()
   const choices = (await calls('home')).at(-1).choices
   assert.equal(choices.selected,'q35-9')
-  assert.equal(choices.level,'deep')
+  assert.equal(choices.level,'json')
   assert.deepEqual(await calls('start'),[])
 })
 
@@ -254,6 +290,117 @@ test('Top checks the task’s own apps and driver even when the chat sample matc
   }
   await button('view','top').click()
   assert.equal(await page.locator('.catalog-row').count(),0)
+})
+
+test('three JSON answers outweigh one chat answer without changing chat or mixing their speeds',async t=>{
+  const data = indexFixture()
+  const failedChat = answer(data,'q35-9',true,88)
+  failedChat.at = Date.parse('2025-08-04T18:00:00Z')
+  extraction(data,'q35-9',19)
+  const laterChat = answer(data,'q35-9-q5_k_m',false,68)
+  laterChat.checkLevel = 'quick'
+  laterChat.checks.length = laterChat.verdict.expected = laterChat.verdict.passed = 3
+  extraction(data,'q35-9-q5_k_m',60,true)
+  answer(data,'q35-9-q8_0',false,94)
+  extraction(data,'q35-4',37)
+  extraction(data,'q35-2',71).apps = []
+  const {page,button,dialog,capture,calls} = await visit(t,data)
+  const ids = () => page.locator('.catalog-row').evaluateAll(rows=>rows.map(r=>r.dataset.id))
+  const chatRows = await ids()
+  assert.deepEqual(chatRows.sort(),['q35-9-q5_k_m','q35-9-q8_0'])
+  await page.getByLabel('Task').selectOption('json')
+  assert.equal((await calls('browse')).at(-1).choices.level,'json')
+  const matches = await ids()
+  assert.equal(matches.at(-1),'q35-9-q8_0')
+  assert.deepEqual(matches.sort(),['q35-2','q35-4','q35-9','q35-9-q8_0'])
+  assert.match(await button('model','q35-9-q8_0').innerText(),/One chat question · 94 tokens\/s/)
+  assert.match(await button('model','q35-9').innerText(),/19 tokens\/s\s+3 of 3 passed · 7 Aug 2025/)
+  await capture('explore-focused-mixed')
+  await page.setViewportSize({width:320,height:640})
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await capture('explore-focused-narrow')
+  await page.setViewportSize({width:1220,height:820})
+  await button('view','top').click()
+  assert.deepEqual(await ids(),['q35-4','q35-9'])
+  assert.match(await page.locator('.catalog-why').innerText(),/all three JSON extraction checks/)
+  await capture('explore-focused-top')
+  await button('model','q35-9').press('Enter')
+  const text = await dialog.innerText()
+  assert.match(text,/Cooking · JSON extraction · 7 Aug 2025[\s\S]*3 of 3 passed[\s\S]*19 tokens\/s/)
+  assert.match(text,/Cooked · Deep chat · 4 Aug 2025[\s\S]*Find two records[\s\S]*Review test on Home\s+JSON extraction · 3 questions/)
+  assert.match(text,/Whole test\s+18 s[\s\S]*Deep chat on this computer[\s\S]*88 tokens\/s/)
+  assert.match(text,/Q4_K_M and Q5_K_M differed on “List open orders”/)
+  assert.doesNotMatch(text,/Q8_0 differed/)
+  await capture('explore-focused-passed')
+  await dialog.locator('[data-id="q35-9-q8_0"]').click()
+  assert.doesNotMatch(await dialog.innerText(),/differed on|same result/)
+  await dialog.locator('[data-id="q35-9-q5_k_m"]').click()
+  const failed = await dialog.innerText()
+  assert.match(failed,/Cooked · JSON extraction[\s\S]*2 of 3 passed. Missed “List open orders”[\s\S]*Review test on Home\s+JSON extraction · 3 questions/)
+  assert.match(failed,/Quick chat on this computer[\s\S]*68 tokens\/s/)
+  await capture('explore-focused-failed')
+  await page.setViewportSize({width:320,height:640})
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  assert(await dialog.locator('.file-measure').evaluateAll(elements=>elements.every(el=>el.getClientRects().length===1)))
+  await capture('explore-focused-failed-narrow')
+  await page.setViewportSize({width:1220,height:820})
+  await page.keyboard.press('Escape')
+  await button('view','all').click()
+  assert.match(await page.locator('.catalog-row[data-id="q35-9-q5_k_m"]').innerText(),/60 tokens\/s\s+2 of 3 passed/)
+  await button('model','q35-4').click()
+  assert.doesNotMatch(await dialog.innerText(),/chat on this computer/i)
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Task').selectOption('chat')
+  await button('view','personal').click()
+  assert.deepEqual((await ids()).sort(),chatRows)
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('an early stop offers the missing task directly and returns to the selected file on Home',async t=>{
+  const data = indexFixture()
+  const deep = answer(data,'q35-9',true)
+  deep.checks.length = 3
+  deep.checks[0].passed = deep.checks[1].passed = false
+  deep.verdict.passed = 1
+  const {page,button,dialog,action,capture,calls} = await visit(t,data)
+  const task = page.getByLabel('Task')
+  await button('view','personal').press('Enter')
+  await task.selectOption('recall')
+  const empty = page.locator('.catalog-empty')
+  assert.match(await empty.innerText(),/“Find two records” was never asked[\s\S]*three-question Record lookup test on Home/)
+  assert(await task.evaluate(el=>el===document.activeElement))
+  await capture('explore-skipped-records')
+  await action('theme').click()
+  await page.setViewportSize({width:320,height:640})
+  await button('view','top').press('Enter')
+  assert.match(await empty.innerText(),/Chat stopped early/)
+  assert.doesNotMatch(await page.locator('.catalog').innerText(),/Each file passed/)
+  await capture('explore-skipped-narrow')
+  const browse = await button('all').boundingBox()
+  assert(browse.y+browse.height<=640,`Browse ends at ${browse.y+browse.height}`)
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await button('all').press('Enter')
+  assert.equal(await task.inputValue(),'recall')
+  const file = button('model','q35-9')
+  assert.match(await file.innerText(),/Deep chat/)
+  await file.press('Enter')
+  assert.match(await dialog.innerText(),/Deep chat stopped early.*“Find two records” was never asked/)
+  assert.doesNotMatch(await dialog.innerText(),/Review a Deep retest/)
+  assert.match(await dialog.innerText(),/Record lookup · 3 questions\s+Already downloaded · Allow/)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  assert((await button('choose').boundingBox()).height>=48)
+  await capture('explore-skipped-file')
+  await button('choose').press('Enter')
+  await page.locator('.decision').waitFor()
+  const choices = (await calls('home')).at(-1).choices
+  assert.equal(choices.level,'recall')
+  assert.equal(choices.selected,'q35-9')
+  await action('explore').press('Enter')
+  assert.equal(await task.inputValue(),'recall')
+  assert.match(await empty.innerText(),/Chat stopped early/)
+  await task.selectOption('chat')
+  assert.equal((await calls('browse')).at(-1).choices.level,'quick')
+  for (const name of ['reserve_refresh','open_source','start']) assert.deepEqual(await calls(name),[])
 })
 
 test('a skipped task uses the last attempt, without repairing an incomplete reference from chat',async t=>{
@@ -395,6 +542,85 @@ function repairs() {
   }
   return index
 }
+
+test('a retry preserves the requested task and context, while coding restores the previous chat level',async t=>{
+  const {page,action,button,calls,dialog} = await visit(t,repairs())
+  await action('home').click()
+  await action('levels').click()
+  await dialog.locator('[data-action="level"][data-value="standard"]').click()
+  await action('explore').click()
+  await page.getByLabel('Conversation length').selectOption('8192')
+  const task = page.getByLabel('Task')
+  await task.selectOption('tools')
+  assert.equal((await calls('browse')).at(-1).choices.level,'tools')
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const next = api.invoke
+    let reads = 0
+    api.invoke = async(name,args)=>{
+      const result = await next(name,args)
+      if (name==='browse' && args.choices.level==='math') {
+        if (!reads++) throw 'The local index is unavailable.'
+        if (reads===2) result.choices.level = 'tools'
+      }
+      return result
+    }
+  })
+  await task.selectOption('math')
+  await page.getByText(/local index is unavailable/).waitFor()
+  assert(await button('retry').evaluate(el=>el===document.activeElement))
+  await button('retry').press('Enter')
+  await page.getByText(/index returned a different test/).waitFor()
+  assert.equal(await button('choose').count(),0)
+  await button('retry').press('Enter')
+  assert.equal(await task.inputValue(),'math')
+  for (const request of (await calls('browse')).slice(-3)) {
+    assert.equal(request.choices.level,'math')
+    assert.equal(request.choices.context,8192)
+    assert.equal(request.refreshId,null)
+  }
+  await button('view','top').click()
+  await task.selectOption('code')
+  assert.equal((await calls('browse')).at(-1).choices.level,'standard')
+  await button('view','all').click()
+  assert.equal(await task.inputValue(),'chat')
+  assert.equal(await task.locator('option[value="code"]').count(),0)
+  await button('model','q35-9').click()
+  assert.match(await dialog.innerText(),/Standard · Allow/)
+  await page.keyboard.press('Escape')
+  await button('view','personal').click()
+  await task.selectOption('tools')
+  await page.evaluate(()=>{ window.index.coding = null })
+  await task.selectOption('code')
+  assert.equal(await task.inputValue(),'chat')
+  assert.equal(await task.locator('option[value="code"]').count(),0)
+  assert.equal((await calls('browse')).at(-1).choices.level,'standard')
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('a direct Harnesses visit starts with the full directory and keeps Tool requests for Models',async t=>{
+  const data = indexFixture()
+  answer(data,'q35-9')
+  const ui = await open(browser,{index:data})
+  t.after(ui.close)
+  const {page} = ui
+  await page.evaluate(async()=>{
+    const {Explorer} = await import('./explore.js')
+    const root = document.getElementById('workspace')
+    const sheet = document.getElementById('sheet')
+    new Explorer(root,sheet,{...window.index.choices,level:'tools'},[],spec=>{window.selected=spec},()=>{},{section:'harness'})
+  })
+  const pressed = page.locator('.catalog-tabs [aria-pressed="true"]')
+  assert.equal(await pressed.getAttribute('data-id'),'all')
+  await page.locator('[data-index="tool"][data-id="opencode"]').waitFor()
+  await page.locator('[data-index="section"][data-id="models"]').press('Enter')
+  assert.equal(await pressed.getAttribute('data-id'),'all')
+  assert.equal(await page.getByLabel('Task').inputValue(),'tools')
+  await page.locator('[data-index="model"][data-id="q35-9"]').press('Enter')
+  await page.locator('[data-index="choose"]').press('Enter')
+  assert.equal(await page.evaluate(()=>window.selected.level),'tools')
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='browse').length),1)
+})
 
 test('a repair row names a tool, distinct problems and real study context, separate from attempts',async t=>{
   const {page,button,capture,dialog} = await visit(t,repairs())

@@ -122,3 +122,17 @@ A newly opened game is a reason to release the model. High GPU usage during a ru
 A new answer to one question can disagree with a deeper chat verdict. Store and show the date of the latest attempt at that question. Preserve the broader failure until an adequate retest. Skipped questions have no measurement. All three opening questions can fail before the first early stop.
 
 **Removed** the second runtime lookup path, redundant acquisition entry points, contradictory speed labels, the active-looking Send button during shutdown and hard-coded miss counts. No in-place repairs, automatic retries, third installation or background restart.
+
+## A model can get one job right and another wrong
+
+Keep Chat as the first offer. Afterward the job selector can ask for JSON extraction, tool requests, arithmetic or record lookup. Remember the job and the last chat depth separately. Carry the test through the worker, SQLite, comparison, public preview and ticket. A three-question JSON test cannot take the place of three chat questions. Every task has a versioned question sequence, caps and scoring rules. A future change to the questions needs a new identity.
+
+Each of the four tests starts with the corresponding chat question, then adds two examples. This gives a person a way to check a skill the general test skipped after early failures. A single chat answer can be an explicitly labeled clue in Explore. A separate test takes precedence. Top stops mixing in those clues when it has a full test for that job. The Home recommendation never promotes a clue to a verdict. See the [five-file comparison](research/tasks.md).
+
+Timing uses the same short writing prompt across jobs. It measures writing and first output. Check duration covers three other requests. A request to use a tool is graded as data. Only the separate coding experiment measures a harness using files. The built-in chat cannot execute tools, so a successful tool test leads to the directory with the support status beside each harness.
+
+Changing the memory reserve or retrying a failed lookup preserves the exact file choice. Keep the ordered hashes and precision through overlapping reads, including the placement editor. A stale display name never authorizes a different file. A cancellation made while launch is in transit has a similar race. Ask the worker to stop, wait for launch to settle, then stop again before trusting an idle status.
+
+The first 500 measurements bound the visible page. A matching result outside it still matters. Stream the older rows for files with checks, keeping the latest comparable speed and the decisive answer history per file. A later matching speed-only test can correct a slow reading while leaving the answer verdict alone.
+
+**Removed** a second choice of test depth on the four single jobs, the text-chat action for tool requests, repeated pass summaries, a public helper used only by tests, duplicated browser startup hooks and the old assumption that three answers always meant Quick chat.

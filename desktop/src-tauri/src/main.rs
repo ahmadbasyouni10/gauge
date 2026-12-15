@@ -395,7 +395,7 @@ fn rendered(
         Smoke::Trial | Smoke::DefaultTrial => {
             let ok = app.worker.status().run.is_some_and(|r| {
                 use gauge_local::{checks::Level, verdict};
-                let grade = verdict::chat(&r);
+                let grade = verdict::assess(&r);
                 r.backend == "cpu"
                     && r.layers == 0
                     && r.decode > 0.

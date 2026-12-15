@@ -175,6 +175,7 @@ pub struct Reading {
     first_ms: Option<u64>,
     ram_free: Option<u64>,
     graphics_free: Option<u64>,
+    check_level: Option<crate::checks::Level>,
     passed: u32,
     attempted: usize,
     expected: u32,
@@ -182,7 +183,7 @@ pub struct Reading {
 
 impl Reading {
     fn from_recording(r: &Run, t: &Trace) -> Self {
-        let v = verdict::chat(r);
+        let v = verdict::assess(r);
         let start = &t.samples[0];
         Self {
             id: r.id.clone(),
@@ -192,6 +193,7 @@ impl Reading {
             first_ms: r.first_ms,
             ram_free: start.ram_available,
             graphics_free: start.vram_free,
+            check_level: r.check_level,
             passed: v.passed,
             attempted: r.checks.len(),
             expected: v.expected,

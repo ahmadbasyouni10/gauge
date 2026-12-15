@@ -6,30 +6,39 @@ Use the executable for your host OS. The [Windows package](../packaging/windows/
 
 Commands below start in the repository root when using its examples. Successful commands return JSON on standard output. Use `--output NAME.json` for a new file. Gauge refuses to overwrite an existing file. Progress goes to standard error. Run `gauge --help` or `gauge test --help` for the installed build.
 
-## Choose and test a chat setup
+## Choose and test a setup
 
 ```sh
 gauge recommend
-gauge recommend --model q35-9
+gauge recommend --model q35-9 --level json
 ```
 
-Read `setup.model.id`, `setup.model.quant`, `setup.blocked`, `setup.modelBytes`, `setup.runtimeBytes` and `setup.diskNeeded`. The two transfer fields count missing bytes. A blocked setup needs attention before testing. The second command is an example of selecting one [catalog ID](data/models.json). Substitute the ID you want throughout.
+The default is Quick chat. The second command selects JSON extraction on one [catalog file](data/models.json). Substitute your chosen ID and level throughout. Check `setup.model.id`, `setup.model.quant` and `setup.blocked`. Review the maximum download in `setup.modelBytes` and `setup.runtimeBytes`. A retry may reuse `setup.resumableBytes` on disk. Check `setup.diskNeeded` for additional space.
 
 - To reuse weights in an existing folder, run `gauge link FOLDER`, then request a fresh recommendation. [Discovery](src/library.rs) recognizes specific file sets. Gauge verifies the ordered file hashes before loading.
-- If your cache uses hash names for split parts, Gauge tries to give the files temporary numbered names without copying the contents. A separate volume can require a temporary local copy. Review `localCopyBytes` and free disk space. If links fail on the same volume, set `GAUGE_COPY_SPLITS=1` in the environment for both `recommend` and `test` or `xray`. Review the new quote and pass `--accept QUOTE`. Already numbered sets stay in place.
+- If your cache uses hash names for split parts, Gauge tries to give the files temporary numbered names without copying the contents. A separate volume can require a temporary local copy. Review `setup.localCopyBytes` and free disk space. If links fail on the same volume, set `GAUGE_COPY_SPLITS=1` in the environment for both `recommend` and `test` or `xray`. Review the new quote and pass `--accept QUOTE`. Already numbered sets stay in place.
 - To set placement, use the same `--model`, `--layers` and `--context` on the recommendation and test. Omit layers for Auto or set `--layers 0` for CPU only. Context defaults to 4,096 tokens. Supported sizes double from 2,048 through 32,768.
-- Run `gauge test --model q35-9` for an installed setup. Before a download or temporary local copy, run `gauge recommend --model q35-9`. Check the file publisher, `modelBytes`, `runtimeBytes`, `localCopyBytes` and settings. To accept, use `gauge test --model q35-9 --accept QUOTE` with the returned `quote`. Pass the same model, level, context and layer options to both commands. A changed setup requires a new decision. Gauge checks the downloaded weights and [pinned runtime](acquire/README.md) before launch.
+- If the example setup is installed, run `gauge test --model q35-9 --level json`. If a download or local copy is needed, review the publisher, costs and settings first. To accept, run `gauge test --model q35-9 --level json --accept QUOTE` with the returned `quote`. Keep the same model, level, context and layer options on both commands. A changed setup requires a fresh quote. Gauge checks the weights and [pinned runtime](acquire/README.md) before launch.
 
 [The worker](src/session.rs) holds the profile lock, verifies files, rechecks memory and load, and starts its own local server. It measures a writing sample of up to 128 generated tokens, runs the requested checks, unloads the model and saves the completed measurement. Ctrl+C requests cancellation. Stop any open chat before another workload.
 
-| Test option | What runs after the writing sample |
-| --- | --- |
-| `--level quick` (default) | Chat follow-up, instruction following and JSON extraction |
-| `--level standard` | Quick plus a tool request and arithmetic |
-| `--level deep` | Standard plus retrieval of two records |
-| `--speed-only` | No answer checks or quality verdict. Cannot be combined with `--level`. |
+`recommend`, `test` and `explore` accept the same `--level` choices. Each focused job runs three [answer checks](../docs/research/checks.md), even after two misses. Standard and Deep chat stop at the first point with at least three attempts and two or more misses.
 
-Read `decode` in tokens/s, `firstMs` for the first token and `loadMs` for server startup. On a checked run, inspect `checks`, `checkLevel`, `checkMs` and `verdict`. The [answer checks](../docs/research/checks.md) can stop early after two or more Quick failures. A faster sample or a shallower pass cannot clear a deeper unresolved failure on the same setup. See [chat verdict thresholds](../docs/research/verdict.md).
+| Option | Desktop test | Checks after the writing sample |
+| --- | --- | --- |
+| `--level quick` (default) | Quick chat | A follow-up, instructions and JSON extraction |
+| `--level standard` | Standard chat | Quick plus a tool request and arithmetic |
+| `--level deep` | Deep chat | Standard plus a search for two records |
+| `--level json` | JSON extraction | A packing note, open orders and a corrected booking |
+| `--level tools` | Tool requests | Request stock, choose a lookup and skip an unnecessary call. No tool runs. |
+| `--level math` | Arithmetic | Packs, a discount and a budget |
+| `--level recall` | Record lookup | Seal codes, a bin change and a driver assignment |
+
+`gauge test --speed-only` skips answer checks and has no verdict. Omit `--level` for this option. If you need a quote for `--speed-only` or `xray`, omit `--level` on `recommend` too.
+
+Read `decode` in tokens/s, `firstMs` for the first token and `loadMs` for server startup. For answers, read `checkLevel`, `checks`, `checkMs` and the [verdict](../docs/research/verdict.md).
+
+If all answers pass but an earlier failure still matters, `test` can return that run under `previousFailure`. For example, a JSON extraction pass leaves a failed Deep chat test in place. In `recommend`, `setup.checkRunId` identifies the deciding test and `chatFailureId` identifies a separate unresolved chat failure. Look up those IDs in the same response’s `history`.
 
 ## Inspect a saved measurement
 
@@ -40,16 +49,19 @@ gauge xray --model q35-9 --output graph.json
 ```
 
 - `history` lists up to 500 recent completed measurements. Replace `ID` with a measurement ID whose `hasTrace` is true. `replay` returns its [recording](../docs/research/trace.md) without loading weights.
+- `gauge compare-apps ID` looks for a [matching local test](../docs/research/apps.md) with different app activity. Both runs need the same settings and `checkLevel`.
 - [X-ray](../docs/research/xray-view.md) starts a **new, untimed** run on installed files. It records graph operations while reading a prompt and generating a token. Keep the model, layers and context consistent when comparing graphs. This creates no speed result.
 - `gauge import FOLDER` reads supported legacy speed results into the profile. It reports added, skipped and duplicate rows. Unknown or incomplete model identities are skipped. The source files stay untouched. Coding reports have a separate importer.
 
 The profile uses `gauge.sqlite3` under the local Gauge data directory. If you override `GAUGE_HOME`, give the CLI and desktop the same absolute host directory. Treat saved data and exported reports as private until you have reviewed them.
 
-## Compare other machines
+## Explore files and compare other machines
 
-`gauge explore` returns current fits, your measurements and reviewed reports in separate fields. `gauge explore --refresh` checks the index on GitHub. This never submits a measurement. The optional `rigs` collection uses the same model hashes. Each report describes one run. A similar memory size does not imply similar speed.
+`gauge explore --level json` compares files for JSON extraction with Auto placement. In each row, `focused` holds a matching three-question result when available. `answer` holds the separate chat result. `taskRunIds` points to individual chat questions whose latest attempt differs from that result. Look up those IDs in `setup.last` or `taskRuns`. `gauge explore --refresh` checks the index on GitHub without submitting a measurement.
 
-`gauge rig --preview ID --output report.json` writes the public subset of one saved local chat test to a new file. Review its contents before any [manual submission](../docs/rigs.md). `gauge rig --check report.json` checks it against the catalog and reports built into this CLI. For review, use a fresh build of main. A duplicate or flagged submission returns a review with the reason even if its structure is valid.
+In each entry of `rigs.reports`, read `report.level` before matching `report.checks` to `rigs.checkNames` for chat or `rigs.taskNames[level]` for a focused job. Shared reports never count as local tests.
+
+`gauge rig --preview ID --output report.json` writes the public subset of a recorded local chat or focused test to a new file. Review its contents before any [manual submission](../docs/rigs.md). `gauge rig --check report.json` checks it against the catalog and reports built into this CLI. For review, use a fresh build of main. A duplicate or flagged submission returns a review with the reason even if its structure is valid.
 
 ## Compare coding clients
 

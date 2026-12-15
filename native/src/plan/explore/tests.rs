@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     checks::{self, Level},
     plan::simulate,
-    verdict::{Reason, WRITING, chat},
+    verdict::{Reason, WRITING, assess},
 };
 use serde_json::json;
 
@@ -38,6 +38,39 @@ fn file(source: impl evidence::Source, m: &Machine, s: &Setup) -> Entry {
         .unwrap()
         .pop()
         .unwrap()
+}
+
+#[test]
+fn a_focused_test_never_appears_as_an_answer_in_chat() {
+    let (m, s) = fixture();
+    let cat = Catalog {
+        as_of: "2026-01-01".into(),
+        models: vec![s.model.clone()],
+    };
+    let choices = Choices {
+        level: Level::Recall,
+        ..Default::default()
+    };
+    let mut early = trial(&m, &s, 1, Level::Deep, &[0, 1]);
+    early.checks.truncate(3);
+    let runs = vec![
+        early,
+        trial(&m, &s, 2, Level::Recall, &[]),
+        trial(&m, &s, 3, Level::Quick, &[]),
+    ];
+    let here = entries(runs.clone(), &m, &cat, &choices, vec![s.clone()])
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(here.focused.unwrap().id, "trial-2");
+    assert_eq!(here.setup.check_run_id.as_deref(), Some("trial-2"));
+    assert!(!here.ruled_out);
+    assert_eq!(here.answer.unwrap().id, "trial-1");
+    assert!(!here.task_run_ids.contains_key("Find two records"));
+    let general = file(runs, &m, &s);
+    assert!(general.focused.is_none());
+    assert!(general.ruled_out);
+    assert_eq!(general.setup.check_run_id.as_deref(), Some("trial-1"));
 }
 
 #[test]
@@ -157,7 +190,7 @@ fn invalid_answers_and_other_setups_cannot_supply_a_task_result() {
     let (m, s) = fixture();
     let deep = trial(&m, &s, 1, Level::Deep, &[2]);
     let mut newer = trial(&m, &s, 2, Level::Quick, &[]);
-    newer.verdict = Some(chat(&newer));
+    newer.verdict = Some(assess(&newer));
     let changes: [fn(&mut Run); 11] = [
         |r| r.identity.push('0'),
         |r| r.quant.push('0'),

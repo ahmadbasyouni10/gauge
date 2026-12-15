@@ -1,3 +1,6 @@
+// Keep the protocol name in the data and use the same wording as the desktop.
+const questionLabel = name => name === 'Call a tool' ? 'Write a tool request' : name
+
 // This is the two-run matrix in native/src/plan/tests.rs. The failed
 // fixture misses the last question at its level. Both runs are synthetic.
 function retests(names) {
@@ -12,7 +15,7 @@ function retests(names) {
       select('when','Pass timestamp', ['After the failure','At the same time','Before the failure']),
     render({ failed, passed, when }) {
       const resolved = when === 0 && passed >= failed
-      const question = names[counts[failed]-1]
+      const question = questionLabel(names[counts[failed]-1])
       const status = (level, i, miss) => i >= counts[level] ? 'Outside test'
         : miss && i === counts[level]-1 ? '<strong class="fault">Failed</strong>' : 'Passed'
       const clock = when === 1 ? 'The timestamps tie. The failure takes precedence in either reading order.'
@@ -29,7 +32,7 @@ function retests(names) {
           <th scope="col">${levels[failed]} · ${counts[failed]-1}/${counts[failed]}</th>
           <th scope="col">${levels[passed]} · ${counts[passed]}/${counts[passed]}</th>
         </tr></thead><tbody>${names.slice(0,Math.max(counts[failed],counts[passed])).map((name,i)=>
-          `<tr><th scope="row">${esc(name)}</th><td>${status(failed,i,true)}</td><td>${status(passed,i,false)}</td></tr>`).join('')}</tbody></table>`
+          `<tr><th scope="row">${esc(questionLabel(name))}</th><td>${status(failed,i,true)}</td><td>${status(passed,i,false)}</td></tr>`).join('')}</tbody></table>`
     },
     takeaway: 'Only a strictly newer, complete pass at the same level or deeper clears the failure. A short writing sample, conflicting placement or speed alone cannot clear it. Auto can recommend a different file.',
     refs: '<a href="#test/18">Grading code</a> · <a href="#test/21">History lookup</a> · ' +
@@ -72,7 +75,7 @@ function chatTrials(data) {
         `<p>Writing reached ${num(run.tokensPerSecond,1)} tokens/s. First output took ${num(run.firstMs)} ms. The answer checks then took ${num(run.checkMs/1000,3)} s.</p>
         <table class="attempts"><caption>${passed} of ${attempted} attempted checks passed · ${expected-attempted} skipped</caption>
         <thead><tr><th scope="col">Deep check</th><th scope="col">Outcome</th></tr></thead>
-        <tbody>${book.questions.map((name,i) => `<tr><th scope="row">${esc(name)}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
+        <tbody>${book.questions.map((name,i) => `<tr><th scope="row">${esc(questionLabel(name))}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
         <p>${esc(lesson)}</p>
         <details><summary>Measured setup and file</summary>
           <p>${esc(data.environment)}${data.commit ? ' · Installed MSVC CLI '+esc(data.commit.slice(0,7)) : ''} · ${esc(data.build)} · ${data.threads} threads · ${num(data.context)} tokens of context · ${esc(data.cache.toUpperCase())} cache. The loader confirmed ${run.reportedLayers} of ${run.requestedLayers} requested GPU layers.</p>
@@ -83,6 +86,51 @@ function chatTrials(data) {
     },
     refs: '<a href="#test/17">Stopping rule</a> · <a href="#concepts/quant">Weight formats</a> · ' +
       link(data.file,'Public measurements')+' · '+link(findings,'Findings')+' · '+link(test,'Validation code'),
+  }
+}
+
+function focusedJobs({file, day, hardware, runtime, jobs, models, trials, revision}) {
+  const labels = ['JSON extraction', 'Tool requests', 'Arithmetic', 'Record lookup']
+  const seconds = ms => num(ms/1000,3)+' s'
+  return {
+    id: 'jobs', label: 'Job trials', title: 'What does one right answer prove?',
+    intro: 'Start with Qwen3.5 4B. Why did its list of open orders fail when the values were right? Try Tool requests on the same file.',
+    source: `Measured · ${date(day)} UTC · ${hardware.gpu} · ${hardware.environment}`,
+    controls: select('file','Model file',models.map(m => m.title+' '+m.quant),models.findIndex(m => m.id === 'q35-4')) +
+      select('job','Job',labels),
+    render({file,job}) {
+      const model = models[file]
+      const key = Object.keys(jobs)[job]
+      const runs = trials.filter(r => r.model === model.id && r.job === key)
+      const row = (name, cell) => `<tr><th scope="row">${esc(name)}</th>${runs.map(r => `<td>${cell(r)}</td>`).join('')}</tr>`
+      const checks = jobs[key].map((name,i) => {
+        const notes = runs.map(run => run.checks[i].detail)
+        const reason = new Set(notes).size === 1 ? esc(notes[0]) :
+          notes.map((note,j) => `Run ${runs[j].round} · ${esc(note)}`).join('<br>')
+        return row(questionLabel(name), run => run.checks[i].passed ? 'Passed' : '<strong class="fault">Failed</strong>') +
+          `<tr class="reason"><td colspan="3">${reason}</td></tr>`
+      }).join('')
+      return `<table class="attempts"><thead><tr><th scope="col">${labels[job]}</th>
+        ${runs.map(r => `<th scope="col">Run ${r.round}</th>`).join('')}</tr></thead>
+        <tbody>${row('Verdict', r => `<strong>${r.grade[0].toUpperCase()+r.grade.slice(1)}</strong> <span class="unit">${r.checks.filter(c => c.passed).length}/3 passed</span>`)}
+        ${checks}
+        </tbody><tbody class="times">
+        ${row('Writing', r => num(r.decode,2)+' tokens/s')}
+        ${row('First output', r => r.firstMs+' ms')}
+        ${row('Answer checks', r => seconds(r.checkMs))}
+        ${row('Whole test', r => seconds(r.elapsedMs))}</tbody></table>
+        <p>Writing speed and first output come from a separate ${runtime.output}-token sample. Gauge then checked three answers.${key === 'tools' ? ' No tool ran.' : ''} The whole test includes file checks and loading.</p>
+        <details><summary>Grading rules and setup</summary>
+          <p>One miss or a rate below 3 tokens/s means Cooked. Cooking takes three passes, at least 15 tokens/s and first output within 2 seconds. Other complete runs would earn Simmering.</p>
+          <p>${esc(model.title)} ${esc(model.quant)} · ${model.gpuLayers} GPU layers · Driver ${esc(hardware.driver)} · llama.cpp ${esc(runtime.build)} · ${runtime.threads} threads · ${num(runtime.context)} tokens of context · ${esc(runtime.cache.toUpperCase())} cache.</p>
+          <p>${runs.map(r => `Run ${r.round} · Writing ended at <span class="unit">${new Date(r.at).toISOString().slice(11,19)} UTC</span> · <span class="unit">Load ${seconds(r.loadMs)}</span>`).join('<br>')}</p>
+          <p>Run 2 reversed the order of the file and job pairs. Other work continued on the PC, so treat the times as a guide. The grader saved explanations and omitted the replies.</p>
+          <p>Gauge ${esc(revision.slice(0,7))} · File SHA-256</p><pre>${model.sha256.join('\n')}</pre>
+        </details>`
+    },
+    takeaway: 'Only the first question comes from Deep chat. Even a perfect run covers just these three checks. It cannot clear a chat failure or count toward another job.',
+    refs: '<a href="#concepts/trials">Deep trials</a> · <a href="#test/15">Question sets</a> · <a href="#test/18">Grading code</a> · ' +
+      link(file,'Public measurements') + ' · ' + link('docs/research/tasks.md','Findings')
   }
 }
 
@@ -172,7 +220,7 @@ function evidenceLessons() {
     intro: 'The walkthrough uses a synthetic result. Try both Qwen3.5 9B formats in one measured study. Did the larger file fix a miss?',
     studies: book.chat.map(chatTrials),
     takeaway: 'Deep requires six passes. Every run in this study stopped after at least two misses, before “Find two records”. Retrieval remains untested here. With background load unknown, the timings cannot tell us which operating system was faster.'
-  }, retests(book.questions), {
+  }, focusedJobs(book.jobs), retests(book.questions), {
     id: 'repairs', label: 'Harnesses', title: 'Which pair would you try first?',
     intro: 'A harness controls the prompt and tools. OpenCode can edit in steps. Aider asks for whole files. Switch clients on one file, then compare both 9B formats with OpenCode on Linux.',
     studies: book.paired.map(repairs),

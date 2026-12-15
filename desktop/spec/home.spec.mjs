@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
-import { test, before, after } from 'node:test'
-import { launch, fixture, open, checked } from './browser.mjs'
-
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { fixture, open, checked } from './browser.mjs'
 
 test('the included CPU engine has no download or X-ray action',async t => {
   const data = fixture()

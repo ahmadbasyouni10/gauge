@@ -4,7 +4,8 @@ import { sources } from './explore-detail.js'
 import { duration, esc, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
-import { tests } from './prediction.js'
+import { matchesFile } from './matching.js'
+import { isChat, question, tests } from './prediction.js'
 import type { Level, Run } from './types.js'
 
 interface Report {
@@ -39,6 +40,7 @@ interface Observation {
 }
 export interface Reports {
   asOf: string, revision: string|null, checkNames: string[], reports: Observation[]
+  taskNames?: Partial<Record<Level,string[]>>
 }
 export interface Preview {payload:string, flag:Flag, duplicate:boolean}
 
@@ -91,9 +93,9 @@ function groups(data: Index, items: Observation[]) {
 }
 
 function candidates(data: Index, history: Run[]) {
-  return history.filter(r=>r.id.startsWith('local-') && r.hasTrace && r.checkLevel &&
-    r.verdict && r.verdict.grade!=='ungraded' &&
-    data.rows.some(({setup:{model}})=>model.files.map(f=>f.sha256).join('.')===r.identity))
+  return history.filter((r): r is Run & {checkLevel:Level} =>
+    r.id.startsWith('local-') && r.hasTrace === true && !!r.checkLevel && !!r.verdict && r.verdict.grade!=='ungraded' &&
+    data.rows.some(row=>matchesFile(r,row.setup.model)))
 }
 
 export function rigView(data: Index, history: Run[]) {
@@ -124,7 +126,7 @@ export function rigView(data: Index, history: Run[]) {
     ${extra('Unusual readings kept separate',flagged)}
     <p class="rig-note">${!all.some(i=>i.source==='community') && all.length?'No community reports yet. ':''}${share ?
       'Only your own tests count toward your verdict.' :
-      'Run a chat test on Home to preview a report. Sharing is optional.'}</p>
+      'Run a test on Home to preview a report. Sharing is optional.'}</p>
     ${share?'':`<button class="link" data-action="home">Back to Home ${icon('next')}</button>`}`
 }
 
@@ -135,6 +137,7 @@ export function reportSheet(data: Index, index: number) {
   const model = exactFile(data,r)
   if (!model) return
   const t = tests[r.level]
+  const names = isChat(r.level) ? data.rigs.checkNames.slice(0,t.count) : data.rigs.taskNames?.[r.level]
   const from = item.source==='project' ? 'Gauge test' : 'Community report'
   const reason = item.similarity==='model' ? 'Same GPU model and rounded capacity. Drivers and open apps can change the result.' :
     item.similarity==='capacity' ? 'Memory sizes are within one eighth of the smaller total. The processor may differ.' :
@@ -150,8 +153,9 @@ export function reportSheet(data: Index, index: number) {
     ${count?`<p>Testing stopped after ${r.checks.filter(pass=>!pass).length} misses. ${count} skipped.</p>`:''}
     ${item.flag?'':`<p>This report won’t count toward your verdict. ${next}</p>
     <div class="actions"><button class="primary" data-index="model" data-id="${esc(r.model)}">Check fit here ${icon('next')}</button></div>`}
-    <dl>${data.rigs.checkNames.slice(0,t.count).map((name,i)=>`<div><dt>${esc(name)}</dt>
-      <dd${r.checks[i]===false?' class="obstacle"':''}>${i>=r.checks.length?'Skipped':r.checks[i]?'Passed':'Missed'}</dd></div>`).join('')}</dl>
+    ${names?.length === t.count ? `<dl>${names.map((name,i)=>`<div><dt>${esc(question(name))}</dt>
+      <dd${r.checks[i]===false?' class="obstacle"':''}>${i>=r.checks.length?'Skipped':r.checks[i]?'Passed':'Missed'}</dd></div>`).join('')}</dl>` :
+      '<p>Individual question names are unavailable for this test.</p>'}
     <details><summary>Test settings and file hash</summary>
       ${rows([['llama.cpp',r.build],['Processor threads',String(r.threads)],['GPU layers',String(r.layers)],
         ['CPU expert layers',String(r.cpuExperts)],['Cache',r.cache.toUpperCase()],
@@ -203,7 +207,7 @@ export function previewSheet(data: Index, history: Run[], dialog: HTMLDialogElem
   const runs = candidates(data,history)
   if (!runs.length) return
   sheet('Preview my result',`<label class="rig-pick">Completed test
-    <select>${runs.map((r,i)=>`<option value="${i}">${i+1} · ${esc(r.title)} · ${esc(r.quant)}</option>`).join('')}</select></label>
+    <select>${runs.map((r,i)=>`<option value="${i}">${tests[r.checkLevel].title} · ${esc(r.title)} · ${esc(r.quant)} · ${time(r.at)}</option>`).join('')}</select></label>
     <div class="rig-preview"></div>`)
   const select = dialog.querySelector('select')!
   const area = dialog.querySelector<HTMLElement>('.rig-preview')!

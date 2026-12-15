@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
-import { launch, open } from './browser.mjs'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { open } from './browser.mjs'
 import { data, studyId } from './coding-fixture.mjs'
-
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
 
 // A synthetic projection, independent of the raw record shown in Test history.
 const sample = {
@@ -66,6 +63,17 @@ async function setup(t, fields={}, coding=false) {
   const back = dialog.getByRole('button',{name:'Back'})
   return {...view,dialog,preview,image,save,back,id:run.id}
 }
+
+test('a focused ticket prints the task, not the chat depth with the same number of questions',async t=>{
+  const {preview,image,capture} = await setup(t,{kind:'task',level:'math',missed:['Split a budget']})
+  await preview()
+  const text = await image.getAttribute('alt')
+  assert.match(text,/Arithmetic test/)
+  assert.match(text,/Checks passed 2 of 3/)
+  assert.match(text,/Split a budget/)
+  assert.doesNotMatch(text,/Quick|chat/i)
+  await capture('ticket-math')
+})
 
 test('only the reviewed saved record reaches image and keyboard save',async t=>{
   const {page,preview,image,capture,save,back,id} = await setup(t)

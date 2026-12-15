@@ -106,7 +106,7 @@ async function checkTrials(page, check, windows) {
       rows.map(row => Array.from(row.cells).map(cell=>cell.textContent)))
     assert.equal(rows.length,chat.checks.length)
     for (const [i,code] of run.outcomes.entries()) {
-      assert.equal(rows[i][0],chat.checks[i])
+      assert.equal(rows[i][0],chat.checks[i] === 'Call a tool' ? 'Write a tool request' : chat.checks[i])
       if (code === null || code === 'pass') assert.equal(rows[i][1],code === null ? 'Skipped' : 'Passed')
       else assert(rows[i][1].startsWith('Failed') && rows[i][1].includes(reasons[code]))
     }
@@ -121,6 +121,73 @@ async function checkTrials(page, check, windows) {
   }
   assert.equal(index,windows ? 5 : 7)
   assert.equal(await picker.locator('option').count(),index)
+}
+
+async function checkJobs(page, check) {
+  const data = JSON.parse(read('docs/research/tasks.json'))
+  const file = page.getByRole('combobox',{name:'Model file'})
+  const job = page.getByRole('combobox',{name:'Job'})
+  const result = page.locator('#result')
+  const labels = {json:'JSON extraction',tools:'Tool requests',math:'Arithmetic',recall:'Record lookup'}
+  const seconds = ms => (ms/1000).toFixed(3)+' s'
+  assert.deepEqual(await file.locator('option').allTextContents(),data.models.map(m => m.title+' '+m.quant))
+  assert.deepEqual(await job.locator('option').allTextContents(),Object.values(labels))
+  assert.equal(await file.locator(':checked').textContent(),'Qwen3.5 4B Q4_K_M')
+  assert.match(await result.innerText(),/List open orders.*The values were right\. The JSON was inside a code block\./s)
+  const source = await page.locator('.experiment > .label').textContent()
+  assert(source.includes('15 Dec 2026 UTC') && source.includes(data.hardware.gpu) && source.includes(data.hardware.environment))
+  for (const path of ['docs/research/tasks.json','docs/research/tasks.md','#test/15','#test/18']) {
+    assert.equal(await page.locator(`.ref a[href="${path}"]`).count(),1)
+  }
+  await page.keyboard.press('Tab')
+  assert(await file.evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('ArrowDown')
+  assert(await job.evaluate(el => el === document.activeElement))
+  assert.match(await result.innerText(),/Write a tool request.*Skip an unneeded call.*No tool ran\./s)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  assert(await result.locator('details').evaluate(el => el.open))
+  let inspected = 0
+  for (const model of data.models) {
+    await file.selectOption({label:model.title+' '+model.quant})
+    for (const [key,label] of Object.entries(labels)) {
+      await job.selectOption({label})
+      const runs = data.trials.filter(r => r.model === model.id && r.job === key)
+      assert.deepEqual(runs.map(r=>r.round),[1,2])
+      const rows = await result.locator('tr').evaluateAll(items =>
+        items.map(row => Array.from(row.cells,cell => cell.textContent)))
+      assert.deepEqual(rows.shift(),[label,'Run 1','Run 2'])
+      assert.deepEqual(rows.shift(),['Verdict',...runs.map(r =>
+        r.grade[0].toUpperCase()+r.grade.slice(1)+' '+r.checks.filter(c=>c.passed).length+'/3 passed')])
+      for (const [i,name] of data.jobs[key].entries()) {
+        assert.deepEqual(rows.shift(),[name === 'Call a tool' ? 'Write a tool request' : name,
+          ...runs.map(r => r.checks[i].passed ? 'Passed' : 'Failed')])
+        const [note] = rows.shift()
+        for (const run of runs) assert(note.includes(run.checks[i].detail))
+      }
+      assert.deepEqual(rows,[
+        ['Writing',...runs.map(r => r.decode.toFixed(2)+' tokens/s')],
+        ['First output',...runs.map(r => r.firstMs+' ms')],
+        ['Answer checks',...runs.map(r => seconds(r.checkMs))],
+        ['Whole test',...runs.map(r => seconds(r.elapsedMs))],
+      ])
+      await result.locator('summary').click()
+      const setup = await result.locator('details').innerText()
+      assert(setup.includes(data.runtime.build) && setup.includes(model.title+' '+model.quant))
+      assert(model.sha256.every(digest => setup.includes(digest)))
+      assert(await result.locator('th,td,pre').evaluateAll(cells =>
+        cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1)), 'Clipped job results')
+      for (const run of runs) {
+        assert(setup.includes(new Date(run.at).toISOString().slice(11,19)+' UTC'))
+        assert(setup.includes('Load '+seconds(run.loadMs)))
+        inspected++
+      }
+      await check('jobs-'+model.id+'-'+key, model.id === 'phi4-mini' && key === 'tools')
+      await result.locator('summary').click()
+    }
+  }
+  assert.equal(inspected,data.trials.length)
 }
 
 async function checkPairs(page, check, windows) {
@@ -237,7 +304,8 @@ async function inspect(width, height, thorough) {
   await visit('system/2')
   await check('plan',true)
   await page.locator('.method summary').click()
-  assert.equal(await page.locator('.method pre').count(),4)
+  assert.equal(await page.locator('.method pre').count(),5)
+  assert.match(await page.locator('.method').innerText(),/decisions\(focused, level\).*decisions\(answers, Level::Quick\)/s)
   await check('ranking',thorough)
 
   if (thorough) {
@@ -313,7 +381,7 @@ async function inspect(width, height, thorough) {
           }
           if (flow==='test' && index===21) {
             assert.match(await panel.innerText(),/at > failed.at && retested >= required.*More to check/s)
-            assert.match(await panel.innerText(),/unresolved\.at >= r\.at.*computer clock/s)
+            assert.match(await panel.innerText(),/previousFailure\.at >= r\.at.*computer clock/s)
           }
           if (flow==='edit' && index===2) {
             assert.match(await panel.innerText(),/device_budget\(b, kv, s\.reserve_gpu\).*host\.saturating_add.*observed\.max\(workspace\)/s)
@@ -341,7 +409,7 @@ async function inspect(width, height, thorough) {
     assert.match(await result.textContent(),/4 tokens/)
     await page.locator('#line').fill('ƥش🌐</span><script>throw 1</script>')
     assert.equal(await page.locator('#result script').count(),0)
-    for (const id of ['attention','cache','quant','experts','offload','replay','xray','timing','trials','retests','repairs','harnesses']) {
+    for (const id of ['attention','cache','quant','experts','offload','replay','xray','timing','trials','jobs','retests','repairs','harnesses']) {
       await visit('concepts/'+id)
       await check(id,true)
       if (id === 'offload') {
@@ -391,6 +459,10 @@ async function inspect(width, height, thorough) {
         await input.press('End')
         assert.notEqual(await result.innerHTML(),low,id+' slider')
       }
+      if (id === 'jobs') {
+        await checkJobs(page,check)
+        continue
+      }
       if (id === 'trials' || id === 'repairs') {
         const inspectStudy = id === 'trials' ? checkTrials : checkPairs
         const first = await result.innerHTML()
@@ -432,10 +504,10 @@ async function inspect(width, height, thorough) {
   }
   await page.locator('#theme').click()
   await visit('concepts')
-  for (const id of ['trials','retests','repairs']) {
+  for (const id of ['trials','jobs','retests','repairs']) {
     await visit('concepts/'+id)
     await check(id+'-light',width===1024 || width===320)
-    if (id !== 'retests' && (width===1024 || width===320)) {
+    if ((id === 'trials' || id === 'repairs') && (width===1024 || width===320)) {
       await page.locator('#study').selectOption({index:1})
       await check(id+'-linux-light',true)
     }

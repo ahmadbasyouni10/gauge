@@ -26,6 +26,8 @@ Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system pro
 2. Choose **Download & test** or **Test this model**. The [Quick test](docs/research/checks.md) times a reply and checks three answers.
 3. Read the [verdict](docs/research/verdict.md). Choose **Use this model** to chat or **Check alternatives** if the test fails.
 
+To test one job, change **What do you need?** under the first recommendation. Try JSON extraction, tool requests, arithmetic or record lookup. Each asks [three questions](docs/research/checks.md). A tool test checks what the model would request. Nothing runs on its behalf. [Inspect the answers](Inside-Will-It-Cook.html#concepts/jobs) from five measured files in the offline guide.
+
 Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Copy any replies you need. Chat clears when you stop it or after ten idle minutes.
 
 Want to keep a browser or editor open? Choose **Compare open apps** in a result to repeat the test under different conditions. The [Windows and Linux measurements](docs/research/apps.md) show how much a background video encode changed writing time.

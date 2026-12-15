@@ -53,6 +53,7 @@ pub struct Results {
     pub as_of: String,
     pub revision: Option<String>,
     pub check_names: Vec<&'static str>,
+    pub task_names: std::collections::BTreeMap<crate::checks::Level, Vec<&'static str>>,
     pub reports: Vec<Observation>,
 }
 
@@ -149,10 +150,15 @@ impl Archive {
     }
 
     fn compare(&self, machine: &Machine, revision: Option<String>) -> Results {
+        use crate::checks::{Level, names};
         Results {
             as_of: self.as_of.clone(),
             revision,
-            check_names: crate::checks::names(crate::checks::Level::Deep).collect(),
+            check_names: names(Level::Deep).collect(),
+            task_names: [Level::Json, Level::Tools, Level::Math, Level::Recall]
+                .into_iter()
+                .map(|level| (level, names(level).collect()))
+                .collect(),
             reports: self
                 .reports
                 .iter()
@@ -202,7 +208,7 @@ pub fn check_file(path: &Path) -> Result<Review> {
 pub fn preview(root: &Path, id: &str) -> Result<Preview> {
     ensure!(
         id.starts_with("local-") && id.len() <= 64,
-        "Choose a completed local chat test."
+        "Choose a completed local test with answer checks."
     );
     let db = History::open(root)?;
     let catalog = db.catalog()?;

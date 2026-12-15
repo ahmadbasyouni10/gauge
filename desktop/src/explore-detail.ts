@@ -1,8 +1,9 @@
 import { blocked, duration, esc, memorySize, number, placementNote, rate, size, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
-import { changes, estimate, memoryObservation, tests } from './prediction.js'
+import { changes, estimate, isChat, memoryObservation, question, tests } from './prediction.js'
 import { rows, sheet } from './panels.js'
-import { answerComparison, answerFor, appStatus, day, pairs, reviewLevel, status, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import { answerComparison, answerFor, appStatus, day, pairs, purpose, reviewLevel, skipped, status, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import type { Run } from './types.js'
 import { icon } from './icons.js'
 
 export function sources(links: Link[]) {
@@ -38,8 +39,8 @@ const conditions = {
   driverChanged: 'The graphics driver has changed since this test.',
 }
 
-function observed(data: Index, row: Entry) {
-  const {setup,answer} = row
+function observed(data: Index, row: Entry, answer: Run | null) {
+  const {setup} = row
   const r = answer ?? setup.last
   if (!r) return '<p>No local writing sample for this file.</p>'
   const different = changes(setup,r)
@@ -47,55 +48,63 @@ function observed(data: Index, row: Entry) {
   const notes = !setup.runtimeId ? 'The current engine couldn’t be verified.'
     : different.length ? `Other settings · ${different.join(', ')}.` : conditions[appStatus(data,r)]
   return `<p>Measured here on ${time(r.at)}. ${esc(notes)}</p>
-    ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)]])}
+    ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)],
+      ...(answer?.elapsedMs ? [['Whole test',duration(answer.elapsedMs)] as [string,string]] : [])])}
     ${memory ? `<p>${esc(memory)}</p>` : ''}
     ${answer?.verdict ? `<p><b>${grades[answer.verdict.grade]}</b> · ${totals(answer)}</p>
       ${checkList(answer)}` : '<p>No answer verdict for these settings.</p>'}`
 }
 
-function taskResult(data: Index, row: Entry, check?: string) {
+function chatQuestions(data: Index, row: Entry, check?: string) {
   // Failed checks have no row in For you or Top. Keep changed results
   // visible from All files, above the retest action, too.
   const names = check ? [check] : Object.keys(row.taskRunIds ?? {})
   return names.map(name => {
     const a = answerFor(row,name)
     const result = a?.checks.find(c => c.name === name)
-    if (!a?.checkLevel || !result) return check ? `<p>No matching result for “${esc(name)}”.</p>` : ''
+    if (!a?.checkLevel || !result) return check ? `<p>No matching result for “${esc(question(name))}”.</p>` : ''
     const prior = row.answer?.checks.find(c => c.name === name)
     if (!check && result.passed && prior?.passed !== false) return ''
     const chat = row.answer
     const note = check && result.passed && chat?.verdict?.grade === 'cooked' ?
       a.at > chat.at && chat.checkLevel ? ` The earlier ${tests[chat.checkLevel].title} test fell short.` :
         ' The full chat test fell short.' : ''
-    const source = a.id === row.answer?.id ? '' :
-      `<br>${tests[a.checkLevel].title} · ${time(a.at)} · ${rate(a.decode)} tokens/s<br>${esc(result.detail)} ${conditions[appStatus(data,a)]}`
-    return `<p><b>${esc(name)} ${result.passed?'passed':'failed'}.</b>${note}${source}</p>`
+    const source = a.id === row.answer?.id && !check ? '' :
+      `<br>${tests[a.checkLevel].title} · ${time(a.at)} · <span class="file-measure">${rate(a.decode)} tokens/s</span><br>${esc(result.detail)} ${conditions[appStatus(data,a)]}`
+    return `<p><b>${esc(question(name))} ${result.passed?'passed':'failed'}.</b>${note}${source}</p>`
   }).join('')
 }
 
-function alternatives(data: Index, row: Entry, check?: string) {
+function alternatives(data: Index, row: Entry) {
   const bytes = (r: Entry) => r.setup.model.files.reduce((acc, f) => acc + f.bytes, 0)
   const other = data.rows.filter(r => r.setup.model.source === row.setup.model.source)
     .sort((a,b) => bytes(a)-bytes(b))
   if (other.length < 2) return ''
-  const comparison = answerComparison(row,other,check)
+  const {level} = data.choices
+  const check = purpose(level).check
+  const comparison = answerComparison(row,other,level)
   return `<h3>Other versions of this model</h3>
     <p>${comparison ? esc(comparison) : 'Fewer bits can save memory.'} Quality loss against the original is unknown.</p>
     <div class="options">${other.map(r => {
       const m = r.setup.model
-      const a = answerFor(r,check)
+      const a = trialFor(r,level)
       const writing = a ? ` · ${rate(a.decode)} tokens/s` : ''
-      const task = check && a?.checks.find(c => c.name === check)
-      const result = task ? `${task.name} ${task.passed?'passed':'failed'}` : a && totals(a)
-      const summary = a?.checkLevel && a.verdict ? `${tests[a.checkLevel].title} · ${result} · ${time(a.at,true)}`
-        : check ? `No matching result for “${check}”` : 'No matching answer checks'
+      const task = check && a?.checkLevel && isChat(a.checkLevel) && a.checks.find(c => c.name === check)
+      const result = task ? `${question(task.name)} ${task.passed?'passed':'failed'}` : a && totals(a)
+      const summary = a?.checkLevel && a.verdict ? `${task?'One chat question · ':''}${tests[a.checkLevel].title} · ${result} · ${time(a.at,true)}`
+        : check ? `No matching ${tests[level].title} result` : 'No matching answer checks'
       return `<button data-index="model" data-id="${esc(m.id)}" aria-pressed="${r===row}">
         <span>${esc(m.quant)} · ${size(bytes(r))}${writing}<small>${esc(summary)}</small></span>
         ${icon(r===row?'check':'next')}</button>`
     }).join('')}</div>`
 }
 
-export function fileSheet(data: Index, row: Entry, check?: string) {
+function outcome(label: string, r: Run) {
+  const grade = grades[r.verdict?.grade ?? 'ungraded']
+  return `<h3 class="file-outcome"><span class="file-measure">${grade} · ${label}</span><span class="separator"> · </span><time class="file-measure">${time(r.at,true)}</time></h3>`
+}
+
+export function fileSheet(data: Index, row: Entry) {
   const s = row.setup
   const m = s.model
   const family = data.families.families.find(f => f.source === m.source)!
@@ -108,26 +117,43 @@ export function fileSheet(data: Index, row: Entry, check?: string) {
   const level = reviewLevel(data,row)
   const cost = estimate(s,level,machine)
   const familyLinks = [...family.links, {title:'GGUF files at this revision', url:`https://huggingface.co/${m.repo}/tree/${m.revision}`}]
-  const failed = row.answer?.verdict?.grade==='cooked' ? row.answer : null
-  const result = taskResult(data,row,check)
-  const depth = row.taskRunIds && row.answer?.checkLevel ? tests[row.answer.checkLevel].title : ''
-  const lead = failed ? `<h3>Cooked · ${depth ? depth+' chat · ' : ''}${time(failed.at,true)}</h3>
+  const chat = answerFor(row)
+  const failed = chat?.verdict?.grade==='cooked' ? chat : null
+  const {check} = purpose(level)
+  const focused = !isChat(level) && row.focused?.checkLevel === level ? row.focused : undefined
+  const test = tests[level]
+  const depth = chat?.checkLevel ? tests[chat.checkLevel].title : ''
+  const single = check && answerFor(row,check) ? `<h3>One chat question</h3>${chatQuestions(data,row,check)}` : ''
+  const result = focused?.verdict ?
+    `${outcome(test.title,focused)}
+      <p>${esc(focused.verdict.reason === 'failed' ? summary(focused) : totals(focused)+'.')}
+        It wrote ${focused.verdict.reason === 'verySlow' ? 'only ' : ''}<span class="file-measure">${rate(focused.decode)} tokens/s.</span></p>` :
+    !check ? chatQuestions(data,row) : single ? single :
+    skipped(row,level) ? `<p>${depth} chat stopped early. “${esc(question(check))}” was never asked.</p>` :
+    `<p>No ${test.title} result for these settings.</p>`
+  const lead = failed ? `${outcome(depth+' chat',failed)}
     <p>${esc(failed.verdict?.reason==='verySlow' ? `This file wrote only ${rate(failed.decode)} tokens/s.` : summary(failed))}</p>`
-    : `<p>${esc(family.purpose)}</p>`
+    : check ? '' : `<p>${esc(family.purpose)}</p>`
+  const action = check ? 'Review test on Home' : failed ? `Review a ${test.title} retest` : 'Choose on Home'
+  const caution = check ? focused?.verdict?.grade === 'cooked' : failed
+  const heading = !chat && s.last?.checkLevel && !isChat(s.last.checkLevel) ? tests[s.last.checkLevel].title :
+    depth ? depth+' chat' : 'Chat'
+  const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
   sheet(m.title, `${result}${lead}
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">Review on Home ${icon('next')}</button></div>` : ''}` :
-    `<div class="actions"><button class="${failed?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${failed?`Review a ${tests[level].title} retest`:'Choose on Home'} ${icon('next')}</button></div>
-      <p>${esc(transfer(s))} · ${tests[level].title} · ${cost.short}${s.modelBytes+s.runtimeBytes ? ' after download' : ''}. You’ll see a fresh estimate before testing.</p>`}
+    `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
+      <p>${offer} · <span class="file-measure">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
     <h3>Will it fit?</h3>
-    <p>Estimates before the reserve for other apps. Auto · ${number(s.context)} tokens · ${time(machine.at)}.</p>
+    <p>Estimates before the reserve for other apps. Auto · <span class="file-measure">${number(s.context)} tokens</span> · <span class="file-measure">${time(machine.at)}</span>.</p>
     ${rows(needed)}
     ${s.layout?.mappedBytes ? `<p>${esc(placementNote(s))}</p>` : ''}
     ${s.loadingRam ? `<p>Windows may use about ${memorySize(s.loadingRam)} of system memory while loading, including the file.</p>` : ''}
-    <h3>${depth ? depth+' chat' : 'Chat'} on this computer</h3>${observed(data,row)}
+    ${focused ? `<h3>${test.title} on this computer</h3>${observed(data,row,focused)}${single}` : ''}
+    ${chat || !focused ? `<h3>${heading} on this computer</h3>${observed(data,row,chat)}` : ''}
     ${repairs(data,row)}
-    ${alternatives(data,row,check)}
-    <h3>Using the model</h3>${failed?`<p>${esc(family.purpose)}</p>`:''}
+    ${alternatives(data,row)}
+    <h3>Using the model</h3>${failed || check?`<p>${esc(family.purpose)}</p>`:''}
     <p>${esc(family.tools)}</p><p>${esc(family.caveat)}</p>
     <p>Gauge tests text with llama.cpp. Its tool check requests a lookup without executing it.</p>
     <h3>Who made this?</h3>

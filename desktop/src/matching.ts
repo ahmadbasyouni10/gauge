@@ -1,5 +1,15 @@
 import { findGpu } from './format.js'
-import type { Machine, Run } from './types.js'
+import type { Machine, Run, Variant } from './types.js'
+
+export type FileKey = Pick<Run,'identity'|'quant'>
+
+export function fileKey(model: Variant): FileKey {
+  return {identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant}
+}
+
+export function matchesFile(key: FileKey, model: Variant) {
+  return key.quant === model.quant && key.identity === fileKey(model).identity
+}
 
 function sameSet(a: string[], b: string[]) {
   return a.length === b.length && new Set(a).size === a.length && a.every(app => b.includes(app))

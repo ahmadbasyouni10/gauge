@@ -4,8 +4,9 @@ import { catalogView, entries } from './explore-view.js'
 import { eligible, matches, purpose, purposes, reviewLevel, type Browse, type Entry, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
 import { esc } from './format.js'
+import { isChat } from './prediction.js'
 import { previewSheet, reportSheet } from './rigs.js'
-import type { Choices, Run } from './types.js'
+import type { ChatLevel, Choices, Run } from './types.js'
 
 type Pick = (choices: Choices, entry: Entry) => void
 type Mode = 'read' | 'refresh'
@@ -14,14 +15,19 @@ interface Refresh { id?: string, cancelled: boolean }
 export class Explorer {
   private data?: Index
   private filters: Filters = { section:'models', view:'all', search:'', job:'chat' }
+  private readonly chatLevel: ChatLevel
+  private retry?: Choices
   private lifetime = new AbortController()
   private serial = 0
   private update?: Refresh
   private message = ''
   private readingStudy = false
 
-  constructor(private root: HTMLElement, private sheet: HTMLDialogElement, private defaults: Choices,
-    private history: Run[], private choose: Pick, private compare: () => void) {
+  constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
+    private history: Run[], private choose: Pick, private compare: () => void,
+    initial: {section?: Section, chat?: ChatLevel} = {}) {
+    this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
+    this.filters.section = initial.section ?? 'models'
     const signal = this.lifetime.signal
     document.addEventListener('click',e => this.click(e),{signal})
     root.addEventListener('input', e => this.search(e),{signal})
@@ -81,9 +87,13 @@ export class Explorer {
       }
       const data = await api.browse(choices,request?.id ?? null)
       if (!active()) return
+      if (data.choices.level !== choices.level) throw 'The index returned a different test. Try again.'
+      this.retry = undefined
       this.data = data
-      if (!data.coding && this.filters.job === 'code') this.filters.job = 'chat'
-      if (first && data.rows.some(r=>eligible(data,r,'chat',false))) this.filters.view = 'personal'
+      if (!isChat(choices.level)) this.filters.job = choices.level
+      else if (!data.coding || this.filters.job !== 'code') this.filters.job = 'chat'
+      if (first && this.filters.section === 'models' &&
+          (!isChat(choices.level) || data.rows.some(r=>eligible(data,r,'chat',false)))) this.filters.view = 'personal'
       if (request) {
         this.message = request.cancelled ? 'The index was saved before the stop reached it.' :
           data.cache.activityCurrent ? 'Index and activity checked. See the dates below.' :
@@ -94,8 +104,10 @@ export class Explorer {
     } catch (error) {
       if (!active()) return
       if (!request) {
+        this.retry = choices
         this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>
           <p class="reason">${esc(error)}</p><button class="secondary" data-index="retry">Try again</button></section>`
+        this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
         return
       }
       this.message = `${error} You can still browse your local copy.`
@@ -129,6 +141,7 @@ export class Explorer {
 
   private render(focus?: string) {
     if (!this.data) return
+    if (this.filters.job === 'code' && !['personal','top'].includes(this.filters.view)) this.filters.job = 'chat'
     this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy)
     if (this.sheet.open) return
     if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
@@ -148,7 +161,7 @@ export class Explorer {
     if (el.dataset.filter==='job') {
       if (!Object.hasOwn(purposes,el.value)) return
       this.filters.job = el.value
-      spec.level = el.value === 'chat' ? this.defaults.level : purpose(el.value).level
+      spec.level = purpose(el.value).level ?? this.chatLevel
     } else if (el.dataset.filter==='context') spec.context = Number(el.value)
     else return
     const focus = `select[data-filter="${el.dataset.filter}"]`
@@ -166,7 +179,7 @@ export class Explorer {
     const button = (e.target as Element).closest<HTMLButtonElement>('button[data-index]')
     if (!button || !(this.root.contains(button) || this.sheet.contains(button))) return
     const {index,id} = button.dataset
-    if (index === 'retry') return void this.load('read',this.defaults)
+    if (index === 'retry' && this.retry) return void this.load('read',this.retry)
     const data = this.data
     if (!data) return
     const f = this.filters
@@ -202,10 +215,7 @@ export class Explorer {
       }
       case 'model': case 'choose': {
         const row = data.rows.find(r=>r.setup.model.id===id)
-        if (row && index==='model') {
-          const check = f.view === 'personal' || f.view === 'top' ? purpose(f.job).check : undefined
-          fileSheet(data,row,check)
-        }
+        if (row && index==='model') fileSheet(data,row)
         if (row && index==='choose' && !data.machine.busy &&
             (!row.setup.blocked || row.setup.blocked==='modelCopy' || row.setup.blocked==='runtimeCopy')) {
           this.sheet.close()

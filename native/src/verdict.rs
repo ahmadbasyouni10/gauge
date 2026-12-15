@@ -1,4 +1,4 @@
-//! A chat verdict describes a single trial. Never borrow missing checks or
+//! A verdict describes a single trial. Never borrow missing checks or
 //! first-token timing from a different run, or trust a cached grade as input.
 use crate::{checks, history::Run};
 use serde::{Deserialize, Serialize};
@@ -62,7 +62,7 @@ pub(crate) fn complete_sample(run: &Run) -> bool {
         && run.decode > 0.
 }
 
-pub fn chat(run: &Run) -> Verdict {
+pub fn assess(run: &Run) -> Verdict {
     use Grade::*;
     use Reason::*;
 
@@ -144,7 +144,7 @@ mod tests {
         ] {
             run.decode = rate;
             run.first_ms = first;
-            let verdict = chat(&run);
+            let verdict = assess(&run);
             let wire = json!({"grade":grade,"reason":reason,"passed":3,"expected":3});
             assert_eq!(json!(verdict), wire);
             assert_eq!(serde_json::from_value::<Verdict>(wire).unwrap(), verdict);
@@ -153,31 +153,39 @@ mod tests {
 
     #[test]
     fn each_level_requires_every_named_check_exactly_once_in_order() {
-        for (level, total) in [(Level::Quick, 3), (Level::Standard, 5), (Level::Deep, 6)] {
+        for (level, total) in [
+            (Level::Quick, 3),
+            (Level::Standard, 5),
+            (Level::Deep, 6),
+            (Level::Json, 3),
+            (Level::Tools, 3),
+            (Level::Math, 3),
+            (Level::Recall, 3),
+        ] {
             let run = trial(level);
-            assert_eq!(chat(&run).grade, Grade::Cooking);
-            assert_eq!(chat(&run).passed, total);
-            assert_eq!(chat(&run).expected, total);
+            assert_eq!(assess(&run).grade, Grade::Cooking);
+            assert_eq!(assess(&run).passed, total);
+            assert_eq!(assess(&run).expected, total);
             for i in 0..run.checks.len() {
                 let mut failed = run.clone();
                 failed.checks[i].passed = false;
-                assert_eq!(chat(&failed).grade, Grade::Cooked);
-                assert_eq!(chat(&failed).reason, Reason::Failed);
-                assert_eq!(chat(&failed).passed, total - 1);
+                assert_eq!(assess(&failed).grade, Grade::Cooked);
+                assert_eq!(assess(&failed).reason, Reason::Failed);
+                assert_eq!(assess(&failed).passed, total - 1);
                 let mut duplicate = run.clone();
                 duplicate.checks[i] = run.checks[(i + 1) % run.checks.len()].clone();
-                assert_eq!(chat(&duplicate).grade, Grade::Ungraded);
-                assert_eq!(chat(&duplicate).passed, total - 1);
+                assert_eq!(assess(&duplicate).grade, Grade::Ungraded);
+                assert_eq!(assess(&duplicate).passed, total - 1);
                 let mut missing = run.clone();
                 missing.checks.remove(i);
-                assert_eq!(chat(&missing).reason, Reason::Incomplete);
+                assert_eq!(assess(&missing).reason, Reason::Incomplete);
             }
             let mut extra = run.clone();
             extra.checks.push(run.checks[0].clone());
-            assert_eq!(chat(&extra).reason, Reason::Incomplete);
+            assert_eq!(assess(&extra).reason, Reason::Incomplete);
             let mut reordered = run;
             reordered.checks.swap(0, 1);
-            assert_eq!(chat(&reordered).reason, Reason::Incomplete);
+            assert_eq!(assess(&reordered).reason, Reason::Incomplete);
         }
     }
 
@@ -188,7 +196,7 @@ mod tests {
         run.checks[0].passed = false;
         run.checks[2].passed = false;
         assert_eq!(
-            json!(chat(&run)),
+            json!(assess(&run)),
             json!({"grade":"cooked","reason":"failed","passed":1,"expected":6})
         );
     }
@@ -200,39 +208,39 @@ mod tests {
         for n in 1..run.checks.len() {
             let mut partial = run.clone();
             partial.checks.truncate(n);
-            assert_eq!(chat(&partial).reason, Reason::Incomplete);
+            assert_eq!(assess(&partial).reason, Reason::Incomplete);
         }
         let mut missing = run.clone();
         missing.check_level = None;
-        assert_eq!(chat(&missing).reason, Reason::Incomplete);
+        assert_eq!(assess(&missing).reason, Reason::Incomplete);
         let mut wrong = run.clone();
         wrong.checks.swap(2, 3);
-        assert_eq!(chat(&wrong).reason, Reason::Incomplete);
+        assert_eq!(assess(&wrong).reason, Reason::Incomplete);
         run.checks[1].passed = false;
         assert_eq!(
-            chat(&run).reason,
+            assess(&run).reason,
             Reason::Incomplete,
             "the worker would have stopped"
         );
         run.checks.truncate(3);
-        assert_eq!(chat(&run).reason, Reason::Failed);
+        assert_eq!(assess(&run).reason, Reason::Failed);
         run.checks[2].passed = false;
-        assert_eq!(chat(&run).reason, Reason::Failed);
+        assert_eq!(assess(&run).reason, Reason::Failed);
         run.checks[0].name.clear();
-        assert_eq!(chat(&run).reason, Reason::Incomplete);
+        assert_eq!(assess(&run).reason, Reason::Incomplete);
     }
 
     #[test]
     fn speed_and_an_old_grade_cannot_supply_missing_test_evidence() {
         let mut run = trial(Level::Quick);
-        run.verdict = Some(chat(&run));
+        run.verdict = Some(assess(&run));
         run.check_level = None;
-        assert_eq!(chat(&run).reason, Reason::Incomplete);
+        assert_eq!(assess(&run).reason, Reason::Incomplete);
         run.checks.clear();
         for method in [WRITING, "llama-bench"] {
             run.method = method.into();
             assert_eq!(
-                json!(chat(&run)),
+                json!(assess(&run)),
                 json!({"grade":"ungraded","reason":"speedOnly","passed":0,"expected":0})
             );
         }
@@ -242,10 +250,10 @@ mod tests {
     fn the_writing_trial_and_placement_must_match() {
         let mut run = trial(Level::Quick);
         run.reported_layers = Some(0);
-        assert_eq!(chat(&run).grade, Grade::Cooking);
+        assert_eq!(assess(&run).grade, Grade::Cooking);
         run.reported_layers = Some(1);
-        assert_eq!(chat(&run).grade, Grade::Ungraded);
-        assert_eq!(chat(&run).reason, Reason::Placement);
+        assert_eq!(assess(&run).grade, Grade::Ungraded);
+        assert_eq!(assess(&run).reason, Reason::Placement);
         let invalidate: [fn(&mut Run); 11] = [
             |r| r.method = "llama-bench".into(),
             |r| r.depth = 512,
@@ -262,8 +270,8 @@ mod tests {
         for edit in invalidate {
             let mut edited = trial(Level::Quick);
             edit(&mut edited);
-            assert_eq!(chat(&edited).grade, Grade::Ungraded);
-            assert_eq!(chat(&edited).reason, Reason::Incomplete);
+            assert_eq!(assess(&edited).grade, Grade::Ungraded);
+            assert_eq!(assess(&edited).reason, Reason::Incomplete);
         }
     }
 }

@@ -1,9 +1,9 @@
 import type { Home, Run } from './types.js'
-import type { Status } from './bridge.js'
+import type { Job, Status } from './bridge.js'
 import { allowance, blocked, esc, number, rate, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
-import { grades, summary } from './results.js'
-import { changes, estimate, loadWarning, sampleWarning, tests } from './prediction.js'
+import { grades, summary, tryLabel } from './results.js'
+import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
 
 export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
@@ -20,18 +20,18 @@ export function header(light: boolean, busy: boolean, coding = false, view = 'ho
 function preferences(h: Home): string {
   const c = h.choices
   return `<div class="preferences">
-    <div><h2>What matters most?</h2>
-    <p id="priority-note">${({
-      balanced: 'Favors models that already run well on this computer.',
-      speed: 'Prefers measured speed, then smaller files.',
-      quality: 'Tries a larger file. Size alone cannot prove answer quality.',
-      quiet: 'Uses fewer processor threads. Fan noise may still vary.',
-    })[c.priority]}</p></div>
+    <h2>What matters most?</h2>
     <div class="segments" role="group" aria-label="What matters most" aria-describedby="priority-note">
       ${Object.entries({balanced:'Balanced', speed:'Speed', quality:'Larger', quiet:'Quiet'}).map(([value,label]) =>
         `<button data-action="priority" data-value="${value}" aria-pressed="${c.priority === value}">${label}</button>`
       ).join('')}
     </div>
+    <p id="priority-note">${({
+      balanced: 'Favors models that already run well on this computer.',
+      speed: 'Prefers measured speed, then smaller files.',
+      quality: 'Tries a larger file. Size alone cannot prove answer quality.',
+      quiet: 'Uses fewer processor threads. Fan noise may still vary.',
+    })[c.priority]}</p>
     <div class="app-space">
       <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Leave room for more apps</span></label>
       <button class="link" data-action="open-apps" aria-haspopup="dialog">Compare open apps ${icon('next')}</button>
@@ -46,30 +46,59 @@ function checkedRun(h: Home): Run | undefined {
   return last?.id === checkRunId ? last : h.history.find(row => row.id === checkRunId)
 }
 
+function purpose(h: Home) {
+  const level = h.choices.level
+  return `<div class="job">
+    <label for="task">What do you need?</label>
+    <div class="job-control">
+      <select id="task">
+        <option value="chat" ${isChat(level) ? 'selected' : ''}>Chat</option>
+        ${tasks.map(t => `<option value="${t}" ${level === t ? 'selected' : ''}>${tests[t].title}</option>`).join('')}
+      </select>${icon('down')}
+    </div>
+  </div>`
+}
+
 function evidence(h: Home, next: boolean): string {
   // When the current reading is too slow, show the sample that rules it out.
   const r = h.noGoodChat && !h.setup.failedChecks ? h.setup.last : checkedRun(h) ?? h.setup.last
-  if (!r && next) return `<div class="unmeasured">
+  const level = h.choices.level
+  const detail = !isChat(level) && !h.setup.checkRunId ? `<p class="job-note">${tests[level].detail}</p>` : ''
+  if (!r && next) return `${detail}<div class="unmeasured">
     <h2>Before you download</h2>
     <p>Check whether a file you’ve already tested can run without another download.</p>
     <button class="link" data-action="history">Review past tests ${icon('next')}</button></div>`
-  if (!r) return `<div class="unmeasured"><h2>What the test does</h2>
-    <p>Gauge times a short reply and checks ${tests[h.choices.level].count} answers. It unloads the model afterward.</p></div>`
+  if (!r) {
+    return detail || `<div class="unmeasured"><p>Gauge times a short reply and checks ${tests[level].count} answers. It unloads the model afterward.</p></div>`
+  }
   const changed = changes(h.setup,r).length
   const earlier = h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
   const label = !h.setup.runtimeId
-    ? r.checkLevel ? `Earlier ${tests[r.checkLevel].title} chat test` : 'Earlier speed test'
-    : changed ? 'Same file, different settings'
-    : r.checkLevel ? `${earlier}${tests[r.checkLevel].title} chat test` : 'Last speed test'
+    ? r.checkLevel ? `Earlier ${testName(r.checkLevel)}` : 'Earlier speed test'
+    : changed ? (r.checkLevel ? `${testName(r.checkLevel)} · Same file, different settings` : 'Same file, different settings')
+    : r.checkLevel ? `${earlier}${testName(r.checkLevel)}` : 'Last speed test'
   const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
   const conditions = !changed && apps && h.machine.appsKnown && r.environment?.status === 'stable' ? ' · Different apps open' : ''
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
-  const verdict = r.verdict && !changed && r.id === h.setup.checkRunId ? grades[r.verdict.grade] + ' · ' : ''
-  return `<button class="evidence" data-action="record" data-id="${esc(r.id)}">
-    <span>${record} · ${time(r.at, !r.checkLevel)}${conditions}</span>
-    <strong>${verdict}${rate(r.decode)} tokens/s</strong>
-    <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
-    <span>${esc(summary(r))}</span>
+  const verdict = r.verdict && !changed && r.id === h.setup.checkRunId && !(h.chatFailureId && r.verdict.grade === 'cooking')
+    ? grades[r.verdict.grade] + '<span class="separator"> · </span>' : ''
+  const stamp = `${record}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel)}</time>${conditions}`
+  const pace = `${rate(r.decode)} tokens/s`
+  const warning = sampleWarning(r)
+  if (detail && !h.noGoodChat && !warning) {
+    return `${detail}<button class="evidence brief" data-action="record" data-id="${esc(r.id)}">
+      <span><span>${stamp}</span><span><b>${pace}</b> · ${esc(summary(r))}</span></span>
+      ${icon('next')}</button>`
+  }
+  const described = !isChat(level) && r.checkLevel === level && !h.noGoodChat && r.id === h.setup.checkRunId &&
+    (r.verdict?.grade === 'cooking' || r.verdict?.grade === 'simmering')
+  return `${detail}<button class="evidence" data-action="record" data-id="${esc(r.id)}">
+    <span>
+      <span>${stamp}</span>
+      <strong>${verdict}<span>${pace}</span></strong>
+      <span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
+      ${described ? '' : `<span>${esc(summary(r))}</span>`}
+    </span>
     ${icon('next')}</button>`
 }
 
@@ -90,16 +119,20 @@ export function recommendation(h: Home, repeat?:string): string {
   const next = !error && !exhausted && !proof && !h.choices.selected && ruledOut > 0
   const canChat = !error && !download && !exhausted && prior && !changes(s, prior).length
   const level = h.choices.level
-  const tested = !repeat && canChat && !s.failedChecks && proof?.verdict &&
+  const chat = isChat(level)
+  const job = chat ? 'chat' : tests[level].title
+  const otherFailure = h.chatFailureId && h.history.find(r=>r.id===h.chatFailureId)
+  const tested = !repeat && canChat && !s.failedChecks && proof?.verdict && proof.checkLevel &&
+    (chat ? isChat(proof.checkLevel) : proof.checkLevel === level) &&
     (proof.verdict.grade === 'cooking' || proof.verdict.grade === 'simmering') &&
     proof.verdict.expected >= tests[level].count
-  const deeper = s.failedChecks && proof?.checkLevel && tests[proof.checkLevel].count > tests[level].count
+  const deeper = chat && s.failedChecks && proof?.checkLevel && tests[proof.checkLevel].count > tests[level].count
     ? proof.checkLevel : undefined
   const engineCost = engineOnly && !s.localCopyBytes ?
     `<p class="engine-cost">Model already on disk. Download up to ${allowance(s.runtimeBytes)} for llama.cpp.</p>` : ''
   const cost = `${engineCost}<div class="test-cost">
     ${engineCost ? '' : `<span>${transfer(s)}</span>`}
-    <button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>
+    ${chat ? `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>` : tested ? '<span>Retest · 3 checks</span>' : '<span>3 checks</span>'}
     <span>${estimate(s,level,h.machine).short}${download ? ' after download' : ''}</span>
   </div>`
   const repeated = h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)
@@ -108,26 +141,30 @@ export function recommendation(h: Home, repeat?:string): string {
     : engineConflict ? 'Check local engine'
     : error ? 'Setup unavailable'
     : repair ? 'Review engine repair'
-    : exhausted ? 'Local chat'
+    : exhausted ? `Local ${job}`
     : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
-    : h.choices.selected ? 'Your selection' : next ? 'Next to test for chat' : 'Recommended for chat'
+    : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
+      !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
+  const scope = !chat && (repeat || s.failedChecks || h.choices.selected || repair || error) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const explanation = error || (repair
     ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
     : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
     : repeat ? repeat + (s.failedChecks ? ' This setup missed an answer.' : '')
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
+    : !chat && tested ? `It passed all 3 checks for this task.${otherFailure ? ' It failed the separate chat test.' : ''}${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : warning || (next ? `${earlier} missed a check or wrote too slowly. ${reason(h)}` : reason(h)))
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
-    tested ? ['chat','Open chat'] : ['test',download ? downloadAction : 'Test this model']
+    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
+    ['test',download ? downloadAction : 'Test this model']
   const retest = deeper && !repeat
     ? `<button class="link" data-action="retest" data-value="${deeper}">Review ${tests[deeper].title} retest</button>`
     : ''
   return `<section class="hero">
     <article class="decision">
-      <p class="kicker">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
+      <p class="kicker">${title}${scope}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
       <h1>${exhausted ? 'Don’t bother' : esc(s.model.title)}</h1>
       <p class="reason">${esc(explanation)}</p>
       <div class="test">
@@ -135,7 +172,7 @@ export function recommendation(h: Home, repeat?:string): string {
         ${error || (exhausted && deeper) ? '' : cost}
         <div class="actions${canChat ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}">${main[1]}</button>
-          ${!error && retest ? retest : tested || exhausted ? `<button class="link" data-action="test">${download ? downloadAction : 'Test again'}</button>` : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
+          ${!error && retest ? retest : tested || exhausted ? `<button class="link" data-action="test">${download ? downloadAction : 'Test again'}</button>` : canChat && level !== 'tools' ? '<button class="link" data-action="chat">Open chat</button>' : ''}
           <button class="link" data-action="setup">Setup details ${icon('next')}</button>
         </div>
         ${modelConflict ? '<p class="folder-status" role="status"></p>' : ''}
@@ -144,12 +181,19 @@ export function recommendation(h: Home, repeat?:string): string {
     ${instrument(h)}
   </section>
   <section class="support">
-    <div>${evidence(h,next && download && Object.keys(h.reviewable ?? {}).length > 0)}</div>
+    <div>
+      ${purpose(h)}
+      ${evidence(h,next && download && Object.keys(h.reviewable ?? {}).length > 0)}
+      ${otherFailure && s.checkRunId && otherFailure.checkLevel ?
+        `<button class="link" data-action="record" data-id="${esc(otherFailure.id)}">Missed a ${tests[otherFailure.checkLevel].title} chat check ${icon('next')}</button>` : ''}
+    </div>
     ${preferences(h)}
   </section>`
 }
 
-export function working(h: Home, job: Status, xray = false): string {
+export function working(h: Home, job: Status, kind: Job): string {
+  const xray = kind === 'xray'
+  const label = xray ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
   const stage = xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
     file: 'Downloading the model', verify: h.setup.localCopyBytes ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
@@ -158,7 +202,7 @@ export function working(h: Home, job: Status, xray = false): string {
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
   const note = waitReason(job.stage)
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}${xray ? ' · Untimed X-ray' : ''}</p><h1 class="stage">${stage}</h1>
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
     <p class="reason">${job.fraction === null ? note : progress(h,job)}</p>
     ${job.stage === 'saving' || job.stage === 'stopping' ? '' : '<button class="secondary" data-action="cancel">Cancel</button>'}</section>`
@@ -236,10 +280,17 @@ export function notice(title: string, message: string, retry = false) {
 }
 
 export function chat(h: Home) {
+  const level = h.choices.level
+  const hint = isChat(level) ? 'This model can read what you type here. It has no web or file access.' : ({
+    json: 'Paste a note and name the fields you want back as JSON. Check the values against your note.',
+    math: 'Type a calculation here. Check important totals with a calculator.',
+    recall: 'Paste a short list and ask for a specific record. This chat can’t open files.',
+    tools: 'The test checked requests to use a tool. This chat can only return text. No tools are connected.',
+  })[level]
   return `<section class="chat">
     <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Clears when you stop or after 10 minutes idle.</p></div>
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
-    <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">This model can read what you type here. It has no web or file access.</p></div>
+    <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">${hint}</p></div>
     <p class="chat-status note" role="status" hidden></p>
     <form id="compose"><textarea rows="2" maxlength="4000" aria-label="Message" placeholder="Message this model"></textarea>
     <button class="primary" aria-label="Send message" type="submit">${icon('arrow')}</button></form>

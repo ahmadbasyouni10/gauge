@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict'
-import { test, before, after } from 'node:test'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { launch, open } from './browser.mjs'
+import { open } from './browser.mjs'
 import { defaults, ranges } from '../dist/fluid.js'
-
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
 
 async function mount(page, profile) {
   await page.addStyleTag({url:'/tuning.css'})

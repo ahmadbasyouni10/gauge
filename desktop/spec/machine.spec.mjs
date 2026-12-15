@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict'
-import { test, before, after } from 'node:test'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
 import { readFileSync } from 'node:fs'
-import { launch, open } from './browser.mjs'
+import { open } from './browser.mjs'
 import { capacity, displayGpu, rateAt } from '../dist/split.js'
 import { frame } from '../dist/playback.js'
 import { estimate, memoryObservation, sampleWarning, loadWarning } from '../dist/prediction.js'
 import { warmth } from '../dist/meter.js'
 
 const capture = () => JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
-
 test('a memory budget preserves unreported bytes, the reserve and unknowns', () => {
   const data = {used:100,total:1000,free:850,add:400,reserve:80}
   const c = capacity(data)
@@ -148,6 +145,41 @@ test('seek never reads a future sample or presents chunks as tokens', () => {
   assert.equal(frame(chunks,3600).count,2)
   assert.equal(frame(chunks,3599).count,0)
 })
+
+for (const phase of ['open','switch','apply']) {
+  test('a new file under the same name cannot silently replace the preview on '+phase,async t=>{
+    const {page,action,capture:shot,close} = await open(browser,{data:capture()})
+    t.after(close)
+    if (phase!=='open') {
+      await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+      await page.locator('#layers').waitFor()
+    }
+    await page.evaluate(()=>{
+      const invoke=window.__TAURI__.core.invoke
+      window.__TAURI__.core.invoke=async (command,args)=>{
+        const value=await invoke(command,args)
+        if (command==='home') value.setup.model.files[0].sha256='0'.repeat(64)
+        return value
+      }
+    })
+    if (phase==='switch') {
+      await page.locator('[data-mode="live"]').press('Enter')
+      await page.locator('#monitor-status').filter({hasText:'file changed'}).waitFor()
+      assert(await page.locator('#apply').isDisabled())
+      assert(await page.locator('#layers').isDisabled())
+    } else {
+      if(phase==='open') await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+      else {
+        await page.locator('#layers').press('End')
+        await page.locator('#apply').press('Enter')
+      }
+      await page.getByRole('heading',{name:'File changed'}).waitFor()
+      assert.equal(await action('test').count(),0)
+    }
+    await shot('file-change-'+phase)
+    assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+  })
+}
 
 test('the slider maps left to RAM, right to graphics and applying never starts a job', async () => {
   const {page,action,capture:shot,close} = await open(browser,{data:capture()})

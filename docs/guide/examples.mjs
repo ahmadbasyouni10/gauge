@@ -11,6 +11,8 @@ function reviewed(read, name, digest) {
   return {file, ...data}
 }
 
+export const questionNames = source => Array.from(source.matchAll(/\(Task::\w+, "([^"]+)", \d+\),/g), m => m[1])
+
 export function chatStudies(read, catalog, questions) {
   const windows = reviewed(read, 'windows-checks', 'bddc714d79b228806cc87054419351d9797f3ea54ca249dff1b80876ded7d760')
   const linux = reviewed(read, 'chat-summary', 'c23c0ab6642b2c8f24ff73805b94196d5ccdb4314207fe2716a60786e5928582')
@@ -40,6 +42,63 @@ export function chatStudies(read, catalog, questions) {
     const {file, dateUtc, gpu, environment, build, commit, threads, context, cache, output} = data
     return {file, dateUtc, gpu, environment, build, commit, threads, context, cache, output, trials}
   })
+}
+
+export function jobStudy(read, catalog, questions) {
+  const data = reviewed(read, 'tasks', '21a7dbb99078cd69b0af15944ceaa81edfb1ebd2bc49ebba4a5e5aee450b391d')
+  const {file, day, hardware, runtime, jobs, models, trials, revision} = data
+  assert.equal(data.schema, 1)
+  assert.equal(runtime.method, 'llama-server · writing v1')
+  assert.equal(runtime.output, 128)
+  const limits = read('native/src/verdict.rs').matchAll(/const (MIN_RATE|FAST_RATE|FIRST_MS): \w+ = ([\d._]+);/g)
+  assert.deepEqual(Object.fromEntries(Array.from(limits, ([,key,value]) => [key,Number(value.replaceAll('_',''))])),
+    {MIN_RATE:3, FAST_RATE:15, FIRST_MS:2000}, 'Review the job grading rules')
+  // The first question comes from chat. Match both its index and the
+  // subsequent pair against the ordered suite before naming any answers.
+  const focused = read('native/src/checks/focused.rs')
+  const suites = focused.matchAll(/const (\w+): Suite = \[\s*SUITE\[(\d+)\],([\s\S]*?)\];/g)
+  assert.deepEqual(jobs, Object.fromEntries(Array.from(suites, ([,name,index,body]) =>
+    [name.toLowerCase(), [questions[index], ...questionNames(body)]])))
+  assert.deepEqual(Object.keys(jobs), ['json','tools','math','recall'])
+  assert.equal(models.length, 5)
+  const pairs = []
+  for (const model of models) {
+    const pinned = catalog.models.find(m => m.id === model.id)
+    assert.deepEqual(model.sha256, pinned.files.map(part => part.sha256))
+    assert.equal(model.title, pinned.title)
+    assert.equal(model.quant, pinned.quant)
+    assert.equal(model.gpuLayers, pinned.layers + 1)
+    for (const job of Object.keys(jobs)) pairs.push(model.id + '/' + job)
+  }
+  assert.equal(new Set(pairs).size, 20)
+  const order = trials.map(run => run.model + '/' + run.job)
+  const first = order.slice(0,pairs.length)
+  assert.deepEqual(first.toSorted(), pairs.toSorted())
+  assert.deepEqual(order.slice(pairs.length), first.toReversed(), 'Run 2 must repeat each pair in reverse order')
+  const grader = read('native/src/checks/grade.rs')
+  for (const [i, run] of trials.entries()) {
+    assert.equal(run.round, i < pairs.length ? 1 : 2)
+    assert.equal(new Date(run.at).toISOString().slice(0,10), day)
+    assert(i === 0 || run.at > trials[i-1].at)
+    for (const n of [run.at, run.prompt, run.firstMs, run.checkMs, run.loadMs, run.elapsedMs]) {
+      assert(Number.isSafeInteger(n) && n > 0)
+    }
+    assert(run.elapsedMs >= run.loadMs + run.firstMs + run.checkMs)
+    assert(Number.isFinite(run.decode) && run.decode > 0)
+    assert.equal(run.checks.length, 3)
+    assert.equal(run.checks.length, jobs[run.job].length)
+    for (const {passed, detail} of run.checks) {
+      assert.equal(typeof passed, 'boolean')
+      const reason = detail.replace(/ \d+ records, \d+ prompt tokens\.$/, '')
+      assert(grader.includes('"' + reason + '"'), 'Unknown grader note for ' + run.job)
+    }
+    // Validate the recorded grade with the unrounded writing sample.
+    // The public record omits replies, so this cannot rescore them.
+    const missed = run.checks.some(check => !check.passed)
+    assert.equal(run.grade, missed || run.decode < 3 ? 'cooked'
+      : run.decode < 15 || run.firstMs > 2000 ? 'simmering' : 'cooking')
+  }
+  return {file, day, hardware, runtime, jobs, models, trials, revision}
 }
 
 export function pairedStudies(read, catalog) {

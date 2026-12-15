@@ -1,4 +1,5 @@
 import { api } from './bridge.js'
+import { fileKey, matchesFile } from './matching.js'
 import { device, esc, placementNote, rate, size, time } from './format.js'
 import { icon } from './icons.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
@@ -121,7 +122,13 @@ export class Inspector {
       try {
         const inputs = {...h.choices, selected:id, layers:id === h.setup.model.id && manual ? this.current : null}
         const next = await (this.profile ? api.simulate(this.profile,inputs) : api.home(inputs))
-        if (turn === this.request) swap(next, mode, focus)
+        if (turn !== this.request) return
+        if (id === h.setup.model.id && !matchesFile(fileKey(h.setup.model),next.setup.model)) {
+          delete this.status.dataset.checking
+          this.status.textContent = 'Catalog file changed. Check it again on Home.'
+          return
+        }
+        swap(next, mode, focus)
       } catch {
         if (turn !== this.request) return
         pending = false

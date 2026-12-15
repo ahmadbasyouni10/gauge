@@ -70,7 +70,9 @@ Two other models need separate treatment.
 
 The publisher’s defaults and the local launch can differ. [Qwen3.5 4B](https://huggingface.co/Qwen/Qwen3.5-4B) and [9B](https://huggingface.co/Qwen/Qwen3.5-9B) default to thinking. The smaller two default to direct answers. Gauge requests direct answers in all four cases. The Qwen cards demonstrate `qwen3_coder` parsing in vLLM and SGLang. Gauge tests llama.cpp. None of the indexed files includes a separate image projector.
 
-Only [Standard and Deep](checks.md) include the tool check. Both can stop before reaching it. The [request](../../native/src/checks.rs) sends a list of functions alongside the messages. The [grader](../../native/src/checks/grade.rs) checks one structured request for the item and shelf. It never runs the function or tests a second turn with a tool result. Qwen2.5 Coder 7B Q4_K_M missed the request on [Windows](windows-checks.md) and [Linux](chat-results.md). Phi-4 mini stopped before it on Linux, leaving tool support untested.
+[Standard and Deep](checks.md) can stop before the stock lookup. **Tool requests** starts with that [same question](../../native/src/checks.rs), then asks the model to choose the right library lookup and skip a call when the answer is in a notice. The [grader](../../native/src/checks/grade.rs) checks the requests locally. No function runs and no tool result goes back to the model.
+
+In the earlier [Windows](windows-checks.md) and [Linux](chat-results.md) chat trials, Qwen2.5 Coder 7B Q4_K_M missed the stock lookup. Phi-4 mini stopped before it on Linux.
 
 Hugging Face’s GGUF metadata describes a repository. It cannot prove the template inside an individual file. For the four models below we compared the reported templates to each pinned original tokenizer or chat template. IBM’s matched. The three Unsloth templates differed.
 

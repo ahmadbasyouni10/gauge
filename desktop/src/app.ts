@@ -11,11 +11,12 @@ import { Tuner, tuningPanel } from './tuning.js'
 import { Playback, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
-import { revisedBlock, tests } from './prediction.js'
+import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { result } from './results.js'
+import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
-import type { Choices, Home, Level, Priority, Run } from './types.js'
+import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
 import { chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
@@ -27,11 +28,13 @@ let settings: Tuning = {...defaults}
 const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
 let graph: Xray | undefined
 let active: Job | undefined
+let launching: Promise<void> | undefined
 let playback: Playback | undefined
 let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
+let selectedFile: FileKey | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
 let previousFailure: Run | undefined
@@ -45,6 +48,17 @@ const choices: Choices = {
   level: savedLevel && Object.hasOwn(tests,savedLevel) ? savedLevel as Level : 'quick',
   priority: (['balanced', 'speed', 'quality', 'quiet'].find(v => v === localStorage.getItem('priority')) || 'balanced') as Priority,
   reserve: localStorage.getItem('reserve') === 'true', context: 4096, selected: null, layers: null,
+}
+
+function rememberLevel(level: Level) {
+  choices.level = level
+  localStorage.setItem('level',level)
+  if (isChat(level)) localStorage.setItem('chatDepth',level)
+}
+
+function chatDepth(): ChatLevel {
+  const saved = localStorage.getItem('chatDepth') as Level | null
+  return saved && isChat(saved) ? saved : 'quick'
 }
 
 function tools() {
@@ -84,13 +98,38 @@ function fail(error: unknown, retry = false) {
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   if (sheet.open) sheet.close()
   home = h
+  selectedFile = h.choices.selected ? fileKey(h.setup.model) : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
   panel = instrumentPanel()
   panel.readings(h.machine, h.setup)
 }
 
-async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'quant'>) {
+// Quoting replaces Home and its header. Respect a Tab press made while Rust was reading the machine.
+function focusAfterOffer(fallback: string): string {
+  const el = document.activeElement
+  if (!(el instanceof HTMLElement) || !(root.contains(el) || top.contains(el))) return fallback
+  if (el.id === 'task') return '#task'
+  if (!el.dataset.action || el.matches(':disabled')) return fallback
+  return ['action','value','id'].map(key => {
+    const value = el.dataset[key]
+    return value === undefined ? '' : `[data-${key}="${CSS.escape(value)}"]`
+  }).join('')
+}
+
+function fileChanged() {
+  selectedFile = undefined
+  choices.selected = choices.layers = null
+  choices.repairEngine = false
+  if (sheet.open) sheet.close()
+  show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
+}
+
+async function refresh(restoreFocus?: string, reviewed?: FileKey) {
   const turn = ++epoch
+  // A retry or an overlapping preference change still means this exact file.
+  selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
+  const expected = selectedFile
+  const origin = document.activeElement
   if (inspector || explorer || view === 'chat' || view === 'ended') {
     show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   }
@@ -100,12 +139,8 @@ async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'qu
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
-    if (reviewed && (reviewed.quant !== h.setup.model.quant ||
-      reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {
-      choices.selected = choices.layers = null
-      choices.repairEngine = false
-      return show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
-    }
+    if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()
+    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
     if (turn === 1) {
       await document.fonts.ready
@@ -141,9 +176,11 @@ async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'qu
         })
       }))
     }
-    if (restoreFocus) {
-      root.querySelector<HTMLElement>(restoreFocus)?.focus({preventScroll: true})
-      announce.textContent = `Recommendation updated. ${h.setup.model.title}.`
+    if (focus && restoreFocus) {
+      const target = top.querySelector<HTMLElement>(focus) ?? root.querySelector<HTMLElement>(focus)
+        ?? root.querySelector<HTMLElement>(restoreFocus) ?? root
+      target.focus({preventScroll:true})
+      announce.textContent = `Recommendation updated. ${h.setup.model.title}. ${testName(h.choices.level)}.`
     }
   } catch (e) {
     if (turn === epoch) fail(e, true)
@@ -172,8 +209,9 @@ function motionPanel() {
     const turn = ++epoch
     try {
       const spec = {...home.choices, selected:home.setup.model.id, layers:null}
-      const data = profile ? await api.simulate(profile,spec) : await api.home(home.choices)
+      const data = profile ? await api.simulate(profile,spec) : await api.home({...home.choices,selected:spec.selected})
       if (turn !== epoch || !tuner || inspector !== current) return
+      if (!profile && !matchesFile(fileKey(home.setup.model),data.setup.model)) return fileChanged()
       inspect(data, profile === 'hot' || current.live, '', profile)
     } catch {
       if (turn === epoch && tuner) {
@@ -205,7 +243,9 @@ async function openInspector(h: Home) {
     // Home samples the driver without recalculating all possible placements.
     // Take a fresh, fixed baseline for the file the person chose to inspect.
     const quote = await api.home({...h.choices, selected:h.setup.model.id})
-    if (turn === epoch) inspect(quote)
+    if (turn !== epoch) return
+    if (!matchesFile(fileKey(h.setup.model),quote.setup.model)) return fileChanged()
+    inspect(quote)
   } catch (e) {
     if (turn === epoch) fail(e, true)
   }
@@ -218,7 +258,7 @@ function inspect(h: Home, live = false, focus = '', profile = '') {
     if (profile) return
     choices.selected = h.setup.model.id
     choices.layers = n
-    void refresh()
+    void refresh(undefined,fileKey(h.setup.model))
   },settings,profile)
   if (profile) tools()
   if (tuner) motionPanel()
@@ -357,9 +397,10 @@ async function start(job: Job) {
   active = job
   displayed = initial.stage
   if (sheet.open) sheet.close()
-  show('test', working(home, initial, job === 'xray'))
+  show('test', working(home, initial, job))
   try {
-    await api.start(home, job)
+    launching = api.start(home, job)
+    try { await launching } finally { launching = undefined }
     if (turn === epoch) await poll(turn, job)
   } catch (e) {
     if (turn !== epoch) return
@@ -371,6 +412,17 @@ async function start(job: Job) {
       }
     } catch { if (turn === epoch) recover() }
   }
+}
+
+async function stopWorker(turn: number) {
+  const pending = launching
+  if (pending) {
+    // A stop can reach Rust before a queued start. Ask now, then once more
+    // after dispatch. An idle slot in between cannot confirm cancellation.
+    await Promise.allSettled([pending,api.stop()])
+    if (turn !== epoch) return
+  }
+  await api.stop()
 }
 
 function workerFailed(state: Status) {
@@ -413,6 +465,11 @@ async function poll(turn: number, job: Job) {
         }
         home.history.unshift(last)
         home.setup.last = last
+        for (const record of [last,previousFailure]) {
+          if (!record || !matchesFile(record,home.setup.model)) continue
+          home.reviewable ??= {}
+          home.reviewable[record.id] = home.setup.model.id
+        }
         show('result', result(last,previousFailure,home.setup.localCopyBytes))
         if (smokeTrial) requestAnimationFrame(() => {
           const visible = !!root.querySelector<HTMLButtonElement>('[data-action="chat"]')?.offsetHeight
@@ -440,10 +497,10 @@ async function poll(turn: number, job: Job) {
         }
         if (view === 'chat') {
           displayed = state.stage
-          show('test', working(home, state, false))
+          show('test', working(home, state, job))
         } else if (state.stage !== displayed) {
           displayed = state.stage
-          root.innerHTML = working(home, state, job === 'xray')
+          root.innerHTML = working(home, state, job)
           announce.textContent = root.querySelector('h1')?.textContent || ''
           if (focus) root.querySelector<HTMLElement>('[data-action="cancel"]')?.focus()
         } else if (state.fraction !== null) {
@@ -654,6 +711,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       const updated = await api.home(choices)
       if (epoch !== turn || root.hasAttribute('aria-busy')) return
       if (view === 'home') {
+        if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
         home = updated
         panel?.dispose()
         root.innerHTML = recommendation(home)
@@ -661,6 +719,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
         panel.readings(home.machine, home.setup)
       } else {
         home.history = updated.history
+        home.reviewable = updated.reviewable
       }
       if (sheet.open && sheet.contains(button)) {
         if (source === 'results') history(home)
@@ -688,22 +747,37 @@ async function openCoding() {
   } catch (e) { if (turn === epoch) fail(e,true) }
 }
 
+root.addEventListener('change', async event => {
+  const select = event.target
+  if (view !== 'home' || sheet.open || !home || !(select instanceof HTMLSelectElement) || select.id !== 'task') return
+  const level = select.value === 'chat' ? chatDepth() : tasks.find(t=>t===select.value)
+  if (!level || level === choices.level) return
+  if (isChat(choices.level)) localStorage.setItem('chatDepth', choices.level)
+  rememberLevel(level)
+  choices.repairEngine = false
+  choices.selected = choices.layers = null
+  await refresh('#task')
+})
+
 document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
-    case 'explore': {
-      if (view !== 'home' || !home || root.hasAttribute('aria-busy')) return
+    case 'explore':
+    case 'harnesses': {
+      const tools = action === 'harnesses'
+      if (!home || root.hasAttribute('aria-busy') || (view !== 'home' && !(tools && view === 'result'))) return
       ++epoch
       show('explore','')
       choices.repairEngine = false
       explorer = new Explorer(root,sheet,{...choices},home.history,(spec,entry) => {
         Object.assign(choices,spec)
+        rememberLevel(spec.level)
         const model = entry.setup.model
-        void refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
-      },()=>void openCoding())
+        void refresh(undefined,fileKey(model))
+      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth()})
       break
     }
     case 'coding': {
@@ -784,14 +858,12 @@ document.addEventListener('click', async event => {
       if (!home || (view !== 'result' && view !== 'home') || !value || !Object.hasOwn(tests,value)) break
       choices.selected = home.setup.model.id
       choices.layers = home.setup.layers
-      choices.level = value as Level
-      localStorage.setItem('level',value)
-      await refresh()
+      rememberLevel(value as Level)
+      await refresh(undefined,fileKey(home.setup.model))
       break
     case 'level':
       if (!sheet.open || view !== 'home' || !value || !Object.hasOwn(tests,value)) break
-      choices.level = value as Level
-      localStorage.setItem('level',value)
+      rememberLevel(value as Level)
       await refresh('[data-action="levels"]')
       break
     case 'replace-copy': await replaceCopy(button as HTMLButtonElement); break
@@ -800,7 +872,7 @@ document.addEventListener('click', async event => {
       const {model,layers} = home.setup
       Object.assign(choices,home.choices,{selected:model.id,layers,repairEngine:true})
       show('loading','<p class="waiting" role="status">Checking space for a separate engine…</p>')
-      await refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
+      await refresh(undefined,fileKey(model))
       break
     }
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
@@ -852,12 +924,12 @@ document.addEventListener('click', async event => {
       button.setAttribute('disabled', '')
       // An explicit stop clears private text before the worker acknowledges it,
       // even if automatic shutdown won the race on the other side of the bridge.
-      if (view === 'chat' && home) {
+      if ((view === 'chat' || launching) && home) {
         displayed = 'stopping'
-        show('test', working(home, {...initial, stage:'stopping'}))
+        show('test', working(home, {...initial, stage:'stopping'}, job))
       }
       try {
-        await api.stop()
+        await stopWorker(turn)
         await poll(turn, job)
       } catch { if (turn === epoch) recover() }
       break

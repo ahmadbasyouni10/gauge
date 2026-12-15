@@ -1,36 +1,54 @@
-# Local chat checks v1
+# Local answer checks v1
 
-These checks ask the loaded model six small questions at most. Each answer has a rule that can be checked locally. A pass applies to this file, runtime, chat template and setup on these prompts. It says little about an open-ended conversation, a coding agent or the model's full context capacity.
+On Home, choose **Chat** or one of four jobs under **What do you need?** Each test starts with the same [writing sample](../../native/src/session.rs) of up to 128 tokens about how a bicycle turns. Gauge times the answer checks separately. Each request starts fresh with temperature 0, seed 123 and prompt caching off. Only **Chat follow-up** includes a fixed exchange. No answer feeds the next question.
 
-## What each level asks
+## Chat
 
-| First included | Check | Required outcome | Output token limit |
+Quick asks the first three questions. Standard adds two and Deep adds one more. The [requests](../../native/src/checks.rs) allow up to 96, 224 or 256 output tokens in total after the writing sample.
+
+| First included | Check | Required answer | Token limit |
 | --- | --- | --- | ---: |
-| Quick | Chat follow-up | After one book moves, name the shelf of the other book using the earlier message. | 24 |
-| Quick | Follow instructions | Select two words by position, change case and join them in order. | 24 |
-| Quick | Extract JSON | Convert a packing note into a string, integer and boolean in one object. | 48 |
-| Standard | Call a tool | Request one stock lookup with the exact item and shelf. | 80 |
-| Standard | Calculate totals | Subtract damaged cards from a shipment, then report full packs and loose cards as two JSON integers. | 48 |
-| Deep | Find two records | Retrieve two codes from a generated register in the requested order. | 32 |
+| Quick | Chat follow-up | Name the atlas shelf after the dictionary moves. Return only `oak`. | 24 |
+| Quick | Follow instructions | Write the second and fourth words as `tea/water`. | 24 |
+| Quick | Extract JSON | Convert a packing note to `{"color":"green","count":17,"labeled":false}`. | 48 |
+| Standard | Write a tool request | Request `check_stock` with `{"item":"pencils","shelf":27}`. | 80 |
+| Standard | Calculate totals | Remove damaged cards and report `{"packs":10,"loose":5}`. | 48 |
+| Deep | Find two records | Copy two seal codes in the requested order with a slash between them. | 32 |
 
-Each level includes the previous one. The output ceilings are 96, 224 and 256 tokens respectively, separate from the writing trial. Each [request](../../native/src/checks.rs) starts fresh with temperature zero, seed 123 and prompt caching off. The first uses a fixed chat history. No prior answers feed later questions. The requests supply no answer grammar or forced function choice. Runtime templates and tool parsing can affect the result.
+Gauge always asks the first three questions. It stops there if two or more answers failed. Otherwise it continues until the second miss or the end of the test. Only attempted checks appear in the record. The [verdict](verdict.md) keeps the original question count.
+
+## One job
+
+Each [focused test](../../native/src/checks/focused.rs) repeats one chat question and adds two. Gauge asks all three even after two misses. All three must pass in one run. Parentheses give each output limit in tokens.
+
+| Job | First check | Second check | Third check |
+| --- | --- | --- | --- |
+| JSON extraction | Extract JSON (48) | List open orders (80) | Apply a correction (64) |
+| Tool requests | Write a tool request (80) | Choose a lookup (80) | Skip an unneeded call (32) |
+| Arithmetic | Calculate totals (48) | Apply a discount (48) | Split a budget (48) |
+| Record lookup | Find two records (32) | Find the latest bin (32) | Match route and day (32) |
+
+- **JSON extraction** keeps the open orders in log order, `{"ids":["Q-08","M-42"],"units":[14,3]}`. The corrected booking is `{"room":"north","day":"tuesday","guests":9,"projector":true}`.
+- In **Tool requests**, the model must choose `branch_hours` from two library functions and supply `{"branch":14,"day":"saturday"}`. For the notice, it must return only `10:30` without a call.
+- **Arithmetic** uses whole cents. Applying the discount before shipping gives `{"savings":135,"total":890}`. Splitting the budget after expenses gives `{"per_team":221,"leftover":7}`.
+- **Record lookup** asks for the bin from the item’s last move and the driver code matching both route and day. Each answer must contain only the requested code.
 
 ## What counts
 
-The [grader](../../native/src/checks/grade.rs) ignores surrounding whitespace on plain text. It requires an exact match inside. JSON permits field reordering, standard JSON whitespace and equivalent escapes. Missing, duplicate and additional fields fail. So do mistyped values, arrays, Markdown fences, refusals and trailing prose. A reply that reaches the token limit fails even if its visible text looks complete.
+The [grader](../../native/src/checks/grade.rs) trims surrounding whitespace on plain text and requires an exact match inside. Direct answers must finish with `stop` and no calls. A `length` finish fails even if the visible answer looks complete.
 
-The stock function is a declaration only. Gauge never executes it. The [runner](../../native/runner/src/stream.rs) assembles streamed tool fragments. A pass needs the tool-call finish reason, one function call with an ID, the declared name, the requested JSON arguments in a string and no extra message. Printing a call as ordinary text fails.
+JSON must be one object. Field order, JSON whitespace and equivalent escapes can vary. Missing, duplicate or extra fields, wrong types, code fences and trailing prose fail. Only the open orders question expects arrays inside the object. Gauge supplies no answer grammar.
 
-Deep uses numbered boxes starting at 1000. Each seal is the first three bytes of SHA-256 of the box number as a four-byte big-endian integer, printed in uppercase hexadecimal. The requested rows are three quarters and one quarter of the way through the register, rounded down from zero-based positions. Neither answer appears in the question after the register.
+History stores **Write a tool request** as `Call a tool`. The [runner](../../native/runner/src/stream.rs) joins streamed fragments. A valid request needs the `tool_calls` finish reason, exactly one function call with a nonblank ID, the right name and a string containing the required JSON arguments. Extra message text fails. Gauge lets the model choose whether to request a function and never executes one.
 
-Each row takes 14 ASCII bytes. Subtract 512 from the selected context for the instructions, template and output, divide by 14, round down and cap at 1,024 rows. This conservative sizing rule gives 109, 256, 548, 1,024 and 1,024 rows for windows of 2,048 through 32,768 tokens in doubling steps. Tokenizers differ. The result gives the actual row count and the runtime's measured prompt tokens.
+## How long the lists are
 
-## Interpreting a run
+Subtract 512 from the context limit for instructions, formatting and output. Divide by 14 for the box and move lists or 19 for the route list. Round down and cap each list at 1,024 rows. At 4,096 tokens that gives 256, 256 and 188 rows. These divisors use ASCII bytes per row as a conservative allowance. Each result records the actual row count and prompt tokens.
 
-Passing requires all 3, 5 or 6 checks for the requested level. After the three Quick checks, two or more failed answers stop further work. Only attempted checks are returned and the last one explains an early stop. Progress keeps the original total. Cancellation, a broken stream, a rejected request or inconsistent token counts return an error without publishing a partial grade.
+Box numbers start at 1000. Each seal is the first three bytes of SHA-256 of the box number as a four-byte big-endian integer, printed in uppercase hexadecimal. The requested rows are three quarters and one quarter of the way through the register, rounded down from zero-based positions.
 
-Each stored check contains a name, a pass flag and a fixed explanation, plus the measured scope for retrieval. Prompts, model text, reasoning, tool arguments and call IDs stay out of those records. The fixed questions are public and can be memorized. Compare like-for-like runs and inspect individual failures alongside speed.
+## What a result proves
 
-The word check can identify a wrong position, reversed order, capital letters or extra spaces. The card check distinguishes the pack count from the loose card count. Both JSON checks can report correct values inside a code block, which still fails. The block must contain one object that passes the same field and type checks. A message with an empty list of tool calls gets a separate explanation from a call with an extra message.
+The questions are public and can be memorized. A pass applies to these prompts, this file, runtime, template and settings. It says little about open conversation, coding or full context capacity. Gauge saves names, outcomes and fixed explanations. Prompts, model replies, reasoning and tool calls stay out of history. Cancellation, a broken stream, a rejected request or inconsistent token counts leave no partial grade.
 
-On 15 December 2026 UTC, the [offline tests](../../native/src/checks/tests.rs) passed on Linux under WSL with fixture responses. Run `cargo test --locked -p gauge-local --lib checks::` from `native/` to repeat them. These tests exercise request construction, grading and cancellation. They supply no measurements of a model.
+The [original chat tests](../../native/src/checks/tests.rs) passed with fixture responses on Linux under WSL on 15 December 2026 UTC. Run `cargo test --locked -p gauge-local --lib checks::` from `native/` to exercise the grader, including the [focused cases](../../native/src/checks/tests/jobs.rs). These offline tests supply no model measurements.

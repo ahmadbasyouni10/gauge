@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
-import { launch, open } from './browser.mjs'
-
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { open } from './browser.mjs'
 
 const operation = (stage, op, shape, layer = null, device = null) => ({ stage, op, shape, layer, device })
 const graph = (nodes, omitted = 0) => ({ nodes, omitted })
