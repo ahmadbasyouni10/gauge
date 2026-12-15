@@ -210,7 +210,7 @@ function saveError(error:unknown):string {
     case 'location': return 'Choose a local file name ending in .png.'
     case 'write': return 'Check free space or choose another folder.'
     case 'conflict': return 'That name is taken. Choose a new name.'
-    default: return 'Couldn’t save. Reopen the ticket and try again.'
+    default: return 'Couldn’t save. Try again or choose another folder.'
   }
 }
 
@@ -218,6 +218,7 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
   const back = source.kind === 'run' ? `data-action="record" data-id="${esc(source.id)}"`
     : `data-action="attempts" data-value="${source.row}"`
   sheet('Kitchen ticket',`<div class="ticket">
+    <div class="ticket-window"></div>
     <div class="ticket-bar">
       <p role="status">Checking the saved result…</p>
       <div class="record-actions">
@@ -227,6 +228,7 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
     </div>
   </div>`)
   const body = dialog.querySelector<HTMLElement>('.ticket')!
+  const paper = body.querySelector<HTMLElement>('.ticket-window')!
   const status = body.querySelector('p')!
   const save = body.querySelector<HTMLButtonElement>('.primary')!
   const current = () => dialog.open && dialog.contains(body)
@@ -241,14 +243,24 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
     preview.src = image.toDataURL()
     await preview.decode()
     if (!current()) return
-    body.prepend(preview)
-    status.textContent = 'Only this image goes into the file.'
-    if (preview.getBoundingClientRect().bottom > status.getBoundingClientRect().top) {
-      status.textContent = 'Scroll to review the full ticket.'
+    paper.append(preview)
+    let showHint = true
+    function hint() {
+      if (!current()) return size.disconnect()
+      const bottom = paper.scrollHeight - paper.clientHeight
+      paper.tabIndex = bottom > 1 ? 0 : -1
+      if (!showHint) return
+      const text = paper.scrollTop + 1 < bottom ? 'Scroll to review the full ticket.' : 'Only this image goes into the file.'
+      if (status.textContent !== text) status.textContent = text
     }
+    const size = new ResizeObserver(hint)
+    size.observe(paper)
+    paper.onscroll = hint
+    hint()
     save.disabled = false
     save.onclick = async () => {
       if (!current() || save.disabled) return
+      showHint = false
       save.disabled = true
       status.textContent = 'Choose a new file name.'
       try {

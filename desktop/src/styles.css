@@ -176,18 +176,19 @@ body:has(dialog[open]) { overflow: hidden }
 .sheet-body h3:not(:first-child) { margin-top: 32px }
 .sheet-body p:not(:first-child), dl, details, .history { margin-top: 12px }
 .sheet-body p { overflow-wrap: anywhere }
-.sheet-body:has(.ticket) { padding-block: 16px 0 }
-.ticket { max-width: 360px; margin-inline: auto }
-.ticket img { display: block; width: 100%; height: auto }
-.ticket-bar { position: sticky; bottom: 0; padding-block: 16px; background: var(--canvas) }
+dialog[open]:has(.ticket) { display: flex; flex-direction: column }
+.sheet-body:has(.ticket) { flex: 1; min-height: 0; display: flex; padding-block: 16px 0 }
+.ticket { display: flex; flex-direction: column; width: 100% }
+.ticket-window { display: flex; flex: 1; min-height: 64px; overflow: auto }
+.ticket img { display: block; width: min(360px,100%); height: auto; flex: none; margin: auto }
+.ticket-bar { width: min(360px,100%); margin-inline: auto; padding-block: 16px }
 .ticket-bar .record-actions { gap: 8px }
 .ticket-bar .primary { flex: 1 }
 .ticket-bar .link { padding-right: 16px }
 .ticket-bar p { margin-bottom: 8px; text-align: center }
 .ticket-bar p:empty { display: none }
-dialog:has(.ticket) { scroll-padding-bottom: 120px }
 @media (max-height: 360px) {
-  dialog:has(.ticket) .sheet-head { position: static }
+  .sheet-body:has(.ticket) { padding-top: 8px }
   .ticket-bar { padding-block: 8px }
 }
 dl > div, .history button { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line) }
