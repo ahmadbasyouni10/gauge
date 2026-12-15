@@ -149,7 +149,8 @@ enum Command {
 
 #[derive(Args)]
 struct Preferences {
-    /// In Auto, speed favors faster writing and quality favors larger files. Quiet limits processor threads.
+    /// In Auto, speed favors faster writing. Quality prefers deeper passed chat tests,
+    /// then larger files on a single device. Quiet limits processor threads.
     #[arg(long, value_enum, default_value_t)]
     priority: Priority,
     /// Leave more memory free for other apps.

@@ -734,7 +734,7 @@ fn switching_levels_reuses_the_latest_pass_covering_the_requested_checks() {
 }
 
 #[test]
-fn file_order_does_not_decide_a_speed_tie_between_passing_files() {
+fn matched_writing_speed_breaks_an_answer_tie_in_either_file_order() {
     let m = desktop();
     let a = auto(&m, "q35-2");
     let b = auto(&m, "q35-9");

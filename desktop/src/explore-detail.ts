@@ -101,9 +101,10 @@ function alternatives(data: Index, row: Entry) {
     }).join('')}</div>`
 }
 
-function outcome(label: string, r: Run) {
+function outcome(label: string, r: Run, later?: Run | null) {
   const grade = grades[r.verdict?.grade ?? 'ungraded']
-  return `<h3 class="file-outcome"><span class="file-measure">${grade} · ${label}</span><span class="separator"> · </span><time class="file-measure">${time(r.at,true)}</time></h3>`
+  const reading = `<span class="file-measure">${grade} · ${label}</span><span class="separator"> · </span><time class="file-measure">${time(r.at,true)}</time>`
+  return later && later.at > r.at ? `<p class="file-outcome">Earlier · ${reading}</p>` : `<h3 class="file-outcome">${reading}</h3>`
 }
 
 function speedNote(data: Index, row: Entry, trial: Run | null) {
@@ -115,8 +116,8 @@ function speedNote(data: Index, row: Entry, trial: Run | null) {
   const limit = row.setup.timing === 'tooSlow' ? 'Below the ' + minimum :
     trial?.verdict?.reason === 'verySlow' ? 'This clears the ' + minimum : ''
   const driver = appStatus(data,sample) === 'unreported' ? 'Graphics driver versions weren’t available.' : ''
-  return `<p><b>Latest matching speed · <span class="file-measure">${rate(sample.decode)} tokens/s</span></b>
-    <br>${source} · <time class="file-measure">${time(sample.at)}</time>. ${limit} ${driver}</p>`
+  return `<h3>Latest matching speed · <span class="file-measure">${rate(sample.decode)} tokens/s</span></h3>
+    <p>${source} · <time class="file-measure">${time(sample.at)}</time>. ${limit} ${driver}</p>`
 }
 
 export function fileSheet(data: Index, row: Entry) {
@@ -142,7 +143,7 @@ export function fileSheet(data: Index, row: Entry) {
   const depth = chat?.checkLevel ? tests[chat.checkLevel].title : ''
   const single = check && answerFor(row,check) ? `<h3>One chat question</h3>${chatQuestions(data,row,check)}` : ''
   const result = focused?.verdict ?
-    `${outcome(test.title,focused)}
+    `${outcome(test.title,focused,writing ? s.last : null)}
       <p>${esc(focused.verdict.reason === 'failed' ? summary(focused) : totals(focused)+'.')}
         It wrote ${focused.verdict.reason === 'verySlow' ? 'only ' : ''}<span class="file-measure">${rate(focused.decode)} tokens/s.</span></p>` :
     !check ? chatQuestions(data,row) : single ? single :

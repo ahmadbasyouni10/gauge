@@ -56,12 +56,24 @@ export function manual(excerpt, example) {
             snippet: excerpt(evidence, '        a.blocked', 'Priority::Balanced =>')
           },
           {
-            text: 'Balanced then favors a local file, comparable speed evidence and full placement, in that order. If still tied, it checks for a past 128-token sample and memory headroom before comparing model types and file sizes.',
+            text: 'Balanced then prefers a file on disk and a matching writing sample. Fast starts with at least 15 tokens/s come first. Within each group the higher measured rate wins. Only after a tie do we compare placement and memory pressure.',
             snippet: excerpt(evidence, '        a.installed', 'self.bytes.cmp(&other.bytes)')
           },
           {
-            text: 'One run can supply the latest speed and another the decisive answer failure. Only speed comparisons require matching foreground apps. Both require the same file and setup.',
+            text: 'For a first download on a laptop, try to leave half the available memory after the reserve. When none of the files leaves that much, choose the smallest shortfall. A separate Windows estimate checks the extra memory the file cache could use.',
+            snippet: excerpt(evidence, 'let available = m.ram_available', '        };')
+          },
+          {
+            text: 'Quality gives credit for a deeper chat test that passed. The test you selected stays the same. If two files cover the same questions, Quality tries to keep everything on one device, then prefers a larger file. More bytes cannot establish greater accuracy.',
+            snippet: excerpt('native/src/plan.rs', 'fn evidence_level(', '            self.level')
+          },
+          {
+            text: 'One run can supply the most recent matching writing speed and another the answer checks. Both require the same file and setup. Speed also requires matching app groups, system and driver information. A failing answer still counts when the mix of open apps changes.',
             snippet: excerpt(evidence, 'let matching = runs.iter()', 'let rate = exact')
+          },
+          {
+            text: 'Open Setup details after speed decides between two passing files. The other file has two references, one for the answers and one for writing. They can point to the same test. Click either reading to see the recorded trial. No new grade is created.',
+            snippet: excerpt('native/src/plan.rs', 'let alternative = peer.and_then', '    let peer_id')
           },
           {
             text: 'A pass on three arithmetic problems changes the arithmetic pick. It can’t clear a failure on three chat questions. The planner returns both when a failed chat test still matters.',
@@ -377,7 +389,8 @@ export function manual(excerpt, example) {
         {text: 'Run.grade checks the questions for the selected test. Speed-only history has no stored verdict.', snippet: excerpt(history, 'pub(crate) fn grade(&mut self)', '.then(|| crate::verdict::assess(self))')},
         {text: decision.note, snippet: decision.snippet},
         {text: 'A pass needs every named check in order and one complete 128-token sample. The grader uses unrounded rates and milliseconds.', snippet: excerpt(verdict, 'pub(crate) const OUTPUT:', 'const FIRST_MS:')},
-        {text: 'The same speed limits apply to the common writing sample for chat and single jobs. Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking. Other complete passes earn Simmering, including fast ones with no first-token time.', snippet: excerpt(verdict, '} else if !complete_sample(run)', 'None => (Simmering, FirstUnknown)')}
+        {text: 'The same speed limits apply to the common writing sample for chat and single jobs. Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking after all answer checks pass.', snippet: excerpt(verdict, 'pub(crate) fn timing(', '        Timing::Usable')},
+        {text: 'Other complete passes earn Simmering, including fast ones with no first-token time. The grader uses only the timing recorded in this trial.', snippet: excerpt(verdict, '} else if !complete_sample(run)', 'Timing::Usable => (Simmering, Late)')}
       ]},
       link: ['#concepts/retests', 'Try a shorter retest']
     },
@@ -505,8 +518,8 @@ export function manual(excerpt, example) {
     {
       id: 'plan', title: 'Get the same proposal from the CLI',
       what: 'With the CLI installed, run “gauge recommend” to print local hardware, the selected model and proposed settings as JSON.',
-      why: 'Defaults start in Rust. The desktop can also supply remembered preferences, so compare matching choices when you compare the two entry points.',
-      snippet: excerpt('native/src/main.rs', 'let home = gauge_local::plan::recommend', 'Ok(report)', -8),
+      why: 'The desktop remembers your choices. To match them on the command line, use --priority balanced, speed, quality or quiet. Add --reserve to leave more room for other apps. Keep those flags on both the recommendation and the test.',
+      snippet: excerpt('native/src/main.rs', 'Command::Recommend(selection) => {', 'Ok(report)'),
       note: 'The command reads the profile and machine without starting the model. For a damaged engine folder, use --model with the chosen ID and --repair-engine on both commands to review a separate copy. The original stays on disk.'
     },
     {
@@ -529,7 +542,7 @@ export function manual(excerpt, example) {
     {
       label: 'CLI help', title: 'Say what a recommendation costs',
       what: 'Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.',
-      snippet: excerpt('native/src/main.rs', /^\s+Recommend \{$/, 5, -1),
+      snippet: excerpt('native/src/main.rs', 'Recommend(Selection),', 2, -1),
       edit: 'Replace the documentation line above Recommend with this line.',
       patch: '    /// Suggest a setup from memory and local tests without downloading model files.',
       check: 'cargo run --manifest-path native/Cargo.toml -- --help',

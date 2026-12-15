@@ -99,6 +99,7 @@ nav { gap: 24px }
 .hero { min-height: clamp(420px, calc(100vh - 344px), 680px); padding-block: 24px }
 .kicker { font: var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--accent); margin-bottom: 16px }
 .reason { font-size: 20px; margin-top: 24px; max-width: 40ch; letter-spacing: -.02em }
+.decision .reason { overflow-wrap: anywhere; text-wrap: balance }
 .test { margin-top: 36px }
 .test p { text-wrap: balance }
 .unmeasured h2 { font-size: 16px }
@@ -131,6 +132,20 @@ nav { gap: 24px }
 .evidence time, .evidence strong span:last-child, .evidence b { display: inline-block }
 .evidence.brief b { font-weight: 620; color: var(--ink) }
 .evidence.brief:hover b { color: inherit }
+.evidence.brief + .evidence { margin-top: 8px }
+.pace-pair { margin-top: 8px }
+.pace-pair > div { border-bottom: 1px solid var(--line) }
+.pace-pair button {
+  display: grid; grid-template-columns: minmax(0,1fr) auto max-content; width: 100%;
+  text-align: left; gap: 4px 12px; padding-block: 8px; overflow-wrap: anywhere;
+}
+.pace-pair time { display: inline-block }
+.pace-pair .icon { grid-column: 3 }
+.pace-pair button + button > span { grid-column: 1 / 3 }
+.pace-pair button + button { color: var(--soft); font-weight: 440 }
+.pace-pair strong { margin-left: auto }
+.pace-pair small { display: block; color: var(--muted); font-size: 12px; font-weight: 440 }
+.pace-pair button:hover { color: var(--accent) }
 .evidence > span { display: grid; gap: 4px; min-width: 0 }
 .job + .evidence:has(+ .link) { margin-top: 8px }
 .evidence:hover, .evidence:hover strong { color: var(--accent) }
@@ -262,6 +277,9 @@ summary { padding-block: 12px }
   .instrument { gap: 12px }
 }
 @media (max-width: 480px) {
+  .pace-pair button > span { grid-column: 1 / 3 }
+  .pace-pair strong { grid-column: 1 / 3; margin-left: 0 }
+  .pace-pair .icon { grid-row: 1 / span 2 }
   .evidence .separator { display: none }
   .evidence time, .evidence strong span:last-child { display: block }
   .app-pair, .app-pair thead, .app-pair tbody { display: block }
