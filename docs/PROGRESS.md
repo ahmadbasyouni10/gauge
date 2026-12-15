@@ -142,3 +142,11 @@ Next, let a person reach a specific question even when the chat test stops early
 - Reviewed the first offer, narrow result, conflicting history, alternative files and shared report. Replaced an action that led from a tool test into a text-only chat. Removed the duplicate test-depth picker for focused jobs, redundant pass labels and numbering without the name and date of a test. Checked the shared preview, saved choice, placement and launches delayed past Cancel.
 
 Next, use the speed differences when two installed files pass the same checks. Balanced still preferred the 9B for JSON in this study, even though the 2B matched its answers and wrote more than three times as fast.
+
+## Why this file · 15 December 2026 UTC
+
+- Replayed the [job study](research/tasks.md) through the CLI and an installed Ubuntu build at `8b02496`. It detected the RTX 3060 under WSL2, offline, using an isolated copy of the 40 trials. Changing jobs on [Home](desktop.png) picked the 2B for JSON and tool requests and the 4B for record lookup. All five tested files had missed arithmetic, so it offered a different file to test. No job ran or downloaded while switching.
+- Opened [the deciding measurements](research/choice.png). JSON examples passed on both files. The 2B wrote 171.1 tokens/s against 53.6 on the 9B. Opened the separate 9B answer record at 15:10 UTC, which retains its original 53.2 tokens/s. The newer speed came from the same 128-token writing exercise in the 15:11 lookup test. First offer on a separate fresh profile without a GPU took 987 ms.
+- Rechecked the release and the narrow view after the design review. Removed a repeated grade, fixed a clipped disclosure and separated changed settings from a check of a different job. Exercised changed drivers, old failures, the extra-app reserve and the first-download reversal on simulated low-memory machines. [Planning rules](research/placement.md) and the [offline guide](../Inside-Will-It-Cook.html) include the new ordering.
+
+Next, check how the machine shows heat, placement and measured memory during a real run. Keep the live monitor cheap.

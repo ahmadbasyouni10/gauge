@@ -10,12 +10,27 @@ The recommendation chooses a file to try. A speed result says how quickly the mo
 
 | Preference | With equal fit and correctness |
 | --- | --- |
-| Balanced | Reuse an installed candidate. Prefer a comparable writing test, then full placement. Older timings stay visible without influencing speed when the computer, driver or app activity could not be matched. For a new download, favor room for other apps, a dense model and the most compact file available for each original model. Break remaining ties toward the larger file. |
+| Balanced | Reuse an installed file. Prefer a comparable writing sample. Within those samples favor at least 15 tokens/s with first output within 2 seconds. Then compare writing rates. Remaining ties favor full placement, room for other apps, a dense model, the smallest file per original model and finally the larger of the remaining files. |
 | Speed | Use the highest comparable writing rate. Without a comparable rate, prefer a single processor or GPU over a split, then the smaller file. |
 | Quiet | Favor a single device and a smaller file. Use one quarter of available processor threads, rounded up and capped at four. This cannot guarantee a particular fan speed. |
-| Larger | Favor full placement, then the largest fitting file. More bytes could mean more weights, a different quantization or additional tables. File size cannot predict accuracy. |
+| Quality | Favor the deepest chat test passed, even beyond the requested questions. A focused job still has just three questions. For ties, favor full placement, then a larger file. That last choice is a guess. More bytes could mean more weights, a different quantization or additional tables. |
 
-The default thread count is half the available threads, rounded up and capped at twelve. Gauge requests at least one thread. Thread limits and memory reserves are planning rules. On a processor or shared memory, Balanced favors files using at most half of the unreserved free memory when other factors above are equal.
+The default thread count is half the available threads, rounded up and capped at twelve. Gauge requests at least one thread. Thread limits and memory reserves are planning rules.
+
+On a processor or shared memory, Balanced tries to leave half the unreserved free memory available on a first download. If none of the eligible files can do that, it prefers the smallest shortfall. On a dedicated GPU in Windows the soft target is room for the file cache during loading. The same rule applies when every loading estimate misses. A file’s eligibility and actual quote stay the same. The [regression examples](../../native/src/plan/tests.rs) use simulated 8 GiB computers with 256 MiB differences in free memory. Previously, more free memory could lead to a smaller first download because the largest file won whenever all missed the cushion.
+
+## See why two files came out in this order
+
+On 15 December 2026 UTC I reopened the same [40 saved trials](tasks.md) with the original CLI and a new build, then checked the installed Ubuntu package under WSL2. The app read a private copy of the study database and the original RTX 3060 sensors. Network access was off. The display used software rendering. No test started during the comparison. The count was still 40 and the worker lock was free afterward.
+
+| Job | Original Balanced | Revised Balanced | Latest matching writing samples in tokens/s |
+| --- | --- | --- | --- |
+| JSON extraction | Qwen3.5 9B | Qwen3.5 2B | 171.1 for 2B and 53.6 for 9B |
+| Tool requests | Qwen3.5 9B | Qwen3.5 2B | 171.1 for 2B and 84.8 for 4B |
+| Record lookup | Qwen3.5 9B | Qwen3.5 4B | 84.8 for 4B and 73.2 for Gemma 4 E4B |
+| Arithmetic | No passing file | No passing file | No comparison. Five tested files missed answers. |
+
+The speed column compares the revised top two eligible files. [Home](../desktop.png) names the other file only when both passed the requested test in matching conditions and speed decided their order. [Setup details](choice.png) opens the exact tests. In this example the 9B answered the JSON questions at 15:10 UTC. It wrote the common sample at 53.2 tokens/s. The 53.6 reading came from the next record lookup run at 15:11. Gauge uses that newer writing sample without changing the stored JSON verdict. All files wrote the same kind of short reply before any scored answers. A faster reply on this prompt cannot establish higher accuracy or a faster time on a new job.
 
 ## Two meanings of measured
 
