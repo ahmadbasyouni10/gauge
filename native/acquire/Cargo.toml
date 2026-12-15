@@ -1,0 +1,22 @@
+[package]
+name = "gauge-acquire"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+fs4 = { version = "1", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+sha2 = "0.10"
+tar = { version = "0.4.47", default-features = false }
+tempfile = "3.27"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
