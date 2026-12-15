@@ -18,6 +18,27 @@ pub use runtime::{
 use anyhow::{Result, ensure};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// A fresh, explicitly requested attempt can reuse this transfer. Keep the
+/// cause typed so a desktop action never depends on matching translated text.
+#[derive(Debug)]
+pub enum TransferError {
+    Interrupted,
+    TimedOut,
+    Corrupt,
+}
+
+impl std::fmt::Display for TransferError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Interrupted => "Download interrupted. Retry to resume.",
+            Self::TimedOut => "The download timed out. Retry to resume.",
+            Self::Corrupt => "SHA-256 mismatch. Retry to download a fresh copy.",
+        })
+    }
+}
+
+impl std::error::Error for TransferError {}
+
 #[derive(Clone, Debug)]
 pub struct Artifact {
     pub url: String,

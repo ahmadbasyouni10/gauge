@@ -18,6 +18,7 @@ export interface Status {
   fraction: number | null
   output: string
   truncated?: boolean
+  retryDownload?: boolean
   run: Run | null
   error: string | null
 }

@@ -199,7 +199,7 @@ pub(crate) fn request(
         check_cancel(cancel)?;
         // Transport errors can contain credentials, signed URLs or proxy hosts.
         let response = result.map_err(|e| match e {
-            ureq::Error::Timeout(_) => anyhow!("The download timed out. Retry to resume."),
+            ureq::Error::Timeout(_) => anyhow!(crate::TransferError::TimedOut),
             ureq::Error::Tls(_) | ureq::Error::Rustls(_) => {
                 anyhow!("TLS verification failed. Check the system clock and trusted certificates.")
             }

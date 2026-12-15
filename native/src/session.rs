@@ -156,6 +156,7 @@ pub struct Status {
     pub fraction: Option<f64>,
     pub output: String,
     pub truncated: bool,
+    pub retry_download: bool,
     pub run: Option<Run>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graph: Option<Arc<gauge_xray::Trace>>,
@@ -213,6 +214,8 @@ impl Progress {
             Ok(Outcome::Closed) => s.stage = Stage::Idle,
             Err(e) => {
                 s.stage = Stage::Failed;
+                s.retry_download =
+                    s.job == Some(Job::Test) && e.is::<gauge_acquire::TransferError>();
                 s.error = Some(e.to_string());
             }
         }
@@ -615,6 +618,23 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_failed_transfer_can_offer_a_same_quote_retry() {
+        let p = Progress::default();
+        p.lock().job = Some(Job::Test);
+        p.finish(Err(anyhow::anyhow!(gauge_acquire::TransferError::TimedOut)));
+        assert!(p.lock().retry_download);
+        p.finish(Err(anyhow::anyhow!(
+            "Download interrupted. Retry to resume."
+        )));
+        assert!(!p.lock().retry_download);
+        p.lock().job = Some(Job::Chat);
+        p.finish(Err(anyhow::anyhow!(
+            gauge_acquire::TransferError::Interrupted
+        )));
+        assert!(!p.lock().retry_download);
+    }
 
     #[test]
     fn a_cancelled_callback_cannot_publish_a_completed_graph() {

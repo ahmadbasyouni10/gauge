@@ -105,7 +105,10 @@ test('fresh profile gets a transfer quote without starting a download', async ()
 })
 
 test('a cancelled or failed transfer never becomes measured', async () => {
-  const {page, action, capture, close} = await open(browser)
+  const data = fixture()
+  data.setup.installed = false
+  data.setup.modelBytes = data.setup.model.files[0].bytes
+  const {page, action, capture, close} = await open(browser,{data})
   await action('test').click()
   await page.locator('progress[value]').waitFor()
   await capture('verifying')
@@ -115,12 +118,20 @@ test('a cancelled or failed transfer never becomes measured', async () => {
   await action('home').click()
   await action('test').click()
   await action('cancel').waitFor()
-  await page.evaluate(() => { window.stage = {stage:'failed', error:'Download interrupted. Retry to resume.'} })
+  await page.evaluate(() => { window.stage = {stage:'failed', retryDownload:true, error:'Download interrupted. Retry to resume.'} })
   await page.getByText(/Download interrupted/).waitFor()
   await capture('interrupted')
   assert.equal(await action('chat').count(), 0)
   const count = await page.evaluate(() => window.commands.filter(c => c.name === 'stop').length)
   assert.equal(count,1)
+  await page.getByRole('button',{name:'Retry download'}).click()
+  await page.locator('progress[value]').waitFor()
+  const offers = await page.evaluate(() => window.commands.filter(c=>c.name==='start').map(c=>c.args.offer))
+  assert.equal(offers.length,3)
+  assert.deepEqual(offers[2],offers[1])
+  await page.evaluate(()=>{window.stage = {stage:'failed',error:'Check free space.'}})
+  await page.getByText('Check free space.').waitFor()
+  assert.equal(await page.getByRole('button',{name:'Retry download'}).count(),0)
   await close()
 })
 

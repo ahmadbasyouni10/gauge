@@ -13,7 +13,7 @@ import { revisedBlock, tests } from './prediction.js'
 import { result } from './results.js'
 import { details, history, levels, record } from './panels.js'
 import type { Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, header, notice, progress, recommendation, working } from './views.js'
+import { chat, disconnected, header, interrupted, notice, progress, recommendation, working } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -95,7 +95,8 @@ async function refresh(restoreFocus?: string) {
         document.documentElement.dataset.ready = ''
         const title = root.querySelector('h1')
         const action = root.querySelector<HTMLButtonElement>('.primary')
-        const visible = title?.textContent === h.setup.model.title && !!action?.getBoundingClientRect().height
+        const answer = h.noGoodChat && !h.setup.blocked ? 'Don’t bother' : h.setup.model.title
+        const visible = title?.textContent === answer && !!action?.getBoundingClientRect().height
         void api.rendered(visible).then(mode => {
           if (turn !== epoch) return
           if (mode === 'display') {
@@ -348,6 +349,9 @@ async function poll(turn: number, job: Job) {
     switch (state.stage) {
       case 'failed':
         if (view === 'chat') return endChat(state.error)
+        if (job === 'test' && state.retryDownload && state.error && !smokeTrial) {
+          return show('message', interrupted(home, state.error))
+        }
         return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
       case 'idle': case 'cancelled':
         if (job === 'chat') return refresh()

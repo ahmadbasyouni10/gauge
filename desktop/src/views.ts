@@ -1,6 +1,6 @@
 import type { Home, Run } from './types.js'
 import type { Status } from './bridge.js'
-import { blocked, esc, rate, reason, time, transfer, writing } from './format.js'
+import { blocked, esc, rate, reason, size, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { grades, summary } from './results.js'
 import { changes, estimate, loadWarning, sampleWarning, tests } from './prediction.js'
@@ -50,9 +50,10 @@ function evidence(h: Home): string {
   const label = changed ? 'Same file, different settings' : r.verdict ? 'Chat test' : 'Last speed test'
   const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
   const conditions = !changed && apps ? ' · Different apps open' : ''
+  const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)}` : label
   const verdict = r.verdict && !changed && r.id === h.setup.checkRunId ? grades[r.verdict.grade] + ' · ' : ''
   return `<button class="evidence" data-action="record" data-id="${esc(r.id)}">
-    <span>${label} · ${time(r.at, true)}${conditions}</span>
+    <span>${record} · ${time(r.at, true)}${conditions}</span>
     <strong>${verdict}${rate(r.decode)} tokens/s</strong>
     <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
     <span>${esc(summary(r))}</span>
@@ -80,20 +81,21 @@ export function recommendation(h: Home): string {
   const repeated = h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
     : error ? 'Setup unavailable'
-    : exhausted ? 'Don’t bother with local chat'
+    : exhausted ? 'Local chat'
     : s.failedChecks ? 'Failed a check'
     : h.choices.selected ? 'Your selection' : 'Recommended for chat'
   const explanation = error || (exhausted
-    ? 'Every chat setup that fits here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge sends nothing.'
+    ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : warning || reason(h))
   const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']
   return `<section class="hero">
     <article class="decision">
-      <p class="kicker">${title}${repeated ? ` · ${esc(s.model.quant)}` : ''}</p>
-      <h1>${esc(s.model.title)}</h1>
+      <p class="kicker">${title}${!exhausted && repeated ? ` · ${esc(s.model.quant)}` : ''}</p>
+      <h1>${exhausted ? 'Don’t bother' : esc(s.model.title)}</h1>
       <p class="reason">${esc(explanation)}</p>
       <div class="test">
+        ${exhausted ? `<p class="note">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}</p>` : ''}
         ${error ? '' : cost}
         <div class="actions${canChat ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}">${main[1]}</button>
@@ -152,6 +154,17 @@ export function disconnected() {
     <p class="reason" role="status">The window lost contact with the worker. The model may still be using memory.</p>
     <button class="primary" data-action="end-session">Stop &amp; free memory</button>
     <p class="note">Gauge will check again until the worker stops.</p></section>`
+}
+
+export function interrupted(h: Home, error: string): string {
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
+    <h1>Download stopped</h1>
+    <p class="reason" role="alert">${esc(error)}</p>
+    <p class="note">Up to ${size(h.setup.modelBytes + h.setup.runtimeBytes)} to download. Gauge will check the file before testing.</p>
+    <div class="actions">
+      <button class="primary" data-action="test">Retry download</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div></section>`
 }
 
 export function notice(title: string, message: string, retry = false) {

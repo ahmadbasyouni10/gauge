@@ -297,7 +297,9 @@ test('a fitting list with only failed options leads to evidence and cannot sugge
   data.setup.failedChecks = data.noGoodChat = true
   data.history = [failed,{...failed, id:'other-quant',quant:'Q5_K_M'}]
   const {page,action,capture,close} = await open(browser,{data})
-  assert.match(await page.locator('.kicker').first().innerText(),/don’t bother.*Q4_K_M/i)
+  assert.equal(await page.locator('main h1').innerText(),'Don’t bother')
+  assert.match(await page.locator('.decision .note').innerText(),/Qwen3\.5 9B · Q4_K_M/)
+  assert.match(await page.locator('.evidence').innerText(),/Qwen3\.5 9B · Q4_K_M/)
   assert.match(await page.locator('.reason').innerText(),/non-private questions/)
   assert.equal(await action('chat').count(),0)
   await capture('no-good-chat')
