@@ -552,7 +552,10 @@ mod tests {
             } else {
                 vec![second.path(), saved.path()]
             };
-            assert_eq!(db.links().unwrap(), expected);
+            let linked = db.links().unwrap();
+            assert_eq!(linked.models, expected);
+            let runtimes: Vec<_> = expected.into_iter().rev().collect();
+            assert_eq!(linked.runtimes, runtimes);
         }
     }
 }
