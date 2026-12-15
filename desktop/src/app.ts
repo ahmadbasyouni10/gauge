@@ -36,7 +36,7 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
 }
 
 function fail(error: unknown, retry = false) {
-  if (smokeTrial) void api.rendered(false, true)
+  if (smokeTrial) void api.rendered(false, true, 'test')
   show('message', notice(retry ? 'Could not check this computer' : 'Could not finish', String(error), retry))
 }
 
@@ -60,7 +60,7 @@ async function refresh(restoreFocus?: string) {
           if (!trial || turn !== epoch) return
           smokeTrial = true
           if (action?.dataset.action === 'test' && h.setup.model.id === 'q25-05' && h.setup.layers === 0) action.click()
-          else void api.rendered(false, true)
+          else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
       }))
     }
@@ -70,7 +70,7 @@ async function refresh(restoreFocus?: string) {
     }
   } catch (e) {
     if (turn === epoch) fail(e, true)
-    if (turn === 1 && window.__TAURI__) void api.rendered(false)
+    if (turn === 1 && window.__TAURI__) void api.rendered(false, false, 'profile')
   }
 }
 
@@ -128,7 +128,7 @@ async function poll(turn: number, job: Job) {
         show('result', result(last))
         if (smokeTrial) requestAnimationFrame(() => {
           const visible = !!root.querySelector<HTMLButtonElement>('[data-action="chat"]')?.offsetHeight
-          void api.rendered(visible, true)
+          void api.rendered(visible, true, 'result')
         })
         return
       case 'ready':

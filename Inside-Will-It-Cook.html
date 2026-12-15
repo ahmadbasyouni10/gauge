@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3vXkZxKvMT1G9d6Qu6OerpIrmMCeikwPqNeAF6gFbMg='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-J6LmrYSeE3mF3lqu43zacdBWhNWeQLlytutNs8cRXAU='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · A local AI field guide</title>
   <style>
@@ -455,7 +455,7 @@ const book = {
       "snippet": {
         "file": "native/src/plan.rs",
         "line": 166,
-        "code": "    let machine = gauge_sensors::sample(root);\n    let db = History::open(root)?;\n    let catalog = Catalog::bundled()?;\n    let lib = Library::scan(root, &db.links()?, &catalog);\n    let history = db.list()?;\n    let home = choose(machine, &catalog, &lib, history, choices)?;"
+        "code": "    let machine = gauge_sensors::preflight(root);\n    let db = History::open(root)?;\n    let catalog = Catalog::bundled()?;\n    let lib = Library::scan(root, &db.links()?, &catalog);\n    let history = db.list()?;\n    let home = choose(machine, &catalog, &lib, history, choices)?;"
       },
       "note": "The choose function returns a proposal. Only a completed test can supply a new measurement.",
       "deeper": {
@@ -680,7 +680,7 @@ const book = {
       "snippet": {
         "file": "native/src/session.rs",
         "line": 347,
-        "code": "    let m = gauge_sensors::sample(root);\n    ensure!(\n        !m.busy,\n        \"Graphics became busy while preparing the model. Try again when the other app finishes.\"\n    );\n    let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));"
+        "code": "    let m = gauge_sensors::preflight(root);\n    ensure!(\n        !m.busy,\n        \"Graphics became busy while preparing the model. Try again when the other app finishes.\"\n    );\n    let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));"
       },
       "note": "A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes."
     },
@@ -869,8 +869,8 @@ const book = {
       "why": "Defaults start in Rust. The desktop can also supply remembered preferences, so compare matching choices when you compare the two entry points.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 183,
-        "code": "        Command::Recommend { model } => {\n            let root = gauge_local::library::app_dir()?;\n            let opts = gauge_local::plan::Choices {\n                selected: model,\n                ..Default::default()\n            };\n            let (home, _) = gauge_local::plan::build(&root, &opts)?;\n            Ok(serde_json::to_value(home)?)"
+        "line": 187,
+        "code": "        Command::Recommend {\n            model,\n            layers,\n            context,\n        } => {\n            let root = gauge_local::library::app_dir()?;\n            let opts = gauge_local::plan::Choices {\n                selected: model,\n                layers,\n                context,\n                ..Default::default()\n            };\n            let (home, _) = gauge_local::plan::build(&root, &opts)?;\n            Ok(serde_json::to_value(home)?)"
       },
       "note": "The command reads the profile and machine, then calls the same plan builder as Home. It does not start the model."
     },
@@ -881,7 +881,7 @@ const book = {
       "why": "The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 207,
+        "line": 217,
         "code": "            let bytes = home.setup.model_bytes + home.setup.runtime_bytes;\n            ensure!(\n                bytes == 0 || download,\n                \"This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use --download.\"\n            );\n            let controller = Controller::default();\n            controller.start(root, Offer::from_home(&home, Job::Test))?;"
       },
       "note": "Review the setup before adding --download. This flag allows a download for the current plan. It does not preserve a previous quote across shell commands."
@@ -907,7 +907,7 @@ const book = {
       "snippet": {
         "file": "native/src/main.rs",
         "line": 30,
-        "code": "    /// Choose a model from available memory, installed weights and local evidence.\n    Recommend {\n        #[arg(long)]\n        model: Option\u003cString>,\n    },"
+        "code": "    /// Choose a model from available memory, installed weights and local evidence.\n    Recommend {\n        #[arg(long)]\n        model: Option\u003cString>,\n        #[arg(long, requires = \"model\")]"
       },
       "edit": "Replace the documentation line above Recommend with this line.",
       "patch": "    /// Suggest a setup from memory and local tests without downloading model files.",

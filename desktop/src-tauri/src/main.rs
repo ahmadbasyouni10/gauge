@@ -129,10 +129,46 @@ fn send(app: State<'_, Desktop>, text: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn rendered(handle: AppHandle, app: State<'_, Desktop>, ready: bool, completed: bool) -> bool {
+fn rendered(
+    handle: AppHandle,
+    app: State<'_, Desktop>,
+    ready: bool,
+    completed: bool,
+    reason: Option<String>,
+) -> bool {
     match app.smoke {
         Smoke::Off => (),
-        _ if !ready => handle.exit(2),
+        _ if !ready => {
+            let status = app.worker.status();
+            let code = match reason.as_deref() {
+                Some("profile") => 10,
+                Some("busy") => 11,
+                Some("blocked") => 12,
+                Some("click") => 13,
+                Some("result") => 14,
+                Some("test") if status.error.is_none() => 15,
+                Some("test") => 16,
+                _ => 2,
+            };
+            if app.smoke == Smoke::Trial
+                && let Ok(root) = &app.profile
+            {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .open(root.join("trial-error.txt"))
+                {
+                    let _ = writeln!(
+                        f,
+                        "Step {code} · {:?} · {}",
+                        status.stage,
+                        status.error.as_deref().unwrap_or("No worker error")
+                    );
+                }
+            }
+            handle.exit(code)
+        }
         Smoke::Home => handle.exit(0),
         Smoke::Trial if !completed => return true,
         Smoke::Trial => {

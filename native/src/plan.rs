@@ -163,7 +163,7 @@ impl Runtime {
 }
 
 pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
-    let machine = gauge_sensors::sample(root);
+    let machine = gauge_sensors::preflight(root);
     let db = History::open(root)?;
     let catalog = Catalog::bundled()?;
     let lib = Library::scan(root, &db.links()?, &catalog);

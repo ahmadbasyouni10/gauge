@@ -344,7 +344,7 @@ fn execute(
     offer.check(&h)?;
     let launch = files(&library, &h.setup, p)?;
     p.check()?;
-    let m = gauge_sensors::sample(root);
+    let m = gauge_sensors::preflight(root);
     ensure!(
         !m.busy,
         "Graphics became busy while preparing the model. Try again when the other app finishes."

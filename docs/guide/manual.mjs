@@ -32,7 +32,7 @@ export function manual(excerpt) {
       what: 'One Rust function gathers the snapshot, local files and earlier measurements. The desktop and the command line share this decision.',
       why: 'The planner estimates space for weights, context and working buffers, then leaves room for other apps. Changing the context changes the budget.',
       reject: 'Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.',
-      snippet: excerpt(plan, 'let machine = gauge_sensors::sample(root)', 6),
+      snippet: excerpt(plan, 'let machine = gauge_sensors::preflight(root)', 6),
       note: 'The choose function returns a proposal. Only a completed test can supply a new measurement.',
       deeper: {
         label: 'How one model wins the recommendation',
@@ -142,7 +142,7 @@ export function manual(excerpt) {
       id: 'sensors', title: 'Check memory again after the transfer',
       what: 'After a long download the first snapshot can be stale. Gauge repeats the busy check and estimates placement again for the same layer count.',
       why: 'A game launched during a download could have claimed the memory reserved for the test.',
-      snippet: excerpt(session, 'let m = gauge_sensors::sample(root)', 6),
+      snippet: excerpt(session, 'let m = gauge_sensors::preflight(root)', 6),
       note: 'A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes.'
     },
     {
@@ -235,7 +235,7 @@ export function manual(excerpt) {
       id: 'plan', title: 'Get the same proposal from the CLI',
       what: 'With the CLI installed, run “gauge recommend” to print local hardware, the selected model and proposed settings as JSON.',
       why: 'Defaults start in Rust. The desktop can also supply remembered preferences, so compare matching choices when you compare the two entry points.',
-      snippet: excerpt('native/src/main.rs', 'Command::Recommend { model }', 8),
+      snippet: excerpt('native/src/main.rs', 'Command::Recommend {', 'Ok(serde_json::to_value(home)?)'),
       note: 'The command reads the profile and machine, then calls the same plan builder as Home. It does not start the model.'
     },
     {

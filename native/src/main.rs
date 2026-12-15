@@ -31,6 +31,10 @@ enum Command {
     Recommend {
         #[arg(long)]
         model: Option<String>,
+        #[arg(long, requires = "model")]
+        layers: Option<u32>,
+        #[arg(long, default_value_t = 4096)]
+        context: u32,
     },
     /// Test one verified model, save its measurements and unload it.
     Test {
@@ -180,10 +184,16 @@ impl Workload {
 
 fn execute(command: Command) -> Result<Value> {
     match command {
-        Command::Recommend { model } => {
+        Command::Recommend {
+            model,
+            layers,
+            context,
+        } => {
             let root = gauge_local::library::app_dir()?;
             let opts = gauge_local::plan::Choices {
                 selected: model,
+                layers,
+                context,
                 ..Default::default()
             };
             let (home, _) = gauge_local::plan::build(&root, &opts)?;
@@ -282,6 +292,7 @@ fn execute(command: Command) -> Result<Value> {
             timeout,
             profile,
         } => {
+            let _lease = gauge_local::session::lease(&gauge_local::library::app_dir()?)?;
             let flags = workload.flags()?;
             let exe = runtime_dir.join(machine::program("llama-bench"));
             ensure!(exe.is_file(), "llama-bench missing in runtime directory");

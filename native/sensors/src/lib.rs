@@ -102,9 +102,68 @@ pub fn sample(data_root: &Path) -> Machine {
     }
 }
 
+/// The first compositor frame can spike a GPU counter for one sample. Never
+/// wait out a recognized game. For other loads, require a quiet reading before
+/// allowing work and return the most recent memory budget.
+pub fn preflight(root: &Path) -> Machine {
+    confirm_activity(sample(root), || {
+        thread::sleep(std::time::Duration::from_millis(500));
+        sample(root)
+    })
+}
+
+fn confirm_activity(mut m: Machine, mut read: impl FnMut() -> Machine) -> Machine {
+    for _ in 0..3 {
+        if !m.busy || m.apps.iter().any(|app| app == "game") {
+            break;
+        }
+        m = read();
+    }
+    m
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transient_graphics_highs_are_rechecked_but_games_and_continuous_load_block() {
+        let mut high = Machine {
+            at: 1,
+            platform: "fixture".into(),
+            arch: "test".into(),
+            cpu: "test".into(),
+            threads: 4,
+            ram_total: 4096,
+            ram_available: Some(2048),
+            disk_available: None,
+            unified: false,
+            gpus: vec![],
+            apps: vec![],
+            busy: true,
+        };
+        let quiet = Machine {
+            at: 2,
+            ram_available: Some(1024),
+            busy: false,
+            ..high.clone()
+        };
+        let latest = confirm_activity(high.clone(), || quiet.clone());
+        assert!(!latest.busy);
+        assert_eq!(latest.ram_available, Some(1024));
+        let mut count = 0;
+        assert!(
+            confirm_activity(high.clone(), || {
+                count += 1;
+                high.clone()
+            })
+            .busy
+        );
+        assert_eq!(count, 3);
+        high.apps.push("game".into());
+        assert!(confirm_activity(high, || panic!("a game requires no second opinion")).busy);
+        assert!(!confirm_activity(quiet, || panic!("fast path unexpectedly stalled")).busy);
+    }
 
     #[test]
     #[ignore = "read-only check of the local machine, run explicitly"]
