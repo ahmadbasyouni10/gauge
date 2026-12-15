@@ -30,3 +30,13 @@ Bulk cache scanning across an entire disk would make the first minute and the pr
 ## What a time estimate means
 
 First-use planning allowances are explicit assumptions. Budget 15 s for initialization, file size divided by 0.25 GiB/s for verification and loading, then 128 tokens at 15 tokens/s for a fully accelerated run or 3 tokens/s otherwise. Round up to a minute and show the assumptions on request. Download time is additional. A matching measured wall time replaces the allowance. These defaults cannot predict a slow disk or guarantee throughput.
+
+## Which motion belongs
+
+We dropped the tinted flat surface, a periodic wave, the duplicated free-memory calculation and a graphic that sent slider motion away from the selected device. The [solver](research/fluid.md) reacts to a change in volume and retains momentum. The shader refracts the actual chassis under the surface. A 2D fallback draws the same heights. Shared-memory computers use one vessel. What the driver does not report stays unknown.
+
+The first sample does not pretend to be a utilization graph. The view waits for a second reading. Sensor labels keep their positions between phases. A [replay](research/trace.md) can mark token arrivals only when the count sequence covers every token. It otherwise labels chunks. The loader can report progress, not the route through a particular disk cache or bus. Show that route only as an illustration. No speculative PCIe throughput, thermal throttling, RPM or noise values.
+
+[Manual placement](research/local-splits.md) is available inside Inspect memory. It cannot launch a download. The automatic plan remains the default. A failed memory budget spills and disables the proposed setup. Keep the GPU on the right of the slider to match the direction an increasing slider moves.
+
+Keep [X-ray](research/xray.md) separate from timing. A callback can stall every operation. It also loads native code, so it runs in a child, checks the release and emits only shape, operation and location metadata. A buffer location is not a kernel profile. There is no reason to keep tens of thousands of callback records in a speed result.
