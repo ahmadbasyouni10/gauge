@@ -27,3 +27,11 @@ No telemetry by default. Never publish a path, username, serial number, key or h
 ## Working rules
 
 Use the assigned worktree. Do not push, install system-wide tools, run workloads on the GPU or edit another contributor's files. The integration owner handles hardware experiments and publishing. Reference material is for research. Do not copy another product's assets. A reviewer can veto a screen. Capture the application, compare it with the references and fix the weakest three details.
+
+## Palette and rhythm for the desktop
+
+The dark canvas is dry graphite #131516 with a #101213 header and #1b1e20 work surface. The raised control is #272b2d, etched rules #363b3e. Text is #f4f4ed, secondary #b7bdbe, captions #969f9f. The one active ink is cadmium #ffad55, down state #f39a42 and ink on it #211407. A fault uses #ff8674 plus a written reason. Light surfaces are #f5f4ef, #fdfcf8, #edece6, #e6e5de with #cfcec6 rules, #1b1e20, #484e50 and #606765 text. Light active ink #924000, fill #ffad55, fault #a83626. Changes in measured heat may shift the instrument's amber toward copper. Never use green or red alone for a verdict. Chassis shading is material illustration and must not encode a measurement.
+
+Use the bundled Inter font, weight 440 for prose, 550 for controls, 620 for headlines. Measurements use Inter tabular numerals. Machine legends can use the platform monospace at 12 px. Keep the reading column near 52 characters. Window frame 64 px, 32 px gutters at desktop widths, 16 px on narrow screens. Content bounded at 1280 px. On a small viewport prioritize the answer and primary action before the figure. Use 2 px offset focus rings. Every control must work by keyboard. Updating measurements reserve space. Use native range semantics and arrow keys. Reflow at 200% zoom.
+
+Motion changes the reading, the physical response, or the focus. No decorative sweep. No interpolation of sensor labels. Freeze complex drawing while timing, capture the source samples and offer replay. Never infer fan speed from load or a wall-clock timer. Missing sensors produce a still drawing with a clear text alternative. The developer panel labels every simulation.
