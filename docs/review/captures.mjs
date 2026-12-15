@@ -19,7 +19,6 @@ export const supplemental = {
     'local-review-fixture': 'An installed alternative to the new download',
     'local-review-small-fixture': 'Installed alternative in a narrow window',
     'local-review-ready-fixture': 'New offer for the installed copy',
-    'interrupted-local-fixture': 'Review a saved copy after a network interruption',
     'memory-reading-unavailable-fixture': 'Check for available memory on a narrow screen',
     'local-review-changed-fixture': 'Installed copy no longer available',
     'pass-before-speed': 'Earlier Quick pass still shown after a speed-only test',
@@ -53,6 +52,7 @@ export const supplemental = {
   'setup-details': { 'system-load': 'Memory to load the file' },
   'test-history-and-import': { thresholds: 'Results near the speed thresholds' },
   'saved-test': { 'review-record': 'Review a previously tested file' },
+  'download-and-verification': { 'interrupted-local-fixture': 'Review a saved copy after a network interruption' },
   'test-in-progress': { 'job-checking-small-fixture': 'Checking JSON answers in a narrow window' },
   'test-result': {
     finished: 'Writing sample complete',

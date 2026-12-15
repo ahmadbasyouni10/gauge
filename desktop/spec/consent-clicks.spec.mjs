@@ -51,6 +51,14 @@ for (const route of ['reset','local-review']) {
       const trigger = action(route)
       await trigger.waitFor()
       const before = await launches(page)
+      // Listen before the guard runs on document. If a layout change moves the
+      // second control away, this is no longer exercising the critical path.
+      await page.evaluate(()=>{
+        window.hits=[]
+        window.addEventListener('click',e=>window.hits.push(
+          [e.target.closest('button')?.dataset.action,e.detail]
+        ),true)
+      })
       // In this layout the middle of Check alternatives becomes Download & test.
       // The start of the review link becomes Try it in chat.
       const at = fromResult ? {} : {position:{x:28,y:10}}
@@ -65,6 +73,9 @@ for (const route of ['reset','local-review']) {
         await page.waitForTimeout(100)
         await page.mouse.click(x,y)
       }
+      assert.deepEqual(await page.evaluate(()=>window.hits),[
+        [route,1],[fromResult ? 'test' : 'chat',gesture==='double click' ? 2 : 1],
+      ])
       assert.deepEqual(await launches(page),before)
       const target = action(fromResult ? 'test' : 'chat')
       assert.equal(await target.innerText(),fromResult ? 'Download & test' : 'Try it in chat')

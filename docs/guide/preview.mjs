@@ -505,6 +505,11 @@ async function inspect(width, height, thorough) {
     for(let i=0;i<5;i++) {
       await visit('review/'+i)
       await checkSources(page.locator('article'))
+        if (i===4) {
+          const commands = await page.locator('pre.command').innerText()
+          assert.match(commands, /pnpm --dir desktop run check\npnpm --dir desktop run build\n/)
+          assert.match(commands, /\$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop\/spec\/home.spec.mjs/)
+        }
       await check('edit-'+i)
     }
   }
