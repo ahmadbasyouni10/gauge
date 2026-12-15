@@ -41,6 +41,7 @@ test('the fresh CPU trial clicks the indicated file and declines an excessive of
   for (const modelBytes of [5_681_000_000, 6_000_000_001, 0]) {
     const fresh = structuredClone(data)
     fresh.history = []
+    fresh.machine.apps = ['browser','voice chat']
     Object.assign(fresh.setup, {bundledCpu:true, backend:'cpu', gpu:null, layers:0, runtimeBytes:0,
       installed:modelBytes===0, modelBytes, last:null, runtimeId:'b13171-win-static-'+'1'.repeat(64)})
     const {page, close} = await open(browser, {smoke:'defaultTrial', data:fresh})
@@ -53,6 +54,7 @@ test('the fresh CPU trial clicks the indicated file and declines an excessive of
       await page.locator('[data-action=cancel]').waitFor()
       assert.equal(steps.length,1)
       const {offer} = steps[0].args
+      assert.deepEqual(offer.apps, fresh.machine.apps)
       assert.equal(offer.model, fresh.setup.model.id)
       assert.equal(offer.modelBytes, modelBytes)
       assert.equal(offer.choices.selected,null)
@@ -64,8 +66,10 @@ test('the fresh CPU trial clicks the indicated file and declines an excessive of
 
 test('the existing trial route still presses Test once', async () => {
   const {page, close} = await open(browser, {smoke: 'trial', data})
-  assert.deepEqual(await page.evaluate(() =>
-    window.commands.filter(c => c.name === 'start').map(c => c.args.offer.job)), ['test'])
+  const offers = await page.evaluate(() =>
+    window.commands.filter(c => c.name === 'start').map(c => c.args.offer))
+  assert.deepEqual(offers.map(offer => offer.job), ['test'])
+  assert.deepEqual(offers[0].apps, data.machine.apps)
   await close()
 })
 

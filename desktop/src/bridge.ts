@@ -42,7 +42,7 @@ export const api = {
     call<Proposal>('suggest', {editId, target, snippet}),
   sample: () => call<Machine>('sample'),
   start: (h: Home, job: Job) => call<void>('start', { offer: {
-    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,
+    choices: h.choices, apps: h.machine.apps, model: h.setup.model.id, backend: h.setup.backend,
     identity: h.setup.model.files.map(file => file.sha256).join('.'),
     gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,

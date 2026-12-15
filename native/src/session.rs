@@ -36,6 +36,7 @@ pub enum Job {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Offer {
     choices: Choices,
+    apps: Vec<String>,
     model: String,
     identity: String,
     backend: String,
@@ -56,6 +57,7 @@ impl Offer {
         let s = &h.setup;
         Self {
             choices: h.choices.clone(),
+            apps: h.machine.apps.clone(),
             model: s.model.id.clone(),
             identity: s.model.identity(),
             backend: s.backend.clone(),
@@ -94,6 +96,25 @@ impl Offer {
             && self.runtime.starts_with("b13171-win-static-")
     }
 
+    // The sensor returns distinct categories. Order alone cannot change the
+    // workload, but a new category can invalidate the speed comparison.
+    fn check_activity(&self, machine: &gauge_sensors::Machine) -> Result<()> {
+        ensure!(
+            !machine.unavailable,
+            "Gauge couldn’t check current activity. Check the setup again."
+        );
+        ensure!(
+            !machine.busy,
+            "A game or heavy graphics workload is running. Try again when it finishes."
+        );
+        ensure!(
+            self.apps.len() == machine.apps.len()
+                && machine.apps.iter().all(|app| self.apps.contains(app)),
+            "Open apps changed. Check the recommendation again."
+        );
+        Ok(())
+    }
+
     /// Reject the initial quote before asking for transfer permission.
     /// The worker checks it again with fresh resources before doing any work.
     pub fn check(&self, h: &Home) -> Result<()> {
@@ -110,10 +131,7 @@ impl Offer {
                 && s.runtime_bytes <= self.runtime_bytes,
             "The available setup changed. Check the revised recommendation before starting."
         );
-        ensure!(
-            !h.machine.busy,
-            "A game or heavy graphics workload is running. Try again when it finishes."
-        );
+        self.check_activity(&h.machine)?;
         if let Some(block) = s.blocked.as_deref() {
             if let Some(package) = plan::linux_package(block) {
                 bail!("Missing {block}. On Ubuntu, install {package} and check again.");
@@ -438,10 +456,7 @@ fn execute(
     p.check()?;
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
-    ensure!(
-        !m.busy,
-        "Graphics became busy while preparing the model. Try again when the other app finishes."
-    );
+    offer.check_activity(&m)?;
     let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));
     ensure!(
         check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,
@@ -698,9 +713,47 @@ mod tests {
     fn fixture() -> Home {
         let temp = tempfile::tempdir().unwrap();
         let mut home = plan::build(temp.path(), &Choices::default()).unwrap().0;
+        home.machine.unavailable = false;
         home.machine.busy = false;
         home.setup.blocked = None;
         home
+    }
+
+    #[test]
+    fn every_job_checks_the_quoted_apps_before_transfer_and_again_before_loading() {
+        let mut h = fixture();
+        h.setup.installed = true;
+        h.setup.model_bytes = 0;
+        h.setup.runtime_bytes = 0;
+        h.setup.bundled_cpu = false;
+        let apps = vec!["browser".to_owned(), "voice chat".to_owned()];
+        h.machine.apps = apps.clone();
+        for offer in [
+            Offer::from_home(&h, Job::Test),
+            Offer::from_home(&h, Job::Test).speed_only(),
+            Offer::from_home(&h, Job::Chat),
+            Offer::from_home(&h, Job::Xray),
+        ] {
+            h.machine.apps = apps.clone();
+            h.machine.apps.reverse();
+            offer.check(&h).unwrap();
+            for changed in [
+                vec!["browser"],
+                vec!["browser", "rendering"],
+                vec!["browser", "voice chat", "rendering"],
+            ] {
+                h.machine.apps = changed.into_iter().map(str::to_owned).collect();
+                let error = offer.check(&h).unwrap_err().to_string();
+                assert!(error.contains("Open apps changed"));
+                let after = offer.check_activity(&h.machine).unwrap_err().to_string();
+                assert_eq!(after, error);
+            }
+        }
+        h.machine.apps.clear();
+        let quiet = Offer::from_home(&h, Job::Test);
+        quiet.check(&h).unwrap();
+        h.machine.unavailable = true;
+        assert!(quiet.check_activity(&h.machine).is_err());
     }
 
     #[test]
@@ -856,11 +909,15 @@ mod tests {
 
     #[test]
     fn unknown_instructions_never_reach_the_worker() {
-        let raw = json!({
-            "choices": {}, "model":"q35-9","identity":"x","gpu":null, "backend":"cpu",
-            "layers":0, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "job":"test",
-            "path":"not allowed"
+        let mut raw = json!({
+            "choices": {}, "apps":[], "model":"q35-9","identity":"x","gpu":null, "backend":"cpu",
+            "layers":0, "threads":4, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "job":"test"
         });
+        assert!(serde_json::from_value::<Offer>(raw.clone()).is_ok());
+        let mut extra = raw.clone();
+        extra["path"] = json!("not allowed");
+        assert!(serde_json::from_value::<Offer>(extra).is_err());
+        raw.as_object_mut().unwrap().remove("apps");
         assert!(serde_json::from_value::<Offer>(raw).is_err());
         assert!(serde_json::from_value::<Choices>(json!({"url":"https://example.org"})).is_err());
     }
