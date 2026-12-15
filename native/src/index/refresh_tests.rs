@@ -138,6 +138,96 @@ fn seven_days_means_calendar_days_with_both_counts_present() {
 }
 
 #[test]
+fn truncated_or_rewritten_activity_cannot_replace_a_valid_comparison() -> Result<()> {
+    let (_dir, db) = profile();
+    let token = AtomicBool::new(false);
+    let publish = |data: &Value| {
+        update(&db, &token, |url, _| {
+            if url.ends_with("activity.json") {
+                return Ok(data.to_string());
+            }
+            file(url)
+        })
+    };
+    publish(&samples())?;
+    for case in 0..4 {
+        let mut data = samples();
+        data["asOf"] = json!("2026-12-15T08:00:00Z");
+        match case {
+            0 => data["days"] = json!([data["days"][2]]),
+            1 => data["days"][0]["likes"]["A/one"] = json!(999),
+            2 => data["days"][2]["stars"] = json!({}),
+            _ => data["days"][2]["likes"] = json!({"B/new":3}),
+        }
+        let result = publish(&data)?;
+        assert!(!result.cache.activity_current, "case {case}");
+        let saved = current(&db)?;
+        assert_eq!(saved.trends.likes["A/one"].from, 4);
+        assert_eq!(saved.trends.likes["A/one"].to, 7);
+        assert_eq!(saved.trends.stars["T/tool"].to, 49);
+    }
+    let mut retry = samples();
+    retry["asOf"] = json!("2026-12-15T08:15:00Z");
+    retry["days"][2]["likes"]["A/one"] = json!(6);
+    retry["days"][2]["likes"]["C/past"] = json!(9);
+    let result = publish(&retry)?;
+    assert!(result.cache.activity_current);
+    assert_eq!(result.trends.likes["A/one"].to, 6);
+    assert_eq!(result.trends.likes["C/past"].to, 9);
+    Ok(())
+}
+
+#[test]
+fn only_new_observations_can_evict_days_from_the_rolling_window() {
+    let window = |first, last| {
+        let days: Vec<_> = (first..=last)
+            .map(|n| {
+                let day = time::Date::from_ordinal_date(2025, n).unwrap().to_string();
+                json!({"day":day,"likes":{"A/one":n},"stars":{}})
+            })
+            .collect();
+        let date = days.last().unwrap()["day"].as_str().unwrap();
+        let activity: Activity = serde_json::from_value(
+            json!({"schema":1, "asOf":format!("{date}T07:00:00Z"), "days": days}),
+        )
+        .unwrap();
+        activity.trends(OffsetDateTime::now_utc()).unwrap();
+        activity
+    };
+    let old = window(1, 35);
+    assert!(window(1, 35).extends(&old));
+    assert!(window(2, 36).extends(&old));
+    assert!(window(36, 70).extends(&old));
+    assert!(!window(3, 36).extends(&old));
+
+    // An offline reader can miss both a retry and the next day's append.
+    let mut merged = serde_json::to_value(window(2, 36)).unwrap();
+    merged["days"][33]["likes"]["A/one"] = json!(0);
+    merged["days"][33]["stars"]["T/tool"] = json!(3);
+    let merged: Activity = serde_json::from_value(merged).unwrap();
+    assert!(merged.extends(&old));
+    assert!(old.trends(time::OffsetDateTime::UNIX_EPOCH).is_err());
+    assert!(old.validate().is_ok());
+}
+
+#[test]
+fn a_mismatched_activity_date_cannot_claim_freshness_or_block_recovery() -> Result<()> {
+    let (_dir, db) = profile();
+    let token = AtomicBool::new(false);
+    update(&db, &token, |url, _| file(url))?;
+    let mut saved: Value = serde_json::from_str(&db.read_index(CACHE)?.unwrap())?;
+    saved["activity"]["days"][2]["day"] = json!("2026-12-14");
+    db.write_index(CACHE, &saved.to_string(), || Ok(()))?;
+    let snapshot = current(&db)?;
+    assert!(!snapshot.cache.activity_current);
+    assert_eq!(snapshot.trends.captures, 0);
+    let fixed = update(&db, &token, |url, _| file(url))?;
+    assert!(fixed.cache.activity_current);
+    assert_eq!(fixed.trends.likes["A/one"].from, 4);
+    Ok(())
+}
+
+#[test]
 fn no_unexpected_host_scheme_command_or_invisible_label() {
     let reviewed = Reviewed::bundled().unwrap();
     assert!(reviewed.contains_link("https://huggingface.co/Qwen/Qwen3.5-9B"));
@@ -162,6 +252,51 @@ fn no_unexpected_host_scheme_command_or_invisible_label() {
     let mut invalid = reviewed;
     invalid.families.families[0].license = "other".into();
     assert!(invalid.validate().is_err());
+}
+
+#[test]
+fn source_cards_cannot_turn_documentation_links_into_downloads() {
+    let mut reviewed = Reviewed::bundled().unwrap();
+    let model = reviewed.catalog.get("q4-35").unwrap();
+    let weights = model.url(&model.files[1]);
+    assert!(reviewed.contains_link(&super::super::file_link(model)));
+    for url in [
+        weights.as_str(),
+        "https://huggingface.co/a/b/resolve/main/file",
+        "https://github.com/a/b/RAW/main/archive",
+        "https://github.com/a/b/releases/download/v1/asset",
+        "https://github.com/a/b/releases//download/v1/asset",
+        "https://github.com/a/b/releases/latest/download/asset",
+        "https://github.com/a/b/archive/refs/heads/main.zip",
+        "https://github.com/user-attachments/files/1234/binary",
+        "https://huggingface.co/a/b/model.GGUF#source",
+    ] {
+        reviewed.directory.tools[0].links[0].url = url.into();
+        assert!(!reviewed.contains_link(url), "{url}");
+        assert!(reviewed.validate().is_err(), "{url}");
+    }
+}
+
+#[test]
+fn supported_tool_ids_stay_bound_to_their_clients_and_engine() {
+    let reviewed = Reviewed::bundled().unwrap();
+    for id in ["aider", "opencode", "llama-cpp"] {
+        for field in ["name", "repo"] {
+            let mut invalid = reviewed.clone();
+            let tool = invalid
+                .directory
+                .tools
+                .iter_mut()
+                .find(|t| t.id == id)
+                .unwrap();
+            if field == "name" {
+                tool.name = "Different project".into();
+            } else {
+                tool.repo = Some("other/project".into());
+            }
+            assert!(invalid.validate().is_err(), "{id} {field}");
+        }
+    }
 }
 
 #[test]

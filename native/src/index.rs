@@ -105,7 +105,34 @@ fn source_link(url: &str) -> bool {
     else {
         return false;
     };
-    url.len() <= 640
+    if url.len() > 640 || path.starts_with('/') || path.contains("//") {
+        return false;
+    }
+    // A source card opens documentation in a browser. Artifact downloads
+    // belong to the separately quoted and verified acquisition path.
+    let route = url
+        .split('#')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let route = route.trim_end_matches('/');
+    let download = route.contains("/raw/")
+        || route.contains("/resolve/")
+        || route.contains("/releases/download/")
+        || route.contains("/releases/latest/download/")
+        || route.contains("/user-attachments/files/")
+        || [
+            ".gguf",
+            ".safetensors",
+            ".exe",
+            ".msi",
+            ".dmg",
+            ".zip",
+            ".tar.gz",
+        ]
+        .into_iter()
+        .any(|suffix| route.ends_with(suffix));
+    !download
         && matches!(
             host,
             "huggingface.co"
@@ -135,7 +162,6 @@ fn source_link(url: &str) -> bool {
                 | "www.swebench.com"
                 | "www.tbench.ai"
         )
-        && !path.starts_with('/')
         && path.split('/').all(|s| !matches!(s, "." | ".."))
         && path
             .bytes()
@@ -207,17 +233,26 @@ impl Reviewed {
                 "Invalid tool entry."
             );
         }
-        for (name, kind) in [
-            ("llama-cpp", Kind::Runtime),
-            ("aider", Kind::Harness),
-            ("opencode", Kind::Harness),
+        // These IDs carry local capabilities and measurements. Updating a
+        // description must never transfer that evidence to another project.
+        for (id, kind, name, project) in [
+            (
+                "llama-cpp",
+                Kind::Runtime,
+                "llama.cpp",
+                "ggml-org/llama.cpp",
+            ),
+            ("aider", Kind::Harness, "Aider", "Aider-AI/aider"),
+            ("opencode", Kind::Harness, "OpenCode", "anomalyco/opencode"),
         ] {
             ensure!(
-                self.directory
-                    .tools
-                    .iter()
-                    .any(|t| t.id == name && t.kind == kind),
-                "Missing a supported tool."
+                self.directory.tools.iter().any(|t| {
+                    t.id == id
+                        && t.kind == kind
+                        && t.name == name
+                        && t.repo.as_deref() == Some(project)
+                }),
+                "Missing or misidentified supported tool."
             );
         }
         for item in &self.families.families {

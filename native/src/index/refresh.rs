@@ -96,11 +96,14 @@ impl Stored {
         })
     }
 
-    fn snapshot(self) -> Snapshot {
+    fn snapshot(mut self) -> Snapshot {
         let trends = self
             .activity
             .and_then(|x| x.trends(OffsetDateTime::now_utc()).ok())
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                self.cache.activity_current = false;
+                Trends::default()
+            });
         Snapshot {
             cache: self.cache,
             reviewed: self.reviewed,
@@ -179,11 +182,14 @@ fn update(
 
     // Independent, optional observations. Missing popularity must not block
     // a reviewed model update, nor erase an older usable comparison.
+    // A local clock adjustment can hide a valid snapshot temporarily.
+    // It must not discard the saved history or permit an older replacement.
+    let previous = old.activity.filter(|a| a.validate().is_ok());
     let activity = fetch(&format!("{RAW}/gauge-activity/activity.json"), 768 * KIB)
         .ok()
         .and_then(|body| serde_json::from_str::<Activity>(&body).ok())
         .filter(|a| a.trends(OffsetDateTime::now_utc()).is_ok())
-        .filter(|a| old.activity.as_ref().is_none_or(|prior| a.extends(prior)));
+        .filter(|a| previous.as_ref().is_none_or(|prior| a.extends(prior)));
     let next = Stored {
         bindings,
         cache: Cache {
@@ -192,7 +198,7 @@ fn update(
             activity_current: activity.is_some(),
         },
         reviewed,
-        activity: activity.or(old.activity),
+        activity: activity.or(previous),
     };
     let payload = serde_json::to_string(&next)?;
     check()?;

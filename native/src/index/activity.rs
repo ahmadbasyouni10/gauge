@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use time::{Date, Duration, OffsetDateTime};
 
+const MAX_DAYS: usize = 35;
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Activity {
@@ -12,7 +14,7 @@ pub(super) struct Activity {
     days: Vec<Daily>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Daily {
     day: String,
@@ -52,20 +54,42 @@ fn changes(from: &BTreeMap<String, u32>, to: &BTreeMap<String, u32>) -> BTreeMap
 
 impl Activity {
     pub(super) fn extends(&self, old: &Self) -> bool {
-        self.timestamp().ok() >= old.timestamp().ok()
-            && self.days.last().map(|d| &d.day) >= old.days.last().map(|d| &d.day)
+        let Some(last) = old.days.last() else {
+            return true;
+        };
+        let (Ok(incoming), Ok(prior)) = (self.timestamp(), old.timestamp()) else {
+            return false;
+        };
+        // The publisher appends observed days, evicting only the oldest
+        // excess. A new timestamp alone cannot replace a week of history.
+        let overlap = self.days.partition_point(|d| d.day <= last.day);
+        let added = self.days.len() - overlap;
+        let keep = old.days.len().min(MAX_DAYS.saturating_sub(added));
+        incoming >= prior
+            && overlap == keep
+            && self.days[..overlap]
+                .iter()
+                .zip(&old.days[old.days.len() - keep..])
+                .all(|(new, prior)| {
+                    if prior.day != last.day {
+                        return new == prior;
+                    }
+                    // A retry on the last observed day may change a count or
+                    // fill a gap, even if we next check several days later.
+                    new.day == prior.day
+                        && prior.likes.keys().all(|k| new.likes.contains_key(k))
+                        && prior.stars.keys().all(|k| new.stars.contains_key(k))
+                })
     }
-    pub(super) fn timestamp(&self) -> Result<OffsetDateTime> {
+    fn timestamp(&self) -> Result<OffsetDateTime> {
         date(&self.as_of)
     }
 
-    pub(super) fn trends(&self, now: OffsetDateTime) -> Result<Trends> {
+    pub(super) fn validate(&self) -> Result<OffsetDateTime> {
         let as_of = self.timestamp()?;
         ensure!(
-            self.schema == 1
-                && (1..=35).contains(&self.days.len())
-                && as_of <= now + Duration::minutes(10),
-            "Unknown or future activity snapshot."
+            self.schema == 1 && (1..=MAX_DAYS).contains(&self.days.len()),
+            "Unknown activity snapshot."
         );
         let mut previous = None;
         for entry in &self.days {
@@ -86,6 +110,18 @@ impl Activity {
             );
             previous = Some(day);
         }
+        ensure!(
+            previous == Some(as_of.date()),
+            "The activity date must match the latest observation."
+        );
+        Ok(as_of)
+    }
+
+    pub(super) fn trends(&self, now: OffsetDateTime) -> Result<Trends> {
+        ensure!(
+            self.validate()? <= now + Duration::minutes(10),
+            "Future activity snapshot."
+        );
         let mut out = Trends {
             captures: self.days.len(),
             ..Default::default()
