@@ -19,8 +19,10 @@
 
 The [SQLite transaction](../../native/src/history.rs) saves a small summary and a separate replay under the same test ID. The immediate CLI result and completed desktop status can carry `trace`. A history list carries only `hasTrace`. Request one saved trace with `History::trace(id)`. Each replay is limited to 3,072 sensor samples, 512 loading events, 512 output arrivals per series and 1 MiB of JSON. No prompt, response, path, process name or log line is stored in the replay.
 
+For recorded GPU tests, [the launcher](../../native/runner/src/launch.rs) requests verbosity 4 because b13171 [routes loader messages](https://github.com/ggml-org/llama.cpp/blob/b13171/common/log.cpp#L514-L532) above the [default server threshold](https://github.com/ggml-org/llama.cpp/blob/b13171/common/log.h#L22-L29). The private stderr reader extracts the final offload fraction and discards the text. It ignores the adjacent count of repeating layers. Individual expert overrides require [debug logging](https://github.com/ggml-org/llama.cpp/blob/b13171/src/llama-model-loader.cpp#L1284-L1305), so the replay keeps expert placement as requested only.
+
 ## Measuring the observer
 
-Set `GAUGE_TRACE=0` for the control process. This skips the sampler, replay storage and [per-token timing request](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md#L558). Set `GAUGE_TRACE=1` or leave it unset for a recorded trial. Both use the same fixed prompt, seed, token limit, cache policy and final llama.cpp rates.
+Set `GAUGE_TRACE=0` for the control process. This skips the sampler, extra loader diagnostics, replay storage and [per-token timing request](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md#L558). Set `GAUGE_TRACE=1` or leave it unset for a recorded trial. Both use the same fixed prompt, seed, token limit, cache policy and final llama.cpp rates.
 
 Pin the model, device, runtime, context, cache, threads and placement. Hold foreground load and desktop view constant. Alternate control and recorded order across pairs. Report each rate and the relative change in generation speed, including uncertainty. Check the GUI separately from a CLI-only comparison. A replay that plays smoothly after a run cannot establish the cost of measurement during the run.

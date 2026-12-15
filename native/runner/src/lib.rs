@@ -113,10 +113,29 @@ fn nonce() -> Result<String> {
 }
 
 pub fn start(spec: &Launch, cancel: &AtomicBool, progress: &dyn Fn(Event)) -> Result<Server> {
+    launch_server(spec, cancel, progress, false)
+}
+
+/// Request the loader's offload report for an instrumented writing test.
+/// Ordinary chats keep the server's quieter log level.
+pub fn start_with_placement(
+    spec: &Launch,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(Event),
+) -> Result<Server> {
+    launch_server(spec, cancel, progress, true)
+}
+
+fn launch_server(
+    spec: &Launch,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(Event),
+    placement: bool,
+) -> Result<Server> {
     check_cancel(cancel)?;
     let key = nonce()?;
     let alias = format!("gauge-{}", nonce()?);
-    let mut cmd = launch::command(spec, cancel, &key, &alias)?;
+    let mut cmd = launch::command(spec, cancel, &key, &alias, placement)?;
     check_cancel(cancel)?;
     let mut child = Owned::launch(&mut cmd)?;
     let diagnostics = Diagnostics::attach(&mut child)?;

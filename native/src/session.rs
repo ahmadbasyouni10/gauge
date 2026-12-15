@@ -379,8 +379,13 @@ fn execute(
         return Ok(None);
     }
     let recorder = Recorder::start(offer.job, sampled_at, root, &m, &launch);
+    let launch_server = if recorder.is_some() && launch.layers > 0 {
+        gauge_runner::start_with_placement
+    } else {
+        gauge_runner::start
+    };
     let start = Instant::now();
-    let mut server = gauge_runner::start(&launch, &p.cancelled, &|event| {
+    let mut server = launch_server(&launch, &p.cancelled, &|event| {
         if let Some(record) = &recorder {
             record.event(&event);
         }

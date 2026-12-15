@@ -131,6 +131,7 @@ pub(super) fn command(
     cancel: &AtomicBool,
     key: &str,
     alias: &str,
+    placement: bool,
 ) -> Result<Command> {
     ensure!(spec.model.is_file(), "The verified model is missing.");
     ensure!(
@@ -197,6 +198,11 @@ pub(super) fn command(
         .arg(spec.threads.to_string())
         .arg("--gpu-layers")
         .arg(spec.layers.to_string());
+    if placement {
+        // b13171 maps the loader's GGML info messages to trace (4).
+        // The normal server threshold (3) suppresses the offload report.
+        cmd.args(["--verbosity", "4"]);
+    }
     if spec.layers == 0 {
         cmd.args(["--no-kv-offload", "--no-op-offload"]);
     }
@@ -375,9 +381,22 @@ mod tests {
             gpu: None,
         };
         let cancel = AtomicBool::new(false);
-        let cmd = command(&spec, &cancel, "fixture-key", "alias").unwrap();
+        let cmd = command(&spec, &cancel, "fixture-key", "alias", false).unwrap();
         let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
         assert!(!args.contains(&"fixture-key"));
+        assert!(!args.contains(&"--verbosity"));
+        let traced = command(&spec, &cancel, "fixture-key", "alias", true).unwrap();
+        let traced_args: Vec<_> = traced.get_args().map(|v| v.to_str().unwrap()).collect();
+        assert!(
+            traced_args
+                .windows(2)
+                .any(|pair| pair == ["--verbosity", "4"])
+        );
+        assert!(
+            !traced_args
+                .iter()
+                .any(|arg| matches!(*arg, "--log-file" | "--log-verbosity" | "--verbose"))
+        );
         assert!(
             cmd.get_envs()
                 .any(|(k, v)| k == "LLAMA_API_KEY" && v.unwrap() == "fixture-key")
@@ -408,11 +427,19 @@ mod tests {
             assert!(args.contains(&flag));
         }
         spec.cache = "--agent".into();
-        assert!(command(&spec, &cancel, "k", "a").is_err());
+        assert!(command(&spec, &cancel, "k", "a", false).is_err());
     }
 
     #[test]
     fn diagnostics_remain_numeric_or_static() {
+        assert_eq!(
+            notice("load_tensors: offloaded 33/33 layers to GPU\r\n"),
+            Some(Notice::Placement(33, 33))
+        );
+        assert_eq!(
+            notice("load_tensors: offloading 31 repeating layers to GPU\r\n"),
+            None
+        );
         assert_eq!(
             notice("load_tensors: offloaded 9/12 layers to GPU"),
             Some(Notice::Placement(9, 12))
