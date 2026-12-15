@@ -184,6 +184,7 @@ export interface Home {
   setup: Setup
   indexed: number
   fits: number
+  noGoodChat?: boolean
   measured: number
   catalogDate: string
   history: Run[]

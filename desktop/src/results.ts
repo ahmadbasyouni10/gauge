@@ -11,6 +11,7 @@ export const grades: Record<Grade, string> = {
 }
 
 export function totals(r: Run): string {
+  if (r.verdict?.reason === 'incomplete') return 'Incomplete record'
   const {expected = 0, passed = 0} = r.verdict ?? {}
   const failed = r.checks.filter(c => !c.passed).length
   const skipped = Math.max(0, expected - r.checks.length)
@@ -20,6 +21,7 @@ export function totals(r: Run): string {
 
 export function summary(r: Run): string {
   const v = r.verdict
+  if (v?.reason === 'incomplete') return 'The record is incomplete. Run a fresh test for a verdict.'
   if (!v || !v.expected) return 'Answer quality wasn’t tested.'
   const count = totals(r)
   const missed = r.checks.filter(c => !c.passed)
@@ -50,6 +52,7 @@ function explanation(r: Run): string {
 }
 
 export function checkList(r: Run): string {
+  if (r.verdict?.reason === 'incomplete') return '<p>Gauge couldn’t verify the full test. These answers don’t count toward a recommendation.</p>'
   if (!r.checks.length) return '<p>This test only measured speed. Answer quality is unknown.</p>'
   const remaining = Math.max(0,(r.verdict?.expected ?? 0)-r.checks.length)
   return `<div class="checks">${r.checks.map(c => `
@@ -57,7 +60,7 @@ export function checkList(r: Run): string {
       <summary><span>${esc(c.name)}</span><b>${icon(c.passed ? 'check' : 'close')}${c.passed ? 'Passed' : 'Failed'}</b>${icon('down')}</summary>
       <p>${esc(c.detail)}</p>
     </details>`).join('')}</div>
-    ${remaining ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after two misses.</p>` : ''}`
+    ${remaining && r.verdict?.reason === 'failed' ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after two misses.</p>` : ''}`
 }
 
 export function result(r: Run, previousFailure?: Run): string {

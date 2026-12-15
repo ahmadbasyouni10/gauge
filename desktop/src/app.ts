@@ -31,7 +31,8 @@ let home: Home | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
 let previousFailure: Run | undefined
-let view: 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
+let clearConversation: number | undefined
+let view: 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
 let light = localStorage.getItem('theme') === 'light'
@@ -44,11 +45,12 @@ const choices: Choices = {
 
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
+  top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'ended' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
     view === 'home' && !!home?.coding)
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
+  window.clearTimeout(clearConversation)
   panel?.dispose()
   panel = undefined
   graph?.dispose()
@@ -307,8 +309,9 @@ async function monitor() {
     try {
       const st = await api.status()
       if (turn === epoch && st.stage === 'idle') await refresh()
-      if (turn === epoch && st.stage === 'failed') fail(st.error || 'Local chat ended.')
-    } catch { if (turn === epoch) recover() }
+      if (turn === epoch && st.stage === 'failed') endChat(st.error)
+      if (turn === epoch && view === 'chat') chatConnection(true)
+    } catch { if (turn === epoch && view === 'chat') chatConnection(false) }
   }
   window.setTimeout(monitor, 2000)
 }
@@ -343,7 +346,9 @@ async function poll(turn: number, job: Job) {
     const state = await api.status()
     if (turn !== epoch) return
     switch (state.stage) {
-      case 'failed': return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
+      case 'failed':
+        if (view === 'chat') return endChat(state.error)
+        return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
       case 'idle': case 'cancelled':
         if (job === 'chat') return refresh()
         if (job === 'xray') return show('message', notice('X-ray cancelled','The model has stopped. No graph was saved.'))
@@ -370,7 +375,10 @@ async function poll(turn: number, job: Job) {
         return
       case 'ready':
         if (view !== 'chat') show('chat', chat(home))
-        else reply(state.output, true, state.truncated)
+        else {
+          chatConnection(true)
+          reply(state.output, true, state.truncated)
+        }
         root.querySelector('textarea')?.focus()
         return
       case 'reply': reply(state.output, false); break
@@ -389,8 +397,60 @@ async function poll(turn: number, job: Job) {
     }
     window.setTimeout(() => void poll(turn, job), state.stage === 'reply' ? 70 : 240)
   } catch {
-    if (turn === epoch) recover()
+    if (turn !== epoch) return
+    if (view !== 'chat') return recover()
+    chatConnection(false)
+    window.setTimeout(() => void poll(turn, job), 1000)
   }
+}
+
+function chatConnection(connected: boolean) {
+  const status = root.querySelector<HTMLElement>('.chat-status')!
+  if (status.hidden === connected) return
+  status.hidden = connected
+  status.textContent = connected ? '' : 'Lost contact with the model. Reconnecting…'
+  const form = root.querySelector<HTMLFormElement>('#compose')!
+  form.inert = !connected
+}
+
+function endChat(error: string | null) {
+  const turn = ++epoch
+  view = 'ended'
+  active = undefined
+  const log = root.querySelector<HTMLElement>('#messages')!
+  const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
+  const status = root.querySelector<HTMLElement>('.chat-status')!
+  status.hidden = false
+  status.textContent = error || 'The local model stopped.'
+  const bar = root.querySelector<HTMLElement>('.chat-bar')!
+  bar.querySelector('p')!.textContent = 'Model stopped · Messages clear in 10 minutes.'
+  const close = bar.querySelector('button')!
+  close.textContent = 'Clear & close'
+  close.dataset.action = 'home'
+  close.disabled = false
+  const form = root.querySelector<HTMLFormElement>('#compose')!
+  form.inert = false
+  const field = form.querySelector('textarea')!
+  field.hidden = !field.value
+  field.readOnly = true
+  field.setAttribute('aria-label','Unsent draft')
+  if (field.value) {
+    const label = document.createElement('span')
+    label.className = 'note'
+    label.textContent = 'Unsent draft · Copy it before starting over.'
+    form.prepend(label)
+  }
+  const start = form.querySelector('button')!
+  start.type = 'button'
+  start.removeAttribute('aria-label')
+  start.dataset.action = 'chat'
+  start.textContent = 'New chat'
+  start.disabled = false
+  if (follow) log.scrollTop = log.scrollHeight
+  start.focus()
+  clearConversation = window.setTimeout(() => {
+    if (turn === epoch && view === 'ended') void refresh()
+  }, 600_000)
 }
 
 let displayed = ''
@@ -429,7 +489,16 @@ root.addEventListener('submit', async event => {
     await api.send(message)
     if (turn === epoch) await poll(turn, 'chat')
   } catch (e) {
-    if (turn === epoch) reply(String(e), true)
+    if (turn !== epoch) return
+    // A lost acknowledgement is not proof that the message was rejected.
+    // Never retry a send implicitly.
+    try {
+      const state = await api.status()
+      if (turn !== epoch) return
+      if (state.stage === 'failed') return endChat(state.error)
+      if (state.stage !== 'ready') return poll(turn, 'chat')
+    } catch { return poll(turn, 'chat') }
+    reply(String(e), true)
   }
 })
 

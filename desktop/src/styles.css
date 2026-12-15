@@ -138,7 +138,7 @@ nav { gap: 24px }
 progress { display: block; appearance: none; width: 100%; height: 8px; border: none; background: var(--raised); accent-color: var(--accent); margin-top: 32px }
 progress::-webkit-progress-bar { background: var(--raised) }
 progress::-webkit-progress-value { background: var(--accent) }
-progress:indeterminate { opacity: .5 }
+progress:indeterminate { visibility: hidden }
 dialog { scroll-padding-block: 80px 16px; margin: 0 0 0 auto; height: 100%; max-height: 100%; width: min(480px,100%); max-width: 100%; padding: 0; background: var(--canvas); color: var(--ink); border: none; border-left: 1px solid var(--line) }
 dialog::backdrop { background: var(--veil) }
 body:has(dialog[open]) { overflow: hidden }
@@ -163,11 +163,17 @@ summary { padding-block: 12px }
 .chat-bar { justify-content: space-between; gap: 8px; flex-wrap: wrap }
 .chat-bar h1 { font-size: 26px; letter-spacing: -.04em }
 .chat-bar p { font-size: 14px; margin-top: 4px }
-#messages { overflow: auto; flex: 1 1 auto }
+#messages { overflow: auto; flex: 1 1 auto; min-height: 96px }
+.chat-status { font-size: 14px; max-width: none; overflow-wrap: anywhere; color: var(--fault) }
+#compose:has([data-action="chat"]) { align-items: center; flex-wrap: wrap; justify-content: flex-end }
+#compose:has([data-action="chat"]):has([hidden]) { padding: 0; background: none; border: 0 }
+#compose .primary[data-action="chat"] { width: auto; padding-inline: 24px }
+#compose textarea[readonly] { flex-basis: 240px }
 #messages p { white-space: pre-wrap; max-width: 90%; overflow-wrap: anywhere; margin-bottom: 24px }
 #messages .mine { margin-left: auto; width: fit-content; padding: 12px 16px; border-radius: var(--large); background: var(--raised); color: var(--ink) }
 #compose { display: flex; align-items: end; gap: 12px; border-radius: var(--large); background: var(--surface); border: 1px solid var(--line); padding: 12px }
-#compose:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+#compose .note { flex-basis: 100% }
+#compose:has(textarea:focus) { outline: 2px solid var(--accent); outline-offset: 2px }
 #compose textarea:focus-visible { outline: none }
 #messages pre { background: var(--frame); border-radius: var(--small); padding: 12px; overflow: auto; white-space: pre-wrap }
 #messages code { font: var(--mono); background: var(--frame); padding: 4px }

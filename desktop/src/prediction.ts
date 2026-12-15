@@ -45,12 +45,15 @@ export function memoryObservation(r: Run): string | null {
 
 export function changes(s: Setup, r: Run): string[] {
   const differences: string[] = []
+  if (r.identity !== s.model.files.map(f => f.sha256).join('.')) differences.push('model file')
+  if (r.quant !== s.model.quant) differences.push('quantization')
   if (r.build !== s.runtimeId) differences.push('runtime')
   if (r.method !== 'llama-server · writing v1') differences.push('test method')
   if (r.cache !== s.cache) differences.push('cache format')
   if (r.context !== s.context) differences.push(r.context === null ? 'unknown conversation limit' : 'conversation limit')
   if (r.threads !== s.threads) differences.push('processor threads')
-  if (Math.min(r.layers, s.model.layers + 1) !== s.layers || r.cpuExperts !== s.cpuExperts) differences.push('layer split')
+  const requested = r.method === 'llama-bench' ? Math.min(r.layers, s.model.layers + 1) : r.layers
+  if (requested !== s.layers || r.cpuExperts !== s.cpuExperts) differences.push('layer split')
   if (r.gpu !== (s.gpu || '') || r.backend !== s.backend) differences.push('device')
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) differences.push('actual GPU placement')
   if (r.depth !== 0) differences.push('prior tokens')

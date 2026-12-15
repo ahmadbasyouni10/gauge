@@ -217,3 +217,105 @@ test('a cut-off chat reply keeps its text and lets the user continue', async () 
   await action('test').waitFor()
   await close()
 })
+
+test('a stopped chat keeps the conversation and an unsent draft until a fresh start', async () => {
+  const {page,action,capture,close} = await open(browser)
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.fill('Saved in the window')
+  await page.keyboard.press('Enter')
+  await page.locator('#messages > :last-child').filter({hasText:'Saved in the window'}).waitFor()
+  await page.evaluate(()=>{
+    const invoke = window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke = async (name,args) => {
+      const reply = await invoke(name,args)
+      if (name === 'send') window.stage = {stage:'reply', output:'Partial reply'}
+      return reply
+    }
+  })
+  await field.fill('Last submitted question')
+  await page.keyboard.press('Enter')
+  await page.getByText('Partial reply',{exact:true}).waitFor()
+  await field.fill('A draft that never went to the model')
+  await page.evaluate(()=>{
+    window.stage = {stage:'failed',error:'The conversation is full. Start a new chat.'}
+  })
+  const restart = page.getByRole('button',{name:'New chat'})
+  await restart.waitFor()
+  const draft = page.getByRole('textbox',{name:'Unsent draft'})
+  assert.equal(await draft.inputValue(),'A draft that never went to the model')
+  assert.equal(await draft.isEditable(),false)
+  assert.match(await page.locator('#messages').innerText(),/Saved in the window[\s\S]*Last submitted question[\s\S]*Partial reply/)
+  assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('never went')),false)
+  await capture('closed-chat')
+  await page.setViewportSize({width:320,height:640})
+  await capture('closed-chat-small')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
+  await restart.click()
+  await field.waitFor()
+  assert.equal(await field.inputValue(),'')
+  assert.equal(await page.locator('#messages .mine').count(),0)
+  await action('cancel').click()
+  await action('test').waitFor()
+  await close()
+})
+
+test('chat reconnects a dropped reply without repeating the send', async () => {
+  const {page,action,capture,close} = await open(browser)
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.fill('Only once')
+  await page.evaluate(()=>{ window.disconnected = true })
+  await page.keyboard.press('Enter')
+  await page.getByText(/Reconnecting/).waitFor()
+  await capture('chat-reconnect')
+  await page.evaluate(()=>{ window.disconnected = false })
+  await page.locator('#messages > :last-child').filter({hasText:'Only once'}).waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='send').length),1)
+  assert.equal(await page.locator('.chat-status').isVisible(),false)
+  await action('cancel').click()
+  await action('test').waitFor()
+  await close()
+})
+
+test('Saving has no Cancel button once the worker owns the write', async () => {
+  const {page,action,capture,close} = await open(browser)
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(()=>{window.stage = {stage:'saving',fraction:null}})
+  await page.getByRole('heading',{name:'Saving the result'}).waitFor()
+  assert.equal(await action('cancel').count(),0)
+  await capture('test-saving')
+  await close()
+})
+
+test('a fitting list with only failed options leads to evidence and cannot suggest chat', async () => {
+  const data = fixture()
+  const failed = checked('cooked','deep')
+  data.setup.last = failed
+  data.setup.checkRunId = failed.id
+  data.setup.failedChecks = data.noGoodChat = true
+  data.history = [failed,{...failed, id:'other-quant',quant:'Q5_K_M'}]
+  const {page,action,capture,close} = await open(browser,{data})
+  assert.match(await page.locator('.kicker').first().innerText(),/don’t bother.*Q4_K_M/i)
+  assert.match(await page.locator('.reason').innerText(),/non-private questions/)
+  assert.equal(await action('chat').count(),0)
+  await capture('no-good-chat')
+  await page.getByRole('button',{name:'Review tests'}).click()
+  await page.getByRole('dialog').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await close()
+})
+
+test('a different file label, a rejected placement or a malformed grade earns no badge',async () => {
+  for (const attr of [{quant:'wrong'},{layers:99},{}]) {
+    const data = fixture()
+    const old = {...checked(),...attr}
+    data.setup.last = old
+    data.history = [old]
+    const {page,action,close} = await open(browser,{data})
+    assert.doesNotMatch(await page.locator('.evidence').innerText(),/Cooking/)
+    if (Object.keys(attr).length) assert.equal(await action('chat').count(),0)
+    await close()
+  }
+})

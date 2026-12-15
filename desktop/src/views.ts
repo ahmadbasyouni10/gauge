@@ -42,14 +42,15 @@ function checkedRun(h: Home): Run | undefined {
 }
 
 function evidence(h: Home): string {
-  const r = checkedRun(h) ?? h.setup.last
+  // When the current reading is too slow, show the sample that rules it out.
+  const r = h.noGoodChat && !h.setup.failedChecks ? h.setup.last : checkedRun(h) ?? h.setup.last
   if (!r) return `<div class="unmeasured"><h2>What the test does</h2>
     <p>Gauge times a short reply and checks ${tests[h.choices.level].count} answers. It unloads the model afterward.</p></div>`
   const changed = changes(h.setup,r).length
   const label = changed ? 'Same file, different settings' : r.verdict ? 'Chat test' : 'Last speed test'
   const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
   const conditions = !changed && apps ? ' · Different apps open' : ''
-  const verdict = r.verdict && !changed ? grades[r.verdict.grade] + ' · ' : ''
+  const verdict = r.verdict && !changed && r.id === h.setup.checkRunId ? grades[r.verdict.grade] + ' · ' : ''
   return `<button class="evidence" data-action="record" data-id="${esc(r.id)}">
     <span>${label} · ${time(r.at, true)}${conditions}</span>
     <strong>${verdict}${rate(r.decode)} tokens/s</strong>
@@ -65,7 +66,8 @@ export function recommendation(h: Home): string {
   const download = s.modelBytes + s.runtimeBytes > 0
   const proof = checkedRun(h)
   const prior = proof ?? s.last
-  const canChat = !error && !download && prior && !changes(s, prior).length
+  const exhausted = !error && h.noGoodChat
+  const canChat = !error && !download && !exhausted && prior && !changes(s, prior).length
   const level = h.choices.level
   const tested = canChat && !s.failedChecks && proof?.verdict &&
     (proof.verdict.grade === 'cooking' || proof.verdict.grade === 'simmering') &&
@@ -75,17 +77,27 @@ export function recommendation(h: Home): string {
     <button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>
     <span>${estimate(s,level).short}${download ? ' after download' : ''}</span>
   </div>`
-  const title = s.blocked === 'busy' ? 'Computer busy' : error && s.blocked ? 'Setup unavailable' : s.failedChecks ? 'Failed a check' : h.choices.selected ? 'Your selection' : 'Recommended for chat'
+  const repeated = h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)
+  const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
+    : error ? 'Setup unavailable'
+    : exhausted ? 'Don’t bother with local chat'
+    : s.failedChecks ? 'Failed a check'
+    : h.choices.selected ? 'Your selection' : 'Recommended for chat'
+  const explanation = error || (exhausted
+    ? 'Every chat setup that fits here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge sends nothing.'
+    : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : warning || reason(h))
+  const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
+    tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']
   return `<section class="hero">
     <article class="decision">
-      <p class="kicker">${title}</p>
+      <p class="kicker">${title}${repeated ? ` · ${esc(s.model.quant)}` : ''}</p>
       <h1>${esc(s.model.title)}</h1>
-      <p class="reason">${esc(error || (s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : warning || reason(h)))}</p>
+      <p class="reason">${esc(explanation)}</p>
       <div class="test">
         ${error ? '' : cost}
         <div class="actions${canChat ? ' has-chat' : ''}">
-          <button class="primary" data-action="${error ? 'refresh' : tested ? 'chat' : 'test'}">${error ? 'Check again' : tested ? 'Open chat' : download ? 'Download &amp; test' : 'Test this model'}</button>
-          ${tested ? '<button class="link" data-action="test">Test again</button>' : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
+          <button class="primary" data-action="${main[0]}">${main[1]}</button>
+          ${tested || exhausted ? `<button class="link" data-action="test">${download ? 'Download &amp; test' : 'Test again'}</button>` : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
           <button class="link" data-action="setup">Setup details ${icon('next')}</button>
         </div>
       </div>
@@ -106,12 +118,26 @@ export function working(h: Home, job: Status, xray = false): string {
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
-  const timed = job.stage === 'prompt' || job.stage === 'generate'
+  const note = waitReason(job.stage)
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)}${xray ? ' · Untimed X-ray' : ''}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
-    <p class="reason">${timed ? 'Graphics pause during timing to keep the measurement clean.' :
-    job.fraction === null ? 'This can take a moment.' : progress(h,job)}</p>
-    <button class="secondary" data-action="cancel" ${job.stage === 'stopping' ? 'disabled' : ''}>Cancel</button></section>`
+    <p class="reason">${job.fraction === null ? note : progress(h,job)}</p>
+    ${job.stage === 'saving' ? '' : `<button class="secondary" data-action="cancel" ${job.stage === 'stopping' ? 'disabled' : ''}>Cancel</button>`}</section>`
+}
+
+function waitReason(stage: Status['stage']): string {
+  switch (stage) {
+    case 'preflight': return 'Checking the space left by other apps before loading the model.'
+    case 'runtime': return 'Checking the local engine and its files.'
+    case 'file': return 'The transfer can resume if the connection drops.'
+    case 'verify': return 'Checking the file against its published fingerprint.'
+    case 'load': return 'The engine is opening the model in memory.'
+    case 'prompt': case 'generate': return 'Graphics pause during timing to keep the measurement clean.'
+    case 'check': return 'The model is answering short questions on this computer.'
+    case 'saving': return 'The model is unloaded. History keeps the results without the replies.'
+    case 'stopping': return 'Waiting for the local engine to stop.'
+    default: return ''
+  }
 }
 
 export function progress(h: Home, job: Status): string {
@@ -138,6 +164,7 @@ export function chat(h: Home) {
     <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · Clears on stop or after 10 minutes idle.</p></div>
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
     <div id="messages" role="log" aria-label="Conversation"><p class="waiting">This model can read what you type here. It has no web or file access.</p></div>
+    <p class="chat-status note" role="status" hidden></p>
     <form id="compose"><textarea rows="2" maxlength="4000" aria-label="Message" placeholder="Message this model"></textarea>
     <button class="primary" aria-label="Send message" type="submit">${icon('arrow')}</button></form>
   </section>`

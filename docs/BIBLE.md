@@ -61,3 +61,7 @@ An observed coding result can choose a pairing only for the computer and driver 
 ## Comparing coding tools
 
 Keep the same Home header. A completed local study adds a quiet Coding action. In the comparison, use the 48 px title for the model and client, a 20 px explanation and one 48 px action. Below it compare rows on a common baseline. In each 52 px or taller row, five groups of 4 px marks correspond to the actual repairs and attempts. Filled marks mean solved, outlined marks mean missed. Keep the numeric alternative visible and the task names in the drill-down. At narrow sizes keep solved counts and the model/client together. Details, file digests and less common limits stay in the sheet. The fixed-source and suggested code use the same 14 px monospace scale. Use normal text and additional marks for differences. Never execute a suggestion in the window or silently change a file.
+
+## Interrupted work
+
+A lost connection and a confirmed stop are different states. Preserve the chat layout on a lost reading. Keep the transcript and draft available to copy when a worker fails. An explicit stop or the idle deadline clears them. Reuse the 14 px status line and the same 48 px action in the composer. Show a specific cause in words. During saving, remove Cancel once the write can no longer be interrupted. If every fitting automatic chat option has a measured reason against it, explain that and lead to the evidence.
