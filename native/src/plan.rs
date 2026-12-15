@@ -15,6 +15,7 @@ use std::{
 
 pub(crate) mod bundled;
 mod evidence;
+pub(crate) use evidence::same_setup;
 mod explore;
 mod layout;
 pub use explore::{Explore, explore};

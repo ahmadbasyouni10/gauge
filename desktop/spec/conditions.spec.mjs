@@ -8,10 +8,10 @@ before(async () => { browser = await launch() })
 after(async () => { await browser?.close() })
 
 // Synthetic app groups and outcomes. Native tests cover selection and evidence.
-async function setup(t, apps=['browser']) {
+async function setup(t, apps=['browser'], appsKnown=true) {
   const data=JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url)))
   const m=data.machine
-  Object.assign(m, {appsKnown:true, apps})
+  Object.assign(m, {appsKnown, apps})
   const s=data.setup
   const r=s.last
   Object.assign(r,{
@@ -33,6 +33,7 @@ async function setup(t, apps=['browser']) {
     const orig=window.__TAURI__.core.invoke
     window.__TAURI__.core.invoke=async (cmd,args)=>{
       if (window.delay===cmd) await new Promise(resolve=>{window.resume=resolve})
+      if (cmd==='home' && args?.repeatOf && window.incompatible) return null
       if (cmd!=='compare_apps') return orig(cmd,args)
       if (!window.comparison) throw Error('private diagnostic')
       return structuredClone(window.comparison)
@@ -69,9 +70,25 @@ test('check the earlier settings, refresh costs, then wait for explicit approval
   assert.equal(offer.modelBytes,2**30)
   assert.deepEqual(offer.apps,['browser','music'])
   assert.equal(offer.appsKnown,true)
+  assert.equal(offer.repeatOf,await page.evaluate(()=>window.comparison.selected.id))
   assert.equal(offer.layers,33)
   assert.equal(offer.choices.level,'quick')
   assert.equal(offer.choices.layers,offer.layers)
+})
+
+test('a change of capacity sends the user back to a fresh recommendation',async t=>{
+  const {start,page,dialog,tap,capture,action}=await setup(t)
+  await start()
+  await page.evaluate(()=>{window.incompatible=true})
+  await tap('repeat-apps')
+  await dialog.getByText(/memory capacity/).waitFor()
+  assert.doesNotMatch(await dialog.innerText(),/One more test|Repeat this test/)
+  await capture('app-capacity')
+  assert.equal(await dialog.locator('[data-action="repeat-apps"]').count(),0)
+  await dialog.getByRole('button',{name:'Check Home'}).click()
+  await action('open-apps').waitFor()
+  assert.equal(await dialog.isVisible(),false)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
 test('driver changes, games and unverified activity block the repeat offer',async t=>{
@@ -92,6 +109,50 @@ test('driver changes, games and unverified activity block the repeat offer',asyn
   await dialog.getByText(/setup has changed/).waitFor()
   await capture('app-stale')
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
+test('starting a comparison explains missing signals and other engines before the first test',async t=>{
+  for (const state of ['missing','inference']) {
+    const {action,dialog,capture}=await setup(t,state==='inference'?['inference']:[],state!=='missing')
+    await action('open-apps').click()
+    assert.match(await dialog.innerText(),state==='missing'?/reliable app reading/:/Another AI runtime is open/)
+    assert.doesNotMatch(await dialog.innerText(),/Test with your usual apps/)
+    await capture('app-before-'+state)
+  }
+})
+
+test('the comparison names a selected baseline and never asks for an expired repeat',async t=>{
+  const {start,page,tap,dialog,capture,action}=await setup(t)
+  await page.evaluate(()=>{
+    const a=window.comparison.selected
+    window.data.history[0].repeatOf='original'
+    window.comparison={kind:'pair',shared:false,driverChecked:true,more:a,
+      fewer:{...a,id:'original',at:a.at-120000,apps:[]}}
+  })
+  // Reopen through a fresh quote so the renderer receives the saved baseline.
+  await action('reserve').click()
+  await start()
+  await dialog.locator('summary').click()
+  assert.match(await dialog.innerText(),/You chose the earlier test/)
+  assert.doesNotMatch(await dialog.innerText(),/closest match/)
+  await capture('app-chosen')
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>{
+    const r=window.data.history[0]
+    delete r.repeatOf
+    r.at=Date.now()-8*86400000
+    window.comparison={kind:'single',selected:{...window.comparison.more,at:r.at}}
+  })
+  await action('reserve').click()
+  await start()
+  assert.match(await dialog.innerText(),/No matching test within seven days/)
+  assert.doesNotMatch(await dialog.innerText(),/Repeat this test/)
+  assert.equal(await dialog.locator('[data-action="repeat-apps"]').count(),0)
+  await capture('app-expired')
+  const message=await dialog.locator('.app-status').boundingBox()
+  const check=await dialog.getByRole('button',{name:'Check Home'}).boundingBox()
+  assert.ok(check.y - message.y - message.height >= 16)
+  await tap('record')
 })
 
 test('unavailable, interrupted and mismatched comparisons never replace a saved verdict',async t=>{

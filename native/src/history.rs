@@ -61,6 +61,9 @@ pub struct Run {
     pub apps: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<crate::conditions::Environment>,
+    /// The local test the person selected when reviewing a repeat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat_of: Option<String>,
     #[serde(default)]
     pub checks: Vec<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -608,6 +611,7 @@ fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
             temperature: None,
             apps: vec![],
             environment: None,
+            repeat_of: None,
             checks: vec![],
             check_level: None,
             check_ms: None,

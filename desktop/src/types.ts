@@ -98,6 +98,7 @@ export interface Trace {
 }
 
 export interface Run {
+  repeatOf?: string
   reportedLayers?: number | null
   memoryChange?: {ramBytes?: number | null, vramBytes?: number | null} | null
   hasTrace?: boolean
@@ -188,6 +189,7 @@ export interface Projection {
 }
 
 export interface Home {
+  repeatOf?: string
   coding?: import('./coding-types.js').Comparison
   projection: Projection
   machine: Machine

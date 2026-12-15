@@ -187,7 +187,7 @@ impl<'a> Archive<'a> {
     }
 }
 
-fn same_setup(r: &Run, s: &Setup) -> bool {
+pub(crate) fn same_setup(r: &Run, s: &Setup) -> bool {
     r.method == WRITING
         && placement_matches(r)
         && r.backend == s.backend

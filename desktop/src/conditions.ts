@@ -36,14 +36,17 @@ const scope = 'Gauge checks for common browsers, editors, music, calls, games, s
 
 export function openApps(h: Home) {
   const m = h.machine
+  const advice = m.busy ? 'Wait until the game or heavy graphics work ends. Gauge won’t close anything.' :
+    !m.appsKnown || m.unavailable ? 'Gauge can’t compare tests without a reliable app reading. Check again before starting a comparison.' :
+    m.apps.includes('inference') ? 'Another AI runtime is open. Wait for it to finish before starting a comparison.' :
+    'Test with your usual apps open. Then open one more kind of app, or save your work and close one. Choose “Compare open apps” in the result to repeat the test.'
   const run = h.history.find(r => r.checkLevel && r.environment && !changes(h.setup,r).length &&
     r.checkLevel === h.choices.level)
   const action = run ? `<button class="link" data-action="conditions" data-id="${esc(run.id)}">See the last ${tests[h.choices.level].title} test ${icon('next')}</button>` :
     '<button class="link" data-action="close">Back to the recommendation</button>'
   sheet('Compare open apps', `<p class="app-caption">App groups detected · ${time(m.at)}</p>
     <h3>${m.appsKnown && !m.unavailable ? esc(names(m.apps)) : 'App activity unavailable'}</h3>
-    <p>${m.busy ? 'Wait until the game or heavy graphics work ends. Gauge won’t close anything.' :
-      'Test with your usual apps open. Then open one more kind of app, or save your work and close one. Choose “Compare open apps” in the result to repeat the test.'}</p>
+    <p>${advice}</p>
     ${action}
     <details><summary>What Gauge can see</summary><p>${scope}</p>
     <p>The estimate uses memory free at the time of the check. Your current setting reserves ${memorySize(h.setup.reserveRam)} of ${m.unified?'shared':'system'} memory${h.setup.reserveGpu ? ` and ${memorySize(h.setup.reserveGpu)} on the graphics card` : ''}.</p></details>`)
@@ -89,18 +92,20 @@ function pair(p: Extract<Comparison,{kind:'pair'}>, run: Run) {
     </table>
     <p class="app-caption">Memory was measured before loading. The answer checks ran after the writing test.</p>
     <details><summary>Why these tests match</summary>
-      <p>Same computer, file, runtime, settings, prompt and test level. Gauge picked the closest match within seven days. One test had all the app groups in the other, plus at least one more.</p>
+      <p>Same computer, file, runtime, settings, prompt and test level. ${run.repeatOf ?
+        'You chose the earlier test to repeat.' : 'Gauge picked the closest match within seven days.'} One test had all the app groups in the other, plus at least one more.</p>
       ${!p.driverChecked && run.layers ? '<p>The graphics driver version was unavailable in both runs.</p>' : ''}
       <p>${scope}</p>
     </details>`
 }
 
-function single(r: Reading) {
-  return `<p class="app-finding">One more test to compare.</p>
+function single(r: Reading, repeat:boolean, missingBaseline:boolean) {
+  return `<p class="app-finding">${missingBaseline ? 'The test you chose no longer matches.' :
+    repeat ? 'One more test to compare.' : 'No matching test within seven days.'}</p>
     ${rows([['App groups detected',names(r.apps)],['Writing',rate(r.decode)+' tokens/s'],['Measured',stamp(r.at)]])}
-    <p>Repeat this test within seven days. ${r.apps.length ?
+    ${repeat ? `<p data-repeat-hint>Repeat this test within seven days. ${r.apps.length ?
       'Save your work and close one app group, or open a new one.' : 'Try opening a browser or your music player first.'}</p>
-    <p>Leave the apps open through the test. Gauge won’t close them.</p>`
+    <p data-repeat-hint>Leave the apps open through the test. Gauge won’t close them.</p>` : ''}`
 }
 
 const reasons = {
@@ -132,12 +137,11 @@ export async function compareApps(h: Home, r: Run, dialog:HTMLDialogElement) {
     if (selected?.id !== r.id || selected.at !== r.at || !Number.isFinite(selected.decode) ||
         Math.abs(selected.decode-r.decode) > r.decode * Number.EPSILON * 4 ||
         !sameGroups(selected.apps,r.apps)) throw new Error('The recording changed.')
-    const body = result.kind==='single' ? single(selected) : pair(result,r)
-    const repeat = modelId(h,r) && r.at <= Date.now() && Date.now()-r.at < 7*86400000
+    const repeat = !!modelId(h,r) && r.at <= Date.now() && Date.now()-r.at < 7*86400000
+    const body = result.kind==='single' ? single(selected,repeat,!!r.repeatOf) : pair(result,r)
     sheet(title,`${identity}${body}
       ${repeat ? `<p class="app-status" role="status"></p><div class="app-space"><button class="${result.kind==='single'?'primary':'link'}" data-action="repeat-apps" data-id="${esc(r.id)}">Review repeat test ${icon('next')}</button>${back}</div>` :
-        result.kind === 'single' ? '<p>Choose a current setup on Home to start a new comparison.</p>' : ''}
-      ${!repeat ? back : ''}`)
+        result.kind === 'single' ? `<p class="app-status">Choose a current setup on Home to start a new comparison.</p><div class="app-space"><button class="primary" data-action="home">Check Home</button>${back}</div>` : back}`)
   } catch {
     if (dialog.open && pending.isConnected) sheet(title,`<p role="alert">Couldn’t compare the saved tests. Reopen Test history and try again.</p>${back}`)
   }
@@ -158,8 +162,19 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
   button.disabled = true
   message.textContent = 'Checking memory, apps and the model file…'
   try {
-    const next=await api.home(choices)
+    const next=await api.home(choices,r.id)
     if (!current()) return
+    if (!next) {
+      const hints=dialog.querySelectorAll('[data-repeat-hint]')
+      if (hints.length) {
+        dialog.querySelector('.app-finding')!.textContent='This test can’t be repeated here.'
+        hints.forEach(el=>el.remove())
+      }
+      message.textContent='The earlier recording, memory capacity or setup changed. Start a new comparison on Home.'
+      button.textContent='Check Home'
+      button.dataset.action='home'
+      return
+    }
     const {setup:s,machine:m}=next
     const device = s.gpu ? findGpu(m,s) : undefined
     const reason=blocked(next)
@@ -174,7 +189,7 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
       message.textContent=`Still the same app groups. Open or close one kind of app and check again.`
     } else if (!subset(m.apps,r.apps) && !subset(r.apps,m.apps)) {
       message.textContent=`${names(m.apps)} now. Only add groups or remove them in one step.`
-    } else return next
+    } else return {...next,repeatOf:r.id}
   } catch {
     if (current()) message.textContent='Couldn’t check the setup again. Reopen Home to check the available models.'
   } finally {

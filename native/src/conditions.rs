@@ -293,6 +293,47 @@ fn separate(earlier: &Run, recording: &Trace, later: &Trace) -> bool {
         .is_some_and(|end| end < later.started_at)
 }
 
+fn same_capacity(t: &Trace, m: &Machine, device: Option<&str>, backend: &str) -> bool {
+    let dedicated = device
+        .filter(|_| !m.unified)
+        .and_then(|name| plan::reading(m, name, backend))
+        .and_then(|card| card.total);
+    t.ram_total == Some(m.ram_total) && t.unified == m.unified && t.vram_total == dedicated
+}
+
+pub enum RepeatStep {
+    Review,
+    Start,
+}
+
+/// During review the app can explain why a group should be added or
+/// removed. Before a transfer we also require the new groups to qualify.
+pub fn can_repeat(root: &Path, id: &str, h: &plan::Home, step: RepeatStep) -> Result<bool> {
+    ensure!(
+        id.starts_with("local-") && id.len() <= 64,
+        "Choose a local test."
+    );
+    let db = History::open(root)?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+    let m = &h.machine;
+    let s = &h.setup;
+    db.with_recording(id, |r| {
+        Ok(now.saturating_sub(r.at) < WEEK
+            && (matches!(step, RepeatStep::Review)
+                || (m.apps_known
+                    && m.apps.iter().all(|s| ordinary(s))
+                    && (nested(&m.apps, &r.apps) || nested(&r.apps, &m.apps))))
+            && r.check_level == Some(h.choices.level)
+            && r.identity == s.model.identity()
+            && r.cpu == m.cpu
+            && r.gpu == s.gpu.as_deref().unwrap_or_default()
+            && plan::same_setup(r, s)
+            && r.environment.as_ref().is_some_and(|e| e.matches(m, s))
+            && recording(&db, r, now)
+                .is_ok_and(|t| same_capacity(&t, m, s.gpu.as_deref(), &s.backend)))
+    })
+}
+
 fn compare(db: &History, id: &str, now: u64) -> Result<Comparison> {
     ensure!(
         id.starts_with("local-") && id.len() <= 64,
@@ -304,7 +345,7 @@ fn compare(db: &History, id: &str, now: u64) -> Result<Comparison> {
             Err(reason) => return Ok(Comparison::Unavailable { reason }),
         };
         let selected = Reading::from_recording(anchor, &a);
-        let candidate = db.nearest(anchor, WEEK, now, |other| {
+        let eligible = |other: &Run| {
             let fewer_first = nested(&anchor.apps, &other.apps);
             if !(fewer_first || nested(&other.apps, &anchor.apps)) || !matches(anchor, other) {
                 return None;
@@ -318,7 +359,17 @@ fn compare(db: &History, id: &str, now: u64) -> Result<Comparison> {
                 return None;
             }
             Some((fewer_first, Reading::from_recording(other, &b)))
-        })?;
+        };
+        // A repeat is a request to measure against one particular test.
+        // A closer result must never silently change that comparison.
+        let candidate = if let Some(id) = &anchor.repeat_of {
+            db.by_id(id)?
+                .filter(|r| r.at < anchor.at && anchor.at - r.at <= WEEK)
+                .as_ref()
+                .and_then(eligible)
+        } else {
+            db.nearest(anchor, WEEK, now, eligible)?
+        };
         if let Some((fewer_first, candidate)) = candidate {
             let (fewer, more) = if fewer_first {
                 (selected, candidate)

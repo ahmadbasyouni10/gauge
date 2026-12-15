@@ -119,6 +119,94 @@ fn nearest_strict_superset_keeps_each_runs_own_readings_and_early_stop() -> Resu
 }
 
 #[test]
+fn an_explicit_repeat_keeps_the_selected_baseline_after_reopening_history() -> Result<()> {
+    let mut browser = trial(BASE, &["browser"]);
+    browser.decode = 20.;
+    let mut editor = trial(BASE + MINUTE, &["editor"]);
+    editor.decode = 10.;
+    let mut both = trial(BASE + 2 * MINUTE, &["browser", "editor"]);
+    both.decode = 15.;
+    both.repeat_of = Some(browser.id.clone());
+    let (dir, db) = saved(&[&browser, &editor, &both])?;
+    drop(db);
+    let db = History::open(dir.path())?;
+    let Comparison::Pair { fewer, more, .. } = compare(&db, &both.id, NOW)? else {
+        panic!("missing selected pair")
+    };
+    assert_eq!(fewer.id, browser.id);
+    assert_eq!(more.id, both.id);
+    assert!(fewer.decode > more.decode);
+
+    // Absence, a changed setup or an expired baseline cannot fall back to editor.
+    let mut wrong = browser.clone();
+    wrong.context = Some(8192);
+    let mut old = browser.clone();
+    date(&mut old, BASE - WEEK_MS);
+    for baseline in [None, Some(wrong), Some(old)] {
+        let (other, db) = saved(&[&editor])?;
+        if let Some(r) = baseline {
+            both.repeat_of = Some(r.id.clone());
+            db.store(&r)?;
+        }
+        db.store(&both)?;
+        assert!(matches!(
+            compare(&db, &both.id, NOW)?,
+            Comparison::Single { .. }
+        ));
+        drop(db);
+        drop(other);
+    }
+    Ok(())
+}
+
+#[test]
+fn repeat_review_rechecks_capacity_and_start_requires_a_new_comparable_app_set() -> Result<()> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+    let r = trial(now - MINUTE, &["browser"]);
+    let (dir, _db) = saved(&[&r])?;
+    let mut h = plan::simulate(
+        "offline",
+        &plan::Choices {
+            level: Level::Deep,
+            selected: Some("q35-9".into()),
+            layers: Some(33),
+            ..Default::default()
+        },
+    )?;
+    h.machine = serde_json::from_value(fixture()["machine"].take())?;
+    h.machine.apps_known = true;
+    h.machine.gpus[0].driver = Some("fixture".into());
+    h.setup.gpu = Some(r.gpu.clone());
+    h.setup.runtime_id = r.build.clone();
+    h.setup.threads = r.threads;
+    let review = |h: &plan::Home| can_repeat(dir.path(), &r.id, h, RepeatStep::Review);
+    let accepted = |h: &plan::Home| can_repeat(dir.path(), &r.id, h, RepeatStep::Start);
+    for (apps, ok) in [
+        (vec!["browser"], false),
+        (vec!["editor"], false),
+        (vec!["browser", "inference"], false),
+        (vec!["browser", "editor"], true),
+        (vec![], true),
+    ] {
+        h.machine.apps = apps.into_iter().map(String::from).collect();
+        assert!(review(&h)?);
+        assert_eq!(accepted(&h)?, ok);
+    }
+    h.machine.apps_known = false;
+    assert!(!accepted(&h)?);
+    h.machine.apps_known = true;
+    h.machine.ram_total -= 1;
+    assert!(!review(&h)? && !accepted(&h)?);
+    h.machine.ram_total += 1;
+    h.machine.unified = true;
+    assert!(!review(&h)?);
+    h.machine.unified = false;
+    h.machine.gpus[0].total = None;
+    assert!(!review(&h)?);
+    Ok(())
+}
+
+#[test]
 fn earlier_match_wins_by_distance_and_newer_breaks_a_tie() -> Result<()> {
     let anchor = trial(BASE, &["editor", "music"]);
     let earlier = trial(BASE - MINUTE, &["editor"]);
