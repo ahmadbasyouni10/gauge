@@ -32,7 +32,7 @@ function retests(names) {
           `<tr><th scope="row">${esc(name)}</th><td>${status(failed,i,true)}</td><td>${status(passed,i,false)}</td></tr>`).join('')}</tbody></table>`
     },
     takeaway: 'Only a strictly newer, complete pass at the same level or deeper clears the failure. A short writing sample, conflicting placement or speed alone cannot clear it. Auto can recommend a different file.',
-    refs: '<a href="#test/17">Grading code</a> · <a href="#test/20">History lookup</a> · ' +
+    refs: '<a href="#test/18">Grading code</a> · <a href="#test/21">History lookup</a> · ' +
       link('native/src/plan/tests.rs','Planner fixtures') + ' · ' + link('docs/research/verdict.md','Chat verdicts')
   }
 }
@@ -81,7 +81,7 @@ function chatTrials(data) {
           <p>Check the table from the repository root. The export omits replies, so this cannot regrade them.</p><pre>node --test ${test}</pre>
         </details>`
     },
-    refs: '<a href="#test/16">Stopping rule</a> · <a href="#concepts/quant">Weight formats</a> · ' +
+    refs: '<a href="#test/17">Stopping rule</a> · <a href="#concepts/quant">Weight formats</a> · ' +
       link(data.file,'Public measurements')+' · '+link(findings,'Findings')+' · '+link(test,'Validation code'),
   }
 }

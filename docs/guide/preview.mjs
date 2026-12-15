@@ -284,11 +284,14 @@ async function inspect(width, height, thorough) {
         if (flow==='sensor' && index===5) assert.match(await panel.innerText(),/home === snapshot/)
         if (flow==='test' && index===2) assert.match(await panel.innerText(),/\.start\(app\.profile/)
         if (flow==='test' && index===count-1) assert.match(await panel.innerText(),/52\.4 tokens\/s.*10 seconds/)
-        if (flow==='test' && index===13) assert.match(await panel.innerText(),/crate::checks::run/)
-        if (flow==='test' && index===14) assert.match(await panel.innerText(),/Chat follow-up.*Find two records/s)
-        if (flow==='test' && index===16) assert.match(await panel.innerText(),/failures >= 2.*three skipped/s)
-        if (flow==='test' && index===17) assert.match(await panel.innerText(),/run\.grade\(\)/)
-        if (flow==='test' && index===20) assert.match(await panel.innerText(),/result\(last,previousFailure,home\.setup\.localCopyBytes\)/)
+        if (flow==='test' && index===5) assert.match(await panel.innerText(),/Interruption::Game/)
+        if (flow==='test' && index===6) assert.match(await panel.innerText(),/digest == part.sha256/)
+        if (flow==='test' && index===7) assert.match(await panel.innerText(),/Sha256::new/)
+        if (flow==='test' && index===14) assert.match(await panel.innerText(),/crate::checks::run/)
+        if (flow==='test' && index===15) assert.match(await panel.innerText(),/Chat follow-up.*Find two records/s)
+        if (flow==='test' && index===17) assert.match(await panel.innerText(),/failures >= 2.*three skipped/s)
+        if (flow==='test' && index===18) assert.match(await panel.innerText(),/run\.grade\(\)/)
+        if (flow==='test' && index===21) assert.match(await panel.innerText(),/result\(last,previousFailure,home\.setup\.localCopyBytes\)/)
         if (flow==='explore' && index===5) assert.match(await panel.innerText(),/Duration::days\(7\)/)
         if (flow==='explore' && index===count-1) assert.match(await panel.innerText(),/reviewLevel.*checkLevel/s)
         if (flow==='rigs' && index===count-1) assert.match(await panel.innerText(),/clipboard\.writeText\(payload\)/)
@@ -305,10 +308,10 @@ async function inspect(width, height, thorough) {
         if (flow==='edit' && index===count-1) assert.match(await panel.innerText(),/line\.textContent/)
         if (await panel.locator('.method').count()) {
           await panel.locator('summary').click()
-          if (flow==='test' && index===17) {
+          if (flow==='test' && index===18) {
             assert.match(await panel.innerText(),/MIN_RATE.*FAST_RATE.*FIRST_MS.*FirstUnknown/s)
           }
-          if (flow==='test' && index===20) {
+          if (flow==='test' && index===21) {
             assert.match(await panel.innerText(),/at > failed.at && retested >= required.*More to check/s)
             assert.match(await panel.innerText(),/unresolved\.at >= r\.at.*computer clock/s)
           }
@@ -317,7 +320,7 @@ async function inspect(width, height, thorough) {
           }
           if (flow==='coding' && index===2) assert.match(await panel.innerText(),/Q4_K_M.*Q5_K_M.*Object\.freeze/s)
           if (flow==='edit' && index===count-1) assert.match(await panel.innerText(),/Windows MSVC CLI.*Linux CLI.*"graded":false/s)
-          await check(flow+'-note-'+index,flow==='test' && (index===8 || index===17))
+          await check(flow+'-note-'+index,flow==='test' && (index===5 || index===9 || index===18))
           await panel.locator('summary').click()
         }
       }
