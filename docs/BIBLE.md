@@ -147,3 +147,13 @@ Both retained liquid colors matter. Moving the surface cannot assign existing me
 While choosing placement, keep the projected need, usable capacity and shortfall together. Graphics memory the driver does not report as free cannot fit another layer. Mark the usable limit on an over-budget vessel with a 2 px dashed paper line over graphite. Keep the mark level as the surface moves. The amber band shows the portion that can fit. Use “Model needs” for the full additional allocation. Use the existing 20 px need, 14 px secondary readings and 12 px small-window labels. Align GPU use and the other sensors on one baseline. Keep each reading attached to its name at 320 px.
 
 A split that cannot fit changes the action immediately. Use a solid raised surface with muted ink for the disabled button, without group opacity. Keep the two-color limit line flat. Check the first crossing of the limit separately from the average frame rate.
+
+## Going from a test to chat
+
+When the first action is Open chat, say what passed. If a time belongs to a repeat test, keep it with that test and name it. A measured pass and a later writing trial remain separate records. Keep the file precision in the 12 px caption. Until a changed preference has a matching offer, replace the old recommendation label with a checking message and withdraw the old actions. Keep the last complete reading still. Changing the task or preference again must work immediately.
+
+If a file failed chat but is available for another task, name the missed question. Give the person a short route to review the exact existing copy before spending more. A clue from a chat question is never a pass on another job. Preserve failed answers, the job and the date. A new offer must still confirm the file, current fit, runtime availability and full transfer cost. Never substitute a different file for a saved result.
+
+A pasted question belongs to the writer. Keep the whole draft, including the end. If it is too long, show the amount to remove in the existing 14 px warning style next to the composer. Don't send a prefix, announce every keystroke, prevent copying or disable Stop. Count the same characters as the worker. Keep message delivery separate from draft validity and from checking whether the model is still available.
+
+The offline review gallery belongs beside the evidence. Each screen names its purpose, source and freshness. Reuse the guide type and graphite palette with a single amber selection. Name the image origin before the image. Distinguish simulated, recorded, installed and unreachable states. Never use a missing screenshot or a fixture as proof of a real result.
