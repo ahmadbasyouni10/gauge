@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{scriptHash}}'; style-src 'sha256-{{styleHash}}'; font-src data:; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>Gauge · Screen review</title>
+  <style>{{style}}</style>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <div class="brand">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 18a10 10 0 1 1 20 0h-4a6.6 6.6 0 1 0-12 0zM10 16l7-6-3 8a2.3 2.3 0 1 1-4-2"/></svg>
+        Gauge <span>Screen review</span>
+      </div>
+      <nav aria-label="Review">
+        <button id="find" aria-label="Find a screen" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          Find<span> a screen</span>
+        </button>
+        <button id="extra" aria-label="Extra captures" aria-haspopup="dialog">Extra<span> captures</span></button>
+        <button class="icon" id="help" aria-label="About this review" title="About this review" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+  <noscript>Enable JavaScript to browse these local images. The review works offline.</noscript>
+  <main hidden>
+    <section class="sidebar" aria-labelledby="screen">
+      <div class="row">
+        <div class="label" id="position"></div>
+        <div class="step">
+          <button class="icon" id="previous"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button class="icon" id="next"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        </div>
+      </div>
+      <h1 id="screen"></h1>
+      <p id="job"></p>
+      <fieldset><legend class="sr">Screen state</legend><div id="states"></div></fieldset>
+    </section>
+    <section class="review" aria-labelledby="title">
+      <div class="summary">
+        <div class="row">
+          <select aria-label="Screen state" id="picker"></select>
+          <div class="heading"><h2 id="title"></h2><strong id="kind"></strong></div>
+          <button id="zoom" aria-haspopup="dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H4v6m10-6h6v6M4 14v6h6m4 0h6v-6"/></svg>
+            Full size
+          </button>
+        </div>
+        <p id="note"></p>
+      </div>
+      <figure>
+        <figcaption><span id="origin"></span><time></time></figcaption>
+        <div id="stage"></div>
+      </figure>
+      <dl>
+        <div><dt>Source in Gauge</dt><dd id="source"></dd></div>
+        <div><dt>When it changes</dt><dd id="freshness"></dd></div>
+      </dl>
+    </section>
+    <div class="sr" role="status" aria-atomic="true" id="announcement"></div>
+  </main>
+  <section class="invalid" hidden>
+    <h1>View unavailable</h1>
+    <p>This link doesn’t match a screen or capture in this review.</p>
+    <button id="home">Open Home</button>
+  </section>
+  <dialog id="search" aria-labelledby="searchTitle">
+    <div class="row"><h2 id="searchTitle"></h2><button data-close>Close</button></div>
+    <input type="search" id="filter" autofocus autocomplete="off" spellcheck="false">
+    <p id="matches" role="status"></p>
+    <ul id="results"></ul>
+  </dialog>
+  <dialog id="full" aria-labelledby="fullTitle">
+    <div class="row">
+      <div><h2 id="fullTitle"></h2><p id="fullOrigin"></p></div>
+      <button data-close autofocus>Close</button>
+    </div>
+    <div class="pixels" role="region" tabindex="0" aria-label="Full-size image. Scroll with the arrow keys."></div>
+  </dialog>
+  <dialog id="about" aria-labelledby="aboutTitle">
+    <div class="row"><h2 id="aboutTitle">About this review</h2><button data-close autofocus>Close</button></div>
+    <p>These screenshots show the running Gauge interface in Edge. A test bridge supplies fixture data. Developer simulations use fixed computer profiles.</p>
+    <p>Readings, recorded tests and results shown here illustrate the interface. This review can’t verify an installation, a live device or a completed test.</p>
+    <p><strong>Direct</strong> shows the selected state. <strong>Shared</strong> shows a common view or the step that controls access. It provides no independent capture of this state. <strong>N/A</strong> explains why the state can’t occur.</p>
+    <p>Extra captures show other window sizes, conditions and simulated computers. They are outside the state list.</p>
+    <p>“PNG modified” comes from the source file’s modification time in UTC. Copying or editing a file can change that time. Dates inside a screenshot belong to the fixture.</p>
+    <p>Use Find to jump to a screen. Use the arrow keys on the state list to change the view. Your browser remembers each view in the address bar.</p>
+  </dialog>
+  <script>{{script}}</script>
+</body>
+</html>
