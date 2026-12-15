@@ -25,6 +25,9 @@ export function revisedBlock(h: Home, m: Machine): string | null {
 export function sampleWarning(r: Run): string | null {
   if (r.method !== 'llama-server · writing v1') return null
   if (r.output !== 128) return `Wrote ${number(r.output)} of 128 tokens. This shorter sample is excluded from speed comparisons.`
+  if (r.layers > 0 && r.hasTrace && r.reportedLayers == null && !r.trace?.placement) {
+    return 'Gauge couldn’t verify how much of the model ran on the GPU. This result won’t affect recommendations.'
+  }
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) {
     return `The loader placed ${r.reportedLayers} layers on the GPU instead of ${r.layers}. This run is excluded from speed comparisons.`
   }
@@ -63,6 +66,7 @@ export function changes(s: Setup, r: Run): string[] {
   if (r.gpu !== (s.gpu || '') || r.backend !== s.backend) differences.push('device')
   else if (r.environment?.status === 'device') differences.push('unverified device')
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) differences.push('actual GPU placement')
+  else if (r.layers > 0 && r.hasTrace && r.reportedLayers == null && !r.trace?.placement) differences.push('unverified GPU placement')
   if (r.depth !== 0) differences.push('prior tokens')
   return differences
 }

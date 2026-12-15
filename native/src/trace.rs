@@ -108,6 +108,9 @@ pub struct MemoryChange {
     pub ram_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vram_bytes: Option<u64>,
+    /// Older cached peaks may include readings from a failed poll.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) gaps_excluded: bool,
 }
 
 impl MemoryChange {
@@ -139,6 +142,7 @@ impl Trace {
             return MemoryChange::default();
         };
         MemoryChange {
+            gaps_excluded: self.samples.iter().any(|s| s.unavailable),
             ram_bytes: before
                 .ram_available
                 .zip(later.iter().filter_map(|s| s.ram_available).min())

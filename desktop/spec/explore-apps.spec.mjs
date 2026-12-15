@@ -44,7 +44,7 @@ test('only a complete current scan can confirm even an empty set of categories',
 
 test('interrupted or mismatched trials still count as answers but cannot join exact comparisons',()=>{
   for (const change of [
-    {status:'missing'}, {status:'unknown'}, {status:'conflict'}, {status:'changed'}, {status:'device'},
+    {status:'missing'}, {status:'unknown'}, {status:'conflict'}, {status:'changed'},
     {driver:'different'}, {driver:null}, {driver:' '}, {threads:8}, {platform:'linux'}, {arch:'aarch64'},
   ]) {
     const data = trials()
@@ -56,6 +56,17 @@ test('interrupted or mismatched trials still count as answers but cannot join ex
     }
     for (const row of [a,b]) assert.equal(answerComparison(row,data.rows),'',JSON.stringify(change))
   }
+})
+
+test('a device change breaks the link between the test and this setup',()=>{
+  const data = trials()
+  const row = data.rows[0]
+  row.answer.environment.status = 'device'
+  for (const job of ['chat','json']) {
+    assert(!eligible(data,row,job,false))
+    assert(!eligible(data,row,job,true))
+  }
+  assert.equal(answerComparison(row,data.rows),'')
 })
 
 test('matching CPU runs need no driver, while CUDA needs two known versions',()=>{

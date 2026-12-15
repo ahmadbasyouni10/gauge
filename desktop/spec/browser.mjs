@@ -25,7 +25,8 @@ export function checked(grade = 'cooking', level = 'quick') {
   return {...original, id: 'test-'+level, checks, checkLevel:level, checkMs:900,
     verdict:{grade,expected,passed:checks.filter(c=>c.passed).length,
       reason:failed ? 'failed' : grade === 'simmering' ? 'slow' : 'passed'},
-    decode: grade === 'simmering' ? 5 : 35, elapsedMs:12000, hasTrace:true}
+    decode: grade === 'simmering' ? 5 : 35, elapsedMs:12000, hasTrace:true,
+    reportedLayers:original.layers}
 }
 
 export const launch = () => chromium.launch({
