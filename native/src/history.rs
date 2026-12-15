@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use gauge_sensors::Machine;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -173,6 +173,27 @@ pub struct History(Connection);
 mod index;
 pub mod studies;
 
+/// The same active folders, in two independent orders.
+#[derive(Debug, Default)]
+pub struct LinkedFolders {
+    pub models: Vec<PathBuf>,
+    pub runtimes: Vec<PathBuf>,
+}
+
+fn same_folder(saved: &Path, selected: &Path) -> bool {
+    if saved == selected {
+        return true;
+    }
+    // Windows directories can be case-sensitive. Compare the resolved names
+    // only for a deliberate selection, and never store a symlink's target.
+    if !cfg!(windows) {
+        return false;
+    }
+    let saved: PathBuf = saved.components().collect();
+    saved.to_string_lossy().to_lowercase() == selected.to_string_lossy().to_lowercase()
+        && matches!((saved.canonicalize(), selected.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 #[derive(Serialize, Debug, Default)]
 pub struct Imported {
     pub added: usize,
@@ -196,6 +217,7 @@ impl History {
                 measurement_id TEXT PRIMARY KEY REFERENCES measurements(id) ON DELETE CASCADE,
                 payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS links (folder TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS model_choices (folder TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS catalog_copies (
                 name TEXT PRIMARY KEY, sha256 TEXT NOT NULL, payload TEXT NOT NULL);
@@ -218,22 +240,56 @@ impl History {
             folder.is_dir() && folder.is_absolute(),
             "Choose an existing, absolute model folder."
         );
-        let text = folder
+        let tx = Transaction::new_unchecked(&self.0, TransactionBehavior::Immediate)?;
+        let folder: PathBuf = folder.components().collect();
+        let active = self.links()?;
+        let text = active
+            .models
+            .iter()
+            .find(|saved| same_folder(saved, &folder))
+            .unwrap_or(&folder)
             .to_str()
             .context("Cannot read this directory name.")?;
-        // Re-selecting a folder makes its matching files the first choice again.
-        self.0
-            .execute("INSERT OR REPLACE INTO links (folder) VALUES (?)", [text])?;
+        // Keep the original registration row even when choosing a folder again.
+        tx.execute("INSERT OR IGNORE INTO links (folder) VALUES (?)", [text])?;
+        tx.execute(
+            "INSERT OR REPLACE INTO model_choices (folder) VALUES (?)",
+            [text],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
-    pub fn links(&self) -> Result<Vec<PathBuf>> {
-        let mut stmt = self
-            .0
-            .prepare("SELECT folder FROM links ORDER BY rowid DESC LIMIT 24")?;
-        Ok(stmt
-            .query_map([], |row| Ok(PathBuf::from(row.get::<_, String>(0)?)))?
-            .collect::<rusqlite::Result<_>>()?)
+    pub fn links(&self) -> Result<LinkedFolders> {
+        // Old profiles have only links. Fold trailing separators before the
+        // limit, keeping the first registration and most recent choice.
+        let mut stmt = self.0.prepare(
+            "WITH folders AS (
+                SELECT MIN(l.rowid) AS registered, MAX(c.rowid) AS chosen, MAX(l.rowid) AS added
+                FROM links l LEFT JOIN model_choices c USING (folder)
+                GROUP BY rtrim(l.folder, ?1)
+             )
+             SELECT folder, registered FROM folders JOIN links ON links.rowid = registered
+             ORDER BY chosen DESC, added DESC LIMIT 24",
+        )?;
+        let separators = if cfg!(windows) { "/\\" } else { "/" };
+        let mut active = stmt
+            .query_map([separators], |row| {
+                Ok((
+                    row.get::<_, i64>(1)?,
+                    PathBuf::from(row.get::<_, String>(0)?),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let models = active.iter().map(|(_, path)| path.clone()).collect();
+        active.sort_by_key(|(registered, _)| *registered);
+        // A trailing slash on a legacy path can dereference a directory
+        // symlink before the runtime gets to check it.
+        let runtimes = active
+            .into_iter()
+            .map(|(_, path)| path.components().collect())
+            .collect();
+        Ok(LinkedFolders { models, runtimes })
     }
 
     pub fn store(&self, run: &Run) -> Result<bool> {
@@ -680,12 +736,119 @@ mod tests {
             let history = History::open(root.path()).unwrap();
             history.link(&first).unwrap();
             history.link(&second).unwrap();
-            assert_eq!(history.links().unwrap(), [second.clone(), first.clone()]);
+            let linked = history.links().unwrap();
+            assert_eq!(linked.models, [second.clone(), first.clone()]);
+            assert_eq!(linked.runtimes, [first.clone(), second.clone()]);
             history.link(&first).unwrap();
             assert!(history.link(&root.path().join("missing")).is_err());
         }
         let reopened = History::open(root.path()).unwrap();
-        assert_eq!(reopened.links().unwrap(), [first, second]);
+        let linked = reopened.links().unwrap();
+        assert_eq!(linked.models, [first.clone(), second.clone()]);
+        assert_eq!(linked.runtimes, [first, second]);
+    }
+
+    #[test]
+    fn old_links_keep_registration_order_and_only_24_distinct_folders_are_active() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let folders: Vec<_> = (0..25).map(|i| root.path().join(i.to_string())).collect();
+        let old = Connection::open(root.path().join("gauge.sqlite3"))?;
+        old.execute("CREATE TABLE links (folder TEXT PRIMARY KEY)", [])?;
+        for dir in &folders {
+            fs::create_dir(dir)?;
+            old.execute("INSERT INTO links VALUES (?)", [dir.to_str().unwrap()])?;
+        }
+        let alias = folders[1].join("");
+        old.execute("INSERT INTO links VALUES (?)", [alias.to_str().unwrap()])?;
+        drop(old);
+
+        let db = History::open(root.path())?;
+        let active = db.links()?;
+        assert_eq!(active.models.len(), 24);
+        assert_eq!(active.models[0], folders[1]);
+        assert_eq!(active.runtimes, folders[1..]);
+        db.link(&folders[0].join(""))?;
+        db.link(&folders[0])?;
+        let active = db.links()?;
+        assert_eq!(active.models.len(), 24);
+        assert_eq!(active.models[..2], folders[..2]);
+        assert_eq!(active.runtimes[..2], folders[..2]);
+        assert!(!active.runtimes.contains(&folders[2]));
+        let kept: i64 =
+            db.0.query_row("SELECT count(*) FROM links", [], |row| row.get(0))?;
+        assert_eq!(kept, 26);
+        Ok(())
+    }
+
+    #[test]
+    fn a_case_variant_needs_the_same_directory_to_share_a_link() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let first = root.path().join("Models");
+        let variant = root.path().join("models");
+        fs::create_dir(&first)?;
+        let same = variant.is_dir();
+        if !same {
+            fs::create_dir(&variant)?;
+        }
+        let db = History::open(root.path())?;
+        db.link(&first)?;
+        db.link(&variant)?;
+        let links = db.links()?;
+        assert_eq!(links.runtimes.first(), Some(&first));
+        if !same {
+            assert_eq!(links.runtimes, [first, variant]);
+        } else if cfg!(windows) {
+            assert_eq!(links.runtimes, [first]);
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_separator_cannot_hide_a_runtime_symlink() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let alias = root.path().join("alias");
+        std::os::unix::fs::symlink(root.path(), &alias)?;
+        let db = History::open(root.path())?;
+        db.0.execute(
+            "INSERT INTO links VALUES (?)",
+            [alias.join("").to_str().unwrap()],
+        )?;
+        db.link(&alias)?;
+        let active = db.links()?;
+        assert_eq!(active.runtimes, [alias]);
+        assert!(active.runtimes[0].symlink_metadata()?.is_symlink());
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_profile_cannot_save_half_a_folder_choice() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let first = root.path().join("existing");
+        let second = root.path().join("new");
+        fs::create_dir(&first)?;
+        fs::create_dir(&second)?;
+        let db = History::open(root.path())?;
+        db.link(&first)?;
+        // Force SQLITE_FULL during the second write without filling the drive.
+        db.0.execute_batch(
+            "PRAGMA max_page_count=1;
+             CREATE TEMP TRIGGER exhaust_space BEFORE INSERT ON model_choices
+             BEGIN INSERT INTO preferences VALUES ('fill',zeroblob(131072)); END;",
+        )?;
+        let error = db
+            .link(&second)
+            .unwrap_err()
+            .downcast::<rusqlite::Error>()?;
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DiskFull)
+        );
+        drop(db);
+        let active = History::open(root.path())?.links()?;
+        assert_eq!(active.models, [first.clone()]);
+        assert_eq!(active.runtimes, [first]);
+        Ok(())
     }
 
     fn recorded() -> Run {

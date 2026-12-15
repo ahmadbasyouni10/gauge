@@ -111,7 +111,12 @@ fn choosing_a_new_copy_survives_reopening_without_promoting_a_runtime() {
     let lib = scan();
     assert_eq!(
         lib.locations,
-        [models, runtime, older.clone(), chosen.clone()]
+        [
+            models.clone(),
+            runtime.clone(),
+            older.clone(),
+            chosen.clone()
+        ]
     );
     assert_eq!(prepare(&lib).unwrap().first, chosen.join(name));
     assert_eq!(fs::read(&bad).unwrap(), bytes(99));
@@ -121,6 +126,12 @@ fn choosing_a_new_copy_survives_reopening_without_promoting_a_runtime() {
     // The folder preference never grants trust to changed contents.
     write(&chosen.join(name), 97);
     assert!(prepare(&lib).err().unwrap().is::<ModelMismatch>());
+
+    // Choosing the first folder again must not promote the other engine.
+    History::open(root).unwrap().link(&older).unwrap();
+    let reselected = scan();
+    assert_eq!(reselected.paths(m), [older.join(name)]);
+    assert_eq!(reselected.locations, lib.locations);
 }
 
 #[test]
@@ -137,7 +148,10 @@ fn chosen_split_set_keeps_its_copy_cost_and_never_borrows_another_shard() {
     let scan = || {
         Library::from_sources(
             root,
-            &[chosen.clone(), other.clone()],
+            &LinkedFolders {
+                models: vec![chosen.clone(), other.clone()],
+                runtimes: vec![other.clone(), chosen.clone()],
+            },
             vec![models.clone()],
             &[],
             &cat,
@@ -586,7 +600,10 @@ fn an_owned_model_beyond_the_scan_limit_is_visible_only_in_the_right_folder() {
     assert_eq!(active.first, dir.join(&m.files[0].name));
     let selected = Library::from_sources(
         root,
-        std::slice::from_ref(&models),
+        &LinkedFolders {
+            models: vec![models.clone()],
+            runtimes: vec![models.clone()],
+        },
         vec![models.clone()],
         &[],
         &cat,

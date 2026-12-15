@@ -1,5 +1,8 @@
 //! Only catalogued data files are discoverable. Code must pass separate runtime verification.
-use crate::catalog::{Catalog, Part, Variant};
+use crate::{
+    catalog::{Catalog, Part, Variant},
+    history::LinkedFolders,
+};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{HashMap, HashSet},
@@ -138,8 +141,7 @@ fn children(root: &Path, limit: usize) -> Vec<PathBuf> {
 }
 
 impl Library {
-    /// Linked model folders arrive in order of selection, newest first.
-    pub fn scan(root: &Path, linked: &[PathBuf], catalog: &Catalog) -> Self {
+    pub fn scan(root: &Path, linked: &LinkedFolders, catalog: &Catalog) -> Self {
         let mut dirs = vec![root.join("models")];
         if let Some(folder) = env::var_os("GAUGE_LIBRARY")
             .map(PathBuf::from)
@@ -181,12 +183,12 @@ impl Library {
         caches: &[PathBuf],
         catalog: &Catalog,
     ) -> Self {
-        Self::from_sources(root, &[], dirs, caches, catalog)
+        Self::from_sources(root, &LinkedFolders::default(), dirs, caches, catalog)
     }
 
     fn from_sources(
         root: &Path,
-        linked: &[PathBuf],
+        links: &LinkedFolders,
         mut dirs: Vec<PathBuf>,
         caches: &[PathBuf],
         catalog: &Catalog,
@@ -199,6 +201,7 @@ impl Library {
         // A chosen folder and its immediate children are one preference.
         // Keep the newest complete set even when it needs temporary staging.
         // The worker still verifies every hash before use.
+        let linked = &links.models;
         for dir in linked {
             let mut group = vec![dir.clone()];
             group.extend(children(dir, 128));
@@ -227,7 +230,7 @@ impl Library {
         }
         dirs.retain(fresh);
         // A model choice must not move a new runtime ahead of existing ones.
-        for dir in linked.iter().rev() {
+        for dir in &links.runtimes {
             if !locations.contains(dir) {
                 locations.push(dir.clone());
             }
