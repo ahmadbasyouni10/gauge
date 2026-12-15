@@ -1,6 +1,8 @@
 use crate::Gpu;
 use std::{collections::BTreeSet, fs, io, path::Path, sync::OnceLock};
-use sysinfo::{CpuRefreshKind, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{CpuRefreshKind, MemoryRefreshKind, System};
+#[cfg(not(windows))]
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
 
 pub(super) fn cpu() -> String {
     // CPU list refresh opens performance counters on Windows. Only the model
@@ -8,6 +10,10 @@ pub(super) fn cpu() -> String {
     static BRAND: OnceLock<String> = OnceLock::new();
     BRAND
         .get_or_init(|| {
+            #[cfg(windows)]
+            if let Some(model) = cpu_model() {
+                return model;
+            }
             let mut system = System::new();
             system.refresh_cpu_list(CpuRefreshKind::nothing());
             system
@@ -17,6 +23,40 @@ pub(super) fn cpu() -> String {
                 .unwrap_or_default()
         })
         .clone()
+}
+
+#[cfg(windows)]
+fn cpu_model() -> Option<String> {
+    use windows::{
+        Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
+        core::w,
+    };
+
+    let mut model = [0u16; 256];
+    let mut bytes = size_of_val(&model) as u32;
+    // SAFETY: The destination is a writable UTF-16 array of the advertised
+    // byte length. No persistent handle is created. Avoid initializing PDH
+    // per-core load counters to read a static CPU model.
+    unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"),
+            w!("ProcessorNameString"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(model.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+        .ok()
+        .ok()?;
+    }
+    let end = model.iter().position(|v| *v == 0)?;
+    let label = String::from_utf16(&model[..end])
+        .ok()?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!label.is_empty()).then_some(label)
 }
 
 pub(super) fn ram() -> (u64, Option<u64>) {
@@ -69,6 +109,46 @@ fn available_space(dir: &Path) -> Option<u64> {
     Some(available)
 }
 
+#[cfg(windows)]
+pub(super) fn apps() -> Vec<String> {
+    use windows::{
+        Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
+        core::Owned,
+    };
+    // The full sysinfo refresh opens a handle to every process on Windows.
+    // We only need base names from the process snapshot.
+    // SAFETY: Owned releases the snapshot when iteration ends. The same
+    // initialized writable entry is used for each call with its size set.
+    unsafe {
+        let Ok(handle) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return Vec::new();
+        };
+        let snapshot = Owned::new(handle);
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut more = Process32FirstW(*snapshot, &mut entry).is_ok();
+        classes(std::iter::from_fn(|| {
+            if !more {
+                return None;
+            }
+            let end = entry
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+            more = Process32NextW(*snapshot, &mut entry).is_ok();
+            Some(name)
+        }))
+    }
+}
+
+#[cfg(not(windows))]
 pub(super) fn apps() -> Vec<String> {
     let mut system = System::new();
     system.refresh_processes_specifics(
@@ -86,10 +166,10 @@ pub(super) fn apps() -> Vec<String> {
 
 // Only these constants may leave the process scan. Don't query paths,
 // command lines, window titles, environment variables, users or documents.
-fn classes<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> Vec<String> {
     names
         .filter_map(|name| {
-            let lower = name.to_ascii_lowercase();
+            let lower = name.as_ref().to_ascii_lowercase();
             let exe = lower.strip_suffix(".exe").unwrap_or(&lower);
             match exe {
                 "cs2" | "dota2" | "r5apex" | "r5apex_dx12" | "valorant" | "fortniteclient-"
