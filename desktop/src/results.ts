@@ -103,7 +103,10 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
         </div>
         ${sampleWarning(r) || speedOnly || ['slow','verySlow'].includes(verdict?.reason ?? '') ? '' :
           `<p class="note">About ${writing(r)} to write 500 tokens after startup.</p>`}
-        ${r.hasTrace ? `<button class="link" data-action="replay">${icon('play')}Replay writing test</button>` : ''}
+        <div class="app-space">
+          ${r.hasTrace ? `<button class="link" data-action="replay">${icon('play')}Replay writing test</button>` : ''}
+          ${r.checkLevel && r.environment ? `<button class="link" data-action="conditions" data-id="${esc(r.id)}" aria-haspopup="dialog">Compare open apps ${icon('next')}</button>` : ''}
+        </div>
         ${r.checks.length ? `<div class="checks-label">
           <h2>Answer checks</h2><span>${duration(r.checkMs ?? null)}</span></div>${checkList(r)}` : ''}
       </div>

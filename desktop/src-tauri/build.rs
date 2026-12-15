@@ -14,6 +14,7 @@ fn main() {
         "rendered",
         "choose_folder",
         "replay",
+        "compare_apps",
         "simulate",
         "reserve_edit",
         "suggest",

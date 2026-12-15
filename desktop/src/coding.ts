@@ -78,7 +78,7 @@ export function coding(c: Comparison): string {
     <p>${esc(reason(c))}</p>
     <p class="note unattended">${grades[verdicts[index]!]} for unattended work. ${best.solved} of ${best.attempts} attempts passed.</p>`
     : `<p>${esc(reason(c))}</p>`
-  const message = c.blocked || (!c.advice.sameApps ? 'Open apps changed since this test. Times may differ.' : '')
+  const message = c.blocked || (!c.advice.sameApps ? 'Open apps differ or couldn’t be verified. Times may differ.' : '')
   return `<section class="coding">
     <div class="return">
       <button class="link" data-action="home">${icon('back')}Home</button>
@@ -154,7 +154,7 @@ export function method(c: Comparison) {
     <p>${esc(study.hardware)}</p>
     ${rows([
       ['Measured here', time(study.at)], ['System', study.environment], ['Runtime', local.build],
-      ['Open apps', local.machine.apps.join(', ') || 'None detected'],
+      ['Open apps', local.machine.apps.join(', ') || (local.machine.appsKnown ? 'None recognized' : 'Not confirmed')],
       ['CPU threads', String(local.threads)], ['Context', number(study.context) + ' tokens'], ['Cache', study.cache],
       ...(local.workingSetMiB == null ? [] : [['Server memory limit', number(local.workingSetMiB / 1024) + ' GiB'] as [string,string]]),
       ['Per attempt', `${policy.calls} calls · ${policy.seconds} s`], ['Output limit', number(policy.tokens) + ' tokens'],

@@ -2,6 +2,7 @@ import type { EditStatus, Proposal, Snippet, Target } from './coding-types.js'
 import type { GraphTrace } from './xray.js'
 import type { Index } from './explore-data.js'
 import type { Preview } from './rigs.js'
+import type { Comparison } from './conditions.js'
 import type { measureDisplay } from './display.js'
 import type { Choices, Home, Machine, Run, Trace } from './types.js'
 
@@ -42,6 +43,7 @@ export const api = {
     call<'trial' | 'defaultTrial' | 'display' | 'explore' | null>('rendered', { ready, completed, reason, display }),
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
   replay: (id: string) => call<Trace | null>('replay', { id }),
+  compareApps: (id: string) => call<Comparison>('compare_apps', { id }),
   reserveEdit: () => call<string>('reserve_edit'),
   editStatus: () => call<EditStatus | null>('edit_status'),
   stopEdit: (editId: string) => call<void>('stop_edit', {editId}),
@@ -49,7 +51,7 @@ export const api = {
     call<Proposal>('suggest', {editId, target, snippet}),
   sample: () => call<Machine>('sample'),
   start: (h: Home, job: Job) => call<void>('start', { offer: {
-    choices: h.choices, apps: h.machine.apps, model: h.setup.model.id, backend: h.setup.backend,
+    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,
     identity: h.setup.model.files.map(file => file.sha256).join('.'),
     sources: h.setup.model.files.map(file =>
       `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),

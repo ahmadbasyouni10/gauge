@@ -84,6 +84,20 @@ fn simulate(profile: String, choices: Choices) -> Result<Home, String> {
 }
 
 #[tauri::command]
+async fn compare_apps(
+    app: State<'_, Desktop>,
+    id: String,
+) -> Result<gauge_local::conditions::Comparison, String> {
+    let dir = app.profile.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        gauge_local::conditions::compare_apps(&dir, &id)
+            .map_err(|_| "Couldn’t read this pair of tests. Reopen Test history.".to_string())
+    })
+    .await
+    .map_err(|_| "Comparison was interrupted.".to_string())?
+}
+
+#[tauri::command]
 async fn replay(
     app: State<'_, Desktop>,
     id: String,
@@ -400,6 +414,7 @@ fn main() {
             coding::stop_edit,
             coding::edit_status,
             replay,
+            compare_apps,
             simulate
         ])
         .setup(move |app| {

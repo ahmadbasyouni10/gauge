@@ -57,7 +57,7 @@ export function rateAt(h: Home, n: number): Rate | undefined {
     return run && !sampleWarning(run) && run.layers === i && run.decode > 0 && Number.isFinite(run.decode) ? run : undefined
   }
   const at = (run: Run) => {
-    const summary = `${rate(run.decode)} tokens/s · ${run.layers} GPU layers requested · ${time(run.at)}`
+    const summary = `${rate(run.decode)} tokens/s · ${run.layers} GPU layers requested · ${time(run.at)}${run.environment?'':' · App activity unverified'}`
     const previous = h.projection.points[run.layers]?.previous?.map(id => byId.get(id))
       .filter((x): x is Run => !!x && !sampleWarning(x) && x.decode > 0) || []
     if (!previous.length) return summary
@@ -72,7 +72,7 @@ export function rateAt(h: Home, n: number): Rate | undefined {
   let lower, upper
   for (let i = n-1; !lower && i > 0; i--) lower = read(i)
   for (let i = n+1; !upper && i < h.projection.points.length; i++) upper = read(i)
-  if (!lower || !upper || lower.build !== upper.build) return
+  if (!lower || !upper || lower.build !== upper.build || !!lower.environment !== !!upper.environment) return
   const weight = (n-lower.layers)/(upper.layers-lower.layers)
   const seconds = (1-weight)/lower.decode + weight/upper.decode
   return {speed:1/seconds, measured:false, when:Math.min(lower.at,upper.at),

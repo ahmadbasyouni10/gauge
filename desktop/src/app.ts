@@ -13,6 +13,7 @@ import { instrumentPanel } from './instrument.js'
 import { revisedBlock, tests } from './prediction.js'
 import { result } from './results.js'
 import { details, history, levels, record } from './panels.js'
+import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { Choices, Home, Level, Priority, Run } from './types.js'
 import { chat, disconnected, header, interrupted, notice, progress, recommendation, working } from './views.js'
 
@@ -79,6 +80,14 @@ function fail(error: unknown, retry = false) {
   show('message', notice(retry ? 'Could not check this computer' : 'Could not finish', String(error), retry))
 }
 
+function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
+  if (sheet.open) sheet.close()
+  home = h
+  show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
+  panel = instrumentPanel()
+  panel.readings(h.machine, h.setup)
+}
+
 async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'quant'>) {
   const turn = ++epoch
   if (inspector || explorer) show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
@@ -93,11 +102,7 @@ async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'qu
       choices.selected = choices.layers = null
       return show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
     }
-    if (sheet.open) sheet.close()
-    home = h
-    show('home', recommendation(h), !restoreFocus && turn !== 1, !!restoreFocus)
-    panel = instrumentPanel()
-    panel.readings(h.machine, h.setup)
+    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
     if (turn === 1) {
       await document.fonts.ready
       requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -612,7 +617,7 @@ document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
-  if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit'].includes(action ?? '')) return
+  if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
     case 'explore': {
       if (view !== 'home' || !home || root.hasAttribute('aria-busy')) return
@@ -666,6 +671,23 @@ document.addEventListener('click', async event => {
       break
     case 'close': sheet.close(); break
     case 'history': if (home) history(home); break
+    case 'open-apps':
+      if (home && view === 'home') openApps(home)
+      break
+    case 'conditions': case 'repeat-apps': {
+      const run=home?.history.find(r=>r.id===id)
+      if (!home || !run?.checkLevel || !run.environment) break
+      if (action === 'conditions') await compareApps(home,run,sheet)
+      else if (sheet.open && sheet.contains(button)) {
+        const turn = epoch
+        const next=await repeatApps(home,run,button as HTMLButtonElement,sheet)
+        if (!next || turn !== epoch || !sheet.open || !sheet.contains(button)) break
+        ++epoch
+        Object.assign(choices,next.choices)
+        showOffer(next,true,false,run)
+      }
+      break
+    }
     case 'setup': if (home) showDetails(home); break
     case 'levels':
       if (view === 'home' && home && !root.hasAttribute('aria-busy')) levels(home)

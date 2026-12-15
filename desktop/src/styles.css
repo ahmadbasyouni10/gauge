@@ -125,6 +125,26 @@ nav { gap: 24px }
 .preferences { display: grid; gap: 8px; justify-items: start }
 .preferences p { margin-top: 4px }
 .preferences h2 { font-size: 16px; letter-spacing: -.02em }
+.app-space { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px }
+.app-caption, .app-pair small { color: var(--muted); font-size: 12px; font-weight: 440 }
+.app-finding { font-size: 20px; font-weight: 550; color: var(--ink) }
+.app-pair { width: 100%; margin-top: 24px; border-collapse: collapse; table-layout: fixed }
+.app-pair th, .app-pair td {
+  border-bottom: 1px solid var(--line);
+  padding-block: 12px;
+  text-align: right;
+  vertical-align: bottom;
+  overflow-wrap: anywhere;
+}
+.app-pair tr > :first-child { color: var(--soft); font-weight: 440; text-align: left }
+.app-pair th[scope="col"]:not(:first-child) { font-size: 16px; font-weight: 550 }
+.app-pair small { display: block; margin-top: 4px }
+.app-status:empty { display: none }
+.app-status + .app-space { margin-top: 16px; justify-content: space-between }
+.record-actions.timing { margin-top: 24px }
+.app-pair th:first-child { width: 32% }
+.app-pair thead th { vertical-align: top }
+.app-pair .selected { color: var(--accent) }
 .sheet-head small { display: inline-block; color: var(--soft); font: var(--mono); letter-spacing: normal }
 .segments { display: flex; align-items: center; max-width: 100%; border: 1px solid var(--line); border-radius: var(--medium); padding: 4px; gap: 4px }
 .segments button { color: var(--soft); padding: 0 16px; font-size: 13px }
@@ -197,6 +217,17 @@ summary { padding-block: 12px }
   .instrument { gap: 12px }
 }
 @media (max-width: 480px) {
+  .app-pair, .app-pair thead, .app-pair tbody { display: block }
+  .app-pair tr {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 4px 12px;
+    border-bottom: 1px solid var(--line);
+    padding-block: 12px;
+  }
+  .app-pair tr > :first-child { grid-column: 1 / -1; width: auto }
+  .app-pair tr > * { text-align: left; border: 0; padding: 0 }
+  .app-pair tr > :last-child { text-align: right }
   :root { --gutter: 16px }
   nav { gap: 8px }
   nav .link { font-size: 13px }
