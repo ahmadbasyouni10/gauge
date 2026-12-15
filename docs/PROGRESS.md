@@ -113,3 +113,15 @@ The [comparison changes](https://github.com/ahmadbasyouni10/gauge/pull/7) merged
 **Removed** the one-byte Azure request, generic handling of save conflicts, fixed-position scroll instruction and blanket Windows filename restrictions on Unix. Kept exporting inside the record. No new top-level page, extra permission to choose a path programmatically, posting service or tracking.
 
 Next, explain an actual failed setup alongside its supporting evidence.
+
+## Understand a failed setup · 15 December 2026 UTC
+
+Open Explore → Benchmarks → The Burnt Pile. See why one faster writer failed a calendar repair and compare the later result with its changed settings. In the [offline guide](../Inside-Will-It-Cook.html#coding/2), expand the grader and follow it into the actual edits. The [decision](DECISIONS.md#one-failed-setup-is-enough-for-a-page) gives the denominator and what the example can prove.
+
+- Verified the original writing time and token count from each of 102 calls. With OpenCode, Qwen3.5 9B wrote 51.8 tokens/s and solved 0 of 10 attempts. Qwen4 35B A3B wrote 35.4 tokens/s and solved 6 of 10. With Aider, the same files wrote 53.5 and 35.6 tokens/s and solved 0 and 5 of 10 respectively. A later study had a different outcome and no per-call writing times in its public summary.
+- Installed the Ubuntu package from `cb65853` in a clean offline profile under WSL2 with software rendering and no GPU access. Opened the study, inspected the calendar and the later counts, then confirmed Test history still showed “Nothing on the stove.” These are the project’s Windows observations. The app read no submissions from the network.
+- Independent design review rejected a split client name, numbers too close together and the misleading suggestion that one hidden test explained every loss. Grouped by client on narrow screens, kept space between readings at every checked size from 320 to 960 px, named the two models and repeated the review. Confirmed the original two sort fragments and per-check outcomes. Keyboard navigation returns to the same search.
+
+**Removed** the second section selector on the narrow study page, a truncated search prompt and the implied explanation for every loss. Kept the article inside Benchmarks. No separate destination, combined score or local leaderboard entry.
+
+Next, address interruptions after a worker starts, remaining disk space on retry, recovery from a bad copy and which result to use when a person asks about one answer.

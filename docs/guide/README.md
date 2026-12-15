@@ -47,3 +47,5 @@ Run `node docs/guide/preview.mjs` with desktop Playwright installed. Set `GAUGE_
 The checks cover keyboard navigation, source links, excerpts, all retest combinations, every Deep trial and both rounds of each repair. Changing studies must replace the choices, measurements and source links together. Screenshots go to the ignored `.review/` folder.
 
 Check the first screen, every changed step, the example shown after opening a patch and the first-edit instructions on a narrow window. Verify the command still works from a fresh checkout. No local benchmark needs to run to browse this document.
+
+For The Burnt Pile, open [Grade the submitted files](../../Inside-Will-It-Cook.html#coding/2) and expand the grading notes. Compare the in-place sort with the copy in the [original repairs](../../Inside-Will-It-Cook.html#concepts/harnesses). The [second study](../research/paired-results.md) used different settings.

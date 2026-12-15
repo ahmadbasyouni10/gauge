@@ -96,6 +96,37 @@
 .sheet-body .rig-preview p:first-of-type { margin-top: 4px }
 .sheet-body .rig-preview h3:not(:first-child) { margin-top: 16px }
 .rig-preview .source-links { margin-top: 4px }
+.study-link > :nth-child(2) { grid-column: 2 / 4 }
+.study-back .icon { transform: rotate(180deg) }
+.study { max-width: 72ch; margin-top: 16px; overflow-wrap: anywhere }
+.study h2 { font-size: 36px; line-height: 1.08; letter-spacing: -.04em }
+.study .study-source { font-size: 12px; color: var(--muted); margin-top: 8px }
+.study-result { font-size: 20px; color: var(--ink); margin: 24px 0 8px; text-wrap: balance }
+.study p { max-width: 64ch }
+.study table { width: 100%; margin: 24px 0 12px; border-collapse: collapse }
+.study th, .study td { text-align: left; font-weight: 440; padding: 12px 8px; font-size: 14px }
+.study td, .study th:nth-child(n+3) { text-align: right }
+.study td { white-space: nowrap }
+.study th:last-child, .study td:last-child { padding-right: 0 }
+.study thead th:first-child, .study [scope=rowgroup] { padding-left: 0 }
+.study [scope=rowgroup] { vertical-align: top; font-weight: 550; white-space: nowrap }
+.study [scope=row] { font-size: 16px; font-weight: 550 }
+.study [scope=row] span { color: var(--muted); font-size: 12px; font-weight: 440; white-space: nowrap }
+.study thead th { color: var(--muted); padding-block: 8px }
+.study tbody { border-block: 1px solid var(--line) }
+.study time, .study-result span { white-space: nowrap }
+.study .column-unit, .study .compact-tool { display: none }
+.study .study-note { font-size: 14px }
+.study h3 { margin: 24px 0 8px }
+.study details { border-top: 1px solid var(--line); margin-block: 16px }
+.study section details { border-bottom: 1px solid var(--line) }
+.study summary { color: var(--accent) }
+.study details[open] summary { margin-bottom: 8px }
+.study details p { margin-bottom: 16px; font-size: 14px }
+.study dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin-bottom: 16px; font-size: 14px }
+.study dd { max-width: none; text-align: left }
+.study dd span { display: inline-block; margin-right: 16px }
+.study code { font: var(--mono); font-size: 14px; color: var(--ink) }
 @media (max-width: 1050px) {
   .rig-group .rig-day { order: 0; margin-left: 0 }
   .catalog { grid-template-columns: 160px minmax(0,1fr) }
@@ -110,6 +141,16 @@
   .catalog-why { margin-top: 16px; font-size: 14px }
 }
 @media (max-width: 600px) {
+  .study [scope=row] span, .study .column-unit { display: block }
+  .study .reading-unit, .study .tool-name { display: none }
+  .study .compact-tool { display: table-row }
+  .study .compact-tool th { padding-bottom: 0; text-align: left }
+  .study th, .study td { padding-inline: 4px; vertical-align: top }
+  .study thead th { vertical-align: bottom; width: 28% }
+  .study .outcome-label { display: block }
+  .study thead th:nth-child(2), .study [scope=row] { width: auto; padding-left: 0 }
+  .study tbody tr:last-child > * { padding-top: 0 }
+  .study dl { grid-template-columns: 1fr }
   .catalog { gap: 12px }
   .catalog .catalog-head select { display: block; font-size: 16px; color: var(--ink); font-weight: 550 }
   .catalog .catalog-sections, .catalog-head h2 { display: none }
@@ -119,6 +160,7 @@
   .capacity { display: flex; gap: 8px; align-items: center }
   .capacity svg { margin: 0 }
   .catalog-row { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) 16px; gap: 4px 8px; min-height: 80px }
+  .study-link > :first-child { grid-column: 1 / 3 }
   .catalog-row > :nth-child(2) { grid-row: 2; grid-column: 1 / 3; font-size: 13px }
   .catalog-row > :nth-child(2) small { display: inline; margin-left: 8px }
   .rig-group .catalog-summary span { width: 100% }
@@ -131,6 +173,10 @@
   #top [data-action="history"] span { display: none }
 }
 @media (max-width: 480px) {
+  .study [scope=row] { font-size: 14px }
+  .study h2 { font-size: 26px }
+  .study thead th { font-size: 12px }
+  .study [scope=row] span { white-space: normal }
   .catalog-menu h1 { font-size: 26px }
   .catalog-search .icon { display: none }
   .catalog-search input { font-size: 13px }

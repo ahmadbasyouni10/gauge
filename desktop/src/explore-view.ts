@@ -2,6 +2,7 @@ import { esc, findGpu, memorySize, number, rate, size, time } from './format.js'
 import { icon } from './icons.js'
 import { grades } from './results.js'
 import { rigView } from './rigs.js'
+import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { tests } from './prediction.js'
 import { age, appStatus, day, days, eligible, list, pairs, purpose, purposes, sections, status, toolList, trend, views,
@@ -168,10 +169,14 @@ export function entries(data: Index, f: Filters) {
   const items = f.section === 'models'
     ? list(data,f).map(r => fileRow(r,data,f))
     : toolList(data,f).map(t => toolRow(t,data,f))
+  if (f.section==='benchmark' && f.view==='all') {
+    const study = studyLink(f.search)
+    if (study) items.unshift(study)
+  }
   return items.join('') || empty(data,f)
 }
 
-export function catalogView(data: Index, f: Filters, history: Run[]) {
+export function catalogView(data: Index, f: Filters, history: Run[], readingStudy: boolean) {
   const models = f.section === 'models'
   const task = models && (f.view==='personal' || f.view==='top')
   const study = task && f.job==='code' ? data.coding?.report.study : null
@@ -180,7 +185,7 @@ export function catalogView(data: Index, f: Filters, history: Run[]) {
   const fits = data.rows.filter(r=>!r.setup.blocked).length
   const date = f.section==='rigs' ? data.rigs.asOf : models ? data.catalogDate : data.directory.asOf
   const stamp = age(date)>30*days ? 'Older index' : 'Index'
-  const label = models ? 'Find a model' : 'Find a '+f.section
+  const label = 'Search '+sections[f.section].toLowerCase()
   const select = `<select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || data.coding).map(([key,v])=>
       `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>`
@@ -194,13 +199,17 @@ export function catalogView(data: Index, f: Filters, history: Run[]) {
       <button data-index="about" class="index-date link" aria-haspopup="dialog">${stamp} · ${day(date)} ${icon('next')}</button>
     </div>
     <div class="catalog-body">
-      <div class="catalog-head"><h2>${sections[f.section]}</h2>
+      <div class="catalog-head">`
+  if (readingStudy) return `${heading}
+      <button class="link study-back" data-index="benchmarks">${icon('next')} Back to benchmarks</button>
+    </div>${burntPile()}</div></section>`
+  const filters = `${heading}<h2>${sections[f.section]}</h2>
         <select aria-label="Explore by" data-filter="section">
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>`
-  if (f.section === 'rigs') return `${heading}${rigView(data,history)}</div></section>`
-  return `${heading}
-        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${label}" value="${esc(f.search)}"></label>
+  if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
+  return `${filters}
+        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="Search" value="${esc(f.search)}"></label>
       </div>
       <div class="catalog-controls">
         <div class="catalog-tabs" role="group" aria-label="Show">

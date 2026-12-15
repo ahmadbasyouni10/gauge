@@ -18,6 +18,7 @@ export class Explorer {
   private serial = 0
   private update?: Refresh
   private message = ''
+  private readingStudy = false
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, private defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void) {
@@ -128,7 +129,7 @@ export class Explorer {
 
   private render(focus?: string) {
     if (!this.data) return
-    this.root.innerHTML = catalogView(this.data,this.filters,this.history)
+    this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy)
     if (this.sheet.open) return
     if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
     else this.root.focus({preventScroll:true})
@@ -139,6 +140,7 @@ export class Explorer {
     if (!this.data || !(el instanceof HTMLSelectElement)) return
     const spec = {...this.data.choices}
     if (el.dataset.filter==='section') {
+      this.readingStudy = false
       this.filters = {...this.filters, section:el.value as Section,search:'',view:'all'}
       this.render('select[data-filter="section"]')
       return
@@ -171,7 +173,18 @@ export class Explorer {
     switch (index) {
       case 'report': reportSheet(data,Number(id)); return
       case 'preview': previewSheet(data,this.history,this.sheet); return
+      case 'study':
+        this.readingStudy = true
+        this.render('#study-title')
+        window.scrollTo(0,0)
+        return
+      case 'benchmarks':
+        this.readingStudy = false
+        this.render('[data-index="study"]')
+        this.root.querySelector('[data-index="study"]')?.scrollIntoView({block:'nearest'})
+        return
       case 'section':
+        this.readingStudy = false
         f.section = id as Section
         f.search = ''
         f.view = 'all'
