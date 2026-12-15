@@ -115,7 +115,7 @@ impl Windows {
         let mut state = Self::probe(&m.arch, |file| {
             system.as_ref().is_some_and(|dir| dir.join(file).is_file())
         });
-        if m.arch == "x86_64" && super::bundled::preferred(state.missing_vc) {
+        if m.arch == "x86_64" && super::bundled::included() {
             state.bundled = Some(super::bundled::runtime());
         }
         state

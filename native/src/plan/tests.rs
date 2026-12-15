@@ -385,6 +385,60 @@ fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
 }
 
 #[test]
+fn windows_can_switch_to_the_included_processor_without_losing_graphics_or_inheriting_results() {
+    let root = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let lib = Library::from_dirs(root.path(), vec![], &[], &cat);
+    let mut pc = desktop();
+    pc.platform = "windows".into();
+    let mut win = prerequisites::Windows::probe("x86_64", |_| true);
+    let options = Choices {
+        selected: Some("q35-9".into()),
+        ..Choices::default()
+    };
+    let quote = |win: &prerequisites::Windows, layers, rows: Vec<Run>| {
+        let c = Choices {
+            layers,
+            ..options.clone()
+        };
+        let plans = proposals(&pc, &cat, &lib, &c, win, None);
+        select(pc.clone(), &cat, rows, &c, plans).unwrap()
+    };
+    let external = quote(&win, Some(0), vec![]).setup;
+    assert!(external.runtime_bytes > 0);
+    let mut prior = run(&external, 1, 12., Some(true));
+    prior.environment.as_mut().unwrap().platform = pc.platform.clone();
+    win.bundled = Some(Ok(Runtime {
+        id: "static-fixture".into(),
+        alternate: false,
+        transfer: 0,
+        space: 0,
+        local: Some(root.path().join("cpu")),
+    }));
+    let gpu = quote(&win, None, vec![prior.clone()]);
+    assert!(gpu.setup.layers > 0 && !gpu.setup.bundled_cpu);
+    assert!(gpu.projection.points[0].measurement.is_none());
+    let cpu = quote(&win, Some(0), vec![prior.clone()]);
+    assert_eq!(cpu.setup.runtime_bytes, 0);
+    assert_eq!(cpu.setup.disk_needed, cpu.setup.model_bytes + 64 * MIB);
+    assert_eq!(cpu.setup.runtime_id, "static-fixture");
+    assert!(cpu.setup.bundled_cpu && cpu.setup.blocked.is_none());
+    assert!(cpu.setup.check_run_id.is_none());
+    assert_eq!(cpu.projection.auto, gpu.setup.layers);
+    assert_eq!(cpu.projection.points.len(), gpu.projection.points.len());
+    let mut same = run(&cpu.setup, 2, 11., Some(true));
+    same.environment.as_mut().unwrap().platform = pc.platform.clone();
+    let gpu = quote(&win, None, vec![prior, same]);
+    assert_eq!(
+        gpu.projection.points[0].measurement.as_deref(),
+        Some("test-2")
+    );
+    assert!(gpu.projection.points[0].previous.is_empty());
+    let old = crate::session::Offer::from_home(&gpu, crate::session::Job::Test);
+    assert!(old.check(&cpu).is_err());
+}
+
+#[test]
 fn system_prerequisites_never_load_a_dll_or_require_a_gpu_for_cpu() {
     use super::prerequisites::Windows;
     let mut m = desktop();

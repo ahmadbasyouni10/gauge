@@ -161,6 +161,16 @@ pub struct Setup {
     pub check_run_id: Option<String>,
     #[serde(skip)]
     pub local_runtime: Option<PathBuf>,
+    // The CPU endpoint of the slider can use a different executable
+    // from both the GPU offer and a previously downloaded CPU build.
+    #[serde(skip)]
+    package: Option<CpuPackage>,
+}
+
+#[derive(Debug, Clone)]
+struct CpuPackage {
+    id: Option<String>,
+    processor_only: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -334,6 +344,25 @@ fn proposals(
     linux: Option<&'static str>,
 ) -> Vec<Setup> {
     let mut runtimes = HashMap::new();
+    // A working GPU stays available. At zero layers prefer a complete
+    // installation with its own history, then the included server before
+    // spending anything on a second CPU engine.
+    let package = windows.bundled.as_ref().and_then(|bundled| {
+        let processor_only = bundled::processor_only(windows.missing_vc);
+        if !processor_only {
+            let cpu = Runtime::resolve(lib, "cpu", false);
+            let cached = cpu.as_ref().is_ok_and(|runtime| runtime.transfer == 0);
+            runtimes.insert(("cpu".to_owned(), false), cpu);
+            if cached {
+                return None;
+            }
+        }
+        Some(CpuPackage {
+            id: bundled.as_ref().ok().map(|runtime| runtime.id.clone()),
+            processor_only,
+        })
+    });
+    let processor_only = package.as_ref().is_some_and(|p| p.processor_only);
     let mut plans = Vec::with_capacity(cat.models.len());
     for model in &cat.models {
         let manual = if choices.layers == Some(0) || choices.selected.as_deref() == Some(&model.id)
@@ -342,13 +371,16 @@ fn proposals(
         } else {
             None
         };
-        let manual = manual.or(windows.bundled.as_ref().map(|_| 0));
+        let manual = manual.or(processor_only.then_some(0));
         let mut setup = placement(machine, model, choices, manual);
-        setup.bundled_cpu = windows.bundled.is_some() && setup.backend == "cpu";
+        let fresh = choices.repair_engine && choices.selected.as_ref() == Some(&model.id);
+        if !fresh || processor_only || setup.backend != "cpu" {
+            setup.package.clone_from(&package);
+        }
+        setup.bundled_cpu = setup.package.is_some() && setup.backend == "cpu";
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
         setup.local_copy_bytes = lib.local_copy_bytes(model);
-        let fresh = choices.repair_engine && choices.selected.as_ref() == Some(&model.id);
         let runtime = if let Some(package) = windows.bundled.as_ref().filter(|_| setup.bundled_cpu)
         {
             if fresh {
@@ -716,5 +748,6 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         failed_checks: false,
         check_run_id: None,
         local_runtime: None,
+        package: None,
     }
 }

@@ -43,14 +43,15 @@ impl Projection {
         evidence: &Archive<'_>,
     ) -> Self {
         let file = &setup.model;
-        let device = if setup.bundled_cpu { None } else { adapter(m) };
+        let device =
+            adapter(m).filter(|_| !setup.package.as_ref().is_some_and(|p| p.processor_only));
         let max = device.map_or(0, |_| file.layers + 1);
         let points = (0..=max)
             .map(|layers| {
                 let mut s = placement(m, file, c, Some(layers));
                 let mut runs = Vec::new();
-                let runtime = if setup.bundled_cpu {
-                    Some(setup.runtime_id.as_str())
+                let runtime = if let Some(p) = setup.package.as_ref().filter(|_| layers == 0) {
+                    p.id.as_deref()
                 } else {
                     gauge_acquire::runtime_id(&s.backend).ok()
                 };
