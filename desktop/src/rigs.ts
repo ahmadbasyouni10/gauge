@@ -4,7 +4,7 @@ import { sources } from './explore-detail.js'
 import { duration, esc, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
-import { isChat, tests } from './prediction.js'
+import { isChat, question, tests } from './prediction.js'
 import type { Level, Run } from './types.js'
 
 interface Report {
@@ -152,7 +152,7 @@ export function reportSheet(data: Index, index: number) {
     ${count?`<p>Testing stopped after ${r.checks.filter(pass=>!pass).length} misses. ${count} skipped.</p>`:''}
     ${item.flag?'':`<p>This report won’t count toward your verdict. ${next}</p>
     <div class="actions"><button class="primary" data-index="model" data-id="${esc(r.model)}">Check fit here ${icon('next')}</button></div>`}
-    ${names?.length === t.count ? `<dl>${names.map((name,i)=>`<div><dt>${esc(name)}</dt>
+    ${names?.length === t.count ? `<dl>${names.map((name,i)=>`<div><dt>${esc(question(name))}</dt>
       <dd${r.checks[i]===false?' class="obstacle"':''}>${i>=r.checks.length?'Skipped':r.checks[i]?'Passed':'Missed'}</dd></div>`).join('')}</dl>` :
       '<p>Individual question names are unavailable for this test.</p>'}
     <details><summary>Test settings and file hash</summary>

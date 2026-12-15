@@ -1,6 +1,6 @@
 import type { Grade, Run, Task } from './types.js'
 import { duration, esc, rate, size, time, writing } from './format.js'
-import { isChat, testName, tests, sampleWarning } from './prediction.js'
+import { isChat, question, testName, tests, sampleWarning } from './prediction.js'
 import { icon } from './icons.js'
 
 export const grades: Record<Grade, string> = {
@@ -30,7 +30,7 @@ export function summary(r: Run): string {
   const count = totals(r)
   const missed = r.checks.filter(c => !c.passed)
   if (missed.length) {
-    const list = new Intl.ListFormat('en').format(missed.map(c => `“${c.name}”`))
+    const list = new Intl.ListFormat('en').format(missed.map(c => `“${question(c.name)}”`))
     return `${count}. Missed ${list}.`
   }
   return v.passed === v.expected
@@ -61,7 +61,7 @@ export function checkList(r: Run): string {
   const remaining = Math.max(0,(r.verdict?.expected ?? 0)-r.checks.length)
   return `<div class="checks">${r.checks.map(c => `
     <details ${c.passed ? '' : 'class="missed" open'}>
-      <summary><span>${esc(c.name)}</span><b>${icon(c.passed ? 'check' : 'close')}${c.passed ? 'Passed' : 'Failed'}</b>${icon('down')}</summary>
+      <summary><span>${esc(question(c.name))}</span><b>${icon(c.passed ? 'check' : 'close')}${c.passed ? 'Passed' : 'Failed'}</b>${icon('down')}</summary>
       <p>${esc(c.detail)}</p>
     </details>`).join('')}</div>
     ${remaining && r.verdict?.reason === 'failed' ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after ${r.checks.length - r.verdict.passed} misses.</p>` : ''}`

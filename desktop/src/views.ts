@@ -81,8 +81,8 @@ function evidence(h: Home, next: boolean): string {
   const conditions = !changed && apps && h.machine.appsKnown && r.environment?.status === 'stable' ? ' · Different apps open' : ''
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
   const verdict = r.verdict && !changed && r.id === h.setup.checkRunId && !(h.chatFailureId && r.verdict.grade === 'cooking')
-    ? grades[r.verdict.grade] + ' · ' : ''
-  const stamp = `${record} · <time>${time(r.at, !r.checkLevel)}</time>${conditions}`
+    ? grades[r.verdict.grade] + '<span class="separator"> · </span>' : ''
+  const stamp = `${record}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel)}</time>${conditions}`
   const pace = `${rate(r.decode)} tokens/s`
   const warning = sampleWarning(r)
   if (detail && !h.noGoodChat && !warning) {

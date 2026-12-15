@@ -1,6 +1,6 @@
 import { blocked, duration, esc, memorySize, number, placementNote, rate, size, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
-import { changes, estimate, isChat, memoryObservation, tests } from './prediction.js'
+import { changes, estimate, isChat, memoryObservation, question, tests } from './prediction.js'
 import { rows, sheet } from './panels.js'
 import { answerComparison, answerFor, appStatus, day, pairs, purpose, reviewLevel, skipped, status, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run } from './types.js'
@@ -62,7 +62,7 @@ function chatQuestions(data: Index, row: Entry, check?: string) {
   return names.map(name => {
     const a = answerFor(row,name)
     const result = a?.checks.find(c => c.name === name)
-    if (!a?.checkLevel || !result) return check ? `<p>No matching result for “${esc(name)}”.</p>` : ''
+    if (!a?.checkLevel || !result) return check ? `<p>No matching result for “${esc(question(name))}”.</p>` : ''
     const prior = row.answer?.checks.find(c => c.name === name)
     if (!check && result.passed && prior?.passed !== false) return ''
     const chat = row.answer
@@ -71,7 +71,7 @@ function chatQuestions(data: Index, row: Entry, check?: string) {
         ' The full chat test fell short.' : ''
     const source = a.id === row.answer?.id && !check ? '' :
       `<br>${tests[a.checkLevel].title} · ${time(a.at)} · <span class="file-measure">${rate(a.decode)} tokens/s</span><br>${esc(result.detail)} ${conditions[appStatus(data,a)]}`
-    return `<p><b>${esc(name)} ${result.passed?'passed':'failed'}.</b>${note}${source}</p>`
+    return `<p><b>${esc(question(name))} ${result.passed?'passed':'failed'}.</b>${note}${source}</p>`
   }).join('')
 }
 

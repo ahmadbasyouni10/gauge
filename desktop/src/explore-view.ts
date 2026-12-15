@@ -4,7 +4,7 @@ import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
-import { isChat, tests } from './prediction.js'
+import { isChat, question, tests } from './prediction.js'
 import { age, appStatus, day, days, eligible, hasFocused, list, pairs, purpose, purposes, sections, skipped, status, toolList, trend, trialFor, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
@@ -42,7 +42,7 @@ function why(data: Index, f: Filters) {
         return a && appStatus(data,a) === 'unreported'
       })
       const scope = isChat(level) ? `at least the ${tests[level].title} chat checks` :
-        hasFocused(data,level) ? `all three ${tests[level].title} checks` : `one chat question, “${purpose(level).check}”`
+        hasFocused(data,level) ? `all three ${tests[level].title} checks` : `one chat question, “${question(purpose(level).check ?? '')}”`
       return `Ranked by writing speed here with matching app categories. Each file passed ${scope}.` +
         (unchecked ? ' Graphics driver versions weren’t available.' : '')
     }
@@ -184,7 +184,7 @@ function empty(data: Index, f: Filters) {
     return none('No available setups', 'Open a file to see what it needs on this computer.')
   }
   if (check && !checked && data.rows.some(r=>skipped(r,level))) {
-    return none(`“${check}” was never asked`,`Chat stopped early. Choose a file to run the three-question ${tests[level].title} test on Home.`)
+    return none(`“${question(check)}” was never asked`,`Chat stopped early. Choose a file to run the three-question ${tests[level].title} test on Home.`)
   }
   if (f.view === 'top') return none('No comparable passes',data.machine.unavailable || !data.machine.appsKnown ?
     'Gauge couldn’t check which apps are open. Reopen Explore to try again.' :
@@ -192,7 +192,7 @@ function empty(data: Index, f: Filters) {
     'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
   if (checked) return none('No matches yet',focused ?
     `No fitting file qualified for ${tests[level].title}. Open a file to see its results and test conditions.` : check ?
-    `No fitting file passed “${check}” on its latest attempt at this conversation length.` :
+    `No fitting file passed “${question(check)}” on its latest attempt at this conversation length.` :
     `A file needs to fit, pass your ${tests[data.choices.level].title} chat test and clear any earlier failures on longer tests.`)
   return none('No local answers to compare',check ?
     `Choose a file to run the three-question ${tests[level].title} test on Home.` :

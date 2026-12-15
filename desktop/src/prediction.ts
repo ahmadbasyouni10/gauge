@@ -78,6 +78,11 @@ export const tasks: Task[] = ['json','tools','math','recall']
 export function isChat(level: Level): level is ChatLevel {
   return level === 'quick' || level === 'standard' || level === 'deep'
 }
+// Stored question names are part of the grading protocol.
+export function question(name: string): string {
+  return name === 'Call a tool' ? 'Write a tool request' : name
+}
+
 export function testName(level: Level): string {
   return tests[level].title + (isChat(level) ? ' chat test' : ' test')
 }

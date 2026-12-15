@@ -2,7 +2,7 @@ import { api } from './bridge.js'
 import { duration, esc, number, rate } from './format.js'
 import { gaugeMark, icon } from './icons.js'
 import { sheet } from './panels.js'
-import { testName } from './prediction.js'
+import { question, testName } from './prediction.js'
 import { grades } from './results.js'
 import type { Grade, Level, Verdict } from './types.js'
 
@@ -42,7 +42,7 @@ function finding(t: Ticket): string {
   }
   switch (t.reason) {
     case 'passed': return 'Checks passed. First token within 2 seconds.'
-    case 'failed': return 'Missed ' + new Intl.ListFormat('en').format(t.missed.map(name => `“${name}”`)) + '.'
+    case 'failed': return 'Missed ' + new Intl.ListFormat('en').format(t.missed.map(name => `“${question(name)}”`)) + '.'
     case 'late': return 'Checks passed. First token took over 2 seconds.'
     case 'firstUnknown': return 'Checks passed. First token wasn’t timed.'
     case 'slow': return 'Checks passed. Wrote under 15 tokens/s.'

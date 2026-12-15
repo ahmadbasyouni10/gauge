@@ -28,6 +28,7 @@ let settings: Tuning = {...defaults}
 const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
 let graph: Xray | undefined
 let active: Job | undefined
+let launching: Promise<void> | undefined
 let playback: Playback | undefined
 let inspector: Inspector | undefined
 let explorer: Explorer | undefined
@@ -398,7 +399,8 @@ async function start(job: Job) {
   if (sheet.open) sheet.close()
   show('test', working(home, initial, job))
   try {
-    await api.start(home, job)
+    launching = api.start(home, job)
+    try { await launching } finally { launching = undefined }
     if (turn === epoch) await poll(turn, job)
   } catch (e) {
     if (turn !== epoch) return
@@ -410,6 +412,17 @@ async function start(job: Job) {
       }
     } catch { if (turn === epoch) recover() }
   }
+}
+
+async function stopWorker(turn: number) {
+  const pending = launching
+  if (pending) {
+    // A stop can reach Rust before a queued start. Ask now, then once more
+    // after dispatch. An idle slot in between cannot confirm cancellation.
+    await Promise.allSettled([pending,api.stop()])
+    if (turn !== epoch) return
+  }
+  await api.stop()
 }
 
 function workerFailed(state: Status) {
@@ -911,12 +924,12 @@ document.addEventListener('click', async event => {
       button.setAttribute('disabled', '')
       // An explicit stop clears private text before the worker acknowledges it,
       // even if automatic shutdown won the race on the other side of the bridge.
-      if (view === 'chat' && home) {
+      if ((view === 'chat' || launching) && home) {
         displayed = 'stopping'
         show('test', working(home, {...initial, stage:'stopping'}, job))
       }
       try {
-        await api.stop()
+        await stopWorker(turn)
         await poll(turn, job)
       } catch { if (turn === epoch) recover() }
       break

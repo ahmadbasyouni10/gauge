@@ -3,7 +3,7 @@ import type { Reports } from './rigs.js'
 import type { ChatLevel, Choices, Level, Machine, Run, Setup, Task } from './types.js'
 import { comparableApps, sameApps } from './matching.js'
 export { appStatus, sameApps } from './matching.js'
-import { changes, isChat, sampleWarning, tests } from './prediction.js'
+import { changes, isChat, question, sampleWarning, tests } from './prediction.js'
 
 export interface Link { title: string, url: string }
 export interface Family {
@@ -171,8 +171,8 @@ export function answerComparison(selected: Entry, variants: Entry[], level: Leve
     runs.some(r => c.passed !== r.checks[i]?.passed))
   const skipped = check ? 0 : a.verdict!.expected - a.checks.length
   const skip = skipped > 0 ? ` Each skipped ${skipped} of ${a.verdict!.expected} checks.` : ''
-  const finding = changed.length ? `differed on ${format(changed.map(c=>`“${c.name}”`))}` :
-    check ? `had the same result on “${check}”` :
+  const finding = changed.length ? `differed on ${format(changed.map(c=>`“${question(c.name)}”`))}` :
+    check ? `had the same result on “${question(check)}”` :
     `had the same result on all ${a.checks.length} checks attempted`
   const scope = !a.environment ? ' These tests didn’t track open apps during the run or record driver versions.' :
     a.backend !== 'cpu' && a.environment.driver === null ? ' Graphics driver versions weren’t available.' : ''

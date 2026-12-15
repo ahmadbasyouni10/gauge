@@ -125,7 +125,7 @@ export class Inspector {
         if (turn !== this.request) return
         if (id === h.setup.model.id && !matchesFile(fileKey(h.setup.model),next.setup.model)) {
           delete this.status.dataset.checking
-          this.status.textContent = 'The file changed. Return to Home to check it again.'
+          this.status.textContent = 'Catalog file changed. Check it again on Home.'
           return
         }
         swap(next, mode, focus)

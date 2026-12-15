@@ -128,7 +128,7 @@ nav { gap: 24px }
 .evidence { width: 100%; display: grid; grid-template-columns: 1fr auto; justify-items: start; gap: 4px 16px; text-align: left; color: var(--soft); font-weight: 440 }
 .evidence strong { color: var(--ink); font-size: 26px; letter-spacing: -.04em }
 .evidence span { text-wrap: pretty }
-.evidence time, .evidence strong span, .evidence b { display: inline-block }
+.evidence time, .evidence strong span:last-child, .evidence b { display: inline-block }
 .evidence.brief b { font-weight: 620; color: var(--ink) }
 .evidence.brief:hover b { color: inherit }
 .evidence > span { display: grid; gap: 4px; min-width: 0 }
@@ -262,6 +262,8 @@ summary { padding-block: 12px }
   .instrument { gap: 12px }
 }
 @media (max-width: 480px) {
+  .evidence .separator { display: none }
+  .evidence time, .evidence strong span:last-child { display: block }
   .app-pair, .app-pair thead, .app-pair tbody { display: block }
   .app-pair tr {
     display: grid;
