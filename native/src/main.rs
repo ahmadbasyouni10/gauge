@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 
-use gauge_local::{machine, model, process, report};
+use gauge_local::{
+    checks::Level,
+    machine, model,
+    plan::{Choices, Priority},
+    process, report,
+};
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -54,55 +59,39 @@ enum Command {
     Explore {
         #[arg(long)]
         refresh: bool,
-        #[arg(long, default_value_t = 4096)]
-        context: u32,
-        #[arg(long, value_enum, default_value = "quick")]
-        level: gauge_local::checks::Level,
+        #[command(flatten)]
+        preferences: Preferences,
+        #[arg(long, value_enum, default_value_t)]
+        level: Level,
     },
     /// Choose a model from available memory, installed weights and local evidence.
-    Recommend {
-        #[arg(long)]
-        model: Option<String>,
-        /// Quote a separate verified engine without replacing the original.
-        #[arg(long, requires = "model")]
-        repair_engine: bool,
-        #[arg(long, requires = "model")]
-        layers: Option<u32>,
-        #[arg(long, default_value_t = 4096)]
-        context: u32,
-        #[arg(long, value_enum, default_value = "quick")]
-        level: gauge_local::checks::Level,
-    },
+    Recommend(Selection),
     /// Test one verified model, save its measurements and unload it.
+    #[command(
+        after_help = "Review the costs, then use the quote with the same settings.
+  gauge recommend --level json --priority speed --reserve
+  gauge test --level json --priority speed --reserve --accept QUOTE"
+    )]
     Test {
-        #[arg(long)]
-        model: Option<String>,
-        /// Use the separate engine location from a --repair-engine quote.
-        #[arg(long, requires = "model")]
-        repair_engine: bool,
-        /// Approve the download or temporary copy in this exact recommendation.
+        #[command(flatten)]
+        selection: Selection,
+        /// Approve the download or temporary copy from 'gauge recommend' with the same settings.
         #[arg(long, value_name = "QUOTE")]
         accept: Option<String>,
-        /// Quick, standard and deep check chat. Each other choice tests one job three ways.
-        #[arg(long, value_enum)]
-        level: Option<gauge_local::checks::Level>,
         /// Measure the writing workload alone. No quality verdict.
         #[arg(long, conflicts_with = "level")]
         speed_only: bool,
-        /// Override automatic placement for a selected model. Zero means processor only.
-        #[arg(long, requires = "model")]
-        layers: Option<u32>,
-        #[arg(long, default_value_t = 4096)]
-        context: u32,
     },
     /// Record an untimed prefill and decode graph from an already tested installation.
     Xray {
+        /// Catalog ID of the tested model.
         #[arg(long)]
         model: String,
+        /// Override automatic placement. Zero means processor only.
         #[arg(long)]
         layers: Option<u32>,
-        #[arg(long, default_value_t = 4096)]
-        context: u32,
+        #[command(flatten)]
+        preferences: Preferences,
         /// Approve a temporary local copy for split files. Never downloads.
         #[arg(long, value_name = "QUOTE")]
         accept: Option<String>,
@@ -156,6 +145,61 @@ enum Command {
         #[arg(long, value_enum)]
         profile: Profile,
     },
+}
+
+#[derive(Args)]
+struct Preferences {
+    /// In Auto, speed favors faster writing and quality favors larger files. Quiet limits processor threads.
+    #[arg(long, value_enum, default_value_t)]
+    priority: Priority,
+    /// Leave more memory free for other apps.
+    #[arg(long)]
+    reserve: bool,
+    /// Context length in tokens.
+    #[arg(long, default_value_t = Choices::default().context)]
+    context: u32,
+}
+
+impl Preferences {
+    fn into_choices(self) -> Choices {
+        Choices {
+            priority: self.priority,
+            reserve: self.reserve,
+            context: self.context,
+            ..Default::default()
+        }
+    }
+}
+
+// Keep the options that produce a quote identical to those that redeem it.
+#[derive(Args)]
+struct Selection {
+    /// Use this catalog model ID in place of Auto.
+    #[arg(long)]
+    model: Option<String>,
+    /// Use a separate verified engine without replacing the original.
+    #[arg(long, requires = "model")]
+    repair_engine: bool,
+    /// Override automatic placement for a selected model. Zero means processor only.
+    #[arg(long, requires = "model")]
+    layers: Option<u32>,
+    #[command(flatten)]
+    preferences: Preferences,
+    /// Quick, standard and deep check chat. Each other choice tests one job three ways.
+    #[arg(long, value_enum, default_value_t)]
+    level: Level,
+}
+
+impl Selection {
+    fn into_choices(self) -> Choices {
+        Choices {
+            selected: self.model,
+            repair_engine: self.repair_engine,
+            layers: self.layers,
+            level: self.level,
+            ..self.preferences.into_choices()
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum, Debug)]
@@ -278,14 +322,13 @@ fn execute(command: Command) -> Result<Value> {
         }
         Command::Explore {
             refresh,
-            context,
+            preferences,
             level,
         } => {
             let root = gauge_local::library::app_dir()?;
-            let opts = gauge_local::plan::Choices {
-                context,
+            let opts = Choices {
                 level,
-                ..Default::default()
+                ..preferences.into_choices()
             };
             let index = gauge_local::plan::explore(
                 &root,
@@ -295,22 +338,9 @@ fn execute(command: Command) -> Result<Value> {
             )?;
             Ok(serde_json::to_value(index)?)
         }
-        Command::Recommend {
-            model,
-            repair_engine,
-            layers,
-            context,
-            level,
-        } => {
+        Command::Recommend(selection) => {
             let root = gauge_local::library::app_dir()?;
-            let opts = gauge_local::plan::Choices {
-                selected: model,
-                repair_engine,
-                layers,
-                context,
-                level,
-                ..Default::default()
-            };
+            let opts = selection.into_choices();
             let home = gauge_local::plan::recommend(&root, &opts, false)?;
             let mut report = serde_json::to_value(&home)?;
             if home.setup.blocked.is_none() && !home.machine.busy {
@@ -319,22 +349,11 @@ fn execute(command: Command) -> Result<Value> {
             Ok(report)
         }
         Command::Test {
-            model,
-            repair_engine,
+            selection,
             accept,
-            level,
             speed_only,
-            layers,
-            context,
         } => run_session(
-            gauge_local::plan::Choices {
-                selected: model,
-                layers,
-                context,
-                level: level.unwrap_or_default(),
-                repair_engine,
-                ..Default::default()
-            },
+            selection.into_choices(),
             accept.as_deref(),
             gauge_local::session::Job::Test,
             speed_only,
@@ -342,14 +361,13 @@ fn execute(command: Command) -> Result<Value> {
         Command::Xray {
             model,
             layers,
-            context,
+            preferences,
             accept,
         } => run_session(
-            gauge_local::plan::Choices {
+            Choices {
                 selected: Some(model),
                 layers,
-                context,
-                ..Default::default()
+                ..preferences.into_choices()
             },
             accept.as_deref(),
             gauge_local::session::Job::Xray,
@@ -492,7 +510,7 @@ fn check_consent(home: &gauge_local::plan::Home, accept: Option<&str>) -> Result
 }
 
 fn run_session(
-    opts: gauge_local::plan::Choices,
+    opts: Choices,
     accept: Option<&str>,
     job: gauge_local::session::Job,
     speed_only: bool,
@@ -612,6 +630,111 @@ fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_preferences_apply_to_every_planning_command() -> Result<()> {
+        for command in ["recommend", "explore", "test", "xray"] {
+            for priority in ["balanced", "speed", "quality", "quiet"] {
+                let mut args = vec!["gauge", command, "--priority", priority, "--reserve"];
+                if command == "xray" {
+                    args.extend(["--model", "q35-2"]);
+                }
+                let preferences = match Cli::try_parse_from(args)?.command {
+                    Command::Explore { preferences, .. } | Command::Xray { preferences, .. } => {
+                        preferences
+                    }
+                    Command::Recommend(selection) | Command::Test { selection, .. } => {
+                        selection.preferences
+                    }
+                    _ => unreachable!(),
+                };
+                let choices = preferences.into_choices();
+                assert_eq!(json!(choices.priority), priority);
+                assert!(choices.reserve);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn default_tests_and_explicit_placement_keep_their_constraints() -> Result<()> {
+        for command in ["recommend", "test"] {
+            let selection = match Cli::try_parse_from(["gauge", command])?.command {
+                Command::Recommend(s) | Command::Test { selection: s, .. } => s,
+                _ => unreachable!(),
+            };
+            assert_eq!(selection.into_choices(), Choices::default());
+            assert!(Cli::try_parse_from(["gauge", command, "--priority", "fast"]).is_err());
+            assert!(Cli::try_parse_from(["gauge", command, "--layers", "0"]).is_err());
+            assert!(Cli::try_parse_from(["gauge", command, "--repair-engine"]).is_err());
+        }
+        let Command::Test { selection, .. } =
+            Cli::try_parse_from(["gauge", "test", "--speed-only", "--priority", "quiet"])?.command
+        else {
+            unreachable!()
+        };
+        let quiet = gauge_local::plan::simulate("cpu", &selection.into_choices())?;
+        assert_eq!(quiet.setup.threads, 2);
+        assert!(
+            Cli::try_parse_from(["gauge", "test", "--speed-only", "--level", "quick"]).is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn approval_binds_preferences_even_when_the_same_file_and_costs_fit() -> Result<()> {
+        use gauge_local::plan::simulate;
+        let fixed = [
+            "--model",
+            "q35-2",
+            "--layers",
+            "0",
+            "--context",
+            "8192",
+            "--level",
+            "json",
+        ];
+        let settings = ["--priority", "speed", "--reserve"];
+        let args = ["gauge", "recommend"]
+            .into_iter()
+            .chain(fixed)
+            .chain(settings);
+        let Command::Recommend(selection) = Cli::try_parse_from(args)?.command else {
+            unreachable!()
+        };
+        let offered = simulate("cpu", &selection.into_choices())?;
+        assert_eq!(offered.choices.level, Level::Json);
+        assert_eq!(offered.setup.context, 8192);
+        assert_eq!(offered.setup.reserve_ram, 3 * 1024 * gauge_local::plan::MIB);
+        let decision = quote(&offered)?;
+        for (flags, matches) in [
+            (settings.as_slice(), true),
+            (&["--priority", "speed"], false),
+            (&["--priority", "quality", "--reserve"], false),
+        ] {
+            let args = ["gauge", "test", "--accept", &decision]
+                .into_iter()
+                .chain(fixed)
+                .chain(flags.iter().copied());
+            let Command::Test {
+                selection, accept, ..
+            } = Cli::try_parse_from(args)?.command
+            else {
+                unreachable!()
+            };
+            let home = simulate("cpu", &selection.into_choices())?;
+            assert_eq!(home.setup.model.id, offered.setup.model.id);
+            assert_eq!(home.setup.model_bytes, offered.setup.model_bytes);
+            assert_eq!(home.setup.threads, offered.setup.threads);
+            assert_eq!(
+                check_consent(&home, accept.as_deref()).is_ok(),
+                matches,
+                "{flags:?}"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn trial_json_preserves_the_flat_run_and_an_optional_previous_failure() -> Result<()> {
         use gauge_local::{history::Run, session::Status};
@@ -651,7 +774,13 @@ mod tests {
         h.setup.runtime_bytes += 1;
         assert!(check_consent(&h, accepted).is_err());
         h.setup.runtime_bytes -= 1;
-        h.choices.level = gauge_local::checks::Level::Deep;
+        h.setup.disk_needed += 1;
+        assert!(check_consent(&h, accepted).is_err());
+        h.setup.disk_needed -= 1;
+        h.setup.local_copy_bytes += 1;
+        assert!(check_consent(&h, accepted).is_err());
+        h.setup.local_copy_bytes -= 1;
+        h.choices.level = Level::Deep;
         assert!(check_consent(&h, accepted).is_err());
         h.setup.model_bytes = 0;
         h.setup.runtime_bytes = 0;
