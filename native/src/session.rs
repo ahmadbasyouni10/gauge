@@ -28,6 +28,7 @@ use std::{
 };
 
 mod activity;
+pub(crate) use activity::guard_coding;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

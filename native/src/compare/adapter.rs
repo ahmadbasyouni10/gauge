@@ -116,6 +116,7 @@ impl Adapter {
         if private {
             cmd.stdout(Stdio::piped()).stderr(Stdio::null());
         }
+        ensure!(!cancel.load(Ordering::Relaxed), "Cancelled.");
         let mut adapter = match server.as_ref() {
             Some(s) => s.study_adapter(&mut cmd, message)?,
             None => Owned::with_input(&mut cmd, &serde_json::to_vec(&message)?)?,
@@ -155,6 +156,7 @@ impl Adapter {
             }
             thread::sleep(Duration::from_millis(80));
         }
+        ensure!(!cancel.load(Ordering::Relaxed), "Cancelled.");
         self.check()?;
         if let Some(rx) = result {
             let data = rx.recv_timeout(Duration::from_secs(2))??;

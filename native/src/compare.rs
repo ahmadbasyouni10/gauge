@@ -31,8 +31,14 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
+
+const STUDY_STOPPED: &str =
+    "Gauge detected a game and stopped the coding study. Try again when the game is closed.";
+const EDIT_STOPPED: &str =
+    "Gauge detected a game and stopped the edit. Try again when the game is closed.";
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -68,7 +74,7 @@ struct Study<'a> {
     catalog: &'a Catalog,
     allow_mapped: bool,
     working_set_mib: Option<u32>,
-    cancel: &'a std::sync::atomic::AtomicBool,
+    cancel: &'a AtomicBool,
     on_phase: &'a dyn Fn(edit::Phase),
 }
 
@@ -83,12 +89,29 @@ fn save(dir: &Path, name: &str, data: &impl serde::Serialize) -> Result<()> {
 }
 
 impl Study<'_> {
-    fn admit(&self, h: &Home) -> Result<()> {
-        admit(h, self.allow_mapped, self.working_set_mib)?;
-        if let Some(measured) = self.measured {
-            measured.verify(h, self.catalog)?;
+    fn game_message(&self) -> &'static str {
+        if self.measured.is_some() {
+            EDIT_STOPPED
+        } else {
+            STUDY_STOPPED
         }
-        Ok(())
+    }
+
+    fn guarded<T>(&self, work: impl FnOnce(&Study<'_>) -> Result<T>) -> Result<T> {
+        session::guard_coding(self.cancel, self.game_message(), |cancel| {
+            work(&Study { cancel, ..*self })
+        })
+    }
+
+    fn settings(&self, pick: &Pick) -> Result<(Home, Library)> {
+        ensure!(!self.cancel.load(Ordering::Relaxed), "Cancelled.");
+        let (h, lib) = self.recipe.settings(self.root, pick)?;
+        ensure!(!h.machine.has_game(), self.game_message());
+        admit(&h, self.allow_mapped, self.working_set_mib)?;
+        if let Some(measured) = self.measured {
+            measured.verify(&h, self.catalog)?;
+        }
+        Ok((h, lib))
     }
 
     fn preview(&self) -> Result<Value> {
@@ -96,7 +119,9 @@ impl Study<'_> {
         for pick in &self.recipe.models {
             let (h, _) = self.recipe.settings(self.root, pick)?;
             let s = &h.setup;
-            let problem = self.admit(&h).err().map(|e| e.to_string());
+            let problem = admit(&h, self.allow_mapped, self.working_set_mib)
+                .err()
+                .map(|e| e.to_string());
             files.push(json!({
                 "id":pick.id,"title":s.model.title,"quant":s.model.quant,
                 "bytes":s.model.bytes(),"installed":s.installed,"build":s.runtime_id,
@@ -122,16 +147,27 @@ impl Study<'_> {
             "The coding clients require Linux or Windows with WSL2."
         );
         ensure!(!folder.try_exists()?, "Choose a new results directory.");
-        let (h, lib) = self.recipe.settings(self.root, &self.recipe.models[0])?;
-        self.admit(&h)?;
+        let (study, stamp) = self.guarded(|active| active.measure(adapter, folder))?;
+        // Stop observing before committing a complete study. An interrupted
+        // adapter must never publish a receipt or replace a previous import.
+        save(folder, "conditions.json", &stamp)?;
+        process::check_cancel()?;
+        History::open(self.root)?.save_study(&study, Some(&stamp))?;
+        Ok(
+            json!({"id":study.id,"attempts":self.recipe.attempts(),"sha256":stamp.sha256,"complete":true}),
+        )
+    }
+
+    fn measure(&self, adapter: &Adapter, folder: &Path) -> Result<(crate::coding::Study, Receipt)> {
+        let (h, lib) = self.settings(&self.recipe.models[0])?;
         let host = &h.machine;
         let probe = session::installed_launch(&lib, &h.setup, self.cancel)?;
-        let device = select_device(&probe.spec, process::interruption())?;
+        ensure!(!self.cancel.load(Ordering::Relaxed), "Cancelled.");
+        let device = select_device(&probe.spec, self.cancel)?;
         drop(probe);
         let config = self.recipe.config(self.catalog, host, &h.setup, &device)?;
         for pick in &self.recipe.models[1..] {
-            let (candidate, _) = self.recipe.settings(self.root, pick)?;
-            self.admit(&candidate)?;
+            let (candidate, _) = self.settings(pick)?;
             same_backend(&h, &candidate)?;
         }
         let mut dir = fs::DirBuilder::new();
@@ -161,7 +197,6 @@ impl Study<'_> {
             )?;
             blocks.push(block);
         }
-        process::check_cancel()?;
         adapter.invoke(None, request("pack"), 120, self.cancel, || Ok(()))?;
         let (study, digest) = studies::read(&folder.join("coding.json"), self.catalog)?;
         self.recipe.confirm(&study, &blocks, &device)?;
@@ -178,12 +213,7 @@ impl Study<'_> {
             working_set_mib: self.working_set_mib,
             protocol: adapter.protocol.clone(),
         };
-        save(folder, "conditions.json", &stamp)?;
-        process::check_cancel()?;
-        History::open(self.root)?.save_study(&study, Some(&stamp))?;
-        Ok(
-            json!({"id":study.id,"attempts":self.recipe.attempts(),"sha256":stamp.sha256,"complete":true}),
-        )
+        Ok((study, stamp))
     }
 
     fn block(
@@ -195,14 +225,12 @@ impl Study<'_> {
         round: u32,
         mut request: Value,
     ) -> Result<(Block, Vec<u8>)> {
-        let (h, lib) = self.recipe.settings(self.root, pick)?;
-        self.admit(&h)?;
+        let (h, lib) = self.settings(pick)?;
         same_backend(initial, &h)?;
         (self.on_phase)(edit::Phase::Verifying);
         let prepared = session::installed_launch(&lib, &h.setup, self.cancel)?;
         let spec = &prepared.spec;
-        let (fresh, _) = self.recipe.settings(self.root, pick)?;
-        self.admit(&fresh)?;
+        let (fresh, _) = self.settings(pick)?;
         same_backend(initial, &fresh)?;
         let mut record = Block::new(&fresh.machine, &h.setup, round)?;
         let sample = RefCell::new(&mut record);
@@ -231,11 +259,15 @@ impl Study<'_> {
                 _ => (),
             }
         };
-        let read = || gauge_sensors::sample(self.root);
+        let read = || -> Result<_> {
+            let machine = gauge_sensors::sample(self.root);
+            ensure!(!machine.has_game(), self.game_message());
+            Ok(machine)
+        };
         let loading = || {
             sample
                 .borrow_mut()
-                .observe_loading(&initial.machine, &read(), &h.setup)
+                .observe_loading(&initial.machine, &read()?, &h.setup)
         };
         (self.on_phase)(edit::Phase::Loading);
         let mut server = start_study(spec, self.cancel, resident, &progress, &loading)?;
@@ -266,7 +298,7 @@ impl Study<'_> {
         if !editing {
             request["round"] = json!(round);
         }
-        let mut watch = || record.observe(&initial.machine, &read(), &h.setup);
+        let mut watch = || record.observe(&initial.machine, &read()?, &h.setup);
         watch()?;
         let attempts = self.recipe.tasks.len() * self.recipe.clients.len();
         (self.on_phase)(edit::Phase::Editing);
