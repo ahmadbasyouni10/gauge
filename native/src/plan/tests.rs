@@ -137,6 +137,29 @@ fn amd_is_eligible_with_usable_memory_but_no_thermometer() {
 }
 
 #[test]
+fn auto_can_use_a_smaller_workspace_on_shared_memory() {
+    let mut m = machine(8, 6);
+    m.platform = "macos".into();
+    m.arch = "aarch64".into();
+    m.unified = true;
+    m.gpus.push(card("Apple", "metal", 0, 0, 0));
+    let s = auto(&m, "q35-2");
+    let required = s.reserve_ram + s.ram_needed;
+    assert_eq!(s.backend, "metal");
+    for (free, backend, fits) in [
+        (required, "metal", true),
+        (required - 1, "cpu", true),
+        (required - 256 * MIB, "cpu", true),
+        (required - 256 * MIB - 1, "metal", false),
+    ] {
+        m.ram_available = Some(free);
+        let choice = auto(&m, "q35-2");
+        assert_eq!(choice.backend, backend);
+        assert_eq!(choice.blocked.is_none(), fits);
+    }
+}
+
+#[test]
 fn unified_memory_is_charged_once_on_both_large_and_small_macs() {
     for (total, free) in [(8, 4), (128, 96)] {
         let mut m = machine(total, free);

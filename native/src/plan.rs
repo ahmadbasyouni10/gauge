@@ -339,7 +339,20 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
     let max = v.layers + 1;
     let auto = if candidate.is_none() {
         0
-    } else if machine.unified || weights <= budget {
+    } else if machine.unified {
+        // Use the smaller CPU workspace if it makes the difference between
+        // keeping and consuming the shared-memory reserve.
+        let cpu = reserve_ram + weights + kv + 512 * MIB;
+        let accelerated = reserve_ram + weights + kv + gpu_overhead;
+        if machine
+            .ram_available
+            .is_some_and(|n| (cpu..accelerated).contains(&n))
+        {
+            0
+        } else {
+            max
+        }
+    } else if weights <= budget {
         max
     } else {
         ((u128::from(budget) * u128::from(max) / u128::from(weights)) as u32).min(v.layers)
