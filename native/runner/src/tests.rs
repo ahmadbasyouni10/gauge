@@ -171,6 +171,7 @@ fn private_stream_works_beside_an_unrelated_listener() {
     let port = server.endpoint.port;
     assert_ne!(foreign.local_addr().unwrap().port(), port);
     let r = server.stream(body(), &cancel, &collect).unwrap();
+    assert!(r.arrivals.is_none());
     assert_eq!(r.text, "é");
     assert_eq!(r.tools, json!([]));
     assert_eq!((r.prompt, r.output, r.prefill, r.decode), (5, 2, 7.4, 2.1));
@@ -181,6 +182,23 @@ fn private_stream_works_beside_an_unrelated_listener() {
     drop(server);
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
     assert!(TcpStream::connect(foreign.local_addr().unwrap()).is_ok());
+}
+
+#[test]
+fn a_timed_request_without_per_token_data_keeps_real_deltas() {
+    let cancel = AtomicBool::new(false);
+    let mut server = start_fixture("normal", &cancel, &|_| ()).unwrap();
+    let mut request = body();
+    request["timings_per_token"] = json!(true);
+    let answer = server.stream(request, &cancel, &|_| ()).unwrap();
+    let times = answer.arrivals.unwrap();
+    assert!(times.tokens.is_none());
+    assert_eq!(answer.output, 2);
+    assert_eq!(times.deltas.len(), 1);
+    assert_eq!(
+        times.deltas[0].duration_since(times.request).as_millis(),
+        answer.first_ms as u128
+    );
 }
 
 #[test]

@@ -20,8 +20,9 @@ use std::{
         mpsc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
+pub use stream::MAX_ARRIVALS;
 
 #[derive(Clone)]
 pub struct Launch {
@@ -41,10 +42,23 @@ pub struct Launch {
 pub enum Event {
     /// A measured load fraction in [0, 1].
     Load(f64),
-    /// A short diagnostic with no raw child output.
-    Log(String),
+    /// The runtime's reported placement, including the output layer.
+    Placement {
+        gpu_layers: u32,
+        total_layers: u32,
+    },
     Token(String),
     Thinking(String),
+}
+
+/// Client-side arrivals on the same monotonic clock as the sampler.
+/// The server may group or suppress output. Token times require a contiguous
+/// sequence of server counters ending at the reported generation count.
+#[derive(Debug)]
+pub struct Arrivals {
+    pub request: Instant,
+    pub deltas: Vec<Instant>,
+    pub tokens: Option<Vec<Instant>>,
 }
 
 #[derive(Debug)]
@@ -62,6 +76,7 @@ pub struct Response {
     /// Time from the request to the first nonempty generated delta.
     pub first_ms: u64,
     pub finish: String,
+    pub arrivals: Option<Arrivals>,
 }
 
 /// Dropping the session stops and reaps its child.

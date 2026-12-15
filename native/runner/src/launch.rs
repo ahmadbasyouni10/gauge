@@ -225,7 +225,7 @@ fn notice(line: &str) -> Option<Notice> {
             .filter(|n| *n > 0)
             .map(Notice::Port);
     }
-    if let Some((_, rest)) = line.split_once("offloaded ") {
+    if let Some(rest) = line.strip_prefix("load_tensors: offloaded ") {
         let (done, total) = rest.strip_suffix(" layers to GPU")?.split_once('/')?;
         let (done, total) = (done.parse().ok()?, total.parse().ok()?);
         return (done <= total && total > 0).then_some(Notice::Placement(done, total));
@@ -290,9 +290,10 @@ impl Diagnostics {
             match event {
                 Notice::Failure(msg) => bail!(msg),
                 Notice::Port(value) => port = Some(value),
-                Notice::Placement(count, total) => progress(Event::Log(format!(
-                    "The GPU holds {count} of {total} layers."
-                ))),
+                Notice::Placement(gpu_layers, total_layers) => progress(Event::Placement {
+                    gpu_layers,
+                    total_layers,
+                }),
             }
         }
         Ok(port)
@@ -417,6 +418,21 @@ mod tests {
             Some(Notice::Placement(9, 12))
         );
         assert_eq!(notice("load_tensors: offloaded 9/8 layers to GPU"), None);
+        assert_eq!(
+            notice("model.description: offloaded 9/12 layers to GPU"),
+            None
+        );
+        let (sender, inbox) = mpsc::channel();
+        sender.send(Notice::Placement(9, 12)).unwrap();
+        let received = std::cell::Cell::new(None);
+        Diagnostics(inbox).poll(&|e| received.set(Some(e))).unwrap();
+        assert_eq!(
+            received.take(),
+            Some(Event::Placement {
+                gpu_layers: 9,
+                total_layers: 12
+            })
+        );
         assert_eq!(notice("key: secret /home/you/name"), None);
         assert_eq!(
             notice("srv  server_on_li: listening on http://127.0.0.1:14123"),

@@ -1,6 +1,6 @@
 //! Only the pinned llama-server's event streams are accepted. Never surface an
 //! HTTP body or a JSON decoding error: either one may contain prompt text.
-use crate::{Event, Response};
+use crate::{Arrivals, Event, Response};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -11,6 +11,9 @@ use std::{
 
 const MAX_EVENT: u64 = 1024 * 1024;
 const MAX_BODY: u64 = 32 * 1024 * 1024;
+/// The writing test requests at most 128 tokens. A chat stream can emit
+/// multiple deltas per token. Discard an oversized trace, never the answer.
+pub const MAX_ARRIVALS: usize = 512;
 const BAD_EVENT: &str = "The local runtime sent an invalid event.";
 const ENDED: &str = "The local runtime stopped before finishing its reply.";
 
@@ -112,15 +115,44 @@ fn rate(v: &Value) -> Result<f64> {
         .context("Missing runtime speed measurement.")
 }
 
+impl Arrivals {
+    fn new(request: Instant) -> Self {
+        Self {
+            request,
+            deltas: Vec::with_capacity(128),
+            tokens: Some(Vec::with_capacity(128)),
+        }
+    }
+
+    fn receive(&mut self, at: Instant, delta: bool, predicted: Option<u64>) -> bool {
+        if delta {
+            if self.deltas.len() == MAX_ARRIVALS {
+                return false;
+            }
+            self.deltas.push(at);
+        }
+        if let (Some(tokens), Some(n)) = (&mut self.tokens, predicted) {
+            if tokens.len() < MAX_ARRIVALS && n == tokens.len() as u64 + 1 {
+                tokens.push(at);
+            } else {
+                self.tokens = None;
+            }
+        }
+        true
+    }
+}
+
 pub(super) fn completion(
     reader: impl Read,
     start: Instant,
+    timed: bool,
     send: &dyn Fn(Event),
 ) -> Result<Response> {
     let mut events = Events::new(reader);
     let mut text = String::new();
     let mut reasoning = String::new();
     let mut first_ms = None;
+    let mut arrivals = timed.then(|| Arrivals::new(start));
     let mut calls = BTreeMap::<u32, Call>::new();
     let mut finish = None;
     let mut timings = None;
@@ -141,8 +173,21 @@ pub(super) fn completion(
                 Value::Array(values) => values.as_slice(),
                 _ => bail!(BAD_EVENT),
             };
-            if !words.is_empty() || !thought.is_empty() || !tools.is_empty() {
-                first_ms.get_or_insert_with(|| start.elapsed().as_millis() as u64);
+            let generated = !words.is_empty() || !thought.is_empty() || !tools.is_empty();
+            if (generated && first_ms.is_none()) || arrivals.is_some() {
+                let at = Instant::now();
+                if generated {
+                    first_ms.get_or_insert_with(|| at.duration_since(start).as_millis() as u64);
+                }
+                // A final timing summary by itself cannot locate a token.
+                if let Some(times) = &mut arrivals {
+                    let n = v["timings"]["predicted_n"]
+                        .as_u64()
+                        .filter(|_| choice["finish_reason"].is_null());
+                    if !times.receive(at, generated, n) {
+                        arrivals = None;
+                    }
+                }
             }
             if !thought.is_empty() {
                 reasoning.push_str(thought);
@@ -185,6 +230,9 @@ pub(super) fn completion(
     let output = count(&t["predicted_n"])?;
     let prefill = rate(&t["prompt_per_second"])?;
     let decode = rate(&t["predicted_per_second"])?;
+    if let Some(times) = &mut arrivals {
+        times.tokens = times.tokens.take().filter(|t| t.len() == output as usize);
+    }
     // The first token belongs to prefill. A one-token generation has no
     // decode steps and legitimately reports 0 tokens/s in b13171.
     ensure!(
@@ -204,6 +252,7 @@ pub(super) fn completion(
         decode,
         first_ms: first_ms.context("The local runtime returned an empty reply.")?,
         finish: finish.context(ENDED)?,
+        arrivals,
     })
 }
 
@@ -260,13 +309,14 @@ mod tests {
         body += &frame(json!({"usage":{"prompt_tokens":34}, "choices":[], "timings":timings()}));
         body += "data: [DONE]\n\n";
         let events = RefCell::new(Vec::new());
-        let r = completion(body.as_bytes(), Instant::now(), &|e| {
+        let r = completion(body.as_bytes(), Instant::now(), false, &|e| {
             events.borrow_mut().push(e)
         })
         .unwrap();
         assert_eq!(r.text, "کافی");
         assert_eq!(r.reasoning, "plan");
         assert_eq!(r.finish, "tool_calls");
+        assert!(r.arrivals.is_none());
         assert_eq!(
             (r.prompt, r.output, r.prefill, r.decode),
             (11, 9, 50.2, 7.1)
@@ -285,13 +335,44 @@ mod tests {
     }
 
     #[test]
+    fn token_arrivals_require_every_counter_and_never_use_the_summary() {
+        let timed = |numbers: &[u32]| {
+            let mut body = delta(json!({"role":"assistant"}));
+            for n in numbers {
+                body += &frame(json!({
+                    "choices":[{"delta":{"content":"chunk"}}],
+                    "timings":{"predicted_n":n, "predicted_per_second":999.}
+                }));
+            }
+            let mut final_stats = timings();
+            final_stats["predicted_n"] = json!(3);
+            body += &frame(json!({"choices":[{"delta":{},"finish_reason":"length"}]}));
+            body += &frame(json!({"choices":[], "timings":final_stats}));
+            body += "data: [DONE]\n\n";
+            let response = completion(body.as_bytes(), Instant::now(), true, &|_| ()).unwrap();
+            assert_eq!(response.decode, 7.1);
+            response.arrivals
+        };
+        let times = timed(&[1, 2, 3]).unwrap();
+        assert_eq!(times.tokens.as_ref(), Some(&times.deltas));
+        assert_eq!(times.deltas.len(), 3);
+        assert!(times.deltas.is_sorted() && times.deltas[0] >= times.request);
+        for counters in [&[1, 3][..], &[1, 1, 3], &[1, 2], &[1, 2, 3, 4]] {
+            let times = timed(counters).unwrap();
+            assert!(times.tokens.is_none());
+            assert_eq!(times.deltas.len(), counters.len());
+        }
+        assert!(timed(&[1; MAX_ARRIVALS + 1]).is_none());
+    }
+
+    #[test]
     fn incomplete_or_corrupt_streams_never_become_measurements() {
         let first = frame(json!({"choices":[{"delta":{"content":"x"}}],"timings":timings()}));
         let done = "data: [DONE]\n\n";
         let finish = frame(json!({"choices":[{"delta":{},"finish_reason":"stop"}]}));
         let usage = frame(json!({"choices":[],"timings":timings()}));
         let valid = format!("{first}{finish}{usage}{done}");
-        assert!(completion(valid.as_bytes(), Instant::now(), &|_| ()).is_ok());
+        assert!(completion(valid.as_bytes(), Instant::now(), true, &|_| ()).is_ok());
         for body in [
             format!("{first}{done}"),
             format!("{first}{finish}{done}"),
@@ -304,7 +385,7 @@ mod tests {
             "data: secret\n\n".into(),
             "x".repeat(MAX_EVENT as usize + 1),
         ] {
-            let err = completion(body.as_bytes(), Instant::now(), &|_| ()).unwrap_err();
+            let err = completion(body.as_bytes(), Instant::now(), true, &|_| ()).unwrap_err();
             assert!(!format!("{err:#}").contains("secret"));
         }
     }
