@@ -1,12 +1,21 @@
 //! One sensor sample, one library scan and the same file and evidence checks
 //! as Home. Returning to Home always requests a new quote.
 use super::{
-    Choices, History, Library, Machine, Run, Setup, candidates, evidence, prerequisites, proposals,
+    Catalog, Choices, History, Library, Machine, Run, Setup, candidates, evidence, prerequisites,
+    proposals,
 };
 use crate::index::{self, Cache, Directory, Families, Trends};
+use crate::verdict::Verdict;
 use anyhow::Result;
 use serde::Serialize;
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +40,92 @@ pub struct Entry {
     /// Setup.last may also record a speed sample under different settings.
     pub answer: Option<Run>,
     pub ruled_out: bool,
+    /// Only checks whose latest attempt differs from the chat decision.
+    /// The ID points to setup.last or one of the additional summaries below.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub task_run_ids: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub task_runs: Vec<Arc<Run>>,
+}
+
+#[derive(Default)]
+struct Attempts(BTreeMap<String, (bool, Arc<Run>)>);
+
+impl Attempts {
+    fn record(&mut self, r: &Run, verdict: Verdict) {
+        // An early stop says nothing about the unasked questions. On a
+        // clock tie a miss wins for that question, regardless of chat grade.
+        let mut saved = None;
+        for check in &r.checks {
+            let failed = !check.passed;
+            if self
+                .0
+                .get(&check.name)
+                .is_none_or(|(miss, old)| (r.at, failed, &r.id) > (old.at, *miss, &old.id))
+            {
+                let trial = saved.get_or_insert_with(|| {
+                    let mut proof = r.clone();
+                    proof.verdict = Some(verdict);
+                    Arc::new(proof)
+                });
+                self.0
+                    .insert(check.name.clone(), (failed, Arc::clone(trial)));
+            }
+        }
+    }
+
+    fn attach(self, entry: &mut Entry) {
+        for (name, (_, trial)) in self.0 {
+            if entry.answer.as_ref().is_some_and(|a| a.id == trial.id) {
+                continue;
+            }
+            entry.task_run_ids.insert(name, trial.id.clone());
+            if let Some(last) = entry.setup.last.as_mut().filter(|r| r.id == trial.id) {
+                last.verdict = trial.verdict;
+            } else if !entry.task_runs.iter().any(|r| r.id == trial.id) {
+                entry.task_runs.push(trial);
+            }
+        }
+    }
+}
+
+fn entries(
+    source: impl evidence::Source,
+    machine: &Machine,
+    catalog: &Catalog,
+    choices: &Choices,
+    plans: Vec<Setup>,
+) -> Result<Vec<Entry>> {
+    let mut attempts = HashMap::<String, Attempts>::new();
+    let (recent, mut answers) = evidence::read_with_checks(
+        source,
+        machine,
+        &plans,
+        choices.required_checks(),
+        |id, run, verdict| {
+            attempts.entry(id.into()).or_default().record(run, verdict);
+        },
+    )?;
+    let archive = evidence::Archive::new(&recent, machine);
+    let mut ranked =
+        candidates(machine, catalog, choices, plans, &archive, &answers).collect::<Vec<_>>();
+    ranked.sort_by(|a, b| b.compare(a, &choices.priority));
+    Ok(ranked
+        .into_iter()
+        .map(|c| {
+            let mut entry = Entry {
+                ruled_out: c.ruled_out(),
+                answer: answers.remove(&c.setup.model.id),
+                setup: c.setup,
+                task_run_ids: BTreeMap::new(),
+                task_runs: Vec::new(),
+            };
+            if let Some(checks) = attempts.remove(&entry.setup.model.id) {
+                checks.attach(&mut entry);
+            }
+            entry
+        })
+        .collect())
 }
 
 pub fn explore(
@@ -41,6 +136,7 @@ pub fn explore(
 ) -> Result<Explore> {
     choices.layers = None;
     choices.selected = None;
+    choices.repair_engine = false;
     choices.validate_context()?;
     crate::library::recover(root, None);
     let db = History::open(root)?;
@@ -59,19 +155,7 @@ pub fn explore(
         &prerequisites::Windows::inspect(&machine),
         prerequisites::linux(&machine),
     );
-    let (recent, mut answers) = evidence::read(&db, &machine, &plans, choices.required_checks())?;
-    let archive = evidence::Archive::new(&recent, &machine);
-    let mut ranked =
-        candidates(&machine, &catalog, &choices, plans, &archive, &answers).collect::<Vec<_>>();
-    ranked.sort_by(|a, b| b.compare(a, &choices.priority));
-    let rows = ranked
-        .into_iter()
-        .map(|c| Entry {
-            ruled_out: c.ruled_out(),
-            answer: answers.remove(&c.setup.model.id),
-            setup: c.setup,
-        })
-        .collect();
+    let rows = entries(&db, &machine, &catalog, &choices, plans)?;
     let coding = crate::compare::latest(root, &machine, &library, clients)?;
     Ok(Explore {
         rigs: crate::rigs::browse(&db, &catalog, &machine)?,

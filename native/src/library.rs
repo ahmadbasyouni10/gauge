@@ -1,5 +1,8 @@
 //! Only catalogued data files are discoverable. Code must pass separate runtime verification.
-use crate::catalog::{Catalog, Part, Variant};
+use crate::{
+    catalog::{Catalog, Part, Variant},
+    history::LinkedFolders,
+};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{HashMap, HashSet},
@@ -13,6 +16,20 @@ mod staging;
 mod workspace;
 pub(crate) use staging::{Prepared, VerifiedParts};
 pub(crate) use workspace::recover;
+
+#[derive(Debug)]
+pub(crate) struct ModelMismatch;
+
+impl std::fmt::Display for ModelMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Gauge couldn’t check this copy against the published hash. It left the file alone. \
+             Choose another model folder in Setup details or run gauge link FOLDER.",
+        )
+    }
+}
+
+impl std::error::Error for ModelMismatch {}
 
 pub fn app_dir() -> Result<PathBuf> {
     let path = match env::var_os("GAUGE_HOME").filter(|p| !p.is_empty()) {
@@ -124,9 +141,8 @@ fn children(root: &Path, limit: usize) -> Vec<PathBuf> {
 }
 
 impl Library {
-    pub fn scan(root: &Path, linked: &[PathBuf], catalog: &Catalog) -> Self {
+    pub fn scan(root: &Path, linked: &LinkedFolders, catalog: &Catalog) -> Self {
         let mut dirs = vec![root.join("models")];
-        dirs.extend(linked.iter().cloned());
         if let Some(folder) = env::var_os("GAUGE_LIBRARY")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -158,25 +174,71 @@ impl Library {
                 bases.push(dir.join(child));
             }
         }
-        Self::from_dirs(root, dirs, &bases, catalog)
+        Self::from_sources(root, linked, dirs, &bases, catalog)
     }
 
     pub(crate) fn from_dirs(
         root: &Path,
+        dirs: Vec<PathBuf>,
+        caches: &[PathBuf],
+        catalog: &Catalog,
+    ) -> Self {
+        Self::from_sources(root, &LinkedFolders::default(), dirs, caches, catalog)
+    }
+
+    fn from_sources(
+        root: &Path,
+        links: &LinkedFolders,
         mut dirs: Vec<PathBuf>,
         caches: &[PathBuf],
         catalog: &Catalog,
     ) -> Self {
-        let locations = dirs.clone();
         let owned = root.join("models");
-        let include_owned = locations.contains(&owned);
-        for dir in &locations {
-            dirs.extend(children(dir, 128));
-        }
-        let mut seen = HashSet::new();
-        dirs.retain(|p| p.is_dir() && seen.insert(p.to_path_buf()));
         let mut found = HashMap::new();
+        let mut seen = HashSet::new();
+        let mut fresh = |p: &PathBuf| p.is_dir() && seen.insert(p.clone());
+
+        // A chosen folder and its immediate children are one preference.
+        // Keep the newest complete set even when it needs temporary staging.
+        // The worker still verifies every hash before use.
+        let linked = &links.models;
+        for dir in linked {
+            let mut group = vec![dir.clone()];
+            group.extend(children(dir, 128));
+            group.retain(&mut fresh);
+            for m in &catalog.models {
+                if found.contains_key(&m.id) {
+                    continue;
+                }
+                let exact = (dir == &owned).then(|| owned.join(&m.id));
+                if let Some(parts) = exact
+                    .iter()
+                    .chain(&group)
+                    .find_map(|p| discover(root, p, m))
+                {
+                    found.insert(m.id.clone(), parts);
+                }
+            }
+        }
+
+        let mut locations = dirs.clone();
+        let include_owned = locations.contains(&owned) && !linked.contains(&owned);
+        for dir in &locations {
+            if !linked.contains(dir) {
+                dirs.extend(children(dir, 128));
+            }
+        }
+        dirs.retain(fresh);
+        // A model choice must not move a new runtime ahead of existing ones.
+        for dir in &links.runtimes {
+            if !locations.contains(dir) {
+                locations.push(dir.clone());
+            }
+        }
         for m in &catalog.models {
+            if found.contains_key(&m.id) {
+                continue;
+            }
             let mut candidates = Vec::new();
             if include_owned {
                 // Gauge knows its own destinations, including those beyond
@@ -216,9 +278,26 @@ impl Library {
 
     /// Count complete, recognizable file sets without a full drive search.
     pub fn count_folder(root: &Path, folder: &Path, catalog: &Catalog) -> usize {
-        Self::from_dirs(root, vec![folder.to_path_buf()], &[], catalog)
-            .found
-            .len()
+        Self::matching_sets(root, folder, catalog, None)
+    }
+
+    /// Match the requested variant before remembering a replacement folder.
+    /// Presence here never bypasses the SHA-256 checks before loading.
+    pub fn matching_sets(
+        root: &Path,
+        folder: &Path,
+        catalog: &Catalog,
+        identity: Option<&str>,
+    ) -> usize {
+        let candidates = Self::from_dirs(root, vec![folder.to_path_buf()], &[], catalog);
+        match identity {
+            None => candidates.found.len(),
+            Some(wanted) => catalog
+                .models
+                .iter()
+                .filter(|m| candidates.installed(m) && m.identity() == wanted)
+                .count(),
+        }
     }
 
     pub fn installed(&self, m: &Variant) -> bool {

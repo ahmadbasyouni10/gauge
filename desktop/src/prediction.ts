@@ -1,4 +1,5 @@
 import { findGpu, gib, memorySize, number, time } from './format.js'
+import { sameApps } from './matching.js'
 import type { Home, Level, Machine, Run, Setup } from './types.js'
 
 // The planner owns the budget. A later sample can withdraw this exact offer
@@ -68,11 +69,13 @@ export const tests = {
   deep: {title: 'Deep', count: 6, tokens: 256, detail: 'Add a longer document. The model must find two exact records in order.'},
 } as const
 
-export function estimate(s: Setup, level: Level = 'quick'): {short: string, basis: string} {
+export function estimate(s: Setup, level: Level, machine: Machine): {short: string, basis: string} {
   const prior = s.last
   const test = tests[level]
-  if (!s.localCopyBytes && prior?.elapsedMs && prior.checkLevel === level && prior.checks.length === test.count &&
-      !sampleWarning(prior) && !changes(s, prior).length) {
+  if (!s.localCopyBytes && prior?.elapsedMs && prior.id === s.checkRunId &&
+      prior.verdict && prior.verdict.grade !== 'ungraded' && prior.checkLevel === level &&
+      prior.checks.length === test.count && !sampleWarning(prior) &&
+      !changes(s, prior).length && sameApps({machine},prior)) {
     return {short: `About ${Math.max(1, Math.round(prior.elapsedMs/1000))} s`,
       basis: `On ${time(prior.at, true)} this test took ${number(prior.elapsedMs/1000)} seconds here, including file checks, startup and all ${test.count} questions. Other apps can affect the time.`}
   }

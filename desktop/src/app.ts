@@ -16,7 +16,7 @@ import { result } from './results.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, header, interrupted, notice, progress, recommendation, working } from './views.js'
+import { chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -91,7 +91,9 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
 
 async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'quant'>) {
   const turn = ++epoch
-  if (inspector || explorer) show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
+  if (inspector || explorer || view === 'chat' || view === 'ended') {
+    show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
+  }
   root.setAttribute('aria-busy', 'true')
   if (sheet.open) sheet.close()
   for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence')) el.disabled = true
@@ -101,6 +103,7 @@ async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'qu
     if (reviewed && (reviewed.quant !== h.setup.model.quant ||
       reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {
       choices.selected = choices.layers = null
+      choices.repairEngine = false
       return show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
     }
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
@@ -280,7 +283,7 @@ async function checkSession() {
     if (await reconnectEdit(turn)) return
     const st = await api.status()
     if (turn !== epoch) return
-    if (st.stage === 'failed') return fail(st.error || 'The worker stopped.')
+    if (st.stage === 'failed') return workerFailed(st)
     if (terminal(st)) return refresh()
     const job = st.job ?? active
     const message = root.querySelector<HTMLElement>('[role="status"]')
@@ -340,8 +343,8 @@ async function sampleCurrentView() {
     try {
       const st = await api.status()
       if (turn === epoch && st.stage === 'idle') await refresh()
-      if (turn === epoch && st.stage === 'failed') endChat(st.error)
-      if (turn === epoch && view === 'chat') chatConnection(true)
+      if (turn === epoch && st.stage === 'failed') return workerFailed(st)
+      if (turn === epoch && view === 'chat') chatConnection(true,st.interruption==='game')
     } catch { if (turn === epoch && view === 'chat') chatConnection(false) }
   }
 }
@@ -370,18 +373,27 @@ async function start(job: Job) {
   }
 }
 
+function workerFailed(state: Status) {
+  if (view === 'chat') return endChat(state.error, state.interruption==='game')
+  if (smokeTrial) return fail(state.error)
+  if (state.interruption==='game' && state.error) {
+    return show('message',notice('Game detected',state.error))
+  }
+  if (home && state.interruption==='modelCopy') return show('message',wrongCopy(home))
+  if (home && state.interruption==='runtimeCopy') return show('message',wrongEngine(home))
+  if (home && active==='test' && state.retryDownload && state.error) {
+    return show('message', interrupted(home, state.error))
+  }
+  return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
+}
+
 async function poll(turn: number, job: Job) {
   if (turn !== epoch || !home) return
   try {
     const state = await api.status()
     if (turn !== epoch) return
     switch (state.stage) {
-      case 'failed':
-        if (view === 'chat') return endChat(state.error)
-        if (job === 'test' && state.retryDownload && state.error && !smokeTrial) {
-          return show('message', interrupted(home, state.error))
-        }
-        return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
+      case 'failed': return workerFailed(state)
       case 'idle': case 'cancelled':
         if (job === 'chat') return refresh()
         if (job === 'xray') return show('message', notice('X-ray cancelled','The model has stopped. No graph was saved.'))
@@ -422,6 +434,10 @@ async function poll(turn: number, job: Job) {
         break
       default: {
         const focus = document.activeElement?.matches('[data-action="cancel"]')
+        if (view === 'chat' && state.interruption === 'game') {
+          chatConnection(true,true)
+          break
+        }
         if (view === 'chat') {
           displayed = state.stage
           show('test', working(home, state, false))
@@ -445,22 +461,37 @@ async function poll(turn: number, job: Job) {
   }
 }
 
-function chatConnection(connected: boolean) {
+function chatConnection(connected: boolean, stopping = false) {
   const status = root.querySelector<HTMLElement>('.chat-status')!
-  if (status.hidden === connected) return
-  status.hidden = connected
-  status.textContent = connected ? '' : 'Lost contact with the model. Reconnecting…'
+  const message = stopping ? 'Game detected. Stopping the model…' :
+    connected ? '' : 'Lost contact with the model. Reconnecting…'
+  if (status.textContent === message && status.hidden === !message) return
+  status.hidden = !message
+  status.textContent = message
   const form = root.querySelector<HTMLFormElement>('#compose')!
-  form.inert = !connected
+  form.inert = !!message
+  if (stopping) {
+    const bar = root.querySelector<HTMLElement>('.chat-bar')!
+    bar.querySelector('p')!.textContent = 'Stopping · Your messages stay here to copy.'
+    bar.querySelector('button')!.textContent = 'Clear & close'
+  }
 }
 
-function endChat(error: string | null) {
+function endChat(error: string | null, game: boolean) {
   const turn = ++epoch
   view = 'ended'
   active = undefined
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
-  log.lastElementChild?.removeAttribute('aria-hidden')
+  const last = log.lastElementChild
+  if (last?.hasAttribute('data-pending')) last.remove()
+  else if (last?.hasAttribute('aria-hidden')) {
+    last.removeAttribute('aria-hidden')
+    const note = document.createElement('p')
+    note.className = 'note'
+    note.textContent = 'The reply was interrupted.'
+    log.append(note)
+  }
   const status = root.querySelector<HTMLElement>('.chat-status')!
   status.hidden = false
   status.textContent = error || 'The local model stopped.'
@@ -479,7 +510,7 @@ function endChat(error: string | null) {
   if (field.value) {
     const label = document.createElement('span')
     label.className = 'note'
-    label.textContent = 'Unsent draft · Copy it before starting over.'
+    label.textContent = 'Unsent draft · Copy it before closing.'
     form.prepend(label)
   }
   const start = form.querySelector('button')!
@@ -489,7 +520,14 @@ function endChat(error: string | null) {
   start.textContent = 'New chat'
   start.disabled = false
   if (follow) log.scrollTop = log.scrollHeight
-  start.focus()
+  if (game) {
+    start.remove()
+    if (!field.value) form.remove()
+  }
+  // A delayed Enter from typing must never start over or erase this chat.
+  status.tabIndex = -1
+  if (field.value) field.focus()
+  else status.focus()
   clearConversation = window.setTimeout(() => {
     if (turn === epoch && view === 'ended') void refresh()
   }, 600_000)
@@ -515,7 +553,12 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     } else if (value) answer(line, value)
     else line.textContent = 'The model returned no text.'
     log.lastElementChild!.replaceWith(line)
-  } else log.lastElementChild!.textContent = value || 'Reading…'
+  } else {
+    const partial = log.lastElementChild!
+    partial.toggleAttribute('data-pending', !value)
+    if (value) answer(partial, value)
+    else partial.textContent = 'Reading…'
+  }
   if (done && truncated) {
     const note = document.createElement('p')
     note.className = 'note'
@@ -540,6 +583,7 @@ root.addEventListener('submit', async event => {
   user.textContent = message
   const partial = messageLine(home!.setup.model.title)
   partial.setAttribute('aria-hidden','true')
+  partial.setAttribute('data-pending','')
   log.append(user, partial)
   log.scrollTop = log.scrollHeight
   field.value = ''
@@ -560,6 +604,36 @@ root.addEventListener('keydown', e => {
 function showDetails(h: Home) {
   detailOffer = h
   details(h)
+}
+
+async function replaceCopy(button: HTMLButtonElement) {
+  if (!home || (view!=='message' && view!=='home') || button.disabled || !root.contains(button)) return
+  const turn = epoch
+  const {model} = home.setup
+  const identity = model.files.map(f=>f.sha256).join('.')
+  const status = root.querySelector<HTMLElement>('.folder-status')!
+  button.disabled = true
+  status.textContent = 'Choose a folder…'
+  try {
+    const result = await api.folder('models', identity)
+    if (turn!==epoch || !root.contains(button)) return
+    if (!result) {
+      status.textContent = ''
+      return
+    }
+    if (!result.added) {
+      status.textContent = `No complete copy of ${model.title} · ${model.quant} found. Choose a folder with all the files.`
+      return
+    }
+    choices.selected = model.id
+    if (!choices.repairEngine) choices.layers = null
+    await refresh(undefined, {identity,quant:model.quant})
+  } catch (e) {
+    status.textContent = String(e)
+  } finally {
+    button.disabled = false
+    if (turn===epoch && root.contains(button)) button.focus()
+  }
 }
 
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
@@ -624,6 +698,7 @@ document.addEventListener('click', async event => {
       if (view !== 'home' || !home || root.hasAttribute('aria-busy')) return
       ++epoch
       show('explore','')
+      choices.repairEngine = false
       explorer = new Explorer(root,sheet,{...choices},home.history,(spec,entry) => {
         Object.assign(choices,spec)
         const model = entry.setup.model
@@ -672,6 +747,7 @@ document.addEventListener('click', async event => {
       if (home && view === 'home' && !root.hasAttribute('aria-busy')) await openInspector(home)
       break
     case 'reset':
+      choices.repairEngine = false
       choices.selected = choices.layers = null
       await refresh()
       break
@@ -718,6 +794,15 @@ document.addEventListener('click', async event => {
       localStorage.setItem('level',value)
       await refresh('[data-action="levels"]')
       break
+    case 'replace-copy': await replaceCopy(button as HTMLButtonElement); break
+    case 'repair-engine': {
+      if (!home || (view !== 'home' && view !== 'message') || root.hasAttribute('aria-busy') || !root.contains(button)) break
+      const {model,layers} = home.setup
+      Object.assign(choices,home.choices,{selected:model.id,layers,repairEngine:true})
+      show('loading','<p class="waiting" role="status">Checking space for a separate engine…</p>')
+      await refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
+      break
+    }
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
       const run = id === undefined ? last : home?.history.find(r => r.id === id)
@@ -734,12 +819,14 @@ document.addEventListener('click', async event => {
       if (!run || !model) break
       choices.selected = model
       choices.layers = null
+      choices.repairEngine = false
       if (run.checkLevel) choices.level = run.checkLevel
       await refresh(undefined,run)
       break
     }
     case 'priority':
       if (choices.priority === value) break
+      choices.repairEngine = false
       choices.selected = choices.layers = null
       choices.priority = value as Priority
       localStorage.setItem('priority', choices.priority)
@@ -763,6 +850,12 @@ document.addEventListener('click', async event => {
       const job = active || 'test'
       const turn = ++epoch
       button.setAttribute('disabled', '')
+      // An explicit stop clears private text before the worker acknowledges it,
+      // even if automatic shutdown won the race on the other side of the bridge.
+      if (view === 'chat' && home) {
+        displayed = 'stopping'
+        show('test', working(home, {...initial, stage:'stopping'}))
+      }
       try {
         await api.stop()
         await poll(turn, job)

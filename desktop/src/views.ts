@@ -1,6 +1,6 @@
 import type { Home, Run } from './types.js'
 import type { Status } from './bridge.js'
-import { blocked, esc, number, rate, reason, size, time, transfer, writing } from './format.js'
+import { allowance, blocked, esc, number, rate, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { grades, summary } from './results.js'
 import { changes, estimate, loadWarning, sampleWarning, tests } from './prediction.js'
@@ -57,8 +57,10 @@ function evidence(h: Home, next: boolean): string {
     <p>Gauge times a short reply and checks ${tests[h.choices.level].count} answers. It unloads the model afterward.</p></div>`
   const changed = changes(h.setup,r).length
   const earlier = h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
-  const label = changed ? 'Same file, different settings' : r.checkLevel ?
-    `${earlier}${tests[r.checkLevel].title} chat test` : 'Last speed test'
+  const label = !h.setup.runtimeId
+    ? r.checkLevel ? `Earlier ${tests[r.checkLevel].title} chat test` : 'Earlier speed test'
+    : changed ? 'Same file, different settings'
+    : r.checkLevel ? `${earlier}${tests[r.checkLevel].title} chat test` : 'Last speed test'
   const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
   const conditions = !changed && apps && h.machine.appsKnown && r.environment?.status === 'stable' ? ' · Different apps open' : ''
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
@@ -75,7 +77,12 @@ export function recommendation(h: Home, repeat?:string): string {
   const s = h.setup
   const error = blocked(h)
   const warning = loadWarning(h)
+  const modelConflict = s.blocked === 'modelCopy'
+  const engineConflict = s.blocked === 'runtimeCopy'
+  const repair = h.choices.repairEngine && s.alternateEngine && s.runtimeBytes > 0
   const download = s.modelBytes + s.runtimeBytes > 0
+  const engineOnly = !s.modelBytes && s.runtimeBytes > 0
+  const downloadAction = engineOnly ? 'Download engine &amp; test' : 'Download &amp; test'
   const proof = checkedRun(h)
   const prior = proof ?? s.last
   const exhausted = !error && h.noGoodChat
@@ -88,25 +95,33 @@ export function recommendation(h: Home, repeat?:string): string {
     proof.verdict.expected >= tests[level].count
   const deeper = s.failedChecks && proof?.checkLevel && tests[proof.checkLevel].count > tests[level].count
     ? proof.checkLevel : undefined
-  const cost = `<div class="test-cost">
-    <span>${transfer(s)}</span>
+  const engineCost = engineOnly && !s.localCopyBytes ?
+    `<p class="engine-cost">Model already on disk. Download up to ${allowance(s.runtimeBytes)} for llama.cpp.</p>` : ''
+  const cost = `${engineCost}<div class="test-cost">
+    ${engineCost ? '' : `<span>${transfer(s)}</span>`}
     <button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>
-    <span>${estimate(s,level).short}${download ? ' after download' : ''}</span>
+    <span>${estimate(s,level,h.machine).short}${download ? ' after download' : ''}</span>
   </div>`
   const repeated = h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
+    : modelConflict ? 'Check model files'
+    : engineConflict ? 'Check local engine'
     : error ? 'Setup unavailable'
+    : repair ? 'Review engine repair'
     : exhausted ? 'Local chat'
     : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
     : h.choices.selected ? 'Your selection' : next ? 'Next to test for chat' : 'Recommended for chat'
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
-  const explanation = error || (exhausted
-    ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
+  const explanation = error || (repair
+    ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
+    : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
     : repeat ? repeat + (s.failedChecks ? ' This setup missed an answer.' : '')
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
     : warning || (next ? `${earlier} missed a check or wrote too slowly. ${reason(h)}` : reason(h)))
-  const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
-    tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']
+  const main = modelConflict ? ['replace-copy','Choose another folder'] :
+    engineConflict ? ['repair-engine','Review repair'] :
+    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
+    tested ? ['chat','Open chat'] : ['test',download ? downloadAction : 'Test this model']
   const retest = deeper && !repeat
     ? `<button class="link" data-action="retest" data-value="${deeper}">Review ${tests[deeper].title} retest</button>`
     : ''
@@ -120,9 +135,10 @@ export function recommendation(h: Home, repeat?:string): string {
         ${error || (exhausted && deeper) ? '' : cost}
         <div class="actions${canChat ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}">${main[1]}</button>
-          ${!error && retest ? retest : tested || exhausted ? `<button class="link" data-action="test">${download ? 'Download &amp; test' : 'Test again'}</button>` : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
+          ${!error && retest ? retest : tested || exhausted ? `<button class="link" data-action="test">${download ? downloadAction : 'Test again'}</button>` : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
           <button class="link" data-action="setup">Setup details ${icon('next')}</button>
         </div>
+        ${modelConflict ? '<p class="folder-status" role="status"></p>' : ''}
       </div>
     </article>
     ${instrument(h)}
@@ -177,11 +193,37 @@ export function disconnected() {
     <p class="note">Gauge will check again until the worker stops.</p></section>`
 }
 
+export function wrongCopy(h: Home): string {
+  const {title,quant} = h.setup.model
+  return `<section class="focus"><p class="kicker">${esc(title)} · ${esc(quant)}</p>
+    <h1>Couldn’t verify this copy</h1>
+    <p class="reason" role="alert">Gauge couldn’t match this file to the publisher’s record. It left the file untouched.</p>
+    <p class="note">Choose a folder with another copy of this model. Gauge will check it before use.</p>
+    <div class="actions">
+      <button class="primary" data-action="replace-copy">Choose another folder</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div>
+    <p role="status" class="folder-status"></p></section>`
+}
+
+export function wrongEngine(h: Home): string {
+  if (h.setup.alternateEngine || h.choices.repairEngine) {
+    return notice('Couldn’t verify the second copy', 'Gauge stopped before loading the model. Check the engine files in the Gauge data folder. Gauge won’t create a third copy.')
+  }
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · llama.cpp</p>
+    <h1>Couldn’t verify the engine</h1>
+    <p class="reason" role="alert">Gauge stopped before loading the model. You can check the cost of a separate copy without changing the original.</p>
+    <div class="actions">
+      <button class="primary" data-action="repair-engine">Review repair</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div></section>`
+}
+
 export function interrupted(h: Home, error: string): string {
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
     <h1>Download stopped</h1>
     <p class="reason" role="alert">${esc(error)}</p>
-    <p class="note">Up to ${size(h.setup.modelBytes + h.setup.runtimeBytes)} to download. Gauge will check the file before testing.</p>
+    <p class="note">Up to ${allowance(h.setup.modelBytes + h.setup.runtimeBytes)} to download. Gauge will check the file before testing.</p>
     <div class="actions">
       <button class="primary" data-action="test">Retry download</button>
       <button class="link" data-action="home">Back to Home</button>
@@ -195,7 +237,7 @@ export function notice(title: string, message: string, retry = false) {
 
 export function chat(h: Home) {
   return `<section class="chat">
-    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Clears on stop or after 10 minutes idle.</p></div>
+    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Clears when you stop or after 10 minutes idle.</p></div>
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">This model can read what you type here. It has no web or file access.</p></div>
     <p class="chat-status note" role="status" hidden></p>

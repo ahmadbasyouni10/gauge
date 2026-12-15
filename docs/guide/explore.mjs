@@ -16,7 +16,7 @@ export function comparisonPath(excerpt) {
       what:'The list uses the same fit checks as Home. All files puts local copies first, including failed trials. A measured writing speed alone earns no chat verdict.',
       snippet:excerpt('native/src/plan/explore.rs','let (recent, mut answers)','setup: c.setup,'),
       note:'An answer check belongs to a specific runtime, device, quantization, placement, conversation limit and ordered list of hashes.',
-      why:'Ignoring another quantization can be worse than showing no score. A different set of bytes can change the generated answer.'
+      why:'A different set of bytes can change the generated answer. A score for one file cannot stand in for another file.'
     },
     {
       id:'screen', title:'Separate the question from the grade',
@@ -24,6 +24,10 @@ export function comparisonPath(excerpt) {
       snippet:excerpt(ranking,'export function success(',8),
       note:'The full grade stays on the file. Top sorts passing writing tests by speed with the same app categories open. Code repairs use a different comparison.',
       why:'A valid tool request proves neither that the tool was executed nor that the model can edit a repository.',
+      deeper:{label:'Why a question and a chat grade can have different dates',sections:[
+        {text:'Suppose a Deep test misses the document question. A later Quick test can pass JSON but it never asks the document question. Explore can show the new JSON pass. The Deep miss still counts against chat.', snippet:excerpt('native/src/plan/explore.rs','fn record(&mut self, r: &Run','let trial = saved.get_or_insert_with')},
+        {text:'The desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.',snippet:excerpt(ranking,'export function answerFor(',8)}
+      ]},
       link:['#coding/0','How a file and coding tool are paired']
     },
     {

@@ -60,7 +60,7 @@ export function checkList(r: Run): string {
       <summary><span>${esc(c.name)}</span><b>${icon(c.passed ? 'check' : 'close')}${c.passed ? 'Passed' : 'Failed'}</b>${icon('down')}</summary>
       <p>${esc(c.detail)}</p>
     </details>`).join('')}</div>
-    ${remaining && r.verdict?.reason === 'failed' ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after two misses.</p>` : ''}`
+    ${remaining && r.verdict?.reason === 'failed' ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after ${r.checks.length - r.verdict.passed} misses.</p>` : ''}`
 }
 
 export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): string {

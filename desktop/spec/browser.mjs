@@ -11,6 +11,23 @@ const types = {'.html':'text/html', '.css':'text/css', '.js':'text/javascript',
   '.woff2':'font/woff2', '.svg':'image/svg+xml', '.json':'application/json'}
 
 export const fixture = () => JSON.parse(example)
+// Synthetic outcomes exercise display and navigation only. Native tests
+// decide grades. None of these fixtures are bundled in the app.
+export function checked(grade = 'cooking', level = 'quick') {
+  const original = fixture().setup.last
+  const names = ['Chat follow-up','Follow instructions','Extract JSON','Call a tool','Calculate totals','Find two records']
+  const expected = {quick:3,standard:5,deep:6}[level]
+  const failed = grade === 'cooked'
+  const checks = names.slice(0,failed ? 3 : expected).map((name,i) => ({
+    name, passed: !failed || i === 0,
+    detail: i === 1 && failed ? '<img src=x onerror=alert(1)>' : 'Fixture response',
+  }))
+  return {...original, id: 'test-'+level, checks, checkLevel:level, checkMs:900,
+    verdict:{grade,expected,passed:checks.filter(c=>c.passed).length,
+      reason:failed ? 'failed' : grade === 'simmering' ? 'slow' : 'passed'},
+    decode: grade === 'simmering' ? 5 : 35, elapsedMs:12000, hasTrace:true}
+}
+
 export const launch = () => chromium.launch({
   channel: process.env.GAUGE_BROWSER, headless: true,
   args: process.env.GAUGE_HARDWARE_RENDER ? [] : ['--disable-gpu'],

@@ -113,3 +113,11 @@ Only reviewed device, file, precision and engine labels may enter a ticket. When
 The Burnt Pile opens from Benchmarks in Explore. Its one job is to show where a faster writer lost a repair. Begin with the measured result, place, date and denominator. Use the 36 px title, 20 px finding, 16 px names, 14 px readings and 12 px source line. Use the existing 1 px dividers and tabular numerals. Group evidence by the coding tool, keep both model names in sight, and put attempts beside speed. Reuse the normal 44 px disclosure for the example. At narrow widths keep the labels with their numbers. Put code examples in the 14 px monospace face with wrapping. No podium, trophy or score.
 
 Separate the model's time spent writing from a complete repair. Distinguish attempts from distinct problems and a visible example from a withheld check. A follow-up with changed conditions belongs under its own date. Never let a historical study enter this computer's history, current suggestions or live readings. Keep the explanation available offline and the original work inspectable.
+
+## Interruptions and repairs
+
+A person can open a game after agreeing to a test. On a confirmed game signal, stop the work Gauge owns, release its resources and explain which action stopped. Keep existing results. Never guess a game's identity from a busy GPU during inference. Reuse the existing plain error and interrupted chat layouts. Preserve text a person may want to copy. Never start again by itself. Dropping a measurement is preferable to treating an interrupted check as a model failure.
+
+Distinguish space still needed on disk from the most a retry can transfer. A bad file stays on disk. Explain how to select another copy. An explicit choice of a new source must survive discovery of an older file. Keep the verification step for every part. In Explore, the latest attempt at a particular question has its own date and result. Never substitute an older answer from the test used to judge chat as a whole.
+
+Use the same text renderer for partial and complete answers. Plain lists, readable emphasis and inert code belong in the existing column. A model cannot create a link, image, control or request. Show an interruption in words, never as a line written by the model. On explicit Stop or Clear, remove the text before waiting for the next reading.

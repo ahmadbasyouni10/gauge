@@ -206,7 +206,8 @@ export class Explorer {
           const check = f.view === 'personal' || f.view === 'top' ? purpose(f.job).check : undefined
           fileSheet(data,row,check)
         }
-        if (row && index==='choose' && !row.setup.blocked && !data.machine.busy) {
+        if (row && index==='choose' && !data.machine.busy &&
+            (!row.setup.blocked || row.setup.blocked==='modelCopy' || row.setup.blocked==='runtimeCopy')) {
           this.sheet.close()
           this.choose({...data.choices,level:reviewLevel(data,row),selected:row.setup.model.id,layers:null},row)
         }

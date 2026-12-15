@@ -57,6 +57,12 @@ pub struct Machine {
     pub busy: bool,
 }
 
+impl Machine {
+    pub fn has_game(&self) -> bool {
+        host::has_game(&self.apps)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Gpu {
@@ -85,6 +91,12 @@ pub struct Gpu {
 /// poll yields an unavailable snapshot after 500 ms so the recorder can stop.
 pub fn sample(data_root: &Path) -> Machine {
     timeout::read(data_root, Instant::now() + POLL_WAIT)
+}
+
+/// A positive result identifies a recognized game even on a partial scan.
+/// Missing readings cannot establish that a computer is idle.
+pub fn game_running() -> Option<bool> {
+    timeout::game(Instant::now() + POLL_WAIT)
 }
 
 fn now_ms() -> u64 {
@@ -166,7 +178,7 @@ pub fn preflight(root: &Path) -> Machine {
 
 fn confirm_activity(mut m: Machine, mut read: impl FnMut() -> Machine) -> Machine {
     for _ in 0..3 {
-        if m.unavailable || !m.busy || m.apps.iter().any(|app| app == "game") {
+        if m.unavailable || !m.busy || m.has_game() {
             break;
         }
         m = read();

@@ -65,7 +65,7 @@ fn hash_known_value_and_detect_change() -> Result<()> {
 
 #[test]
 fn interruption_then_resume_and_verified_offline_reuse() -> Result<()> {
-    let (mut artifact, _root, dest, part) = fixture();
+    let (mut artifact, root, dest, part) = fixture();
     let cancel = AtomicBool::new(false);
     let progress = |_, _| {};
     let short = download(&artifact, &dest, &cancel, &progress, |offset| {
@@ -74,6 +74,10 @@ fn interruption_then_resume_and_verified_offline_reuse() -> Result<()> {
     assert!(short.unwrap_err().is::<crate::TransferError>());
     assert!(!dest.exists());
     assert_eq!(fs::read(&part)?, b"ab");
+    assert_eq!(
+        file_storage_bytes(root.path(), &dest, 3, &artifact.sha256),
+        1
+    );
     download(&artifact, &dest, &cancel, &progress, |offset| {
         assert_eq!(offset, 2);
         Ok(stream(offset, b"c"))
@@ -81,7 +85,80 @@ fn interruption_then_resume_and_verified_offline_reuse() -> Result<()> {
     assert_eq!(fs::read(&dest)?, b"abc");
     assert!(!part.exists());
     artifact.sha256.make_ascii_uppercase();
+    assert_eq!(
+        file_storage_bytes(root.path(), &dest, 3, &artifact.sha256),
+        0
+    );
     download(&artifact, &dest, &cancel, &progress, never)?;
+    Ok(())
+}
+
+#[test]
+fn only_an_unambiguous_ordinary_file_can_reduce_disk_space() -> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let needed = || file_storage_bytes(root.path(), &dest, artifact.bytes, &artifact.sha256);
+    assert_eq!(needed(), 3);
+    assert!(!part.exists());
+    fs::create_dir(&part)?;
+    assert_eq!(needed(), 3);
+    fs::remove_dir(&part)?;
+    fs::write(&part, b"abcd")?;
+    assert_eq!(needed(), 3);
+    assert!(download(&artifact, &dest, &AtomicBool::new(false), &|_, _| {}, never).is_err());
+    assert_eq!(fs::read(&part)?, b"abcd");
+    fs::write(&part, b"ab")?;
+    let other = root.path().join("user");
+    fs::hard_link(&part, &other)?;
+    assert_eq!(needed(), 3);
+    fs::remove_file(&other)?;
+    assert_eq!(needed(), 1);
+    let permissions = part.metadata()?.permissions();
+    let mut read_only = permissions.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&part, read_only)?;
+    assert_eq!(needed(), 3);
+    fs::set_permissions(&part, permissions)?;
+    assert_eq!(
+        file_storage_bytes(root.path(), &dest, 3, &"0".repeat(64)),
+        3
+    );
+    assert_eq!(file_storage_bytes(root.path(), &dest, 3, "../bad"), 3);
+    fs::write(&dest, b"a")?;
+    assert_eq!(needed(), 3); // A conflicting destination hides the part.
+    let rejected =
+        || download(&artifact, &dest, &AtomicBool::new(false), &|_, _| {}, never).unwrap_err();
+    assert!(rejected().is::<crate::ExistingFileMismatch>());
+    fs::write(&dest, b"bad")?;
+    assert_eq!(needed(), 0); // Space only. Still verify before use.
+    assert!(rejected().is::<crate::ExistingFileMismatch>());
+    fs::hard_link(&dest, &other)?;
+    assert_eq!(needed(), 3);
+    assert_eq!(fs::read(&dest)?, b"bad");
+    assert_eq!(fs::read(&part)?, b"ab");
+    Ok(())
+}
+
+#[test]
+fn a_matching_partial_outside_the_storage_root_is_never_touched() -> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let app = root.path().join("app");
+    fs::create_dir(&app)?;
+    fs::write(&part, b"abc")?;
+    for path in [app.join("..").join(dest.file_name().unwrap()), dest.clone()] {
+        assert_eq!(file_storage_bytes(&app, &path, 3, &artifact.sha256), 3);
+        assert!(
+            ensure_file_in(
+                &app,
+                &artifact,
+                &path,
+                &AtomicBool::new(false),
+                &|_, _| panic!()
+            )
+            .is_err()
+        );
+    }
+    assert_eq!(fs::read(&part)?, b"abc");
+    assert!(!dest.exists());
     Ok(())
 }
 
@@ -174,9 +251,18 @@ fn no_clobber_before_and_during_download() -> Result<()> {
 fn competing_writer_and_hardlinked_part_are_refused() -> Result<()> {
     let (artifact, root, dest, part) = fixture();
     let cancel = AtomicBool::new(false);
+    fs::write(&part, b"a")?;
     let lock = partial(&part)?;
+    assert_eq!(
+        file_storage_bytes(root.path(), &dest, 3, &artifact.sha256),
+        3
+    );
     assert!(download(&artifact, &dest, &cancel, &|_, _| {}, never).is_err());
     drop(lock);
+    assert_eq!(
+        file_storage_bytes(root.path(), &dest, 3, &artifact.sha256),
+        2
+    );
     let own = root.path().join("own");
     fs::write(&part, b"own")?;
     fs::hard_link(&part, &own)?;
@@ -193,8 +279,16 @@ fn links_cannot_redirect_writes_but_explicit_read_only_hashes_can_follow_them() 
     let own = root.path().join("own");
     fs::write(&own, b"abc")?;
     std::os::unix::fs::symlink(&own, &part)?;
+    assert_eq!(
+        file_storage_bytes(root.path(), &dest, 3, &artifact.sha256),
+        3
+    );
     assert!(download(&artifact, &dest, &cancel, &|_, _| {}, never).is_err());
     std::os::unix::fs::symlink(&own, &dest)?;
+    assert_eq!(
+        file_storage_bytes(root.path(), &dest, 3, &artifact.sha256),
+        3
+    );
     assert!(download(&artifact, &dest, &cancel, &|_, _| {}, never).is_err());
     assert_eq!(fs::read(&own)?, b"abc");
     assert_eq!(hash_file(&dest, &cancel, &|_, _| {})?, artifact.sha256);
@@ -218,5 +312,130 @@ fn cancelled_bad_manifest_or_full_disk_stops_before_transfer() -> Result<()> {
     let err = download(&artifact, &dest, &cancel, &|_, _| {}, never).unwrap_err();
     assert!(err.to_string().contains("disk space"));
     assert!(!dest.exists());
+    Ok(())
+}
+
+#[test]
+fn local_check_never_fetches_or_creates_a_missing_shard_and_publishes_only_verified_parts()
+-> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let cancel = AtomicBool::new(false);
+    let checked = Cell::new(0);
+    let inspect = || {
+        check_file_in(root.path(), &artifact, &dest, &cancel, &|n, _| {
+            checked.set(n)
+        })
+    };
+    assert!(!inspect()?);
+    assert!(!part.exists() && !dest.exists());
+    fs::write(&part, b"ab")?;
+    assert!(!inspect()?);
+    assert_eq!(checked.get(), 0);
+    assert_eq!(fs::read(&part)?, b"ab");
+    fs::write(&part, b"bad")?;
+    assert!(inspect().unwrap_err().is::<crate::TransferError>());
+    assert_eq!(part.metadata()?.len(), 0);
+    assert!(!dest.exists());
+
+    fs::write(&part, b"abc")?;
+    let result = check_file_in(root.path(), &artifact, &dest, &cancel, &|_, _| {
+        cancel.store(true, Ordering::Relaxed)
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(&part)?, b"abc");
+    assert!(!dest.exists());
+    cancel.store(false, Ordering::Relaxed);
+    assert!(inspect()?);
+    assert!(!part.exists());
+    assert_eq!(fs::read(&dest)?, b"abc");
+    checked.set(0);
+    assert!(inspect()?);
+    assert_eq!(checked.get(), 3);
+    fs::write(&dest, b"bad")?;
+    assert_eq!(
+        planned_file_bytes(root.path(), &dest, 3, &artifact.sha256)?,
+        0
+    );
+    assert!(inspect().unwrap_err().is::<crate::ExistingFileMismatch>());
+    assert_eq!(fs::read(&dest)?, b"bad");
+    Ok(())
+}
+
+#[test]
+fn only_published_destinations_can_be_shared_or_read_only() -> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let cancel = AtomicBool::new(false);
+    let inspect = || check_file_in(root.path(), &artifact, &dest, &cancel, &|_, _| {});
+    let quote = || planned_file_bytes(root.path(), &dest, 3, &artifact.sha256);
+    let user = root.path().join("my-copy");
+    fs::write(&user, b"abc")?;
+    fs::hard_link(&user, &part)?;
+    assert!(quote().is_err());
+    assert!(inspect().unwrap_err().is::<crate::ExistingFileMismatch>());
+    fs::rename(&part, &dest)?;
+    let permissions = user.metadata()?.permissions();
+    let mut read_only = permissions.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&user, read_only)?;
+    assert_eq!(quote()?, 0);
+    assert!(inspect()?);
+    download(&artifact, &dest, &cancel, &|_, _| {}, never)?;
+    assert_eq!(fs::read(&user)?, b"abc");
+    fs::set_permissions(&user, permissions)?;
+    Ok(())
+}
+
+#[test]
+fn entire_local_check_refuses_wrong_length_or_occupied_partial_paths() -> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let cancel = AtomicBool::new(false);
+    let rejected = || {
+        let quote = planned_file_bytes(root.path(), &dest, 3, &artifact.sha256);
+        assert!(quote.unwrap_err().is::<crate::ExistingFileMismatch>());
+        let result = check_file_in(root.path(), &artifact, &dest, &cancel, &|_, _| panic!());
+        assert!(result.unwrap_err().is::<crate::ExistingFileMismatch>());
+    };
+    fs::create_dir(&part)?;
+    rejected();
+    fs::remove_dir(&part)?;
+    fs::write(&part, b"oversized")?;
+    rejected();
+    assert_eq!(fs::read(&part)?, b"oversized");
+    fs::write(&part, b"abc")?;
+    let lock = partial(&part)?;
+    rejected();
+    drop(lock);
+    fs::write(&dest, b"x")?;
+    rejected();
+    assert_eq!(fs::read(&part)?, b"abc");
+    assert_eq!(fs::read(&dest)?, b"x");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_changed_during_the_hash_cannot_supply_a_verified_shard() -> Result<()> {
+    for published in [true, false] {
+        let (artifact, root, dest, part) = fixture();
+        let path = if published { &dest } else { &part };
+        fs::write(path, b"abc")?;
+        let changed = Cell::new(false);
+        let result = check_file_in(
+            root.path(),
+            &artifact,
+            &dest,
+            &AtomicBool::new(false),
+            &|done, _| {
+                if done == 3 && !changed.replace(true) {
+                    fs::rename(path, root.path().join("previous")).unwrap();
+                    fs::write(path, b"bad").unwrap();
+                }
+            },
+        );
+        assert!(changed.get());
+        assert!(result.unwrap_err().is::<crate::ExistingFileMismatch>());
+        assert_eq!(fs::read(path)?, b"bad");
+        assert_eq!(dest.exists(), published);
+    }
     Ok(())
 }

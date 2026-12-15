@@ -1,7 +1,8 @@
 import type { Comparison, Pairing } from './coding-types.js'
 import type { Reports } from './rigs.js'
 import type { Choices, Level, Machine, Run, Setup } from './types.js'
-import { findGpu } from './format.js'
+import { comparableApps, sameApps } from './matching.js'
+export { appStatus, sameApps } from './matching.js'
 import { changes, sampleWarning, tests } from './prediction.js'
 
 export interface Link { title: string, url: string }
@@ -25,7 +26,13 @@ export interface Tool {
   caveat: string
   links: Link[]
 }
-export interface Entry { setup: Setup, answer: Run | null, ruledOut: boolean }
+export interface Entry {
+  setup: Setup
+  answer: Run | null
+  ruledOut: boolean
+  taskRunIds?: Record<string,string>
+  taskRuns?: Run[]
+}
 interface Change { from: number, to: number }
 export interface Index {
   machine: Machine
@@ -87,10 +94,21 @@ export function pairs(index: Index, entry: Entry): Pairing[] {
     p !== undefined && matches(entry,p))
 }
 
+// A deeper chat failure can remain decisive after a shorter retest.
+// Never assume setup.last supplies an answer without an explicit reference.
+export function answerFor(row: Entry, check?: string): Run | null {
+  if (!check) return row.answer
+  const id = row.taskRunIds?.[check]
+  const trial = id === undefined ? row.answer :
+    row.setup.last?.id === id ? row.setup.last : row.taskRuns?.find(r => r.id === id)
+  return trial?.verdict && trial.verdict.grade !== 'ungraded' &&
+    trial.checks.some(c => c.name === check) ? trial : null
+}
+
 export function success(row: Entry, job: string, level: Level) {
-  const a = row.answer
-  if (!a || !a.verdict || a.verdict.grade === 'ungraded') return false
   const name = purpose(job).check
+  const a = answerFor(row,name)
+  if (!a?.verdict || a.verdict.grade === 'ungraded') return false
   if (name) return a.checks.some(c => c.name === name && c.passed)
   return !row.ruledOut && ['simmering','cooking'].includes(a.verdict.grade) &&
     a.verdict.expected >= tests[level].count
@@ -104,64 +122,18 @@ export function reviewLevel(data: Index, row: Entry): Level {
   return level
 }
 
-function sameSet(a: string[], b: string[]) {
-  return a.length === b.length && new Set(a).size === a.length && a.every(app => b.includes(app))
-}
-
-type Conditions = Pick<Machine,'platform'|'arch'|'threads'|'cpu'|'apps'> & {driver: string | null | undefined}
-
-function known(value?: string | null) {
-  return !!value?.trim() && !/^(unknown|n\/a|none|unavailable|not available)$/i.test(value.trim())
-}
-
-function compareConditions(trial: Run, other: Conditions) {
-  const e = trial.environment
-  if (!e) return 'legacy'
-  if (e.status !== 'stable') return e.status
-  if (!known(e.platform) || e.platform !== other.platform || !known(e.arch) || e.arch !== other.arch ||
-      !known(trial.cpu) || trial.cpu !== other.cpu || !e.threads || e.threads !== other.threads) return 'host'
-  if (!sameSet(trial.apps,other.apps)) return 'different'
-  if (trial.backend === 'cpu') return 'match'
-  // Metal and Vulkan can omit the version on both sides. An ambiguous
-  // adapter (undefined) or one missing version is never a match.
-  if (e.driver === null && other.driver === null &&
-      (trial.backend === 'metal' || trial.backend === 'vulkan')) return 'unreported'
-  if (!known(e.driver) || !known(other.driver)) return 'driverUnknown'
-  return e.driver === other.driver ? 'match' : 'driverChanged'
-}
-
-export function appStatus({machine}: Index, trial: Run) {
-  if (machine.unavailable || !machine.appsKnown) return 'noScan'
-  const driver = trial.backend === 'cpu' ? null : findGpu(machine,trial)?.driver
-  return compareConditions(trial,{...machine,driver})
-}
-
-function matched(status: ReturnType<typeof appStatus>) {
-  return status === 'match' || status === 'unreported'
-}
-
-export function sameApps(index: Index, trial: Run) {
-  return matched(appStatus(index,trial))
-}
-
-function comparableApps(a: Run, b: Run) {
-  // Older writing tests saved launch categories only. Keep their answer
-  // checks separate from monitored tests and their speeds out of Top.
-  if (!b.environment) return !a.environment && sameSet(a.apps,b.apps)
-  return b.environment.status === 'stable' &&
-    matched(compareConditions(a,{...b.environment,cpu:b.cpu,apps:b.apps}))
-}
-
-function comparable(row: Entry): row is Entry & {answer: Run} {
-  const a = row.answer
+function comparable(row: Entry, a: Run | null): a is Run {
   return !!a?.checkLevel && !!a.verdict && a.verdict.grade !== 'ungraded' && !!a.checks.length &&
     !sampleWarning(a) && !changes(row.setup,a).length
 }
 
-export function answerComparison(selected: Entry, variants: Entry[]): string {
-  if (!comparable(selected)) return ''
-  const a = selected.answer
-  const runs = variants.filter(comparable).map(v => v.answer).filter(b =>
+export function answerComparison(selected: Entry, variants: Entry[], check?: string): string {
+  const a = answerFor(selected,check)
+  if (!comparable(selected,a)) return ''
+  const runs = variants.flatMap(v => {
+    const b = answerFor(v,check)
+    return comparable(v,b) ? [b] : []
+  }).filter(b =>
     a.checkLevel === b.checkLevel && a.build === b.build && a.context === b.context &&
     a.cpu === b.cpu && a.gpu === b.gpu && a.backend === b.backend && a.threads === b.threads &&
     a.layers === b.layers && a.cpuExperts === b.cpuExperts && a.cache === b.cache &&
@@ -170,10 +142,12 @@ export function answerComparison(selected: Entry, variants: Entry[]): string {
   if (runs.length < 2) return ''
   const format = (items: string[]) => new Intl.ListFormat('en').format(items)
   const files = format(runs.map(r=>r.quant))
-  const changed = a.checks.filter((c,i) => runs.some(r => c.passed !== r.checks[i]?.passed))
-  const skipped = a.verdict!.expected - a.checks.length
+  const changed = a.checks.filter((c,i) => (!check || c.name === check) &&
+    runs.some(r => c.passed !== r.checks[i]?.passed))
+  const skipped = check ? 0 : a.verdict!.expected - a.checks.length
   const skip = skipped > 0 ? ` Each skipped ${skipped} of ${a.verdict!.expected} checks.` : ''
   const finding = changed.length ? `differed on ${format(changed.map(c=>`“${c.name}”`))}` :
+    check ? `had the same result on “${check}”` :
     `had the same result on all ${a.checks.length} checks attempted`
   const scope = !a.environment ? ' These tests didn’t track open apps during the run or record driver versions.' :
     a.backend !== 'cpu' && a.environment.driver === null ? ' Graphics driver versions weren’t available.' : ''
@@ -189,7 +163,10 @@ export function eligible(index: Index, row: Entry, job: string, top: boolean) {
     return !!chosen && matches(row,chosen) && chosen.solved > 0 && !c.blocked && c.advice.sameDriver
   }
   if (!success(row,job,index.choices.level)) return false
-  if (top) return comparable(row) && sameApps(index,row.answer)
+  if (top) {
+    const trial = answerFor(row,purpose(job).check)
+    return comparable(row,trial) && sameApps(index,trial)
+  }
   return !row.setup.blocked
 }
 
@@ -219,7 +196,10 @@ export function list(index: Index, filters: Filters) {
     })
     return rows.sort((a,b) => rank(a)-rank(b))
   }
-  if (view === 'top') return rows.sort((a,b) => (b.answer?.decode ?? 0)-(a.answer?.decode ?? 0))
+  if (view === 'top') {
+    const speed = (r: Entry) => answerFor(r,purpose(job).check)?.decode ?? 0
+    return rows.sort((a,b) => speed(b)-speed(a))
+  }
   if (view === 'hot' || view === 'new') {
     const distinct = new Map<string,Entry>()
     for (const row of rows) if (!distinct.has(source(row))) distinct.set(source(row),row)

@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
+import { allowance, blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
 import type { Home, Level, Run } from './types.js'
 
 export function sheet(title: string, body: string, format?: string) {
@@ -25,13 +25,13 @@ export function levels(h: Home) {
       const t = tests[level]
       const selected = level === h.choices.level
       return `<button class="depth" data-action="level" data-value="${level}" aria-pressed="${selected}">
-        <strong>${t.title} · ${t.count} checks${selected ? icon('check') : ''}</strong><span>${estimate(h.setup,level).short}</span>
+        <strong>${t.title} · ${t.count} checks${selected ? icon('check') : ''}</strong><span>${estimate(h.setup,level,h.machine).short}</span>
         <span>${t.detail}</span>
       </button>`
     }).join('')}</div>
-    <p>Times are estimates${transfer ? ' after download' : ''}. Testing stops early after two misses once the first three answers are in.</p>
+    <p>Times are estimates${transfer ? ' after download' : ''}. Gauge checks at least three answers, then stops if two or more are wrong.</p>
     <details><summary>How the time is estimated</summary>
-      ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level).basis)}</p>`).join('')}
+      ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level,h.machine).basis)}</p>`).join('')}
     </details>`)
 }
 
@@ -39,6 +39,8 @@ export function details(h: Home) {
   const s = h.setup
   const model = s.model
   const transfer = s.modelBytes + s.runtimeBytes
+  const engine = !s.runtimeId ? 'Unavailable' : s.bundledCpu ? 'Included CPU engine' : s.runtimeId
+  const space = s.runtimeId ? allowance(s.diskNeeded) : 'Unknown'
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const destination = h.machine.unified ? 'Shared memory' : s.gpu && s.layers ? device(s.gpu) : 'Processor'
   const explanation = s.gpu && s.layers === model.layers + 1
@@ -49,20 +51,21 @@ export function details(h: Home) {
     <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
     ${rows([
       ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
-      ['Runtime', s.bundledCpu ? 'llama.cpp · Included CPU engine' : 'llama.cpp · ' + s.runtimeId], ['Chat', 'Built into Gauge'],
+      ['Runtime', 'llama.cpp · ' + engine], ['Chat', 'Built into Gauge'],
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
     ])}
-    <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level).short)}${transfer ? ' after the download' : ''}</p>
-    <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
+    <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level,h.machine).short)}${transfer ? ' after the download' : ''}</p>
+    <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level,h.machine).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Space to run</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
       [h.machine.unified ? 'Shared memory' : 'System memory for processing', size(s.ramNeeded)],
       ...(s.loadingRam ? [['System memory with file cached', size(s.loadingRam)+' total']] as [string,string][] : []),
-      ['Free disk needed', size(s.diskNeeded)], ['Download', transfer ? size(transfer) : 'None'],
+      ['Additional disk space', space], ['Maximum download', !s.runtimeId ? 'Unknown' : transfer ? allowance(transfer) : 'None'],
       ...(s.localCopyBytes ? [['Temporary local copy',size(s.localCopyBytes)]] as [string,string][] : []),
     ])}
+    ${s.resumableBytes && !s.blocked ? `<p>${size(s.resumableBytes)} of model data is already on disk. Gauge tries to resume. The server may still send the whole file.</p>` : ''}
     ${s.localCopyBytes ? '<p>The loader needs the parts together under different names. Gauge copies them from your cache for each session and clears the copy when it stops.</p>' : ''}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
     ${s.bundledCpu && s.runtimeId ? `<details><summary>CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
@@ -70,7 +73,7 @@ export function details(h: Home) {
       <p>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>
-    <p>Choose a folder with GGUF files. Gauge remembers folders that match the catalog and checks each file before running it.</p>
+    <p>Gauge looks in your most recently chosen folder first. It checks each matching GGUF file before running it.</p>
     <button class="link" data-action="models">Choose model folder ${icon('next')}</button>
     <p role="status" class="folder-status"></p>
     <h3>Where it comes from</h3>
@@ -91,7 +94,7 @@ export function history(h: Home) {
 }
 
 export function record(r: Run, comparison?: Home, canReview = false) {
-  const compare = comparison ? changes(comparison.setup, r) : []
+  const compare = comparison?.setup.runtimeId ? changes(comparison.setup, r) : []
   const observed = memoryObservation(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history">${icon('back')}All tests</button>

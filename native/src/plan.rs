@@ -5,7 +5,9 @@ use crate::{
     library::Library,
 };
 use anyhow::{Result, ensure};
-use gauge_acquire::{runtime_candidate, runtime_plan, runtime_storage_bytes};
+#[cfg(test)]
+use gauge_acquire::runtime_plan;
+use gauge_acquire::{planned_file_bytes, resolve_engine};
 use gauge_sensors::{Gpu, Machine};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -27,6 +29,8 @@ pub use bundled::check_cpu_package_if_requested;
 pub use prerequisites::linux_package;
 pub use projection::Projection;
 pub use simulation::simulate;
+#[cfg(test)]
+mod retry;
 #[cfg(test)]
 mod tests;
 
@@ -52,6 +56,7 @@ pub struct Choices {
     pub context: u32,
     pub selected: Option<String>,
     pub layers: Option<u32>,
+    pub repair_engine: bool,
 }
 
 impl Default for Choices {
@@ -63,6 +68,7 @@ impl Default for Choices {
             context: 4096,
             selected: None,
             layers: None,
+            repair_engine: false,
         }
     }
 }
@@ -90,6 +96,10 @@ impl Choices {
             );
         } else {
             ensure!(
+                !self.repair_engine,
+                "Choose a model before reviewing a separate engine."
+            );
+            ensure!(
                 self.layers.is_none(),
                 "Choose the model before setting layers."
             );
@@ -111,11 +121,14 @@ pub struct Setup {
     pub cache: String,
     pub installed: bool,
     pub model_bytes: u64,
+    /// Full or partial managed file bytes already on disk, pending verification.
+    pub resumable_bytes: u64,
     /// Temporary local staging for noncanonical split files. Never network bytes.
     pub local_copy_bytes: u64,
     pub runtime_bytes: u64,
     pub runtime_id: String,
     pub bundled_cpu: bool,
+    pub alternate_engine: bool,
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
@@ -192,40 +205,20 @@ pub fn adapter(machine: &Machine) -> Option<&Gpu> {
 
 struct Runtime {
     id: String,
+    alternate: bool,
     transfer: u64,
     space: u64,
     local: Option<PathBuf>,
 }
 
 impl Runtime {
-    fn resolve(lib: &Library, backend: &str) -> Result<Self> {
-        let spec = runtime_plan(&lib.root, backend)?;
-        let local = if spec.installed {
-            None
-        } else {
-            lib.locations
-                .iter()
-                .find(|dir| {
-                    let server = dir.join(crate::machine::program("llama-server"));
-                    server.is_file() && runtime_candidate(dir, backend).is_ok()
-                })
-                .cloned()
-        };
-        let have = spec.installed || local.is_some();
-        // Acquisition refuses to replace a conflicting installation. Don't
-        // advertise a repair download if the destination is already occupied.
-        ensure!(
-            have || !lib.root.join("runtimes").join(&spec.id).try_exists()?,
-            "The installed runtime layout is incomplete."
-        );
+    fn resolve(lib: &Library, backend: &str, fresh: bool) -> Result<Self> {
+        let (spec, local, alternate) = resolve_engine(&lib.root, backend, &lib.locations, fresh)?;
         Ok(Self {
             id: spec.id,
-            transfer: if have { 0 } else { spec.bytes },
-            space: if have {
-                0
-            } else {
-                runtime_storage_bytes(backend)?
-            },
+            alternate,
+            transfer: if spec.installed { 0 } else { spec.bytes },
+            space: spec.storage_bytes,
             local,
         })
     }
@@ -296,20 +289,56 @@ fn proposals(
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
         setup.local_copy_bytes = lib.local_copy_bytes(model);
-        let runtime = if setup.bundled_cpu {
-            windows.bundled.as_ref().and_then(|r| r.as_ref().ok())
+        let fresh = choices.repair_engine && choices.selected.as_ref() == Some(&model.id);
+        let runtime = if let Some(package) = windows.bundled.as_ref().filter(|_| setup.bundled_cpu)
+        {
+            if fresh {
+                Err("cpuPackage")
+            } else {
+                package.as_ref().map_err(|_| "cpuPackage")
+            }
         } else {
             runtimes
-                .entry(setup.backend.clone())
-                .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok())
+                .entry((setup.backend.clone(), fresh))
+                .or_insert_with(|| Runtime::resolve(lib, &setup.backend, fresh))
                 .as_ref()
+                .map_err(|e| {
+                    if e.is::<gauge_acquire::RuntimeConflict>() {
+                        if fresh {
+                            "repairBlocked"
+                        } else {
+                            "runtimeCopy"
+                        }
+                    } else {
+                        "runtimeUnavailable"
+                    }
+                })
         };
-        if let Some(runtime) = runtime {
+        if let Ok(runtime) = runtime {
             setup.runtime_bytes = runtime.transfer;
+            setup.alternate_engine = runtime.alternate;
             setup.runtime_id.clone_from(&runtime.id);
             setup.local_runtime.clone_from(&runtime.local);
-            setup.disk_needed =
-                setup.model_bytes + setup.local_copy_bytes + runtime.space + 64 * MIB;
+            // A retry can still transfer the whole object if Range is ignored.
+            // Recompute only disk use, including when rebuilding under the lease.
+            let managed = lib.root.join("models");
+            let mut model_space = 0;
+            for (part, path) in model.files.iter().zip(lib.paths(model)) {
+                // A chosen external copy may be read through a cache symlink.
+                // Managed destinations must stay inside this profile.
+                if setup.installed && !path.starts_with(&managed) {
+                    continue;
+                }
+                match planned_file_bytes(&lib.root, &path, part.bytes, &part.sha256) {
+                    Ok(bytes) if !setup.installed || bytes == 0 => model_space += bytes,
+                    _ => {
+                        setup.blocked.get_or_insert_with(|| "modelCopy".into());
+                        model_space += part.bytes;
+                    }
+                }
+            }
+            setup.resumable_bytes = setup.model_bytes.saturating_sub(model_space);
+            setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
             if let Some(name) = linux {
                 // Explicit mapped-expert runs can override memory limits.
@@ -318,14 +347,8 @@ fn proposals(
             } else if let Some(reason) = windows.missing(&setup, machine) {
                 setup.blocked.get_or_insert_with(|| reason.into());
             }
-        } else {
-            setup.blocked.get_or_insert_with(|| {
-                if setup.bundled_cpu {
-                    "cpuPackage".into()
-                } else {
-                    "runtimeUnavailable".into()
-                }
-            });
+        } else if let Err(reason) = runtime {
+            setup.blocked.get_or_insert_with(|| reason.into());
         }
         plans.push(setup);
     }
@@ -536,6 +559,8 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         local_copy_bytes: 0,
         runtime_bytes: 0,
         runtime_id: String::new(),
+        resumable_bytes: 0,
+        alternate_engine: false,
         bundled_cpu: false,
         disk_needed: 0,
         gpu_needed,

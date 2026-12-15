@@ -7,7 +7,10 @@ use crate::{
     trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
-use gauge_acquire::{Artifact, ensure_file, ensure_runtime, validate_runtime};
+use gauge_acquire::{
+    Artifact, RuntimeConflict, check_file_in, ensure_engine, ensure_file_in,
+    validate_runtime_cancellable,
+};
 use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -23,6 +26,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+mod activity;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -48,8 +53,11 @@ pub struct Offer {
     layers: u32,
     threads: u32,
     runtime: String,
+    #[serde(default)]
+    alternate_engine: bool,
     model_bytes: u64,
     runtime_bytes: u64,
+    disk_needed: u64,
     #[serde(default)]
     local_copy_bytes: u64,
     #[serde(default)]
@@ -75,8 +83,10 @@ impl Offer {
             layers: s.layers,
             threads: s.threads,
             runtime: s.runtime_id.clone(),
+            alternate_engine: s.alternate_engine,
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
+            disk_needed: s.disk_needed,
             local_copy_bytes: s.local_copy_bytes,
             sources: s.model.files.iter().map(|f| s.model.url(f)).collect(),
             job,
@@ -140,13 +150,16 @@ impl Offer {
                 && h.choices.level == self.choices.level
                 && h.choices.priority == self.choices.priority
                 && h.choices.reserve == self.choices.reserve
+                && h.choices.repair_engine == self.choices.repair_engine
                 && s.model.identity() == self.identity
                 && s.backend == self.backend
                 && s.gpu == self.gpu
                 && s.layers == self.layers
                 && s.threads == self.threads
                 && s.runtime_id == self.runtime
+                && s.alternate_engine == self.alternate_engine
                 && s.model_bytes <= self.model_bytes
+                && s.disk_needed <= self.disk_needed
                 && s.local_copy_bytes <= self.local_copy_bytes
                 && (s.model_bytes == 0
                     || s.model
@@ -159,6 +172,12 @@ impl Offer {
         );
         self.check_activity(&h.machine)?;
         if let Some(block) = s.blocked.as_deref() {
+            if block == "modelCopy" {
+                return Err(crate::library::ModelMismatch.into());
+            }
+            if block == "runtimeCopy" {
+                return Err(RuntimeConflict.into());
+            }
             if let Some(package) = plan::linux_package(block) {
                 bail!("Missing {block}. On Ubuntu, install {package} and check again.");
             }
@@ -208,6 +227,14 @@ impl Stage {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Interruption {
+    Game,
+    ModelCopy,
+    RuntimeCopy,
+}
+
 #[derive(Default, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -218,6 +245,8 @@ pub struct Status {
     pub reply_id: Option<u32>,
     pub truncated: bool,
     pub retry_download: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interruption: Option<Interruption>,
     pub run: Option<Run>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_failure: Option<Box<Run>>,
@@ -260,6 +289,25 @@ impl Progress {
         Ok(())
     }
 
+    fn stop(&self, reason: Option<Interruption>) {
+        let mut s = self.lock();
+        if s.stage.done() || s.stage == Stage::Saving || self.stopped() {
+            return;
+        }
+        self.cancelled.store(true, Ordering::Relaxed);
+        s.stage = Stage::Stopping;
+        s.fraction = None;
+        s.output.clear();
+        s.truncated = false;
+        s.interruption = reason;
+    }
+
+    fn observe(&self, machine: &gauge_sensors::Machine) {
+        if machine.has_game() {
+            self.stop(Some(Interruption::Game));
+        }
+    }
+
     fn finish(&self, result: Result<Outcome>) {
         let mut s = self.lock();
         s.fraction = None;
@@ -270,6 +318,14 @@ impl Progress {
                 s.run = Some(*run);
                 s.previous_failure = earlier;
             }
+            _ if s.interruption == Some(Interruption::Game) => {
+                s.stage = Stage::Failed;
+                s.error = Some(match s.job {
+                    Some(Job::Chat) => "Gauge detected a game and stopped local chat. Try again when the game is closed.",
+                    Some(Job::Xray) => "Gauge stopped the trace without saving a graph. Try again when the game is closed.",
+                    _ => "Gauge stopped the test without saving a result. Try again when the game is closed.",
+                }.into());
+            }
             _ if self.stopped() => s.stage = Stage::Cancelled,
             Ok(Outcome::Graph(graph)) => {
                 s.stage = Stage::Complete;
@@ -278,6 +334,11 @@ impl Progress {
             Ok(Outcome::Closed) => s.stage = Stage::Idle,
             Err(e) => {
                 s.stage = Stage::Failed;
+                if e.is::<crate::library::ModelMismatch>() {
+                    s.interruption = Some(Interruption::ModelCopy);
+                } else if e.is::<RuntimeConflict>() {
+                    s.interruption = Some(Interruption::RuntimeCopy);
+                }
                 s.retry_download =
                     s.job == Some(Job::Test) && e.is::<gauge_acquire::TransferError>();
                 s.error = Some(e.to_string());
@@ -322,14 +383,7 @@ impl Controller {
     pub fn stop(&self) {
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(job) = slot.as_ref() {
-            let mut state = job.progress.lock();
-            if !state.stage.done() && state.stage != Stage::Saving {
-                job.progress.cancelled.store(true, Ordering::Relaxed);
-                state.stage = Stage::Stopping;
-                state.fraction = None;
-                state.output.clear();
-                state.truncated = false;
-            }
+            job.progress.stop(None);
         }
     }
 
@@ -406,15 +460,10 @@ pub(crate) fn installed_launch(
     files(lib, s, &Progress::default(), cancel)
 }
 
-fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PreparedLaunch> {
+fn engine(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PathBuf> {
     p.check()?;
-    ensure!(
-        s.installed == lib.installed(&s.model)
-            && s.local_copy_bytes == lib.local_copy_bytes(&s.model),
-        "The local model changed. Check the setup again."
-    );
     p.stage(Stage::Runtime, None);
-    let dir = if s.runtime_bytes == 0 {
+    if s.runtime_bytes == 0 {
         let path = s
             .local_runtime
             .clone()
@@ -423,46 +472,97 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
             plan::bundled::validate(s, &path, cancel)
                 .context("The CPU engine failed verification. Reinstall Gauge before retrying.")?;
         } else {
-            validate_runtime(&path, &s.backend).context(
-                "The local runtime failed verification. Check the original installation.",
-            )?;
+            validate_runtime_cancellable(&path, &s.backend, cancel)
+                .context(RuntimeConflict)
+                .context(if s.alternate_engine {
+                    "The second copy failed verification. Check the engine files before testing."
+                } else {
+                    "The engine failed verification. Review a separate copy before testing."
+                })?;
         }
-        path
+        Ok(path)
     } else {
-        ensure_runtime(&lib.root, &s.backend, cancel, &|done, total| {
-            p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
-        })?
-    };
-    let model = if s.installed {
+        ensure_engine(
+            &lib.root,
+            &s.backend,
+            s.alternate_engine,
+            cancel,
+            &|done, total| p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64)),
+        )
+        .map_err(|error| {
+            if error.is::<gauge_acquire::ExistingFileMismatch>() {
+                error.context(RuntimeConflict)
+            } else {
+                error
+            }
+        })
+    }
+}
+
+fn model_error(error: anyhow::Error) -> anyhow::Error {
+    if error.is::<gauge_acquire::ExistingFileMismatch>() {
+        error.context(crate::library::ModelMismatch)
+    } else {
+        error
+    }
+}
+
+fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PreparedLaunch> {
+    p.check()?;
+    ensure!(
+        s.installed == lib.installed(&s.model)
+            && s.local_copy_bytes == lib.local_copy_bytes(&s.model),
+        "The local model changed. Check the setup again."
+    );
+    let (model, dir) = if s.installed {
         p.stage(Stage::Verify, Some(0.0));
-        lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
+        let model = lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
             p.stage(Stage::Verify, Some(done as f64 / total as f64))
-        })?
+        })?;
+        (model, engine(lib, s, p, cancel)?)
     } else {
         let paths = lib.paths(&s.model);
         let mut verified = VerifiedParts::default();
+        let mut missing = Vec::new();
         let total = s.model.bytes();
         let mut before = 0;
+        // Validate every completed shard before transferring anything. A
+        // bad final part must not cost the user a download of the first.
         for (part, path) in s.model.files.iter().zip(&paths) {
             p.check()?;
-            let progress = |done| Some((before + done) as f64 / total as f64);
-            p.stage(Stage::File, progress(0));
             let asset = Artifact {
                 url: s.model.url(part),
                 bytes: part.bytes,
                 sha256: part.sha256.clone(),
             };
-            ensure_file(&asset, path, cancel, &|done, _| {
-                if done == part.bytes {
+            if check_file_in(&lib.root, &asset, path, cancel, &|_, _| {
+                p.stage(Stage::Verify, None)
+            })
+            .map_err(model_error)?
+            {
+                verified.hold(path, asset.bytes)?;
+                before += asset.bytes;
+            } else {
+                missing.push((asset, path));
+            }
+        }
+        let dir = engine(lib, s, p, cancel)?;
+        for (asset, path) in missing {
+            p.check()?;
+            let progress = |done| Some((before + done) as f64 / total as f64);
+            p.stage(Stage::File, progress(0));
+            ensure_file_in(&lib.root, &asset, path, cancel, &|done, _| {
+                if done == asset.bytes {
                     p.stage(Stage::Verify, None)
                 } else {
                     p.stage(Stage::File, progress(done))
                 }
-            })?;
-            verified.hold(path, part.bytes)?;
-            before += part.bytes;
+            })
+            .map_err(model_error)?;
+            verified.hold(path, asset.bytes)?;
+            before += asset.bytes;
         }
-        verified.finish(&paths, cancel)?
+        (verified.finish(&paths, cancel)?, dir)
     };
     let spec = Launch {
         dir,
@@ -481,7 +581,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
 fn execute(
     root: &Path,
     offer: Offer,
-    p: &Progress,
+    p: &Arc<Progress>,
     inbox: mpsc::Receiver<String>,
 ) -> Result<Outcome> {
     let began = Instant::now();
@@ -506,11 +606,13 @@ fn execute(
             "The earlier test or the open apps changed. Review the comparison again."
         );
     }
+    let _watch = activity::Watch::start(p)?;
     let prepared = files(&library, &h.setup, p, &p.cancelled)?;
     let launch = &prepared.spec;
     p.check()?;
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
+    p.observe(&m);
     offer.check_activity(&m)?;
     let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));
     ensure!(
@@ -524,7 +626,10 @@ fn execute(
         p.check()?;
         return Ok(Outcome::Graph(Arc::new(graph)));
     }
-    let recorder = Recorder::start(offer.job, sampled_at, root, &m, launch);
+    let observer = p.clone();
+    let recorder = Recorder::start(offer.job, sampled_at, root, &m, launch, move |sample| {
+        observer.observe(sample)
+    });
     let launch_server = if recorder.is_some() && launch.layers > 0 {
         gauge_runner::start_with_placement
     } else {
@@ -639,6 +744,8 @@ fn measure(
     );
     p.check()?;
     let after = gauge_sensors::sample(root);
+    p.observe(&after);
+    p.check()?;
     let trace = recorder
         .zip(answer.arrivals)
         .and_then(|(r, times)| r.finish(times, &after, &machine.apps));
@@ -716,6 +823,7 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
         if messages.len() >= 96 {
             bail!("Start a new chat to keep the conversation within memory.")
         }
+        p.check_game(gauge_sensors::game_running())?;
         messages.push(json!({"role":"user","content":text}));
         let response = server.stream(
             json!({
@@ -755,6 +863,66 @@ mod tests {
             gauge_acquire::TransferError::Interrupted
         )));
         assert!(!p.lock().retry_download);
+    }
+
+    #[test]
+    fn a_model_mismatch_and_a_conflicting_runtime_are_different_problems() {
+        let p = Progress::default();
+        p.lock().job = Some(Job::Test);
+        p.finish(Err(anyhow::anyhow!(gauge_acquire::ExistingFileMismatch)));
+        assert!(p.lock().interruption.is_none());
+        let p = Progress::default();
+        p.finish(Err(anyhow::anyhow!(RuntimeConflict)));
+        assert_eq!(p.lock().interruption, Some(Interruption::RuntimeCopy));
+        let p = Progress::default();
+        p.lock().job = Some(Job::Test);
+        p.finish(Err(anyhow::anyhow!(gauge_acquire::ExistingFileMismatch)
+            .context(crate::library::ModelMismatch)));
+        assert_eq!(p.lock().interruption, Some(Interruption::ModelCopy));
+        assert!(!p.lock().retry_download);
+    }
+
+    #[test]
+    fn an_engine_repair_requires_a_new_quote_even_at_the_same_price() {
+        let mut home = fixture();
+        let original = Offer::from_home(&home, Job::Test);
+        home.choices.repair_engine = true;
+        assert!(original.check(&home).is_err());
+        home.choices.repair_engine = false;
+        home.setup.alternate_engine = !home.setup.alternate_engine;
+        assert!(original.check(&home).is_err());
+        Offer::from_home(&home, Job::Test).check(&home).unwrap();
+    }
+
+    #[test]
+    fn a_corrupt_later_shard_stops_the_job_before_the_engine_or_first_shard() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let _lease = lease(root)?;
+        let mut catalog = crate::catalog::Catalog::bundled()?;
+        let mut s = fixture().setup;
+        s.model = catalog.get("q4-35")?.clone();
+        for part in &mut s.model.files {
+            part.bytes = 64;
+        }
+        catalog.models = vec![s.model.clone()];
+        // The file has the advertised size, but different contents.
+        let dir = root.join("models").join(&s.model.id);
+        std::fs::create_dir_all(&dir)?;
+        let last = dir.join(&s.model.files[1].name);
+        std::fs::write(&last, [77; 64])?;
+        let lib = Library::from_dirs(root, vec![root.join("models")], &[], &catalog);
+        s.installed = false;
+        s.local_copy_bytes = 0;
+        s.runtime_bytes = 0;
+        s.local_runtime = Some(root.join("missing-engine"));
+        let p = Progress::default();
+        let err = files(&lib, &s, &p, &p.cancelled).err().unwrap();
+        assert!(err.is::<crate::library::ModelMismatch>());
+        assert!(!dir.join(&s.model.files[0].name).exists());
+        assert_eq!(std::fs::read(last)?, [77; 64]);
+        assert!(!root.join("runtimes").exists());
+        Ok(())
     }
 
     #[test]
@@ -814,6 +982,22 @@ mod tests {
         quiet.check(&h).unwrap();
         h.machine.unavailable = true;
         assert!(quiet.check_activity(&h.machine).is_err());
+    }
+
+    #[test]
+    fn a_busy_card_cannot_stop_its_own_run_but_a_game_in_a_partial_scan_can() {
+        let mut machine = fixture().machine;
+        machine.busy = true;
+        machine.apps = vec!["inference".into()];
+        let progress = Progress::default();
+        progress.stage(Stage::Generate, None);
+        progress.observe(&machine);
+        progress.check().unwrap();
+        machine.apps_known = false;
+        machine.apps.push("game".into());
+        progress.observe(&machine);
+        assert_eq!(progress.lock().interruption, Some(Interruption::Game));
+        assert!(progress.stopped());
     }
 
     #[test]
@@ -990,7 +1174,7 @@ mod tests {
     fn unknown_instructions_never_reach_the_worker() {
         let mut raw = json!({
             "choices": {}, "apps":[], "model":"q35-9","identity":"x","gpu":null, "backend":"cpu",
-            "layers":0, "threads":4, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "job":"test"
+            "layers":0, "threads":4, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "diskNeeded":0, "job":"test"
         });
         assert!(serde_json::from_value::<Offer>(raw.clone()).is_ok());
         let mut extra = raw.clone();

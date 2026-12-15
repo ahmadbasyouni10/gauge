@@ -6,15 +6,17 @@ The crate never launches a binary, starts inference, installs drivers or sends t
 
 ## Calling it
 
-- Call `runtime_plan(root, backend)` locally. The returned byte count includes
+- Call `resolve_engine(root, backend, locations, false)` locally. The returned byte count includes
   both archives for CUDA. `installed` checks names, sizes and library aliases.
-  A same-size edit can pass this quick check. Always call `ensure_runtime` before launch.
+  A same-size edit can pass this quick check. Rehash every file before launch.
+  On a conflict, passing `true` requests a quote for one separate store in
+  `root/repair/runtimes`. An installed second copy takes priority on later calls.
 - Show the transfer cost and obtain consent before calling either ensure function.
   `runtime_storage_bytes(backend)` estimates peak disk use for a new installation.
   Add model bytes, filesystem overhead and the 64 MiB free-space reserve. The crate
   checks the actual destination volume again before transfer and extraction.
-- `ensure_runtime` returns `root/runtimes/<release-id>`. It rehashes all installed
-  files before reuse. `validate_runtime` checks an existing folder read-only.
+- Pass the accepted store flag to `ensure_engine` for a new install. It returns
+  the verified release directory. `validate_runtime` checks an existing folder read-only.
   It permits additional GGUF, JSON, Markdown and text files plus simple shard
   folders containing only these file types. It refuses unexpected binaries and links.
 - `ensure_file` takes a trusted catalog URL, positive byte length, SHA-256 and

@@ -2,11 +2,12 @@
 //! may store the same bytes under different names, or as content-addressed
 //! blobs. Keep temporary loader names private and scoped to the running job.
 use super::{
-    Access, Library, Variant, exact_file,
+    Access, Library, ModelMismatch, Variant, exact_file,
     workspace::{Workspace, identity, ordinary},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -129,7 +130,7 @@ impl Prepared {
 // the next shard must not leave an earlier verified one unguarded.
 #[derive(Default)]
 pub(crate) struct VerifiedParts {
-    parts: Vec<(PathBuf, Stamp)>,
+    parts: BTreeMap<PathBuf, Stamp>,
     #[cfg(windows)]
     readers: Vec<File>,
 }
@@ -146,7 +147,10 @@ impl VerifiedParts {
         let file = options.read(true).open(path)?;
         let before = stamp(&file)?;
         ensure!(before.bytes == bytes, "The local model changed size.");
-        self.parts.push((path.to_owned(), before));
+        ensure!(
+            self.parts.insert(path.to_owned(), before).is_none(),
+            "Repeated model file."
+        );
         #[cfg(windows)]
         self.readers.push(file);
         Ok(())
@@ -156,7 +160,8 @@ impl VerifiedParts {
         check(cancel)?;
         let first = paths.first().context("Missing model file.")?;
         ensure!(
-            self.parts.iter().map(|(p, _)| p).eq(paths)
+            self.parts.len() == paths.len()
+                && paths.iter().all(|p| self.parts.contains_key(p))
                 && crate::model::parts(first)? == paths
                 && (paths.len() == 1 || crate::model::inspect(first)?.files == paths),
             "The split model is incomplete."
@@ -293,10 +298,7 @@ impl Library {
             let digest =
                 gauge_acquire::hash_file(path, cancel, &|n, _| progress(before + n, total))
                     .context("Cannot read the model. Check that its folder is still available.")?;
-            ensure!(
-                digest == part.sha256,
-                "The model does not match its published hash. The existing file was left alone."
-            );
+            ensure!(digest == part.sha256, ModelMismatch);
             before += part.bytes;
         }
         let mut prepared = verified.finish(&paths, cancel)?;

@@ -147,7 +147,7 @@ export function reportSheet(data: Index, index: number) {
     <p>${item.flag?warnings[item.flag]:reason}</p>
     ${rows([['Writing speed',rate(r.decodeMilli/1000)+' tokens/s'],['First token',duration(r.firstMs)],['Conversation limit',number(r.context)+' tokens']])}
     <h3>${t.title} checks · ${tried(r)}</h3>
-    ${count?`<p>Testing stopped after two misses. ${count} skipped.</p>`:''}
+    ${count?`<p>Testing stopped after ${r.checks.filter(pass=>!pass).length} misses. ${count} skipped.</p>`:''}
     ${item.flag?'':`<p>This report won’t count toward your verdict. ${next}</p>
     <div class="actions"><button class="primary" data-index="model" data-id="${esc(r.model)}">Check fit here ${icon('next')}</button></div>`}
     <dl>${data.rigs.checkNames.slice(0,t.count).map((name,i)=>`<div><dt>${esc(name)}</dt>

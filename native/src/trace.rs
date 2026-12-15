@@ -302,6 +302,7 @@ impl Recorder {
         root: &Path,
         before: &Machine,
         launch: &Launch,
+        observe: impl Fn(&Machine) + Send + 'static,
     ) -> Option<Self> {
         if !enabled(job, std::env::var_os("GAUGE_TRACE").as_deref()) {
             return None;
@@ -315,6 +316,7 @@ impl Recorder {
         let apps = before.apps.clone();
         let sampler = Sampler::start(INTERVAL, move |ready| {
             let snapshot = gauge_sensors::sample(&root);
+            observe(&snapshot);
             let mut reading = sensor.read(&snapshot, start.elapsed().as_millis() as u64);
             reading.observation = Some(Observation::read(&snapshot, &apps, ready));
             reading

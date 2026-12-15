@@ -1,27 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, before, after } from 'node:test'
-import { launch, fixture, open } from './browser.mjs'
+import { launch, fixture, open, checked } from './browser.mjs'
 
 let browser
 before(async () => { browser = await launch() })
 after(async () => { await browser?.close() })
-
-// Synthetic outcomes exercise display and navigation only. Native tests
-// decide grades. None of these fixtures are bundled in the app.
-function checked(grade = 'cooking', level = 'quick') {
-  const original = fixture().setup.last
-  const names = ['Chat follow-up','Follow instructions','Extract JSON','Call a tool','Calculate totals','Find two records']
-  const expected = {quick:3,standard:5,deep:6}[level]
-  const failed = grade === 'cooked'
-  const checks = names.slice(0,failed ? 3 : expected).map((name,i) => ({
-    name, passed: !failed || i === 0,
-    detail: i === 1 && failed ? '<img src=x onerror=alert(1)>' : 'Fixture response',
-  }))
-  return {...original, id: 'test-'+level, checks, checkLevel:level, checkMs:900,
-    verdict:{grade,expected,passed:checks.filter(c=>c.passed).length,
-      reason:failed ? 'failed' : grade === 'simmering' ? 'slow' : 'passed'},
-    decode: grade === 'simmering' ? 5 : 35, elapsedMs:12000, hasTrace:true}
-}
 
 test('choosing a level changes the offer without running it', async () => {
   const {page,action,capture,close} = await open(browser)
@@ -83,6 +66,21 @@ test('the result explains a miss and never treats a skipped check as a pass', as
   await action('reset').click()
   await action('test').waitFor()
   await close()
+})
+
+test('all three opening misses count before the early stop', async t=>{
+  const run=checked('cooked','deep')
+  run.checks[0].passed=false
+  run.verdict.passed=0
+  const {page,action,close}=await open(browser)
+  t.after(close)
+  await action('levels').click()
+  await page.getByRole('dialog').locator('[data-value="deep"]').click()
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(run=>{window.stage={stage:'complete',run}},run)
+  await page.getByText('3 more checks were skipped after 3 misses.').waitFor()
+  assert.match(await page.locator('.reason').innerText(),/0 passed, 3 failed, 3 skipped/)
 })
 
 for (const [grade,title] of [['cooking','Cooking'],['simmering','Simmering']]) {
@@ -291,6 +289,129 @@ test('a cut-off chat reply keeps its text and lets the user continue', async () 
   await close()
 })
 
+test('opening a game releases chat without losing a draft or launching a replacement', async t => {
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.fill('How many meetings overlapped?')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button',{name:'Send'}).waitFor()
+  await page.locator('#messages > :last-child').filter({hasText:'meetings overlapped'}).waitFor()
+  await field.fill('Draft stays here')
+  await page.evaluate(()=>{window.stage={stage:'stopping',interruption:'game'}})
+  await page.getByText(/Game detected/).waitFor()
+  assert(await field.evaluate(el=>Boolean(el.closest('[inert]'))))
+  assert.equal(await page.locator('#compose button').isVisible(),false)
+  assert.match(await page.locator('.chat-bar').innerText(),/messages stay here/)
+  await capture('game-chat-stopping')
+  await page.evaluate(()=>{
+    window.stage={stage:'failed',interruption:'game',error:'Gauge detected a game and stopped local chat. Try again when the game is closed.'}
+  })
+  const exit = page.getByRole('button',{name:'Clear & close'})
+  await exit.waitFor()
+  await page.keyboard.press('Enter')
+  assert(await page.getByRole('textbox',{name:'Unsent draft'}).evaluate(el=>el===document.activeElement))
+  assert.equal(await page.getByRole('textbox',{name:'Unsent draft'}).inputValue(),'Draft stays here')
+  assert.equal(await action('chat').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+  assert.match(await page.locator('#messages').innerText(),/meetings overlapped/)
+  await capture('game-chat-stopped')
+  await page.evaluate(()=>{
+    const invoke=window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke=async(name,args)=>{
+      if(name==='home') await new Promise(resolve=>{ window.finishHome=resolve })
+      return invoke(name,args)
+    }
+  })
+  await exit.press('Enter')
+  await page.waitForFunction(()=>!!window.finishHome)
+  assert.equal(await page.locator('#messages,textarea').count(),0)
+  await page.evaluate(()=>window.finishHome())
+  await action('test').waitFor()
+})
+
+test('Stop clears the chat before a game shutdown or a stalled acknowledgement', async t=>{
+  const {page,action,close}=await open(browser)
+  t.after(close)
+  await action('chat').click()
+  const field=page.getByRole('textbox',{name:'Message'})
+  await field.fill('Note to erase')
+  await page.keyboard.press('Enter')
+  await page.locator('#messages > :last-child').filter({hasText:'Note to erase'}).waitFor()
+  await field.fill('Private draft')
+  await page.evaluate(()=>{
+    const invoke=window.__TAURI__.core.invoke
+    window.stage={stage:'stopping',interruption:'game'}
+    window.__TAURI__.core.invoke=async(name,args)=>{
+      if(name!=='stop') return invoke(name,args)
+      await new Promise(resolve=>{ window.releaseStop=resolve })
+      window.stage={stage:'failed',interruption:'game',error:'Gauge stopped local chat.'}
+    }
+  })
+  await page.getByText(/Game detected/).waitFor()
+  await action('cancel').click()
+  await page.waitForFunction(()=>!!window.releaseStop)
+  assert.equal(await page.locator('#messages,textarea').count(),0)
+  await page.evaluate(()=>window.releaseStop())
+  await page.getByRole('heading',{name:'Game detected'}).waitFor()
+  assert.equal(await page.locator('#messages,textarea').count(),0)
+  assert.doesNotMatch(await page.locator('main').innerText(),/Note to erase|Private draft/)
+})
+
+for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n   * The shortest wavelengths scatter more strongly on their way through the atmosphere than the longer wavelengths.\n```text\n* **raw** <img src=x>']) {
+  test('an interrupted reply preserves only text the model wrote · '+(part.slice(0,12) || 'no text'), async t=>{
+    const {page,action,close,capture}=await open(browser)
+    t.after(close)
+    await action('chat').click()
+    const field=page.getByRole('textbox',{name:'Message'})
+    await field.fill('What color is the sky?')
+    await page.evaluate(part=>{
+      const invoke=window.__TAURI__.core.invoke
+      window.__TAURI__.core.invoke=async(name,args)=>{
+        if(name!=='send') return invoke(name,args)
+        window.stage={stage:'reply',output:part,replyId:args.replyId}
+      }
+    },part)
+    await page.keyboard.press('Enter')
+    const line=page.locator('#messages [aria-hidden]')
+    await line.filter({hasText:part.startsWith('*')?'At noon':'Reading…'}).waitFor()
+    await page.evaluate(()=>{window.stage={stage:'failed',error:'The local model stopped.'}})
+    await page.getByRole('button',{name:'New chat'}).waitFor()
+    const log=page.locator('#messages')
+    assert.equal(await log.getByRole('group').count(),part?2:1)
+    assert.equal(await log.getByText('Reading…',{exact:true}).count(),Number(part==='Reading…'))
+    assert.equal(await log.getByText('The reply was interrupted.').count(),Number(!!part))
+    assert(await page.locator('.chat-status').evaluate(el=>el===document.activeElement && getComputedStyle(el).outlineWidth==='2px'))
+    if (part.startsWith('*')) {
+      assert.equal(await log.locator('strong').innerText(),'At noon')
+      assert.equal(await log.locator('pre').innerText(),'* **raw** <img src=x>')
+      assert.equal(await log.locator('img').count(),0)
+      const first=await log.locator('.bullet > span').first().boundingBox()
+      const nested=await log.locator('.nested > span').boundingBox()
+      assert.equal(nested.x-first.x,16)
+      assert(nested.height>first.height)
+      await capture('chat-interrupted')
+    }
+  })
+}
+
+test('a game stopping an active writing sample never shows a result or a download retry', async t=>{
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(()=>{
+    window.stage={stage:'failed',job:'test',interruption:'game',error:'Gauge stopped the test without saving a result. Try again when the game is closed.'}
+  })
+  await page.getByRole('heading',{name:'Game detected'}).waitFor()
+  assert.equal(await action('test').count(),0)
+  await capture('game-during-test')
+  await action('home').click()
+  await action('test').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+})
+
 test('a stopped chat keeps the conversation and an unsent draft until a fresh start', async () => {
   const {page,action,capture,close} = await open(browser)
   await action('chat').click()
@@ -316,8 +437,11 @@ test('a stopped chat keeps the conversation and an unsent draft until a fresh st
   const restart = page.getByRole('button',{name:'New chat'})
   await restart.waitFor()
   const draft = page.getByRole('textbox',{name:'Unsent draft'})
+  await page.keyboard.press('Enter')
+  assert(await draft.evaluate(el=>el===document.activeElement))
   assert.equal(await draft.inputValue(),'A draft that never went to the model')
   assert.equal(await draft.isEditable(),false)
+  assert(await draft.evaluate(el=>getComputedStyle(el).outlineWidth==='2px' && getComputedStyle(el.form).outlineStyle==='none'))
   assert.match(await page.locator('#messages').innerText(),/Saved in the window[\s\S]*Last submitted question[\s\S]*Partial reply/)
   assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('never went')),false)
   await capture('closed-chat')

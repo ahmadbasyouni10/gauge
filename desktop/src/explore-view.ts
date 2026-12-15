@@ -5,7 +5,7 @@ import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { tests } from './prediction.js'
-import { age, appStatus, day, days, eligible, list, pairs, purpose, purposes, sections, status, toolList, trend, views,
+import { age, answerFor, appStatus, day, days, eligible, list, pairs, purpose, purposes, sections, status, toolList, trend, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -28,7 +28,10 @@ function why(data: Index, f: Filters) {
       `Files that fit and passed at least your ${tests[data.choices.level].title} chat checks here.`
     case 'top': {
       if (f.job === 'code') return 'Files with a passing attempt. Their best tools rank by repairs solved every round.'
-      const unchecked = data.rows.some(r => r.answer && appStatus(data,r.answer) === 'unreported' && eligible(data,r,f.job,true))
+      const unchecked = data.rows.some(r => {
+        const a = answerFor(r,purpose(f.job).check)
+        return a && appStatus(data,a) === 'unreported' && eligible(data,r,f.job,true)
+      })
       return 'Fastest local writing samples that passed the selected task with the same app categories open.' +
         (unchecked ? ' Graphics driver versions weren’t available.' : '')
     }
@@ -40,15 +43,16 @@ function why(data: Index, f: Filters) {
 }
 
 function reason(row: Entry, data: Index, filters: Filters): [string,string] {
-  const {setup,answer} = row
+  const {setup} = row
   const m = setup.model
   if (filters.view === 'new') {
     const released = data.families.families.find(f=>f.source===m.source)?.released
     return [released ? day(released) : 'No date','Released']
   }
   if (filters.view === 'hot') return ['+'+number(trend(data.trends.likes[m.source])), 'Likes over 7 days']
+  const task = filters.view === 'all' ? undefined : purpose(filters.job).check
+  const answer = answerFor(row,task)
   if (answer && answer.verdict) {
-    const task = filters.view !== 'all' && purpose(filters.job).check
     const missed = answer.checks.filter(c=>!c.passed).length
     const detail = task ? 'Passed this check' :
       answer.verdict.reason === 'verySlow' ? 'Too slow' :
@@ -92,6 +96,8 @@ function budget(row: Entry, data: Index) {
     (split ? `, plus ${memorySize(s.ramNeeded)} of system memory` : '')
   if (s.blocked) {
     const issue = s.blocked==='disk' ? 'Low disk space' :
+      s.blocked==='modelCopy' ? 'Check model files' :
+      s.blocked==='runtimeCopy' ? 'Check engine' :
       ['memory','gpu'].includes(s.blocked) && free!=null && need+reserve>free ?
         `${memorySize(need+reserve-free)} short · ${pool}` : 'Unavailable'
     return `<span class="capacity obstacle">${esc(issue)}</span>`
@@ -154,11 +160,11 @@ function empty(data: Index, f: Filters) {
   if (f.view === 'top') return none('No comparable passes',data.machine.unavailable || !data.machine.appsKnown ?
     'Gauge couldn’t check which apps are open. Reopen Explore to try again.' :
     'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
-  const checked = data.rows.filter(r=>check ? r.answer?.checks.some(c=>c.name===check) : r.answer?.verdict)
+  const checked = data.rows.filter(r=>answerFor(r,check)?.verdict)
   const fits = data.rows.filter(r=>!r.setup.blocked).length
   if (!fits) return none('No available setups', 'Open a file to see what it needs on this computer.')
   if (checked.length) return none('No matches yet',check ?
-    `No fitting file has passed “${check}” at this conversation length.` :
+    `No fitting file passed “${check}” on its latest attempt at this conversation length.` :
     `A file needs to fit, pass your ${tests[data.choices.level].title} chat test and clear any earlier failures on longer tests.`)
   return none('No local answers to compare',check ?
     `Choose a file and run at least the ${tests[level].title} test. It includes “${check}”.` :

@@ -169,7 +169,7 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
     button.dataset.action=useAuto ? 'reset' : 'home'
   }
   const regular = Math.min(12, Math.ceil(env.threads/2))
-  const choices:Choices = {...h.choices, selected:id, layers:r.layers, level:r.checkLevel, context:r.context,
+  const choices:Choices = {...h.choices, repairEngine:false, selected:id, layers:r.layers, level:r.checkLevel, context:r.context,
     priority:r.threads===regular ? (h.choices.priority==='quiet' ? 'balanced' : h.choices.priority) : 'quiet'}
   button.disabled = true
   message.textContent = 'Checking memory, apps and the model file…'

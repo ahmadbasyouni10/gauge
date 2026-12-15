@@ -32,6 +32,12 @@ export function size(bytes: number | null): string {
   return `${(bytes / gib).toFixed(1)}\u00A0GiB`
 }
 
+// An upper bound must never round below the authorized transfer.
+export function allowance(bytes: number): string {
+  if (bytes < gib) return `${Math.ceil(bytes / 1024 ** 2)}\u00a0MiB`
+  return `${(Math.ceil(10 * bytes / gib) / 10).toFixed(1)}\u00a0GiB`
+}
+
 export function time(at: number | string, brief = false): string {
   const date = new Date(at)
   if (!Number.isFinite(date.getTime())) return 'Date missing'
@@ -80,6 +86,9 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'vulkanDriver': return 'The Vulkan driver is missing. Update the graphics driver or use your processor.'
     case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
     case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
+    case 'modelCopy': return 'Gauge can’t use the model files in its download folder. Choose a folder with another copy. Gauge will check it before use.'
+    case 'runtimeCopy': return 'Gauge can’t use the folder for its local engine. Check the cost of a separate copy. The original stays in place.'
+    case 'repairBlocked': return 'Gauge can’t use either engine folder. Check the permissions for the Gauge data folder before trying again.'
     case 'runtimeUnavailable': return 'No verified version of llama.cpp is available for this system.'
     case 'gpu':
     case 'memory': {
@@ -97,7 +106,11 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       return `${estimate} ${size(free)} is free. Close other apps and check again.`
     }
     case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'
-    case 'disk': return `Installation needs ${size(s.diskNeeded)} of disk space. ${size(m.diskAvailable)} is available. Free some space and check again.`
+    case 'disk': {
+      const missing = m.diskAvailable == null || m.diskAvailable >= s.diskNeeded ? '' :
+        ` Free at least ${allowance(s.diskNeeded-m.diskAvailable)} more and check again.`
+      return `Allow ${allowance(s.diskNeeded)} of free disk space.${missing}`
+    }
     case 'diskUnknown': return 'Gauge could not check free disk space. No download has started.'
     case 'gpuUnknown': return 'The graphics card is unavailable. Use automatic settings to check the processor instead.'
     case 'busy':
@@ -118,12 +131,13 @@ export function reason(home: Home): string {
 
 export function transfer(s: Setup): string {
   if (s.localCopyBytes) {
-    const runtime = s.runtimeBytes ? ` · ${size(s.runtimeBytes)} engine download` : ''
+    const runtime = s.runtimeBytes ? ` · Up to ${allowance(s.runtimeBytes)} for the engine` : ''
     return `${size(s.localCopyBytes)} temporary local copy${runtime}`
   }
   if (!s.modelBytes && !s.runtimeBytes) return 'Already downloaded'
-  if (!s.modelBytes) return `Model on disk · ${size(s.runtimeBytes)} for the engine`
-  return `${size(s.modelBytes + s.runtimeBytes)} download`
+  if (!s.modelBytes) return `Engine only · Up to ${allowance(s.runtimeBytes)}`
+  if (s.resumableBytes || s.runtimeBytes) return `Up to ${allowance(s.modelBytes + s.runtimeBytes)} download`
+  return `${size(s.modelBytes)} download`
 }
 
 export function placementNote(s: Setup) {

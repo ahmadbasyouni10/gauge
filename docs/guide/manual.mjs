@@ -64,7 +64,7 @@ export function manual(excerpt, example) {
             snippet: excerpt(evidence, 'let matching = runs.iter()', 'let rate = exact')
           },
           {
-            text: 'The first estimate allows time for file checks, startup, writing and answer checks. Deep adds time for reading a long prompt. Downloads take extra time. A matching run that attempted every question can supply the duration instead.',
+            text: 'The first estimate allows time for file checks, startup, writing and answer checks. Deep adds time for reading a long prompt. Downloads take extra time. To use a previous duration, check for a complete graded test at this level with matching settings, app groups and device information.',
             snippet: excerpt('desktop/src/prediction.ts', 'const bytes = s.model.files.reduce', 'const seconds =')
           }
         ]
@@ -82,8 +82,8 @@ export function manual(excerpt, example) {
         label: 'From the button to the event handler',
         sections: [
           {
-            text: 'A missing file changes the action to Download & test. A matching successful test can put Open chat first. If all the matching chat options have failed or are too slow, Review tests takes you to the evidence. A blocking condition offers a fresh check.',
-            snippet: excerpt('desktop/src/views.ts', 'const main = error ?', 'data-action="${main[0]}')
+            text: 'A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.',
+            snippet: excerpt('desktop/src/views.ts', 'const main = modelConflict ?', 'data-action="${main[0]}')
           },
           {
             text: 'The click handler reads data-action. This branch passes the action to start as a job.',
@@ -161,7 +161,7 @@ export function manual(excerpt, example) {
       reject: 'A single average could hide both problems. A speed test alone gets no verdict.',
       snippet: excerpt(verdict, 'let (grade, reason) = if', '(Cooked, Failed)'),
       note: 'A different writing method, prior context or conflicting layer report disqualifies the run before the answers are considered.',
-      link: ['#test/17', 'Follow the grading rules']
+      link: ['#test/18', 'Follow the grading rules']
     },
   ]
 
@@ -197,20 +197,24 @@ export function manual(excerpt, example) {
     },
     {
       id: 'plan', title: 'Did anything change?',
-      what: 'The new plan must agree on file, compute backend, device, layer count and runtime. A smaller download is fine. A larger one requires a new decision.',
+      what: 'The new plan must agree on file, compute backend, device, layer count and runtime. A smaller download is fine. A larger one or more disk use requires a new decision.',
       why: 'An app can occupy GPU memory or a model can disappear between the recommendation and the click. A silent settings change would invalidate the comparison.',
-      snippet: excerpt(session, 's.model.id == self.model', 's.runtime_bytes <= self.runtime_bytes'),
-      note: 'The following checks also reject a busy machine or insufficient space.'
+      snippet: excerpt(session, 's.model.id == self.model', 's.local_copy_bytes <= self.local_copy_bytes'),
+      note: 'The following checks also compare download origins, reject a busy machine and enforce free space.',
+      deeper: {label: 'Why disk and download costs can differ', sections:[
+        {text: 'A partial download already uses some disk space. The publisher may ignore a resume request and send the entire file. The download limit stays high while the extra disk allowance shrinks.', snippet: excerpt(plan, 'setup.resumable_bytes =', 'check_disk(&mut setup')},
+        {text: 'Gauge compares the approved sources and engine download size. Even if the same filename exists on a different host, a changed URL needs another review.',snippet:excerpt(session, 's.local_copy_bytes <= self.local_copy_bytes', 's.runtime_bytes <= self.runtime_bytes')}
+      ]}
     },
     {
-      id: 'files', title: 'Choose executable code separately',
-      what: 'The runtime is a release of llama.cpp for a particular operating system, processor architecture and compute backend. The model is data.',
-      why: 'The release check covers the expected set of files and their contents. A familiar executable name is insufficient.',
-      snippet: excerpt('native/acquire/src/runtime.rs', 'let mut contents = Sha256::new()', 9),
-      note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.',
-      deeper: {label: 'What if Windows lacks the Visual C++ runtime?', sections: [
-        {text: 'Windows x64 builds can carry a CPU server compiled from the same source revision. That executable has its own identity. The app presents this choice before a download. It will never silently move an accepted GPU test onto the CPU.', snippet: excerpt('native/src/plan/bundled.rs', 'pub(super) fn runtime()', 10)},
-        {text: 'The installer carries an exact file in a dedicated folder. Gauge checks this file against a SHA-256 compiled into the program. The engine needs no separate Visual C++ installation.', snippet: excerpt('native/src/plan/bundled.rs','let pin = PIN.context(', 'verify(dir, pin, cancel)')}
+      id: 'guard', title: 'Notice a game mid-test',
+      what: 'A worker looks for a game every second while a test, local chat or X-ray is active. It requests a stop on a confirmed match.',
+      why: 'A busy graphics card can be a normal consequence of loading the model. GPU usage alone cannot identify a new game.',
+      snippet: excerpt('native/src/session/activity.rs', 'pub(super) fn check_game', 'self.check()'),
+      note: 'A stop during testing discards that incomplete measurement. Saving an already completed result is a short, non-interruptible step. An automatic chat interruption leaves text in the window to copy.',
+      deeper: {label:'What happens to a draft?', sections:[
+        {text:'An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.',snippet:excerpt(app,'const field = form.querySelector(\'textarea\')!', 'form.prepend(label)')},
+        {text:'When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.',snippet:excerpt(app,"case 'cancel': {",'await poll(turn, job)')}
       ]}
     },
     {
@@ -221,7 +225,20 @@ export function manual(excerpt, example) {
       note: 'For a missing file the download path takes over. It verifies even a resumed transfer from the first byte.',
       deeper: {label: 'See the download path', sections: [
         {text: system[5].what, snippet: system[5].snippet},
-        {text: 'A file can change while the second part downloads. The guard remembers each part as it finishes. Windows also holds the files open against other writers. Unix checks the recorded file metadata again before launch. That last check cannot prevent later writes.', snippet: excerpt(session, 'verified.hold(path, part.bytes)?', 'verified.finish(&paths, cancel)?')}
+        {text: 'A model can span several files. If the last one already on disk has the wrong contents, finding that before fetching the first can save a large transfer. Gauge checks every complete part first.', snippet: excerpt(session, 'if check_file_in(&lib.root', 'for (asset, path) in missing')},
+        {text: 'A file can change while the second part downloads. Windows holds the files open against other writers. Unix checks the recorded file metadata again before launch. The last check cannot prevent later writes.', snippet: excerpt('native/src/library/staging.rs', 'pub(crate) fn recheck(', 'Ok(())')}
+      ]}
+    },
+    {
+      id: 'files', title: 'Choose executable code separately',
+      what: 'The runtime is a release of llama.cpp for a particular operating system, processor architecture and compute backend. The model is data.',
+      why: 'The release check covers the expected set of files and their contents. A familiar executable name is insufficient.',
+      snippet: excerpt('native/acquire/src/runtime.rs', 'let mut contents = Sha256::new()', 9),
+      note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.',
+      deeper: {label: 'A damaged engine folder or missing Windows support', sections: [
+        {text: 'If the existing engine cannot be used, Review repair quotes one separate location. The command can ask for that location, but it cannot choose a path. No file moves or transfers while reviewing the quote. A later click checks the quote again.', snippet: excerpt('native/acquire/src/runtime.rs', 'if matches!(spare.installed(bundle)', 'let (plan, local) = resolve(', -1)},
+        {text: 'Windows x64 builds can carry a CPU server compiled from the same source revision. That executable has its own identity. The app presents this choice before a download. It will never silently move an accepted GPU test onto the CPU.', snippet: excerpt('native/src/plan/bundled.rs', 'pub(super) fn runtime()', 10)},
+        {text: 'The installer carries an exact file in a dedicated folder. Gauge checks this file against a SHA-256 compiled into the program. The engine needs no separate Visual C++ installation.', snippet: excerpt('native/src/plan/bundled.rs','let pin = PIN.context(', 'verify(dir, pin, cancel)')}
       ]}
     },
     {
@@ -327,8 +344,8 @@ export function manual(excerpt, example) {
       ]}
     },
     {
-      id: 'verdict', title: 'Stop after two misses',
-      what: 'Gauge attempts at least the three Quick questions. After that, a second miss stops further checks. This Deep test stops at three.',
+      id: 'verdict', title: 'Count the missed answers',
+      what: 'Gauge attempts at least the three Quick questions. Once it has three answers, two or more misses stop further checks. This Deep test stops at three.',
       why: 'Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.',
       snippet: excerpt(checks, 'fn stop_early(', 3),
       deeper: {label: 'Watch the worker apply the rule', sections: [
@@ -359,7 +376,7 @@ export function manual(excerpt, example) {
       note: 'A cancellation before Saving prevents the write. Once saving starts, a late stop cannot erase the result.',
       deeper: {label: 'See the cutoff for Cancel', sections: [{
         text: 'The controller flags a running job for cancellation. It leaves completed jobs and in-progress writes alone.',
-        snippet: excerpt(session, 'if !state.stage.done()', 'state.output.clear()')
+        snippet: excerpt(session, 'fn stop(&self, reason:', 's.interruption = reason;')
       }]}
     },
     { ...archive, note: 'A failed database operation stops the test from claiming a saved result.' },
@@ -476,8 +493,8 @@ export function manual(excerpt, example) {
       id: 'plan', title: 'Get the same proposal from the CLI',
       what: 'With the CLI installed, run “gauge recommend” to print local hardware, the selected model and proposed settings as JSON.',
       why: 'Defaults start in Rust. The desktop can also supply remembered preferences, so compare matching choices when you compare the two entry points.',
-      snippet: excerpt('native/src/main.rs', 'Command::Recommend {', 'Ok(report)'),
-      note: 'The command reads the profile and machine, then calls the same plan builder as Home. It does not start the model.'
+      snippet: excerpt('native/src/main.rs', 'let home = gauge_local::plan::recommend', 'Ok(report)', -8),
+      note: 'The command reads the profile and machine without starting the model. For a damaged engine folder, use --model with the chosen ID and --repair-engine on both commands to review a separate copy. The original stays on disk.'
     },
     {
       id: 'guard', title: 'Start the same worker',

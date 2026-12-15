@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, before, after } from 'node:test'
-import { launch, fixture, open } from './browser.mjs'
+import { launch, fixture, open, checked } from './browser.mjs'
 
 let browser
 before(async () => { browser = await launch() })
@@ -136,12 +136,143 @@ test('fresh profile gets a transfer quote without starting a download', async ()
   await action('cancel').waitFor()
   const offer = await page.evaluate(() => window.commands.find(c=>c.name==='start').args.offer)
   assert.equal(offer.modelBytes, data.setup.modelBytes)
+  assert.equal(offer.diskNeeded, data.setup.diskNeeded)
+  assert.ok(offer.diskNeeded > 0)
   assert.equal(offer.layers, data.setup.layers)
   assert.equal(offer.threads, data.setup.threads)
   assert.equal(offer.backend,'cuda')
   assert.equal(offer.model, data.setup.model.id)
   assert(!('url' in offer) && !('path' in offer))
   await close()
+})
+
+test('replacing a rejected model asks for the same parts and returns to a fresh quote', async t=>{
+  const {page,action,close,capture}=await open(browser)
+  t.after(close)
+  await action('test').click()
+  await action('cancel').waitFor()
+  const {id,identity}=await page.evaluate(()=>{
+    window.stage={stage:'failed',interruption:'modelCopy',error:'Do not leak raw details'}
+    const invoke=window.__TAURI__.core.invoke
+    const responses=[null,{added:0},{added:1}]
+    window.__TAURI__.core.invoke=async(name,args)=>{
+      const reply=await invoke(name,args)
+      if (name==='choose_folder') return responses.shift()
+      return reply
+    }
+    const m=window.data.setup.model
+    return {id:m.id,identity:m.files.map(f=>f.sha256).join('.')}
+  })
+  const replace=action('replace-copy')
+  await replace.waitFor()
+  assert.doesNotMatch(await page.locator('main').innerText(),/raw details/)
+  await capture('wrong-copy')
+  await replace.press('Enter')
+  assert.equal(await page.locator('.folder-status').innerText(),'')
+  await page.setViewportSize({width:320,height:690})
+  await replace.click()
+  await page.getByText(/No complete copy/).waitFor()
+  await capture('wrong-copy-small')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await replace.click()
+  await action('test').waitFor()
+  const calls=await page.evaluate(()=>window.commands)
+  const pick=calls.filter(c=>c.name==='choose_folder')
+  assert.equal(pick.length,3)
+  for (const c of pick) assert.deepEqual(c.args,{source:'models',replacing:identity})
+  assert.equal(calls.filter(c=>c.name==='home').at(-1).args.choices.selected,id)
+  assert.equal(calls.filter(c=>c.name==='start').length,1)
+})
+
+test('an occupied engine folder offers a separate quote without starting work',async t=>{
+  const data = fixture()
+  const miss=checked('cooked')
+  data.history=[miss]
+  Object.assign(data.setup,{blocked:'runtimeCopy',runtimeId:'',diskNeeded:0,last:miss})
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  assert.equal(await action('test').count(),0)
+  assert.equal(await action('chat').count(),0)
+  assert.match(await page.locator('.evidence').innerText(),/Earlier Quick chat test/)
+  await page.locator('.evidence').click()
+  assert.doesNotMatch(await page.getByRole('dialog').innerText(),/Different from the setup on Home/)
+  await page.keyboard.press('Escape')
+  await capture('engine-blocked')
+  await action('setup').click()
+  const info=await page.getByRole('dialog').innerText()
+  assert.doesNotMatch(info,/llama.cpp ·\s*\n|Additional disk space\s+0/)
+  assert.match(info,/Additional disk space\s+Unknown/)
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>{
+    const invoke=window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke=async(name,args)=>{
+      const result=await invoke(name,args)
+      if (name==='home' && args.choices.repairEngine) Object.assign(result.setup,{
+        blocked:null,alternateEngine:true,failedChecks:true,checkRunId:result.setup.last.id,
+        runtimeBytes:128*1024**2,diskNeeded:512*1024**2,runtimeId:result.setup.last.build})
+      return result
+    }
+  })
+  await action('repair-engine').press('Enter')
+  await action('test').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  assert.match(await page.locator('.reason').innerText(),/separate copy.*missed an answer/)
+  assert.equal(await action('test').innerText(),'Download engine & test')
+  assert.match(await page.locator('.test').innerText(),/Model already on disk. Download up to 128\sMiB/)
+  assert.match(await page.locator('.evidence').innerText(),/Cooked/)
+  await capture('engine-quote')
+  await page.setViewportSize({width:320,height:690})
+  await capture('engine-quote-small')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await action('test').click()
+  await action('cancel').waitFor()
+  const offer=await page.evaluate(()=>window.commands.find(c=>c.name==='start').args.offer)
+  assert.equal(offer.choices.repairEngine,true)
+  assert.equal(offer.choices.selected,data.setup.model.id)
+  assert.equal(offer.alternateEngine,true)
+  assert.equal(offer.runtimeBytes,128*1024**2)
+  assert.equal(offer.diskNeeded,512*1024**2)
+  await page.evaluate(()=>{window.stage={stage:'failed',interruption:'runtimeCopy'}})
+  await page.getByText(/Couldn’t verify the second copy/).waitFor()
+  assert.equal(await action('repair-engine').count(),0)
+  await capture('engine-repair-failed')
+  await action('home').click()
+  await action('reset').click()
+  await action('repair-engine').waitFor()
+  const choices=await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices)
+  assert.equal(choices.repairEngine,false)
+})
+
+test('a bad engine digest at launch leads to a quote rather than a second transfer',async t=>{
+  const {page,action,capture,close}=await open(browser)
+  t.after(close)
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(()=>{window.stage={stage:'failed',interruption:'runtimeCopy',error:'PRIVATE'}})
+  await action('repair-engine').waitFor()
+  assert.doesNotMatch(await page.locator('main').innerText(),/PRIVATE/)
+  await capture('engine-unverified')
+  await page.evaluate(()=>{window.data.setup.blocked='repairBlocked'})
+  await action('repair-engine').click()
+  await page.getByText(/either engine folder/).waitFor()
+  assert.equal(await action('test').count(),0)
+  assert.equal(await action('repair-engine').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+  await capture('engine-no-repair')
+})
+
+test('part of a file reduces disk needed but cannot promise a smaller download',async t=>{
+  const data=fixture()
+  Object.assign(data.setup,{installed:false,modelBytes:data.setup.model.files[0].bytes,
+    resumableBytes:1024**3,diskNeeded:data.setup.model.files[0].bytes-1024**3+64*1024**2})
+  const {page,action,capture,close}=await open(browser,{data})
+  t.after(close)
+  assert.match(await page.locator('.test').innerText(),/Up to 5\.3\sGiB download/)
+  await action('setup').click()
+  const info=page.getByRole('dialog')
+  await info.getByText(/of model data is already on disk/).scrollIntoViewIfNeeded()
+  assert.match(await info.innerText(),/server may still send the whole file/)
+  await capture('partial-download')
 })
 
 test('a cancelled or failed transfer never becomes measured', async () => {

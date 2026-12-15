@@ -2,7 +2,7 @@
 //! A speed measurement cannot override a known failure.
 use super::{History, Machine, Priority, Run, Setup, adapter};
 use crate::verdict::{
-    Grade, MIN_RATE, OUTPUT, Reason, WRITING, chat, complete_sample, placement_matches,
+    Grade, MIN_RATE, OUTPUT, Reason, Verdict, WRITING, chat, complete_sample, placement_matches,
 };
 use anyhow::Result;
 use std::{
@@ -34,6 +34,18 @@ pub(super) fn read(
     plans: &[Setup],
     required: u32,
 ) -> Result<(Vec<Run>, HashMap<String, Run>)> {
+    read_with_checks(source, machine, plans, required, |_, _, _| {})
+}
+
+/// Explore needs individual checks before chat reduces the same history
+/// snapshot to one decision per file. Home doesn't retain those extra runs.
+pub(super) fn read_with_checks(
+    source: impl Source,
+    machine: &Machine,
+    plans: &[Setup],
+    required: u32,
+    mut on_checks: impl FnMut(&str, &Run, Verdict),
+) -> Result<(Vec<Run>, HashMap<String, Run>)> {
     let setups: HashMap<_, _> = plans.iter().map(|s| (s.model.identity(), s)).collect();
     let mut answers = HashMap::<_, Answers>::new();
     let mut inspect = |r: &Run| {
@@ -42,7 +54,11 @@ pub(super) fn read(
             && r.on(machine)
             && same_setup(r, s)
         {
-            answers.entry(&s.model.id).or_default().record(r);
+            let verdict = chat(r);
+            if verdict.grade != Grade::Ungraded {
+                on_checks(&s.model.id, r, verdict);
+                answers.entry(&s.model.id).or_default().record(r, verdict);
+            }
         }
     };
     let recent = source.page(|r| inspect(&r))?;
@@ -60,11 +76,7 @@ pub(super) fn read(
 struct Answers(BTreeMap<u32, (bool, Run)>);
 
 impl Answers {
-    fn record(&mut self, r: &Run) {
-        let v = chat(r);
-        if v.grade == Grade::Ungraded {
-            return;
-        }
+    fn record(&mut self, r: &Run, v: Verdict) {
         let failed = v.reason == Reason::Failed;
         if self
             .0
