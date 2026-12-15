@@ -4,7 +4,10 @@ const link = (path, label) => `<a href="${esc(path)}" target="_blank" rel="noope
 const num = (n, digits = 0) => n.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits })
 const date = t => new Date(t).toLocaleDateString('en-GB', { timeZone:'UTC', day:'numeric', month:'short', year:'numeric' })
 const size = n => num(n/2**30, 2) + ' GiB'
-const { variants, study, timing } = book
+const { variants, study, timing, example, graph } = book
+const modelName = variants[0].title + ' · ' + variants[0].quant
+const setupNote = [example.gpu, num(example.context)+' tokens of context', example.cache.toUpperCase()+' cache',
+  example.threads+' threads', example.apps.join(', ')+' open'].map(esc).join(' · ')
 const catalog = link(book.catalogFile, 'File catalog') + ' · ' + date(book.asOf)
 const llamaDocs = path => 'https://github.com/ggml-org/llama.cpp/tree/master/tools/' + path
 const metric = (value, description) => `<div class="metric">${esc(value)} <span>${esc(description)}</span></div>`
@@ -110,18 +113,31 @@ const lessons = [
     refs: catalog + ' · ' + link('https://arxiv.org/abs/1701.06538', 'Shazeer et al. · Sparsely gated experts'),
   },
   {
-    id: 'offload', label: 'Offloading', title: 'Where do the weights go?',
-    intro: 'A dedicated GPU has its own memory. Offloading puts some computation and data there. If it cannot fit everything, the CPU may have to do part of the work.',
-    source: 'Weight-only estimate · Equal-sized slots',
-    controls: slider('layers','GPU slots',0,variants[0].layers+1,Math.floor(variants[0].layers/2)),
-    render({ layers }) {
-      const v = variants[0], slots = v.layers + 1
-      const gpu = Math.floor(v.bytes * layers / slots)
-      return bar('Graphics memory',size(gpu),layers/slots) + bar('System memory',size(v.bytes-gpu),1-layers/slots) +
-        `<p>The planner’s simple split treats ${v.layers} blocks and the output as ${slots} equal slots. This divides ${size(v.bytes)} of ${esc(v.title)} file bytes. Real layers have different shapes.</p>`
-    },
-    takeaway: 'Allow extra space for cache, work buffers and the display. File mapping can also change physical RAM use. Only live readings show the actual allocation. A Mac with unified memory has a single shared budget.',
-    refs: catalog + ' · ' + link('native/src/plan.rs','Gauge placement code') + ' · ' + link(llamaDocs('llama-bench'),'llama-bench options'),
+    id: 'offload', label: 'Offloading', title: 'How much work should move to the GPU?',
+    intro: 'Drag from CPU only to full GPU placement. This file has 32 blocks and an output layer. Try 14 layers, then 16. Only one of those settings was tested.',
+    source: modelName + ' · '+date(example.at),
+    controls: splitPlot(example.points) + slider('layers','Layers on GPU',0,example.points.length-1,example.points.length-1),
+    render: ({layers}) => splitExample(layers),
+    takeaway: 'The planner divides the file into equal shares. Real layers vary in size. For untested settings it estimates seconds per token between two GPU tests with the same runtime. The CPU uses a separate build.',
+    refs: '<a href="#machine/0">How the liquid moves</a> · '+link(example.file,'Recorded splits')+'<br>'+setupNote,
+  },
+  {
+    id: 'replay', label: 'Replay', title: 'When did the first token arrive?',
+    intro: 'Scrub one recorded test, from the start of loading to the last sample before release. The instrument holds each reading until the next sample arrives.',
+    source: modelName + ' · '+date(example.trace.startedAt),
+    controls: replayControls(example.trace),
+    render: ({clock}) => replayExample(clock),
+    takeaway: `The loader reported ${num(example.trace.deviceMib,2)} MiB of device buffers and ${num(example.trace.hostMib,2)} MiB on the host. GPU memory also includes the cache, workspace and other apps. Loader events cannot measure disk or PCIe bandwidth.`,
+    refs: '<a href="#test/0">Trace this test in code</a> · '+link(example.file,'Recording')+' · '+link('docs/research/trace.md','Recording format')+'<br>'+setupNote+' · '+esc(example.build),
+  },
+  {
+    id: 'xray', label: 'X-ray', title: 'What changes in a forward pass?',
+    intro: `Compare four operations from a separate, untimed run. Reading six tokens and processing one more each took ${num(graph.prefill.count)} graph operations. The output arrays, called tensors, changed shape.`,
+    source: modelName + ' · '+date(graph.archivedAt),
+    controls: select('operation','Operation',graph.examples.map(n=>n.op)),
+    render: ({operation}) => graphExample(operation),
+    takeaway: 'Multiply the four dimensions for the element count. A buffer label tells you where the output lives. The recording cannot tell you which processor ran a kernel, how long it took or how many new bytes it allocated.',
+    refs: '<a href="#xray/0">How the worker records a graph</a> · '+link(graph.file,'Graph excerpt')+'<br>'+esc(graph.setup.gpu)+' · '+esc(graph.setup.build),
   },
   {
     id: 'timing', label: 'Prefill & decode', title: `Why ${num(timing.pairs[0].read.mean)} tokens/s can feel slow`,
@@ -183,10 +199,10 @@ function patchEvidence(run) {
 function lesson(index) {
   const page = lessons[index]
   const next = lessons[index+1]
-  content.innerHTML = title('What changes the answer?', 'Try a small calculation, then compare it with evidence from the repository.') + `
+  content.innerHTML = title('How models run', 'Try one change and watch what it costs in memory, time or accuracy.') + `
     <div class="split">
       ${sidebar('concepts',lessons,index)}
-      <article class="lesson" id="reading" tabindex="-1" aria-labelledby="detail">
+      <article class="lesson" id="reading" tabindex="-1" aria-labelledby="detail" data-lesson="${page.id}">
         <div class="kicker">Concept ${step(index)} · ${esc(page.label)}</div>
         <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.intro)}</p>
         <div class="experiment">
@@ -208,10 +224,37 @@ function lesson(index) {
       params[control.id] = control.type === 'text' ? control.value : Number(control.value)
       if (control.type === 'range') {
         document.getElementById(control.id+'-label').textContent = Number(control.value).toLocaleString('en-US')
+        if (panel.querySelector('.plot')) {
+          panel.style.setProperty('--position', 100*control.valueAsNumber/Number(control.max)+'%')
+        }
       }
     }
     panel.querySelector('#result').innerHTML = page.render(params)
   }
   panel.addEventListener('input',update)
+  const plot = panel.querySelector('.curve,.timeline')
+  if (plot) {
+    const range = panel.querySelector('input[type=range]')
+    const seek = event => {
+      const box = plot.getBoundingClientRect()
+      range.valueAsNumber = (event.clientX-box.left)*Number(range.max)/box.width
+      update()
+    }
+    plot.addEventListener('pointerdown',event => {
+      if (event.button !== 0) return
+      plot.setPointerCapture(event.pointerId)
+      range.focus({preventScroll:true})
+      seek(event)
+    })
+    plot.addEventListener('pointermove',event => {
+      if (plot.hasPointerCapture(event.pointerId)) seek(event)
+    })
+  }
+  for (const stop of panel.querySelectorAll('button[data-ms]')) {
+    stop.addEventListener('click', () => {
+      panel.querySelector('#clock').value = stop.dataset.ms
+      update()
+    })
+  }
   update()
 }

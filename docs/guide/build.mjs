@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { manual } from './manual.mjs'
+import { graph, recording } from './examples.mjs'
 
 const here = import.meta.dirname
 const root = resolve(here, '../..')
@@ -43,7 +44,7 @@ function model(id) {
 }
 const variants = ['q35-9', 'q35-9-q5_k_m', 'q35-9-q8_0'].map(model)
 
-// These are two distinct studies. Only copy the public fields used by a lesson.
+// These studies are independent of the desktop writing test.
 function timing() {
   const file = ['tests/fixtures/Baseline.json', 'Baseline.json'].find(f => existsSync(join(source, f)))
   assert(file, 'Missing public llama-bench example')
@@ -104,9 +105,11 @@ function study() {
   return { file, clients, models, policy, rounds, outcomes, engine: sample.engine }
 }
 
-const book = { ...manual(excerpt), catalogFile, asOf: catalog.asOf, variants,
+const example = recording(read, variants[0])
+const book = { ...manual(excerpt, example), example, graph: graph(asset, example, variants[0]),
+  catalogFile, asOf: catalog.asOf, variants,
   moe: model('q4-35'), timing: timing(), study: study() }
-const code = ['drawing.js', 'lessons.js', 'reader.js'].map(asset).join('\n')
+const code = ['drawing.js', 'figures.js', 'lessons.js', 'reader.js'].map(asset).join('\n')
 const script = `"use strict"\nconst book = ${JSON.stringify(book, null, 2).replaceAll('<','\\u003c')}\n${code}`
 const font = readFileSync(join(source, 'web/inter.woff2')).toString('base64')
 const content = { script, hash: digest(script), style: asset('style.css'), font,
