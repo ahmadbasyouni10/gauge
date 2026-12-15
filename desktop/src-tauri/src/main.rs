@@ -9,7 +9,11 @@ use gauge_local::{
     sensors::{self, Machine},
     session::{Controller, Offer, Status},
 };
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -33,6 +37,7 @@ enum Smoke {
 
 struct Desktop {
     profile: Result<PathBuf, String>,
+    model_choice: Mutex<u64>,
     worker: Controller,
     access: coding::Access,
     smoke: Smoke,
@@ -187,19 +192,54 @@ enum Folder {
     Results,
 }
 
+fn folder_catalog(profile: &Path) -> Result<(History, Catalog), String> {
+    let db = History::open(profile).map_err(|e| e.to_string())?;
+    let catalog = db.catalog().map_err(|e| e.to_string())?;
+    Ok((db, catalog))
+}
+
+fn check_model_folder(
+    latest: &Mutex<u64>,
+    profile: &Path,
+    path: &Path,
+    scan: impl FnOnce(&Catalog) -> usize,
+) -> Result<Option<Imported>, String> {
+    // Order confirmed picks before any slow work. A cancelled dialog never gets here.
+    let lock = || latest.lock().unwrap_or_else(|e| e.into_inner());
+    let choice = {
+        let mut current = lock();
+        *current += 1;
+        *current
+    };
+    let (db, catalog) = folder_catalog(profile)?;
+    let added = scan(&catalog);
+    // Keep the check and the write together so another pick cannot slip between them.
+    let current = lock();
+    if *current != choice {
+        return Ok(None);
+    }
+    if added > 0 {
+        db.link(path).map_err(|e| e.to_string())?;
+    }
+    Ok(Some(Imported {
+        added,
+        ..Default::default()
+    }))
+}
+
 #[tauri::command]
 async fn choose_folder(
     handle: AppHandle,
-    app: State<'_, Desktop>,
     source: Folder,
     replacing: Option<String>,
 ) -> Result<Option<Imported>, String> {
-    let profile = app.profile.clone()?;
     let title = match source {
         Folder::Models => "Choose a folder with GGUF model files",
         Folder::Results => "Choose a folder with previous Gauge results",
     };
     tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<Desktop>();
+        let profile = app.profile.as_deref().map_err(Clone::clone)?;
         let Some(folder) = handle
             .dialog()
             .file()
@@ -209,23 +249,16 @@ async fn choose_folder(
             return Ok(None);
         };
         let path = folder.into_path().map_err(|_| "Choose a local folder.")?;
-        let mut db = History::open(&profile).map_err(|e| e.to_string())?;
-        let catalog = db.catalog().map_err(|e| e.to_string())?;
         match source {
-            Folder::Results => db
-                .import(&path, &catalog)
-                .map(Some)
-                .map_err(|e| e.to_string()),
-            Folder::Models => {
-                let added = Library::matching_sets(&profile, &path, &catalog, replacing.as_deref());
-                if added > 0 {
-                    db.link(&path).map_err(|e| e.to_string())?;
-                }
-                Ok(Some(Imported {
-                    added,
-                    ..Default::default()
-                }))
+            Folder::Results => {
+                let (mut db, catalog) = folder_catalog(profile)?;
+                db.import(&path, &catalog)
+                    .map(Some)
+                    .map_err(|e| e.to_string())
             }
+            Folder::Models => check_model_folder(&app.model_choice, profile, &path, |catalog| {
+                Library::matching_sets(profile, &path, catalog, replacing.as_deref())
+            }),
         }
     })
     .await
@@ -417,6 +450,7 @@ fn main() {
         .then(|| Measurement::request(smoke).unwrap_or_else(|| std::process::exit(6)));
     let state = Desktop {
         profile: app_dir().map_err(|e| e.to_string()),
+        model_choice: Mutex::default(),
         worker: Controller::default(),
         access: coding::Access::from_launch(),
         walk: explore::Walk::default(),
@@ -486,4 +520,39 @@ fn main() {
         })
         .run(context)
         .expect("could not start Gauge")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_model_folder_scan_cannot_override_a_later_pick() {
+        let profile = tempfile::tempdir().unwrap();
+        let root = profile.path();
+        let saved = tempfile::tempdir_in(root).unwrap();
+        let first = tempfile::tempdir_in(root).unwrap();
+        let second = tempfile::tempdir_in(root).unwrap();
+        let latest = Mutex::default();
+        let db = History::open(root).unwrap();
+        db.link(saved.path()).unwrap();
+
+        for matches in [0, 1] {
+            let late = check_model_folder(&latest, root, first.path(), |_| {
+                // Finish the second scan while the first is still looking for files.
+                assert!(latest.try_lock().is_ok());
+                let new = check_model_folder(&latest, root, second.path(), |_| matches).unwrap();
+                assert_eq!(new.unwrap().added, matches);
+                1
+            })
+            .unwrap();
+            assert!(late.is_none());
+            let expected = if matches == 0 {
+                vec![saved.path()]
+            } else {
+                vec![second.path(), saved.path()]
+            };
+            assert_eq!(db.links().unwrap(), expected);
+        }
+    }
 }
