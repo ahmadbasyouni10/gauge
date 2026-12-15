@@ -5,7 +5,7 @@ import { duration, esc } from './format.js'
 import { icon } from './icons.js'
 
 const example: Snippet = {
-  source: 'export function present(values) {\n  return values.filter(Boolean)\n}\n',
+  source: 'export function present(xs) {\n  return xs.filter(Boolean)\n}\n',
   instruction: 'Remove only null and undefined. Keep zero, false and empty strings. Preserve the function signature.',
 }
 
@@ -22,7 +22,7 @@ function form(c: Comparison): string {
     <p>Use the example or paste a small JavaScript function without secrets. The tool can edit one temporary file. Gauge won’t run it or save your code.</p>
     <form id="snippet" autocomplete="off">
       <label for="source">JavaScript <span id="source-count"></span></label>
-      <textarea id="source" spellcheck="false" autocorrect="off" autocapitalize="off" rows="5" required aria-describedby="source-count"></textarea>
+      <textarea id="source" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" rows="5" required aria-describedby="source-count"></textarea>
       <label for="instruction">What should change? <span id="request-count"></span></label>
       <textarea id="instruction" spellcheck="false" autocorrect="off" rows="2" required aria-describedby="request-count"></textarea>
       ${c.mapped ? `<label class="check"><input type="checkbox" id="allow" required>

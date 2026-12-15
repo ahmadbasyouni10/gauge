@@ -76,7 +76,7 @@ export function coding(c: Comparison): string {
   const repeats = study.rounds === 2 ? 'Solved twice' : 'Every round'
   const solved = best && index !== null ? `<strong>${best.reliable} of ${size} repairs solved ${times}</strong>
     <p>${esc(reason(c))}</p>
-    <p class="note">${grades[verdicts[index]!]} for unattended work. ${best.solved} of ${best.attempts} attempts passed.</p>`
+    <p class="note unattended">${grades[verdicts[index]!]} for unattended work. ${best.solved} of ${best.attempts} attempts passed.</p>`
     : `<p>${esc(reason(c))}</p>`
   const message = c.blocked || (!c.advice.sameApps ? 'Open apps changed since this test. Times may differ.' : '')
   return `<section class="coding">
@@ -88,18 +88,18 @@ export function coding(c: Comparison): string {
       <div>
         <p class="kicker">Small JavaScript repairs</p>
         <h1>${best ? `${esc(best.title)}<br><span>with ${esc(best.client.title)}</span>` : 'No clear pick'}</h1>
-        <div class="actions">${next(c)}</div>
       </div>
       <div class="trade">${solved}${message ? `<p class="note">${esc(message)}</p>` : ''}</div>
+      <div class="actions">${next(c)}</div>
     </div>
     <section class="ranking" aria-label="Results by model and coding tool">
       <div class="pair-line" aria-hidden="true">
-        <span>Model file</span><span class="client">Coding tool</span>
+        <span>Model<span class="column-wide"> file</span><span class="column-small"> &amp; tool</span></span><span class="client">Coding tool</span>
         <span class="tally">${repeats}</span><span class="solves">Passes</span><span class="typical">Median time</span>
       </div>
       ${order.map(i => linkToRuns(study.rows[i]!, i, study.tasks, i === index)).join('')}
     </section>
-    <p class="note comparison-foot">${attempts} attempts · Times include misses. Select a pair to see which checks passed.</p>
+    <p class="note comparison-foot">${attempts} attempts. <span class="column-wide">${study.rounds <= 4 ? '<span class="mark-key">Filled marks are solved attempts. </span>' : ''}Times include misses. </span>Select a pair for the checks.</p>
   </section>`
 }
 
