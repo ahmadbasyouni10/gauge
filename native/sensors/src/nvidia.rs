@@ -55,56 +55,91 @@ fn locations() -> (Vec<PathBuf>, Vec<PathBuf>) {
     )
 }
 
-pub(super) fn adapters() -> Vec<Adapter> {
-    // The library resolves hundreds of symbols. Keep one initialized handle,
-    // but re-read every counter. A failed load is retried on the next sample.
-    static PATHS: OnceLock<(Vec<PathBuf>, Vec<PathBuf>)> = OnceLock::new();
-    static NVML: Mutex<Option<Nvml>> = Mutex::new(None);
-    let (libraries, commands) = PATHS.get_or_init(locations);
-    let mut handle = NVML.lock().unwrap_or_else(|poison| poison.into_inner());
-    if handle.is_none() {
-        *handle = libraries
-            .iter()
-            .filter(|p| p.is_absolute() && p.is_file())
-            .find_map(|lib| Nvml::builder().lib_path(lib.as_os_str()).init().ok());
-    }
-    let mut devices = handle.as_ref().map(read_nvml).unwrap_or_default();
-    if !devices.is_empty() && devices.iter().all(|a| a.gpu.total.is_some()) {
-        return devices;
-    }
-    // Some older drivers lack the NVML v2 memory function. Match fallback
-    // rows by NVIDIA index only. Never fill free space by subtracting used
-    // from total, since the driver also reserves memory.
-    if let Some(path) = commands.iter().find(|p| p.is_absolute() && p.is_file()) {
-        for fallback in smi(path) {
-            match devices
-                .iter_mut()
-                .find(|a| a.gpu.index == fallback.gpu.index)
-            {
-                Some(device)
-                    if device.gpu.total.is_none() && device.gpu.name == fallback.gpu.name =>
-                {
-                    device.gpu.total = fallback.gpu.total;
-                    device.gpu.free = fallback.gpu.free;
-                    device.gpu.used = fallback.gpu.used;
-                }
-                None => devices.push(fallback),
-                _ => {}
-            }
-        }
-    }
-    devices
+#[derive(Default)]
+struct Probe {
+    nvml: Option<Nvml>,
+    retry_after: Option<Instant>,
 }
 
-fn read_nvml(nvml: &Nvml) -> Vec<Adapter> {
+pub(super) fn adapters() -> Vec<Adapter> {
+    static PROBE: OnceLock<Mutex<Probe>> = OnceLock::new();
+    static PATHS: OnceLock<(Vec<PathBuf>, Vec<PathBuf>)> = OnceLock::new();
+    let (libraries, commands) = PATHS.get_or_init(locations);
+    PROBE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .read(libraries, commands)
+}
+
+impl Probe {
+    fn read(&mut self, libraries: &[PathBuf], commands: &[PathBuf]) -> Vec<Adapter> {
+        // Resolve the library only once. If a driver disappears or a fallback
+        // command fails, back off without ever replaying the last measurement.
+        let retry = self.retry_after.is_none_or(|at| Instant::now() >= at);
+        if self.nvml.is_none() && retry {
+            self.nvml = libraries
+                .iter()
+                .filter(|p| p.is_absolute() && p.is_file())
+                .find_map(|lib| Nvml::builder().lib_path(lib.as_os_str()).init().ok());
+        }
+        let mut devices = Vec::new();
+        if let Some(nvml) = &self.nvml {
+            if let Ok(count) = nvml.device_count() {
+                devices = read_nvml(nvml, count);
+                if devices.len() == count as usize && devices.iter().all(|a| a.gpu.total.is_some())
+                {
+                    return devices;
+                }
+            } else {
+                self.nvml = None;
+            }
+        }
+        if retry {
+            let rows = commands
+                .iter()
+                .find(|p| p.is_absolute() && p.is_file())
+                .map(|path| smi(path))
+                .unwrap_or_default();
+            if rows.is_empty() {
+                self.retry_after = Some(Instant::now() + Duration::from_secs(10));
+            }
+            fill_gaps(&mut devices, rows);
+        }
+        devices
+    }
+}
+
+// Older drivers can lack the v2 memory query. Never infer NVIDIA free
+// memory from used bytes because the driver also reserves memory.
+fn fill_gaps(devices: &mut Vec<Adapter>, rows: Vec<Adapter>) {
+    for row in rows {
+        match devices.iter_mut().find(|a| a.gpu.index == row.gpu.index) {
+            Some(device)
+                if device.gpu.total.is_none()
+                    && device.gpu.name == row.gpu.name
+                    && device.product.zip(row.product).is_none_or(|(a, b)| a == b) =>
+            {
+                device.gpu.total = row.gpu.total;
+                device.gpu.free = row.gpu.free;
+                device.gpu.used = row.gpu.used;
+            }
+            None => devices.push(row),
+            _ => {}
+        }
+    }
+}
+
+fn read_nvml(nvml: &Nvml, count: u32) -> Vec<Adapter> {
     let driver = nvml.sys_driver_version().ok();
-    let count = nvml.device_count().unwrap_or(0);
     (0..count)
         .filter_map(|index| {
             let device = nvml.device_by_index(index).ok()?;
             let mut gpu = Gpu::new(device.name().ok()?, "nvidia", "cuda", index);
             gpu.driver = driver.clone();
-            if let Ok(memory) = device.memory_info() {
+            if let Ok(memory) = device.memory_info()
+                && memory.total > 0
+            {
                 gpu.total = Some(memory.total);
                 gpu.free = Some(memory.free);
                 gpu.used = Some(memory.used);
@@ -246,6 +281,37 @@ mod tests {
         assert_eq!(incomplete.driver, None);
         assert!(parse_row("No devices were found").is_none());
         assert!(parse_row("0, -, /private/path, -, -, -, -, -, -, -, -").is_none());
+    }
+
+    #[test]
+    fn missing_driver_returns_empty_and_throttles_failed_lookups() {
+        let mut probe = Probe::default();
+        assert!(probe.read(&[], &[]).is_empty());
+        let retry = probe.retry_after.unwrap();
+        assert!(probe.read(&[], &[]).is_empty());
+        assert_eq!(probe.retry_after, Some(retry));
+    }
+
+    #[test]
+    fn fallback_handles_partial_enumeration_without_borrowing_another_cards_reading() {
+        let mut devices =
+            vec![parse_row("0, 0x123410DE, GPU, 610, -, -, -, 18, 52, 23, 85").unwrap()];
+        fill_gaps(
+            &mut devices,
+            vec![
+                parse_row("0, 0x999910DE, GPU, 610, 8192, 6000, 2000, -, -, -, -").unwrap(),
+                parse_row("1, 0x999910DE, GPU, 610, 8192, 6000, 2000, -, -, -, -").unwrap(),
+            ],
+        );
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].gpu.free, None);
+        assert_eq!(devices[1].gpu.free, Some(6000 << 20));
+        fill_gaps(
+            &mut devices,
+            vec![parse_row("0, 0x123410DE, GPU, 610, 4096, 1234, 2800, -, -, -, -").unwrap()],
+        );
+        assert_eq!(devices[0].gpu.free, Some(1234 << 20));
+        assert_eq!(devices[0].gpu.temperature, Some(52.0));
     }
 
     #[cfg(target_os = "linux")]

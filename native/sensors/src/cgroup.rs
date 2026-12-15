@@ -73,8 +73,13 @@ fn limits(mut ram: Ram, groups: &str, mounts: &str) -> Ram {
                 .ancestors()
                 .take_while(|p| p.starts_with(base))
             {
-                let Ok(limit) = fs::read_to_string(path.join(maximum)) else {
-                    continue;
+                let limit = match fs::read_to_string(path.join(maximum)) {
+                    Ok(value) => value,
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(_) => {
+                        ram.1 = None;
+                        continue;
+                    }
                 };
                 if limit.trim() == "max" {
                     continue;

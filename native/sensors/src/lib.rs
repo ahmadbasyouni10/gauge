@@ -137,7 +137,9 @@ mod tests {
         durations.sort_unstable();
         eprintln!(
             "warm sample min {:?}, median {:?}, max {:?}",
-            durations[0], durations[5], durations[9]
+            durations[0],
+            (durations[4] + durations[5]) / 2,
+            durations[9]
         );
     }
 }
