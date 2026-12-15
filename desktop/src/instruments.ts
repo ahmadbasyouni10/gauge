@@ -11,6 +11,7 @@ export interface Telemetry {
   fan: number | null
   temperature: number | null
   thermalLimit?: number | null
+  thermalSlowdown?: boolean
 }
 
 export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
@@ -18,11 +19,11 @@ export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
     return `<figure class="part" id="${id}">
       <figcaption><span>${role}</span><strong>${esc(name)}</strong></figcaption>
       <div class="stage-plate">${assembly(shape, id+'-liquid')}</div>
-      <div class="memory-scale"><span class="amount"></span><span class="available"></span></div>
+      <div class="memory-scale"><span class="amount"></span><span class="usable" hidden></span><span class="available"></span></div>
       <div class="allocation" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <dl class="breakdown">
         <div><dt>In use</dt><dd></dd></div>
-        <div><dt>Model</dt><dd></dd></div>
+        <div><dt>Model needs</dt><dd></dd></div>
         <div title="Included in the free amount"><dt>Reserved</dt><dd></dd></div>
         <div title="The driver reports some memory as neither free nor in use"><dt>Unreported</dt><dd></dd></div>
       </dl>
@@ -40,6 +41,7 @@ export class Part {
   readonly meter: Meter
   private readonly amount: HTMLElement
   private readonly available: HTMLElement
+  private readonly usable: HTMLElement
   private readonly explain: HTMLElement
   private readonly breakdown: HTMLElement
   private readonly stats: NodeListOf<HTMLElement>
@@ -49,6 +51,7 @@ export class Part {
     this.meter = new Meter(figure.querySelector<HTMLElement>('.assembly')!, tuning)
     this.amount = figure.querySelector('.amount')!
     this.available = figure.querySelector('.available')!
+    this.usable = figure.querySelector('.usable')!
     this.explain = figure.querySelector('.explain')!
     this.bars = figure.querySelectorAll('.allocation i')
     this.breakdown = figure.querySelector('.breakdown')!
@@ -59,11 +62,15 @@ export class Part {
     this.meter.update(data, impulse)
     const c = capacity(data)
     this.figure.dataset.over = String(!!c?.deficit)
+    this.meter.limit(c?.deficit && c.usable != null && data.total ? c.usable/data.total : undefined)
+    const preview = data.add !== undefined
+    this.usable.hidden = !preview
+    this.usable.textContent = preview && c?.usable != null ? memorySize(c.usable)+' usable' : ''
     if (!c) this.amount.textContent = 'Usage unknown'
     else {
       const used = document.createElement('span')
       used.textContent = c.amount
-      this.amount.replaceChildren(used, ' / ' + c.total)
+      this.amount.replaceChildren(used, preview ? ' GiB needed' : ' / ' + c.total)
     }
     this.available.textContent = c?.detail ?? (data.free != null ? memorySize(data.free)+' free' : '')
     this.breakdown.hidden = !c || data.add === undefined
@@ -98,7 +105,7 @@ export function telemetry(target = false) {
     </div>
     <div><span>Temperature</span><strong id="heat"></strong><small id="threshold"></small></div>
     <div><span>${target ? 'Fan target' : 'Fan speed'}</span><strong id="fan"></strong><small>${target ? 'Driver request' : 'Driver reading'}</small></div>
-    <div><span>GPU power</span><strong id="watts"></strong><small>At the sample</small></div>
+    <div><span>GPU power</span><strong id="watts"></strong><small>Driver reading</small></div>
   </div>`
 }
 
@@ -125,8 +132,9 @@ export class Signal {
       el.textContent = x === null ? 'Unavailable' : number(x) + unit
       el.dataset.missing = String(x === null)
     }
+    this.element.dataset.slowdown = String(last.thermalSlowdown === true)
     this.element.dataset.warm = String(warmth({...last,thermalLimit:last.thermalLimit ?? null}) > .4)
-    this.element.querySelector('#threshold')!.textContent = last.thermalLimit ? `Limit ${last.thermalLimit} °C` : 'No limit reported'
+    this.element.querySelector('#threshold')!.textContent = last.thermalSlowdown ? 'Slowed by heat' : last.thermalLimit ? `Limit ${last.thermalLimit} °C` : 'No limit reported'
     write('load', last.utilization, '%')
     write('heat', last.temperature, ' °C')
     write('fan', last.fan, '%')

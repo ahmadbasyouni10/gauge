@@ -17,13 +17,26 @@
 .twin { grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr) }
 .single { max-width: 780px; margin: auto }
 .part { min-width: 0 }
+@supports (grid-template-rows: subgrid) {
+  .inspector[data-live="false"] .twin { row-gap: 0 }
+  .inspector[data-live="false"] .twin .part {
+    display: grid; grid-row: span 6; grid-template-rows: subgrid;
+    grid-template-columns: minmax(0,1fr); align-items: start
+  }
+}
 .part figcaption { color: var(--muted); font-size: 14px }
 .part figcaption strong { font-weight: 550; font-size: 16px; color: var(--ink); text-align: right; overflow-wrap: anywhere }
 .stage-plate { height: clamp(216px, min(38vh, 28vw), 360px); display: grid; align-items: center; justify-items: center }
 .stage-plate .assembly[data-shape="card"], .stage-plate .assembly[data-shape="chip"] { max-width: clamp(410px, 72vh, 680px) }
 .stage-plate .assembly[data-shape="dimm"] { max-width: clamp(310px, 54vh, 516px) }
 .memory-scale { font-size: 14px; color: var(--soft); letter-spacing: -.02em; gap: 8px; align-items: baseline }
-.available { min-height: 1.5em }
+.available, .usable { min-height: 1.5em }
+[data-over="true"] .chamber::after {
+  content: ""; position: absolute; bottom: var(--budget-mark); left: 0; width: 92%;
+  height: 2px; transform: translateY(50%);
+  background: repeating-linear-gradient(to right, var(--paper) 0 8px, var(--graphite) 8px 12px);
+  box-shadow: 0 0 0 1px var(--veil)
+}
 .amount > span { display: inline-block; min-width: 3.5ch; text-align: right }
 .amount { color: var(--ink); font-size: 20px; font-weight: 550; letter-spacing: -.035em }
 [data-over="true"] .available, [data-fault="true"] { color: var(--fault) }
@@ -86,10 +99,16 @@
 .telemetry strong[data-missing="true"] { font-size: 16px; line-height: 40px; font-weight: 440 }
 .telemetry strong[data-missing="true"] + small { visibility: hidden }
 .telemetry small { font-size: 12px; color: var(--muted) }
+.telemetry[data-slowdown="true"] #threshold { visibility: visible; color: var(--hot) }
 .telemetry[data-warm="true"] #heat { color: var(--hot) }
-.telemetry .signal { min-height: 56px; grid-template-columns: 100px minmax(0,1fr); align-items: center; flex: 2.5 }
+.telemetry .signal { min-height: 56px; grid-template-columns: 100px minmax(0,1fr); align-items: center; flex: 2.5; align-self: flex-start }
+.signal > div { display: grid; gap: 4px }
 [data-history="true"] .collecting, [data-history="false"] .signal svg { display: none }
 .signal svg { color: var(--accent); height: 56px; width: 100%; border-bottom: 1px solid var(--line) }
+@media (max-width: 1140px) {
+  .inspector[data-live="false"] .memory-scale { display: grid; align-items: start; grid-template-columns: 1fr; gap: 0 }
+  .inspector[data-live="false"] .amount > span { min-width: 0; text-align: left }
+}
 @media (max-width: 980px) {
   .part figcaption { display: grid; gap: 4px }
   .part figcaption strong { text-align: left }
@@ -128,6 +147,9 @@
   .forecast { gap: 12px }
   .breakdown { grid-template-columns: 1fr; gap: 4px; font-size: 12px }
   .breakdown > div { display: flex; gap: 4px; justify-content: space-between }
+  .breakdown dt { min-width: 0 }
+  .breakdown dd { flex-shrink: 0 }
+  .inspector[data-live="false"] .available { min-height: 3em }
   .telemetry { gap: 20px }
   .telemetry strong { font-size: 20px }
   .ends { font-size: 12px }

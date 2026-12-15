@@ -205,7 +205,7 @@ export class Inspector {
     const observed = this.host.querySelector<HTMLElement>('#memory-observed')!
     observed.hidden = !actual
     observed.textContent = actual || ''
-    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band adds the model, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Loading can temporarily keep file pages in system memory as well. Free space includes the striped reserve for other apps. Unreported memory is the difference between the total and the driver’s free and used readings. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. ${placementNote(h.setup)} ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
+    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. Model needs include the weights, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Loading may also keep file pages in system memory. Usable memory excludes the striped reserve and any bytes the driver leaves unreported. The dashed line marks that limit when the setup needs more. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. ${placementNote(h.setup)} ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
     this.host.querySelector('#speed-method')!.textContent = speed?.basis ?? 'Speed needs a matching test or two nearby tests of this file, engine, settings and desktop load.'
   }
 
@@ -219,7 +219,8 @@ export class Inspector {
     this.ram.read(ram)
     this.gpu?.read(gpu ?? {used:null,total:null})
     const device = displayGpu(h)
-    if (device) this.signal?.sample({...device, ms:machine.at})
+    if (device) this.signal?.sample({...device, ms:machine.at,
+      thermalSlowdown: device.hwThermalSlowdown || device.swThermalSlowdown})
     else {
       this.signal?.interrupt()
       this.signal?.plot([])

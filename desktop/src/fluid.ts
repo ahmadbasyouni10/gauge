@@ -183,6 +183,15 @@ export class Vessel {
     return seam
   }
 
+  // Position a stationary budget mark on the flat part of a beveled tank.
+  restingHeight(volume: number) {
+    const fraction = clamp(volume,0,1)
+    if (this.capacity === this.levels.length) return fraction
+    const surface = new Float64Array(this.levels.length)
+    this.project(surface, fraction)
+    return surface[Math.floor(surface.length/2)]!
+  }
+
   // Solve for the common vertical shift after clipping against the bevels.
   private project(surface: Float64Array, fraction: number, ceiling = this.roof) {
     if (fraction === 0) return surface.set(this.floor)

@@ -4,7 +4,7 @@
 .sequence { gap: 0 16px; flex-wrap: wrap; justify-content: space-between; padding: 8px 0 0 }
 .jumps span { font-size: 13px; color: var(--muted) }
 .track-controls { flex-shrink: 0 }
-.track { order: 3; flex: 1 1 100%; min-width: 0; position: relative }
+.track { margin-top: 8px; order: 3; flex: 1 1 100%; min-width: 0; position: relative }
 #play { width: 116px; min-height: 44px; padding: 0 16px }
 #play .icon { width: 16px }
 .times { width: 120px; font-size: 14px }
@@ -30,8 +30,11 @@
 #route[data-phase="load"] .bus, #route[data-phase="read"] .batch, #route[data-phase="write"] .stream { display: flex }
 .bus small { font-size: 12px; color: var(--muted) }
 .bus i, .batch i { height: 8px; width: 64px; background: var(--line); mask: repeating-linear-gradient(to right,black 0 6px,transparent 6px 8px) }
-.bus i::after { content: ""; display: block; height: 100%; width: var(--from); background: var(--accent) }
-.bus i:nth-of-type(2)::after { width: var(--to) }
+.bus i::after { content: ""; display: block; height: 100%; width: var(--progress); background: var(--accent) }
+.board-energy { border-top: 1px solid var(--line); margin-top: 12px; font-size: 14px; color: var(--soft) }
+.board-energy summary { width: fit-content; color: var(--ink); font-size: 16px }
+.board-energy[open] summary { margin-bottom: 8px }
+.board-energy p { margin-bottom: 8px; max-width: 64ch }
 .batch i { width: calc(var(--tokens)*4px); height: 16px; background: var(--accent); mask: repeating-linear-gradient(to right,black 0 2px,transparent 2px 4px) }
 .playback .stage-plate { height: clamp(172px,min(30vh,26vw),312px) }
 .playback .stage-plate .assembly[data-shape="card"], .playback .stage-plate .assembly[data-shape="chip"] { max-width: clamp(320px,57vh,592px) }

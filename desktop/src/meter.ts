@@ -130,6 +130,7 @@ export class Meter {
   private angle = 0
   private heat = 0
   private base = 0
+  private mark?: number
   private bubbles: Bubble[] = []
   private emission = 0
   private drawnSpray = false
@@ -208,6 +209,13 @@ export class Meter {
     const ctx = this.spray
     if (ctx && this.drawnSpray) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
     this.drawnSpray = false
+  }
+
+  limit(fraction?: number) {
+    if (this.mark === fraction) return
+    this.mark = fraction
+    if (fraction === undefined) this.chamber.style.removeProperty('--budget-mark')
+    else this.chamber.style.setProperty('--budget-mark',100*this.vessel.restingHeight(fraction)+'%')
   }
 
   pause(value: boolean) {
