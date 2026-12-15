@@ -7,6 +7,7 @@ use super::{
 };
 use anyhow::{Context, Result, ensure};
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -129,7 +130,7 @@ impl Prepared {
 // the next shard must not leave an earlier verified one unguarded.
 #[derive(Default)]
 pub(crate) struct VerifiedParts {
-    parts: Vec<(PathBuf, Stamp)>,
+    parts: BTreeMap<PathBuf, Stamp>,
     #[cfg(windows)]
     readers: Vec<File>,
 }
@@ -146,7 +147,10 @@ impl VerifiedParts {
         let file = options.read(true).open(path)?;
         let before = stamp(&file)?;
         ensure!(before.bytes == bytes, "The local model changed size.");
-        self.parts.push((path.to_owned(), before));
+        ensure!(
+            self.parts.insert(path.to_owned(), before).is_none(),
+            "Repeated model file."
+        );
         #[cfg(windows)]
         self.readers.push(file);
         Ok(())
@@ -156,7 +160,8 @@ impl VerifiedParts {
         check(cancel)?;
         let first = paths.first().context("Missing model file.")?;
         ensure!(
-            self.parts.iter().map(|(p, _)| p).eq(paths)
+            self.parts.len() == paths.len()
+                && paths.iter().all(|p| self.parts.contains_key(p))
                 && crate::model::parts(first)? == paths
                 && (paths.len() == 1 || crate::model::inspect(first)?.files == paths),
             "The split model is incomplete."

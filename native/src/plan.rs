@@ -278,17 +278,20 @@ fn proposals(
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
         setup.local_copy_bytes = lib.local_copy_bytes(model);
-        let runtime = if let Some(package) = windows.bundled.as_ref().filter(|_| setup.bundled_cpu) {
+        let runtime = if let Some(package) = windows.bundled.as_ref().filter(|_| setup.bundled_cpu)
+        {
             package.as_ref().map_err(|_| "cpuPackage")
         } else {
             runtimes
                 .entry(setup.backend.clone())
                 .or_insert_with(|| Runtime::resolve(lib, &setup.backend))
                 .as_ref()
-                .map_err(|e| if e.is::<gauge_acquire::RuntimeConflict>() {
-                    "runtimeCopy"
-                } else {
-                    "runtimeUnavailable"
+                .map_err(|e| {
+                    if e.is::<gauge_acquire::RuntimeConflict>() {
+                        "runtimeCopy"
+                    } else {
+                        "runtimeUnavailable"
+                    }
                 })
         };
         if let Ok(runtime) = runtime {

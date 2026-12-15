@@ -7,7 +7,9 @@ use crate::{
     trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
-use gauge_acquire::{Artifact, ensure_file_in, ensure_runtime, validate_runtime_cancellable};
+use gauge_acquire::{
+    Artifact, check_file_in, ensure_file_in, ensure_runtime, validate_runtime_cancellable,
+};
 use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -446,15 +448,10 @@ pub(crate) fn installed_launch(
     files(lib, s, &Progress::default(), cancel)
 }
 
-fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PreparedLaunch> {
+fn engine(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PathBuf> {
     p.check()?;
-    ensure!(
-        s.installed == lib.installed(&s.model)
-            && s.local_copy_bytes == lib.local_copy_bytes(&s.model),
-        "The local model changed. Check the setup again."
-    );
     p.stage(Stage::Runtime, None);
-    let dir = if s.runtime_bytes == 0 {
+    if s.runtime_bytes == 0 {
         let path = s
             .local_runtime
             .clone()
@@ -467,49 +464,78 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
                 "The local runtime failed verification. Check the original installation.",
             )?;
         }
-        path
+        Ok(path)
     } else {
         ensure_runtime(&lib.root, &s.backend, cancel, &|done, total| {
             p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
-        })?
-    };
-    let model = if s.installed {
+        })
+    }
+}
+
+fn model_error(error: anyhow::Error) -> anyhow::Error {
+    if error.is::<gauge_acquire::ExistingFileMismatch>() {
+        error.context(crate::library::ModelMismatch)
+    } else {
+        error
+    }
+}
+
+fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PreparedLaunch> {
+    p.check()?;
+    ensure!(
+        s.installed == lib.installed(&s.model)
+            && s.local_copy_bytes == lib.local_copy_bytes(&s.model),
+        "The local model changed. Check the setup again."
+    );
+    let (model, dir) = if s.installed {
         p.stage(Stage::Verify, Some(0.0));
-        lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
+        let model = lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
             p.stage(Stage::Verify, Some(done as f64 / total as f64))
-        })?
+        })?;
+        (model, engine(lib, s, p, cancel)?)
     } else {
         let paths = lib.paths(&s.model);
         let mut verified = VerifiedParts::default();
+        let mut missing = Vec::new();
         let total = s.model.bytes();
         let mut before = 0;
+        // Validate every completed shard before transferring anything. A
+        // bad final part must not cost the user a download of the first.
         for (part, path) in s.model.files.iter().zip(&paths) {
             p.check()?;
-            let progress = |done| Some((before + done) as f64 / total as f64);
-            p.stage(Stage::File, progress(0));
             let asset = Artifact {
                 url: s.model.url(part),
                 bytes: part.bytes,
                 sha256: part.sha256.clone(),
             };
+            if check_file_in(&lib.root, &asset, path, cancel, &|_, _| {
+                p.stage(Stage::Verify, None)
+            })
+            .map_err(model_error)?
+            {
+                verified.hold(path, asset.bytes)?;
+                before += asset.bytes;
+            } else {
+                missing.push((asset, path));
+            }
+        }
+        let dir = engine(lib, s, p, cancel)?;
+        for (asset, path) in missing {
+            p.check()?;
+            let progress = |done| Some((before + done) as f64 / total as f64);
+            p.stage(Stage::File, progress(0));
             ensure_file_in(&lib.root, &asset, path, cancel, &|done, _| {
-                if done == part.bytes {
+                if done == asset.bytes {
                     p.stage(Stage::Verify, None)
                 } else {
                     p.stage(Stage::File, progress(done))
                 }
             })
-            .map_err(|error| {
-                if error.is::<gauge_acquire::ExistingFileMismatch>() {
-                    error.context(crate::library::ModelMismatch)
-                } else {
-                    error
-                }
-            })?;
-            verified.hold(path, part.bytes)?;
-            before += part.bytes;
+            .map_err(model_error)?;
+            verified.hold(path, asset.bytes)?;
+            before += asset.bytes;
         }
-        verified.finish(&paths, cancel)?
+        (verified.finish(&paths, cancel)?, dir)
     };
     let spec = Launch {
         dir,
@@ -824,6 +850,37 @@ mod tests {
             .context(crate::library::ModelMismatch)));
         assert_eq!(p.lock().interruption, Some(Interruption::ModelCopy));
         assert!(!p.lock().retry_download);
+    }
+
+    #[test]
+    fn a_corrupt_later_shard_stops_the_job_before_the_engine_or_first_shard() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let _lease = lease(root)?;
+        let mut catalog = crate::catalog::Catalog::bundled()?;
+        let mut s = fixture().setup;
+        s.model = catalog.get("q4-35")?.clone();
+        for part in &mut s.model.files {
+            part.bytes = 64;
+        }
+        catalog.models = vec![s.model.clone()];
+        // The file has the advertised size, but different contents.
+        let dir = root.join("models").join(&s.model.id);
+        std::fs::create_dir_all(&dir)?;
+        let last = dir.join(&s.model.files[1].name);
+        std::fs::write(&last, [77; 64])?;
+        let lib = Library::from_dirs(root, vec![root.join("models")], &[], &catalog);
+        s.installed = false;
+        s.local_copy_bytes = 0;
+        s.runtime_bytes = 0;
+        s.local_runtime = Some(root.join("missing-engine"));
+        let p = Progress::default();
+        let err = files(&lib, &s, &p, &p.cancelled).err().unwrap();
+        assert!(err.is::<crate::library::ModelMismatch>());
+        assert!(!dir.join(&s.model.files[0].name).exists());
+        assert_eq!(std::fs::read(last)?, [77; 64]);
+        assert!(!root.join("runtimes").exists());
+        Ok(())
     }
 
     #[test]

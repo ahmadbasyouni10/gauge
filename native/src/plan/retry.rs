@@ -132,7 +132,12 @@ fn a_link_above_the_model_folder_cannot_authorize_an_off_directory_partial() -> 
     let h = quote(app.path(), &cat, Some(required - 1))?;
     assert_eq!(h.setup.disk_needed, required);
     assert_eq!(h.setup.blocked.as_deref(), Some("modelCopy"));
-    assert!(Offer::from_home(&h, Job::Test).check(&h).unwrap_err().is::<crate::library::ModelMismatch>());
+    assert!(
+        Offer::from_home(&h, Job::Test)
+            .check(&h)
+            .unwrap_err()
+            .is::<crate::library::ModelMismatch>()
+    );
     let artifact = Artifact {
         url: model.url(first),
         bytes: first.bytes,
