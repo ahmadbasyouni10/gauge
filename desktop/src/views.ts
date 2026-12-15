@@ -73,6 +73,8 @@ export function recommendation(h: Home): string {
   const tested = canChat && !s.failedChecks && proof?.verdict &&
     (proof.verdict.grade === 'cooking' || proof.verdict.grade === 'simmering') &&
     proof.verdict.expected >= tests[level].count
+  const deeper = s.failedChecks && proof?.checkLevel && tests[proof.checkLevel].count > tests[level].count
+    ? proof.checkLevel : undefined
   const cost = `<div class="test-cost">
     <span>${transfer(s)}</span>
     <button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>
@@ -89,6 +91,9 @@ export function recommendation(h: Home): string {
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : warning || reason(h))
   const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']
+  const retest = deeper
+    ? `<button class="link" data-action="retest" data-value="${deeper}">Review ${tests[deeper].title} retest</button>`
+    : ''
   return `<section class="hero">
     <article class="decision">
       <p class="kicker">${title}${!exhausted && repeated ? ` · ${esc(s.model.quant)}` : ''}</p>
@@ -99,7 +104,7 @@ export function recommendation(h: Home): string {
         ${error ? '' : cost}
         <div class="actions${canChat ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}">${main[1]}</button>
-          ${tested || exhausted ? `<button class="link" data-action="test">${download ? 'Download &amp; test' : 'Test again'}</button>` : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
+          ${!error && retest ? retest : tested || exhausted ? `<button class="link" data-action="test">${download ? 'Download &amp; test' : 'Test again'}</button>` : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
           <button class="link" data-action="setup">Setup details ${icon('next')}</button>
         </div>
       </div>
@@ -174,7 +179,7 @@ export function notice(title: string, message: string, retry = false) {
 
 export function chat(h: Home) {
   return `<section class="chat">
-    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · Clears on stop or after 10 minutes idle.</p></div>
+    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Clears on stop or after 10 minutes idle.</p></div>
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">This model can read what you type here. It has no web or file access.</p></div>
     <p class="chat-status note" role="status" hidden></p>

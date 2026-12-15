@@ -395,6 +395,30 @@ fn one_prior_measurement_does_not_transfer_to_another_file_or_machine() {
 }
 
 #[test]
+fn completion_rechecks_the_database_even_if_home_predates_a_cli_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let s = auto(&m, "q35-9");
+    let home = pick(m, vec![s.clone()], &db, Priority::Balanced);
+    assert!(!home.setup.failed_checks);
+    let mut missed = run(&s, 10, 50., None);
+    set_checks(&mut missed, Level::Deep, false);
+    db.store(&missed).unwrap();
+    db.store(&run(&s, 11, 51., Some(true))).unwrap();
+    let mut clock_rollback = run(&s, 9, 50., None);
+    set_checks(&mut clock_rollback, Level::Deep, true);
+    db.store(&clock_rollback).unwrap();
+    let failure = unresolved_failure(&db, &home).unwrap().unwrap();
+    assert_eq!(failure.id, "test-10");
+    assert_eq!(failure.check_level, Some(Level::Deep));
+    let mut fixed = run(&s, 12, 51., None);
+    set_checks(&mut fixed, Level::Deep, true);
+    db.store(&fixed).unwrap();
+    assert!(unresolved_failure(&db, &home).unwrap().is_none());
+}
+
+#[test]
 fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
     let m = desktop();
     let mut big = auto(&m, "q35-9");

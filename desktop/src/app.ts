@@ -370,9 +370,10 @@ async function poll(turn: number, job: Job) {
         }
         if (!state.run) return fail('The test finished without a measurement.')
         last = state.run
-        previousFailure = home.setup.failedChecks
-          ? home.history.find(run => run.id === home?.setup.checkRunId)
-          : undefined
+        previousFailure = state.previousFailure
+        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {
+          home.history.unshift(previousFailure)
+        }
         home.history.unshift(last)
         home.setup.last = last
         show('result', result(last,previousFailure))
@@ -631,6 +632,14 @@ document.addEventListener('click', async event => {
     case 'setup': if (home) showDetails(home); break
     case 'levels':
       if (view === 'home' && home && !root.hasAttribute('aria-busy')) levels(home)
+      break
+    case 'retest':
+      if (!home || (view !== 'result' && view !== 'home') || !value || !Object.hasOwn(tests,value)) break
+      choices.selected = home.setup.model.id
+      choices.layers = home.setup.layers
+      choices.level = value as Level
+      localStorage.setItem('level',value)
+      await refresh()
       break
     case 'level':
       if (!sheet.open || view !== 'home' || !value || !Object.hasOwn(tests,value)) break

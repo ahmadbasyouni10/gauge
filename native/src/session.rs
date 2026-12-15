@@ -160,12 +160,14 @@ pub struct Status {
     pub retry_download: bool,
     pub run: Option<Run>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_failure: Option<Box<Run>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub graph: Option<Arc<gauge_xray::Trace>>,
     pub error: Option<String>,
 }
 
 enum Outcome {
-    Measured(Box<Run>),
+    Measured(Box<Run>, Option<Box<Run>>),
     Graph(Arc<gauge_xray::Trace>),
     Closed,
 }
@@ -203,9 +205,10 @@ impl Progress {
         s.fraction = None;
         s.output.clear();
         match result {
-            Ok(Outcome::Measured(run)) => {
+            Ok(Outcome::Measured(run, earlier)) => {
                 s.stage = Stage::Complete;
                 s.run = Some(*run);
+                s.previous_failure = earlier;
             }
             _ if self.stopped() => s.stage = Stage::Cancelled,
             Ok(Outcome::Graph(graph)) => {
@@ -488,7 +491,19 @@ fn execute(
         db.store_observed(&run, reported.get())?,
         "This result is already saved."
     );
-    Ok(Outcome::Measured(Box::new(run)))
+    // Home may predate a CLI run. A shorter pass cannot repair a deeper
+    // failure, and a clock change can put a fresh pass before a saved miss.
+    let earlier = if run.verdict.is_some_and(|v| {
+        use crate::verdict::Grade;
+        matches!(v.grade, Grade::Cooking | Grade::Simmering)
+    }) {
+        plan::unresolved_failure(&db, &h)
+            .context("Saved this test but could not check it against earlier runs. Reopen Home.")?
+            .map(Box::new)
+    } else {
+        None
+    };
+    Ok(Outcome::Measured(Box::new(run), earlier))
 }
 
 const WRITING_PROMPT: &str = "Write a 300-word introduction to how a bicycle turns. Cover steering, leaning and tire grip. Write in complete sentences and begin directly with the explanation.";

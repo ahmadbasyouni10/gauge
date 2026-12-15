@@ -123,10 +123,20 @@ test('Home preserves the decisive deeper failure alongside a newer short pass', 
   await page.keyboard.press('Escape')
   await action('test').click()
   await action('cancel').waitFor()
-  await page.evaluate(run=>{window.stage={stage:'complete',run}},checked())
+  await page.evaluate(([run,previousFailure])=>{window.stage={stage:'complete',run,previousFailure}},[quick,deep])
   await page.getByRole('heading',{name:'More to check'}).waitFor()
   await page.getByText('See the earlier failure').click()
   await page.getByText('Deep answer checks').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button',{name:'Review Deep retest'}).click()
+  await action('levels').waitFor()
+  assert.match(await action('levels').innerText(),/Deep/)
+  const commands = await page.evaluate(()=>window.commands)
+  const {choices} = commands.filter(c=>c.name==='home').at(-1).args
+  assert.equal(choices.selected,data.setup.model.id)
+  assert.equal(choices.layers,data.setup.layers)
+  assert.equal(choices.level,'deep')
+  assert.equal(commands.filter(c=>c.name==='start').length,1)
   await close()
 })
 
@@ -187,6 +197,63 @@ test('rounding cannot put a reading on the wrong side of a verdict threshold', a
   await page.locator('.history [data-id="late"]').click()
   await page.getByText('2,001 ms',{exact:true}).waitFor()
   await close()
+})
+
+test('completion can expose a failure saved by the CLI after Home opened', async t => {
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  const previousFailure = checked('cooked','deep')
+  const run = checked()
+  previousFailure.at = run.at - 1000
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(([run,previousFailure])=>{window.stage={stage:'complete',run,previousFailure}},[run,previousFailure])
+  await page.getByRole('heading',{name:'More to check'}).waitFor()
+  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'retest')
+  await capture('review-deep-retest')
+  await page.getByText('See the earlier failure').click()
+  await page.getByText('Deep answer checks').waitFor()
+  await page.keyboard.press('Escape')
+  await action('retest').click()
+  await action('levels').waitFor()
+  assert.match(await action('levels').innerText(),/Deep/)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+})
+
+test('a pass recorded before a same-depth miss cannot clear it', async t => {
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  const previousFailure = {...checked('cooked'),id:'before-clock-change'}
+  const run = checked()
+  run.at = previousFailure.at - 5000
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(([run,previousFailure])=>{window.stage={stage:'complete',run,previousFailure}},[run,previousFailure])
+  await page.getByRole('heading',{name:'More to check'}).waitFor()
+  assert.match(await page.locator('.reason').innerText(),/computer clock/)
+  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'retest')
+  await capture('clock-change')
+})
+
+test('no endorsement follows an incomplete sample or mismatched placement', async t => {
+  for (const reason of ['incomplete','placement','failed']) {
+    const {page,action,capture,close} = await open(browser)
+    t.after(close)
+    const run = checked(reason==='failed' ? 'cooked' : 'cooking')
+    run.method = 'llama-server · writing v1'
+    if (reason==='placement') { run.output=128; run.layers=33; run.reportedLayers=12 }
+    else run.output = 127
+    if (reason!=='failed') run.verdict = {...run.verdict,grade:'ungraded',reason}
+    await action('test').click()
+    await action('cancel').waitFor()
+    await page.evaluate(run=>{window.stage={stage:'complete',run}},run)
+    await page.locator('.result').waitFor()
+    assert.match(await page.locator('.reason').innerText(), reason==='placement' ? /12 layers/ : /127 of 128/)
+    assert.equal(await page.locator('main .primary').getAttribute('data-action'),reason==='failed' ? 'reset' : 'retest')
+    if (reason==='failed') assert.match(await page.locator('.reason').innerText(),/Follow instructions/)
+    assert.equal(await page.getByText('Use this model').count(),0)
+    await capture('sample-'+reason)
+  }
 })
 
 test('a cut-off chat reply keeps its text and lets the user continue', async () => {
@@ -404,8 +471,36 @@ test('a fitting list with only failed options leads to evidence and cannot sugge
   await capture('no-good-chat')
   await page.getByRole('button',{name:'Review tests'}).click()
   await page.getByRole('dialog').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button',{name:'Review Deep retest'}).click()
+  await action('levels').waitFor()
+  assert.match(await action('levels').innerText(),/Deep/)
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
   await close()
+})
+
+test('a change of open apps withdraws the old speed decision until a fresh quote',async t=>{
+  const data = fixture()
+  data.machine.apps = ['Browser','Voice']
+  data.setup.last = {...checked(),decode:2.9,apps:data.machine.apps,
+    verdict:{grade:'cooked',reason:'verySlow',expected:3,passed:3}}
+  data.noGoodChat = true
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  assert.equal(await page.locator('.hero h1').innerText(),'Don’t bother')
+  await page.evaluate(()=>{ window.data.machine.apps.reverse() })
+  await page.waitForFunction(()=>window.commands.some(c=>c.name==='sample'))
+  assert.equal(await page.locator('.hero h1').innerText(),'Don’t bother')
+  await page.evaluate(()=>{ window.data.machine.apps = ['Voice']; window.data.noGoodChat = false })
+  await page.getByText(/Open apps changed/).waitFor()
+  assert.equal(await action('test').count(),0)
+  assert.equal(await action('chat').count(),0)
+  await capture('foreground-change')
+  const first = await page.evaluate(()=>window.commands.filter(c=>c.name==='home').length)
+  assert.equal(first,1)
+  await action('refresh').click()
+  await action('test').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
 test('a different file label, a rejected placement or a malformed grade earns no badge',async () => {

@@ -21,6 +21,7 @@ export interface Status {
   truncated?: boolean
   retryDownload?: boolean
   run: Run | null
+  previousFailure?: Run
   error: string | null
 }
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {

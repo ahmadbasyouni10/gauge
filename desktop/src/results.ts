@@ -36,7 +36,7 @@ export function summary(r: Run): string {
 
 function explanation(r: Run): string {
   const warning = sampleWarning(r)
-  if (warning) return warning
+  if (warning) return r.verdict?.reason === 'failed' ? `${summary(r)} ${warning}` : warning
   const pace = `At this speed a 500-token reply would take about ${writing(r)} after startup.`
   switch (r.verdict?.reason) {
     case 'failed': return summary(r)
@@ -66,9 +66,10 @@ export function checkList(r: Run): string {
 export function result(r: Run, previousFailure?: Run): string {
   const verdict = r.verdict
   const unresolved = previousFailure?.checkLevel && verdict &&
-    (previousFailure.verdict?.expected ?? 0) > verdict.expected &&
     (verdict.grade === 'cooking' || verdict.grade === 'simmering') ? previousFailure : undefined
-  const negative = verdict?.grade === 'cooked' || !!unresolved
+  const negative = verdict?.grade === 'cooked'
+  const retest = unresolved?.checkLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)
+  const approved = !unresolved && (verdict?.grade === 'cooking' || verdict?.grade === 'simmering')
   const speedOnly = !r.checks.length && !r.checkLevel
   const title = speedOnly ? rate(r.decode) + ' tokens/s' : grades[verdict?.grade ?? 'ungraded']
   const label = r.checkLevel ? tests[r.checkLevel].title + ' chat test' : 'Writing speed'
@@ -77,16 +78,19 @@ export function result(r: Run, previousFailure?: Run): string {
     <button class="link" data-action="home">${icon('back')}Home</button>
     <div class="result-body">
       <div>
-        <p class="kicker">${esc(r.title)} · ${label}</p>
+        <p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${label}</p>
         <h1>${unresolved ? 'More to check' : title}</h1>
         <p class="reason">${unresolved
-          ? `This test passed. A previous ${tests[unresolved.checkLevel!].title} test failed. Run it again to check the missing answers.`
+          ? (unresolved.at >= r.at
+            ? 'A failed test has the same or a later date. Check the computer clock before retesting.'
+            : `This test passed. The failed ${tests[unresolved.checkLevel!].title} test covered more questions. Repeat it before relying on this setup.`)
           : esc(explanation(r))}</p>
         ${unresolved ? `<button class="link" data-action="record" data-id="${esc(unresolved.id)}">See the earlier failure ${icon('next')}</button>` : ''}
         <p class="note">Saved ${time(r.at)}. The model is unloaded.</p>
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}
-          <button class="${negative ? 'link' : 'primary'}" data-action="chat">${negative ? 'Try it in chat' : 'Use this model'}</button>
+          ${retest ? `<button class="primary" data-action="retest" data-value="${retest}">Review ${tests[retest].title} retest</button>` : ''}
+          <button class="${negative || retest ? 'link' : 'primary'}" data-action="chat">${approved ? 'Use this model' : 'Try it in chat'}</button>
           <button class="link" data-action="record">Test details ${icon('next')}</button>
         </div>
       </div>

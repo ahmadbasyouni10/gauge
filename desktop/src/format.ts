@@ -78,6 +78,7 @@ export function blocked(home: Home): string | null {
     case 'vcRuntime': return 'Install the Microsoft Visual C++ v14 x64 Redistributable, then check again. No files have been downloaded.'
     case 'vulkanDriver': return 'The Vulkan driver is missing. Update the graphics driver or use your processor.'
     case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
+    case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
     case 'runtimeUnavailable': return 'No verified version of llama.cpp is available for this system.'
     case 'gpu': return `This needs about ${size(s.gpuNeeded + s.reserveGpu)} of graphics memory with room for the display. ${size(gpu?.free ?? null)} is free. Close other apps and check again.`
     case 'memory': return `This needs about ${size(s.ramNeeded + s.reserveRam)} including spare memory. ${size(m.ramAvailable)} is free. Close other apps and check again.`

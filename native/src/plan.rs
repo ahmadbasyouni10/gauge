@@ -355,6 +355,14 @@ fn select(
     })
 }
 
+pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result<Option<Run>> {
+    let (_, mut answers) = evidence::read(db, &h.machine, std::slice::from_ref(&h.setup))?;
+    Ok(answers.remove(&h.setup.model.id).filter(|r| {
+        r.verdict
+            .is_some_and(|v| v.reason == crate::verdict::Reason::Failed)
+    }))
+}
+
 pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32>) -> Setup {
     let candidate = if manual == Some(0) {
         None

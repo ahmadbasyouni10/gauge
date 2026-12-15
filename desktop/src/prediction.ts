@@ -14,6 +14,7 @@ export function revisedBlock(h: Home, m: Machine): string | null {
     if (!adapter || (s.gpuNeeded && adapter.free == null)) return 'gpuUnknown'
     if (s.gpuNeeded + s.reserveGpu > (adapter.free ?? 0)) return 'gpu'
   }
+  if (h.machine.apps.length !== m.apps.length || h.machine.apps.some(app => !m.apps.includes(app))) return 'apps'
   if (m.diskAvailable == null) return s.modelBytes || s.runtimeBytes ? 'diskUnknown' : null
   if (s.diskNeeded > m.diskAvailable) return 'disk'
   return null
