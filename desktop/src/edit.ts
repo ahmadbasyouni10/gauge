@@ -134,7 +134,7 @@ function waiting(root: HTMLElement, cancel: () => void, stopping = false) {
 
 // Reconnect after the window reloaded or a reply was interrupted. No
 // client text is available through the status channel.
-export function reconnect(root: HTMLElement, status: EditStatus, done: () => void) {
+export function reconnect(root: HTMLElement, status: EditStatus, done: (releasedId: string) => void) {
   const controls = waiting(root, () => void api.stopEdit(status.editId).then(controls.confirm, controls.failed), status.stopping)
   const current = root.firstElementChild
   const poll = async () => {
@@ -142,7 +142,7 @@ export function reconnect(root: HTMLElement, status: EditStatus, done: () => voi
     try {
       const state = await api.editStatus()
       if (current !== root.firstElementChild) return
-      if (!state) { done(); return }
+      if (!state) { done(status.editId); return }
       if (state.editId !== status.editId) { reconnect(root, state, done); return }
       if (state.stopping) controls.confirm()
     } catch {
@@ -204,11 +204,15 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
       if (!suggestion.text) return retry('The tool returned an empty answer.')
       review(root,row,snippet.source,suggestion)
     } catch (e) {
+      // Only this window has the draft, and only for its own reservation.
+      const released = (releasedId: string) => releasedId === id
+        ? retry('The edit ended without a suggestion. Your draft is still here.')
+        : done()
       try {
         const running = await api.editStatus()
-        if (running) return reconnect(root, running, done)
+        if (running) return reconnect(root, running, released)
       } catch {
-        if (id) return reconnect(root, {editId:id,stopping:false}, done)
+        if (id) return reconnect(root, {editId:id,stopping:false}, released)
       }
       retry(cancelled ? 'Edit cancelled. No suggestion was kept.' : String(e))
     }

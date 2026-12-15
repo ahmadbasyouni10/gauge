@@ -427,7 +427,7 @@ test('cancelling before reservation sends no code, cancelling after dispatch dro
   assert.deepEqual(await calls(page,'stop'),[])
 })
 
-test('a stale pairing, failed client or interrupted reply never becomes a proposed edit', async t => {
+test('a stale pairing or failed client never becomes a proposed edit', async t => {
   const {page,source,submit,reply,capture} = await editor(t)
   const draft = 'export const present = xs => xs.filter(Boolean)'
   await source.fill(draft)
@@ -452,12 +452,56 @@ test('a stale pairing, failed client or interrupted reply never becomes a propos
     assert.equal(await source.inputValue(),draft)
   }
   await capture('coding-edit-error-fixture')
+})
+
+test('a lost reply restores this edit’s draft only after release and needs fresh consent', async t => {
+  const {page,source,request,submit,reply} = await editor(t,true)
+  const allow = page.getByRole('checkbox')
+  const storage = () => page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))
+  const before = await storage()
+  const snippet = {source:'export const keep = xs => xs.filter(Boolean)\n',instruction:'Keep zero and false.'}
+  await source.fill(snippet.source)
+  await request.fill(snippet.instruction)
+  await allow.check()
   await submit.click()
   await reply('reserve_edit','edit-10')
   await page.evaluate(()=>{window.pendingEdit={editId:'edit-10',stopping:true}})
   await reply('suggest','Lost reply',true)
   await page.getByText(/Stopping the local tool/).waitFor()
   assert.equal(await page.locator('textarea').count(),0)
+  assert.equal(await page.locator('.change').count(),0)
+  assert.equal(await page.locator('.decision').count(),0)
+  await page.evaluate(()=>{window.pendingEdit=null})
+  await page.getByText(/ended without a suggestion/).waitFor()
+  assert.equal(await source.inputValue(),snippet.source)
+  assert.equal(await request.inputValue(),snippet.instruction)
+  assert.equal(await allow.isChecked(),false)
+  assert.equal(await page.locator('.change').count(),0)
+  assert.equal(await storage(),before)
+  await submit.click()
+  assert(await allow.evaluate(el=>el.validity.valueMissing))
+  assert.equal((await calls(page,'reserve_edit')).length,1)
+  assert.deepEqual(await calls(page,'suggest'),[
+    {editId:'edit-10',target:{study:studyId,pair,allowMapped:true},snippet}])
+})
+
+test('a different edit taking over recovery returns Home without restoring the earlier draft', async t => {
+  const {page,source,submit,reply,cancel} = await editor(t)
+  await source.fill('export const oldDraft = true')
+  await submit.click()
+  await reply('reserve_edit','edit-first')
+  await page.evaluate(()=>{
+    window.pendingEdit = {then(_,reject) {
+      window.pendingEdit = {editId:'edit-first',stopping:true}
+      reject(new Error('Lost the edit status'))
+    }}
+  })
+  await reply('suggest','Lost reply',true)
+  await page.getByText(/Stopping the local tool/).waitFor()
+  await page.evaluate(()=>{window.pendingEdit={editId:'edit-next',stopping:false}})
+  await cancel.waitFor()
   await page.evaluate(()=>{window.pendingEdit=null})
   await page.locator('.decision').waitFor()
+  assert.equal(await page.locator('textarea,.change').count(),0)
+  assert.equal((await calls(page,'suggest')).length,1)
 })
