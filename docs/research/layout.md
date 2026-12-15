@@ -21,6 +21,8 @@ These numbers describe file storage. Actual resident memory depends on mapping, 
 
 ## Reproduction check
 
-For [Qwen4 35B IQ3_XXS](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/5ad37d0645bfce69cab202c1077fad1243e25bed), the comparison target supplied on 15 December 2026 for the second shard is 192 bytes before the data and 21,760,487,424 payload bytes. Together they match the 21,760,487,616 bytes pinned in the catalog.
+On 15 December 2026 UTC, full reads of 13 local file sets produced [four reviewed records](../../native/data/layouts.json). The other nine had tied weights or tensor groups the extractor could not place. Their estimates use the proportional fallback. The Qwen4 second shard contained a 192-byte header and 21,760,487,424 bytes in one tensor. [The publisher](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) explains how the loader maps this table.
 
-Run `node --test test/layout.test.mjs` for the [offline fixtures](../../test/layout.test.mjs). The split fixture uses a 192-byte second header and a 96-byte payload. It verifies the CLI result and rejects a change to the final byte. Real weights require a separate run.
+The [earlier Windows recording](../../desktop/spec/recorded-splits.json) is a separate check. With 33 of 33 layers on the RTX 3060, Qwen3.5 9B Q4_K_M reported **4,861.28 MiB** of GPU model buffers. Counting the entire file would predict 5,417.37 MiB. Summing this file’s output and 32 blocks gives 4,861.2832 MiB. Another 545.625 MiB stayed on the host. Neither figure includes the context cache, other GPU programs or all allocations inside the driver. One match at full placement does not calibrate another model, split, backend or runtime.
+
+Run `node --test test/layout.test.mjs` for the [offline checks](../../test/layout.test.mjs). The synthetic split uses a 192-byte second header and a 96-byte payload. It verifies the CLI result and rejects a change to the final byte.

@@ -4,7 +4,7 @@ The recommendation chooses a file to try. A speed result says how quickly the mo
 
 ## What gets compared
 
-[The planner](../../native/src/plan.rs) reads one machine snapshot, the bundled catalog, local file locations and saved runs. It makes no network requests. Counts on Home are file variants across the catalog. A split model counts once. Home chooses from chat models unless the operator explicitly selected a file.
+[The planner](../../native/src/plan.rs) reads one machine snapshot, the last reviewed local catalog, local file locations and saved runs. It makes no network requests. Explore counts file choices across the catalog. A split model counts once. Home chooses from chat models unless the operator explicitly selected a file.
 
 [The comparison](../../native/src/plan/evidence.rs) first checks fit, then correctness, then the requested preference. A passing check wins over an untested setup, which wins over a failed one. Among otherwise equal candidates, prefer room to load before comparing speed. All three can be tested again. An explicit selection keeps its file identity even when the setup is blocked.
 
@@ -22,17 +22,17 @@ The default thread count is half the available threads, rounded up and capped at
 - **This file.** Match every ordered SHA-256, the processor name and, for accelerated runs, a GPU name on this computer. Show the latest zero-depth speed test for that file, including an older `llama-bench` run. This lets a previous test stay visible after changing settings.
 - **This setup.** For a ranking comparison, require all 128 generated tokens, no contradiction from any reported layer count, the desktop writing protocol, runtime build, backend, selected GPU, quantization, context length, cache format, processor threads, layer placement and CPU expert count. Read the last actual check separately from the last speed test. A new speed-only run cannot erase a known failure. Rates also require the same coarse application categories. Apps with the same label can use different amounts of memory.
 
-The current evidence window is the latest 500 stored rows. Matching a hardware name does not establish the same clock settings, driver or power limit. A long-context run, an agent score or another quantization cannot silently become a chat speed measurement.
+The visible history and speed comparisons cover the latest 500 rows. The planner checks older answer failures as well. Matching a hardware name does not establish the same clock settings, driver or power limit. A long-context run, an agent score or another quantization cannot silently become a chat speed measurement.
 
 ## What fits
 
 - Use one distinguishable accelerator with the most reported free memory. Different adapters' memory is never added together. When two cards have the same runtime name, the runner cannot safely choose between them by that name. If no usable adapter remains, Auto quotes the processor.
 - A manual choice of zero GPU layers always quotes the CPU build and no GPU. Apple silicon uses a shared Metal and CPU package. Shared memory is counted once.
-- For a dedicated GPU, subtract a 768 MiB display reserve, a 768 MiB runtime estimate and the context cache from current free graphics memory. With the extra-app option, the display reserve becomes 2 GiB. Allocate a proportional number of transformer blocks and one output layer from the remaining budget. The GPU estimate includes the whole cache. The unplaced bytes and 384 MiB of workspace count against system memory.
+- For a dedicated GPU, subtract a 768 MiB display reserve, a 768 MiB runtime estimate and the context cache from current free graphics memory. With the extra-app option, the display reserve becomes 2 GiB. On [reviewed CUDA files](layout.md), allocate the output first and then blocks in reverse order using the measured file spans. Other files divide the bytes into equal shares. The GPU estimate includes the whole cache. The unplaced bytes and 384 MiB of workspace count against system memory.
 - When Windows loads onto a dedicated GPU, allow for the *possibility* that all file pages stay in system memory alongside the 384 MiB host buffers. If the full file, buffers and normal reserve would exceed available RAM, rank a roomy alternative higher and warn on Home. The system can reclaim backed pages. Treating every byte as permanently resident would reject viable configurations.
 - For CPU execution, allow 512 MiB of workspace. For shared GPU execution, allow 768 MiB. Both count the file and context cache once. System memory reserves one eighth of total RAM, bounded to 512 MiB through 2 GiB, or 3 GiB with the extra-app option.
 - The F16 cache estimate multiplies the context limit by the catalog's per-token KV bytes. Actual tensors have different sizes. Sparse models may map more data than they actively read. Counting the entire file can reject a workable split. This is an estimate and does not prove the runtime will allocate successfully.
-- Unknown free RAM blocks a launch. Insufficient disk blocks a write. Unknown free disk blocks a download. Include archive extraction and 64 MiB of free space in the budget. A busy graphics workload or a detected game pauses testing independently of fit.
+- Unknown free RAM blocks a launch. Insufficient disk blocks a write. Unknown free disk blocks downloads and temporary copies. Include archive extraction and 64 MiB of free space in the budget. A busy graphics workload or a detected game pauses testing independently of fit.
 
 ## Check the memory estimate against a recording
 

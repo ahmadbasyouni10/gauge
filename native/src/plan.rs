@@ -16,7 +16,9 @@ use std::{
 pub(crate) mod bundled;
 mod evidence;
 mod explore;
+mod layout;
 pub use explore::{Explore, explore};
+pub use layout::LayoutNote;
 mod prerequisites;
 mod projection;
 mod simulation;
@@ -116,6 +118,9 @@ pub struct Setup {
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
+    /// Present when a reviewed tensor list informed the dedicated GPU split.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LayoutNote>,
     /// File-backed pages can remain in host memory while a separate GPU loads.
     /// This is a planning scenario, not a required permanent allocation.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -430,11 +435,8 @@ pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result<Option<Run>> 
 }
 
 pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32>) -> Setup {
-    let candidate = if manual == Some(0) {
-        None
-    } else {
-        adapter(machine)
-    };
+    let adapter = adapter(machine);
+    let candidate = if manual == Some(0) { None } else { adapter };
     let threads = match c.priority {
         Priority::Quiet => machine.threads.div_ceil(4).clamp(1, 4),
         _ => machine.threads.div_ceil(2).clamp(1, 12),
@@ -453,6 +455,9 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         .unwrap_or_default()
         .saturating_sub(reserve_gpu + gpu_overhead + kv);
     let max = v.layers + 1;
+    let layout = adapter
+        .filter(|g| !machine.unified && g.backend == "cuda")
+        .and_then(|_| layout::reviewed(v));
     let auto = if candidate.is_none() {
         0
     } else if machine.unified {
@@ -468,6 +473,8 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         } else {
             max
         }
+    } else if let Some(cost) = layout {
+        cost.fit(budget)
     } else if weights <= budget {
         max
     } else {
@@ -476,9 +483,12 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
     let layers = manual.unwrap_or(auto).min(max);
     let gpu = candidate.filter(|_| layers > 0);
     let backend = gpu.map_or("cpu", |g| g.backend.as_str());
-    // Per-layer sizes vary. Reserve the entire KV estimate once. Count
-    // all experts as resident until a measured working set is available.
-    let placed = weights * u64::from(layers) / u64::from(max);
+    // Retain the full host-side allowance for mapped pages. An unreviewed
+    // file gets the size-based approximation, never another file’s layout.
+    let placed = layout.map_or_else(
+        || weights * u64::from(layers) / u64::from(max),
+        |cost| cost.bytes(layers),
+    );
     let (gpu_needed, ram_needed) = if layers == 0 {
         (0, weights + kv + 512 * MIB)
     } else if machine.unified {
@@ -518,6 +528,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         disk_needed: 0,
         gpu_needed,
         ram_needed,
+        layout: layout.map(|cost| cost.note()),
         loading_ram: (machine.platform == "windows" && gpu_needed > 0)
             .then_some(weights + 384 * MIB),
         reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },

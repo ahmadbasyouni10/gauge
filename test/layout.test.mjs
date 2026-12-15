@@ -1,11 +1,26 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { layout } from '../tools/catalog/layout.mjs'
+
+test('the 9B CUDA weight estimate agrees with the recorded loader at full placement', () => {
+  const read = path => JSON.parse(readFileSync(new URL(path,import.meta.url)))
+  const {setup} = read('../desktop/spec/recorded-splits.json')
+  const {layouts} = read('../native/data/layouts.json')
+  const record = layouts.find(r => r.identity === setup.last.identity)
+  const observed = setup.last.trace.modelBuffers
+  assert.equal(setup.last.layers, record.blocks.length + 1)
+  const placed = record.blocks.reduce((sum,n)=>sum+n,record.output)
+  const mib = 1024**2
+  // The loader emits these values to two decimals.
+  assert(Math.abs(observed.deviceMib - placed/mib) <= 0.005)
+  assert(Math.abs(observed.hostMib - record.host/mib) <= 0.0051)
+  assert.equal(placed + record.host + record.header, setup.model.files[0].bytes)
+})
 
 function uint(n, size = 4) {
   const bytes = Buffer.alloc(size)
