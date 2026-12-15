@@ -85,11 +85,13 @@ export function benchmarks(root, { state, snapshot, icon, esc, launch, newRun })
       ${
         snapshot
           ? `<p>Run Gauge.cmd on the target computer to use live controls. This offline viewer can import a saved result.</p>${launch}`
-          : !support
-            ? `<p>The integrated runner requires Windows, PowerShell and a local llama-bench runtime. Use the Rust CLI with your own build, then import the result.</p>`
-            : !available.length
-              ? `<p>Place a GGUF file in the LocalAI folder beside the project to enable the runner.</p><a href="#models" class="btn">Explore models</a>`
-              : `<label>Local model<select id="targetModel">${available.map((m) => `<option>${esc(m)}</option>`).join('')}</select></label><button class="primary" id="configure">${icon('sliders-horizontal')}Configure test</button>`
+          : machine?.preview
+            ? '<p>Preview mode disables benchmark controls. Run the standard app to start tests, or import a saved result below.</p>'
+            : !support
+              ? `<p>The integrated runner requires Windows, PowerShell and a local llama-bench runtime. Use the Rust CLI with your own build, then import the result.</p>`
+              : !available.length
+                ? `<p>Place a GGUF file in the LocalAI folder beside the project to enable the runner.</p><a href="#models" class="btn">Explore models</a>`
+                : `<label>Local model<select id="targetModel">${available.map((m) => `<option>${esc(m)}</option>`).join('')}</select></label><button class="primary" id="configure">${icon('sliders-horizontal')}Configure test</button>`
       }
       <button data-do="import">${icon('upload')}Import result</button>`
       }

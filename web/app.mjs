@@ -180,7 +180,9 @@ function sidebar() {
             : state.chat === 'stopped'
               ? ''
               : esc(state.chat)
-  const markup = `<div class="row">${control}</div>`
+  const markup = state.preview
+    ? '<span class="badge">Preview</span>'
+    : `<div class="row">${control}</div>`
   if ($('server').dataset.last !== markup) {
     $('server').innerHTML = markup
     $('server').dataset.last = markup
@@ -623,7 +625,7 @@ function research() {
               `<div><label><input type="checkbox" ${i < 3 ? 'checked' : ''} aria-label="Include ${esc(r.name)}"><span class="grow"><a class="link" href="${esc(r.url)}" target="_blank" rel="noreferrer">[${i + 1}] ${esc(r.name)} ${icon('external-link')}</a><p>${esc(r.summary || num(r.downloads, 0) + ' downloads · GGUF repository')}</p></span></label></div>`,
           )
           .join('') || 'No matches. Try a shorter phrase.'
-      ask.hidden = !rows.length
+      ask.hidden = !rows.length || !!state?.preview || !!snapshot
     } catch (error) {
       results.textContent = error.message
     } finally {

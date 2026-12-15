@@ -3,6 +3,26 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { dashboard } from '../server/app.mjs'
 
+test('preview permits metadata but rejects runtime controls even with a valid session', async (t) => {
+  const server = dashboard({ preview: true }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const token = (await (await fetch(origin)).text()).match(
+    /<meta name="session" content="([0-9a-f]+)"/,
+  )[1]
+  const post = (name) =>
+    fetch(origin + '/api/' + name, {
+      method: 'POST',
+      headers: { origin, 'X-Gauge': token },
+      body: '{}',
+    })
+  assert.equal((await post('tools')).status, 200)
+  for (const name of ['run', 'cancel', 'stop', 'start', 'ask', 'unknown']) {
+    assert.equal((await post(name)).status, 403)
+  }
+})
+
 test('live dashboard loads local assets and confines metadata actions to the browser session', async (t) => {
   const server = dashboard().listen(0, '127.0.0.1')
   await once(server, 'listening')

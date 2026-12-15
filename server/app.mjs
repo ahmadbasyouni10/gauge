@@ -103,11 +103,11 @@ async function action(path, data, signal) {
   }
 }
 
-export function dashboard() {
-  return createServer(handle)
+export function dashboard({ preview = false } = {}) {
+  return createServer((req, res) => handle(req, res, preview))
 }
 
-async function handle(req, res) {
+async function handle(req, res, preview) {
   const origin = 'http://127.0.0.1:' + req.socket.localPort
   const send = (code, body, type = 'application/json') => {
     res.writeHead(code, {
@@ -125,8 +125,11 @@ async function handle(req, res) {
     const path = new URL(req.url, origin).pathname
     if (req.method === 'GET') {
       if (path === '/api/progress') return send(200, getProgress())
-      if (path === '/api/state' || path === '/api/status')
-        return send(200, { ...(await machine()), busy, task, progress: getProgress() })
+      if (path === '/api/state' || path === '/api/status') {
+        const state = { ...(await machine()), busy, task, progress: getProgress(), preview }
+        if (preview) state.capabilities = { ...state.capabilities, chat: false, benchmark: false }
+        return send(200, state)
+      }
       if (path === '/api/history') return send(200, await history(join(root, 'runs')))
       const file = path === '/' ? 'index.html' : path.slice(1)
       const type = types[file.split('.').pop()]
@@ -137,6 +140,8 @@ async function handle(req, res) {
     }
     if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-gauge'] !== token)
       return send(403, { error: 'Session expired. Reload this page.' })
+    if (preview && !['/api/tools', '/api/inspect', '/api/discover', '/api/revisions'].includes(path))
+      return send(403, { error: 'Preview mode disables chat and benchmark controls.' })
     let body = ''
     for await (const piece of req) {
       body += piece
@@ -153,5 +158,7 @@ async function handle(req, res) {
 }
 
 if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
-  dashboard().listen(4317, '127.0.0.1', () => console.log('Gauge  http://127.0.0.1:4317'))
+  const preview = process.argv.includes('--preview')
+  const port = preview ? 4318 : 4317
+  dashboard({ preview }).listen(port, '127.0.0.1', () => console.log('Gauge  http://127.0.0.1:' + port))
 }
