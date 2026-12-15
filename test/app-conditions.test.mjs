@@ -93,3 +93,37 @@ test('the WSL storage comparison uses the same file, setup and outcomes on both 
   assert.ok(guide.includes((volume.stage.bytes / 2**30).toFixed(2)+' GiB'))
   assert.ok(guide.includes((volume.stage.copySeconds+volume.stage.verifySeconds).toFixed(2)+' seconds'))
 })
+
+test('native Windows timings preserve all trials and distinguish the separately observed encoder',()=>{
+  const text = read('docs/research/apps-windows.json')
+  const win = JSON.parse(text)
+  assert.equal(createHash('sha256').update(text).digest('hex'),
+    '4b64781b5ead28b90249d360c7cefaa3271f446284d2f213d5d230913b05d2f3')
+  assert.equal(win.os,'windows')
+  assert.deepEqual(Object.keys(win),Object.keys(study))
+  for (const key of ['title','quant','identity','method','backend','cpu','gpu','threads','layers',
+    'cpuExperts','context','cache','depth','prompt','output','repeats','checkLevel','driver',
+    'vramBytes','videoSha256','checks']) assert.deepEqual(win[key],study[key])
+  assert.equal(win.runs.map(r=>r.mode).join(''),'ABBABAAB')
+  assert.equal(new Set(win.runs.map(r=>r.inputSha256)).size,8)
+  for (const row of win.runs) {
+    fields(row,`atUtc mode apps encoderCpuMs inputSha256 outcomes loadMs firstMs prefill decode
+      elapsedMs checkMs temperature ramAvailable vramFree`)
+    assert.deepEqual(row.outcomes,[true,false,true])
+    assert.deepEqual(row.apps,['browser'])
+    assert.ok(row.mode==='B' ? row.encoderCpuMs>0 : row.encoderCpuMs===null)
+    assert.ok(row.elapsedMs>row.loadMs+row.firstMs+row.checkMs)
+  }
+  const section=notes.split('## Windows with a browser open')[1].split('## ')[0]
+  const byMode = ['A','B'].map(mode=>win.runs.filter(row=>row.mode===mode))
+  for (const key of ['decode','prefill','loadMs','firstMs','elapsedMs','temperature']) {
+    const pairs=byMode.map(rows=>rows.map(r=>r[key]).sort((a,b)=>a-b))
+    const digits=['decode','prefill'].includes(key) ? 2 : 1
+    const cells=pairs.map(([,lo,hi])=>((lo+hi)/2).toFixed(digits))
+    assert.ok(section.includes('| '+cells.join(' | ')+' |'),key)
+    if (key==='decode') {
+      const limits=pairs.map(([lo,,,hi])=>lo.toFixed(2)+'–'+hi.toFixed(2))
+      assert.ok(section.includes('| '+limits.join(' | ')+' |'))
+    }
+  }
+})

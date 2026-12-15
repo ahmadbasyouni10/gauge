@@ -1,0 +1,218 @@
+{
+  "title": "Qwen3.5 9B",
+  "quant": "Q4_K_M",
+  "identity": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+  "method": "llama-server · writing v1",
+  "build": "b13171-win-cuda",
+  "backend": "cuda",
+  "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "threads": 8,
+  "layers": 33,
+  "cpuExperts": 0,
+  "context": 4096,
+  "cache": "f16",
+  "depth": 0,
+  "prompt": 45,
+  "output": 128,
+  "repeats": 1,
+  "checkLevel": "quick",
+  "os": "windows",
+  "driver": "621.24",
+  "ramBytes": 33408315392,
+  "vramBytes": 12884901888,
+  "cliSha256": "d7fe88e3372fd10ee375eba5eda35b63df339ea7f2adce1105f39cc400b02606",
+  "encoderSha256": "7ccd7bbff94976033f130c802c5aa40801f640d0e7dfb7de12984e88133f329b",
+  "videoSha256": "ba72028c090333ab88bed499fd2d8bb556f4b5c7544878941296f4604e8201f4",
+  "checks": [
+    "Chat follow-up",
+    "Follow instructions",
+    "Extract JSON"
+  ],
+  "runs": [
+    {
+      "atUtc": "2026-12-15T12:52:29.385Z",
+      "mode": "A",
+      "apps": [
+        "browser"
+      ],
+      "encoderCpuMs": null,
+      "inputSha256": "05c48b1b1fa8175734bf5fdc536428a0d82bb9cdc154492240b20f6680100cac",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 2945,
+      "firstMs": 93,
+      "prefill": 487.9794397996031,
+      "decode": 53.76612666283389,
+      "elapsedMs": 10840,
+      "checkMs": 851,
+      "temperature": 58,
+      "ramAvailable": 17274826752,
+      "vramFree": 11415793664
+    },
+    {
+      "atUtc": "2026-12-15T12:52:44.103Z",
+      "mode": "B",
+      "apps": [
+        "browser"
+      ],
+      "encoderCpuMs": 5437.5,
+      "inputSha256": "1b1dd1be54ca708c32688485c7e38012c6317c059921778de352b12a88054ea3",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 2831,
+      "firstMs": 92,
+      "prefill": 495.6765985570304,
+      "decode": 53.53596626306731,
+      "elapsedMs": 10739,
+      "checkMs": 856,
+      "temperature": 60,
+      "ramAvailable": 17223389184,
+      "vramFree": 11453411328
+    },
+    {
+      "atUtc": "2026-12-15T12:52:58.818Z",
+      "mode": "B",
+      "apps": [
+        "browser"
+      ],
+      "encoderCpuMs": 4703.125,
+      "inputSha256": "3490239a38e27f0dfd393c46512f2248a040b89d116f5119c17df9359dec3393",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 2884,
+      "firstMs": 89,
+      "prefill": 514.697472263525,
+      "decode": 53.576980629179374,
+      "elapsedMs": 10839,
+      "checkMs": 856,
+      "temperature": 62,
+      "ramAvailable": 17355198464,
+      "vramFree": 11506954240
+    },
+    {
+      "atUtc": "2026-12-15T12:53:13.455Z",
+      "mode": "A",
+      "apps": [
+        "browser"
+      ],
+      "encoderCpuMs": null,
+      "inputSha256": "a9ba0e35a6558f48242e28b3cb2e9ed41c70b5073e182ac270625da5f6c7b514",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 2862,
+      "firstMs": 90,
+      "prefill": 508.5550256537757,
+      "decode": 53.53646275738076,
+      "elapsedMs": 10708,
+      "checkMs": 858,
+      "temperature": 63,
+      "ramAvailable": 17398620160,
+      "vramFree": 11511017472
+    },
+    {
+      "atUtc": "2026-12-15T12:53:28.029Z",
+      "mode": "B",
+      "apps": [
+        "browser"
+      ],
+      "encoderCpuMs": 2406.25,
+      "inputSha256": "c14dc05fd8826334e0d5aea94a7f6736bd32aac4b665dee9fb5732456199d166",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 2803,
+      "firstMs": 90,
+      "prefill": 507.465379584104,
+      "decode": 53.44254127279093,
+      "elapsedMs": 10680,
+      "checkMs": 856,
+      "temperature": 62,
+      "ramAvailable": 17564880896,
+      "vramFree": 11515342848
+    },
+    {
+      "atUtc": "2026-12-15T12:53:42.568Z",
+      "mode": "A",
+      "apps": [
+        "browser"
+      ],
+      "encoderCpuMs": null,
+      "inputSha256": "1bb858459080859de115ab5ea4f5156d825a99b3a027ec5a7ac9a0c20e305ead",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 2775,
+      "firstMs": 88,
+      "prefill": 517.5150079352302,
+      "decode": 54.00711533113166,
+      "elapsedMs": 10651,
+      "checkMs": 853,
+      "temperature": 61,
+      "ramAvailable": 17724940288,
+      "vramFree": 11429425152
+    },
+    {
+      "atUtc": "2026-12-15T12:53:57.139Z",
+      "mode": "A",
+      "apps": [
+        "browser"
+      ],
+      "encoderCpuMs": null,
+      "inputSha256": "22b6239f0db9da4804b3f11a760426baa833657581efd10d7721a4d68a2dba78",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 2779,
+      "firstMs": 89,
+      "prefill": 510.0074801097083,
+      "decode": 53.59296522702739,
+      "elapsedMs": 10653,
+      "checkMs": 858,
+      "temperature": 60,
+      "ramAvailable": 18090430464,
+      "vramFree": 11470123008
+    },
+    {
+      "atUtc": "2026-12-15T12:54:14.124Z",
+      "mode": "B",
+      "apps": [
+        "browser"
+      ],
+      "encoderCpuMs": 4234.375,
+      "inputSha256": "07dd748c7739dd61debf487cf3ad3d54092e8d53a9bc773bd109f95aaa70047d",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 4400,
+      "firstMs": 93,
+      "prefill": 491.9269324529663,
+      "decode": 53.66414107161797,
+      "elapsedMs": 13114,
+      "checkMs": 853,
+      "temperature": 58,
+      "ramAvailable": 18021048320,
+      "vramFree": 11426017280
+    }
+  ]
+}

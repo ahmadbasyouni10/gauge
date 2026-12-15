@@ -48,6 +48,26 @@ ffmpeg -nostdin -loglevel error -hide_banner -readrate 1 -stream_loop -1 -thread
   -threads 1 -deadline realtime -cpu-used 8 -crf 36 -b:v 0 -f webm -y /dev/null
 ```
 
+## Windows with a browser open
+
+On the same RTX 3060 on 15 December 2026 UTC, Windows kept reporting the browser group. Four Quick tests ran with that group present. Four others added a controlled, one-thread video encode. The writing ranges overlap. This experiment tells us what adding the encode cost while a browser was open. We never tried the browser closed on Windows.
+
+| Windows measurement | Browser present | Also encoding |
+| --- | ---: | ---: |
+| Writing, tokens/s | 53.68 | 53.56 |
+| Range of writing speeds, tokens/s | 53.54–54.01 | 53.44–53.66 |
+| Reading the prompt, tokens/s | 509.28 | 501.57 |
+| First token after loading, ms | 89.5 | 91.0 |
+| Server startup through readiness, ms | 2820.5 | 2857.5 |
+| Whole local test, ms | 10680.5 | 10789.0 |
+| GPU after writing, °C | 60.5 | 61.0 |
+
+These are medians apart from the ranges. [All eight records](apps-windows.json) use the same order as the Linux study. We kept the final run with its 4.4 second startup. The model missed the same instruction in all eight. Each test wrote 128 tokens with 33 confirmed GPU layers. Same file, cache, context, thread count, driver and video as above, with the Windows CUDA build. A new private profile kept the experiment out of personal results. A second lock covered the normal profile. No weight transfer.
+
+Windows Application Control declined the unsigned comparison installer on this PC. We left that policy alone and used the [installed CLI at 629545a](https://github.com/ahmadbasyouni10/gauge/commit/629545a). That build recorded the browser but did not recognize the encoder’s Windows executable name. We recorded the extra process ourselves. Mode A has no added encoder. Mode B starts FFmpeg three seconds before the quote, uses the options above with `NUL` as the output, checks the child is still running throughout the test and records its CPU time before stopping it. Both modes wait three seconds. The group on the quote, the saved result and a fresh quote after each test agreed. Gauge cannot infer the number of tabs or what they were doing.
+
+These samples lack the newer in-app activity record. They remain a separate experiment. The measurement does not predict performance during a game, or isolate an OS effect across builds. The [automated comparison](../../test/app-conditions.test.mjs) sorts each group separately and checks the table against the individual records.
+
 ## A different question
 
 For the [storage comparison](storage.md), the apps stayed the same and the file location changed. This affected the time before the answer far more than the writing rate in this experiment. Keep these results separate when deciding whether to close a browser.
