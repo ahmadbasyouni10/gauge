@@ -312,8 +312,12 @@ fn send(
         .map_err(|e| e.to_string())
 }
 
-// Record the first enabled offer in the very process that will click it.
-// Only the package harness requests this marker in a fresh test profile.
+// Only the package harness requests this marker in a separate profile.
+fn recording_requested(mode: &str) -> bool {
+    std::env::var_os("GAUGE_RECORD_FIRST_OFFER").is_some_and(|v| v == mode)
+        && std::env::var_os("GAUGE_HOME").is_some_and(|v| !v.is_empty())
+}
+
 fn mark_ready(app: &Desktop) -> Option<()> {
     use std::{io::Write, time::SystemTime};
     let dir = app.profile.as_ref().ok()?;
@@ -334,7 +338,16 @@ fn rendered(
     display: Option<display::Report>,
 ) -> Option<&'static str> {
     match app.smoke {
-        Smoke::Off => (),
+        Smoke::Off => {
+            // A normal Start menu launch stays open. Never click or exit here.
+            if ready
+                && !completed
+                && recording_requested("shortcut")
+                && std::env::args_os().len() == 1
+            {
+                let _ = mark_ready(&app);
+            }
+        }
         _ if !ready => {
             let status = app.worker.status();
             let code = match reason.as_deref() {
@@ -369,10 +382,7 @@ fn rendered(
             handle.exit(code)
         }
         Smoke::Home | Smoke::Explore | Smoke::Trial | Smoke::DefaultTrial
-            if !completed
-                && std::env::var_os("GAUGE_RECORD_FIRST_OFFER").is_some_and(|v| v == "1")
-                && std::env::var_os("GAUGE_HOME").is_some_and(|v| !v.is_empty())
-                && mark_ready(&app).is_none() =>
+            if !completed && recording_requested("1") && mark_ready(&app).is_none() =>
         {
             handle.exit(20)
         }
