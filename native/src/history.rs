@@ -1,8 +1,8 @@
 //! One row per completed measurement. Imported rows retain their execution method.
 use crate::{
     catalog::{Catalog, Variant},
-    report::{Measurements, read_json},
-    trace::Trace,
+    report::{LIMIT as MAX_SUMMARY_BYTES, Measurements, read_json},
+    trace::{MemoryChange, Trace},
 };
 use anyhow::{Context, Result, ensure};
 use gauge_sensors::Machine;
@@ -16,6 +16,7 @@ use std::{
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const MAX_TRACE_BYTES: usize = 1024 * 1024;
+const LEGACY_REPLAY_LIMIT: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +52,10 @@ pub struct Run {
     pub checks: Vec<Check>,
     #[serde(default)]
     pub has_trace: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_change: Option<MemoryChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported_layers: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<Trace>,
 }
@@ -152,17 +157,27 @@ impl History {
 
     pub fn store(&self, run: &Run) -> Result<bool> {
         ensure!(run.valid(), "This test has no complete measurements.");
+        if let Some(trace) = &run.trace {
+            ensure!(trace.valid_for(run.output), "Invalid replay measurements.");
+        }
         let mut summary = run.clone();
         let trace = summary.trace.take();
         summary.has_trace = trace.is_some();
+        // An empty object in storage means the sensors were checked. Only
+        // older recordings omit this key and need a replay lookup on list.
+        summary.memory_change = trace.as_ref().map(Trace::memory_change);
+        summary.reported_layers = trace.as_ref().and_then(Trace::reported_layers);
         let encoded = serde_json::to_string(&summary)?;
+        ensure!(
+            encoded.len() <= MAX_SUMMARY_BYTES,
+            "Test summary exceeds the size limit."
+        );
         let tx = self.0.unchecked_transaction()?;
         let added = tx.execute(
             "INSERT INTO measurements VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING",
             params![run.id, i64::try_from(run.at)?, run.identity, encoded],
         )? == 1;
         if added && let Some(trace) = trace {
-            ensure!(trace.valid(), "Invalid replay measurements.");
             let payload = serde_json::to_string(&trace)?;
             ensure!(
                 payload.len() <= MAX_TRACE_BYTES,
@@ -179,16 +194,22 @@ impl History {
 
     pub fn trace(&self, id: &str) -> Result<Option<Trace>> {
         ensure!(!id.is_empty() && id.len() <= 280, "Invalid test ID.");
-        let payload: Option<String> = self.0.query_row(
-            "SELECT payload FROM traces WHERE measurement_id=?1 AND length(CAST(payload AS BLOB)) <= ?2",
-            params![id, MAX_TRACE_BYTES as i64],
-            |row| row.get(0),
-        ).optional()?;
+        let payload: Option<(String, u32)> = self
+            .0
+            .query_row(
+                "SELECT t.payload, json_extract(m.payload, '$.output')
+                 FROM traces t JOIN measurements m ON m.id = t.measurement_id
+                 WHERE t.measurement_id=?1 AND octet_length(t.payload) <= ?2
+                   AND octet_length(m.payload) <= ?3",
+                params![id, MAX_TRACE_BYTES as i64, MAX_SUMMARY_BYTES as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
         payload
-            .map(|data| {
+            .map(|(data, output)| {
                 let trace: Trace = serde_json::from_str(&data)
                     .map_err(|_| anyhow::anyhow!("Cannot read this replay."))?;
-                ensure!(trace.valid(), "Invalid replay measurements.");
+                ensure!(trace.valid_for(output), "Invalid replay measurements.");
                 Ok(trace)
             })
             .transpose()
@@ -196,20 +217,34 @@ impl History {
 
     pub fn list(&self) -> Result<Vec<Run>> {
         let mut stmt = self.0.prepare(
-            "SELECT payload, EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id)
+            "SELECT CASE WHEN octet_length(payload) <= ?1 THEN payload END, id,
+                    EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id)
              FROM measurements ORDER BY recorded_at DESC, id DESC LIMIT 500",
         )?;
-        let items = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
-        })?;
+        let mut items = stmt.query([MAX_SUMMARY_BYTES as i64])?;
+        let mut remaining = LEGACY_REPLAY_LIMIT;
         let mut out = Vec::new();
-        for data in items {
-            let (data, has_trace) = data?;
-            if let Ok(mut r) = serde_json::from_str::<Run>(&data)
+        while let Some(row) = items.next()? {
+            if let Ok(data) = row.get_ref(0)?.as_str()
+                && let Ok(mut r) = serde_json::from_str::<Run>(data)
                 && r.valid()
+                && row.get_ref(1)?.as_str().is_ok_and(|id| id == r.id)
             {
                 r.trace = None;
-                r.has_trace = has_trace;
+                r.has_trace = row.get(2)?;
+                if !r.has_trace {
+                    r.memory_change = None;
+                    r.reported_layers = None;
+                } else if r.memory_change.is_none() && remaining > 0 {
+                    // Best effort, newest first. A damaged replay must never
+                    // hide the original measurement or rewrite an old row.
+                    remaining -= 1;
+                    if let Ok(Some(trace)) = self.trace(&r.id) {
+                        r.memory_change = Some(trace.memory_change());
+                        r.reported_layers = trace.reported_layers();
+                    }
+                }
+                r.memory_change = r.memory_change.and_then(MemoryChange::measured);
                 out.push(r)
             }
         }
@@ -369,6 +404,8 @@ fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
             apps: vec![],
             checks: vec![],
             has_trace: false,
+            memory_change: None,
+            reported_layers: None,
             trace: None,
         })
     }
@@ -382,6 +419,128 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    fn recorded() -> Run {
+        let mut data: Value =
+            serde_json::from_str(include_str!("../../desktop/spec/recorded-splits.json")).unwrap();
+        serde_json::from_value(data["setup"]["last"].take()).unwrap()
+    }
+
+    #[test]
+    fn recorded_peaks_and_actual_placement_survive_without_loading_the_trace() {
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        let expected = json!({"ramBytes":5_853_208_576_u64, "vramBytes":5_520_715_776_u64});
+        assert!(db.store(&run).unwrap());
+        let saved: String =
+            db.0.query_row("SELECT payload FROM measurements", [], |r| r.get(0))
+                .unwrap();
+        let summary: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(summary["memoryChange"], expected);
+        assert_eq!(summary["reportedLayers"], 33);
+        assert!(summary.get("trace").is_none());
+
+        // Re-saving a summary without its recording cannot invent evidence.
+        run = db.list().unwrap().remove(0);
+        run.id.push_str("-no-trace");
+        run.at += 1;
+        assert!(db.store(&run).unwrap());
+        let item = serde_json::to_value(&db.list().unwrap()[0]).unwrap();
+        assert!(item.get("memoryChange").is_none() && item.get("reportedLayers").is_none());
+
+        db.0.execute(
+            "UPDATE measurements SET payload=payload || ?1 WHERE id=?2",
+            params![" ".repeat(MAX_SUMMARY_BYTES), run.id],
+        )
+        .unwrap();
+        assert_eq!(db.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn old_replay_lookups_are_bounded_and_never_rewrite_history() {
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        run.layers = 32;
+        for i in 0..=LEGACY_REPLAY_LIMIT {
+            run.at += 1;
+            run.id = format!("old-{i}");
+            db.store(&run).unwrap();
+        }
+        db.0.execute(
+            "UPDATE measurements SET payload=json_remove(payload,'$.memoryChange','$.reportedLayers')",
+            [],
+        ).unwrap();
+        // New rows without readings must not use up the old replay budget.
+        run.id = "new".into();
+        run.at += 1;
+        for s in &mut run.trace.as_mut().unwrap().samples {
+            s.ram_available = None;
+            s.vram_used = None;
+        }
+        db.store(&run).unwrap();
+        let rows = db.list().unwrap();
+        assert_eq!(rows.len(), LEGACY_REPLAY_LIMIT + 2);
+        assert!(rows[0].memory_change.is_none());
+        for old in &rows[1..=LEGACY_REPLAY_LIMIT] {
+            assert_eq!(
+                old.memory_change.as_ref().unwrap().ram_bytes,
+                Some(5_853_208_576)
+            );
+            assert_eq!((old.layers, old.reported_layers), (32, Some(33)));
+            assert!(old.trace.is_none());
+        }
+        let oldest = rows.last().unwrap();
+        assert!(oldest.memory_change.is_none() && oldest.reported_layers.is_none());
+        let saved: String =
+            db.0.query_row(
+                "SELECT payload FROM measurements WHERE id=?1",
+                [&rows[1].id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!saved.contains("memoryChange") && !saved.contains("reportedLayers"));
+
+        db.0.execute(
+            "UPDATE traces SET payload=payload || ?1 WHERE measurement_id=?2",
+            params![" ".repeat(MAX_TRACE_BYTES), rows[1].id],
+        )
+        .unwrap();
+        db.0.execute(
+            "UPDATE traces SET payload='{}' WHERE measurement_id=?1",
+            [&rows[2].id],
+        )
+        .unwrap();
+        let rows = db.list().unwrap();
+        assert_eq!(rows.len(), LEGACY_REPLAY_LIMIT + 2);
+        assert!(
+            rows[1..=2]
+                .iter()
+                .all(|r| r.memory_change.is_none() && r.reported_layers.is_none())
+        );
+        assert!(rows.last().unwrap().memory_change.is_none());
+    }
+
+    #[test]
+    fn token_count_must_match_the_run_when_saving_and_replaying() {
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        run.output -= 1;
+        assert!(db.store(&run).is_err());
+        assert!(db.list().unwrap().is_empty());
+        run.output += 1;
+        assert!(db.store(&run).unwrap());
+        assert!(db.trace(&run.id).unwrap().is_some());
+        db.0.execute(
+            "UPDATE traces SET payload=json_remove(payload,'$.tokenMs[0]')",
+            [],
+        )
+        .unwrap();
+        assert!(db.trace(&run.id).is_err());
+        assert_eq!(db.list().unwrap().len(), 1);
+    }
 
     #[test]
     fn replay_is_atomic_private_and_loaded_only_on_demand() {

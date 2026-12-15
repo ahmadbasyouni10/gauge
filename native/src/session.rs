@@ -502,6 +502,8 @@ fn measure(
         apps: machine.apps,
         checks: Vec::new(),
         has_trace: trace.is_some(),
+        memory_change: trace.as_ref().and_then(|t| t.memory_change().measured()),
+        reported_layers: trace.as_ref().and_then(|t| t.reported_layers()),
         trace,
     })
 }

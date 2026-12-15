@@ -80,7 +80,51 @@ pub struct Sample {
     pub unavailable: bool,
 }
 
+/// Independent peaks across all apps, relative to this recording's preflight.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ram_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vram_bytes: Option<u64>,
+}
+
+impl MemoryChange {
+    pub(crate) fn measured(self) -> Option<Self> {
+        (self.ram_bytes.is_some() || self.vram_bytes.is_some()).then_some(self)
+    }
+}
+
 impl Trace {
+    pub(crate) fn memory_change(&self) -> MemoryChange {
+        let Some((before, later)) = self.samples.split_first() else {
+            return MemoryChange::default();
+        };
+        MemoryChange {
+            ram_bytes: before
+                .ram_available
+                .zip(later.iter().filter_map(|s| s.ram_available).min())
+                .map(|(initial, low)| initial.saturating_sub(low)),
+            // A driver may also reserve VRAM. Compare only observed used bytes.
+            vram_bytes: before
+                .vram_used
+                .zip(later.iter().filter_map(|s| s.vram_used).max())
+                .map(|(initial, high)| high.saturating_sub(initial)),
+        }
+    }
+
+    pub(crate) fn reported_layers(&self) -> Option<u32> {
+        self.placement.as_ref().map(|p| p.gpu_layers)
+    }
+
+    pub(crate) fn valid_for(&self, output: u32) -> bool {
+        self.token_ms
+            .as_ref()
+            .is_none_or(|t| t.len() == output as usize)
+            && self.valid()
+    }
+
     pub(crate) fn valid(&self) -> bool {
         let arrivals = |a: &[u64]| {
             !a.is_empty()
@@ -400,6 +444,35 @@ mod tests {
         assert!(!enabled(Job::Test, Some(OsStr::new("0"))));
         assert!(enabled(Job::Test, None));
         assert!(enabled(Job::Test, Some(OsStr::new("1"))));
+    }
+
+    #[test]
+    fn missing_readings_are_distinct_from_measured_zero_increase() {
+        let mut trace: Trace = serde_json::from_value(json!({
+            "startedAt":1,"promptMs":15,"doneMs":30,"unified":false,"load":[],
+            "samples":[
+                {"ms":0,"busy":false,"ramAvailable":500,"vramUsed":80,"vramFree":110},
+                {"ms":10,"busy":false,"vramFree":100},
+                {"ms":30,"busy":false,"vramFree":90}
+            ],"deltaMs":[26,29],
+        }))
+        .unwrap();
+        assert!(trace.valid());
+        assert!(trace.memory_change().measured().is_none());
+        trace.samples[2].ram_available = Some(600);
+        assert_eq!(
+            serde_json::to_value(trace.memory_change()).unwrap(),
+            json!({"ramBytes":0})
+        );
+        trace.samples[0].ram_available = None;
+        trace.samples[1].ram_available = Some(400);
+        trace.samples[1].vram_used = Some(100);
+        assert_eq!(
+            serde_json::to_value(trace.memory_change()).unwrap(),
+            json!({"vramBytes":20})
+        );
+        trace.samples[0].vram_used = None;
+        assert!(trace.memory_change().measured().is_none());
     }
 
     #[test]
