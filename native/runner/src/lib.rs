@@ -2,9 +2,26 @@
 //!
 //! The caller verifies both paths and holds the inference lock for the server's
 //! entire lifetime. All callbacks run on the thread calling start or stream.
-use anyhow::{Result, bail};
+mod http;
+mod launch;
+mod port;
+mod process;
+mod stream;
+
+use anyhow::{Result, anyhow, ensure};
+use http::Endpoint;
+use launch::Diagnostics;
+use process::{Deadline, Owned};
 use serde_json::Value;
-use std::{path::PathBuf, process::Child, sync::atomic::AtomicBool};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
+};
 
 #[derive(Clone)]
 pub struct Launch {
@@ -49,35 +66,106 @@ pub struct Response {
 
 /// Dropping the session stops and reaps its child.
 pub struct Server {
-    child: Child,
+    child: Owned,
+    endpoint: Endpoint,
+    diagnostics: Diagnostics,
 }
 
-pub fn start(
-    _spec: &Launch,
-    _cancel: &AtomicBool,
-    _progress: &dyn Fn(Event),
-) -> Result<Server> {
-    bail!("Local runtime unavailable.")
+fn check_cancel(cancel: &AtomicBool) -> Result<()> {
+    ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
+    Ok(())
+}
+
+fn nonce() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| anyhow!("Cannot create a private session."))?;
+    Ok(format!("{:032x}", u128::from_le_bytes(bytes)))
+}
+
+pub fn start(spec: &Launch, cancel: &AtomicBool, progress: &dyn Fn(Event)) -> Result<Server> {
+    check_cancel(cancel)?;
+    let key = nonce()?;
+    let alias = format!("gauge-{}", nonce()?);
+    let mut cmd = launch::command(spec, cancel, &key, &alias)?;
+    check_cancel(cancel)?;
+    let mut child = Owned::launch(&mut cmd)?;
+    let diagnostics = Diagnostics::attach(&mut child)?;
+    let port = diagnostics.wait_for_port(&mut child, cancel, progress)?;
+    let mut server = Server {
+        child,
+        endpoint: Endpoint { port, key, alias },
+        diagnostics,
+    };
+    server.exchange(cancel, progress, 600, |endpoint, send| endpoint.ready(send))?;
+    Ok(server)
 }
 
 impl Server {
+    /// A cancelled or interrupted request ends the process. Recheck alive()
+    /// before reusing a session after an error.
     pub fn stream(
         &mut self,
-        _request: Value,
-        _cancel: &AtomicBool,
-        _progress: &dyn Fn(Event),
+        request: Value,
+        cancel: &AtomicBool,
+        progress: &dyn Fn(Event),
     ) -> Result<Response> {
-        bail!("Local runtime unavailable.")
+        check_cancel(cancel)?;
+        let payload = self.endpoint.payload(request)?;
+        self.exchange(cancel, progress, 900, move |endpoint, send| {
+            endpoint.chat(payload, send)
+        })
     }
 
     pub fn alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        self.child.alive()
     }
-}
 
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    // HTTP reads can be silent for a long prefill. Keep polling cancellation
+    // on the caller's thread and close the owned process to wake a blocked
+    // read. The bounded channel keeps slow callbacks from buffering a reply.
+    fn exchange<T: Send>(
+        &mut self,
+        cancel: &AtomicBool,
+        progress: &dyn Fn(Event),
+        seconds: u64,
+        work: impl FnOnce(&Endpoint, &dyn Fn(Event)) -> Result<T> + Send,
+    ) -> Result<T> {
+        check_cancel(cancel)?;
+        ensure!(self.alive(), "The local runtime has stopped.");
+        let endpoint = &self.endpoint;
+        let child = &mut self.child;
+        let diagnostics = &self.diagnostics;
+        thread::scope(|scope| {
+            let deadline = Deadline::seconds(seconds);
+            let (tx, rx) = mpsc::sync_channel(32);
+            let worker = thread::Builder::new().spawn_scoped(scope, move || {
+                work(endpoint, &|event| {
+                    let _ = tx.send(event);
+                })
+            })?;
+            let monitor = (|| -> Result<()> {
+                loop {
+                    check_cancel(cancel)?;
+                    deadline.check()?;
+                    diagnostics.poll(progress)?;
+                    ensure!(child.alive(), "The local runtime stopped unexpectedly.");
+                    match rx.recv_timeout(Duration::from_millis(40)) {
+                        Ok(event) => progress(event),
+                        Err(mpsc::RecvTimeoutError::Timeout) => (),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                    }
+                }
+            })();
+            drop(rx);
+            if monitor.is_err() {
+                child.stop();
+            }
+            monitor?;
+            let response = worker
+                .join()
+                .map_err(|_| anyhow!("Local request interrupted."))?;
+            check_cancel(cancel)?;
+            response
+        })
     }
 }
