@@ -22,6 +22,7 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   home: (choices: Choices) => call<Home>('home', { choices }),
+  rendered: (ready: boolean) => call<void>('rendered', { ready }),
   sample: () => call<Machine>('sample'),
   start: (h: Home, job: Job) => call<void>('start', { offer: {
     choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,

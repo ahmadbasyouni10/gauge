@@ -46,12 +46,22 @@ async function refresh(restoreFocus?: string) {
     home = h
     show('home', recommendation(h), !restoreFocus && turn !== 1)
     readings(h.machine, h.setup)
+    if (turn === 1) {
+      await document.fonts.ready
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const title = root.querySelector('h1')
+        const action = root.querySelector<HTMLButtonElement>('.primary')
+        const visible = title?.textContent === h.setup.model.title && !!action?.getBoundingClientRect().height
+        void api.rendered(visible)
+      }))
+    }
     if (restoreFocus) {
       root.querySelector<HTMLElement>(restoreFocus)?.focus({preventScroll: true})
       announce.textContent = `Recommendation updated. ${h.setup.model.title}.`
     }
   } catch (e) {
     if (turn === epoch) fail(e, true)
+    if (turn === 1 && window.__TAURI__) void api.rendered(false)
   }
 }
 
