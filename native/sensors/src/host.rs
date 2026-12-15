@@ -110,7 +110,7 @@ fn available_space(dir: &Path) -> Option<u64> {
 }
 
 #[cfg(windows)]
-pub(super) fn apps() -> Vec<String> {
+pub(super) fn apps() -> (Vec<String>, bool) {
     use windows::{
         Win32::System::Diagnostics::ToolHelp::{
             CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
@@ -124,38 +124,59 @@ pub(super) fn apps() -> Vec<String> {
     // initialized writable entry is used for each call with its size set.
     unsafe {
         let Ok(handle) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let snapshot = Owned::new(handle);
         let mut entry = PROCESSENTRY32W {
             dwSize: size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
-        let mut more = Process32FirstW(*snapshot, &mut entry).is_ok();
-        classes(std::iter::from_fn(|| {
-            if !more {
-                return None;
+        let mut first = true;
+        windows_apps(|| {
+            if first {
+                first = false;
+                Process32FirstW(*snapshot, &mut entry)?;
+            } else {
+                Process32NextW(*snapshot, &mut entry)?;
             }
             let end = entry
                 .szExeFile
                 .iter()
                 .position(|&c| c == 0)
                 .unwrap_or(entry.szExeFile.len());
-            let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
-            more = Process32NextW(*snapshot, &mut entry).is_ok();
-            Some(name)
-        }))
+            Ok(String::from_utf16_lossy(&entry.szExeFile[..end]))
+        })
     }
 }
 
+#[cfg(windows)]
+fn windows_apps(mut next: impl FnMut() -> windows::core::Result<String>) -> (Vec<String>, bool) {
+    use windows::Win32::Foundation::ERROR_NO_MORE_FILES;
+
+    // An interrupted walk can still identify a game or another engine.
+    // Keep those guards active, but never count a partial walk as complete.
+    let mut complete = false;
+    let (apps, usable) = classes(std::iter::from_fn(|| match next() {
+        Ok(name) => Some(name),
+        Err(error) => {
+            complete = error.code() == ERROR_NO_MORE_FILES.to_hresult();
+            None
+        }
+    }));
+    (apps, usable && complete)
+}
+
 #[cfg(not(windows))]
-pub(super) fn apps() -> Vec<String> {
+pub(super) fn apps() -> (Vec<String>, bool) {
     let mut system = System::new();
-    system.refresh_processes_specifics(
+    let refreshed = system.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
         ProcessRefreshKind::nothing().without_tasks(),
     );
+    if refreshed == 0 {
+        return (Vec::new(), false);
+    }
     classes(
         system
             .processes()
@@ -166,13 +187,16 @@ pub(super) fn apps() -> Vec<String> {
 
 // Only these constants may leave the process scan. Don't query paths,
 // command lines, window titles, environment variables, users or documents.
-fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> Vec<String> {
+fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> (Vec<String>, bool) {
     // Preserve that a second engine is present. The study controller owns
     // one server, so deduplicating every engine would hide outside load.
     let mut engine_seen = false;
-    names
+    let mut usable = false;
+    let apps = names
         .filter_map(|name| {
-            let lower = name.as_ref().to_ascii_lowercase();
+            let name = name.as_ref();
+            usable |= !name.is_empty();
+            let lower = name.to_ascii_lowercase();
             let exe = lower.strip_suffix(".exe").unwrap_or(&lower);
             match exe {
                 "cs2" | "dota2" | "r5apex" | "r5apex_dx12" | "valorant" | "fortniteclient-"
@@ -193,6 +217,10 @@ fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> Vec<String> {
                 "discord" | "discordcanary" | "teams" | "ms-teams" | "zoom" | "zoom.us" => {
                     Some("voice chat")
                 }
+                "spotify" | "applemusic" | "apple music" => Some("music"),
+                #[cfg(target_os = "macos")]
+                "music" => Some("music"),
+                "code" | "code-insiders" | "visual studio code" | "cursor" => Some("editor"),
                 "obs" | "obs64" | "streamlabs desktop" | "obs-studio" => Some("streaming"),
                 "blender" | "resolve" | "afterfx" | "adobe premiere pro" | "ffmpeg"
                 | "handbrake" => Some("rendering"),
@@ -214,7 +242,8 @@ fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> Vec<String> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(str::to_owned)
-        .collect()
+        .collect();
+    (apps, usable)
 }
 
 pub(super) fn busy(apps: &[String], gpus: &[Gpu]) -> bool {
@@ -230,8 +259,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_unrecognized_process_is_different_from_no_usable_names() {
+        assert_eq!(classes(std::iter::empty::<&str>()), (vec![], false));
+        assert_eq!(classes([""].into_iter()), (vec![], false));
+        let names = [
+            "personal-project.exe",
+            "private-code.exe",
+            "Spotify Helper",
+            "Electron",
+            #[cfg(not(target_os = "macos"))]
+            "Music",
+            r"C:\private\Cursor.exe",
+            "/private/Spotify",
+        ];
+        assert_eq!(classes(names.into_iter()), (vec![], true));
+    }
+
+    #[test]
+    fn music_and_editors_are_coarse_hints_only() {
+        for (name, label) in [
+            ("SPOTIFY.exe", "music"),
+            ("AppleMusic.exe", "music"),
+            ("Apple Music", "music"),
+            #[cfg(target_os = "macos")]
+            ("Music", "music"),
+            ("Code.exe", "editor"),
+            ("code-insiders", "editor"),
+            ("Visual Studio Code", "editor"),
+            ("Cursor", "editor"),
+        ] {
+            let (apps, known) = classes([name, name, "private-project"].into_iter());
+            assert!(known);
+            assert_eq!(apps, [label]);
+            assert!(!busy(&apps, &[]));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_a_normal_windows_finish_confirms_the_scan() {
+        use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_NO_MORE_FILES, WIN32_ERROR};
+
+        let walk = |name: &str, end: WIN32_ERROR| {
+            let mut entries = [Ok(name.to_owned()), Err(end.into())].into_iter();
+            windows_apps(|| entries.next().unwrap())
+        };
+        assert_eq!(walk("private.exe", ERROR_NO_MORE_FILES), (vec![], true));
+        assert_eq!(walk("private.exe", ERROR_ACCESS_DENIED), (vec![], false));
+        for error in [ERROR_NO_MORE_FILES, ERROR_ACCESS_DENIED] {
+            assert_eq!(windows_apps(|| Err(error.into())), (vec![], false));
+        }
+        let (apps, known) = walk("cs2.exe", ERROR_ACCESS_DENIED);
+        assert!(!known);
+        assert_eq!(apps, ["game"]);
+        assert!(busy(&apps, &[]));
+    }
+
+    #[test]
     fn a_second_engine_is_visible_without_process_identifiers() {
-        let classes = classes(
+        let (classes, known) = classes(
             [
                 "llama-server",
                 "ollama.exe",
@@ -241,12 +327,13 @@ mod tests {
             ]
             .into_iter(),
         );
+        assert!(known);
         assert_eq!(classes, ["another inference app", "browser", "inference"]);
     }
 
     #[test]
     fn classifies_games_but_never_exposes_unrecognized_names() {
-        let apps = classes(
+        let (apps, known) = classes(
             [
                 "private-project.exe",
                 "Discord.exe",
@@ -259,6 +346,7 @@ mod tests {
             ]
             .into_iter(),
         );
+        assert!(known);
         assert_eq!(
             apps,
             [
@@ -271,10 +359,9 @@ mod tests {
             ]
         );
         assert!(busy(&apps, &[]));
-        assert!(!busy(
-            &classes(["Steam.exe", "SteamWebHelper", "Firefox", "ollama", "java"].into_iter()),
-            &[]
-        ));
+        let (quiet, _) =
+            classes(["Steam.exe", "SteamWebHelper", "Firefox", "ollama", "java"].into_iter());
+        assert!(!busy(&quiet, &[]));
     }
 
     #[test]

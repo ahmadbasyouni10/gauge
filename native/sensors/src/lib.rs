@@ -50,6 +50,9 @@ pub struct Machine {
     pub gpus: Vec<Gpu>,
     /// Coarse local activity hints. Never raw process names or paths.
     pub apps: Vec<String>,
+    /// A usable process scan finished. An empty list alone cannot establish this.
+    #[serde(default)]
+    pub apps_known: bool,
     /// Meaningful only for a completed probe (`unavailable == false`).
     pub busy: bool,
 }
@@ -105,6 +108,7 @@ fn unavailable() -> Machine {
         unified: cfg!(all(target_os = "macos", target_arch = "aarch64")),
         gpus: Vec::new(),
         apps: Vec::new(),
+        apps_known: false,
         busy: false,
     }
 }
@@ -112,7 +116,7 @@ fn unavailable() -> Machine {
 // Keep every OS call on the bounded reader, including disk and process queries.
 fn probe(data_root: &Path) -> Machine {
     let cpu = host::cpu();
-    let apps = host::apps();
+    let (apps, apps_known) = host::apps();
     let disk_available = host::disk(data_root);
     #[cfg(any(windows, target_os = "linux"))]
     let (gpus, unified) = {
@@ -141,6 +145,7 @@ fn probe(data_root: &Path) -> Machine {
         busy: host::busy(&apps, &gpus),
         gpus,
         apps,
+        apps_known,
     }
 }
 
@@ -174,6 +179,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn older_snapshots_preserve_hints_without_claiming_a_complete_scan() {
+        let mut snapshot = Machine {
+            unavailable: false,
+            apps_known: true,
+            ..unavailable()
+        };
+        let empty = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(empty["appsKnown"].as_bool(), Some(true));
+        assert!(serde_json::from_value::<Machine>(empty).unwrap().apps_known);
+
+        snapshot.apps.push("browser".into());
+        let mut legacy = serde_json::to_value(snapshot).unwrap();
+        legacy.as_object_mut().unwrap().remove("appsKnown");
+        let restored: Machine = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.apps, ["browser"]);
+        assert!(!restored.apps_known);
+    }
+
+    #[test]
     fn transient_graphics_highs_are_rechecked_but_games_and_continuous_load_block() {
         let mut high = Machine {
             at: 1,
@@ -188,6 +212,7 @@ mod tests {
             unified: false,
             gpus: vec![],
             apps: vec![],
+            apps_known: true,
             busy: true,
         };
         let quiet = Machine {
@@ -211,6 +236,7 @@ mod tests {
         let lost = confirm_activity(high.clone(), unavailable);
         assert!(lost.unavailable && lost.ram_available.is_none() && lost.disk_available.is_none());
         assert!(lost.gpus.is_empty() && lost.apps.is_empty() && lost.at > 0);
+        assert!(!lost.apps_known);
         high.apps.push("game".into());
         assert!(confirm_activity(high, || panic!("a game requires no second opinion")).busy);
         assert!(!confirm_activity(quiet, || panic!("fast path unexpectedly stalled")).busy);
