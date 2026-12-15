@@ -5,18 +5,37 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      windows_cpu_test:
+        type: boolean
+        default: false
+        description: Run a Windows CPU trial using the installed app (404 MiB download)
 
 permissions:
   contents: read
 
 jobs:
   portable:
+    name: portable (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 55
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/build/target
+      TARGET: ${{ matrix.target }}
+      GAUGE_BIN: ${{ github.workspace }}/build/target/${{ matrix.target }}/release
+      GAUGE_DIST: ${{ github.workspace }}/build/distribution
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,13 +53,86 @@ jobs:
       - name: Build a standalone report
         run: node server/report.mjs Baseline.json Gauge.html --coding
       - name: Check CPU calculations without a GPU
-        run: python3 -IB -m unittest discover -s cuda
         if: runner.os != 'Windows'
+        run: python3 -IB -m unittest discover -s cuda
       - name: Run native tests
-        run: cargo test --locked --manifest-path native/Cargo.toml
-      - name: Check native formatting
+        run: cargo test --locked --workspace --manifest-path native/Cargo.toml
+      - name: Install WebKitGTK and packaging tools
         if: runner.os == 'Linux'
-        run: cargo fmt --manifest-path native/Cargo.toml --all -- --check
-      - name: Lint the native CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libwebkit2gtk-4.1-dev libssl-dev librsvg2-dev libxdo-dev \
+            libayatana-appindicator3-dev desktop-file-utils dpkg-dev dbus-daemon xvfb xauth
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '11.25.0'
+          package_json_file: desktop/package.json
+      - name: Compile the embedded UI
+        working-directory: desktop
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+      - name: Check the offline guide against the source
         if: runner.os == 'Linux'
-        run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
+        run: node docs/guide/build.mjs --check
+      - name: Test the desktop UI
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm test
+      - name: Check Rust formatting and lints
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --manifest-path native/Cargo.toml --all -- --check
+          cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check
+          cargo clippy --locked --manifest-path native/Cargo.toml --workspace --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Build the release CLI and desktop
+        shell: bash
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+          MACOSX_DEPLOYMENT_TARGET: '13.3'
+        run: |
+          cargo build --locked --release --target "$TARGET" --manifest-path native/Cargo.toml --bin gauge
+          cargo build --locked --release --target "$TARGET" --manifest-path desktop/src-tauri/Cargo.toml
+      - name: Install and launch the Debian package
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          bash packaging/linux/package.sh "$GAUGE_BIN" "$GAUGE_DIST"
+          sudo apt-get install -y --no-install-recommends "$GAUGE_DIST"/*.deb
+          dpkg --verify gauge-desktop
+          cmp "$GAUGE_BIN/gauge-desktop" /usr/bin/gauge-desktop
+          cmp "$GAUGE_BIN/gauge" /usr/bin/gauge
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" \
+            node packaging/smoke.mjs /usr/bin/gauge-desktop
+      - name: Install and launch the macOS bundle
+        if: runner.os == 'macOS'
+        run: |
+          bash packaging/macos/package.sh "$GAUGE_BIN" "$GAUGE_DIST"
+          dest="$RUNNER_TEMP/Applications Ω"
+          mkdir -p "$dest"
+          ditto -x -k "$GAUGE_DIST"/*.zip "$dest"
+          codesign --verify --deep --strict "$dest/Gauge.app"
+          node packaging/smoke.mjs "$dest/Gauge.app/Contents/MacOS/gauge-desktop"
+      - name: Install, launch, upgrade and uninstall the Windows package
+        if: runner.os == 'Windows'
+        env:
+          GAUGE_CPU_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_cpu_test }}
+        run: ./packaging/windows/ci.ps1
+      - name: Include the license notices
+        shell: bash
+        run: cp LICENSE web/Inter-LICENSE.txt build/distribution/
+      - name: Save the checked package and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Gauge-${{ matrix.target }}-${{ github.run_attempt }}
+          path: build/distribution/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

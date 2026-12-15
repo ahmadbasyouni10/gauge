@@ -1,0 +1,38 @@
+# How a package earns a preview
+
+[Gauge checks](../../.github/workflows/check.yml) builds from a clean checkout on each [hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). It reads repository contents, uses no deployment credentials and never publishes a release. A successful build alone produces no downloadable package.
+
+## What actually runs
+
+| Host | Install path under test | What would fail the job |
+| --- | --- | --- |
+| Windows x64 | [MSVC release](https://doc.rust-lang.org/reference/linkage.html#static-and-dynamic-c-runtimes) installed by [NSIS](../../packaging/windows/README.md) to a new isolated folder with spaces and a non-ASCII name | Wrong payload bytes, missing WebView2, replacement of locked files, failed launch, changed registration or removal of an unrelated test result |
+| Ubuntu x64 | [Debian package](../../packaging/linux/package.sh) installed with apt on the runner. The app launches through D-Bus and Xvfb using software rendering. | [Missing WebKitGTK](https://v2.tauri.app/distribute/debian/), invalid desktop entry, unresolved runtime dependencies, changed executable bytes or a failed launch |
+| macOS Apple silicon | [Application bundle](../../packaging/macos/package.sh) zipped with ditto and unpacked into a fresh Applications folder. The executable runs inside the unpacked app. | Invalid property list, failed ad hoc signature verification after extraction, or a failed launch |
+
+The Linux package derives linked library requirements from both release binaries using [dpkg-shlibdeps](https://manpages.debian.org/trixie/dpkg-dev/dpkg-shlibdeps.1.en.html). It also declares OpenMP, C++, TLS and root certificates for the optional llama.cpp download. Build on the oldest Ubuntu version being offered for download and check the exact image version in the workflow log. An artifact built on a newer image may require a newer glibc. The package owns `/usr/bin/gauge` and `/usr/bin/gauge-desktop`. Resolve any existing package conflict before installing.
+
+Windows pull requests use the smaller WebView2-required installer if the hosted runner already has the runtime. Main and manual builds include the pinned [standalone WebView2 installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution). If a hosted Windows image lacks WebView2, the disposable CI machine is provisioned separately with that verified installer before the isolated test. Neither path proves the first-time per-user runtime installation on a clean laptop.
+
+## One observable result
+
+The [smoke driver](../../packaging/smoke.mjs) gives the installed GUI an empty `GAUGE_HOME` and starts it **before** the CLI. The GUI must acknowledge the actual Home rendering to Rust under `--smoke`, initialize SQLite and exit successfully within 60 seconds. The CLI must then read an empty history from that database and produce a local recommendation. The workflow summary records wall time from process launch through exit, including shutdown.
+
+Windows launches with only the system directories on PATH. Git, Node and PowerShell 7 are outside that path. A hosted VM still contains developer software. This check cannot replace a clean, non-admin Windows installation, a Start menu launch or a manual test with assistive technology. On macOS the ad hoc signature checks bundle integrity locally. It conveys no publisher identity or notarization. Native hardware, battery use, GPU drivers and Gatekeeper are separate checks.
+
+## First real trial on Windows
+
+From **Actions → Gauge checks → Run workflow**, enable the Windows CPU trial. Leave it off for an offline launch check. The manual trial has a 12-minute limit, uses another fresh profile and explicitly permits the following downloads.
+
+| Source | Bytes |
+| --- | ---: |
+| [Qwen2.5 0.5B Q4_K_M](../../native/data/models.json), file ID `q25-05` | 397,808,192 |
+| [llama.cpp b13171, Windows CPU](../../native/acquire/src/pins.rs) | 25,741,203 |
+
+The installed application runs `--smoke-test`. The installed CLI must find one new `local-` result matching the file's ordered hashes and quantization, CPU execution, zero GPU layers, valid token counts and positive reading and writing rates. This proves a specific exercise of the installed workflow. It says nothing about the quality of the model. Do not publish runner measurements as community results.
+
+The jobs archive only the installer or package, its SHA-256 sidecar and license notices. The [Actions artifacts](https://docs.github.com/en/actions/tutorials/store-and-share-data) expire after one day. Profiles, SQLite files, model weights and hardware snapshots stay off the artifact list. Check the sidecar after transport. A digest cannot authenticate an unsigned publisher.
+
+## Local checks that ran before CI
+
+On 15 December 2026 UTC, actionlint 1.7.12, ShellCheck 0.11.0, desktop-file-validate and the PowerShell parser checked these files. A disposable archive fixture exercised the Debian control fields, extraction, hash and file comparison. The dependency check rejected an unrelated binary without WebKitGTK. A separate harness fixture exercised early exits, an unexpected history and process failure. These checks use test doubles. Consult the [actual workflow runs](https://github.com/ahmadbasyouni10/gauge/actions/workflows/check.yml) for native launch evidence.

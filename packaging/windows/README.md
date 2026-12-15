@@ -42,7 +42,11 @@ Run on a disposable Windows x64 runner with WebView2. Use only versions of this 
 
 The test installs under a unique temporary path containing spaces and a Greek character. It compares file hashes, exercises a locked update and a replacement, checks user registration stayed unchanged, then verifies uninstall retains a synthetic result. For a dynamic loader it also forces a collision and compares all restored hashes. Supply `-PreviousInstaller` with an older package to test both upgrade and downgrade rejection. Pass the same `-CliExe` used when packaging if the CLI came from a separate directory.
 
-For a separate installed-app launch check, add `-KeepInstalled` and capture the returned executable as a file object. Launch it using the application's own bounded smoke mode. The test harness owns shutdown. Run the adjacent `Uninstall.exe /S` after closing the application. The installer test itself starts no app or model.
+Use `-Launch` to make the [release check](../../docs/research/ci.md) open the installed app and verify its database with the installed CLI before uninstall. This option needs Node on the **test host**. The application and CLI receive a system-only search path. The default installer test runs neither executable.
+
+The explicit combination `-Launch -DownloadTest` also runs an installed CPU trial from a second, fresh profile. It downloads about 404 MiB of verified model and runtime files. Use this only on a disposable test host. The temporary test profiles survive the installer test so that a failure can be investigated. No model or runtime files go into the package.
+
+For manual inspection, add `-KeepInstalled` and capture the returned executable as a file object. Run the adjacent `Uninstall.exe /S` after closing the application.
 
 The underlying [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html) are `/S /ISOLATED /D=<absolute folder>`. The destination must be last and unquoted even when it contains spaces. This mode skips registration, shortcuts, runtime installation and launch. A normal silent install uses `/S` alone and does register for the current user. Never use a normal install to test an arbitrary directory.
 

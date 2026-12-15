@@ -5,10 +5,13 @@ param(
     [Parameter(Mandatory)][string]$DesktopExe,
     [string]$CliExe,
     [string]$PreviousInstaller,
-    [switch]$KeepInstalled
+    [switch]$KeepInstalled,
+    [switch]$Launch,
+    [switch]$DownloadTest
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if ($DownloadTest -and -not $Launch) { throw 'A CPU trial requires the installed application launch check.' }
 $Installer = (Get-Item -LiteralPath $Installer).FullName
 $DesktopExe = (Get-Item -LiteralPath $DesktopExe).FullName
 $source = Split-Path -Parent $DesktopExe
@@ -83,6 +86,16 @@ if (-not $CliExe -and (Test-Path -LiteralPath (Join-Path $source 'gauge.exe'))) 
 if ($CliExe) { Assert-GaugePayload $CliExe (Join-Path $dest 'gauge.exe') }
 if ([IO.File]::ReadAllText($fixture) -ne '{"sentinel":true}') { throw 'An update changed the result fixture.' }
 if ($before -ne (Get-GaugeRegistrationState)) { throw 'Isolated setup changed user registration.' }
+if ($Launch) {
+    if (-not $CliExe) { throw 'The launch check requires the installed CLI.' }
+    $smoke = Join-Path $PSScriptRoot '..\smoke.mjs'
+    & node $smoke $app --smoke
+    if ($LASTEXITCODE -ne 0) { throw 'First-launch check failed.' }
+    if ($DownloadTest) {
+        & node $smoke $app --smoke-test
+        if ($LASTEXITCODE -ne 0) { throw 'Installed CPU trial failed.' }
+    }
+}
 if ($KeepInstalled) {
     # CI can now launch the installed application explicitly and own its lifetime.
     Get-Item -LiteralPath $app
