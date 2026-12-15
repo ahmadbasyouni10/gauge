@@ -2,12 +2,12 @@
 //! Files, commands, ports and runtime credentials never cross the page boundary.
 use crate::{
     history::{History, Run},
-    library::Library,
+    library::{Library, Prepared, VerifiedParts},
     plan::{self, Choices, Home, Setup},
     trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
-use gauge_acquire::{Artifact, ensure_file, ensure_runtime, hash_file, validate_runtime};
+use gauge_acquire::{Artifact, ensure_file, ensure_runtime, validate_runtime};
 use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ pub enum Job {
     Xray,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Offer {
     choices: Choices,
@@ -46,6 +46,10 @@ pub struct Offer {
     runtime: String,
     model_bytes: u64,
     runtime_bytes: u64,
+    #[serde(default)]
+    local_copy_bytes: u64,
+    #[serde(default)]
+    sources: Vec<String>,
     job: Job,
     // Only the native timing harness can omit the user-facing checks.
     #[serde(skip)]
@@ -67,6 +71,8 @@ impl Offer {
             runtime: s.runtime_id.clone(),
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
+            local_copy_bytes: s.local_copy_bytes,
+            sources: s.model.files.iter().map(|f| s.model.url(f)).collect(),
             job,
             speed_only: false,
         }
@@ -82,6 +88,7 @@ impl Offer {
             && self.model == id
             && self.model_bytes == 0
             && self.runtime_bytes == 0
+            && self.local_copy_bytes == 0
     }
 
     /// Bound the opt-in installed-app test before the worker sees the quote.
@@ -93,6 +100,7 @@ impl Offer {
             && self.gpu.is_none()
             && (1..=6_000_000_000).contains(&self.model_bytes)
             && self.runtime_bytes == 0
+            && self.local_copy_bytes == 0
             && self.runtime.starts_with("b13171-win-static-")
     }
 
@@ -121,6 +129,10 @@ impl Offer {
         let s = &h.setup;
         ensure!(
             s.model.id == self.model
+                && h.choices.context == self.choices.context
+                && h.choices.level == self.choices.level
+                && h.choices.priority == self.choices.priority
+                && h.choices.reserve == self.choices.reserve
                 && s.model.identity() == self.identity
                 && s.backend == self.backend
                 && s.gpu == self.gpu
@@ -128,6 +140,13 @@ impl Offer {
                 && s.threads == self.threads
                 && s.runtime_id == self.runtime
                 && s.model_bytes <= self.model_bytes
+                && s.local_copy_bytes <= self.local_copy_bytes
+                && (s.model_bytes == 0
+                    || s.model
+                        .files
+                        .iter()
+                        .map(|f| s.model.url(f))
+                        .eq(self.sources.iter().cloned()))
                 && s.runtime_bytes <= self.runtime_bytes,
             "The available setup changed. Check the revised recommendation before starting."
         );
@@ -362,16 +381,31 @@ pub fn lease(root: &Path) -> Result<File> {
     Ok(lock)
 }
 
-pub(crate) fn installed_launch(lib: &Library, s: &Setup, cancel: &AtomicBool) -> Result<Launch> {
+/// Keep the loader's private split names until the last server handle closes.
+pub(crate) struct PreparedLaunch {
+    pub(crate) spec: Launch,
+    model: Prepared,
+}
+
+pub(crate) fn installed_launch(
+    lib: &Library,
+    s: &Setup,
+    cancel: &AtomicBool,
+) -> Result<PreparedLaunch> {
     ensure!(
-        s.installed && s.model_bytes == 0 && s.runtime_bytes == 0,
+        s.installed && s.model_bytes == 0 && s.runtime_bytes == 0 && s.local_copy_bytes == 0,
         "Install the verified model and runtime first."
     );
     files(lib, s, &Progress::default(), cancel)
 }
 
-fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<Launch> {
+fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PreparedLaunch> {
     p.check()?;
+    ensure!(
+        s.installed == lib.installed(&s.model)
+            && s.local_copy_bytes == lib.local_copy_bytes(&s.model),
+        "The local model changed. Check the setup again."
+    );
     p.stage(Stage::Runtime, None);
     let dir = if s.runtime_bytes == 0 {
         let path = s
@@ -392,23 +426,19 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
             p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
         })?
     };
-    let paths = lib.paths(&s.model);
-    let total = s.model.bytes();
-    let mut before = 0;
-    for (part, path) in s.model.files.iter().zip(&paths) {
-        p.check()?;
-        let progress = |done| Some((before + done) as f64 / total as f64);
-        if s.installed {
-            p.stage(Stage::Verify, progress(0));
-            let actual = hash_file(path, cancel, &|done, _| {
-                p.stage(Stage::Verify, progress(done))
-            })
-            .context("Cannot read the model. Check that its folder is still available.")?;
-            ensure!(
-                actual == part.sha256,
-                "The model does not match its published hash. The existing file was left alone."
-            );
-        } else {
+    let model = if s.installed {
+        p.stage(Stage::Verify, Some(0.0));
+        lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
+            p.stage(Stage::Verify, Some(done as f64 / total as f64))
+        })?
+    } else {
+        let paths = lib.paths(&s.model);
+        let mut verified = VerifiedParts::default();
+        let total = s.model.bytes();
+        let mut before = 0;
+        for (part, path) in s.model.files.iter().zip(&paths) {
+            p.check()?;
+            let progress = |done| Some((before + done) as f64 / total as f64);
             p.stage(Stage::File, progress(0));
             let asset = Artifact {
                 url: s.model.url(part),
@@ -422,12 +452,14 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
                     p.stage(Stage::File, progress(done))
                 }
             })?;
+            verified.hold(path, part.bytes)?;
+            before += part.bytes;
         }
-        before += part.bytes;
-    }
-    Ok(Launch {
+        verified.finish(&paths, cancel)?
+    };
+    let spec = Launch {
         dir,
-        model: paths[0].clone(),
+        model: model.first.clone(),
         layers: s.layers,
         cpu_experts: s.cpu_experts,
         threads: s.threads,
@@ -435,7 +467,8 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
         cache: s.cache.clone(),
         backend: s.backend.clone(),
         gpu: s.gpu.clone(),
-    })
+    };
+    Ok(PreparedLaunch { spec, model })
 }
 
 fn execute(
@@ -445,14 +478,16 @@ fn execute(
     inbox: mpsc::Receiver<String>,
 ) -> Result<Outcome> {
     let began = Instant::now();
-    let _lock = lease(root)?;
+    let lock = lease(root)?;
     p.check()?;
     // Pin the chosen file. A preference change must never authorize a different download.
     let mut choices = offer.choices.clone();
     choices.selected = Some(offer.model.clone());
-    let (h, library) = plan::build(root, &choices)?;
+    let (h, library) = plan::build_with_lease(root, &choices, Some(&lock))?;
+    p.check()?;
     offer.check(&h)?;
-    let launch = files(&library, &h.setup, p, &p.cancelled)?;
+    let prepared = files(&library, &h.setup, p, &p.cancelled)?;
+    let launch = &prepared.spec;
     p.check()?;
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
@@ -462,13 +497,14 @@ fn execute(
         check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,
         "Available memory changed. Check the recommendation again."
     );
+    prepared.model.recheck(&p.cancelled)?;
     p.stage(Stage::Load, None);
     if offer.job == Job::Xray {
-        let graph = gauge_xray::trace(&launch, &p.cancelled)?;
+        let graph = gauge_xray::trace(launch, &p.cancelled)?;
         p.check()?;
         return Ok(Outcome::Graph(Arc::new(graph)));
     }
-    let recorder = Recorder::start(offer.job, sampled_at, root, &m, &launch);
+    let recorder = Recorder::start(offer.job, sampled_at, root, &m, launch);
     let launch_server = if recorder.is_some() && launch.layers > 0 {
         gauge_runner::start_with_placement
     } else {
@@ -476,7 +512,7 @@ fn execute(
     };
     let start = Instant::now();
     let reported = Cell::new(None);
-    let mut server = launch_server(&launch, &p.cancelled, &|event| {
+    let mut server = launch_server(launch, &p.cancelled, &|event| {
         if let Some(record) = &recorder {
             record.event(&event);
         }
@@ -519,7 +555,7 @@ fn execute(
     drop(server);
     p.stage(Stage::Saving, None);
     p.check()?;
-    if h.setup.runtime_bytes + h.setup.model_bytes == 0 {
+    if h.setup.runtime_bytes + h.setup.model_bytes + h.setup.local_copy_bytes == 0 {
         run.elapsed_ms = Some(began.elapsed().as_millis() as u64);
     }
     run.id = format!("local-{}-{}", run.at, &run.identity[..12]);
@@ -828,6 +864,25 @@ mod tests {
         assert!(Offer::from_home(&h, Job::Xray).check(&h).is_err());
         h.setup.runtime_id = "different".into();
         assert!(quote.check(&h).is_err());
+    }
+
+    #[test]
+    fn the_worker_cannot_switch_download_origins_or_silently_copy_a_cache() {
+        let mut h = fixture();
+        h.setup.model_bytes = h.setup.model.bytes();
+        let quote = Offer::from_home(&h, Job::Test);
+        quote.check(&h).unwrap();
+        h.choices.selected = Some(quote.model.clone());
+        quote.check(&h).unwrap();
+        h.setup.model.repo.push_str("-mirror");
+        assert!(quote.check(&h).is_err());
+        h.setup.model_bytes = 0;
+        h.setup.local_copy_bytes = 1024;
+        assert!(quote.check(&h).is_err());
+        let second = Offer::from_home(&h, Job::Test);
+        second.check(&h).unwrap();
+        h.choices.context = 32768;
+        assert!(second.check(&h).is_err());
     }
 
     #[test]

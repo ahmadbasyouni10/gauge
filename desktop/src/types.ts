@@ -145,11 +145,13 @@ export interface Setup {
   installed: boolean
   modelBytes: number
   runtimeBytes: number
+  localCopyBytes?: number
   runtimeId: string
   bundledCpu?: boolean
   gpuNeeded: number
   ramNeeded: number
   loadingRam?: number
+  layout?: { asOf: string, hostBytes: number, mappedBytes: number }
   reserveGpu: number
   reserveRam: number
   diskNeeded: number

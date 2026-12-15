@@ -2,7 +2,13 @@
 
 The goal is to decide what to test next. A new repository can appear in search without a Gauge release. Supporting a new architecture, file format or agent protocol can still require engineering work.
 
-## A five-minute comparison
+## In the installed desktop app
+
+Open **Explore** to compare files at one conversation length. **For you** needs local evidence. **Top** compares like tests and **New** uses the original release date. **Hot** needs two activity readings seven days apart. Open a model to see which file, source, runtime and results the row refers to. Choosing a file takes it to Home for a new estimate. That step spends no bytes.
+
+Open the index date to check for updates. The [daily source review](research/freshness.md) runs separately. No app version can infer quality for an untested file from another model’s score.
+
+## Comparing in the earlier browser dashboard
 
 1. Open **Home** with your everyday apps running. Choose Coding or Agents and a realistic context. Leave enough room for an editor, browser and tests.
 2. In **Discover**, check two model rows and choose **Compare models**, or save them for later. For links from a post, copy the public GitHub or Hugging Face repository URL into **Save a link**. Gauge drops the path after the repository name, rejects embedded credentials and discards query parameters. A saved identifier alone is unverified.
@@ -41,7 +47,7 @@ A **runtime** loads a model and computes tokens. A **harness** gives a model too
 
 The [feed service](../server/feeds.mjs) shares identical concurrent searches, caches up to 32 pages for five minutes and can serve a labeled older page for up to a day after an error. Default page snapshots persist in browser storage until cleared. A last saved browser page can be older. Date labels distinguish it from live results. A custom query stays in the temporary server cache. [Revision checks](../server/revisions.mjs) cache successes for one minute. Rate limits, incomplete responses and timeouts can reduce coverage. The local dashboard and saved reports remain usable when providers fail.
 
-Run `node server/check-providers.mjs` to check the three feeds and a public metadata request from each. The [optional GitHub workflow](../.github/workflows/providers.yml) runs on demand. Set the repository variable `GAUGE_PROVIDER_CHECKS` to `true` to enable Tuesday checks. No keys, downloads, local inventory or private data are needed. Check provider status and anonymous rate limits before treating a failed check as a schema change.
+Run `node server/check-providers.mjs` to check the three feeds and a public metadata request from each. The [daily workflow](../.github/workflows/providers.yml) checks these feeds and the sources used by Explore. A rate limit or service outage can also cause a check to fail.
 
 ## Code map
 

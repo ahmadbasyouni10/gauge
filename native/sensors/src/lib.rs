@@ -17,6 +17,7 @@ mod drm;
 mod dxgi;
 mod gpu;
 mod host;
+pub use host::disk;
 #[cfg(target_os = "macos")]
 mod metal;
 #[cfg(any(windows, target_os = "linux"))]

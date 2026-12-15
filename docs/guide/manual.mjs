@@ -1,5 +1,6 @@
 import { instrumentPaths } from './instrument.mjs'
 import { codingPaths } from './coding.mjs'
+import { comparisonPath } from './explore.mjs'
 
 // Name one unambiguous source line and either the last marker or the number of lines.
 export function manual(excerpt, example) {
@@ -34,8 +35,9 @@ export function manual(excerpt, example) {
       what: 'The catalog names exact versions of model files. Gauge looks in linked folders and common model caches for a local copy.',
       why: 'A GGUF file stores learned weights and metadata. Size is a quick first check. Only a matching hash confirms the bytes.',
       reject: 'Trusting a model name would mix different quantizations. Searching the entire drive would touch unrelated folders.',
-      snippet: excerpt('native/src/library.rs', 'if let Some(file) = [', 7),
-      note: 'For models stored elsewhere, open Setup details and choose a model folder. All pieces of a split model need to be present.'
+      snippet: excerpt('native/src/library.rs', 'find(|part| part.name.clone(), false)', 'format!("sha256-{}", part.sha256), split))'),
+      note: 'For models stored elsewhere, open Setup details and choose a model folder. All pieces of a split model need to be present.',
+      link: ['#explore/0','How Explore checks alternatives']
     },
     {
       id: 'plan', label: 'Planner', title: 'Which setup goes first?',
@@ -184,8 +186,8 @@ export function manual(excerpt, example) {
       id: 'guard', title: 'Reserve the session',
       what: 'The worker holds a lock in the local profile before doing any expensive work. A second Gauge job using this profile cannot start.',
       why: 'Concurrent inference can distort both measurements. A lock in a single browser tab would miss the CLI.',
-      snippet: excerpt(session, 'let _lock = lease(root)', 7),
-      note: 'The code pins the selected file, rebuilds the plan against fresh readings and compares it with the offer.'
+      snippet: excerpt(session, 'let lock = lease(root)', 'offer.check(&h)?;'),
+      note: 'The worker reclaims its own interrupted copies under this lock, pins the file and checks a fresh plan against the offer.'
     },
     {
       id: 'plan', title: 'Did anything change?',
@@ -209,9 +211,12 @@ export function manual(excerpt, example) {
       id: 'files', title: 'Verify the local copy',
       what: 'The file is already on disk. Gauge reads it in full and compares its SHA-256 fingerprint with the catalog. Split files require a match for every part.',
       why: 'A file can have the expected name and size yet contain different weights. Failure leaves the existing file in place.',
-      snippet: excerpt(session, 'let actual = hash_file(path', 'actual == part.sha256,'),
+      snippet: excerpt('native/src/library/staging.rs', 'gauge_acquire::hash_file(path', 'digest == part.sha256,'),
       note: 'For a missing file the download path takes over. It verifies even a resumed transfer from the first byte.',
-      deeper: {label: 'See the download path', sections: [{text: system[5].what, snippet: system[5].snippet}]}
+      deeper: {label: 'See the download path', sections: [
+        {text: system[5].what, snippet: system[5].snippet},
+        {text: 'A file can change while the second part downloads. The guard remembers each part as it finishes. Windows also holds the files open against other writers. Unix checks the recorded file metadata again before launch. That last check cannot prevent later writes.', snippet: excerpt(session, 'verified.hold(path, part.bytes)?', 'verified.finish(&paths, cancel)?')}
+      ]}
     },
     {
       id: 'sensors', title: 'Check memory again before loading',
@@ -465,15 +470,15 @@ export function manual(excerpt, example) {
       id: 'plan', title: 'Get the same proposal from the CLI',
       what: 'With the CLI installed, run “gauge recommend” to print local hardware, the selected model and proposed settings as JSON.',
       why: 'Defaults start in Rust. The desktop can also supply remembered preferences, so compare matching choices when you compare the two entry points.',
-      snippet: excerpt('native/src/main.rs', 'Command::Recommend {', 'Ok(serde_json::to_value(home)?)'),
+      snippet: excerpt('native/src/main.rs', 'Command::Recommend {', 'Ok(report)'),
       note: 'The command reads the profile and machine, then calls the same plan builder as Home. It does not start the model.'
     },
     {
       id: 'guard', title: 'Start the same worker',
       what: '“gauge test” runs Quick. Choose --level standard or --level deep for more checks. Use --speed-only for a writing trial without a verdict.',
       why: 'The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.',
-      snippet: excerpt('native/src/main.rs', 'let offer = Offer::from_home', 'controller.start('),
-      note: 'Review the setup before adding --download. This flag allows a download for the current plan. It does not preserve a previous quote across shell commands.'
+      snippet: excerpt('native/src/main.rs', 'let offer = Offer::from_home(&home, job)', 'controller.start('),
+      note: 'Run gauge recommend with the same options first. Review the transfer and pass its quote to --accept. A different file, publisher revision, configuration or cost requires a new decision.'
     },
     {
       id: 'archive', title: 'Where did the 9B test go?',
@@ -531,5 +536,5 @@ export function manual(excerpt, example) {
       expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
     }
   ]
-  return { system, test, sensor, cli, edits, ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
+  return { system, test, sensor, cli, edits, explore:comparisonPath(excerpt), ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
 }

@@ -443,6 +443,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "time",
+ "winapi-util",
 ]
 
 [[package]]

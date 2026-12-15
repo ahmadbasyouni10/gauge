@@ -15,6 +15,10 @@ use std::{
 
 pub(crate) mod bundled;
 mod evidence;
+mod explore;
+mod layout;
+pub use explore::{Explore, explore};
+pub use layout::LayoutNote;
 mod prerequisites;
 mod projection;
 mod simulation;
@@ -67,11 +71,16 @@ impl Choices {
         crate::checks::expected(self.level) as u32
     }
 
-    fn validate(&self, cat: &Catalog) -> Result<()> {
+    fn validate_context(&self) -> Result<()> {
         ensure!(
             [2048, 4096, 8192, 16384, 32768].contains(&self.context),
             "Use a supported context length."
         );
+        Ok(())
+    }
+
+    fn validate(&self, cat: &Catalog) -> Result<()> {
+        self.validate_context()?;
         if let Some(id) = &self.selected {
             let selected = cat.get(id)?;
             ensure!(
@@ -101,12 +110,17 @@ pub struct Setup {
     pub cache: String,
     pub installed: bool,
     pub model_bytes: u64,
+    /// Temporary local staging for noncanonical split files. Never network bytes.
+    pub local_copy_bytes: u64,
     pub runtime_bytes: u64,
     pub runtime_id: String,
     pub bundled_cpu: bool,
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
+    /// Present when a reviewed tensor list informed the dedicated GPU split.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LayoutNote>,
     /// File-backed pages can remain in host memory while a separate GPU loads.
     /// This is a planning scenario, not a required permanent allocation.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -217,9 +231,20 @@ impl Runtime {
 }
 
 pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
+    build_with_lease(root, choices, None)
+}
+
+pub(crate) fn build_with_lease(
+    root: &Path,
+    choices: &Choices,
+    lease: Option<&std::fs::File>,
+) -> Result<(Home, Library)> {
+    // Reclaim interrupted local copies before measuring the space available
+    // to a fresh quote. A low-space refusal would otherwise block cleanup.
+    crate::library::recover(root, lease);
     let machine = gauge_sensors::preflight(root);
     let db = History::open(root)?;
-    let catalog = Catalog::bundled()?;
+    let catalog = db.catalog()?;
     let lib = Library::scan(root, &db.links()?, &catalog);
     let home = choose(machine, &catalog, &lib, &db, choices)?;
     Ok((home, lib))
@@ -269,6 +294,7 @@ fn proposals(
         setup.bundled_cpu = windows.bundled.is_some() && setup.backend == "cpu";
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
+        setup.local_copy_bytes = lib.local_copy_bytes(model);
         let runtime = if setup.bundled_cpu {
             windows.bundled.as_ref().and_then(|r| r.as_ref().ok())
         } else {
@@ -281,7 +307,8 @@ fn proposals(
             setup.runtime_bytes = runtime.transfer;
             setup.runtime_id.clone_from(&runtime.id);
             setup.local_runtime.clone_from(&runtime.local);
-            setup.disk_needed = setup.model_bytes + runtime.space + 64 * MIB;
+            setup.disk_needed =
+                setup.model_bytes + setup.local_copy_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
             if let Some(name) = linux {
                 // Explicit mapped-expert runs can override memory limits.
@@ -308,12 +335,36 @@ fn check_disk(s: &mut Setup, available: Option<u64>) {
     if s.blocked.is_none() {
         match available {
             Some(space) if space < s.disk_needed => s.blocked = Some("disk".into()),
-            None if s.model_bytes != 0 || s.runtime_bytes != 0 => {
+            None if s.model_bytes != 0 || s.runtime_bytes != 0 || s.local_copy_bytes != 0 => {
                 s.blocked = Some("diskUnknown".into())
             }
             _ => {}
         }
     }
+}
+
+fn candidates<'a, 'b>(
+    machine: &'a Machine,
+    cat: &'a Catalog,
+    choices: &'a Choices,
+    plans: Vec<Setup>,
+    evidence: &'a evidence::Archive<'b>,
+    proofs: &'a HashMap<String, Run>,
+) -> impl Iterator<Item = evidence::Candidate> {
+    let mut compact = HashMap::new();
+    for m in &cat.models {
+        compact
+            .entry(&m.source)
+            .and_modify(|b: &mut u64| *b = (*b).min(m.bytes()))
+            .or_insert(m.bytes());
+    }
+    let required = choices.required_checks();
+    plans.into_iter().map(move |mut s| {
+        let proof = proofs.get(&s.model.id);
+        let record = evidence.for_setup(&mut s, &machine.apps, proof, required);
+        let compact = compact[&s.model.source] == s.model.bytes();
+        evidence::Candidate::new(s, record, compact, machine)
+    })
 }
 
 fn select(
@@ -323,30 +374,19 @@ fn select(
     choices: &Choices,
     plans: Vec<Setup>,
 ) -> Result<Home> {
-    let mut compact = HashMap::new();
-    for m in &cat.models {
-        compact
-            .entry(&m.source)
-            .and_modify(|b: &mut u64| *b = (*b).min(m.bytes()))
-            .or_insert(m.bytes());
-    }
-    let required = choices.required_checks();
-    let (mut history, mut proofs) = evidence::read(history, &machine, &plans, required)?;
+    let (mut history, mut proofs) =
+        evidence::read(history, &machine, &plans, choices.required_checks())?;
     let evidence = evidence::Archive::new(&history, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
     let mut ruled_out_chat = 0;
-    let candidates = plans.into_iter().map(|mut s| {
-        let proof = proofs.get(&s.model.id);
-        let record = evidence.for_setup(&mut s, &machine.apps, proof, required);
-        measured += usize::from(s.last.is_some());
-        let compact = compact[&s.model.source] == s.model.bytes();
-        let candidate = evidence::Candidate::new(s, record, compact, &machine);
-        if candidate.setup.model.family == "chat" && candidate.ruled_out() {
-            ruled_out_chat += 1;
-        }
-        candidate
-    });
+    let candidates =
+        candidates(&machine, cat, choices, plans, &evidence, &proofs).inspect(|candidate| {
+            measured += usize::from(candidate.setup.last.is_some());
+            if candidate.setup.model.family == "chat" && candidate.ruled_out() {
+                ruled_out_chat += 1;
+            }
+        });
     let best = candidates
         .filter(|c| {
             choices
@@ -406,11 +446,8 @@ pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result<Option<Run>> 
 }
 
 pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32>) -> Setup {
-    let candidate = if manual == Some(0) {
-        None
-    } else {
-        adapter(machine)
-    };
+    let adapter = adapter(machine);
+    let candidate = if manual == Some(0) { None } else { adapter };
     let threads = match c.priority {
         Priority::Quiet => machine.threads.div_ceil(4).clamp(1, 4),
         _ => machine.threads.div_ceil(2).clamp(1, 12),
@@ -429,6 +466,9 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         .unwrap_or_default()
         .saturating_sub(reserve_gpu + gpu_overhead + kv);
     let max = v.layers + 1;
+    let layout = adapter
+        .filter(|g| !machine.unified && g.backend == "cuda")
+        .and_then(|_| layout::reviewed(v));
     let auto = if candidate.is_none() {
         0
     } else if machine.unified {
@@ -444,6 +484,8 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         } else {
             max
         }
+    } else if let Some(cost) = layout {
+        cost.fit(budget)
     } else if weights <= budget {
         max
     } else {
@@ -452,9 +494,12 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
     let layers = manual.unwrap_or(auto).min(max);
     let gpu = candidate.filter(|_| layers > 0);
     let backend = gpu.map_or("cpu", |g| g.backend.as_str());
-    // Per-layer sizes vary. Reserve the entire KV estimate once. Count
-    // all experts as resident until a measured working set is available.
-    let placed = weights * u64::from(layers) / u64::from(max);
+    // Retain the full host-side allowance for mapped pages. An unreviewed
+    // file gets the size-based approximation, never another file’s layout.
+    let placed = layout.map_or_else(
+        || weights * u64::from(layers) / u64::from(max),
+        |cost| cost.bytes(layers),
+    );
     let (gpu_needed, ram_needed) = if layers == 0 {
         (0, weights + kv + 512 * MIB)
     } else if machine.unified {
@@ -487,12 +532,14 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         cache: "f16".into(),
         installed: false,
         model_bytes: weights,
+        local_copy_bytes: 0,
         runtime_bytes: 0,
         runtime_id: String::new(),
         bundled_cpu: false,
         disk_needed: 0,
         gpu_needed,
         ram_needed,
+        layout: layout.map(|cost| cost.note()),
         loading_ram: (machine.platform == "windows" && gpu_needed > 0)
             .then_some(weights + 384 * MIB),
         reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },

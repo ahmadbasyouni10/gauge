@@ -1,6 +1,10 @@
 fn main() {
     let commands = &[
         "home",
+        "browse",
+        "reserve_refresh",
+        "cancel_refresh",
+        "open_source",
         "sample",
         "start",
         "status",

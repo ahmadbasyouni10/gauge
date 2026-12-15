@@ -31,7 +31,7 @@ pub fn basename(value: &str) -> Result<String> {
     Ok(leaf.to_owned())
 }
 
-fn parts(path: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn parts(path: &Path) -> Result<Vec<PathBuf>> {
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())

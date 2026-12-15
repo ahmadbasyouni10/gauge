@@ -160,7 +160,7 @@ mod tests {
     }
 
     fn ordinary_fit() -> (Machine, Setup) {
-        let machine: Machine = serde_json::from_value(json!({
+        let mut machine: Machine = serde_json::from_value(json!({
             "platform":"linux", "arch":"x86_64", "at":1, "cpu":"Fixture", "threads":16,
             "unified":false, "ramTotal":32 * GIB, "ramAvailable":3 * GIB,
             "apps":[], "busy":false, "gpus":[{
@@ -175,6 +175,19 @@ mod tests {
             context: 16384,
             ..Choices::default()
         };
+        let low = plan::placement(&machine, model, &choices, Some(42));
+        assert_eq!(low.blocked.as_deref(), Some("memory"));
+        assert!(low.ram_needed >= model.files[1].bytes);
+        // The mapped input table still needs a host-side budget even with
+        // all 42 layers offloaded. Exercise the exact admission boundary.
+        machine.ram_available = Some(low.ram_needed + low.reserve_ram - 1);
+        assert_eq!(
+            plan::placement(&machine, model, &choices, Some(42))
+                .blocked
+                .as_deref(),
+            Some("memory")
+        );
+        machine.ram_available = Some(low.ram_needed + low.reserve_ram);
         let setup = plan::placement(&machine, model, &choices, Some(42));
         assert!(setup.blocked.is_none());
         (machine, setup)

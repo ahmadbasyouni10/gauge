@@ -1,0 +1,421 @@
+{
+  "schema": 1,
+  "asOf": "2026-12-15T10:21:06.455Z",
+  "families": [
+    {
+      "source": "Qwen/Qwen2.5-0.5B-Instruct",
+      "released": "2024-09-19T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try this small Qwen text model for a short reply or to turn a few rows of text into JSON.",
+      "tools": "Qwen’s chat template accepts tool definitions and asks for a function name and arguments in JSON. The client runs the function.",
+      "caveat": "Qwen lists up to 8,192 tokens per reply within a 32,768-token conversation. Your local context setting can be smaller.",
+      "links": [
+        {
+          "title": "Qwen model card",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct"
+        },
+        {
+          "title": "Qwen2.5 report and 0.5B scores",
+          "url": "https://arxiv.org/html/2412.15115v2#S5.T10"
+        },
+        {
+          "title": "Qwen2.5 release",
+          "url": "https://qwenlm.github.io/blog/qwen2.5/"
+        },
+        {
+          "title": "Qwen’s tool request template",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/7ae557604adf67be50417f59c2c2f167def9a775/tokenizer_config.json"
+        },
+        {
+          "title": "Transformers batching issue report",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/discussions/27"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen3.5-0.8B",
+      "released": "2026-03-02T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try Qwen’s smallest 3.5 model for short questions when memory is tight. Gauge takes text only.",
+      "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
+      "caveat": "Qwen warns that thinking can repeat without reaching an answer. Gauge asks for direct replies, the default for this model.",
+      "links": [
+        {
+          "title": "Qwen model card and published scores",
+          "url": "https://huggingface.co/Qwen/Qwen3.5-0.8B"
+        },
+        {
+          "title": "Qwen3.5 architecture guide",
+          "url": "https://huggingface.co/docs/transformers/en/model_doc/qwen3_5"
+        },
+        {
+          "title": "Qwen3.5 release and code",
+          "url": "https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news"
+        },
+        {
+          "title": "Discussion of tool inputs",
+          "url": "https://huggingface.co/Qwen/Qwen3.5-0.8B/discussions/29"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen3.5-2B",
+      "released": "2026-03-02T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try following up in another language with this compact Qwen model. Gauge takes text only.",
+      "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
+      "caveat": "Qwen warns that thinking can loop. Gauge asks for direct replies, the default for this model.",
+      "links": [
+        {
+          "title": "Qwen model card and published scores",
+          "url": "https://huggingface.co/Qwen/Qwen3.5-2B"
+        },
+        {
+          "title": "Qwen3.5 architecture guide",
+          "url": "https://huggingface.co/docs/transformers/en/model_doc/qwen3_5"
+        },
+        {
+          "title": "Qwen3.5 release and code",
+          "url": "https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news"
+        },
+        {
+          "title": "Discussion of the default thinking mode",
+          "url": "https://huggingface.co/Qwen/Qwen3.5-2B/discussions/3"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen3.5-4B",
+      "released": "2026-03-02T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try math and coding questions in text. Qwen enables thinking by default. Gauge requests direct replies.",
+      "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
+      "caveat": "A contributor reports that Qwen’s chat template can write True or None in earlier tool calls. JSON needs lowercase true or null.",
+      "links": [
+        {
+          "title": "Qwen model card and published scores",
+          "url": "https://huggingface.co/Qwen/Qwen3.5-4B"
+        },
+        {
+          "title": "Qwen3.5 architecture guide",
+          "url": "https://huggingface.co/docs/transformers/en/model_doc/qwen3_5"
+        },
+        {
+          "title": "Qwen3.5 release and code",
+          "url": "https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news"
+        },
+        {
+          "title": "Proposed fix for true and null in tool calls",
+          "url": "https://huggingface.co/Qwen/Qwen3.5-4B/discussions/36"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen3.5-9B",
+      "released": "2026-03-02T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Ask about a long passage of text or code. Qwen enables thinking by default. Gauge requests direct replies.",
+      "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
+      "caveat": "A user saw some 3-bit and 4-bit files repeat themselves on long reasoning tasks. The report gives no file hash to compare with your selection.",
+      "links": [
+        {
+          "title": "Qwen model card and published scores",
+          "url": "https://huggingface.co/Qwen/Qwen3.5-9B"
+        },
+        {
+          "title": "Qwen3.5 architecture guide",
+          "url": "https://huggingface.co/docs/transformers/en/model_doc/qwen3_5"
+        },
+        {
+          "title": "Qwen3.5 release and code",
+          "url": "https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news"
+        },
+        {
+          "title": "Report on loops in compressed files",
+          "url": "https://huggingface.co/Qwen/Qwen3.5-9B/discussions/83"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "released": "2024-09-19T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Qwen tuned this model to write, explain and repair code from instructions.",
+      "tools": "Qwen’s template wraps a function name and JSON arguments in tool_call tags. The client needs to recognize those tags.",
+      "caveat": "A vLLM user saw a function request appear as ordinary text. Check that the tool actually ran before relying on its output.",
+      "links": [
+        {
+          "title": "Qwen model card",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct"
+        },
+        {
+          "title": "Qwen2.5-Coder report and 7B scores",
+          "url": "https://arxiv.org/html/2409.12186v3#S7.SS1"
+        },
+        {
+          "title": "Qwen2.5 release",
+          "url": "https://qwenlm.github.io/blog/qwen2.5/"
+        },
+        {
+          "title": "Qwen’s tool request template",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/blob/c03e6d358207e414f1eca0bb1891e29f1db0e242/tokenizer_config.json"
+        },
+        {
+          "title": "Report on missed tool calls in vLLM",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/discussions/22"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "released": "2025-07-31T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Qwen designed this model for changes across files. It uses 3.3 billion parameters per token. The download contains all 30.5 billion.",
+      "tools": "Qwen names Qwen Code and Cline as compatible clients. The server must understand Qwen3-Coder’s tool format.",
+      "caveat": "Qwen updated its chat template and tool parser to handle lists and objects. Check both versions if a tool loses part of its input.",
+      "links": [
+        {
+          "title": "Qwen model card and published scores",
+          "url": "https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct"
+        },
+        {
+          "title": "Qwen3 family paper",
+          "url": "https://arxiv.org/abs/2505.09388"
+        },
+        {
+          "title": "Qwen3-Coder 30B release announcement",
+          "url": "https://github.com/QwenLM/Qwen3-Coder/commit/1e8a9dcf48e00cef7d33da80cfe619ce4bc124fc"
+        },
+        {
+          "title": "Qwen’s tool parser fix",
+          "url": "https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct/discussions/22"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "google/gemma-4-E4B-it",
+      "released": "2026-04-02T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Text chat on personal devices. E4B means 4.5 billion effective parameters. The model stores 8 billion including lookup tables.",
+      "tools": "Gemma 4 can request a function by name. The client must run it and pass the result back.",
+      "caveat": "A user reports that the chat template can move an explanation after a tool result and end the turn early. Check that you got a final answer.",
+      "links": [
+        {
+          "title": "Google model card and published scores",
+          "url": "https://huggingface.co/google/gemma-4-E4B-it"
+        },
+        {
+          "title": "Gemma 4 technical report",
+          "url": "https://arxiv.org/abs/2607.02770"
+        },
+        {
+          "title": "Google’s Gemma 4 release",
+          "url": "https://blog.google/innovation-and-ai/technology/developers-tools/gemma-4/"
+        },
+        {
+          "title": "Report on replies ending after a tool call",
+          "url": "https://huggingface.co/google/gemma-4-E4B-it/discussions/60"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen4-35B-A3B",
+      "released": "2026-12-04T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "For tasks that take several turns, such as planning and revising a code change. This setup takes text only.",
+      "tools": "Qwen4 can request tools from a compatible client. Qwen Cloud’s built-in tools are a separate service.",
+      "caveat": "Both files are required. The Q8_0 lookup table is larger than the IQ3_XXS model file. DASLab used a BF16 table for its scores.",
+      "links": [
+        {
+          "title": "Qwen model card and published scores",
+          "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B"
+        },
+        {
+          "title": "Qwen3.8-Next architecture paper cited by Qwen4",
+          "url": "https://arxiv.org/abs/2608.30320"
+        },
+        {
+          "title": "Qwen4 35B release and code",
+          "url": "https://github.com/QwenLM/Qwen4/tree/a2d8b7b6ebc9500b13725877f2cefacae5e72e25#news"
+        },
+        {
+          "title": "Qwen4 tokenizer and tool formats",
+          "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/README-tokenizer.md"
+        },
+        {
+          "title": "DASLab’s two-file setup and BF16 table results",
+          "url": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/blob/5ad37d0645bfce69cab202c1077fad1243e25bed/README.md"
+        },
+        {
+          "title": "Report on spacing in tool results",
+          "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/discussions/146"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "ibm-granite/granite-4.0-350m",
+      "released": "2025-10-28T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try IBM’s small Granite model for a short summary or to pull names and dates from a note when memory is tight.",
+      "tools": "Granite can ask for a function by name and supply its arguments in JSON. A client must run it and return the result.",
+      "caveat": "IBM tuned Granite mostly in English. For another language, try giving an example of the answer you want.",
+      "links": [
+        {
+          "title": "IBM model card, release and 350M scores",
+          "url": "https://huggingface.co/ibm-granite/granite-4.0-350m"
+        },
+        {
+          "title": "Granite 4.0 Nano examples and model guide",
+          "url": "https://github.com/ibm-granite/granite-4.0-nano-language-models"
+        },
+        {
+          "title": "Loading issue in a Transformers development build",
+          "url": "https://huggingface.co/ibm-granite/granite-4.0-350m/discussions/1"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "HuggingFaceTB/SmolLM3-3B",
+      "released": "2025-07-08T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try asking about a passage in one language and following up in another. SmolLM3 supports English, French, German, Italian, Portuguese and Spanish.",
+      "tools": "SmolLM3 has separate formats for requesting functions and writing Python. A client needs to send the tool list in the matching format.",
+      "caveat": "A Transformers user found that a previous tool request disappeared from the conversation. Check that follow-up answers use the result you supplied.",
+      "links": [
+        {
+          "title": "Hugging Face model card and published scores",
+          "url": "https://huggingface.co/HuggingFaceTB/SmolLM3-3B"
+        },
+        {
+          "title": "SmolLM3 release and training report",
+          "url": "https://huggingface.co/blog/smollm3"
+        },
+        {
+          "title": "SmolLM training and evaluation code",
+          "url": "https://github.com/huggingface/smollm"
+        },
+        {
+          "title": "Report on missing tool requests in chat history",
+          "url": "https://huggingface.co/HuggingFaceTB/SmolLM3-3B/discussions/44"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "mistralai/Ministral-3-3B-Instruct-2512",
+      "released": "2025-12-02T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try Mistral’s instruction model to translate a message or extract fields from a document. This setup takes text only.",
+      "tools": "Mistral recommends giving the model only the tools needed for the task. Its vLLM examples use the mistral parser for function requests.",
+      "caveat": "The older chat template can leave a placeholder for today’s date. Include the exact date when asking about deadlines.",
+      "links": [
+        {
+          "title": "Mistral model card and Instruct scores",
+          "url": "https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512"
+        },
+        {
+          "title": "Ministral 3 technical report",
+          "url": "https://arxiv.org/abs/2601.08584"
+        },
+        {
+          "title": "Mistral 3 release",
+          "url": "https://mistral.ai/news/mistral-3/"
+        },
+        {
+          "title": "Mistral’s fix for dates in the chat template",
+          "url": "https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512/discussions/18"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "microsoft/Phi-4-mini-instruct",
+      "released": "2025-02-26T00:00:00Z",
+      "license": "mit",
+      "terms": "The MIT license allows commercial use and changes. Include Microsoft’s copyright and permission notices in copies or substantial portions.",
+      "purpose": "Microsoft designed Phi-4 mini for math and logic questions on devices with limited memory.",
+      "tools": "Microsoft’s original chat template looks for tool definitions inside the system message. A server may adapt the request.",
+      "caveat": "A user reports that Phi can miss a separate list of tools. Gauge sends the list separately. Standard and Deep can check for a valid request without running the function.",
+      "links": [
+        {
+          "title": "Microsoft model card and published scores",
+          "url": "https://huggingface.co/microsoft/Phi-4-mini-instruct"
+        },
+        {
+          "title": "Phi-4 mini technical report",
+          "url": "https://arxiv.org/abs/2503.01743"
+        },
+        {
+          "title": "Microsoft’s Phi-4 mini release",
+          "url": "https://azure.microsoft.com/en-us/blog/empowering-innovation-the-next-generation-of-the-phi-family/"
+        },
+        {
+          "title": "Report on missing tool definitions",
+          "url": "https://huggingface.co/microsoft/Phi-4-mini-instruct/discussions/47"
+        },
+        {
+          "title": "Microsoft’s MIT license",
+          "url": "https://huggingface.co/microsoft/Phi-4-mini-instruct/blob/cfbefacb99257ffa30c83adab238a50856ac3083/LICENSE"
+        }
+      ]
+    }
+  ]
+}

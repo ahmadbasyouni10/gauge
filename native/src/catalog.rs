@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,16 +39,21 @@ pub struct Part {
 }
 
 fn segment(s: &str) -> bool {
+    let stem = s.split('.').next().unwrap_or_default().to_ascii_uppercase();
     !s.is_empty()
         && s.len() <= 170
-        && !s.starts_with('.')
+        && !s.starts_with(['.', '-'])
         && !s.ends_with('.')
+        && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !(stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit())
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
         && matches!(Path::new(s).components().next(), Some(Component::Normal(_)))
 }
 
-fn digest(s: &str, len: usize) -> bool {
+pub(crate) fn digest(s: &str, len: usize) -> bool {
     s.len() == len
         && s.bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
@@ -61,6 +66,12 @@ impl Catalog {
 
     pub fn parse(json: &str) -> Result<Self> {
         let cat: Self = serde_json::from_str(json)?;
+        cat.validate()?;
+        Ok(cat)
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        let cat = self;
         let mut ids = HashSet::new();
         let mut identities = HashSet::new();
         let date = &time::format_description::well_known::Rfc3339;
@@ -71,7 +82,13 @@ impl Catalog {
         );
         for m in &cat.models {
             ensure!(
-                segment(&m.id) && ids.insert(&m.id),
+                segment(&m.id)
+                    && m.id.len() <= 30
+                    && !m.id.starts_with('_')
+                    && m.id.bytes().all(|b| b.is_ascii_lowercase()
+                        || b.is_ascii_digit()
+                        || b"_-".contains(&b))
+                    && ids.insert(&m.id),
                 "invalid or duplicate ID"
             );
             time::OffsetDateTime::parse(&m.updated, date)?;
@@ -82,11 +99,18 @@ impl Catalog {
                 );
             }
             ensure!(
-                (1..=1024).contains(&m.layers) && (1..=8_388_608).contains(&m.kv_bytes),
+                (1..=998).contains(&m.layers) && (1..=8_388_608).contains(&m.kv_bytes),
                 "invalid memory layout"
             );
             ensure!(
-                digest(&m.revision, 40) && !m.title.is_empty() && segment(&m.quant),
+                digest(&m.revision, 40)
+                    && display_text(&m.title, 80)
+                    && segment(&m.quant)
+                    && m.quant.len() <= 30
+                    && segment(&m.architecture)
+                    && m.architecture.len() <= 64
+                    && display_text(&m.license, 60)
+                    && m.experts <= 65536,
                 "incomplete model identity"
             );
             ensure!(
@@ -94,7 +118,16 @@ impl Catalog {
                 "unsupported task"
             );
             ensure!((1..=128).contains(&m.files.len()), "missing shards");
+            let expected = crate::model::parts(Path::new(&m.files[0].name))?;
+            ensure!(
+                expected
+                    .iter()
+                    .map(|p| p.as_path())
+                    .eq(m.files.iter().map(|f| Path::new(&f.name))),
+                "The ordered file list must cover every shard loaded by llama.cpp."
+            );
             let mut names = HashSet::new();
+            let mut parts = HashSet::new();
             for f in &m.files {
                 ensure!(
                     segment(&f.name)
@@ -103,17 +136,25 @@ impl Catalog {
                     "unsafe filename"
                 );
                 ensure!(
-                    f.source.split('/').all(segment) && f.source.ends_with(".gguf"),
+                    f.source.len() <= 512
+                        && f.source.split('/').all(segment)
+                        && f.source.ends_with(".gguf"),
                     "invalid origin"
                 );
                 ensure!(
-                    digest(&f.sha256, 64) && (24..=2_000_000_000_000).contains(&f.bytes),
+                    digest(&f.sha256, 64)
+                        && parts.insert(&f.sha256)
+                        && (24..=2_000_000_000_000).contains(&f.bytes),
                     "invalid file identity"
                 );
             }
             ensure!(identities.insert(m.identity()), "duplicate file set");
         }
-        Ok(cat)
+        ensure!(
+            cat.models.iter().any(|m| m.family == "chat"),
+            "missing chat setup"
+        );
+        Bindings::default().record(self)
     }
 
     pub fn get(&self, id: &str) -> Result<&Variant> {
@@ -122,6 +163,60 @@ impl Catalog {
             .find(|m| m.id == id)
             .ok_or_else(|| anyhow::anyhow!("This file is absent from the current catalog."))
     }
+}
+
+/// A filename and byte count can identify a file during a cheap folder
+/// scan. A URL pins one object. Do not let either refer to conflicting
+/// digests, even after a catalog entry has been retired.
+#[derive(Serialize, Deserialize, Default)]
+pub(crate) struct Bindings(HashMap<String, String>);
+
+impl Bindings {
+    fn pin(&mut self, key: String, value: String) -> Result<()> {
+        ensure!(
+            self.0.get(&key).is_none_or(|old| old == &value),
+            "The catalog assigned a different file to a known name, source or ID."
+        );
+        self.0.insert(key, value);
+        Ok(())
+    }
+
+    pub(crate) fn record(&mut self, catalog: &Catalog) -> Result<()> {
+        for model in &catalog.models {
+            self.pin(format!("identity/{}", model.identity()), model.id.clone())?;
+            self.pin(
+                format!("id/{}", model.id.to_ascii_lowercase()),
+                format!(
+                    "{}:{}:{}:{}",
+                    model.id,
+                    model.source,
+                    model.quant,
+                    model.identity()
+                ),
+            )?;
+            for part in &model.files {
+                self.pin(
+                    format!("file/{}/{}", part.name.to_ascii_lowercase(), part.bytes),
+                    part.sha256.clone(),
+                )?;
+                self.pin(model.url(part), part.sha256.clone())?;
+                self.pin(part.sha256.clone(), part.bytes.to_string())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn display_text(s: &str, max: usize) -> bool {
+    !s.is_empty()
+        && s.trim() == s
+        && s.chars().count() <= max
+        && !s.chars().any(|c| {
+            c.is_control()
+                || matches!(c,
+            '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        })
 }
 
 impl Variant {

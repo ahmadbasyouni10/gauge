@@ -18,6 +18,8 @@ Windows pull requests use the smaller WebView2-required installer if the hosted 
 
 The [smoke driver](../../packaging/smoke.mjs) gives the installed GUI an empty `GAUGE_HOME` and starts it **before** the CLI. The GUI must acknowledge the actual Home rendering to Rust under `--smoke`, initialize SQLite and exit successfully within 60 seconds. The CLI must then read an empty history from that database and produce a local recommendation. The workflow summary records wall time from process launch through exit, including shutdown.
 
+Explore gets a **separate** empty profile. Under `--smoke-explore` the installed renderer opens Explore, selects the small Qwen2.5 file, opens its detail sheet and requests an Auto quote on Home. The native side checks the request order, the file and the returned offer. It rejects online actions and jobs. No model or runtime folder should appear in that profile.
+
 Windows launches with only the system directories on PATH. Git, Node and PowerShell 7 are outside that path. A hosted VM still contains developer software. A separate [current-user install](../../packaging/windows/test-shortcut.ps1) on the disposable runner checks the Start menu shortcut. The [upgrade check](../../packaging/windows/ci.ps1) uses today's binaries with the previous install layout. Neither replaces a clean, non-admin Windows laptop or a manual test with assistive technology. On macOS the ad hoc signature checks bundle integrity locally. It conveys no publisher identity or notarization. Native hardware, battery use, GPU drivers and Gatekeeper are separate checks.
 
 ## First real trial on Windows
@@ -32,6 +34,8 @@ From **Actions → Gauge checks → Run workflow**, leave both download options 
 | First CPU recommendation | `--smoke-default` takes the first automatic offer under a 6,000,000,000-byte limit. It takes precedence over the small-model switch. |
 
 Both accept the displayed offer through the app. The installed CLI has to find exactly one new result with the ordered file hashes, quantization, compiled engine identity, CPU placement and a 128-token speed sample. The [driver](../../packaging/smoke.mjs) reads all three Quick check outcomes and independently computes the expected verdict. A failed answer must lead to **Cooked** even if generation was fast. Do not publish runner measurements as community results.
+
+On 15 December 2026 UTC, the [hosted Windows default trial](https://github.com/ahmadbasyouni10/gauge/actions/runs/49505884576) took 3.328 seconds from launch through the first recommendation and exit. In a new profile the first CPU offer was Qwen3.5 4B Q4_K_M. Launch, downloading 2,740,937,888 bytes, checking the file, running the test, saving and exiting together took 432.541 seconds. That total cannot tell us the model speed. The [subsequent main build](https://github.com/ahmadbasyouni10/gauge/actions/runs/49513720706) reached the first recommendation and exited in 3.522 seconds. That one ran offline. Both precede the separate Explore check.
 
 The jobs archive only the installer or package, its SHA-256 sidecar and license notices. The [Actions artifacts](https://docs.github.com/en/actions/tutorials/store-and-share-data) expire after one day. Profiles, SQLite files, model weights and hardware snapshots stay off the artifact list. Check the sidecar after transport. A digest cannot authenticate an unsigned publisher.
 

@@ -1,0 +1,119 @@
+{
+  "dateUtc": "2026-12-15",
+  "environment": "Ubuntu 26.04.1 LTS under WSL2",
+  "profile": "debug",
+  "commit": "7d0f85395f13e91c44b1047204ecf537f5688766",
+  "cliSha256": "da6dfa0af721f72d0eb20cbd6b327efb938befd47959b296b45dc1cbb324b199",
+  "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "backend": "cuda",
+  "build": "b13171-linux-cuda",
+  "threads": 8,
+  "context": 4096,
+  "cache": "f16",
+  "cpuExperts": 0,
+  "method": "llama-server · writing v1",
+  "depth": 0,
+  "output": 128,
+  "repeats": 1,
+  "checkLevel": "deep",
+  "guestApps": [],
+  "checks": [
+    "Chat follow-up",
+    "Follow instructions",
+    "Extract JSON",
+    "Call a tool",
+    "Calculate totals",
+    "Find two records"
+  ],
+  "files": [
+    {
+      "title": "Granite 4.0 350M",
+      "quant": "Q4_K_M",
+      "filename": "granite-4.0-350m-Q4_K_M.gguf",
+      "bytes": 236985760,
+      "modelSha256": "771c588a49607f274a2bba3185733607ebe6f74b996ab90e2d6bee0d98bcec52",
+      "requestedLayers": 29,
+      "reportedLayers": 29,
+      "promptTokens": 61,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T10:02:15.932Z",
+          "inputSha256": "7b582748a6b0ffda8acf0b3a5a0eafbd3806c88566f2949f49fa8c314fd76875",
+          "tokensPerSecond": 427.9220844859712,
+          "firstMs": 38,
+          "loadMs": 2016,
+          "checkMs": 109,
+          "outcomes": ["shelfOrFormat", "wordsOrFormat", "invalidObject", null, null, null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 0, "expected": 6}
+        }
+      ]
+    },
+    {
+      "title": "SmolLM3 3B",
+      "quant": "Q4_K_M",
+      "filename": "SmolLM3-3B-Q4_K_M.gguf",
+      "bytes": 1915306528,
+      "modelSha256": "4de907d2d388a5508fb7cb443a06effe14cce3518b0a78d3bdd9e74d9edce989",
+      "requestedLayers": 37,
+      "reportedLayers": 37,
+      "promptTokens": 99,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T10:03:55.523Z",
+          "inputSha256": "04ec2b2b187307227ec75389b6ea030c5166846d5dd75198e92859e622369275",
+          "tokensPerSecond": 125.87555367898564,
+          "firstMs": 63,
+          "loadMs": 10382,
+          "checkMs": 939,
+          "outcomes": ["pass", "pass", "correctValuesInCodeBlock", "messageInsteadOfCall", null, null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 2, "expected": 6}
+        }
+      ]
+    },
+    {
+      "title": "Ministral 3 3B Instruct",
+      "quant": "Q4_K_M",
+      "filename": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+      "bytes": 2146497824,
+      "modelSha256": "fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4",
+      "requestedLayers": 27,
+      "reportedLayers": 27,
+      "promptTokens": 568,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T10:05:47.367Z",
+          "inputSha256": "f8060ade2430bc242d061cd3ae0b686a6ca2443f6d1e21339606649fb1e3a2ab",
+          "tokensPerSecond": 103.62770400990256,
+          "firstMs": 250,
+          "loadMs": 12664,
+          "checkMs": 748,
+          "outcomes": ["pass", "wordsOrFormat", "correctValuesInCodeBlock", null, null, null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 1, "expected": 6}
+        }
+      ]
+    },
+    {
+      "title": "Phi-4 mini",
+      "quant": "Q4_K_M",
+      "filename": "Phi-4-mini-instruct-Q4_K_M.gguf",
+      "bytes": 2491874272,
+      "modelSha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+      "requestedLayers": 33,
+      "reportedLayers": 33,
+      "promptTokens": 34,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T10:07:56.106Z",
+          "inputSha256": "0ce270ed968653418f96e3e49d453dd44137888134d5dc1245277e65095e74ef",
+          "tokensPerSecond": 106.9350314953138,
+          "firstMs": 67,
+          "loadMs": 12628,
+          "checkMs": 374,
+          "outcomes": ["shelfOrFormat", "wordsOrFormat", "correctValuesInCodeBlock", null, null, null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 0, "expected": 6}
+        }
+      ]
+    }
+  ]
+}

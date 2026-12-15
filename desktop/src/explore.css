@@ -1,0 +1,116 @@
+.catalog {
+  display: grid; grid-template-columns: 200px minmax(0,1fr); gap: var(--gap);
+  padding: 48px 0 64px; align-items: start;
+}
+.catalog-menu { position: sticky; top: 32px }
+.catalog-menu h1 { font-size: 36px; line-height: 44px }
+.catalog-sections { display: grid; margin: 24px 0 32px }
+.catalog-sections button {
+  justify-content: start; padding-inline: 12px; margin-left: -12px;
+  color: var(--soft); border-radius: var(--medium);
+}
+.catalog-sections [aria-pressed=true] { background: var(--surface); color: var(--ink) }
+.catalog-sections button:hover, .catalog-tabs button:hover, .catalog-row:hover strong,
+.options button:hover, .catalog select:hover { color: var(--accent) }
+.index-date { font-size: 13px; color: var(--muted) }
+.catalog-head, .catalog-controls, .catalog-summary {
+  display: flex; gap: 8px 24px; align-items: center; justify-content: space-between;
+  flex-wrap: wrap;
+}
+.catalog-head h2 { font-size: 26px; letter-spacing: -.04em }
+.catalog-head select { display: none }
+.catalog-search {
+  display: flex; gap: 8px; align-items: center; width: min(100%,252px); height: 44px;
+  padding-inline: 12px; border-radius: var(--medium); border: 1px solid var(--line); color: var(--muted);
+}
+.catalog-search input { min-width: 0; flex: 1; outline: none; color: var(--ink); font-size: 14px }
+.catalog-search input:focus-visible { outline: none }
+.catalog-search input::placeholder { color: var(--muted); opacity: 1 }
+.catalog-search:focus-within, .catalog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.catalog-search .icon { height: 16px; width: 16px }
+.catalog-controls { margin-top: 24px; border-bottom: 1px solid var(--line) }
+.catalog-tabs { display: flex; gap: 0 20px; flex-wrap: wrap }
+.catalog-tabs button {
+  color: var(--soft); min-width: 44px; border-radius: 0; border-bottom: 2px solid transparent;
+}
+.catalog-tabs [aria-pressed=true] { color: var(--ink); border-bottom-color: var(--accent) }
+.catalog select {
+  background-color: var(--canvas); font: inherit; color: var(--soft); font-size: 14px;
+  border: none; min-height: 44px; cursor: pointer; max-width: 100%;
+}
+.catalog select option { color: var(--ink) }
+.catalog-why { margin: 20px 0 8px; font-size: 16px; max-width: 72ch; color: var(--ink) }
+.catalog-summary { font-size: 14px; color: var(--muted); margin-bottom: 8px }
+.catalog-summary label { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.catalog-results { margin-top: 24px; border-top: 1px solid var(--line) }
+.catalog-summary + .catalog-results { margin-top: 0 }
+.catalog-row {
+  display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 16px;
+  gap: 16px; width: 100%; min-height: 76px; padding: 12px 0; color: var(--soft);
+  border-bottom: 1px solid var(--line); border-radius: 0; text-align: left;
+  overflow-wrap: anywhere; font-weight: 440;
+}
+.catalog-row strong { font-size: 16px; color: var(--ink); font-weight: 550 }
+.catalog-row small, .options small {
+  font-size: 13px; font-weight: 440; display: block; color: var(--muted); margin-top: 4px;
+}
+.catalog-row .reading { text-align: right }
+.capacity svg { display: block; width: 96px; height: 4px; margin-top: 8px; fill: var(--line) }
+.capacity rect + rect { fill: var(--muted) }
+.catalog-row:hover .capacity rect + rect { fill: var(--accent) }
+.catalog-row .icon, .options .icon { width: 16px; height: 16px; color: var(--muted) }
+.catalog-row:hover .icon, .options button[aria-pressed=true] .icon { color: var(--accent) }
+.tool-row { grid-template-columns: minmax(0,1fr) minmax(0,2fr) 120px 16px }
+.catalog-empty { padding-block: 48px }
+.catalog-empty p { margin: 12px 0 24px }
+.source-links { display: grid; gap: 0 16px; margin-top: 12px }
+.source-links button { justify-content: space-between; text-align: left; color: var(--accent) }
+.source-links .link:hover { text-decoration: underline }
+.obstacle, .source-error { color: var(--fault) }
+.refresh-note { color: var(--accent) }
+.source-error:empty, .refresh-note:empty { display: none }
+.options { border-top: 1px solid var(--line); margin-top: 12px }
+.options button {
+  display: flex; justify-content: space-between; width: 100%; text-align: left;
+  padding: 12px 0; border-radius: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
+}
+@media (max-width: 1050px) {
+  .catalog { grid-template-columns: 160px minmax(0,1fr) }
+  .catalog-tabs { gap: 0 12px }
+}
+@media (max-width: 800px) {
+  .catalog { grid-template-columns: minmax(0,1fr); padding-top: 24px; gap: 24px }
+  .catalog-menu { position: static; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between }
+  .catalog-sections { order: 2; width: 100%; display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 12px 0 0 }
+  .catalog-sections button { margin: 0; padding: 0 8px }
+  .catalog-controls { margin-top: 12px }
+  .catalog-why { margin-top: 16px; font-size: 14px }
+}
+@media (max-width: 600px) {
+  .catalog { gap: 12px }
+  .catalog .catalog-head select { display: block; font-size: 16px; color: var(--ink); font-weight: 550 }
+  .catalog .catalog-sections, .catalog-head h2 { display: none }
+  .catalog-head { column-gap: 12px }
+  .catalog-search { flex: 1; min-width: 128px }
+  .catalog-controls { margin-top: 8px }
+  .capacity { display: flex; gap: 8px; align-items: center }
+  .capacity svg { margin: 0 }
+  .catalog-row { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) 16px; gap: 4px 8px; min-height: 80px }
+  .catalog-row > :nth-child(2) { grid-row: 2; grid-column: 1 / 3; font-size: 13px }
+  .catalog-row > :nth-child(2) small { display: inline; margin-left: 8px }
+  .catalog-row > .icon { grid-column: 3; grid-row: 1 }
+  .catalog-tabs { gap: 0 8px }
+  .catalog-tabs button, .catalog select { font-size: 13px }
+  .catalog-summary { font-size: 13px; column-gap: 8px }
+  #top [data-action="history"] { width: 44px }
+  #top [data-action="history"] span { display: none }
+}
+@media (max-width: 480px) {
+  .catalog-menu h1 { font-size: 26px }
+  .catalog-search .icon { display: none }
+  .catalog-search input { font-size: 13px }
+}
+@media (max-width: 380px) {
+  #top:has([data-action="explore"]) .brand span { display: none }
+  .catalog-tabs { width: 100%; justify-content: space-between; column-gap: 4px }
+}

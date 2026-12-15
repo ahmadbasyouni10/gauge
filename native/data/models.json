@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-15T04:37:32.165Z",
+  "asOf": "2026-12-15T09:58:13.574Z",
   "models": [
     {
       "id": "q25-05",
@@ -349,6 +349,98 @@
           "name": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
           "bytes": 21760487616,
           "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
+        }
+      ]
+    },
+    {
+      "id": "granite4-350m",
+      "title": "Granite 4.0 350M",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "ibm-granite/granite-4.0-350m-GGUF",
+      "source": "ibm-granite/granite-4.0-350m",
+      "license": "apache-2.0",
+      "revision": "e9eb7109c8415b16669bb0a2207c151babc4d18a",
+      "updated": "2026-11-19T18:47:45Z",
+      "layers": 28,
+      "kvBytes": 28672,
+      "architecture": "granite",
+      "experts": 0,
+      "files": [
+        {
+          "source": "granite-4.0-350m-Q4_K_M.gguf",
+          "name": "granite-4.0-350m-Q4_K_M.gguf",
+          "bytes": 236985760,
+          "sha256": "771c588a49607f274a2bba3185733607ebe6f74b996ab90e2d6bee0d98bcec52"
+        }
+      ]
+    },
+    {
+      "id": "smollm3-3",
+      "title": "SmolLM3 3B",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/SmolLM3-3B-GGUF",
+      "source": "HuggingFaceTB/SmolLM3-3B",
+      "license": "apache-2.0",
+      "revision": "a7bc17204c8a326d6bd6e466e076959eddae2025",
+      "updated": "2025-07-08T23:42:28Z",
+      "layers": 36,
+      "kvBytes": 73728,
+      "architecture": "smollm3",
+      "experts": 0,
+      "files": [
+        {
+          "source": "SmolLM3-3B-Q4_K_M.gguf",
+          "name": "SmolLM3-3B-Q4_K_M.gguf",
+          "bytes": 1915306528,
+          "sha256": "4de907d2d388a5508fb7cb443a06effe14cce3518b0a78d3bdd9e74d9edce989"
+        }
+      ]
+    },
+    {
+      "id": "ministral3-3",
+      "title": "Ministral 3 3B Instruct",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/Ministral-3-3B-Instruct-2512-GGUF",
+      "source": "mistralai/Ministral-3-3B-Instruct-2512",
+      "license": "apache-2.0",
+      "revision": "7564922f37fa5bbb62b87f09a55c12f1f91d7a6a",
+      "updated": "2025-12-04T15:21:40Z",
+      "layers": 26,
+      "kvBytes": 106496,
+      "architecture": "mistral3",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+          "name": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+          "bytes": 2146497824,
+          "sha256": "fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4"
+        }
+      ]
+    },
+    {
+      "id": "phi4-mini",
+      "title": "Phi-4 mini",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/Phi-4-mini-instruct-GGUF",
+      "source": "microsoft/Phi-4-mini-instruct",
+      "license": "mit",
+      "revision": "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+      "updated": "2025-03-03T00:53:59Z",
+      "layers": 32,
+      "kvBytes": 131072,
+      "architecture": "phi3",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Phi-4-mini-instruct-Q4_K_M.gguf",
+          "name": "Phi-4-mini-instruct-Q4_K_M.gguf",
+          "bytes": 2491874272,
+          "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
         }
       ]
     }

@@ -28,12 +28,16 @@ export function instrumentPaths(excerpt) {
     {
       id: 'plan', title: 'Budget memory for every split',
       what: 'For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.',
-      snippet: excerpt('native/src/plan.rs', 'let placed = weights *', 'weights - placed + 384'),
-      note: 'The estimate divides the file evenly, then allows space for context and working buffers. Real layers can have different sizes. A shared-memory computer has one pool.',
+      snippet: excerpt('native/src/plan.rs', 'let placed = layout.map_or_else(', 'weights - placed + 384'),
+      note: 'Reviewed CUDA files use tensor sizes. When that information is missing the planner divides the file evenly. Both methods leave space for cache and working buffers. A shared-memory computer has one pool.',
       why: 'The slider and the launch check call the same planner. A separate formula in the interface could recommend a split the runner would reject.',
       deeper: {
         label: 'How the split earns a speed label',
         sections: [
+          {
+            text: 'On the CUDA path, check the entire ordered file identity before using a layout. The output moves first, then the final model block and so on. The host keeps the input tables. A file-backed lookup table can use fewer physical pages than the planner reserves.',
+            snippet: excerpt('native/src/plan/layout.rs','fn placement_order(', 'pub(super) fn fit(')
+          },
           {
             text: 'Rust asks for matching local measurements for each layer count. The newest one supplies a measured speed. A different quantization, cache, device, runtime, context or set of app categories can disqualify a measurement.',
             snippet: excerpt('native/src/plan/projection.rs','let mut s = placement(m, file', 'let measurement = runs.pop()')

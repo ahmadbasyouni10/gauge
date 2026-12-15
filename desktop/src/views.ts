@@ -6,9 +6,11 @@ import { grades, summary } from './results.js'
 import { changes, estimate, loadWarning, sampleWarning, tests } from './prediction.js'
 import { instrument } from './instrument.js'
 
-export function header(light: boolean, busy: boolean, coding = false): string {
+export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
   const title = light ? 'Use dark theme' : 'Use light theme'
-  return `<div class="brand">${icon('gauge')}Gauge</div><nav aria-label="Tools">
+  return `<div class="brand">${icon('gauge')}<span>Gauge</span></div><nav aria-label="Tools">
+    ${view==='explore' ? `<button class="link" data-action="home">${icon('back')} Home</button>` :
+      view==='home' ? '<button class="link" data-action="explore">Explore</button>' : ''}
     ${coding ? `<button class="link" data-action="coding" ${busy ? 'disabled' : ''}>Coding</button>` : ''}
     <button class="link" data-action="history" aria-label="Test history" ${busy ? 'disabled' : ''}>${icon('clock')}<span>Test history</span></button>
     <button class="icon-only" aria-label="${title}" title="${title}" data-action="theme">${icon(light ? 'moon' : 'sun')}</button>
@@ -128,7 +130,7 @@ export function recommendation(h: Home): string {
 export function working(h: Home, job: Status, xray = false): string {
   const stage = xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
-    file: 'Downloading the model', verify: 'Checking file integrity', load: 'Loading the model',
+    file: 'Downloading the model', verify: h.setup.localCopyBytes ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',

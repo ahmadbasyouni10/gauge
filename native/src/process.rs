@@ -16,7 +16,7 @@ pub fn listen() -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn interruption() -> &'static AtomicBool {
+pub fn interruption() -> &'static AtomicBool {
     &INTERRUPTED
 }
 

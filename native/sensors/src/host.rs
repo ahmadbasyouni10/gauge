@@ -73,7 +73,7 @@ pub(super) fn ram() -> (u64, Option<u64>) {
     counters
 }
 
-pub(super) fn disk(root: &Path) -> Option<u64> {
+pub fn disk(root: &Path) -> Option<u64> {
     // Before the first download the data folder may not exist. Find its
     // nearest existing directory, following mount points and directory links.
     let absolute = std::path::absolute(root).ok()?;

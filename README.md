@@ -28,11 +28,13 @@ Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system pro
 
 Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Copy any replies you need. Chat clears when you stop it or after ten idle minutes.
 
+Open [Explore](docs/inventory.md) to compare files on this computer. Pick a task under **For you** to see what passed here. Choose **All files** to see failures and files you haven’t tested. A selection goes back to Home for a fresh estimate.
+
 ## What it gets wrong
 
 - Gauge can overlook a better model outside its [catalog](native/data/models.json). The preview under **Inspect memory → With model** estimates the fit. Other apps can claim that memory before the model loads.
 - A chat verdict can’t predict [coding performance](coding/README.md). In [one RTX 3060 study](docs/research/paired-results.md), Qwen4 35B with OpenCode passed the visible CSV tests twice. Both attempts failed hidden tests.
-- A bigger file can still miss the same question. See the [Windows chat checks](docs/research/windows-checks.md), [Linux chat checks](docs/research/chat-results.md) and [comparison of two 9B quantizations on repairs](docs/research/linux-repairs.md).
+- A bigger file can still miss the same question. See the [three 4B files](docs/research/precision.md), [Windows chat checks](docs/research/windows-checks.md), [Linux chat checks](docs/research/chat-results.md) and [two 9B files on repairs](docs/research/linux-repairs.md).
 - The [install checks](docs/research/ci.md) use build machines. A model can still fail to load with your graphics driver.
 
 ## Build from source

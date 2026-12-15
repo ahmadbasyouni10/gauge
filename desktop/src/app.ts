@@ -1,5 +1,6 @@
 import { attempts, coding, method } from './coding.js'
 import { editor, reconnect } from './edit.js'
+import { Explorer } from './explore.js'
 import { Xray, xrayView } from './xray.js'
 import { api } from './bridge.js'
 import type { Job, Status } from './bridge.js'
@@ -26,13 +27,14 @@ let graph: Xray | undefined
 let active: Job | undefined
 let playback: Playback | undefined
 let inspector: Inspector | undefined
+let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
 let previousFailure: Run | undefined
 let clearConversation: number | undefined
-let view: 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
+let view: 'explore' | 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
 let light = localStorage.getItem('theme') === 'light'
@@ -46,11 +48,13 @@ const choices: Choices = {
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
   top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'ended' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
-    view === 'home' && !!home?.coding)
+    view === 'home' && !!home?.coding, view)
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
   window.clearTimeout(clearConversation)
+  explorer?.dispose()
+  explorer = undefined
   panel?.dispose()
   panel = undefined
   graph?.dispose()
@@ -75,9 +79,9 @@ function fail(error: unknown, retry = false) {
   show('message', notice(retry ? 'Could not check this computer' : 'Could not finish', String(error), retry))
 }
 
-async function refresh(restoreFocus?: string, reviewed?: Run) {
+async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'quant'>) {
   const turn = ++epoch
-  if (inspector) show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
+  if (inspector || explorer) show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   root.setAttribute('aria-busy', 'true')
   if (sheet.open) sheet.close()
   for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence')) el.disabled = true
@@ -87,7 +91,7 @@ async function refresh(restoreFocus?: string, reviewed?: Run) {
     if (reviewed && (reviewed.quant !== h.setup.model.quant ||
       reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {
       choices.selected = choices.layers = null
-      return show('message', notice('File changed','The catalog no longer has the same file. Your saved test is still in history.'))
+      return show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
     }
     if (sheet.open) sheet.close()
     home = h
@@ -106,6 +110,12 @@ async function refresh(restoreFocus?: string, reviewed?: Run) {
           rect.bottom <= innerHeight && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth
         void api.rendered(visible,false,h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : undefined).then(mode => {
           if (turn !== epoch) return
+          if (mode === 'explore') {
+            void import('./explore-smoke.js').then(m => m.checkSelection(root))
+              .then(ready => api.rendered(ready,true,'explore'))
+              .catch(() => api.rendered(false,true,'explore'))
+            return
+          }
           if (mode === 'display') {
             void import('./display.js').then(m => m.measureDisplay(root))
               .then(report => api.rendered(true, true, 'display', report))
@@ -385,7 +395,7 @@ async function poll(turn: number, job: Job) {
         }
         home.history.unshift(last)
         home.setup.last = last
-        show('result', result(last,previousFailure))
+        show('result', result(last,previousFailure,home.setup.localCopyBytes))
         if (smokeTrial) requestAnimationFrame(() => {
           const visible = !!root.querySelector<HTMLButtonElement>('[data-action="chat"]')?.offsetHeight
           void api.rendered(visible, true, 'result')
@@ -586,23 +596,38 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   }
 }
 
+async function openCoding() {
+  const turn = ++epoch
+  show('loading','<p class="waiting" role="status">Checking the measured setup…</p>')
+  try {
+    const h = await api.home(choices)
+    if (turn !== epoch) return
+    home = h
+    if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
+    show('coding',coding(h.coding))
+  } catch (e) { if (turn === epoch) fail(e,true) }
+}
+
 document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit'].includes(action ?? '')) return
   switch (action) {
+    case 'explore': {
+      if (view !== 'home' || !home || root.hasAttribute('aria-busy')) return
+      ++epoch
+      show('explore','')
+      explorer = new Explorer(root,sheet,{...choices},(spec,entry) => {
+        Object.assign(choices,spec)
+        const model = entry.setup.model
+        void refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
+      },()=>void openCoding())
+      break
+    }
     case 'coding': {
       if (!home?.coding || (view !== 'home' && view !== 'edit')) break
-      const turn = ++epoch
-      show('loading','<p class="waiting" role="status">Checking the measured setup…</p>')
-      try {
-        const h = await api.home(choices)
-        if (turn !== epoch) break
-        home = h
-        if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
-        show('coding',coding(h.coding))
-      } catch (e) { if (turn === epoch) fail(e,true) }
+      await openCoding()
       break
     }
     case 'method':
@@ -624,7 +649,7 @@ document.addEventListener('click', async event => {
       break
     }
     case 'result':
-      if (last) show('result',result(last,previousFailure))
+      if (last) show('result',result(last,previousFailure,home?.setup.localCopyBytes))
       break
     case 'machine':
       if (home && view === 'home' && !root.hasAttribute('aria-busy')) await openInspector(home)

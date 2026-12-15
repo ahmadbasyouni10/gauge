@@ -138,8 +138,10 @@ jobs:
           dpkg --verify gauge-desktop
           cmp "$GAUGE_BIN/gauge-desktop" /usr/bin/gauge-desktop
           cmp "$GAUGE_BIN/gauge" /usr/bin/gauge
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" \
-            node packaging/smoke.mjs /usr/bin/gauge-desktop
+          for mode in --smoke --smoke-explore; do
+            dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" \
+              node packaging/smoke.mjs /usr/bin/gauge-desktop "$mode"
+          done
       - name: Install and launch the macOS bundle
         if: runner.os == 'macOS'
         run: |
@@ -149,6 +151,7 @@ jobs:
           ditto -x -k "$GAUGE_DIST"/*.zip "$dest"
           codesign --verify --deep --strict "$dest/Gauge.app"
           node packaging/smoke.mjs "$dest/Gauge.app/Contents/MacOS/gauge-desktop"
+          node packaging/smoke.mjs "$dest/Gauge.app/Contents/MacOS/gauge-desktop" --smoke-explore
       - name: Check out the previous Windows installer format
         if: runner.os == 'Windows'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

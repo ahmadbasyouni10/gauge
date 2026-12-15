@@ -127,6 +127,7 @@ impl Run {
 }
 
 pub struct History(Connection);
+mod index;
 pub mod studies;
 
 #[derive(Serialize, Debug, Default)]
@@ -153,6 +154,8 @@ impl History {
                 payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS links (folder TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS catalog_copies (
+                name TEXT PRIMARY KEY, sha256 TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS studies (
                 id TEXT PRIMARY KEY, recorded_at INTEGER NOT NULL,
                 local INTEGER NOT NULL CHECK(local IN (0,1)), tasks INTEGER NOT NULL,

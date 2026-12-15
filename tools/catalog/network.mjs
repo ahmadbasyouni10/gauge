@@ -1,0 +1,155 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
+export const project = 'ahmadbasyouni10/gauge'
+export const github = 'https://api.github.com/repos/'
+export const hub = 'https://huggingface.co/api/models'
+export const scanBudget = 450
+const own = github + project + '/'
+const docs = new Set([
+  'azure.microsoft.com',
+  'mistral.ai',
+  'github.com',
+  'huggingface.co',
+  'arxiv.org',
+  'aider.chat',
+  'qwenlm.github.io',
+  'www.apache.org',
+  'blog.google',
+  'learn.chatgpt.com',
+  'docs.ollama.com',
+  'docs.pi.dev',
+  'goose-docs.ai',
+  'docs.cline.bot',
+  'docs.openhands.dev',
+  'hermesagent.com',
+  'docs.openclaw.ai',
+  'lmstudio.ai',
+  'docs.vllm.ai',
+  'docs.nvidia.com',
+  'www.swebench.com',
+  'www.tbench.ai',
+  'livebench.ai',
+  'gorilla.cs.berkeley.edu',
+  'opencode.ai',
+])
+
+// Only these errors can cross the boundary into a public issue or workflow log.
+export class Problem extends Error {
+  constructor(message, status) {
+    super(message)
+    this.status = status
+  }
+}
+
+export function check(condition, reason = 'Unexpected response') {
+  if (!condition) throw new Problem(reason)
+}
+
+export function pageURL(text) {
+  check(typeof text === 'string' && text.length <= 512 &&
+    /^https:\/\/[a-z0-9.-]+(?:\/[a-zA-Z0-9._~+@/-]*)?(?:#[a-zA-Z0-9._~+/-]*)?$/.test(text) &&
+    !/\/\.{1,2}(?:\/|$)/.test(text), 'Invalid official link')
+  const url = new URL(text)
+  check(docs.has(url.host) && !/\/(?:resolve|raw|releases\/download)\/|\.gguf$/i.test(url.pathname),
+    'Link is outside the approved documentation sites')
+  url.hash = ''
+  return url.href
+}
+
+const maxBytes = 2 * 1024 * 1024
+
+async function json(response) {
+  if (!response.body || Number(response.headers.get('content-length')) > maxBytes) {
+    await response.body?.cancel()
+    throw new Problem('Missing or oversized response')
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of response.body) {
+    size += chunk.length
+    check(size <= maxBytes, 'Oversized response')
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))
+  } catch {
+    throw new Problem('Invalid JSON response')
+  }
+}
+
+const writePaths = {
+  POST: /^(?:git\/(?:blobs|trees|commits|refs)|issues)$/,
+  PATCH: /^(?:git\/refs\/heads\/gauge-activity|issues\/[1-9]\d*)$/,
+}
+
+export function transport({ token, publish = false, send = fetch, pause = delay,
+  timeout = 10_000, deadline = 5 * 60_000, budget = scanBudget, reserve = 0 } = {}) {
+  const limited = new Set()
+  const stop = AbortSignal.timeout(deadline)
+  async function request(url, method = 'GET', body) {
+    const page = method === 'HEAD'
+    const api = url.startsWith(github)
+    const write = method !== 'GET' && !page
+    if (page) check(pageURL(url) === url)
+    else check((api || url.startsWith(hub + '/') || url.startsWith(hub + '?')) &&
+      new URL(url).href === url && !url.includes('#'), 'Unexpected API URL')
+    if (write) {
+      check(publish && token && url.startsWith(own) &&
+        writePaths[method]?.test(url.slice(own.length)) &&
+        (url !== own + 'git/refs' || body?.ref === 'refs/heads/gauge-activity') &&
+        (url !== own + 'git/refs/heads/gauge-activity' || body?.force === false), 'Write refused')
+      await pause(1000)
+    }
+    const host = new URL(url).host
+    check(!limited.has(host), 'Rate limited')
+    check(--budget >= 0 && !stop.aborted, 'Check budget exhausted')
+    const signal = AbortSignal.any([stop, AbortSignal.timeout(timeout)])
+    const headers = {
+      Accept: page ? 'text/html,application/xhtml+xml' : 'application/json',
+      'User-Agent': 'Gauge-catalog',
+    }
+    if (api) {
+      headers.Accept = 'application/vnd.github+json'
+      headers['X-GitHub-Api-Version'] = '2026-03-10'
+      if (token) headers.Authorization = 'Bearer ' + token
+    }
+    if (write) headers['Content-Type'] = 'application/json'
+    try {
+      const response = await send(url, {
+        method, headers, signal, credentials: 'omit', redirect: 'manual',
+        referrerPolicy: 'no-referrer', body: write ? JSON.stringify(body) : undefined,
+      })
+      const { status } = response
+      const blocked = status === 429 || (status === 403 &&
+        (response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0'))
+      const remaining = response.headers.get('x-ratelimit-remaining')
+      // Keep authenticated capacity for the review issue and activity ref.
+      if (blocked || remaining === '0' ||
+        (api && token && remaining !== null && Number(remaining) < reserve)) limited.add(host)
+      if (page || !response.ok) await response.body?.cancel()
+      if (page && status >= 300 && status < 400) return response
+      if (!response.ok) throw new Problem(blocked ? 'Rate limited' : 'HTTP ' + status, status)
+      return page ? response : await json(response)
+    } catch (error) {
+      if (error instanceof Problem) throw error
+      throw new Problem(signal.aborted ? 'Timed out' : 'Connection failed')
+    }
+  }
+
+  async function page(url) {
+    const origin = new URL(url).origin
+    for (let hop = 0; hop <= 2; hop++) {
+      const response = await request(url, 'HEAD')
+      if (response.ok) return response.headers
+      const location = response.headers.get('location')
+      check(location && /^[a-zA-Z0-9._~+:@/#-]+$/.test(location), 'Unverified redirect')
+      let next
+      try { next = new URL(location, url) } catch { throw new Problem('Invalid redirect') }
+      check(next.origin === origin, 'Cross-site redirect')
+      url = pageURL(next.href)
+    }
+    throw new Problem('Too many redirects')
+  }
+
+  return { request, page, own: (path, ...args) => request(own + path, ...args) }
+}

@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { blocked, device, duration, esc, number, rate, size, time, writing } from './format.js'
+import { blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
 import type { Home, Level, Run } from './types.js'
 
 export function sheet(title: string, body: string, format?: string) {
@@ -43,7 +43,7 @@ export function details(h: Home) {
   const destination = h.machine.unified ? 'Shared memory' : s.gpu && s.layers ? device(s.gpu) : 'Processor'
   const explanation = s.gpu && s.layers === model.layers + 1
     ? `All ${model.layers} transformer blocks and the output layer fit on the graphics processor by estimate.`
-    : s.gpu && s.layers ? `${s.layers} of ${model.layers} transformer blocks go on the graphics card. The rest use your processor.`
+    : s.gpu && s.layers ? `${s.layers} of ${model.layers+1} layers go on the graphics card, including the output. The rest use your processor.`
       : 'Your processor will run the model using system memory.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
     <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
@@ -55,13 +55,15 @@ export function details(h: Home) {
     ])}
     <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level).short)}${transfer ? ' after the download' : ''}</p>
     <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
-    <h3>Space to run</h3><p>Estimated from file size and conversation length. ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
+    <h3>Space to run</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
       [h.machine.unified ? 'Shared memory' : 'System memory for processing', size(s.ramNeeded)],
       ...(s.loadingRam ? [['System memory with file cached', size(s.loadingRam)+' total']] as [string,string][] : []),
       ['Free disk needed', size(s.diskNeeded)], ['Download', transfer ? size(transfer) : 'None'],
+      ...(s.localCopyBytes ? [['Temporary local copy',size(s.localCopyBytes)]] as [string,string][] : []),
     ])}
+    ${s.localCopyBytes ? '<p>The loader needs the parts together under different names. Gauge copies them from your cache for each session and clears the copy when it stops.</p>' : ''}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
     ${s.bundledCpu && s.runtimeId ? `<details><summary>CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
     ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>

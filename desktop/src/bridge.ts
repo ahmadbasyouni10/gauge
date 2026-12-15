@@ -1,5 +1,6 @@
 import type { EditStatus, Proposal, Snippet, Target } from './coding-types.js'
 import type { GraphTrace } from './xray.js'
+import type { Index } from './explore-data.js'
 import type { measureDisplay } from './display.js'
 import type { Choices, Home, Machine, Run, Trace } from './types.js'
 
@@ -31,8 +32,12 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   home: (choices: Choices) => call<Home>('home', { choices }),
+  browse: (choices: Choices, refreshId: string | null = null) => call<Index>('browse', {choices, refreshId}),
+  reserveRefresh: () => call<string>('reserve_refresh'),
+  cancelRefresh: (id: string) => call<void>('cancel_refresh', {id}),
+  openSource: (url: string) => call<void>('open_source', {url}),
   rendered: (ready: boolean, completed = false, reason?: string, display?: Awaited<ReturnType<typeof measureDisplay>>) =>
-    call<'trial' | 'defaultTrial' | 'display' | null>('rendered', { ready, completed, reason, display }),
+    call<'trial' | 'defaultTrial' | 'display' | 'explore' | null>('rendered', { ready, completed, reason, display }),
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
   replay: (id: string) => call<Trace | null>('replay', { id }),
   reserveEdit: () => call<string>('reserve_edit'),
@@ -44,6 +49,9 @@ export const api = {
   start: (h: Home, job: Job) => call<void>('start', { offer: {
     choices: h.choices, apps: h.machine.apps, model: h.setup.model.id, backend: h.setup.backend,
     identity: h.setup.model.files.map(file => file.sha256).join('.'),
+    sources: h.setup.model.files.map(file =>
+      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),
+    localCopyBytes: h.setup.localCopyBytes ?? 0,
     gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
   }}),

@@ -1,0 +1,209 @@
+import { esc, findGpu, memorySize, number, rate, size, time } from './format.js'
+import { icon } from './icons.js'
+import { grades } from './results.js'
+import { tests } from './prediction.js'
+import { age, day, days, list, pairs, purpose, purposes, sections, status, toolList, trend, views,
+  type Entry, type Filters, type Index, type Tool } from './explore-data.js'
+
+const about = {
+  harness: 'A harness lets the model use tools, read files and make changes. Some run on your computer but send prompts to a server.',
+  runtime: 'A runtime loads the model and writes the reply. Gauge uses llama.cpp for its tests.',
+  benchmark: 'See which questions each benchmark asks. Published scores don’t grade your file.',
+}
+function why(data: Index, f: Filters) {
+  const models = f.section === 'models'
+  if (f.view === 'hot') {
+    const {through,since} = data.trends
+    const what = models ? 'Hugging Face likes per model' : 'GitHub stars per project'
+    return since && through ? `Gain in ${what} · ${day(since)} to ${day(through)} UTC.` : `Gain in ${what} over seven days.`
+  }
+  if (f.section !== 'models') return about[f.section]
+  switch (f.view) {
+    case 'personal': return f.job === 'code' ? 'Best measured pair for repairs you’ll review. Check every change.' :
+      purpose(f.job).check ? 'Files that fit and passed this one check here. Open one to see the other answers.' :
+      `Files that fit and passed at least your ${tests[data.choices.level].title} chat checks here.`
+    case 'top': return f.job === 'code' ? 'Files with a passing attempt. Their best tools rank by repairs solved every round.' :
+      'Fastest local writing samples that passed the selected task with the same app categories open.'
+    case 'new': return `Original models released in the 90 days through ${day(data.families.asOf)}. One file per model.`
+    case 'all': return data.rows.some(r=>r.setup.installed) ?
+      'Files on this computer come first. Compare memory estimates and test results.' :
+      'Compare memory estimates and downloads at this conversation length.'
+  }
+}
+
+function reason(row: Entry, data: Index, filters: Filters): [string,string] {
+  const {setup,answer} = row
+  const m = setup.model
+  if (filters.view === 'new') {
+    const released = data.families.families.find(f=>f.source===m.source)?.released
+    return [released ? day(released) : 'No date','Released']
+  }
+  if (filters.view === 'hot') return ['+'+number(trend(data.trends.likes[m.source])), 'Likes over 7 days']
+  if (answer && answer.verdict) {
+    const task = filters.view !== 'all' && purpose(filters.job).check
+    const missed = answer.checks.filter(c=>!c.passed).length
+    const detail = task ? 'Passed this check' :
+      answer.verdict.reason === 'verySlow' ? 'Too slow' :
+      missed ? `${missed} missed` : grades[answer.verdict.grade]
+    return [`${rate(answer.decode)} tokens/s`, `${detail} · ${time(answer.at,true)}`]
+  }
+  if (setup.last) return [`${rate(setup.last.decode)} tokens/s`, `Earlier test · ${time(setup.last.at,true)}`]
+  const download = setup.modelBytes + setup.runtimeBytes
+  if (download) return [size(download),setup.modelBytes ? 'Download' : 'Engine only']
+  if (setup.localCopyBytes) return [size(setup.localCopyBytes),'Temporary copy']
+  return ['On disk','']
+}
+
+function capacity(row: Entry, data: Index) {
+  const {setup:s} = row
+  const onGpu = s.gpuNeeded > 0 && s.blocked !== 'memory'
+  const free = onGpu ? findGpu(data.machine,s)?.free : data.machine.ramAvailable
+  const reserve = onGpu ? s.reserveGpu : s.reserveRam
+  const room = free == null ? 0 : Math.max(0,free-reserve)
+  const need = onGpu ? s.gpuNeeded : s.ramNeeded
+  const pool = onGpu ? 'GPU' : data.machine.unified ? 'shared' : 'RAM'
+  return {onGpu,free,reserve,room,need,pool}
+}
+
+function budgetNote(data: Index) {
+  const notes = new Set<string>()
+  for (const row of data.rows) {
+    if (row.setup.blocked) continue
+    const {pool,room} = capacity(row,data)
+    if (!room) return ''
+    notes.add(`${memorySize(room)} ${pool} budget`)
+  }
+  return notes.size === 1 ? `<span title="After reserving space for other apps · ${time(data.machine.at)}">${esc([...notes][0])}</span>` : ''
+}
+
+function budget(row: Entry, data: Index) {
+  const {setup:s} = row
+  const {onGpu,free,reserve,room,need,pool} = capacity(row,data)
+  const split = onGpu && s.layers <= s.model.layers
+  const title = `Estimated ${memorySize(need)} of ${memorySize(room)} available for the model in ${pool}` +
+    (split ? `, plus ${memorySize(s.ramNeeded)} of system memory` : '')
+  if (s.blocked) {
+    const issue = s.blocked==='disk' ? 'Low disk space' :
+      ['memory','gpu'].includes(s.blocked) && free!=null && need+reserve>free ?
+        `${memorySize(need+reserve-free)} short · ${pool}` : 'Unavailable'
+    return `<span class="capacity obstacle">${esc(issue)}</span>`
+  }
+  return `<span class="capacity" title="${room>0?esc(title):'No usable memory reading'}">
+    ${esc(memorySize(need))} ${pool}${split?' + RAM':''}
+    ${room>0 ? `<svg aria-hidden="true" viewBox="0 0 96 4"><rect width="96" height="4" rx="2"/>
+      <rect width="${Math.min(1,need/room)*96}" height="4" rx="2"/></svg>
+      <span class="sr">${esc(title)}</span>` : ''}
+  </span>`
+}
+
+function fileRow(row: Entry, data: Index, filters: Filters) {
+  const s = row.setup
+  const m = s.model
+  const [result, note] = reason(row,data,filters)
+  const repairs = filters.job === 'code' && ['personal','top'].includes(filters.view)
+  const best = repairs && pairs(data,row)[0]
+  if (best && data.coding) {
+    const {tasks,rounds} = data.coding.report.study
+    return `<button class="catalog-row" data-index="repair" data-id="${esc(m.id)}" aria-haspopup="dialog">
+      <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}</small></span>
+      <span>${esc(best.client.title)}<small>${esc(best.client.version)}</small></span>
+      <span class="reading">${best.reliable}/${tasks.length} repairs solved ${rounds===2?'twice':'every round'}
+        <small>${best.solved}/${best.attempts} attempts passed</small></span>${icon('next')}</button>`
+  }
+  const installed = s.installed && !!(row.answer ?? s.last)
+  return `<button class="catalog-row" data-index="model" data-id="${esc(m.id)}" aria-haspopup="dialog">
+    <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}</small></span>
+    ${budget(row,data)}
+    <span class="reading">${esc(result)}<small>${esc(note)}</small></span>${icon('next')}</button>`
+}
+
+function toolRow(tool: Tool, data: Index, f: Filters) {
+  const gain = trend(data.trends.stars[tool.repo!])
+  const label = f.view === 'hot' ? `+${number(gain)} ${gain===1?'star':'stars'}` : status(data,tool)
+  return `<button class="catalog-row tool-row" data-index="tool" data-id="${esc(tool.id)}" aria-haspopup="dialog">
+    <span><strong>${esc(tool.name)}</strong>${tool.kind==='bundle' ? '<small>Bundle</small>' : ''}</span>
+    <span class="tool-purpose">${esc(tool.summary)}</span>
+    <span class="reading">${label}</span>${icon('next')}</button>`
+}
+
+function empty(data: Index, f: Filters) {
+  const showAll = f.section === 'models' ? 'Browse all files' : 'See the full list'
+  const none = (title: string, message: string, label = showAll, action = 'all') =>
+    `<div class="catalog-empty"><h2>${esc(title)}</h2><p>${esc(message)}</p>
+      <button class="secondary" data-index="${action}">${label}</button></div>`
+  if (f.search.trim()) return none('No matches in this list','Try a shorter name or search the full list.','Clear search','clear')
+  if (f.view === 'hot') {
+    const {through,since} = data.trends
+    if (!since) return none('Waiting for two readings', through
+      ? `The latest snapshot is from ${day(through)}. Gauge needs a reading from exactly seven days earlier.`
+      : 'There are no saved snapshots yet. An index update checks for real counts from seven days apart.',
+      'Check the index','about')
+    return none('No recorded gains','No listed project has a confirmed increase between these two readings.')
+  }
+  if (f.view === 'new') return none('No recent releases','There are no new models with a confirmed release date in this period.')
+  if (f.job === 'code') return none('No match for repairs','Open the coding comparison to check failures, driver changes and memory limits.','Compare coding tools','comparison')
+  const {check,level} = purpose(f.job)
+  if (f.view === 'top') return none('No comparable passes','This list needs a passing local test with the same settings and kinds of apps open.')
+  const checked = data.rows.filter(r=>check ? r.answer?.checks.some(c=>c.name===check) : r.answer?.verdict)
+  const fits = data.rows.filter(r=>!r.setup.blocked).length
+  if (!fits) return none('No available setups', 'Open a file to see what it needs on this computer.')
+  if (checked.length) return none('No matches yet',check ?
+    `No fitting file has passed “${check}” at this conversation length.` :
+    `A file needs to fit, pass your ${tests[data.choices.level].title} chat test and clear any earlier failures on longer tests.`)
+  return none('No local answers to compare',check ?
+    `Choose a file and run at least the ${tests[level].title} test. It includes “${check}”.` :
+    'A file can fit and still give the wrong answer. Run a test on Home to see which choices pass here.')
+}
+
+export function entries(data: Index, f: Filters) {
+  const items = f.section === 'models'
+    ? list(data,f).map(r => fileRow(r,data,f))
+    : toolList(data,f).map(t => toolRow(t,data,f))
+  return items.join('') || empty(data,f)
+}
+
+export function catalogView(data: Index, f: Filters) {
+  const models = f.section === 'models'
+  const task = models && (f.view==='personal' || f.view==='top')
+  const study = task && f.job==='code' ? data.coding?.report.study : null
+  const noRepairs = study && !list(data,{...f,search:''}).length
+  const measured = data.rows.filter(r=>r.setup.last||r.answer).length
+  const fits = data.rows.filter(r=>!r.setup.blocked).length
+  const date = models ? data.catalogDate : data.directory.asOf
+  const stamp = age(date)>30*days ? 'Older index' : 'Index'
+  const label = models ? 'Find a model' : 'Find a '+f.section
+  const select = `<select aria-label="Task" data-filter="job">
+    ${Object.entries(purposes).filter(([k])=>k!=='code' || data.coding).map(([key,v])=>
+      `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>`
+  const modes = models ? views : { all:'All '+sections[f.section].toLowerCase(), hot:'Hot' }
+  return `<section class="catalog">
+    <div class="catalog-menu">
+      <h1>Explore</h1>
+      <div role="group" aria-label="Explore by" class="catalog-sections">
+        ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
+      </div>
+      <button data-index="about" class="index-date link" aria-haspopup="dialog">${stamp} · ${day(date)} ${icon('next')}</button>
+    </div>
+    <div class="catalog-body">
+      <div class="catalog-head"><h2>${sections[f.section]}</h2>
+        <select aria-label="Explore by" data-filter="section">
+          ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
+        </select>
+        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${label}" value="${esc(f.search)}"></label>
+      </div>
+      <div class="catalog-controls">
+        <div class="catalog-tabs" role="group" aria-label="Show">
+          ${Object.entries(modes).map(([k,v])=>`<button data-index="view" data-id="${k}" aria-pressed="${k===f.view}">${v}</button>`).join('')}
+        </div>
+        ${task ? select : ''}
+      </div>
+      <p class="catalog-why">${esc(why(data,f))}</p>
+      ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
+        ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
+        models ? `<div class="catalog-summary"><span>${number(data.rows.length)} files · ${fits} estimated fits · ${measured} measured</span>
+        ${budgetNote(data)}
+        <label>Conversation length <select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
+          `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select></label></div>`:''}
+      <div class="catalog-results">${entries(data,f)}</div>
+    </div></section>`
+}

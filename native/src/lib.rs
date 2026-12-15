@@ -5,6 +5,7 @@ pub mod coding;
 pub mod coding_advice;
 pub mod compare;
 pub mod history;
+pub mod index;
 pub mod library;
 pub mod machine;
 pub mod model;

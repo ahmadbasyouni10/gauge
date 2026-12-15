@@ -1,0 +1,417 @@
+{
+  "schema": 1,
+  "asOf": "2026-12-15T10:21:13.874Z",
+  "tools": [
+    {
+      "id": "opencode",
+      "kind": "harness",
+      "name": "OpenCode",
+      "repo": "anomalyco/opencode",
+      "summary": "Use Plan to explore a project or Build to change its files.",
+      "local": "Start Ollama, LM Studio or vLLM. OpenCode can find the models they serve on this computer.",
+      "caveat": "OpenCode starts with tools off for models it finds through vLLM. Check tool support before asking it to edit files.",
+      "links": [
+        {
+          "title": "Local model discovery",
+          "url": "https://opencode.ai/docs/providers/"
+        },
+        {
+          "title": "How Plan and Build handle files",
+          "url": "https://opencode.ai/docs/agents/"
+        }
+      ]
+    },
+    {
+      "id": "aider",
+      "kind": "harness",
+      "name": "Aider",
+      "repo": "Aider-AI/aider",
+      "summary": "Edits the files you choose and can save each change in Git.",
+      "local": "Connect Aider to Ollama or another local server that accepts OpenAI-style requests.",
+      "caveat": "In whole-file mode, even a one-line fix needs room for the entire file in the reply. Start with a small file.",
+      "links": [
+        {
+          "title": "Using Ollama",
+          "url": "https://aider.chat/docs/llms/ollama.html"
+        },
+        {
+          "title": "Other compatible servers",
+          "url": "https://aider.chat/docs/llms/openai-compat.html"
+        },
+        {
+          "title": "Whole-file edits and smaller changes",
+          "url": "https://aider.chat/docs/more/edit-formats.html"
+        }
+      ]
+    },
+    {
+      "id": "qwen-code",
+      "kind": "harness",
+      "name": "Qwen Code",
+      "repo": "QwenLM/qwen-code",
+      "summary": "Reads a project, edits code and runs commands in your terminal.",
+      "local": "Use the local server address from Ollama, LM Studio or vLLM and the model name it shows.",
+      "caveat": "If vLLM or SGLang gives a Qwen3.x model a name like chat, Qwen Code can miss its context limit and thinking settings. Set both to match the server.",
+      "links": [
+        {
+          "title": "Local servers and tools",
+          "url": "https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md"
+        }
+      ]
+    },
+    {
+      "id": "codex-cli",
+      "kind": "harness",
+      "name": "Codex CLI",
+      "repo": "openai/codex",
+      "summary": "Reviews changes, edits files and runs tests from your terminal.",
+      "local": "Start Codex with the --oss option and choose Ollama or LM Studio. Pick a model stored on your computer.",
+      "caveat": "Ollama also offers cloud models. Web searches can leave your computer even when the model runs locally.",
+      "links": [
+        {
+          "title": "Codex CLI options",
+          "url": "https://learn.chatgpt.com/docs/developer-commands"
+        },
+        {
+          "title": "Using Codex with Ollama",
+          "url": "https://docs.ollama.com/integrations/codex"
+        }
+      ]
+    },
+    {
+      "id": "pi",
+      "kind": "harness",
+      "name": "Pi",
+      "repo": "earendil-works/pi",
+      "summary": "A terminal coding assistant that lets you switch models during a conversation.",
+      "local": "The llama.cpp router can find GGUF files in your Hugging Face cache or a folder you choose. Pick one in Pi with /model.",
+      "caveat": "For Ollama, LM Studio or vLLM, add the server address to Pi's models.json settings file.",
+      "links": [
+        {
+          "title": "Connecting local models",
+          "url": "https://docs.pi.dev/latest/models"
+        },
+        {
+          "title": "Using GGUF files already on disk",
+          "url": "https://docs.pi.dev/latest/llama-cpp"
+        }
+      ]
+    },
+    {
+      "id": "goose",
+      "kind": "harness",
+      "name": "Goose",
+      "repo": "aaif-goose/goose",
+      "summary": "Uses extensions to work with files, run commands and test changes.",
+      "local": "The desktop app can load a GGUF model with its built-in llama.cpp engine or connect to Ollama.",
+      "caveat": "Goose can use a second model to turn plain text into tool requests. That model also needs memory.",
+      "links": [
+        {
+          "title": "Built-in local models",
+          "url": "https://goose-docs.ai/blog/2026/04/24/use-goose-with-built-in-local-inference/"
+        },
+        {
+          "title": "Tool support",
+          "url": "https://goose-docs.ai/docs/guides/tool-shim/"
+        }
+      ]
+    },
+    {
+      "id": "cline",
+      "kind": "harness",
+      "name": "Cline",
+      "repo": "cline/cline",
+      "summary": "Helps you change code in VS Code, a desktop app or a terminal.",
+      "local": "Use Local Models in VS Code or Cline Desktop to set up Ollama or LM Studio. In the terminal, use cline local.",
+      "caveat": "Switching providers in Cline Desktop leaves earlier downloads on disk. Check the model list before downloading another copy.",
+      "links": [
+        {
+          "title": "Local models in Cline",
+          "url": "https://docs.cline.bot/running-models-locally/overview"
+        },
+        {
+          "title": "Managing downloads",
+          "url": "https://docs.cline.bot/usage/cline-desktop-local-models"
+        }
+      ]
+    },
+    {
+      "id": "openhands",
+      "kind": "harness",
+      "name": "OpenHands",
+      "repo": "OpenHands/OpenHands",
+      "summary": "Works through a coding task in its own workspace and can run the project tests.",
+      "local": "Connect the workspace to a model served by LM Studio, Ollama, vLLM or SGLang.",
+      "caveat": "Inside Docker, localhost means the container. Check that OpenHands can reach the model server on your computer.",
+      "links": [
+        {
+          "title": "Connecting a local server",
+          "url": "https://docs.openhands.dev/openhands/usage/llms/local-llms"
+        }
+      ]
+    },
+    {
+      "id": "hermes-agent",
+      "kind": "harness",
+      "name": "Hermes Agent",
+      "repo": "NousResearch/hermes-agent",
+      "summary": "An assistant that remembers previous work and can save a procedure as a skill.",
+      "local": "In Local Models, choose Add model file to link an existing GGUF without copying it. Hermes can also use a running llama-server.",
+      "caveat": "The desktop installer leaves out llama.cpp. If Hermes manages the engine, it downloads a separate build for your hardware.",
+      "links": [
+        {
+          "title": "Local model setup",
+          "url": "https://hermesagent.com/docs/user-guide/local-models"
+        }
+      ]
+    },
+    {
+      "id": "openclaw",
+      "kind": "harness",
+      "name": "OpenClaw",
+      "repo": "openclaw/openclaw",
+      "summary": "Lets you give an assistant tasks through messaging apps you already use.",
+      "local": "Choose the local Ollama provider and a model that can call tools.",
+      "caveat": "Use the address Ollama gives you without adding /v1. That extra path can turn tool requests into plain text.",
+      "links": [
+        {
+          "title": "Using Ollama locally",
+          "url": "https://docs.openclaw.ai/providers/ollama"
+        },
+        {
+          "title": "Ollama settings",
+          "url": "https://docs.openclaw.ai/providers/ollama/configuration"
+        }
+      ]
+    },
+    {
+      "id": "deepseek-harness",
+      "kind": "harness",
+      "name": "DeepSeek Harness",
+      "repo": "deepseek-ai/deepseek-harness",
+      "summary": "DeepSeek’s coding assistant is in developer preview. Add tools as plugins in its web workspace.",
+      "local": "Choose Custom model API for a server you run. Check which protocol it accepts. OpenAI Chat Completions and OpenAI Responses are separate options.",
+      "caveat": "A local web page can still send requests to a hosted model. Check the selected provider before sharing code.",
+      "links": [
+        {
+          "title": "Custom model servers",
+          "url": "https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md"
+        },
+        {
+          "title": "Preview and setup",
+          "url": "https://github.com/deepseek-ai/deepseek-harness"
+        }
+      ]
+    },
+    {
+      "id": "llama-cpp",
+      "kind": "runtime",
+      "name": "llama.cpp",
+      "repo": "ggml-org/llama.cpp",
+      "summary": "Loads GGUF model files for chat and coding apps.",
+      "local": "Run the model on your processor, a supported graphics card or both.",
+      "caveat": "A model needs more memory than its file size suggests. Longer conversations need extra room.",
+      "links": [
+        {
+          "title": "Supported models and tools",
+          "url": "https://github.com/ggml-org/llama.cpp"
+        },
+        {
+          "title": "Server settings",
+          "url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+        }
+      ]
+    },
+    {
+      "id": "ollama",
+      "kind": "runtime",
+      "name": "Ollama",
+      "repo": "ollama/ollama",
+      "summary": "Manages a collection of models and lets other apps use them by name.",
+      "local": "Choose an installed model or import a GGUF file. For split files, keep the original shard names and use a pattern that includes every part.",
+      "caveat": "Cloud models run on Ollama's servers even if your app connects to Ollama on this computer.",
+      "links": [
+        {
+          "title": "Importing local models",
+          "url": "https://docs.ollama.com/import"
+        },
+        {
+          "title": "Cloud models",
+          "url": "https://docs.ollama.com/cloud"
+        }
+      ]
+    },
+    {
+      "id": "lm-studio",
+      "kind": "runtime",
+      "name": "LM Studio",
+      "repo": null,
+      "summary": "A desktop app for chatting with models, asking about documents and serving other apps.",
+      "local": "Run GGUF files with llama.cpp on Windows, Linux or an Apple silicon Mac. Apple silicon Macs can also use MLX. Intel Macs are unsupported.",
+      "caveat": "The lms import command moves the file by default. Choose a hard link or symbolic link to keep the original in place without storing a second copy.",
+      "links": [
+        {
+          "title": "Local chat and serving",
+          "url": "https://lmstudio.ai/docs/app"
+        },
+        {
+          "title": "System requirements",
+          "url": "https://lmstudio.ai/docs/app/system-requirements"
+        },
+        {
+          "title": "Import options for existing files",
+          "url": "https://lmstudio.ai/docs/cli/local-models/import"
+        }
+      ]
+    },
+    {
+      "id": "vllm",
+      "kind": "runtime",
+      "name": "vLLM",
+      "repo": "vllm-project/vllm",
+      "summary": "Serves a model to several users or apps at once.",
+      "local": "Connect apps to the local server through its OpenAI-compatible API. The Windows guide uses the Windows Subsystem for Linux.",
+      "caveat": "GGUF support is experimental and requires the separate vllm-gguf-plugin. Check that your graphics card and model are supported before choosing this runtime.",
+      "links": [
+        {
+          "title": "Local server guide",
+          "url": "https://docs.vllm.ai/en/stable/getting_started/quickstart/"
+        },
+        {
+          "title": "GPU requirements",
+          "url": "https://docs.vllm.ai/en/stable/getting_started/installation/gpu/"
+        },
+        {
+          "title": "Experimental GGUF support",
+          "url": "https://docs.vllm.ai/en/stable/features/quantization/gguf/"
+        }
+      ]
+    },
+    {
+      "id": "mlx",
+      "kind": "runtime",
+      "name": "MLX LM",
+      "repo": "ml-explore/mlx-lm",
+      "summary": "Runs language models on Apple silicon using Apple's MLX framework.",
+      "local": "Use the MLX LM package to generate text or start a local chat server on a Mac.",
+      "caveat": "Look for a supported model in MLX format. Another version may need conversion and extra disk space.",
+      "links": [
+        {
+          "title": "Supported models",
+          "url": "https://github.com/ml-explore/mlx-lm"
+        },
+        {
+          "title": "Running a server",
+          "url": "https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md"
+        }
+      ]
+    },
+    {
+      "id": "nemoclaw",
+      "kind": "bundle",
+      "name": "NVIDIA NemoClaw",
+      "repo": "NVIDIA/NemoClaw",
+      "summary": "Bundles a harness such as OpenClaw or Hermes Agent with the OpenShell runtime and a choice of models.",
+      "local": "OpenShell limits what the agent can access. A separate service runs the model. NVIDIA documents local options with Ollama, vLLM and llama.cpp.",
+      "caveat": "NVIDIA’s OpenClaw tutorial uses a hosted model that can incur charges. Its managed llama.cpp service uses a CUDA GPU. The Windows guide uses Linux through WSL2.",
+      "links": [
+        {
+          "title": "Agents and OpenShell",
+          "url": "https://github.com/NVIDIA/NemoClaw"
+        },
+        {
+          "title": "Model services",
+          "url": "https://docs.nvidia.com/nemoclaw/v1/inference"
+        },
+        {
+          "title": "Hardware requirements",
+          "url": "https://docs.nvidia.com/nemoclaw/v1/prerequisites"
+        },
+        {
+          "title": "Where the OpenClaw tutorial runs inference",
+          "url": "https://docs.nvidia.com/nemoclaw/v1/get-started"
+        }
+      ]
+    },
+    {
+      "id": "swe-bench-verified",
+      "kind": "benchmark",
+      "name": "SWE-bench Verified",
+      "repo": "SWE-bench/SWE-bench",
+      "summary": "Checks whether a coding assistant can fix issues from real software projects.",
+      "local": "The project uses Docker to run tests against the proposed fixes.",
+      "caveat": "Compare results from the same coding agent and version. Different agents can get different fixes from the same model.",
+      "links": [
+        {
+          "title": "Verified results",
+          "url": "https://www.swebench.com/verified"
+        },
+        {
+          "title": "Evaluation setup",
+          "url": "https://github.com/SWE-bench/SWE-bench"
+        }
+      ]
+    },
+    {
+      "id": "terminal-bench",
+      "kind": "benchmark",
+      "name": "Terminal-Bench",
+      "repo": "harbor-framework/terminal-bench",
+      "summary": "Tests whether an agent can finish a task by running commands in a terminal.",
+      "local": "Harbor can run the tasks in Docker on your computer and check the results.",
+      "caveat": "The CPU-only set in version 4.1 describes the tasks. Check the memory and graphics needs of your model separately.",
+      "links": [
+        {
+          "title": "Agent results",
+          "url": "https://www.tbench.ai/"
+        },
+        {
+          "title": "Task versions",
+          "url": "https://github.com/harbor-framework/terminal-bench/releases"
+        },
+        {
+          "title": "Running Harbor locally",
+          "url": "https://github.com/harbor-framework/harbor"
+        }
+      ]
+    },
+    {
+      "id": "livebench",
+      "kind": "benchmark",
+      "name": "LiveBench",
+      "repo": "LiveBench/LiveBench",
+      "summary": "Tests how well an agent uses tools to finish work such as coding or analyzing data.",
+      "local": "LiveBench 2.0 offers sample tasks in Docker. The images target x86-64. On Apple silicon, emulation may be slow or fail.",
+      "caveat": "The leaderboard uses private tasks. Running the public examples gives you a different test.",
+      "links": [
+        {
+          "title": "LiveBench results",
+          "url": "https://livebench.ai/"
+        },
+        {
+          "title": "Examples and terms",
+          "url": "https://github.com/LiveBench/LiveBench"
+        }
+      ]
+    },
+    {
+      "id": "bfcl",
+      "kind": "benchmark",
+      "name": "Berkeley Function Calling Leaderboard",
+      "repo": "ShishirPatil/gorilla",
+      "summary": "Checks whether a model picks the right tool and supplies the right details.",
+      "local": "The Berkeley evaluator can use a local server such as vLLM or SGLang.",
+      "caveat": "Some models write a tool request as text. Compare those entries separately from ones with built-in tool support.",
+      "links": [
+        {
+          "title": "Tool use results",
+          "url": "https://gorilla.cs.berkeley.edu/leaderboard.html"
+        },
+        {
+          "title": "Local evaluation",
+          "url": "https://github.com/ShishirPatil/gorilla/blob/main/berkeley-function-call-leaderboard/README.md"
+        }
+      ]
+    }
+  ]
+}

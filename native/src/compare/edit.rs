@@ -1,6 +1,6 @@
 //! A single, ungraded suggestion. The operator supplies trusted tools at
 //! launch. An imported report or a webview cannot supply executable paths.
-use super::{Adapter, Catalog, History, Study, measured::Measured, process, session};
+use super::{Adapter, History, Study, measured::Measured, process, session};
 use crate::coding_advice;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -144,7 +144,7 @@ impl Clients {
             .local
             .as_ref()
             .context("This computer has no local receipt for the study.")?;
-        let catalog = Catalog::bundled()?;
+        let catalog = db.catalog()?;
         let host = gauge_sensors::preflight(root);
         let advice = coding_advice::advise(&report, &host, &catalog);
         let row = advice

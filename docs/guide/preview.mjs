@@ -249,7 +249,7 @@ async function inspect(width, height, thorough) {
       assert(code.length > 0 && code.every(text => text.trim().length > 0))
       assert.equal(await page.locator('.source a[href*="#L"]').count(),code.length)
     }
-    for (const flow of ['test','sensor','cli','machine','xray','coding','edit']) {
+    for (const flow of ['test','sensor','cli','machine','xray','coding','edit','explore']) {
       if (flow === 'machine') await visit('concepts/offload')
       if (flow === 'xray') await visit('concepts/xray')
       await visit(flow+'/0')
@@ -286,7 +286,9 @@ async function inspect(width, height, thorough) {
         if (flow==='test' && index===14) assert.match(await panel.innerText(),/Chat follow-up.*Find two records/s)
         if (flow==='test' && index===16) assert.match(await panel.innerText(),/failures >= 2.*three skipped/s)
         if (flow==='test' && index===17) assert.match(await panel.innerText(),/run\.grade\(\)/)
-        if (flow==='test' && index===20) assert.match(await panel.innerText(),/result\(last,previousFailure\)/)
+        if (flow==='test' && index===20) assert.match(await panel.innerText(),/result\(last,previousFailure,home\.setup\.localCopyBytes\)/)
+        if (flow==='explore' && index===5) assert.match(await panel.innerText(),/Duration::days\(7\)/)
+        if (flow==='explore' && index===count-1) assert.match(await panel.innerText(),/reviewLevel.*checkLevel/s)
         if (flow==='test' && index===count-1) {
           assert.match(await panel.innerText(),/Cooked.*Follow instructions.*Extract JSON/s)
           assert.equal(await panel.locator('.branch').getAttribute('href'),'#concepts/trials')

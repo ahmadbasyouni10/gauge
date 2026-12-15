@@ -15,11 +15,15 @@ use tauri_plugin_dialog::DialogExt;
 
 mod coding;
 mod display;
+mod explore;
+
+const SMOKE_MODEL: &str = "q25-05";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Smoke {
     Off,
     Home,
+    Explore,
     Trial,
     DefaultTrial,
     Measure,
@@ -31,6 +35,7 @@ struct Desktop {
     worker: Controller,
     access: coding::Access,
     smoke: Smoke,
+    walk: explore::Walk,
     measurement: Option<Measurement>,
 }
 
@@ -103,7 +108,7 @@ async fn home(app: State<'_, Desktop>, choices: Choices) -> Result<Home, String>
         }
     } else if app.smoke == Smoke::Trial {
         Choices {
-            selected: Some("q25-05".into()),
+            selected: Some(SMOKE_MODEL.into()),
             layers: Some(0),
             ..Default::default()
         }
@@ -111,11 +116,15 @@ async fn home(app: State<'_, Desktop>, choices: Choices) -> Result<Home, String>
         choices
     };
     let clients = app.access.enabled();
-    tauri::async_runtime::spawn_blocking(move || {
+    let quote = tauri::async_runtime::spawn_blocking(move || {
         plan::recommend(&dir, &choices, clients).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|_| "The hardware check was interrupted.".to_string())?
+    .map_err(|_| "The hardware check was interrupted.".to_string())??;
+    if app.smoke == Smoke::Explore {
+        app.walk.quote(&quote);
+    }
+    Ok(quote)
 }
 
 #[tauri::command]
@@ -155,7 +164,7 @@ async fn choose_folder(
         };
         let path = folder.into_path().map_err(|_| "Choose a local folder.")?;
         let mut db = History::open(&profile).map_err(|e| e.to_string())?;
-        let catalog = Catalog::bundled().map_err(|e| e.to_string())?;
+        let catalog = db.catalog().map_err(|e| e.to_string())?;
         match source {
             Folder::Results => db
                 .import(&path, &catalog)
@@ -179,6 +188,9 @@ async fn choose_folder(
 
 #[tauri::command]
 fn start(app: State<'_, Desktop>, offer: Offer) -> Result<(), String> {
+    if app.smoke == Smoke::Explore {
+        return Err("Offline launch check.".into());
+    }
     if let Some(m) = &app.measurement
         && m.model.as_ref().is_none_or(|id| !offer.installed_test(id))
     {
@@ -236,6 +248,7 @@ fn rendered(
                 Some("test") if status.error.is_none() => 15,
                 Some("test") => 16,
                 Some("display") => 17,
+                Some("explore") => 18,
                 _ => 2,
             };
             if matches!(app.smoke, Smoke::Trial | Smoke::DefaultTrial)
@@ -258,6 +271,11 @@ fn rendered(
             handle.exit(code)
         }
         Smoke::Home => handle.exit(0),
+        Smoke::Explore if !completed => return Some("explore"),
+        Smoke::Explore => {
+            let ok = reason.as_deref() == Some("explore") && app.walk.complete();
+            handle.exit(if ok { 0 } else { 18 });
+        }
         Smoke::Trial | Smoke::Measure if !completed => return Some("trial"),
         Smoke::DefaultTrial if !completed => return Some("defaultTrial"),
         Smoke::Display if !completed => return Some("display"),
@@ -300,6 +318,7 @@ fn main() {
     gauge_local::xray::worker_if_requested();
     let smoke = match std::env::args().nth(1).as_deref() {
         Some("--smoke") => Smoke::Home,
+        Some("--smoke-explore") => Smoke::Explore,
         Some("--measure-installed") => Smoke::Measure,
         Some("--measure-display") => Smoke::Display,
         Some("--smoke-test") if std::env::var_os("GAUGE_HOME").is_some_and(|s| !s.is_empty()) => {
@@ -314,20 +333,40 @@ fn main() {
         Some("--smoke-test" | "--smoke-default") => std::process::exit(6),
         _ => Smoke::Off,
     };
+    let mut context = tauri::generate_context!();
+    if smoke == Smoke::Explore {
+        use tauri::utils::config::AppDirectoriesOverride;
+        let profile = PathBuf::from(std::env::var_os("GAUGE_HOME").unwrap_or_default());
+        if !profile.is_absolute() || !profile.read_dir().is_ok_and(|mut dir| dir.next().is_none()) {
+            std::process::exit(6);
+        }
+        let config = &mut context.config_mut().app;
+        config.app_directories_override =
+            Some(AppDirectoriesOverride::Root(profile.join("WebView")));
+        for window in &mut config.windows {
+            window.incognito = true;
+        }
+    }
     let measurement = matches!(smoke, Smoke::Measure | Smoke::Display)
         .then(|| Measurement::request(smoke).unwrap_or_else(|| std::process::exit(6)));
     let state = Desktop {
         profile: app_dir().map_err(|e| e.to_string()),
         worker: Controller::default(),
         access: coding::Access::from_launch(),
+        walk: explore::Walk::default(),
         measurement,
         smoke,
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
+        .manage(explore::Updates::default())
         .invoke_handler(tauri::generate_handler![
             home,
+            explore::browse,
+            explore::reserve_refresh,
+            explore::cancel_refresh,
+            explore::open_source,
             sample,
             start,
             status,
@@ -365,6 +404,7 @@ fn main() {
             ) {
                 let state = window.state::<Desktop>();
                 state.access.close();
+                window.state::<explore::Updates>().close();
                 state.worker.stop();
                 if state.smoke != Smoke::Off
                     && let tauri::WindowEvent::CloseRequested { api, .. } = event
@@ -374,6 +414,6 @@ fn main() {
                 }
             }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("could not start Gauge")
 }

@@ -404,6 +404,17 @@ fn unknown_disk_blocks_transfers_and_full_disk_blocks_new_writes() {
     assert_eq!(s.blocked.as_deref(), Some("diskUnknown"));
     s.blocked = None;
     s.runtime_bytes = 0;
+    s.local_copy_bytes = 3 * GIB;
+    s.disk_needed = s.local_copy_bytes + 64 * MIB;
+    check_disk(&mut s, None);
+    assert_eq!(s.blocked.as_deref(), Some("diskUnknown"));
+    s.blocked = None;
+    check_disk(&mut s, Some(3 * GIB));
+    assert_eq!(s.blocked.as_deref(), Some("disk"));
+    s.blocked = None;
+    check_disk(&mut s, Some(3 * GIB + 64 * MIB));
+    assert_eq!(s.blocked, None);
+    s.local_copy_bytes = 0;
     s.disk_needed = 64 * MIB;
     check_disk(&mut s, None);
     assert_eq!(s.blocked, None);
@@ -1064,6 +1075,33 @@ fn a_more_recent_partial_split_does_not_hide_the_matching_chat_or_speed() {
     busy.apps.push("game".into());
     let h = pick(m, vec![file], vec![exact, other, busy], Priority::Balanced);
     assert_eq!(h.setup.last.unwrap().at, 1);
+}
+
+#[test]
+fn reviewed_cuda_layers_keep_the_lookup_table_on_the_host() {
+    let mut m = desktop();
+    let file = model("q4-35");
+    let view = |host: &Machine, model: &Variant, layers| {
+        placement(host, model, &Choices::default(), layers)
+    };
+    let last = view(&m, &file, Some(file.layers + 1));
+    assert!(last.layout.is_some());
+    assert!(last.ram_needed >= file.files[1].bytes);
+    assert!(last.gpu_needed < file.files[0].bytes);
+    let automatic = view(&m, &file, None);
+    assert!(automatic.layers > 0 && automatic.layers <= file.layers);
+    assert!(automatic.gpu_needed + automatic.reserve_gpu <= 10 * GIB);
+    let over = view(&m, &file, Some(automatic.layers + 1));
+    assert_eq!(over.blocked.as_deref(), Some("gpu"));
+    assert_eq!(
+        automatic.ram_needed + automatic.gpu_needed,
+        over.ram_needed + over.gpu_needed
+    );
+    let mut different = file.clone();
+    different.files[0].sha256 = "a".repeat(64);
+    assert!(view(&m, &different, None).layout.is_none());
+    m.gpus[0].backend = "vulkan".into();
+    assert!(view(&m, &file, None).layout.is_none());
 }
 
 #[test]

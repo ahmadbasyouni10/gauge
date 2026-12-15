@@ -1,5 +1,5 @@
 import type { Grade, Run } from './types.js'
-import { duration, esc, rate, time, writing } from './format.js'
+import { duration, esc, rate, size, time, writing } from './format.js'
 import { tests, sampleWarning } from './prediction.js'
 import { icon } from './icons.js'
 
@@ -63,7 +63,7 @@ export function checkList(r: Run): string {
     ${remaining && r.verdict?.reason === 'failed' ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after two misses.</p>` : ''}`
 }
 
-export function result(r: Run, previousFailure?: Run): string {
+export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): string {
   const verdict = r.verdict
   const unresolved = previousFailure?.checkLevel && verdict &&
     (verdict.grade === 'cooking' || verdict.grade === 'simmering') ? previousFailure : undefined
@@ -88,6 +88,7 @@ export function result(r: Run, previousFailure?: Run): string {
           : esc(explanation(r))}</p>
         ${unresolved ? `<button class="link" data-action="record" data-id="${esc(unresolved.id)}">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
         <p class="note">Saved ${time(r.at)}. The model is unloaded.</p>
+        ${localCopyBytes ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}
           ${retest ? `<button class="primary" data-action="retest" data-value="${retest}">Review ${tests[retest].title} retest</button>` : ''}

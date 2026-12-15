@@ -1,0 +1,490 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test, before, after } from 'node:test'
+import { fixture, launch, open } from './browser.mjs'
+import { data as codingFixture } from './coding-fixture.mjs'
+
+let browser
+before(async () => { browser = await launch() })
+after(async () => { await browser?.close() })
+
+const read = name => JSON.parse(readFileSync(new URL(`../../native/data/${name}.json`,import.meta.url)))
+const catalog = read('models')
+const GiB = 1024 ** 3
+
+// Only the catalog metadata is real. These fabricated results exercise the UI.
+function indexFixture() {
+  const {machine,choices,setup} = fixture()
+  const rows = catalog.models.map(model => {
+    const installed = model.id === setup.model.id
+    const modelBytes = installed ? 0 : model.files.reduce((sum,f)=>sum+f.bytes,0)
+    return {setup:{...setup,model,installed,modelBytes,last:installed ? setup.last : null},answer:null,ruledOut:false}
+  })
+  return {rows, machine, choices, catalogDate:catalog.asOf, directory:read('directory'), families:read('families'),
+    trends:{captures:0,since:null,through:null,likes:{},stars:{}},
+    cache:{revision:null,checkedAt:null,activityCurrent:false},coding:null}
+}
+
+const entry = (data,id) => data.rows.find(r=>r.setup.model.id===id)
+function answer(data,id,failed = false,decode = 21) {
+  const row = entry(data,id)
+  const ref = fixture().setup.last
+  const names = ['Chat follow-up','Follow instructions','Extract JSON','Call a tool','Calculate totals','Find two records']
+  row.ruledOut = failed
+  row.answer = {...ref,identity:row.setup.model.files.map(f=>f.sha256).join('.'),
+    id:'test-'+id,title:row.setup.model.title,quant:row.setup.model.quant,decode,apps:data.machine.apps,
+    checks:names.map((name,i)=>({name,passed:!failed || i<5,detail:'Fixture only'})),
+    checkLevel:'deep',elapsedMs:12_000,output:128,
+    verdict:{grade:failed?'cooked':'cooking',reason:failed?'failed':'passed',passed:failed?5:6,expected:6}}
+  Object.assign(row.setup,{last:row.answer,checkRunId:row.answer.id,failedChecks:failed})
+  return row.answer
+}
+
+async function visit(t,index = indexFixture(),options = {}) {
+  const home = fixture()
+  home.coding = index.coding
+  const ui = await open(browser,{data:home,index,...options})
+  t.after(ui.close)
+  const {page,action} = ui
+  const button = (name,id) => page.locator(`[data-index="${name}"]` + (id ? `[data-id="${id}"]` : ''))
+  const calls = name => page.evaluate(key=>window.commands.filter(c=>c.name===key).map(c=>c.args),name)
+  if (!options.smoke) {
+    await action('explore').press('Enter')
+    await page.locator('.catalog').waitFor()
+  }
+  return {...ui,button,calls,dialog:page.getByRole('dialog')}
+}
+
+test('first visit stays offline, keeps speed history and distinguishes missing evidence from no fit',async t=>{
+  const {page,button,calls,capture} = await visit(t)
+  const models = page.locator('.catalog-row')
+  assert.equal(await models.count(),catalog.models.length)
+  assert.equal(await models.first().getAttribute('data-id'),'q35-9')
+  assert.match(await page.locator('.catalog-summary').innerText(),/1 measured/)
+  assert.match(await page.locator('.catalog-summary').innerText(),/10\.0\sGiB GPU budget/)
+  assert.match(await button('model','q35-9').innerText(),/Earlier test/)
+  assert.equal((await calls('browse'))[0].refreshId,null)
+  await capture('explore-first-fixture')
+  await button('view','personal').press('Enter')
+  assert.match(await page.locator('.catalog-empty').innerText(),/No local answers/)
+  assert.equal(await page.locator('[data-filter="job"] option[value="code"]').count(),0)
+  await button('view','top').click()
+  assert.match(await page.locator('.catalog-empty').innerText(),/No comparable passes/)
+  await button('view','hot').click()
+  assert.equal(await models.count(),0)
+  await capture('explore-missing-snapshots-fixture')
+  await button('view','new').click()
+  const recent = new Set(read('families').families.filter(f=>{
+    const diff = Date.parse(read('families').asOf)-Date.parse(f.released)
+    return diff>=0 && diff<90*86_400_000
+  }).map(f=>f.source))
+  assert.equal(await models.count(),recent.size)
+  await button('view','all').click()
+  await page.getByRole('searchbox').fill('9b Q5_k_m')
+  assert.equal(await models.count(),1)
+  await page.getByRole('searchbox').fill('missing file')
+  await button('clear').click()
+  assert(await page.getByRole('searchbox').evaluate(el=>el===document.activeElement))
+  assert.equal((await calls('browse')).length,1)
+  for (const name of ['reserve_refresh','open_source','start']) assert.deepEqual(await calls(name),[])
+})
+
+test('a Deep failure leads to the quoted Deep retest, through a new Home quote only',async t=>{
+  const data = indexFixture()
+  answer(data,'q35-9',true)
+  const {page,button,dialog,action,calls,capture} = await visit(t,data)
+  await button('view','personal').click()
+  assert.match(await page.locator('.catalog-empty').innerText(),/fit, pass your Quick chat test and clear any earlier failures/)
+  await button('all').click()
+  assert.match(await button('model','q35-9').innerText(),/1 missed/)
+  await button('model','q35-9').click()
+  const text = await dialog.innerText()
+  assert(text.includes('Find two records') && text.indexOf('Find two records')<text.indexOf('Review a Deep retest'))
+  assert.match(text,/Deep · About 12 s/)
+  await capture('explore-review-fixture')
+  await button('choose').click()
+  await page.locator('.decision').waitFor()
+  assert.equal((await calls('home')).at(-1).choices.level,'deep')
+  assert.match(await action('levels').innerText(),/Deep test/)
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('one task is not a complete grade, and different foreground apps exclude a speed ranking',async t=>{
+  const data = indexFixture()
+  answer(data,'q35-9',true,66)
+  answer(data,'q35-4',false,42).apps = ['game']
+  answer(data,'q35-2',false,19)
+  const {page,button,dialog} = await visit(t,data)
+  const list = page.locator('.catalog-row')
+  assert.equal(await list.count(),2)
+  await button('view','top').click()
+  assert.equal(await list.count(),1)
+  assert.equal(await list.first().getAttribute('data-id'),'q35-2')
+  await page.getByLabel('Task').selectOption('json')
+  assert.equal(await list.count(),2)
+  assert.equal(await list.first().getAttribute('data-id'),'q35-9')
+  await list.first().click()
+  assert.match(await dialog.innerText(),/Extract JSON passed\. The full chat test fell short\./)
+  assert.match(await dialog.innerText(),/Cooked/)
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Task').selectOption('recall')
+  await button('model','q35-2').waitFor()
+  assert.equal(await list.count(),1)
+})
+
+test('the comparison reports individual changes only for matched local checks',async t=>{
+  const data = indexFixture()
+  answer(data,'q35-9',true,54)
+  answer(data,'q35-9-q5_k_m',false,49)
+  answer(data,'q35-9-q8_0',false,42).apps = ['game']
+  const {dialog,button} = await visit(t,data)
+  await button('view','all').click()
+  await button('model','q35-9').click()
+  assert.match(await dialog.innerText(),/Q4_K_M and Q5_K_M differed on “Find two records”/)
+  assert.match(await dialog.locator('.options').innerText(),/49 tokens\/s/)
+  await dialog.locator('[data-id="q35-9-q8_0"]').click()
+  assert.doesNotMatch(await dialog.innerText(),/differed on|same result/)
+})
+
+test('a shared early stop never counts as evidence for a skipped question',async t=>{
+  const data = indexFixture()
+  for (const id of ['q35-9','q35-9-q5_k_m']) {
+    const a = answer(data,id,true)
+    a.checks.pop()
+    a.checks[1].passed = a.checks[4].passed = false
+    a.verdict.passed = 3
+  }
+  answer(data,'q35-9-q8_0',true)
+  const {dialog,button} = await visit(t,data)
+  await button('model','q35-9').click()
+  assert.match(await dialog.innerText(),/Q4_K_M and Q5_K_M had the same result on all 5 checks attempted. Each skipped 1 of 6/)
+})
+
+test('different files of a model show their own cost and never auto-accept a replacement',async t=>{
+  const {page,button,action,calls,dialog} = await visit(t)
+  await page.getByLabel('Conversation length').selectOption('8192')
+  await button('model','q35-9').click()
+  assert.match(await dialog.innerText(),/8,192 tokens/)
+  await dialog.locator('[data-id="q35-9-q5_k_m"]').click()
+  assert.match(await dialog.locator('h2').innerText(),/Q5_K_M/)
+  assert.match(await dialog.innerText(),/download/)
+  await page.evaluate(()=>{ window.swapped = true })
+  await button('choose').click()
+  await page.getByRole('heading',{name:'File changed'}).waitFor()
+  const selected = (await calls('home')).at(-1).choices
+  assert.equal(selected.selected,'q35-9-q5_k_m')
+  assert.equal(selected.context,8192)
+  assert.equal(selected.layers,null)
+  assert.equal(await action('test').count(),0)
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('the installed smoke route reaches the exact Auto choice without asking for data or starting a job',async t=>{
+  const {calls,page} = await visit(t,indexFixture(),{smoke:'explore'})
+  assert.deepEqual((await calls('rendered')).at(-1),{ready:true,completed:true,reason:'explore',display:undefined})
+  assert.equal((await calls('home')).at(-1).choices.selected,'q25-05')
+  assert.equal((await calls('browse'))[0].refreshId,null)
+  assert.equal(await page.locator('.decision h1').innerText(),entry(indexFixture(),'q25-05').setup.model.title)
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('a repair row names a tool, distinct problems and real study context, separate from attempts',async t=>{
+  const index = indexFixture()
+  const c = index.coding = codingFixture().coding
+  for (const p of c.report.study.rows) {
+    const m = entry(index,p.modelId==='large'?'q4-35':'q35-9').setup.model
+    Object.assign(p,{modelId:m.id,quant:m.quant,title:m.title,identity:m.files.map(f=>f.sha256).join('.')})
+  }
+  const {page,button,capture,dialog} = await visit(t,index)
+  await button('view','top').click()
+  await page.getByLabel('Task').selectOption('code')
+  assert.match(await page.locator('.catalog-summary').innerText(),/16,384 tokens/)
+  assert.equal(await page.locator('select[data-filter="context"]').count(),0)
+  const first = page.locator('.catalog-row').first()
+  assert.match(await first.innerText(),/Aider/)
+  assert.match(await first.innerText(),/3\/5 repairs solved twice/)
+  assert.match(await first.innerText(),/7\/10 attempts passed/)
+  await capture('explore-repairs-fixture')
+  await first.click()
+  assert.match(await dialog.locator('h2').innerText(),/Aider · Qwen4/)
+  assert.match(await dialog.innerText(),/3 of 5 repairs/)
+  await page.keyboard.press('Escape')
+  await button('view','personal').click()
+  assert.equal(await page.locator('.catalog-row').count(),1)
+  await button('section','harness').click()
+  assert.match(await button('tool','opencode').innerText(),/Measured here/)
+  await button('tool','aider').click()
+  await dialog.locator('[data-index="comparison"]').click()
+  await page.locator('.ranking').waitFor()
+})
+
+test('only the exact file can inherit repair scores',async t=>{
+  const index = indexFixture()
+  const c = index.coding = codingFixture().coding
+  for (const p of c.report.study.rows) {
+    const m = entry(index,'q35-9').setup.model
+    Object.assign(p,{modelId:m.id,quant:m.quant,title:m.title})
+  }
+  const {page,button} = await visit(t,index)
+  await button('view','top').click()
+  await page.getByLabel('Task').selectOption('code')
+  assert.equal(await page.locator('.catalog-row').count(),0)
+  await button('comparison').click()
+  await page.locator('.ranking').waitFor()
+})
+
+test('Hot deduplicates upstream models and reports observed gains only',async t=>{
+  const index = indexFixture()
+  const source = id => entry(index,id).setup.model.source
+  index.trends = {captures:8,since:'2026-11-30',through:'2026-12-07',
+    likes:{[source('q35-9')]:{from:88,to:90},[source('q35-4')]:{from:19,to:28},[source('q35-2')]:{from:3,to:0}},
+    stars:{'Aider-AI/aider':{from:101,to:102}}}
+  const {page,button,capture} = await visit(t,index)
+  await button('view','hot').click()
+  const items = page.locator('.catalog-row')
+  assert.equal(await items.count(),2)
+  assert.match(await items.first().innerText(),/\+9/)
+  assert.match(await page.locator('.catalog-why').innerText(),/30 Nov 2026 to 7 Dec 2026 UTC/)
+  await capture('explore-two-observations-fixture')
+  await button('section','harness').click()
+  await button('view','hot').click()
+  assert.equal(await items.count(),1)
+  assert.match(await items.first().innerText(),/\+1 star/)
+})
+
+test('a model or tool source opens only by deliberate click, leaving a usable link on failure',async t=>{
+  const {button,page,calls,dialog,capture} = await visit(t)
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const next = api.invoke
+    api.invoke = (name,args)=>{
+      if (name!=='open_source') return next(name,args)
+      window.commands.push({name,args})
+      return Promise.reject('Unable to open your browser.')
+    }
+  })
+  await button('section','harness').click()
+  await button('tool','opencode').click()
+  assert.match(await dialog.innerText(),/Listed/)
+  const link = button('source').first()
+  const url = await link.getAttribute('data-url')
+  assert.deepEqual(await calls('open_source'),[])
+  await link.press('Enter')
+  assert.deepEqual(await calls('open_source'),[{url}])
+  assert((await dialog.innerText()).includes(url))
+  await capture('explore-source-error-fixture')
+  await page.keyboard.press('Escape')
+  await button('section','runtime').click()
+  await button('tool','llama-cpp').click()
+  assert.equal(await dialog.locator('.kicker').textContent(),'Runtime · Measured here')
+  await page.keyboard.press('Escape')
+  await button('section','benchmark').click()
+  await button('tool').first().click()
+  assert.match(await dialog.innerText(),/What it tests/)
+})
+
+test('a shortfall identifies the memory pool and never offers a blocked file',async t=>{
+  const index = indexFixture()
+  const r = entry(index,'q4-35')
+  Object.assign(r.setup,{blocked:'memory',ramNeeded:index.machine.ramAvailable+GiB,reserveRam:2*GiB})
+  const {page,button,calls,capture} = await visit(t,index)
+  const row = button('model','q4-35')
+  assert.match(await row.innerText(),/3.0\sGiB short · RAM/)
+  assert.equal(await row.locator('.capacity svg').count(),0)
+  await row.click()
+  assert.match(await page.getByRole('dialog').innerText(),/system memory, including room for other apps/)
+  assert.equal(await button('choose').count(),0)
+  await capture('explore-over-budget-fixture')
+  await page.keyboard.press('Escape')
+  await page.getByRole('searchbox').fill('Qwen')
+  assert.equal((await calls('home')).length,1)
+})
+
+test('a machine with too little installed memory gets a smaller alternative, never a request to close apps',async t=>{
+  const index = indexFixture()
+  const r = entry(index,'q4-35')
+  Object.assign(r.setup,{blocked:'memory',ramNeeded:index.machine.ramTotal+GiB})
+  const {button,dialog} = await visit(t,index)
+  await button('model','q4-35').click()
+  assert.match(await dialog.innerText(),/Try a smaller model/)
+  assert.match(await dialog.innerText(),/GiB of [0-9.]+\sGiB is free/)
+  assert.doesNotMatch(await dialog.innerText(),/Close other apps/)
+})
+
+async function deferredUpdate(page) {
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const next = api.invoke
+    api.invoke = (name,args)=>{
+      if (name==='reserve_refresh') {
+        window.commands.push({name,args})
+        return new Promise(resolve=>{window.grant=resolve})
+      }
+      if (name==='cancel_refresh') {
+        window.commands.push({name,args})
+        return window.loseStop ? Promise.reject('Disconnected') : Promise.resolve()
+      }
+      if (name==='browse' && args.refreshId!==null) {
+        window.commands.push({name,args})
+        return new Promise((resolve,reject)=>{
+          window.finish=()=>resolve({...window.index, choices:args.choices,
+            cache:{checkedAt:Date.now(),activityCurrent:true}})
+          window.rejectUpdate=reject
+        })
+      }
+      return next(name,args)
+    }
+  })
+}
+
+test('exiting before an update reservation resolves cannot open the network or replace another sheet',async t=>{
+  const {page,button,dialog,calls} = await visit(t)
+  await deferredUpdate(page)
+  await button('about').click()
+  await button('update').click()
+  await page.keyboard.press('Escape')
+  await button('model','q35-9').click()
+  await page.evaluate(()=>window.grant('1'))
+  await page.waitForFunction(()=>window.commands.some(c=>c.name==='cancel_refresh'))
+  assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+  assert.equal((await calls('browse')).length,1)
+  assert.match(await dialog.locator('h2').innerText(),/Qwen3.5 9B/)
+  assert.equal(await button('update').count(),0)
+})
+
+test('closing an online check and rereading locally never reuses an update ID or applies its late result',async t=>{
+  const {page,button,calls} = await visit(t)
+  await deferredUpdate(page)
+  await button('about').click()
+  await button('update').click()
+  await page.evaluate(()=>window.grant('2'))
+  await page.waitForFunction(()=>!!window.finish)
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Conversation length').selectOption('32768')
+  await page.evaluate(()=>window.finish())
+  await button('model','q35-9').click()
+  assert.match(await page.getByRole('dialog').innerText(),/32,768 tokens/)
+  assert.deepEqual(await calls('cancel_refresh'),[{id:'2'}])
+  assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,'2',null])
+  await page.keyboard.press('Escape')
+  await button('about').click()
+  assert.match(await page.getByRole('dialog').innerText(),/Bundled copy/)
+})
+
+test('cancel and completion race reports the actual winner',async t=>{
+  const {page,button,calls,dialog,capture} = await visit(t)
+  await deferredUpdate(page)
+  await button('about').click()
+  await button('update').click()
+  await capture('explore-updating-fixture')
+  await button('cancel').click()
+  await page.evaluate(()=>window.grant('3'))
+  await dialog.getByText(/cancelled before contacting/).waitFor()
+  assert.equal((await calls('browse')).length,1)
+  await capture('explore-cancelled-fixture')
+  await button('update').click()
+  await page.evaluate(()=>{ window.loseStop=true; window.grant('4') })
+  await page.waitForFunction(()=>!!window.finish)
+  await button('cancel').click()
+  await dialog.getByText(/confirm the stop/).waitFor()
+  await page.evaluate(()=>window.finish())
+  await dialog.getByText(/saved before the stop/).waitFor()
+  assert.deepEqual(await calls('cancel_refresh'),[{id:'3'},{id:'4'}])
+  await capture('explore-saved-fixture')
+})
+
+test('a network error preserves the dated copy and leaves offline navigation usable',async t=>{
+  const index = indexFixture()
+  index.catalogDate = '2025-12-10T00:00:00Z'
+  index.cache.checkedAt = '2025-12-12T17:00:00Z'
+  const {page,button,capture,dialog,calls} = await visit(t,index)
+  await deferredUpdate(page)
+  assert.match(await button('about').innerText(),/Older index/)
+  await button('about').click()
+  await button('update').click()
+  await page.evaluate(()=>window.grant('5'))
+  await page.waitForFunction(()=>!!window.rejectUpdate)
+  await page.evaluate(()=>window.rejectUpdate('GitHub is unavailable. <script>bad()</script>'))
+  await dialog.getByText(/still browse/).waitFor()
+  assert.match(await dialog.innerText(),/12 Dec 2025/)
+  assert.equal(await dialog.locator('script').count(),0)
+  await capture('explore-stale-offline-fixture')
+  await page.keyboard.press('Escape')
+  await button('model','q35-9').click()
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('the catalog recovers from a failed local read and navigation wins over a slow reply',async t=>{
+  const {page,action,capture,calls} = await visit(t)
+  await action('home').click()
+  await page.locator('.decision').waitFor()
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const next = api.invoke
+    let request = 0
+    api.invoke = (name,args)=>{
+      if (name!=='browse') return next(name,args)
+      if (!request++) return Promise.reject('The local index is unavailable.')
+      if (request===2) return new Promise(resolve=>{ window.finish=()=>resolve(next(name,args)) })
+      return next(name,args)
+    }
+  })
+  await action('explore').click()
+  await page.getByRole('heading',{name:/Couldn’t read/}).waitFor()
+  await capture('explore-read-error-fixture')
+  await page.getByText('Try again').click()
+  await page.getByText(/Checking which files fit/).waitFor()
+  await capture('explore-loading-fixture')
+  await action('home').click()
+  await page.locator('.decision').waitFor()
+  await page.evaluate(()=>window.finish())
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())))
+  assert.equal(await page.locator('.catalog').count(),0)
+  await action('explore').click()
+  await page.locator('.catalog').waitFor()
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('controls stay reachable in small windows with no horizontal scroll',async t=>{
+  const {page,capture,button} = await visit(t)
+  for (const width of [1220,980,802,640,601,580,400,320]) {
+    await page.setViewportSize({width,height:700})
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'scroll at '+width)
+    const small = await page.evaluate(()=>[...document.querySelectorAll('button,select,.catalog-search')]
+      .filter(el=>el.offsetWidth && (el.offsetHeight<44 || el.offsetWidth<44)).map(el=>el.outerHTML.slice(0,80)))
+    assert.deepEqual(small,[],'small controls at '+width+' '+small)
+  }
+  await capture('explore-small-fixture')
+  await page.getByRole('combobox',{name:'Explore by'}).selectOption('harness')
+  await button('tool','opencode').press('Enter')
+  await capture('explore-narrow-source-fixture')
+  assert(await page.evaluate(()=>document.querySelector('dialog').scrollWidth<=innerWidth))
+  await page.keyboard.press('Escape')
+  assert(await button('tool','opencode').evaluate(el=>el===document.activeElement))
+})
+
+test('an approved cross-volume copy has a cost, a larger time allowance and the reviewed sources',async t=>{
+  const data = indexFixture()
+  const row = entry(data,'q4-35')
+  const bytes = row.setup.model.files.reduce((a,f)=>a+f.bytes,0)
+  Object.assign(row.setup,{localCopyBytes:bytes,installed:true,modelBytes:0,diskNeeded:bytes+64*1024**2})
+  const {page,button,dialog,action,calls,capture} = await visit(t,data)
+  await button('model','q4-35').click()
+  assert.match(await dialog.innerText(),/34\.7\sGiB temporary local copy/)
+  assert.equal((await calls('start')).length,0)
+  await button('choose').click()
+  assert.match(await page.locator('.test-cost').innerText(),/temporary local copy/)
+  await capture('explore-copy-cost-fixture')
+  await action('setup').click()
+  assert.match(await dialog.innerText(),/each session/)
+  await dialog.getByText('How we estimated this').click()
+  assert.match(await dialog.innerText(),/copy at an assumed 0.125 GiB\/s/)
+  await page.keyboard.press('Escape')
+  await action('test').click()
+  await page.getByRole('heading',{name:'Copying and checking files'}).waitFor()
+  const [job] = await calls('start')
+  assert.equal(job.offer.localCopyBytes,bytes)
+  const m = row.setup.model
+  assert.deepEqual(job.offer.sources,m.files.map(f=>`https://huggingface.co/${m.repo}/resolve/${m.revision}/${f.source}`))
+  assert.equal(job.offer.modelBytes,0)
+})

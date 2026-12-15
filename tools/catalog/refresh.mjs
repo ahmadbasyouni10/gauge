@@ -1,0 +1,62 @@
+import { readFileSync } from 'node:fs'
+import { activityLimit, review, sample, wire } from './history.mjs'
+import { check, Problem, transport } from './network.mjs'
+import { authorize, findIssue, publish, readBranch } from './publish.mjs'
+import { collect } from './signals.mjs'
+
+function catalog() {
+  function read(name) {
+    return JSON.parse(readFileSync(new URL('../../native/data/' + name + '.json', import.meta.url)))
+  }
+  return { models: read('models').models, families: read('families').families, tools: read('directory').tools }
+}
+
+export async function refresh(data, {
+  mode = '--dry', env = {}, send, pause, now = () => new Date().toISOString(), log = console.log,
+} = {}) {
+  check(mode === '--dry' || mode === '--publish', 'Expected --dry or --publish')
+  const write = mode === '--publish'
+  const authenticated = write || (env.GITHUB_ACTIONS === 'true' && env.GITHUB_TOKEN)
+  if (authenticated) authorize(env)
+  const token = authenticated ? env.GITHUB_TOKEN : undefined
+  const { own } = transport({ send, pause, token, publish: write, deadline: 10 * 60_000 })
+  const previous = await readBranch(own)
+  const start = now()
+  const report = await collect(data, transport({ send, token, reserve: 25 }))
+  const asOf = now()
+  const { stats, likes, stars, candidates, issues } = report
+  if (env.GAUGE_PROVIDER_CHECK === 'failure') issues.push('Public dashboard provider check failed')
+  const crossedDay = start.slice(0, 10) !== asOf.slice(0, 10)
+  if (crossedDay) issues.push('Skipped the sample because the check crossed UTC midnight')
+  let activity = previous.activity
+  if (!crossedDay) activity = sample(previous.activity, report, asOf)
+  const bytes = activity ? Buffer.byteLength(wire(activity)) : 0
+  if (bytes > activityLimit * 0.8) issues.push('Activity history is approaching the 768 KiB limit')
+
+  log(write ? 'Catalog check' : 'Dry run. No writes.')
+  log('Coverage ' + JSON.stringify(stats))
+  log('Counts ' + Object.keys(likes).length + ' like totals and ' + Object.keys(stars).length +
+    ' star totals observed by ' + asOf)
+  log('History ' + (activity?.days.length ?? 0) + ' UTC days, ' + bytes + ' bytes')
+  for (const id of candidates) log('Candidate ' + id)
+  for (const reason of issues) log('Check failed — ' + reason)
+  const issue = await findIssue(own)
+  const notice = review(previous.state, report, issue?.state === 'open')
+  for (const change of notice.changed) log('Review — ' + change)
+  if (write) {
+    const commit = await publish(own, previous, issue, activity, notice)
+    log(commit ? 'Updated gauge-activity at ' + commit : 'Activity history unchanged')
+  }
+  return { report, activity, notice }
+}
+
+if (import.meta.main) {
+  try {
+    check(process.argv.length <= 3, 'Use --dry or --publish')
+    const { report } = await refresh(catalog(), { mode: process.argv[2], env: process.env })
+    if (report.issues.length) process.exitCode = 1
+  } catch (error) {
+    console.error(error instanceof Problem ? error.message : 'Could not verify the catalog or activity history.')
+    process.exitCode = 1
+  }
+}

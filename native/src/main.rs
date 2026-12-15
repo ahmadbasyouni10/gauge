@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::{ffi::OsString, fs::OpenOptions, io::Write, path::PathBuf};
 
 const SNAPSHOT: &str = "gauge.machine.v1";
+// Explore includes a plan and potentially two saved measurements per indexed file.
+const EXPLORE_LIMIT: usize = 32 * 1024 * 1024;
 
 #[derive(Parser)]
 #[command(
@@ -38,6 +40,15 @@ enum Command {
         #[arg(long)]
         import: Option<PathBuf>,
     },
+    /// Inspect model fits, local evidence and tools. Refresh checks GitHub without downloading models.
+    Explore {
+        #[arg(long)]
+        refresh: bool,
+        #[arg(long, default_value_t = 4096)]
+        context: u32,
+        #[arg(long, value_enum, default_value = "quick")]
+        level: gauge_local::checks::Level,
+    },
     /// Choose a model from available memory, installed weights and local evidence.
     Recommend {
         #[arg(long)]
@@ -46,14 +57,16 @@ enum Command {
         layers: Option<u32>,
         #[arg(long, default_value_t = 4096)]
         context: u32,
+        #[arg(long, value_enum, default_value = "quick")]
+        level: gauge_local::checks::Level,
     },
     /// Test one verified model, save its measurements and unload it.
     Test {
         #[arg(long)]
         model: Option<String>,
-        /// Permit the model and runtime downloads quoted by recommend.
-        #[arg(long)]
-        download: bool,
+        /// Approve the download or temporary copy in this exact recommendation.
+        #[arg(long, value_name = "QUOTE")]
+        accept: Option<String>,
         /// Check chat, instructions and structured answers. Deeper levels add tools, math and retrieval.
         #[arg(long, value_enum)]
         level: Option<gauge_local::checks::Level>,
@@ -74,6 +87,9 @@ enum Command {
         layers: Option<u32>,
         #[arg(long, default_value_t = 4096)]
         context: u32,
+        /// Approve a temporary local copy for split files. Never downloads.
+        #[arg(long, value_name = "QUOTE")]
+        accept: Option<String>,
     },
     /// Fetch one measurement's timeline without loading the model.
     Replay { id: String },
@@ -218,10 +234,9 @@ fn execute(command: Command) -> Result<Value> {
             let root = gauge_local::library::app_dir()?;
             let db = gauge_local::history::History::open(&root)?;
             if let Some(file) = import {
-                return Ok(serde_json::to_value(db.import_study(
-                    &file,
-                    &gauge_local::catalog::Catalog::bundled()?,
-                )?)?);
+                return Ok(serde_json::to_value(
+                    db.import_study(&file, &db.catalog()?)?,
+                )?);
             }
             if let Some(id) = id {
                 return Ok(serde_json::to_value(
@@ -230,24 +245,49 @@ fn execute(command: Command) -> Result<Value> {
             }
             Ok(serde_json::to_value(db.studies()?)?)
         }
+        Command::Explore {
+            refresh,
+            context,
+            level,
+        } => {
+            let root = gauge_local::library::app_dir()?;
+            let opts = gauge_local::plan::Choices {
+                context,
+                level,
+                ..Default::default()
+            };
+            let index = gauge_local::plan::explore(
+                &root,
+                opts,
+                false,
+                refresh.then(process::interruption),
+            )?;
+            Ok(serde_json::to_value(index)?)
+        }
         Command::Recommend {
             model,
             layers,
             context,
+            level,
         } => {
             let root = gauge_local::library::app_dir()?;
             let opts = gauge_local::plan::Choices {
                 selected: model,
                 layers,
                 context,
+                level,
                 ..Default::default()
             };
             let home = gauge_local::plan::recommend(&root, &opts, false)?;
-            Ok(serde_json::to_value(home)?)
+            let mut report = serde_json::to_value(&home)?;
+            if home.setup.blocked.is_none() && !home.machine.busy {
+                report["quote"] = Value::String(quote(&home)?);
+            }
+            Ok(report)
         }
         Command::Test {
             model,
-            download,
+            accept,
             level,
             speed_only,
             layers,
@@ -256,7 +296,7 @@ fn execute(command: Command) -> Result<Value> {
             model,
             layers,
             context,
-            download,
+            accept.as_deref(),
             gauge_local::session::Job::Test,
             (!speed_only).then(|| level.unwrap_or_default()),
         ),
@@ -264,11 +304,12 @@ fn execute(command: Command) -> Result<Value> {
             model,
             layers,
             context,
+            accept,
         } => run_session(
             Some(model),
             layers,
             context,
-            false,
+            accept.as_deref(),
             gauge_local::session::Job::Xray,
             None,
         ),
@@ -283,7 +324,7 @@ fn execute(command: Command) -> Result<Value> {
         Command::Import { path } => {
             let root = gauge_local::library::app_dir()?;
             let mut db = gauge_local::history::History::open(&root)?;
-            let catalog = gauge_local::catalog::Catalog::bundled()?;
+            let catalog = db.catalog()?;
             Ok(serde_json::to_value(db.import(&path, &catalog)?)?)
         }
         Command::Link { path } => {
@@ -381,11 +422,38 @@ fn execute(command: Command) -> Result<Value> {
     }
 }
 
+// Bind consent to the same immutable parts of a recommendation as the desktop.
+// Free bytes and timestamps can change. Resource admission runs again separately.
+fn quote(home: &gauge_local::plan::Home) -> Result<String> {
+    use gauge_local::session::{Job, Offer};
+    use sha2::{Digest, Sha256};
+    let offer = Offer::from_home(home, Job::Test);
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&offer)?)))
+}
+
+fn check_consent(home: &gauge_local::plan::Home, accept: Option<&str>) -> Result<()> {
+    let s = &home.setup;
+    let bytes = s.model_bytes + s.runtime_bytes;
+    let copy = s.local_copy_bytes;
+    if let Some(accepted) = accept {
+        ensure!(
+            quote(home)? == accepted,
+            "The setup no longer matches your quote. Run 'gauge recommend' again with the same options."
+        );
+    } else {
+        ensure!(
+            bytes == 0 && copy == 0,
+            "This setup needs {bytes} download bytes and {copy} temporary copy bytes. Review 'gauge recommend' with the same options, then pass --accept QUOTE."
+        );
+    }
+    Ok(())
+}
+
 fn run_session(
     model: Option<String>,
     layers: Option<u32>,
     context: u32,
-    download: bool,
+    accept: Option<&str>,
     job: gauge_local::session::Job,
     level: Option<gauge_local::checks::Level>,
 ) -> Result<Value> {
@@ -401,11 +469,7 @@ fn run_session(
     let (home, _) = gauge_local::plan::build(&root, &opts)?;
     let offer = Offer::from_home(&home, job);
     offer.check(&home)?;
-    let bytes = home.setup.model_bytes + home.setup.runtime_bytes;
-    ensure!(
-        bytes == 0 || download,
-        "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use 'gauge test --download'."
-    );
+    check_consent(&home, accept)?;
     let controller = Controller::default();
     controller.start(
         root,
@@ -458,10 +522,15 @@ fn main() -> Result<()> {
         ensure!(!path.try_exists()?, "choose a new --output filename");
     }
     process::listen()?;
-    let graph = matches!(cli.command, Command::Xray { .. });
+    let budget = compact_budget(&cli.command);
+    let refreshing = matches!(cli.command, Command::Explore { refresh: true, .. });
     let output = execute(cli.command)?;
-    process::check_cancel()?;
-    let bytes = encode(&output, graph)?;
+    // A successful refresh already committed its copy. A late Ctrl+C must
+    // not report that update as cancelled.
+    if !refreshing {
+        process::check_cancel()?;
+    }
+    let bytes = encode(&output, budget)?;
     if let Some(path) = cli.output {
         let mut file = OpenOptions::new()
             .write(true)
@@ -476,13 +545,18 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn encode(output: &Value, graph: bool) -> Result<Vec<u8>> {
-    let (mut bytes, limit) = if graph {
+fn compact_budget(command: &Command) -> Option<usize> {
+    match command {
+        Command::Explore { .. } => Some(EXPLORE_LIMIT),
         // The graph has a separate worker limit. Allow a small provenance envelope.
-        (
-            serde_json::to_vec(output)?,
-            gauge_local::xray::MAX_BYTES + 4096,
-        )
+        Command::Xray { .. } => Some(gauge_local::xray::MAX_BYTES + 4096),
+        _ => None,
+    }
+}
+
+fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
+    let (mut bytes, limit) = if let Some(limit) = compact_budget {
+        (serde_json::to_vec(output)?, limit)
     } else {
         (serde_json::to_vec_pretty(output)?, report::LIMIT)
     };
@@ -498,14 +572,55 @@ fn encode(output: &Value, graph: bool) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     #[test]
+    fn approval_tracks_the_offered_bytes_and_source_across_commands() {
+        let mut h = gauge_local::plan::simulate("cpu", &Default::default()).unwrap();
+        h.setup.model_bytes = h.setup.model.bytes();
+        assert!(check_consent(&h, None).is_err());
+        let decision = quote(&h).unwrap();
+        let accepted = Some(decision.as_str());
+        h.machine.at += 500;
+        check_consent(&h, accepted).unwrap();
+        h.setup.model.revision.push('1');
+        assert!(check_consent(&h, accepted).is_err());
+        h.setup.model.revision.pop();
+        h.setup.runtime_bytes += 1;
+        assert!(check_consent(&h, accepted).is_err());
+        h.setup.runtime_bytes -= 1;
+        h.choices.level = gauge_local::checks::Level::Deep;
+        assert!(check_consent(&h, accepted).is_err());
+        h.setup.model_bytes = 0;
+        h.setup.runtime_bytes = 0;
+        h.setup.local_copy_bytes = 10;
+        assert!(check_consent(&h, None).is_err());
+        h.setup.local_copy_bytes = 0;
+        check_consent(&h, None).unwrap();
+        assert!(Cli::try_parse_from(["gauge", "test", "--download"]).is_err());
+    }
+
+    #[test]
     fn compact_graphs_have_the_worker_budget_without_expanding_legacy_reports() {
         let node = json!({"op":"MUL_MAT","stage":"feedForward","layer":3,
             "shape":[2048,6,1,1],"device":"CUDA0"});
         let nodes = vec![node; 6000];
         let data = json!({"prefill":{"nodes":nodes},"decode":{"nodes":nodes}});
-        assert!(encode(&data, false).is_err());
-        let bytes = encode(&data, true).unwrap();
+        assert!(encode(&data, compact_budget(&Command::History)).is_err());
+        let graph = Cli::try_parse_from(["gauge", "xray", "--model", "sample"]).unwrap();
+        let bytes = encode(&data, compact_budget(&graph.command)).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), data);
+    }
+
+    #[test]
+    fn explore_can_print_a_large_index_without_raising_the_report_limit() {
+        let cpu = gauge_local::plan::simulate("cpu", &Default::default()).unwrap();
+        let row = json!({"setup": cpu.setup, "answer": null, "ruledOut": false});
+        let data = json!({"rows": vec![row; 2400]});
+        assert!(encode(&data, compact_budget(&Command::History)).is_err());
+        let explore = Cli::try_parse_from(["gauge", "explore"]).unwrap();
+        let budget = compact_budget(&explore.command);
+        let bytes = encode(&data, budget).unwrap();
+        assert!(bytes.len() > report::LIMIT);
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), data);
+        assert!(encode(&Value::String("a".repeat(EXPLORE_LIMIT)), budget).is_err());
     }
 
     #[test]

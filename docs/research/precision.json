@@ -1,0 +1,255 @@
+{
+  "dateUtc": "2026-12-15",
+  "profile": "release",
+  "commit": "b0c90026f7e30306284a9d9d9aef7e38fe9b4f59",
+  "cliSha256": "2ad703375a00f29da6855b6a1a9063a24dbf7ef25ca1e3a343144560484e9cb8",
+  "setup": {
+    "environment": "Ubuntu 26.04.1 LTS under WSL2",
+    "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+    "guestRamBytes": 16301027328,
+    "gpu": "NVIDIA GeForce RTX 3060",
+    "vramBytes": 12884901888,
+    "backend": "cuda",
+    "build": "b13171-linux-cuda",
+    "threads": 8,
+    "cache": "f16",
+    "cpuExperts": 0,
+    "requestedLayers": 33,
+    "reportedLayers": 33,
+    "method": "llama-server · writing v1",
+    "depth": 0,
+    "promptTokens": 45,
+    "output": 128,
+    "repeats": 1,
+    "checkLevel": "deep",
+    "guestApps": []
+  },
+  "title": "Qwen3.5 4B",
+  "repo": "unsloth/Qwen3.5-4B-GGUF",
+  "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+  "files": [
+    {
+      "id": "q35-4",
+      "quant": "Q4_K_M",
+      "bytes": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+    },
+    {
+      "id": "q35-4-q5_k_m",
+      "quant": "Q5_K_M",
+      "bytes": 3143656608,
+      "sha256": "8814232b85594dcd46c50e5b8b29324a7efe9e746edbe8a3d1df3d3fce7aad39"
+    },
+    {
+      "id": "q35-4-q8_0",
+      "quant": "Q8_0",
+      "bytes": 4482403488,
+      "sha256": "10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1"
+    }
+  ],
+  "checks": [
+    "Chat follow-up",
+    "Follow instructions",
+    "Extract JSON",
+    "Call a tool",
+    "Calculate totals",
+    "Find two records"
+  ],
+  "commonVerdict": {
+    "grade": "cooked",
+    "reason": "failed",
+    "passed": 3,
+    "expected": 6
+  },
+  "groups": [
+    {
+      "context": 4096,
+      "use": "exploratory",
+      "runs": [
+        {
+          "model": "q35-4", "atUtc": "2026-12-15T10:18:12.469Z",
+          "inputSha256": "945bb5a5101350e695c8c87839cdb6516146f4265f21ffc08316feddc42d08f0",
+          "loadMs": 14834, "firstMs": 149, "firstFromOffsetsMs": 149, "tokensPerSecond": 89.41369958686646, "checkMs": 1568,
+          "vramRiseBytes": 3134418944, "guestRamRiseBytes": 589377536,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q5_k_m", "atUtc": "2026-12-15T10:18:49.535Z",
+          "inputSha256": "a5115ac476ff010a01a2f70e42a10af054a665618f8a58f038f6524b4d1fc00a",
+          "loadMs": 17054, "firstMs": 134, "firstFromOffsetsMs": 134, "tokensPerSecond": 78.2524201255366, "checkMs": 1611,
+          "vramRiseBytes": 3536154624, "guestRamRiseBytes": 502910976,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q8_0", "atUtc": "2026-12-15T10:19:42.186Z",
+          "inputSha256": "52436c6f960abdaa08d0057993227a3be9e3ea7dca32fdfa49a0a8c9d24896b0",
+          "loadMs": 23441, "firstMs": 111, "firstFromOffsetsMs": 112, "tokensPerSecond": 61.47090683624247, "checkMs": 1908,
+          "vramRiseBytes": 4958416896, "guestRamRiseBytes": 409714688,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        }
+      ]
+    },
+    {
+      "context": 16384,
+      "use": "comparison",
+      "runs": [
+        {
+          "model": "q35-4-q8_0", "atUtc": "2026-12-15T10:20:30.691Z",
+          "inputSha256": "d5ec756bd4b741e178fbee5c0838e1ec2e70ad554b71e4e40d81c06f9d6817fa",
+          "loadMs": 22337, "firstMs": 111, "firstFromOffsetsMs": 111, "tokensPerSecond": 61.58904587898966, "checkMs": 1906,
+          "vramRiseBytes": 5337739264, "guestRamRiseBytes": 544354304,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q5_k_m", "atUtc": "2026-12-15T10:21:07.290Z",
+          "inputSha256": "5cadeabea2cfed6df525f3eac040aae6b8824db43550a12385723b9600562962",
+          "loadMs": 16582, "firstMs": 132, "firstFromOffsetsMs": 132, "tokensPerSecond": 78.74645563443292, "checkMs": 1628,
+          "vramRiseBytes": 4012339200, "guestRamRiseBytes": 512913408,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4", "atUtc": "2026-12-15T10:21:42.360Z",
+          "inputSha256": "ccc66e7a101b227c37a5dc11828ec9a752181f77c7e06d26d0c2280a84b861a7",
+          "loadMs": 14515, "firstMs": 141, "firstFromOffsetsMs": 141, "tokensPerSecond": 89.41369958686646, "checkMs": 1546,
+          "vramRiseBytes": 3587207168, "guestRamRiseBytes": 545476608,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        }
+      ]
+    },
+    {
+      "context": 16384,
+      "use": "comparison",
+      "runs": [
+        {
+          "model": "q35-4", "atUtc": "2026-12-15T10:22:14.527Z",
+          "inputSha256": "11161db0b26cf251d84e3d98c7d5d6de8844da72f60ebf9f620408dd6f8e4a3c",
+          "loadMs": 15399, "firstMs": 143, "firstFromOffsetsMs": 143, "tokensPerSecond": 89.08954692002705, "checkMs": 1578,
+          "vramRiseBytes": 3494735872, "guestRamRiseBytes": 544387072,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q8_0", "atUtc": "2026-12-15T10:23:03.046Z",
+          "inputSha256": "7fbf45606259e8ecb5cbba8720b14b1662fe348f0f35952d4ec55c0e6f0ce8d2",
+          "loadMs": 23465, "firstMs": 111, "firstFromOffsetsMs": 112, "tokensPerSecond": 61.623413015155954, "checkMs": 1935,
+          "vramRiseBytes": 5347700736, "guestRamRiseBytes": 529297408,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q5_k_m", "atUtc": "2026-12-15T10:23:39.836Z",
+          "inputSha256": "f5158faea8bfb02da420f500c24833eb13880006ca2bd9fa459b4fec29c7c97d",
+          "loadMs": 16493, "firstMs": 132, "firstFromOffsetsMs": 133, "tokensPerSecond": 78.22783765321415, "checkMs": 1605,
+          "vramRiseBytes": 4030427136, "guestRamRiseBytes": 526594048,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        }
+      ]
+    },
+    {
+      "context": 4096,
+      "use": "comparison",
+      "runs": [
+        {
+          "model": "q35-4-q5_k_m", "atUtc": "2026-12-15T10:24:15.808Z",
+          "inputSha256": "aecf571d42e41ea92339c9f2e09f2dcefad66a2f26603b8c261652fdd7065ea3",
+          "loadMs": 16906, "firstMs": 137, "firstFromOffsetsMs": 137, "tokensPerSecond": 78.42502783470968, "checkMs": 1624,
+          "vramRiseBytes": 3568660480, "guestRamRiseBytes": 531365888,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q8_0", "atUtc": "2026-12-15T10:25:03.522Z",
+          "inputSha256": "f6e1a5c7f06f34f0c6a12a9c21cea9859954f90f2015a8489f06c1ff0acc2813",
+          "loadMs": 22448, "firstMs": 109, "firstFromOffsetsMs": 110, "tokensPerSecond": 61.52915949230208, "checkMs": 1913,
+          "vramRiseBytes": 4922961920, "guestRamRiseBytes": 485896192,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4", "atUtc": "2026-12-15T10:25:42.292Z",
+          "inputSha256": "3ecba46b1fed553448436ac59205b6e14b315c600c206d8aa205fc414838f90e",
+          "loadMs": 16679, "firstMs": 164, "firstFromOffsetsMs": 164, "tokensPerSecond": 87.88823937711459, "checkMs": 1596,
+          "vramRiseBytes": 3218501632, "guestRamRiseBytes": 565911552,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        }
+      ]
+    },
+    {
+      "context": 4096,
+      "use": "comparison",
+      "runs": [
+        {
+          "model": "q35-4-q8_0", "atUtc": "2026-12-15T10:26:32.180Z",
+          "inputSha256": "c160801aedd6e7e85bd8bda29aa3cb5f3b7e06fca99fd5c04deb9893b35926da",
+          "loadMs": 23555, "firstMs": 110, "firstFromOffsetsMs": 111, "tokensPerSecond": 61.5731304555248, "checkMs": 1911,
+          "vramRiseBytes": 4869812224, "guestRamRiseBytes": 527269888,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4", "atUtc": "2026-12-15T10:27:04.433Z",
+          "inputSha256": "36e4204f5cc2d64aedba0451addc480289b8c2a7568a403906a56c6364552a08",
+          "loadMs": 14551, "firstMs": 156, "firstFromOffsetsMs": 156, "tokensPerSecond": 89.3846255628768, "checkMs": 1572,
+          "vramRiseBytes": 3051253760, "guestRamRiseBytes": 532627456,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q5_k_m", "atUtc": "2026-12-15T10:27:41.076Z",
+          "inputSha256": "30e603dc5c2543c2ef49cea04f57e0e9ba6498b19988cfb63fcd15cf1b19b1d6",
+          "loadMs": 17055, "firstMs": 137, "firstFromOffsetsMs": 138, "tokensPerSecond": 78.47949985694484, "checkMs": 1613,
+          "vramRiseBytes": 3532550144, "guestRamRiseBytes": 517779456,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        }
+      ]
+    },
+    {
+      "context": 16384,
+      "use": "comparison",
+      "runs": [
+        {
+          "model": "q35-4-q5_k_m", "atUtc": "2026-12-15T10:28:17.944Z",
+          "inputSha256": "0eeb0296eddeca9c97bb5aae3f24ecfbb9e687802b32838b6682cbe6f97c529f",
+          "loadMs": 17573, "firstMs": 139, "firstFromOffsetsMs": 139, "tokensPerSecond": 78.05245001723914, "checkMs": 1633,
+          "vramRiseBytes": 3938283520, "guestRamRiseBytes": 533426176,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4", "atUtc": "2026-12-15T10:28:51.274Z",
+          "inputSha256": "34acd09cf53ab2d4e02ffce9b58215b1dbdb2edae27fc85e2bf557f003edf6be",
+          "loadMs": 15934, "firstMs": 154, "firstFromOffsetsMs": 154, "tokensPerSecond": 87.8605742622479, "checkMs": 1567,
+          "vramRiseBytes": 3580063744, "guestRamRiseBytes": 528678912,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q8_0", "atUtc": "2026-12-15T10:29:40.745Z",
+          "inputSha256": "13a8f509fa05f4bd588f3689124fd476883e9e0b45100de1d7420c44485fa094",
+          "loadMs": 24218, "firstMs": 111, "firstFromOffsetsMs": 111, "tokensPerSecond": 61.61253092148575, "checkMs": 1923,
+          "vramRiseBytes": 5332234240, "guestRamRiseBytes": 524177408,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        }
+      ]
+    },
+    {
+      "context": 4096,
+      "use": "comparison",
+      "runs": [
+        {
+          "model": "q35-4", "atUtc": "2026-12-15T10:30:13.920Z",
+          "inputSha256": "2092e9e12441201db8a717d3f8cec67e9e936a1506fbed063e0382ed67c6ad26",
+          "loadMs": 14755, "firstMs": 155, "firstFromOffsetsMs": 155, "tokensPerSecond": 89.13181402190818, "checkMs": 1576,
+          "vramRiseBytes": 3133698048, "guestRamRiseBytes": 524017664,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q5_k_m", "atUtc": "2026-12-15T10:30:51.597Z",
+          "inputSha256": "a49c41b60a92776b876f5d02fcc07a09fd2e2f4866d76e6feab63e34283429cc",
+          "loadMs": 17541, "firstMs": 141, "firstFromOffsetsMs": 141, "tokensPerSecond": 78.11538934678313, "checkMs": 1645,
+          "vramRiseBytes": 3535368192, "guestRamRiseBytes": 500436992,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        },
+        {
+          "model": "q35-4-q8_0", "atUtc": "2026-12-15T10:31:41.880Z",
+          "inputSha256": "c3026b7cf8987949b36ecc1873f70a6c970c9dce468ccccba2b7134b37d34901",
+          "loadMs": 24603, "firstMs": 142, "firstFromOffsetsMs": 142, "tokensPerSecond": 61.26667647576709, "checkMs": 1959,
+          "vramRiseBytes": 4826099712, "guestRamRiseBytes": 523571200,
+          "outcomes": ["pass", "thirdInsteadOfFourth", "pass", "pass", "bothCountsWrong", null]
+        }
+      ]
+    }
+  ]
+}

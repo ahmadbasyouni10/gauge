@@ -197,6 +197,8 @@ if ($Launch) {
     $smoke = Join-Path $PSScriptRoot '..\smoke.mjs'
     & node $smoke $app --smoke
     if ($LASTEXITCODE -ne 0) { throw 'First-launch check failed.' }
+    & node $smoke $app --smoke-explore
+    if ($LASTEXITCODE -ne 0) { throw 'Offline Explore check failed.' }
     if ($DownloadTest) {
         & node $smoke $app --smoke-test
         if ($LASTEXITCODE -ne 0) { throw 'Installed CPU trial failed.' }
