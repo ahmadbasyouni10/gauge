@@ -134,6 +134,44 @@ fn agent() -> Result<Agent> {
         .new_agent())
 }
 
+/// Catalog updates use public, byte-limited GETs. Never follow redirects or
+/// accept an alternate origin, even if the local cache has been modified.
+pub fn repository_data(url: &str, limit: u64) -> Result<String> {
+    let uri = parse(url)?;
+    ensure!(
+        matches!(
+            uri.host(),
+            Some("raw.githubusercontent.com" | "api.github.com")
+        ) && (1..=2_097_152).contains(&limit),
+        "Invalid index source."
+    );
+    let mut response = agent()?
+        .get(url)
+        .config()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .build()
+        .call()
+        .map_err(|_| anyhow!("Could not reach GitHub. Check your connection or proxy."))?;
+    match response.status().as_u16() {
+        200 => {}
+        403 | 429 => bail!("GitHub limited this request. Try again later."),
+        404 => bail!("The published index is unavailable."),
+        _ => bail!("GitHub did not return the requested data."),
+    }
+    ensure!(
+        header(response.headers(), "content-encoding")?
+            .is_none_or(|s| s.eq_ignore_ascii_case("identity")),
+        "Unexpected index encoding."
+    );
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(limit)
+        .read_to_vec()
+        .map_err(|_| anyhow!("The index was too large or the connection was interrupted."))?;
+    String::from_utf8(bytes).map_err(|_| anyhow!("The index wasn't valid text."))
+}
+
 fn header<'a>(headers: &'a HeaderMap, key: &str) -> Result<Option<&'a str>> {
     let mut values = headers.get_all(key).iter();
     let first = values

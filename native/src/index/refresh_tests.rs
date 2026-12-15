@@ -1,0 +1,193 @@
+use super::*;
+use serde_json::{Value, json};
+use std::cell::Cell;
+
+fn head(n: u32) -> String {
+    json!({"ref":"refs/heads/main","object":{"type":"commit","sha":format!("{n:040x}")}})
+        .to_string()
+}
+
+fn samples() -> Value {
+    json!({"schema":1, "asOf":"2026-12-15T07:00:00Z", "days":[
+        {"day":"2026-12-08", "likes":{"A/one":4,"C/past":1}, "stars":{"T/tool":52}},
+        {"day":"2026-12-09", "likes":{"A/one":6}, "stars":{}},
+        {"day":"2026-12-15", "likes":{"A/one":7,"B/new":3}, "stars":{"T/tool":49}}
+    ]})
+}
+
+fn file(url: &str) -> Result<String> {
+    Ok(match url.rsplit('/').next().unwrap() {
+        "models.json" => include_str!("../../data/models.json").to_owned(),
+        "families.json" => include_str!("../../data/families.json").to_owned(),
+        "directory.json" => include_str!("../../data/directory.json").to_owned(),
+        "activity.json" => samples().to_string(),
+        "main" => head(1),
+        _ => anyhow::bail!("Unexpected request"),
+    })
+}
+
+fn profile() -> (tempfile::TempDir, History) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = History::open(dir.path()).unwrap();
+    (dir, db)
+}
+
+#[test]
+fn follow_the_commit_not_the_branch_and_reuse_checked_files() {
+    let (dir, db) = profile();
+    let token = AtomicBool::new(false);
+    let count = Cell::new(0);
+    let saved = update(&db, &token, |url, _| {
+        count.set(count.get() + 1);
+        assert!(
+            url == MAIN
+                || url.starts_with(&format!("{RAW}/{:040x}/native/data/", 1))
+                || url == format!("{RAW}/gauge-activity/activity.json")
+        );
+        file(url)
+    })
+    .unwrap();
+    assert_eq!(count.get(), 5);
+    assert!(saved.cache.activity_current);
+    let second = History::open(dir.path()).unwrap();
+    let local = current(&second).unwrap();
+    assert_eq!(local.cache.revision, saved.cache.revision);
+    let updated = update(&second, &token, |url, _| {
+        if url == MAIN {
+            return Ok(head(1));
+        }
+        assert!(url.ends_with("/activity.json"));
+        anyhow::bail!("rate limited")
+    })
+    .unwrap();
+    assert!(!updated.cache.activity_current);
+    assert_eq!(updated.trends.captures, 3);
+    assert_eq!(updated.trends.likes["A/one"].from, 4);
+    assert_eq!(updated.trends.likes["A/one"].to, 7);
+    assert_eq!(updated.trends.likes.len(), 1);
+    assert_eq!(updated.trends.stars["T/tool"].to, 49);
+}
+
+#[test]
+fn seven_days_means_calendar_days_with_both_counts_present() {
+    let now = OffsetDateTime::now_utc();
+    let mut raw = samples();
+    raw["days"][0]["day"] = json!("2026-12-07");
+    let a: Activity = serde_json::from_value(raw.clone()).unwrap();
+    let t = a.trends(now).unwrap();
+    assert!(t.likes.is_empty() && t.since.is_none());
+    raw["days"][0]["day"] = json!("2026-12-09");
+    let a: Activity = serde_json::from_value(raw).unwrap();
+    assert!(a.trends(now).is_err());
+    let mut raw = samples();
+    raw["days"][1]["likes"]["A/one"] = json!(-7);
+    assert!(serde_json::from_value::<Activity>(raw).is_err());
+}
+
+#[test]
+fn no_unexpected_host_scheme_command_or_invisible_label() {
+    let reviewed = Reviewed::bundled().unwrap();
+    assert!(reviewed.contains_link("https://huggingface.co/Qwen/Qwen3.5-9B"));
+    for input in [
+        "http://github.com/a/b",
+        "file:///foo",
+        "https://github.com.evil/hi",
+        "https://github.com/a/b?query",
+        "https://github.com@localhost/hi",
+        "https://github.com//open",
+        "https://github.com/a/../b",
+        "https://github.com/a;cmd",
+        "https://github.com/a%2F..",
+        "https://github.com/x\\redirect",
+    ] {
+        assert!(!super::super::source_link(input));
+    }
+    assert!(!reviewed.contains_link("https://github.com/unreviewed/example"));
+    let mut invalid = reviewed.clone();
+    invalid.directory.tools[0].name.push('\u{202e}');
+    assert!(invalid.validate().is_err());
+    let mut invalid = reviewed;
+    invalid.families.families[0].license = "other".into();
+    assert!(invalid.validate().is_err());
+}
+
+#[test]
+fn partial_corrupt_relabelled_older_or_interrupted_updates_leave_the_prior_copy_intact() {
+    let (_dir, db) = profile();
+    let stop = AtomicBool::new(false);
+    update(&db, &stop, |url, _| file(url)).unwrap();
+    let saved = db.read_index(CACHE).unwrap().unwrap();
+    for case in 0..=11 {
+        stop.store(false, Ordering::Relaxed);
+        let result = update(&db, &stop, |url, max| {
+            if url == MAIN {
+                if case == 0 {
+                    return Ok(head(2).replace("refs/heads/main", "refs/heads/test"));
+                }
+                if case == 1 {
+                    return Ok(head(2).replace("commit", "tree"));
+                }
+                if case == 2 {
+                    return Ok("x".repeat((max + 1) as usize));
+                }
+                return Ok(head(2));
+            }
+            if url.ends_with("models.json") {
+                let mut data: Value = serde_json::from_str(&file(url)?).unwrap();
+                match case {
+                    3 => data["models"][0]["files"][0]["sha256"] = json!("1".repeat(64)),
+                    4 => data["models"][0]["id"] = json!("cOn.any"),
+                    5 => data["models"][0]["files"][0]["name"] = json!("aux.gguf"),
+                    6 => data["asOf"] = json!("2020-01-01T00:00:00Z"),
+                    7 => data["models"][0]["title"] = json!("a\nb"),
+                    _ => {}
+                }
+                return Ok(data.to_string());
+            }
+            if url.ends_with("directory.json") {
+                match case {
+                    8 => anyhow::bail!("429"),
+                    9 => return Ok("{".into()),
+                    10 => stop.store(true, Ordering::Release),
+                    _ => {}
+                }
+            }
+            if case == 11 && url.ends_with("activity.json") {
+                stop.store(true, Ordering::Release);
+            }
+            file(url)
+        });
+        assert!(result.is_err(), "case {case}");
+        assert_eq!(
+            db.read_index(CACHE).unwrap().as_deref(),
+            Some(saved.as_str())
+        );
+    }
+}
+
+#[test]
+fn a_valid_new_file_is_selectable_offline_and_an_invalid_snapshot_reverts_to_embedded_data() {
+    let (dir, db) = profile();
+    let original = db.catalog().unwrap();
+    let stop = AtomicBool::new(false);
+    update(&db, &stop, |url, _| {
+        if url.ends_with("models.json") {
+            let mut next = original.clone();
+            let mut file = next.models[0].clone();
+            file.id = "fixture-new".into();
+            file.files[0].sha256 = "a".repeat(64);
+            next.models.push(file);
+            return Ok(serde_json::to_string(&next)?);
+        }
+        file(url)
+    })
+    .unwrap();
+    let db = History::open(dir.path()).unwrap();
+    assert_eq!(
+        db.catalog().unwrap().models.len(),
+        original.models.len() + 1
+    );
+    db.write_index(CACHE, "{}").unwrap();
+    assert_eq!(db.catalog().unwrap().models.len(), original.models.len());
+    assert!(db.catalog().unwrap().get("fixture-new").is_err());
+}
