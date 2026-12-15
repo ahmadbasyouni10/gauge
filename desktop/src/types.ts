@@ -11,6 +11,8 @@ export interface Adapter {
   thermalLimit: number | null
   fan: number | null
   watts: number | null
+  hwThermalSlowdown?: boolean
+  swThermalSlowdown?: boolean
   driver: string | null
 }
 
@@ -80,13 +82,16 @@ export interface Sample {
   utilization: number | null
   fan: number | null
   watts: number | null
+  thermalSlowdown?: boolean
   busy: boolean
 }
 
 export interface Trace {
   startedAt: number
   promptMs: number
+  finishedMs?: number
   doneMs: number
+  energy?: {fromMs: number, mj: number}
   ramTotal: number | null
   vramTotal: number | null
   unified: boolean
@@ -137,7 +142,7 @@ export interface Run {
     arch: string
     threads: number
     driver: string | null
-    status: 'stable' | 'unknown' | 'changed' | 'conflict' | 'missing'
+    status: 'stable' | 'unknown' | 'changed' | 'conflict' | 'device' | 'missing'
   }
   checkLevel?: Level
   checkMs?: number

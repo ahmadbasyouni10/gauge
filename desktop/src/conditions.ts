@@ -19,7 +19,7 @@ interface Reading {
 }
 
 export type Comparison =
-  | {kind:'unavailable', reason:'changed'|'conflict'|'unknown'|'missing'}
+  | {kind:'unavailable', reason:Exclude<NonNullable<Run['environment']>['status'],'stable'>}
   | {kind:'single', selected:Reading}
   | {kind:'pair', fewer:Reading, more:Reading, shared:boolean, driverChecked:boolean}
 
@@ -113,6 +113,7 @@ function single(r: Reading, repeat:boolean, missingBaseline:boolean) {
 const reasons = {
   changed:'The apps changed during this test. Run it again with the same apps open from start to finish.',
   conflict:'A game or another AI runtime was visible. Wait for it to finish before testing again.',
+  device:'Gauge couldn’t verify the same graphics device and driver throughout this test. Run a fresh test on Home.',
   unknown:'Gauge couldn’t verify the apps throughout the writing test. Try again when the computer is idle.',
   missing:'This test doesn’t have a complete, comparable recording. Run a new test with answer checks.',
 }

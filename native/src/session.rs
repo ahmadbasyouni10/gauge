@@ -3,7 +3,7 @@
 use crate::{
     history::{History, Run},
     library::{Library, Prepared, VerifiedParts},
-    plan::{self, Choices, Home, Setup},
+    plan::{self, AdapterDetails, Choices, Home, Setup},
     trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -51,6 +51,8 @@ pub struct Offer {
     identity: String,
     backend: String,
     gpu: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    adapter: Option<AdapterDetails>,
     layers: u32,
     threads: u32,
     runtime: String,
@@ -81,6 +83,11 @@ impl Offer {
             identity: s.model.identity(),
             backend: s.backend.clone(),
             gpu: s.gpu.clone(),
+            adapter: s
+                .gpu
+                .as_deref()
+                .and_then(|name| plan::reading(&h.machine, name, &s.backend))
+                .map(AdapterDetails::from),
             layers: s.layers,
             threads: s.threads,
             runtime: s.runtime_id.clone(),
@@ -115,15 +122,15 @@ impl Offer {
             && self.backend == "cpu"
             && self.layers == 0
             && self.gpu.is_none()
+            && self.adapter.is_none()
             && (1..=6_000_000_000).contains(&self.model_bytes)
             && self.runtime_bytes == 0
             && self.local_copy_bytes == 0
             && self.runtime.starts_with("b13171-win-static-")
     }
 
-    // The sensor returns distinct categories. Order alone cannot change the
-    // workload, but a new category can invalidate the speed comparison.
-    fn check_activity(&self, machine: &gauge_sensors::Machine) -> Result<()> {
+    // Check the original offer both before transfer and immediately before load.
+    fn check_machine(&self, machine: &gauge_sensors::Machine) -> Result<()> {
         ensure!(
             !machine.unavailable,
             "Gauge couldn’t check current activity. Check the setup again."
@@ -132,6 +139,17 @@ impl Offer {
             !machine.busy,
             "A game or heavy graphics workload is running. Try again when it finishes."
         );
+        ensure!(
+            match (&self.gpu, &self.adapter) {
+                (None, None) => self.backend == "cpu",
+                (Some(name), Some(expected)) => plan::reading(machine, name, &self.backend)
+                    .is_some_and(|gpu| AdapterDetails::from(gpu) == *expected),
+                _ => false,
+            },
+            "The graphics device or driver changed. Check the recommendation again."
+        );
+        // The sensor returns distinct categories. Order alone cannot change the
+        // workload, but a new category can invalidate the speed comparison.
         ensure!(
             self.apps_known == machine.apps_known
                 && self.apps.len() == machine.apps.len()
@@ -171,7 +189,7 @@ impl Offer {
                 && s.runtime_bytes <= self.runtime_bytes,
             "The available setup changed. Check the revised recommendation before starting."
         );
-        self.check_activity(&h.machine)?;
+        self.check_machine(&h.machine)?;
         if let Some(block) = s.blocked.as_deref() {
             if block == "modelCopy" {
                 return Err(crate::library::ModelMismatch.into());
@@ -614,7 +632,7 @@ fn execute(
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
     p.observe(&m);
-    offer.check_activity(&m)?;
+    offer.check_machine(&m)?;
     let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));
     ensure!(
         check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,
@@ -759,7 +777,10 @@ fn measure(
     } else {
         String::new()
     };
-    let temperature = plan::reading(&after, &gpu, &s.backend).and_then(|g| g.temperature);
+    let temperature = plan::reading(&machine, &gpu, &s.backend)
+        .filter(|_| machine.unified == after.unified)
+        .and_then(|g| plan::same_device(&after, g))
+        .and_then(|g| g.temperature);
     let environment = crate::conditions::Environment::capture(&machine, s, trace.as_ref());
     Ok(Run {
         id: String::new(),
@@ -1039,7 +1060,7 @@ mod tests {
                 h.machine.apps = changed.into_iter().map(str::to_owned).collect();
                 let error = offer.check(&h).unwrap_err().to_string();
                 assert!(error.contains("Open apps changed"));
-                let after = offer.check_activity(&h.machine).unwrap_err().to_string();
+                let after = offer.check_machine(&h.machine).unwrap_err().to_string();
                 assert_eq!(after, error);
             }
         }
@@ -1047,7 +1068,101 @@ mod tests {
         let quiet = Offer::from_home(&h, Job::Test);
         quiet.check(&h).unwrap();
         h.machine.unavailable = true;
-        assert!(quiet.check_activity(&h.machine).is_err());
+        assert!(quiet.check_machine(&h.machine).is_err());
+    }
+
+    #[test]
+    fn every_job_rechecks_the_original_card_before_transfer_and_before_loading() -> Result<()> {
+        let mut h = plan::simulate("offline", &Choices::default())?;
+        h.setup.blocked = None;
+        h.setup.installed = true;
+        h.setup.model_bytes = 0;
+        h.machine.gpus[0].driver = Some("1.0".into());
+        let original = h.machine.gpus[0].clone();
+        assert_eq!(h.setup.backend, "cuda");
+        let changes: [fn(&mut gauge_sensors::Gpu); 5] = [
+            |gpu| gpu.index += 1,
+            |gpu| gpu.vendor.push('2'),
+            |gpu| gpu.driver = Some("1.1".into()),
+            |gpu| gpu.driver = None,
+            |gpu| gpu.total = gpu.total.map(|n| n + 1),
+        ];
+        for offer in [
+            Offer::from_home(&h, Job::Test),
+            Offer::from_home(&h, Job::Test).speed_only(),
+            Offer::from_home(&h, Job::Chat),
+            Offer::from_home(&h, Job::Xray),
+        ] {
+            offer.check(&h)?;
+            // CLI consent hashes the serialized offer.
+            let quoted = serde_json::to_vec(&offer)?;
+            for change in changes {
+                change(&mut h.machine.gpus[0]);
+                let revised = Offer::from_home(&h, offer.job);
+                assert_ne!(serde_json::to_vec(&revised)?, quoted);
+                revised.check(&h)?;
+                let error = offer.check(&h).unwrap_err().to_string();
+                assert!(error.contains("graphics device"));
+                let before_load = offer.check_machine(&h.machine).unwrap_err().to_string();
+                assert_eq!(before_load, error);
+                h.machine.gpus[0] = original.clone();
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_offer_needs_one_identifiable_card_but_not_frozen_sensor_readings() -> Result<()> {
+        let mut h = plan::simulate("amd", &Choices::default())?;
+        h.setup.blocked = None;
+        assert_eq!(h.setup.backend, "vulkan");
+        let mut raw = serde_json::to_value(Offer::from_home(&h, Job::Test))?;
+        let offer: Offer = serde_json::from_value(raw.clone())?;
+        let gpu = &mut h.machine.gpus[0];
+        assert_eq!(
+            raw["adapter"],
+            json!({"index":0, "vendor":"amd", "driver":null, "total":gpu.total})
+        );
+        gpu.free = gpu.free.map(|n| n - 1);
+        gpu.used = gpu.used.map(|n| n + 1);
+        gpu.temperature = None;
+        gpu.utilization = Some(10.);
+        let mut other = gpu.clone();
+        other.backend = "cuda".into();
+        other.index += 1;
+        h.machine.gpus.insert(0, other);
+        offer.check(&h)?;
+        assert_eq!(serde_json::to_value(Offer::from_home(&h, Job::Test))?, raw);
+        raw["adapter"]["extra"] = json!("unexpected");
+        assert!(serde_json::from_value::<Offer>(raw.clone()).is_err());
+        raw.as_object_mut().unwrap().remove("adapter");
+        assert!(serde_json::from_value::<Offer>(raw)?.check(&h).is_err());
+        h.machine.gpus[0].backend = "vulkan".into();
+        assert!(offer.check(&h).is_err());
+        assert!(Offer::from_home(&h, Job::Test).check(&h).is_err());
+        h.machine.gpus.clear();
+        assert!(offer.check_machine(&h.machine).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn shared_memory_can_be_unknown_and_cpu_quotes_ignore_unselected_cards() -> Result<()> {
+        let mut h = plan::simulate("apple-128", &Choices::default())?;
+        h.setup.blocked = None;
+        let offer = Offer::from_home(&h, Job::Test);
+        assert_eq!(h.setup.backend, "metal");
+        assert_eq!(h.machine.gpus[0].total, None);
+        offer.check(&h)?;
+        h.machine.gpus[0].total = Some(h.machine.ram_total);
+        assert!(offer.check_machine(&h.machine).is_err());
+
+        let mut cpu = plan::simulate("cpu", &Choices::default())?;
+        cpu.setup.blocked = None;
+        let offer = Offer::from_home(&cpu, Job::Test);
+        assert!(serde_json::to_value(&offer)?.get("adapter").is_none());
+        cpu.machine.gpus = h.machine.gpus;
+        offer.check(&cpu)?;
+        Ok(())
     }
 
     #[test]
@@ -1109,6 +1224,7 @@ mod tests {
         let mut offer = Offer::from_home(&h, Job::Test);
         offer.backend = "cpu".into();
         offer.gpu = None;
+        offer.adapter = None;
         offer.runtime_bytes = 0;
         offer.runtime = format!("b13171-win-static-{}", "a".repeat(64));
         offer.layers = 0;

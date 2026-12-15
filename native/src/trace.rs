@@ -1,5 +1,8 @@
 //! A replay of one writing trial. Only numbers and flags survive capture.
 //! All offsets share one monotonic clock, anchored to the preflight sample.
+mod energy;
+use energy::{Counter, Energy};
+
 use crate::conditions::Observation;
 use crate::session::Job;
 use gauge_runner::{Arrivals, Event, Launch, MAX_ARRIVALS};
@@ -26,6 +29,11 @@ pub struct Trace {
     /// Offsets of the HTTP request and final reading before release.
     pub prompt_ms: u64,
     pub done_ms: u64,
+    /// Receipt of the final stream marker, before the last machine poll.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy: Option<Energy>,
     pub ram_total: Option<u64>,
     pub vram_total: Option<u64>,
     pub unified: bool,
@@ -75,6 +83,14 @@ pub struct Sample {
     pub utilization: Option<f64>,
     pub fan: Option<f64>,
     pub watts: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal_slowdown: Option<bool>,
+    #[serde(skip)]
+    counter: Option<Counter>,
+    /// Live evidence for the saved environment. Replay keeps the gap in GPU
+    /// readings without storing device identifiers or dropping a valid RAM poll.
+    #[serde(skip)]
+    pub(crate) device_unverified: bool,
     /// Machine-wide activity hint. This can include the trial itself.
     pub busy: bool,
     /// Whether the same categories were visible. No process names enter a recording.
@@ -92,6 +108,9 @@ pub struct MemoryChange {
     pub ram_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vram_bytes: Option<u64>,
+    /// Older cached peaks may include readings from a failed poll.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) gaps_excluded: bool,
 }
 
 impl MemoryChange {
@@ -101,11 +120,29 @@ impl MemoryChange {
 }
 
 impl Trace {
+    // Older recordings can carry stale fields on failed polls. Keep the gap
+    // and its time, but never use those values for a peak, plot or warning.
+    pub(crate) fn clear_missing(&mut self) {
+        for s in self.samples.iter_mut().filter(|s| s.unavailable) {
+            self.energy = None;
+            s.ram_available = None;
+            s.vram_free = None;
+            s.vram_used = None;
+            s.temperature = None;
+            s.fan = None;
+            s.watts = None;
+            s.utilization = None;
+            s.thermal_slowdown = None;
+            s.counter = None;
+        }
+    }
+
     pub(crate) fn memory_change(&self) -> MemoryChange {
         let Some((before, later)) = self.samples.split_first() else {
             return MemoryChange::default();
         };
         MemoryChange {
+            gaps_excluded: self.samples.iter().any(|s| s.unavailable),
             ram_bytes: before
                 .ram_available
                 .zip(later.iter().filter_map(|s| s.ram_available).min())
@@ -135,7 +172,7 @@ impl Trace {
                 && a.len() <= MAX_ARRIVALS
                 && a.is_sorted()
                 && a[0] >= self.prompt_ms
-                && a[a.len() - 1] <= self.done_ms
+                && a[a.len() - 1] <= self.finished_ms.unwrap_or(self.done_ms)
         };
         self.started_at > 0
             && self.ram_total != Some(0)
@@ -145,6 +182,10 @@ impl Trace {
                 .is_none_or(|c| (1.0..=200.0).contains(&c))
             && (!self.unified || self.vram_total.is_none())
             && self.prompt_ms <= self.done_ms
+            && self
+                .finished_ms
+                .is_none_or(|end| (self.prompt_ms..=self.done_ms).contains(&end))
+            && self.energy.as_ref().is_none_or(|e| e.valid(self))
             && arrivals(&self.delta_ms)
             && self.token_ms.as_deref().is_none_or(arrivals)
             && (3..=MAX_SAMPLES).contains(&self.samples.len())
@@ -154,7 +195,16 @@ impl Trace {
             && self.samples.iter().map(|s| s.ms).is_sorted()
             && self.samples.iter().all(|s| {
                 let percent = |n| (0.0..=100.0).contains(&n);
-                s.temperature.is_none_or(|c| (-50.0..=200.0).contains(&c))
+                (!s.unavailable
+                    || (s.thermal_slowdown.is_none()
+                        && s.ram_available.is_none()
+                        && s.vram_free.is_none()
+                        && s.vram_used.is_none()
+                        && s.temperature.is_none()
+                        && s.utilization.is_none()
+                        && s.fan.is_none()
+                        && s.watts.is_none()))
+                    && s.temperature.is_none_or(|c| (-50.0..=200.0).contains(&c))
                     && s.utilization.is_none_or(percent)
                     && s.fan.is_none_or(|n| {
                         percent(n) || (self.fan_target && n >= 0. && n < f64::from(u32::MAX))
@@ -191,13 +241,16 @@ impl Trace {
 
 #[derive(Clone)]
 struct Target {
-    name: Option<String>,
-    backend: String,
+    origin: Option<Gpu>,
+    unified: bool,
 }
 
 impl Target {
     fn gpu<'a>(&self, m: &'a Machine) -> Option<&'a Gpu> {
-        crate::plan::reading(m, self.name.as_deref()?, &self.backend)
+        if self.unified != m.unified {
+            return None;
+        }
+        crate::plan::same_device(m, self.origin.as_ref()?)
     }
 
     fn read(&self, m: &Machine, ms: u64) -> Sample {
@@ -205,13 +258,16 @@ impl Target {
         let dedicated = card.filter(|_| !m.unified);
         Sample {
             ms,
-            ram_available: m.ram_available,
+            ram_available: if m.unavailable { None } else { m.ram_available },
             vram_free: dedicated.and_then(|g| g.free),
             vram_used: dedicated.and_then(|g| g.used),
             temperature: card.and_then(|g| g.temperature),
             utilization: card.and_then(|g| g.utilization),
             fan: card.and_then(|g| g.fan),
             watts: card.and_then(|g| g.watts),
+            thermal_slowdown: card.and_then(energy::thermal_slowdown),
+            counter: dedicated.and_then(Counter::read),
+            device_unverified: self.origin.is_some() && card.is_none() && !m.unavailable,
             busy: m.busy,
             observation: None,
             unavailable: m.unavailable,
@@ -247,7 +303,11 @@ impl Sampler {
                     match rx.recv_timeout(delay) {
                         Ok(Signal::Loaded(ack)) => {
                             ready = true;
-                            samples.push(read(true));
+                            let mut sample = read(true);
+                            if let Some(counter) = &mut sample.counter {
+                                counter.before_prompt = true;
+                            }
+                            samples.push(sample);
                             let _ = ack.send(());
                         }
                         Err(RecvTimeoutError::Timeout) => samples.push(read(ready)),
@@ -289,6 +349,7 @@ pub(crate) struct Recorder {
     sampler: Sampler,
     // Runner callbacks run on the session thread, independently of the sampler.
     trace: RefCell<Trace>,
+    before_prompt: std::cell::Cell<Option<u64>>,
 }
 
 fn enabled(job: Job, setting: Option<&OsStr>) -> bool {
@@ -308,8 +369,13 @@ impl Recorder {
             return None;
         }
         let target = Target {
-            name: launch.gpu.clone().filter(|_| launch.layers > 0),
-            backend: launch.backend.clone(),
+            origin: launch
+                .gpu
+                .as_deref()
+                .filter(|_| launch.layers > 0)
+                .and_then(|name| crate::plan::reading(before, name, &launch.backend))
+                .cloned(),
+            unified: before.unified,
         };
         let root = root.to_path_buf();
         let sensor = target.clone();
@@ -332,6 +398,8 @@ impl Recorder {
             started_at: before.at,
             prompt_ms: 0,
             done_ms: 0,
+            finished_ms: None,
+            energy: None,
             ram_total: (before.ram_total > 0).then_some(before.ram_total),
             vram_total: gpu.filter(|_| !before.unified).and_then(|g| g.total),
             unified: before.unified,
@@ -349,11 +417,14 @@ impl Recorder {
             target,
             sampler,
             trace: RefCell::new(trace),
+            before_prompt: std::cell::Cell::new(None),
         }
     }
 
     /// Run after launch timing and before HTTP timing, even on very fast models.
     pub fn loaded(&self) {
+        self.before_prompt
+            .set(Some(self.start.elapsed().as_millis() as u64));
         self.sampler.loaded();
     }
 
@@ -401,6 +472,7 @@ impl Recorder {
         let mut trace = self.trace.into_inner();
         trace.done_ms = ms(Instant::now());
         trace.prompt_ms = ms(arrivals.request);
+        trace.finished_ms = Some(ms(arrivals.finished));
         trace.delta_ms = arrivals.deltas.into_iter().map(ms).collect();
         trace.token_ms = arrivals
             .tokens
@@ -412,6 +484,13 @@ impl Recorder {
         let mut last = self.target.read(after, trace.done_ms);
         last.observation = Some(Observation::read(after, apps, true));
         trace.samples.push(last);
+        trace.energy = self
+            .before_prompt
+            .get()
+            .and_then(|from| Energy::capture(&trace, from));
+        for sample in &mut trace.samples {
+            sample.counter = None;
+        }
         trace.valid().then_some(trace)
     }
 }
@@ -437,8 +516,8 @@ mod tests {
 
     fn target() -> Target {
         Target {
-            name: Some("redacted".to_owned()),
-            backend: "cuda".to_owned(),
+            origin: Some(fixture().gpus.remove(1)),
+            unified: false,
         }
     }
 
@@ -452,7 +531,83 @@ mod tests {
         assert_eq!(target().read(&m, 2).temperature, Some(39.0));
         m.unavailable = true;
         let s = target().read(&m, 3);
-        assert!(s.unavailable && s.temperature.is_none());
+        assert!(s.unavailable && !s.device_unverified && s.temperature.is_none());
+    }
+
+    #[test]
+    fn changed_driver_hardware_or_capacity_breaks_the_gpu_series() {
+        for change in [
+            |g: &mut Gpu| g.index = 5,
+            |g| g.driver = Some("different".into()),
+            |g| g.total = Some(1024),
+            |g| g.vendor = "other".into(),
+        ] as [fn(&mut Gpu); 4]
+        {
+            let mut m = fixture();
+            change(&mut m.gpus[1]);
+            let s = target().read(&m, 3);
+            assert!(s.temperature.is_none() && s.vram_used.is_none() && s.watts.is_none());
+            assert!(s.device_unverified && s.ram_available.is_some() && !s.unavailable);
+        }
+    }
+
+    #[test]
+    fn returning_to_the_original_driver_cannot_restore_comparable_timing() {
+        use crate::conditions::{Environment, Status};
+
+        let mut before = fixture();
+        before.apps.clear();
+        before.apps_known = true;
+        before.gpus[1].driver = Some("original".into());
+        let mut setup = crate::plan::simulate("offline", &Default::default())
+            .unwrap()
+            .setup;
+        setup.gpu = Some(before.gpus[1].name.clone());
+        setup.backend = before.gpus[1].backend.clone();
+        let card = Target {
+            origin: Some(before.gpus[1].clone()),
+            unified: before.unified,
+        };
+        let poll = |m: &Machine, ms| {
+            let mut s = card.read(m, ms);
+            s.observation = Some(Observation::read(m, &before.apps, ms != 0));
+            s
+        };
+        let mut after = before.clone();
+        after.apps.push("inference".into());
+        after.gpus[1].used = Some(1100);
+        after.gpus[1].free = Some(800);
+        let mut loaded = after.clone();
+        loaded.ram_available = Some(512);
+        loaded.gpus[1].driver = Some("replacement".into());
+        loaded.gpus[1].used = Some(1800);
+        loaded.gpus[1].free = Some(200);
+        let mut t: Trace = serde_json::from_value(json!({
+            "startedAt":before.at,"promptMs":15,"doneMs":30,"unified":false,"load":[],
+            "ramTotal":4096,"vramTotal":2048,"samples":[],"deltaMs":[26,29]
+        }))
+        .unwrap();
+        t.samples = vec![poll(&before, 0), poll(&loaded, 10), poll(&after, 30)];
+        assert!(t.valid());
+        assert_eq!(t.samples[1].observation, Some(Observation::Running));
+        assert_eq!(t.memory_change().ram_bytes, Some(1536));
+        assert_eq!(t.memory_change().vram_bytes, Some(140));
+        let env = Environment::capture(&before, &setup, Some(&t));
+        let saved = serde_json::to_value(env).unwrap();
+        assert_eq!(saved["status"], "device");
+        let restored: Environment = serde_json::from_value(saved).unwrap();
+        assert!(!restored.matches(&before, &setup));
+        let sample = serde_json::to_value(&t.samples[1]).unwrap();
+        assert!(sample.get("deviceUnverified").is_none());
+
+        // Missing counters alone do not change the adapter's identity.
+        loaded.gpus[1].driver.clone_from(&before.gpus[1].driver);
+        loaded.gpus[1].used = None;
+        loaded.gpus[1].temperature = None;
+        t.samples[1] = poll(&loaded, 10);
+        let stable = Environment::capture(&before, &setup, Some(&t));
+        assert_eq!(stable.status, Status::Stable);
+        assert!(stable.matches(&before, &setup));
     }
 
     #[test]
@@ -506,14 +661,22 @@ mod tests {
             (Some(1024), Some(960))
         );
         m.unified = true;
-        assert!(card.read(&m, 1).vram_used.is_none());
+        let changed = card.read(&m, 1);
+        assert!(changed.vram_used.is_none() && changed.device_unverified);
+        m.unified = false;
         m.gpus.push(m.gpus[1].clone());
-        assert!(card.read(&m, 2).temperature.is_none());
+        let ambiguous = card.read(&m, 2);
+        assert!(ambiguous.temperature.is_none() && ambiguous.device_unverified);
         m.gpus.truncate(1);
         m.ram_available = None;
         let missing = card.read(&m, 3);
         assert!(missing.fan.is_none() && missing.ram_available.is_none());
-        assert!(missing.temperature.is_none());
+        assert!(missing.temperature.is_none() && missing.device_unverified);
+        let cpu = Target {
+            origin: None,
+            unified: false,
+        };
+        assert!(!cpu.read(&m, 3).device_unverified);
     }
 
     #[test]
@@ -548,6 +711,7 @@ mod tests {
         let times = Arrivals {
             request,
             deltas: vec![request, Instant::now()],
+            finished: Instant::now(),
             tokens: None,
         };
         let mut after = before.clone();
@@ -581,6 +745,12 @@ mod tests {
         bad.samples[0].vram_used = Some(u64::MAX);
         assert!(!bad.valid());
         bad = decoded;
+        bad.samples[1].unavailable = true;
+        assert!(!bad.valid(), "an unavailable sensor sent a reading");
+        bad.clear_missing();
+        assert!(bad.valid() && bad.samples[1].temperature.is_none());
+        assert!(bad.samples[1].vram_used.is_none() && bad.samples[1].ram_available.is_none());
+        assert!(bad.samples[1].unavailable);
         bad.delta_ms = vec![bad.done_ms + 1];
         assert!(!bad.valid());
     }

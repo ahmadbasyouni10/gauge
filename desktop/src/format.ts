@@ -5,11 +5,17 @@ export function esc(value: unknown): string {
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 }
 
-export function findGpu(machine: Machine, setup: Pick<Setup,'gpu'|'backend'> | Home['projection']): Adapter | undefined {
+export function findGpu(machine: Machine, setup: Pick<Setup,'gpu'|'backend'> | Home['projection'], origin?: Machine): Adapter | undefined {
   const name = setup.gpu?.trim().toLowerCase()
-  if (!name) return
+  if (!name || machine.unavailable) return
   const matches = machine.gpus.filter(g => g.backend === setup.backend && g.name.trim().toLowerCase() === name)
-  return matches.length === 1 ? matches[0] : undefined
+  if (matches.length !== 1) return
+  const gpu = matches[0]!
+  if (!origin || origin === machine) return gpu
+  // Keep repeated polls on the same device as the quote, as in plan::same_device.
+  const first = findGpu(origin, setup)
+  if (first && first.index === gpu.index && first.vendor === gpu.vendor &&
+      first.driver === gpu.driver && first.total === gpu.total && origin.unified === machine.unified) return gpu
 }
 
 export function device(name: string): string {

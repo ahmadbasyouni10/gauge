@@ -11,7 +11,7 @@ export function revisedBlock(h: Home, m: Machine): string | null {
   if (m.ramAvailable == null || m.ramAvailable > m.ramTotal) return 'memoryUnknown'
   if (s.ramNeeded + s.reserveRam > m.ramAvailable) return 'memory'
   if (s.gpu) {
-    const adapter = findGpu(m,s)
+    const adapter = findGpu(m,s,h.machine)
     if (!adapter || (s.gpuNeeded && adapter.free == null)) return 'gpuUnknown'
     if (s.gpuNeeded + s.reserveGpu > (adapter.free ?? 0)) return 'gpu'
   }
@@ -25,8 +25,14 @@ export function revisedBlock(h: Home, m: Machine): string | null {
 export function sampleWarning(r: Run): string | null {
   if (r.method !== 'llama-server · writing v1') return null
   if (r.output !== 128) return `Wrote ${number(r.output)} of 128 tokens. This shorter sample is excluded from speed comparisons.`
+  if (r.layers > 0 && r.hasTrace && r.reportedLayers == null && !r.trace?.placement) {
+    return 'Gauge couldn’t verify how much of the model ran on the GPU. This result won’t affect recommendations.'
+  }
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) {
     return `The loader placed ${r.reportedLayers} layers on the GPU instead of ${r.layers}. This run is excluded from speed comparisons.`
+  }
+  if (r.environment?.status === 'device') {
+    return 'Gauge couldn’t verify the same graphics device and driver throughout this test. This result won’t affect recommendations.'
   }
   return null
 }
@@ -58,7 +64,9 @@ export function changes(s: Setup, r: Run): string[] {
   const requested = r.method === 'llama-bench' ? Math.min(r.layers, s.model.layers + 1) : r.layers
   if (requested !== s.layers || r.cpuExperts !== s.cpuExperts) differences.push('layer split')
   if (r.gpu !== (s.gpu || '') || r.backend !== s.backend) differences.push('device')
+  else if (r.environment?.status === 'device') differences.push('unverified device')
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) differences.push('actual GPU placement')
+  else if (r.layers > 0 && r.hasTrace && r.reportedLayers == null && !r.trace?.placement) differences.push('unverified GPU placement')
   if (r.depth !== 0) differences.push('prior tokens')
   return differences
 }

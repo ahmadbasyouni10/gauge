@@ -222,7 +222,7 @@ export function previewSheet(data: Index, history: Run[], dialog: HTMLDialogElem
       const preview = await api.previewRig(run.id)
       if (active()) showPreview(area,preview,data,run)
     } catch (e) {
-      if (active()) area.innerHTML = `<p role="alert">${esc(e)}</p>`
+      if (active()) area.innerHTML = `<p role="alert">${esc(e instanceof Error ? e.message : e)}</p>`
     }
   }
   select.addEventListener('change',load)

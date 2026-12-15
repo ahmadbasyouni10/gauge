@@ -3,14 +3,12 @@ import { sampleWarning } from './prediction.js'
 import type { Reading } from './meter.js'
 import type { Adapter, Home, Point, Run } from './types.js'
 
-export function displayGpu(h: Home): Adapter | undefined {
-  const {machine, setup, projection} = h
-  return findGpu(machine, projection ?? setup)
+export function displayGpu(h: Home, machine = h.machine): Adapter | undefined {
+  return findGpu(machine, h.projection ?? h.setup, h.machine)
 }
 
-export function memory(h: Home, split?: Point) {
-  const {machine: m} = h
-  const sensor = displayGpu(h)
+export function memory(h: Home, split?: Point, m = h.machine) {
+  const sensor = displayGpu(h,m)
   const gpu: Reading | undefined = sensor && !m.unified ? {
     total: sensor.total, used: sensor.used, free: sensor.free, sensor,
     add: split?.gpuNeeded, reserve: split?.reserveGpu,
@@ -20,7 +18,7 @@ export function memory(h: Home, split?: Point) {
     free: m.ramAvailable, add: split?.ramNeeded, reserve: split?.reserveRam,
     sensor: m.unified ? sensor : null,
   }
-  return {ram, gpu}
+  return {ram, gpu, sensor}
 }
 
 export function capacity(v: Reading) {
@@ -29,15 +27,19 @@ export function capacity(v: Reading) {
   const reported = free != null && free >= 0 && free <= total ? free : null
   const residual = reported === null ? 0 : total - used - reported
   const left = reported === null ? null : reported - add
-  const deficit = left === null ? null : Math.max(0, reserve-left)
   const accounted = Math.max(0, residual)
   const allowed = Math.max(0, total - used - accounted)
   const kept = Math.min(allowed, reserve)
+  const room = reported === null ? null : allowed - reserve
+  const usable = room === null ? null : Math.max(0, used + room)
+  const deficit = room === null ? null : Math.max(0,add-room)
   return {
-    amount: inGiB(used+add), total: memorySize(total),
-    detail: left === null ? 'Free space unknown' : deficit ? `${memorySize(deficit)} over budget` : `${memorySize(left)} free`,
+    amount: inGiB(used+add), total: memorySize(total), usable,
+    detail: left === null || room === null ? 'Free space unknown' : deficit ? `${memorySize(deficit)} over budget` :
+      v.add === undefined ? `${memorySize(left)} free` : `${memorySize(room-add)} spare`,
     fraction: used/total, addition: Math.min(allowed-kept,add)/total, reserve: kept/total,
     gap: accounted/total, residual, deficit,
+    reserveShortfall: room === null ? null : reserve - kept,
   }
 }
 

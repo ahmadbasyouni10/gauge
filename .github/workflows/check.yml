@@ -78,7 +78,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential libwebkit2gtk-4.1-dev libssl-dev librsvg2-dev libxdo-dev \
-            libayatana-appindicator3-dev desktop-file-utils dpkg-dev dbus-daemon xvfb xauth
+            libayatana-appindicator3-dev desktop-file-utils dpkg-dev dbus-daemon xvfb xauth \
+            python3-gi gir1.2-webkit2-4.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: '11.25.0'
@@ -149,6 +150,8 @@ jobs:
           dpkg --verify gauge-desktop
           cmp "$GAUGE_BIN/gauge-desktop" /usr/bin/gauge-desktop
           cmp "$GAUGE_BIN/gauge" /usr/bin/gauge
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" \
+            timeout 30s /usr/bin/python3 -IB -u packaging/linux/replay.py
           modes=(--smoke --smoke-explore)
           if [ "$GAUGE_INSTALLED_CPU_TEST" = true ]; then modes+=(--smoke-test); fi
           for mode in "${modes[@]}"; do

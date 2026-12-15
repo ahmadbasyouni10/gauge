@@ -6,6 +6,7 @@ import type { Comparison } from './conditions.js'
 import type { Source, Ticket } from './ticket.js'
 import type { measureDisplay } from './display.js'
 import type { Choices, Home, Machine, Run, Trace } from './types.js'
+import { findGpu } from './format.js'
 
 type Args = Record<string, unknown> | Uint8Array
 
@@ -42,6 +43,13 @@ function home(choices:Choices, repeatOf?:string) {
   return call<Home|null>('home', {choices,repeatOf})
 }
 
+function quotedAdapter({machine, setup}: Home) {
+  const gpu = findGpu(machine, setup)
+  if (!gpu) return
+  const { index, vendor, driver, total } = gpu
+  return { index, vendor, driver, total }
+}
+
 export const api = {
   home,
   browse: (choices: Choices, refreshId: string | null = null) => call<Index>('browse', {choices, refreshId}),
@@ -70,6 +78,7 @@ export const api = {
       `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),
     localCopyBytes: h.setup.localCopyBytes ?? 0,
     gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,
+    adapter: quotedAdapter(h),
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
     diskNeeded: h.setup.diskNeeded,
     alternateEngine: h.setup.alternateEngine ?? false,

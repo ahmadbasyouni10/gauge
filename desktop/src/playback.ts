@@ -1,5 +1,6 @@
 import { device, esc, number, time } from './format.js'
 import { icon } from './icons.js'
+import { sampleWarning } from './prediction.js'
 import { Part, parts, Signal, telemetry } from './instruments.js'
 import type { Run, Trace } from './types.js'
 
@@ -29,20 +30,65 @@ export function frame(t: Trace, ms: number) {
 }
 
 const sec = (ms: number) => (ms/1000).toFixed(2) + ' s'
-const progress = (pct: number) => Math.floor(100*pct) + '%'
 const phases = ['load','read','write'] as const
+
+export function energyReading(r: Run, t: Trace) {
+  if (!t.energy || t.finishedMs == null || t.unified || !r.gpu || r.backend !== 'cuda' ||
+    r.layers < 1 || t.placement?.gpuLayers !== r.layers || r.method !== 'llama-server · writing v1' ||
+    sampleWarning(r) || r.repeats !== 1 || r.prompt < 1 || r.prefill <= 0 || r.decode <= 0 ||
+    !Number.isSafeInteger(t.energy.mj) || t.energy.mj < 1) return
+  const wh = t.energy.mj / (3600 * r.output)
+  return {
+    rate: wh < .005 ? null : wh.toLocaleString('en-US', {maximumFractionDigits:2}),
+    joules: t.energy.mj < 1000 ? 'under 1' : number(Math.round(t.energy.mj/1000)),
+    measured: t.energy.mj.toLocaleString('en-US'),
+    margin: t.promptMs - t.energy.fromMs + t.doneMs - t.finishedMs + 2,
+    elapsed: t.finishedMs - t.promptMs,
+  }
+}
+
+function energyLine(r: Run, t: Trace) {
+  const e = energyReading(r,t)
+  if (!e) return ''
+  return `<details class="board-energy">
+    <summary>GPU energy · ${e.joules} J for ${number(r.output)} output tokens</summary>
+    <p>During the ${sec(e.elapsed)} request, NVIDIA’s counter rose by ${e.measured} millijoules. That includes reading ${number(r.prompt)} input tokens and any other work on the GPU.</p>
+    <p>${e.rate ? 'About '+e.rate : 'Under 0.01'} Wh per 1,000 output tokens. Gauge converts the energy to watt-hours, divides by the ${number(r.output)} tokens written and scales to 1,000.</p>
+    <p>The readings include up to ${number(e.margin)} ms outside the request. The counter itself can lag behind.</p>
+  </details>`
+}
 
 function origin(r: Run, t: Trace) {
   const unit = t.tokenMs?.length ? 'token' : 'chunk'
   const buffers = t.modelBuffers
+  const slow = t.samples.find(s => s.thermalSlowdown && !s.unavailable)
+  const checked = t.samples.filter(s => s.thermalSlowdown === false && !s.unavailable).length
+  const thermal = slow ? `The driver reported a heat-related slowdown at ${sec(slow.ms)}.`
+    : !checked ? '' : checked === t.samples.length ? 'The driver reported no heat-related slowdown when sampled.'
+    : `Only ${checked} of ${t.samples.length} samples included a heat slowdown check. None showed a slowdown.`
   return `<details class="method">
     <summary>What was measured</summary>
-    <p>Recorded ${time(t.startedAt)} on ${esc(r.build)}. This replay starts just before loading. It excludes downloads and file checks. Playback never loads the model.</p>
-    <p>The liquid holds each memory reading until the next sample. Other apps also use memory. ${(t.fanTarget || r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Where available, fan movement is relative to a reported maximum speed.'}</p>
-    <p>The blocks illustrate a loading path. They advance when the runtime reports progress. They cannot tell us which bytes came from a disk cache or crossed PCIe. ${buffers ? `The runtime reported ${number(buffers.hostMib)} MiB of model buffers on the host and ${number(buffers.deviceMib)} MiB on the device. Buffer size can differ from resident memory.` : ''}</p>
+    <p>Recorded ${time(t.startedAt)} on ${esc(r.build)}. This replay begins at the last machine check before loading. It excludes downloads and file checks. Playback never loads the model.</p>
+    <p>The liquid holds each memory reading until the next sample. Other apps also use memory. Each number is rounded separately, so the parts can differ slightly from the total.</p>
+    <p>${(t.fanTarget || r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Where available, fan movement is relative to a reported maximum speed.'}</p>
+    ${thermal ? `<p>${thermal} Brief slowdowns can fall between samples.</p>` : ''}
+    ${!r.gpu || energyReading(r,t) ? '' : t.energy ?
+      '<p>GPU energy was recorded. A rate needs a full writing sample and a verified GPU setup.</p>' :
+      '<p>This recording has no verified pair of GPU energy readings around the reply. A power reading in watts alone can’t tell us how much energy it used.</p>'}
+    <p>The blocks show overall loading progress. They cannot tell us which bytes came from a disk cache or crossed PCIe. ${buffers ? `The runtime reported ${number(buffers.hostMib)} MiB of model buffers on the host and ${number(buffers.deviceMib)} MiB on the device. Buffer size can differ from resident memory.` : ''}</p>
     <p>${t.placement ? 'The layer count comes from the loader.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested expert weights from ${r.cpuExperts} layers on the processor. The layer count alone cannot confirm individual expert placement.` : ''}</p>
     <p>Reading includes the wait for the first response. Each mark is a ${unit} arriving at the local client. Closely spaced arrivals can overlap. ${unit === 'chunk' ? 'The runtime did not provide a complete token sequence. One chunk may contain several tokens.' : 'Tokens are pieces of text, sometimes only part of a word.'}</p>
   </details>`
+}
+
+export function replayFailure(r: Run) {
+  return `<section class="focus"><p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${time(r.at)}</p>
+    <h1>Could not read this recording</h1>
+    <p class="reason" role="alert">The original test is still saved. You can check its measurements without replaying it.</p>
+    <div class="actions">
+      <button class="primary" data-action="record" data-id="${esc(r.id)}">Open saved test</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div></section>`
 }
 
 export function replayView(r: Run, t: Trace, fromResult: boolean) {
@@ -52,12 +98,13 @@ export function replayView(r: Run, t: Trace, fromResult: boolean) {
   return `<section class="inspector playback">
     <div class="toolbar"><div>
       <button class="link" data-action="${fromResult ? 'result' : 'home'}">${icon('back')}${fromResult ? 'Result' : 'Home'}</button>
-      <h1>${esc(r.title)} <small>Replay</small></h1>
-    </div><span class="note">Starts at model load · ${time(t.startedAt)}</span></div>
+      <h1>${esc(r.title)} <small>${esc(r.quant)} · Replay</small></h1>
+    </div><span class="note">Recorded · ${time(t.startedAt)}</span></div>
     <div class="sequence">
       <div class="track-controls">
         <button type="button" id="play" class="primary"></button>
-        <div class="times"><output id="clock"></output><small> / ${sec(t.doneMs)}</small></div>
+        <div class="times"><span id="clock"></span><small> / ${sec(t.doneMs)}</small></div>
+        <span class="sr" role="status" aria-atomic="true"></span>
       </div>
       <div class="jumps" role="group" aria-label="Jump to a phase"><span>Jump to</span>${phases.map((p,i) => `<button class="link" data-phase="${p}" data-ms="${jump[i] ?? 0}" ${jump[i] === undefined ? 'disabled' : ''}>${['Load','Read','Write'][i]}</button>`).join('')}</div>
       <div class="track">
@@ -76,7 +123,7 @@ export function replayView(r: Run, t: Trace, fromResult: boolean) {
       <h2 id="phase"></h2>
       <div id="route">
         <div class="bus">
-          <span>Storage</span><i></i><span>${t.unified ? 'Shared memory' : 'RAM'}</span>
+          <span>File</span><i></i><span>${t.unified ? 'Shared memory' : 'RAM'}</span>
           ${gpu && !t.unified ? '<i></i><span>GPU</span>' : ''}
           <small>Illustration</small>
         </div>
@@ -88,6 +135,7 @@ export function replayView(r: Run, t: Trace, fromResult: boolean) {
     ${parts(gpu,device(r.cpu),t.unified)}
     ${telemetry(t.fanTarget || r.backend === 'cuda')}
     <p class="sample-note"></p>
+    ${energyLine(r,t)}
     ${origin(r,t)}
   </section>`
 }
@@ -104,6 +152,7 @@ export class Playback {
   private range: HTMLInputElement
   private play: HTMLButtonElement
   private clock: HTMLElement
+  private announcement: HTMLElement
   private pace: HTMLSelectElement
   private phase: HTMLElement
   private confirmed: HTMLElement
@@ -120,22 +169,24 @@ export class Playback {
     const video = host.querySelector<HTMLElement>('#video')
     if (video) this.gpu = new Part(video)
     this.ram = new Part(host.querySelector<HTMLElement>('#system')!)
-    this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!)
+    this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!,'First recorded reading')
     this.play = host.querySelector('#play')!
     this.range = host.querySelector('#playhead')!
     this.pace = host.querySelector('#pace')!
     this.clock = host.querySelector('#clock')!
+    this.announcement = host.querySelector('.track-controls [role="status"]')!
     this.phase = host.querySelector('#phase')!
     this.route = host.querySelector('#route')!
     this.confirmed = host.querySelector('#confirmed')!
     this.pulses = host.querySelectorAll('.pulses i')
     this.steps = [...new Set([0,...t.samples.map(s => s.ms),...t.load.map(p => p.ms),
-      t.placement?.ms ?? 0,t.promptMs,...arrivals(t),t.doneMs])].sort((a,b) => a-b)
+      t.placement?.ms ?? 0,t.promptMs,...arrivals(t),t.finishedMs ?? t.doneMs,t.doneMs])].sort((a,b) => a-b)
     this.play.addEventListener('click', () => {
       if (!this.playing && this.current >= t.doneMs) this.draw(0)
       this.setPlaying(!this.playing)
+      if (!this.playing) this.announce()
     }, options)
-    this.range.addEventListener('input', () => this.seek(this.range.valueAsNumber), options)
+    this.range.addEventListener('input', () => this.seek(this.range.valueAsNumber,false), options)
     for (const button of host.querySelectorAll<HTMLButtonElement>('[data-phase]')) {
       button.addEventListener('click', () => this.seek(Number(button.dataset.ms)), options)
     }
@@ -153,12 +204,17 @@ export class Playback {
     this.setPlaying(!this.reduced.matches)
   }
 
-  private seek(ms: number) {
+  private announce() {
+    this.announcement.textContent = this.range.getAttribute('aria-valuetext')
+  }
+
+  private seek(ms: number, announce = true) {
     this.gpu?.meter.pause(true)
     this.ram.meter.pause(true)
     this.stamp = -1
     this.draw(ms)
     this.setPlaying(false)
+    if (announce) this.announce()
   }
 
   private setPlaying(next: boolean) {
@@ -177,8 +233,10 @@ export class Playback {
     const dt = this.before ? now-this.before : 0
     this.before = now
     this.draw(Math.min(this.t.doneMs, this.current+dt*Number(this.pace.value)))
-    if (this.current >= this.t.doneMs) this.setPlaying(false)
-    else this.animation = requestAnimationFrame(this.tick)
+    if (this.current >= this.t.doneMs) {
+      this.setPlaying(false)
+      this.announce()
+    } else this.animation = requestAnimationFrame(this.tick)
   }
 
   private draw(ms: number) {
@@ -209,15 +267,14 @@ export class Playback {
       this.run.gpu ? 'Placement unconfirmed' : 'Processor only'
     const unit = (t.tokenMs?.length ? 'token' : 'chunk') + (f.count === 1 ? '' : 's')
     if (f.phase === 'load') {
-      this.phase.textContent = f.fraction === null ? 'Loading' : 'Loading · '+progress(f.fraction)
       const pct = 100*(f.fraction ?? 0)
-      const pair = this.run.gpu && !t.unified
-      this.route.style.setProperty('--from', Math.min(100,pct*(pair ? 2 : 1))+'%')
-      this.route.style.setProperty('--to', Math.max(0,2*pct-100)+'%')
+      this.phase.textContent = pct < 1 ? 'Loading' : `Load report · ${Math.floor(pct)}%`
+      this.route.style.setProperty('--progress',pct+'%')
     } else if (f.phase === 'read') {
       this.phase.textContent = 'Reading the prompt'
     } else {
-      this.phase.textContent = `${ms >= t.doneMs ? 'Wrote' : 'Writing'} · ${f.count} ${unit}`
+      const end = t.finishedMs ?? arrivals(t).at(-1) ?? t.doneMs
+      this.phase.textContent = `${ms >= end ? 'Wrote' : 'Writing'} · ${f.count} ${unit}`
     }
     if (this.route.dataset.phase !== f.phase) this.route.dataset.phase = f.phase
     const lo = Math.min(f.count,this.lastCount), hi = Math.max(f.count,this.lastCount)

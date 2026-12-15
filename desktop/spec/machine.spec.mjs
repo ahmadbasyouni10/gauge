@@ -8,7 +8,13 @@ import { frame } from '../dist/playback.js'
 import { estimate, memoryObservation, sampleWarning, loadWarning } from '../dist/prediction.js'
 import { warmth } from '../dist/meter.js'
 
-const capture = () => JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
+const capture = () => {
+  const h = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
+  // Rebuild the current summary from the original loader event.
+  const r = h.setup.last
+  h.history.find(t => t.id === r.id).reportedLayers = r.trace.placement.gpuLayers
+  return h
+}
 test('a memory budget preserves unreported bytes, the reserve and unknowns', () => {
   const data = {used:100,total:1000,free:850,add:400,reserve:80}
   const c = capacity(data)
@@ -24,6 +30,20 @@ test('a memory budget preserves unreported bytes, the reserve and unknowns', () 
   assert.equal(warmth({temperature:null,thermalLimit:95}),0)
   assert.equal(warmth({temperature:76,thermalLimit:null}) < 1,true)
   assert.equal(warmth({temperature:94,thermalLimit:95}) > .9,true)
+})
+
+test('only the part of the reserve that fits is striped, and the budget includes the full target', () => {
+  const GiB = 2**30
+  const data = {total:12*GiB,used:10*GiB,add:GiB,reserve:.75*GiB}
+  for (const free of [0,.25*GiB,data.reserve-1,data.reserve,data.reserve+1,data.reserve+data.add]) {
+    const c = capacity({...data,free})
+    assert.equal(c.reserveShortfall,Math.max(0,data.reserve-free))
+    assert.equal(c.reserve,Math.min(free,data.reserve)/data.total)
+    assert.equal(c.addition,Math.max(0,free-data.reserve)/data.total)
+    assert.equal(c.usable,data.used+free-data.reserve)
+    assert.equal(c.deficit,data.add+data.reserve-free)
+  }
+  assert.equal(capacity({...data,free:null}).reserveShortfall,null)
 })
 
 test('sensor readings require one matching GPU and runtime', () => {
@@ -92,6 +112,9 @@ test('a short run or a changed placement cannot become a time estimate', () => {
   assert.match(predict().short,/Allow/)
   assert.equal(rateAt(h,n),undefined)
   sample.output = 128
+  delete sample.reportedLayers
+  assert.match(sampleWarning(sample),/couldn’t verify how much/)
+  assert.equal(rateAt(h,n),undefined)
   sample.reportedLayers = 8
   assert.match(sampleWarning(sample),/placed 8 layers/)
   assert.equal(rateAt(h,n),undefined)
@@ -258,9 +281,52 @@ test('an oversized split spills without becoming an offer or a launch',async()=>
   await close()
 })
 
+test('reserve labels distinguish a shortfall from a target down to one byte at 320 px', async t => {
+  const h = capture(), GiB = 2**30
+  // A quarter GiB remains on the card and system memory is one byte below its target.
+  Object.assign(h.machine.gpus[0], {used:11.75*GiB,free:.25*GiB})
+  h.machine.ramAvailable = 2*GiB-1
+  for (const p of h.projection.points) p.blocked = p.gpuNeeded ? 'gpu' : 'memory'
+  const {page,action,capture:shot,close} = await open(browser,{data:h})
+  t.after(close)
+  await action('machine').click()
+  const slider = page.locator('#layers')
+  const reserve = id => page.locator('#'+id+' .breakdown > div').filter({hasText:'Reserve'}).locator('dd')
+  const video = reserve('video')
+  await slider.press('End')
+  assert.equal(await video.textContent(),'0.5\u00a0GiB short')
+  assert.match(await video.getAttribute('title'),/268,435,456 of 805,306,368 bytes/)
+  assert.match(await video.getAttribute('aria-label'),/Target 0\.8\sGiB\. Short by 0\.5\sGiB/)
+  assert.equal(await reserve('system').textContent(),'<0.1\u00a0GiB short')
+  assert.match(await reserve('system').getAttribute('title'),/2,147,483,647 of 2,147,483,648 bytes/)
+  assert.match(await reserve('system').getAttribute('aria-label'),/Short by under 0\.1\sGiB/)
+  await page.locator('.method summary').click()
+  const detail = page.locator('#reserve-detail')
+  assert.match(await detail.innerText(),/Graphics memory.*268,435,456 of 805,306,368 bytes/)
+  assert.match(await detail.innerText(),/System memory.*2,147,483,647 of 2,147,483,648 bytes/)
+  await page.locator('.method summary').click()
+  assert.equal(await page.locator('#video .allocation i').nth(1).evaluate(el=>el.style.width),'0%')
+  for (const width of [1220,940,610,380,320]) {
+    await page.setViewportSize({width,height:820})
+    const aligned = await page.locator('.breakdown dd:visible').evaluateAll(nodes =>
+      nodes.every(el => el.getBoundingClientRect().right <= el.closest('figure').getBoundingClientRect().right+1))
+    assert(aligned,'Reserve text exceeds the memory column at '+width+' px')
+    if (width === 320) await shot('reserve-short-320')
+    const top = await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY)
+    await slider.press('Home')
+    assert.equal(await video.textContent(),'0.0\u00a0GiB target')
+    assert.equal(await video.getAttribute('aria-label'),null)
+    assert.equal(await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY),top)
+    await slider.press('End')
+    assert.equal(await video.textContent(),'0.5\u00a0GiB short')
+  }
+})
+
 test('developer profiles never call sample, start or the regular planner',async()=>{
   const h = capture()
   const simulated = structuredClone(h)
+  Object.assign(simulated.machine.gpus[0],{temperature:92,thermalLimit:95,fan:86,watts:170,utilization:99})
+  simulated.machine.busy = true
   simulated.setup.runtimeId = 'simulation'
   simulated.history = []
   simulated.setup.last = null
@@ -270,6 +336,7 @@ test('developer profiles never call sample, start or the regular planner',async(
   const panel = page.locator('#tuning')
   await panel.locator('select').selectOption('hot')
   await page.locator('[data-simulated=true][data-live=true]').waitFor()
+  assert.equal(await page.locator('#heat').innerText(),'92 °C')
   await shot('simulation')
   await page.evaluate(()=>window.commands.length=0)
   await page.locator('[data-mode=preview]').click()
@@ -353,6 +420,11 @@ test('an unreadable replay leaves the measurement intact',async()=>{
   await action('replay').click()
   await page.getByText('Could not read this recording').waitFor()
   await shot('replay-error')
+  await page.getByRole('button',{name:'Open saved test'}).click()
+  const saved = capture().history[0]
+  assert.equal(await page.locator('#sheet #heading').innerText(),saved.title+' '+saved.quant)
+  assert.equal(await page.locator('#sheet [data-action="ticket"]').getAttribute('data-id'),saved.id)
+  await page.keyboard.press('Escape')
   await action('home').click()
   await action('record').waitFor()
   await close()

@@ -54,7 +54,7 @@ export function codingPaths(excerpt) {
       id: 'archive', title: 'Tie a study to this computer',
       what: 'Rust checks the final report against the recipe. A local receipt records the computer, runtime, protocol digest and observed blocks.',
       snippet: excerpt(compare, 'save(folder, "conditions.json"', 'History::open(self.root)?.save_study'),
-      note: '“gauge studies” lists reports. Imported JSON has no local receipt. The guide’s public summaries never enter the app.',
+      note: '“gauge studies” lists reports. Imported JSON has no local receipt. The Burnt Pile shows historical results. They never become local tests or decide which coding tool to use here.',
       why: 'Matching file names cannot establish where a study ran. Even the local receipt can detect only some inconsistencies.',
       deeper: {label: 'When Home shows Coding', sections: [
         {text: 'A recognized game can cancel the study, including file checks and client setup. Only a complete run gets a local receipt. Checking GPU utilization here would also detect the model itself.', snippet: excerpt(compare, 'let (study, stamp) = self.guarded', 'save(folder, "conditions.json"')},
@@ -136,7 +136,7 @@ export function codingPaths(excerpt) {
       id: 'guard', title: 'What if Cancel races the reply?',
       what: 'Cancel edit signals the worker and keeps the slot occupied during cleanup. If the stop arrived first, Rust discards the answer under the same lock.',
       snippet: excerpt(access, 'if matches!(edits.phase, Phase::Running(_))', 'Err("Edit cancelled.', -1),
-      note: 'The window also discards late replies. Reloading restores the stop control. Status contains only the ID and stopping flag.',
+      note: 'The window discards late replies. After a reload, the edit ID, stage and stopping flag restore the progress view and stop control.',
       why: 'Closing the progress view alone would leave a local client using memory.',
       deeper: {label: 'Follow a stop or reload', sections: [
         {text: 'Stopping a reservation invalidates it. A running edit gets a cancellation flag.', snippet: excerpt(access,'fn stop(&mut self)', 'Phase::Idle | Phase::Closed')},

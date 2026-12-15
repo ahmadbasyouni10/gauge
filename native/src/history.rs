@@ -19,12 +19,38 @@ const MAX_TRACE_BYTES: usize = 1024 * 1024;
 const LEGACY_REPLAY_LIMIT: usize = 8;
 const RECENT: usize = 500;
 
+// Older profiles need two different repairs. Missing summaries can hide a
+// placement mismatch, so peak-only repairs cannot consume their allowance.
+struct ReplayBudget {
+    missing: usize,
+    peaks: usize,
+}
+
+impl ReplayBudget {
+    fn new(limit: usize) -> Self {
+        Self {
+            missing: limit,
+            peaks: limit,
+        }
+    }
+}
+
 // The partial index also covers profiles from before answer checks. Guard
 // JSON access so opening a profile with a damaged row never needs a repair.
 fn has_checks() -> String {
     format!(
         "CASE WHEN octet_length(payload) > {MAX_SUMMARY_BYTES} THEN 0
               WHEN json_valid(payload) THEN json_array_length(payload, '$.checks') > 0
+              ELSE 0 END"
+    )
+}
+
+// Keep a sparse index so listing history never opens every recording to
+// look for a failed poll. Normalize whitespace only while indexing valid JSON.
+fn interrupted_trace() -> String {
+    format!(
+        "CASE WHEN octet_length(payload) > {MAX_TRACE_BYTES} THEN 0
+              WHEN json_valid(payload) THEN instr(json(payload), '\"unavailable\":true')
               ELSE 0 END"
     )
 }
@@ -229,8 +255,11 @@ impl History {
         )?;
         db.execute_batch(&format!(
             "CREATE INDEX IF NOT EXISTS answer_checks ON measurements(recorded_at DESC, id DESC)
+             WHERE {};
+             CREATE INDEX IF NOT EXISTS interrupted_traces ON traces(measurement_id)
              WHERE {}",
-            has_checks()
+            has_checks(),
+            interrupted_trace()
         ))?;
         Ok(Self(db))
     }
@@ -299,11 +328,12 @@ impl History {
     /// Only a live server may supply placement independently of a replay.
     pub(crate) fn store_observed(&self, run: &Run, loader: Option<u32>) -> Result<bool> {
         ensure!(run.valid(), "This test has no complete measurements.");
-        if let Some(trace) = &run.trace {
-            ensure!(trace.valid_for(run.output), "Invalid replay measurements.");
-        }
         let mut summary = run.clone();
-        let trace = summary.trace.take();
+        let mut trace = summary.trace.take();
+        if let Some(t) = &mut trace {
+            t.clear_missing();
+            ensure!(t.valid_for(run.output), "Invalid replay measurements.");
+        }
         summary.has_trace = trace.is_some();
         // An empty object in storage means the sensors were checked. Only
         // older recordings omit this key and need a replay lookup on list.
@@ -351,8 +381,9 @@ impl History {
             .optional()?;
         payload
             .map(|(data, output)| {
-                let trace: Trace = serde_json::from_str(&data)
+                let mut trace: Trace = serde_json::from_str(&data)
                     .map_err(|_| anyhow::anyhow!("Cannot read this replay."))?;
+                trace.clear_missing();
                 ensure!(trace.valid_for(output), "Invalid replay measurements.");
                 Ok(trace)
             })
@@ -360,22 +391,21 @@ impl History {
     }
 
     pub fn list(&self) -> Result<Vec<Run>> {
-        let mut remaining = LEGACY_REPLAY_LIMIT;
-        self.recent(&mut remaining)
+        self.recent(&mut ReplayBudget::new(LEGACY_REPLAY_LIMIT))
     }
 
     /// A decisive older trial can still appear on Home after it leaves the
     /// newest page. Apply the same checks to a single row by primary key.
     pub(crate) fn by_id(&self, id: &str) -> Result<Option<Run>> {
         let mut result = None;
-        let mut remaining = 1;
+        let mut remaining = ReplayBudget::new(1);
         self.summaries("WHERE id=?2", Some(id), &mut remaining, |run| {
             result = Some(run)
         })?;
         Ok(result)
     }
 
-    fn recent(&self, remaining: &mut usize) -> Result<Vec<Run>> {
+    fn recent(&self, remaining: &mut ReplayBudget) -> Result<Vec<Run>> {
         let mut out = Vec::new();
         self.summaries(
             &format!("ORDER BY recorded_at DESC, id DESC LIMIT {RECENT}"),
@@ -420,7 +450,7 @@ impl History {
                  ORDER BY abs(recorded_at - {at}), recorded_at DESC, id DESC"
             ),
             Some(&anchor.identity),
-            &mut 0,
+            &mut ReplayBudget::new(0),
             |r| {
                 result = choose(&r);
                 result.is_none()
@@ -434,7 +464,7 @@ impl History {
     /// Use the database boundary even if a damaged summary was skipped.
     pub(crate) fn for_plan(&self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
         let tx = self.0.unchecked_transaction()?;
-        let mut remaining = LEGACY_REPLAY_LIMIT;
+        let mut remaining = ReplayBudget::new(LEGACY_REPLAY_LIMIT);
         let recent = self.recent(&mut remaining)?;
         // Give the time index a lower bound, too. Profiles can have many
         // imported benchmarks predating their first local answer check.
@@ -465,7 +495,7 @@ impl History {
         &self,
         scope: &str,
         id: Option<&str>,
-        remaining: &mut usize,
+        remaining: &mut ReplayBudget,
         mut accept: impl FnMut(Run),
     ) -> Result<()> {
         self.visit(scope, id, remaining, |run| {
@@ -478,14 +508,19 @@ impl History {
         &self,
         scope: &str,
         id: Option<&str>,
-        remaining: &mut usize,
+        remaining: &mut ReplayBudget,
         mut keep_reading: impl FnMut(Run) -> bool,
     ) -> Result<()> {
+        // Probe the partial index by id. Expanding each trace with json_each
+        // would bypass the replay budget on every visit to Home.
         let mut stmt = self.0.prepare(&format!(
             "SELECT CASE WHEN octet_length(payload) <= ?1 THEN payload END, id,
                     recorded_at, identity,
-                    EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id)
+                    EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id),
+                    EXISTS(SELECT 1 FROM traces AS t INDEXED BY interrupted_traces
+                           WHERE t.measurement_id=measurements.id AND {})
              FROM measurements {scope}",
+            interrupted_trace()
         ))?;
         let mut items = match id {
             Some(id) => stmt.query(params![MAX_SUMMARY_BYTES as i64, id])?,
@@ -504,12 +539,21 @@ impl History {
             {
                 r.trace = None;
                 r.has_trace = row.get(4)?;
-                if !r.has_trace {
+                let budget = if r.memory_change.is_none() {
+                    &mut remaining.missing
+                } else {
+                    &mut remaining.peaks
+                };
+                if !r.has_trace
+                    || row.get::<_, bool>(5)?
+                        && r.memory_change.as_ref().is_some_and(|m| !m.gaps_excluded)
+                {
                     r.memory_change = None;
-                } else if r.memory_change.is_none() && *remaining > 0 {
+                }
+                if r.has_trace && r.memory_change.is_none() && *budget > 0 {
                     // Best effort, newest first. A damaged replay must never
                     // hide the original measurement or rewrite an old row.
-                    *remaining -= 1;
+                    *budget -= 1;
                     if let Ok(Some(trace)) = self.trace(&r.id) {
                         r.memory_change = Some(trace.memory_change());
                         r.reported_layers = r.reported_layers.or_else(|| trace.reported_layers());
@@ -1010,6 +1054,100 @@ mod tests {
     }
 
     #[test]
+    fn failed_legacy_polls_cannot_supply_cached_memory_peaks() {
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let run = recorded();
+        assert!(db.store(&run).unwrap());
+        // Older summaries already cached both peaks from these two failed polls.
+        db.0.execute_batch("DROP INDEX interrupted_traces").unwrap();
+        db.0.execute(
+            "UPDATE traces SET payload=json_set(payload,
+                '$.samples[7].unavailable',json('true'),
+                '$.samples[4].unavailable',json('true'))",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        let db = History::open(root.path()).unwrap();
+        let saved = || {
+            db.0.query_row("SELECT payload FROM measurements", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+        };
+        let before = saved();
+        let actual = db.trace(&run.id).unwrap().unwrap().memory_change();
+        assert_eq!(actual.ram_bytes, Some(5_852_770_304));
+        assert_eq!(actual.vram_bytes, Some(5_482_180_608));
+        for item in [
+            db.list().unwrap().remove(0),
+            db.by_id(&run.id).unwrap().unwrap(),
+        ] {
+            let peaks = item.memory_change.unwrap();
+            assert_eq!(peaks.ram_bytes, actual.ram_bytes);
+            assert_eq!(peaks.vram_bytes, actual.vram_bytes);
+            assert_eq!(item.reported_layers, Some(33));
+        }
+        assert_eq!(saved(), before);
+
+        // A new recording with the same gap is already sanitized on write.
+        // It must not use the sole available replay lookup ahead of the old one.
+        let mut newer = run;
+        newer.at += 1;
+        newer.id.push_str("-fresh");
+        let samples = &mut newer.trace.as_mut().unwrap().samples;
+        samples[7].unavailable = true;
+        samples[4].unavailable = true;
+        assert!(db.store(&newer).unwrap());
+        let rows = db.recent(&mut ReplayBudget::new(1)).unwrap();
+        assert_eq!(rows.len(), 2);
+        for item in rows {
+            let peaks = item.memory_change.unwrap();
+            assert_eq!(peaks.ram_bytes, actual.ram_bytes);
+            assert_eq!(peaks.vram_bytes, actual.vram_bytes);
+        }
+        let rows = db.recent(&mut ReplayBudget::new(0)).unwrap();
+        assert!(rows[0].memory_change.is_some());
+        assert!(rows[1].memory_change.is_none());
+    }
+
+    #[test]
+    fn stale_peaks_never_hide_a_misplaced_gpu_setup() {
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        run.id = "wrong-split".into();
+        run.layers = 32;
+        db.store(&run).unwrap();
+        db.0.execute(
+            "UPDATE measurements SET payload=json_remove(payload,'$.memoryChange','$.reportedLayers')",
+            [],
+        ).unwrap();
+        // More recent tests have a peak to fix but already record placement.
+        run.layers = 33;
+        for i in 0..=LEGACY_REPLAY_LIMIT {
+            run.id = format!("stale-{i}");
+            run.at += 1;
+            db.store(&run).unwrap();
+        }
+        db.0.execute(
+            "UPDATE traces SET payload=json_set(payload,'$.samples[7].unavailable',json('true'))
+             WHERE measurement_id LIKE 'stale-%'",
+            [],
+        )
+        .unwrap();
+        for mut rows in [db.list().unwrap(), db.for_plan(|_| unreachable!()).unwrap()] {
+            let old = rows.pop().unwrap();
+            assert_eq!(old.id, "wrong-split");
+            assert_eq!(old.reported_layers, Some(33));
+            assert!(!crate::verdict::placement_matches(&old));
+            assert!(rows.last().unwrap().memory_change.is_none());
+            assert!(rows[0].memory_change.is_some());
+        }
+    }
+
+    #[test]
     fn old_replay_lookups_are_bounded_and_never_rewrite_history() {
         let root = tempfile::tempdir().unwrap();
         let db = History::open(root.path()).unwrap();
@@ -1045,6 +1183,7 @@ mod tests {
         }
         let oldest = rows.last().unwrap();
         assert!(oldest.memory_change.is_none() && oldest.reported_layers.is_none());
+        assert!(!crate::verdict::placement_matches(oldest));
         let saved: String =
             db.0.query_row(
                 "SELECT payload FROM measurements WHERE id=?1",

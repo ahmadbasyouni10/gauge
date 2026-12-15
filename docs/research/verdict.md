@@ -11,7 +11,9 @@ Gauge grades the writing sample and [answer checks](checks.md) from one run. Qui
 
 A speed-only run has no verdict. The [grader](../../native/src/verdict.rs) compares the recorded rate before rounding it for display. At 15 tokens/s, writing 500 tokens takes about 33 seconds. At 3 tokens/s it takes about 167 seconds. Both estimates exclude loading and prompt processing. The [runner](../../native/runner/src/stream.rs) measures the first generated content from submission, including any reasoning before visible text. Check time is separate.
 
-A graded test uses `llama-server · writing v1` with no prior tokens. A missing loader report leaves placement unconfirmed. A conflicting GPU layer count rules out the run. Check names and order must match the selected test. Only Standard and Deep can end early, at the first point with at least three attempts and two or more misses. A valid miss still counts if the writing sample ended short. A pass needs one full 128-token sample with positive prompt and generation rates.
+A graded test uses `llama-server · writing v1` with no prior tokens. A conflicting GPU layer count rules out the run. For a GPU test with a recording, the summary or recording must also confirm the count. If a sensor poll loses track of the selected graphics device or driver, the answers remain in history but cannot rank this setup.
+
+Check names and order must match the selected test. Only Standard and Deep can end early, at the first point with at least three attempts and two or more misses. A valid miss still counts if the writing sample ended short. A pass needs one full 128-token sample with positive prompt and generation rates.
 
 ## When the recommendation changes
 

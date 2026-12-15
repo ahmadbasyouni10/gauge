@@ -10,10 +10,9 @@ void main() {
 
 const fragment = `#version 300 es
 precision highp float;
-uniform float levels[72];
+uniform vec2 levels[72];
 uniform float heat;
 uniform float height;
-uniform float baseline;
 uniform sampler2D plate;
 uniform bool ready;
 uniform vec4 windowRect;
@@ -21,12 +20,12 @@ uniform vec2 dimensions;
 uniform float angle;
 in vec2 xy;
 out vec4 color;
-float surface(float x) {
+vec2 surface(float x) {
   float pos = clamp(x * 72. - .5, 0., 71.);
   int i = int(pos);
   float f = fract(pos);
-  float a = levels[max(i-1,0)], b = levels[i];
-  float c = levels[min(i+1,71)], d = levels[min(i+2,71)];
+  vec2 a = levels[max(i-1,0)], b = levels[i];
+  vec2 c = levels[min(i+1,71)], d = levels[min(i+2,71)];
   return b + .5*f*((c-a) + f*((2.*a-5.*b+4.*c-d) + f*(3.*(b-c)+d-a)));
 }
 vec2 turn(vec2 p, vec2 center) {
@@ -45,13 +44,14 @@ vec3 material(vec2 p, float blur) {
 }
 void main() {
   float x = xy.x, wall = min(x,1.-x);
-  float y = surface(x);
+  vec2 column = surface(x);
+  float y = column.x, baseline = min(y,column.y);
   float depth = y - xy.y;
   float h = max(height,1.);
   float wet = min(y*32.,1.);
   float contact = .017*exp(-wall*96.)*wet;
   float edge = depth + contact;
-  float before = surface(x-.014), after = surface(x+.014);
+  float before = surface(x-.014).x, after = surface(x+.014).x;
   float slope = clamp(18.*(after-before), -.85,.85);
   float curvature = clamp(21.*(before+after-2.*y), -.6,.6);
   float width = (.012 + .018*abs(slope) + .008*(1.-y))*wet;
@@ -88,12 +88,12 @@ void main() {
   body = mix(body,vec3(1.,.92,.68),line*(.56+.44*shine));
   float back = 1.-smoothstep(.15,1.,abs(edge+width*.85)*h);
   body += vec3(.24,.13,.06)*back;
-  // A fixed seam separates the baseline from the additional estimate.
+  // Both interfaces follow the same wave. Fade the seam where they touch.
   float base = baseline < 0. ? 0. : 1.-smoothstep(-.5,.5,(xy.y-baseline)*h);
   body = mix(body, body*vec3(.68,.77,.84), base*(1.-lip));
   float seam = baseline < 0. ? 0. : 1.-smoothstep(.15,1.1,abs(xy.y-baseline)*h);
   float opacity = smoothstep(-width-aa,-width+aa,edge)*(ready ? .94 : .71);
-  color = vec4(mix(body,vec3(1.,.83,.59),seam*.5),opacity);
+  color = vec4(mix(body,vec3(1.,.83,.59),seam*.5*smoothstep(.0,1.,(y-baseline)*h)),opacity);
 }`
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string) {
@@ -109,6 +109,9 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
 export function copper(canvas: HTMLCanvasElement, lost: () => void, repaint: () => void) {
   const gl = canvas.getContext('webgl2', {
     alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: false,
+    // WebKitGTK can present the previous draw indefinitely after a seek
+    // on non-DMABUF surfaces. https://bugs.webkit.org/show_bug.cgi?id=324549
+    preserveDrawingBuffer: navigator.userAgent.includes('Linux'),
     powerPreference: 'low-power', failIfMajorPerformanceCaveat: true,
   })
   if (!gl) return
@@ -125,7 +128,6 @@ export function copper(canvas: HTMLCanvasElement, lost: () => void, repaint: () 
   gl.useProgram(program)
   const levels = gl.getUniformLocation(program, 'levels[0]')
   const temperature = gl.getUniformLocation(program, 'heat')
-  const base = gl.getUniformLocation(program, 'baseline')
   const height = gl.getUniformLocation(program, 'height')
   const angle = gl.getUniformLocation(program, 'angle')
   const ready = gl.getUniformLocation(program, 'ready')
@@ -157,18 +159,20 @@ export function copper(canvas: HTMLCanvasElement, lost: () => void, repaint: () 
   }
   image.onerror = lost
   image.src = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(new XMLSerializer().serializeToString(art))
-  const values = new Float32Array(72)
+  const values = new Float32Array(72*2)
   canvas.addEventListener('webglcontextlost', lost, {once: true})
   canvas.dataset.renderer = 'webgl2'
   return {
-    draw(surface: Float64Array, heat: number, baseline: number, spin: number) {
-      values.set(surface)
+    draw(surface: Float64Array, heat: number, baseline: Float64Array | undefined, spin: number) {
+      for (let i = 0; i < surface.length; i++) {
+        values[2*i] = surface[i]!
+        values[2*i+1] = baseline?.[i] ?? -1
+      }
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniform1f(height, canvas.height)
       gl.uniform1f(temperature, heat)
-      gl.uniform1f(base, baseline)
       gl.uniform1f(angle, spin*Math.PI/180)
-      gl.uniform1fv(levels, values)
+      gl.uniform2fv(levels, values)
       gl.clear(gl.COLOR_BUFFER_BIT)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     },

@@ -6,7 +6,7 @@ fn trial() -> Run {
     let mut data: Value =
         serde_json::from_str(include_str!("../../../desktop/spec/recorded-splits.json")).unwrap();
     let mut run: Run = serde_json::from_value(data["setup"]["last"].take()).unwrap();
-    run.trace = None;
+    run.reported_layers = run.trace.take().and_then(|t| t.reported_layers());
     run.title = "/Users/private/model".into();
     run.quant = "private".into();
     run.build = "private".into();

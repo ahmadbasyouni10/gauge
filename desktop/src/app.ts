@@ -8,7 +8,7 @@ import type { Job, Status } from './bridge.js'
 import { answer } from './message.js'
 import { defaults, type Tuning } from './fluid.js'
 import { Tuner, tuningPanel } from './tuning.js'
-import { Playback, replayView } from './playback.js'
+import { Playback, replayFailure, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
 import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
@@ -100,7 +100,7 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   home = h
   selectedFile = h.choices.selected ? fileKey(h.setup.model) : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
-  panel = instrumentPanel()
+  panel = instrumentPanel(h.machine)
   panel.readings(h.machine, h.setup)
 }
 
@@ -273,14 +273,11 @@ async function replay(run: Run) {
   try {
     const trace = run.trace || await api.replay(run.id)
     if (turn !== epoch) return
-    if (!trace?.doneMs || !trace.samples.length) {
-      show('message',notice('No recording', 'The original measurement is still in Test history.'))
-      return
-    }
+    if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))
     show('replay', replayView(run,trace,fromResult))
     playback = new Playback(root,run,trace)
   } catch {
-    if (turn === epoch) show('message',notice('Could not read this recording', 'Your original measurement is still in Test history.'))
+    if (turn === epoch) show('message', replayFailure(run))
   }
 }
 
@@ -363,7 +360,7 @@ async function sampleCurrentView() {
           const focus = root.querySelector('.decision')?.contains(document.activeElement)
           home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
           show('home', recommendation(home), false, true)
-          panel = instrumentPanel()
+          panel = instrumentPanel(snapshot.machine)
           announce.textContent = root.querySelector('.reason')!.textContent
           if (focus) root.querySelector<HTMLElement>('.decision .primary')?.focus({preventScroll:true})
         }
@@ -715,7 +712,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
         home = updated
         panel?.dispose()
         root.innerHTML = recommendation(home)
-        panel = instrumentPanel()
+        panel = instrumentPanel(home.machine)
         panel.readings(home.machine, home.setup)
       } else {
         home.history = updated.history

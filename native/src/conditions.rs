@@ -73,6 +73,7 @@ pub enum Status {
     Stable,
     Changed,
     Conflict,
+    Device,
     Unknown,
     Missing,
 }
@@ -82,6 +83,11 @@ fn observed(trace: &Trace) -> Status {
     for (i, s) in trace.samples.iter().enumerate() {
         if s.unavailable {
             return Status::Unknown;
+        }
+        // A later return to the preflight driver cannot make this writing
+        // interval comparable. Preserve the independent app and RAM readings.
+        if s.device_unverified {
+            return Status::Device;
         }
         match s.observation {
             None | Some(Observation::Unknown) => return Status::Unknown,

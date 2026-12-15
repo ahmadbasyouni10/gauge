@@ -14,6 +14,12 @@ The Linux package derives linked library requirements from both release binaries
 
 Windows pull requests use the smaller WebView2-required installer if the hosted runner already has the runtime. Main and manual builds include the pinned [standalone WebView2 installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution). If a hosted Windows image lacks WebView2, the disposable CI machine is provisioned separately with that verified installer before the isolated test. Neither path proves the first-time per-user runtime installation on a clean laptop.
 
+### Check the image after a seek
+
+The [Linux replay check](../../packaging/linux/replay.py) opens the production UI modules in WebKitGTK under Xvfb. It uses the [9B recording](energy.md) and reads a vertical strip of the actual window after each jump. This is separate from launching the installed Debian package. It runs with the same software graphics settings and no inference.
+
+On WebKitGTK 2.52.6 in Ubuntu 26.04 on 15 December 2026, the GPU memory reading changed from 9.3% to 52.1%. The shader saw the new level, but the copper pixels still covered only 11.8% of the center line. The non-DMABUF compositor could show the [previous draw](https://bugs.webkit.org/show_bug.cgi?id=324549) forever on a paused timeline. Preserving the drawing buffer on Linux produced 11.8%, 53.8%, 11.8% and 53.8% on successive jumps. The center line includes the bright surface and excludes the cut corners. Its tolerance is four percentage points. [Separate volume tests](fluid.md) integrate the liquid over the actual outline.
+
 ## One observable result
 
 The [smoke driver](../../packaging/smoke.mjs) gives the installed GUI an empty `GAUGE_HOME` and starts it **before** the CLI. The GUI must acknowledge the actual Home rendering to Rust under `--smoke`, initialize SQLite and exit successfully within 60 seconds. The CLI must then read an empty history from that database and produce a local recommendation.

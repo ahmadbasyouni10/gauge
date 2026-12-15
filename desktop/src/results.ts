@@ -40,7 +40,7 @@ export function summary(r: Run): string {
 
 function explanation(r: Run): string {
   const warning = sampleWarning(r)
-  if (warning) return r.verdict?.reason === 'failed' ? `${summary(r)} ${warning}` : warning
+  if (warning) return r.verdict?.reason === 'failed' || (r.environment?.status === 'device' && r.checkLevel) ? `${summary(r)} ${warning}` : warning
   const pace = `At this speed a 500-token reply would take about ${writing(r)} after startup.`
   switch (r.verdict?.reason) {
     case 'failed': return summary(r)

@@ -19,7 +19,7 @@ Medians by group except the ranges. The small writing difference sits inside the
 
 ## What ran
 
-The [reviewed data](apps.json) include file and executable hashes, every sample, times, readings and outcomes. Each input digest identifies the private original. Each timestamp marks the end of writing, before the answer checks. The study removes paths, process names, generated text and exact local IDs. No extra model download.
+The [reviewed data](apps.json) include file and executable hashes, every sample, times, readings and outcomes. Each input digest identifies the private original. Each timestamp marks the machine reading after writing, before the answer checks. The study removes paths, process names, generated text and exact local IDs. No extra model download.
 
 - **A** had no recognized Linux group. The desktop browser on Windows was outside the Linux process view. The host was in use. “A” cannot tell you how an empty desktop would perform.
 - **B** added one instance of FFmpeg in Linux, decoding and encoding a looping capture of Gauge to a null sink. One thread per codec, one filter thread, 640 × 360, 12 frames/s, real-time VP9, software only. This is a modest background CPU task. It says little about playing a game, GPU rendering or running many browser tabs.

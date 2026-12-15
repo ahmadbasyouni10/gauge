@@ -141,6 +141,7 @@ export function success(row: Entry, job: string, level: Level) {
   if (!isChat(level) && level !== task) return false
   const a = trialFor(row,task ?? level)
   if (!a?.checkLevel || !a.verdict || a.verdict.grade === 'ungraded') return false
+  if (a.environment?.status === 'device') return false
   if (tooSlow(row,a)) return false
   if (check && isChat(a.checkLevel)) return a.checks.some(c => c.name === check && c.passed)
   // Correct answers survive a slow sample. Its original verdict stays on

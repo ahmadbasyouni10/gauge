@@ -30,6 +30,14 @@ The numeric excess remains available after the last drop falls. Drops are an ill
 
 This is a one-dimensional, depth-averaged approximation. It models a single connected surface. Overhangs, separate pools and breaking waves are outside its scope. It does not simulate the movement of bytes on a physical memory bus.
 
+## Both colors must conserve area
+
+A fixed line between the existing allocation and the model once gave a false impression during a fast drag. In a [recorded 33-layer sweep](../../desktop/spec/recorded-splits.json) the bright region on RAM covered 5.27 GiB three frames after the drag. At that split RAM needed just 0.375 GiB for the model and buffers. The total area was correct.
+
+The [solver](../../desktop/src/fluid.ts) now moves the boundary with the wave. In a rectangular tank each column keeps the correct fraction of existing memory. For a bevel, the solver projects the lower region against the moving surface, correcting for the clipped corners. Both the 2D and WebGL2 paths receive those paired heights. The [regression](../../desktop/spec/fluid.spec.mjs) checks both colors on every frame, including a reversal with an exhausted reserve.
+
+The dashed limit during an overrun is the **still** waterline at usable capacity. Unreported bytes and the reserve are excluded. If a desktop already exceeds that limit, the existing allocations stay in the drawing. The bar shows the retained model portion. “Model needs” gives the entire additional requirement.
+
 ## Wiring and tuning
 
 ```ts
@@ -40,7 +48,7 @@ const needsNextFrame = gpu.step(elapsedSeconds)
 
 Read the final frame even when `step` returns false. Heights in `levels` run from the bottom (0) to the top (1). Sample column `i` at `x = (i + 0.5) / n` and extend the end heights to both walls. For a bevel, pass `floor(x)` and `roof(x)` in the same coordinates. Use the case outline to clip the liquid. Draw `drops` outside the clip. Each has position, velocity in box dimensions per second, radius `r` in box heights and opacity `alpha`.
 
-The signed `sliderDelta` is a change in the slider's normalized position. Reverse it for the other vessel. Omitting it uses the change in fill. Use `set(fill, 0)` to add no impulse, or `reset(fill)` to clear motion and drops immediately. Reduced motion keeps the same amount and overflow. It skips the simulation. A change in budget resets to the new amount without fabricating a spill.
+The signed `sliderDelta` is a change in the slider's normalized position. Reverse it for the other vessel. Omitting it uses the change in fill. Use `set(fill, 0)` to add no impulse, or `reset(fill)` to clear motion and drops immediately. Reduced motion keeps the same amount and overflow. It skips the simulation. `set(fill, sliderDelta, budget)` updates the limit and the volume together. This preserves momentum and airborne drops on the way through processor-only placement. Editing the limit alone in the tuning API resets the solver.
 
 Adjust one value with `tune({mass: 1.2})`. The exported `ranges` tuples contain minimum, maximum and step. These are illustration parameters.
 
@@ -58,7 +66,7 @@ Run `pnpm run build` and `node --test spec/fluid.spec.mjs` from `desktop`. The t
 
 On 15 December 2026 the same pointer pass over a saved 30B placement projection was recorded twice with hardware WebGL2. The first pass used mass 1, damping 4.6, tension 0.6 and momentum 1.8. The second used the values in the table via Ctrl+Shift+D. At 4.62 to 4.88 seconds the second pass still carried a visible trough across system memory after the pointer stopped. It recovered to the same resting level. The additional gravity control stayed at 2.
 
-Frame review caught a spill cut off by the case boundary. The launch solver now chooses a landing distance inside the gutter and derives horizontal speed from it and the ballistic flight time. A narrowing thread curves from the lip before the drop separates. The visible trail and spray are illustrations. Only a larger excess can initiate one.
+Frame review caught a spill cut off by the case boundary. A first correction kept drops inside the gutter but made them look like a column of separate beads. Now successive inputs feed a single stream over the lip. It narrows before a heavy tip breaks off. Gravity and outward speed carry the drops away, with drag limiting their travel in the gutter. Reversing the slider drains the stream while the tip continues to fall. Only an increase in excess can start a spill.
 
 The first high-temperature test produced sharp peaks across the entire card. A viscous term now damps short wavelengths. A bubble can move liquid to neighboring columns as it breaks. It never adds or removes area. Heat is encoded by color and bubble frequency. The driver threshold sets the upper end. If it is unknown, 55–90 °C maps to only the lower half of the scale. No temperature means no heat effects. Fan motion uses relative speed capped at 100% for illustration. The [driver reading](trace.md) retains the original value.
 

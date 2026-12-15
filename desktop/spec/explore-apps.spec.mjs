@@ -58,6 +58,17 @@ test('interrupted or mismatched trials still count as answers but cannot join ex
   }
 })
 
+test('a device change breaks the link between the test and this setup',()=>{
+  const data = trials()
+  const row = data.rows[0]
+  row.answer.environment.status = 'device'
+  for (const job of ['chat','json']) {
+    assert(!eligible(data,row,job,false))
+    assert(!eligible(data,row,job,true))
+  }
+  assert.equal(answerComparison(row,data.rows),'')
+})
+
 test('matching CPU runs need no driver, while CUDA needs two known versions',()=>{
   for (const backend of ['cpu','cuda']) {
     const data = trials(backend)

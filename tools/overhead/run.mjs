@@ -93,7 +93,7 @@ if (import.meta.main) {
     const {values} = parseArgs({options})
     requireTrial(Object.keys(options).every(key => values[key]), usage)
     const result = await collect(values, controller.signal)
-    console.log(json(result))
+    process.stdout.write(json(result))
   } catch (error) {
     console.error(error.code ? `${error.code}. ${usage}` : error.message)
     process.exitCode = 1

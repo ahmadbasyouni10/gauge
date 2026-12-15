@@ -65,6 +65,9 @@ pub(crate) fn placement_matches(run: &Run) -> bool {
         return false;
     };
     let trace = run.trace.as_ref().and_then(|t| t.reported_layers());
+    if requested > 0 && run.has_trace && run.reported_layers.is_none() && trace.is_none() {
+        return false;
+    }
     [run.reported_layers, trace]
         .into_iter()
         .flatten()

@@ -1,6 +1,6 @@
 import { assembly, type Shape } from './chassis.js'
 import type { Tuning } from './fluid.js'
-import { esc, memorySize, number, time } from './format.js'
+import { esc, gib, memorySize, number, time } from './format.js'
 import { Meter, type Reading, warmth } from './meter.js'
 import { capacity } from './split.js'
 
@@ -11,6 +11,7 @@ export interface Telemetry {
   fan: number | null
   temperature: number | null
   thermalLimit?: number | null
+  thermalSlowdown?: boolean
 }
 
 export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
@@ -18,12 +19,12 @@ export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
     return `<figure class="part" id="${id}">
       <figcaption><span>${role}</span><strong>${esc(name)}</strong></figcaption>
       <div class="stage-plate">${assembly(shape, id+'-liquid')}</div>
-      <div class="memory-scale"><span class="amount"></span><span class="available"></span></div>
+      <div class="memory-scale"><span class="amount"></span><span class="usable" hidden></span><span class="available"></span></div>
       <div class="allocation" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <dl class="breakdown">
         <div><dt>In use</dt><dd></dd></div>
-        <div><dt>Model</dt><dd></dd></div>
-        <div title="Included in the free amount"><dt>Reserved</dt><dd></dd></div>
+        <div><dt>Model needs</dt><dd></dd></div>
+        <div><dt>Reserve</dt><dd></dd></div>
         <div title="The driver reports some memory as neither free nor in use"><dt>Unreported</dt><dd></dd></div>
       </dl>
       <p class="explain" hidden></p>
@@ -36,10 +37,28 @@ export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
   </div>`
 }
 
+function reserveReading(el: HTMLElement, target: number, short: number | null | undefined) {
+  const goal = memorySize(target)
+  const bytes = target.toLocaleString('en-US') + ' bytes'
+  if (!short) {
+    el.textContent = goal + ' target'
+    el.title = bytes
+    el.removeAttribute('aria-label')
+    return
+  }
+  const kept = target - short
+  el.textContent = memorySize(short) + ' short'
+  el.title = `${kept.toLocaleString('en-US')} of ${bytes} fit.`
+  el.setAttribute('aria-label', `Target ${goal}. Short by ${memorySize(short).replace('<','under ')}.`)
+  return el.title
+}
+
 export class Part {
   readonly meter: Meter
+  reserveDetail?: string
   private readonly amount: HTMLElement
   private readonly available: HTMLElement
+  private readonly usable: HTMLElement
   private readonly explain: HTMLElement
   private readonly breakdown: HTMLElement
   private readonly stats: NodeListOf<HTMLElement>
@@ -49,6 +68,7 @@ export class Part {
     this.meter = new Meter(figure.querySelector<HTMLElement>('.assembly')!, tuning)
     this.amount = figure.querySelector('.amount')!
     this.available = figure.querySelector('.available')!
+    this.usable = figure.querySelector('.usable')!
     this.explain = figure.querySelector('.explain')!
     this.bars = figure.querySelectorAll('.allocation i')
     this.breakdown = figure.querySelector('.breakdown')!
@@ -59,22 +79,31 @@ export class Part {
     this.meter.update(data, impulse)
     const c = capacity(data)
     this.figure.dataset.over = String(!!c?.deficit)
+    this.meter.limit(c?.deficit && c.usable != null && data.total ? c.usable/data.total : undefined)
+    const preview = data.add !== undefined
+    this.usable.hidden = !preview
+    this.usable.textContent = preview && c?.usable != null ? memorySize(c.usable)+' usable' : ''
     if (!c) this.amount.textContent = 'Usage unknown'
     else {
       const used = document.createElement('span')
       used.textContent = c.amount
-      this.amount.replaceChildren(used, ' / ' + c.total)
+      this.amount.replaceChildren(used, preview ? ' GiB needed' : ' / ' + c.total)
     }
     this.available.textContent = c?.detail ?? (data.free != null ? memorySize(data.free)+' free' : '')
     this.breakdown.hidden = !c || data.add === undefined
     const residual = c?.residual || 0
     this.explain.hidden = !!c && (data.add !== undefined || residual === 0)
     this.explain.textContent = !c ? data.total ? memorySize(data.total)+' total' : 'No capacity reported.' : residual > 0 ?
-      `${memorySize(residual)} outside the driver’s used and free totals` : residual < 0 ? 'The driver counters overlap.' : ''
+      `${residual < gib/20 ? '' : 'About '}${memorySize(residual)} unreported` : residual < 0 ? 'The driver counters overlap.' : ''
     const bytes = [data.used,data.add,data.reserve,residual]
     this.stats.forEach((el,i) => {
       const x = bytes[i]
       el.parentElement!.hidden = i === 3 && !residual
+      if (i === 2) {
+        this.reserveDetail = x == null ? undefined : reserveReading(el,x,c?.reserveShortfall)
+        if (x != null) return
+        el.removeAttribute('aria-label')
+      }
       el.textContent = x == null ? 'Unknown' : i === 3 && x < 0 ? 'Overlap' : memorySize(x)
       el.title = x == null ? '' : x.toLocaleString('en-US') + ' bytes'
     })
@@ -84,6 +113,11 @@ export class Part {
       if (index === 2) bar.style.right = (c ? 100*c.gap : 0) + '%'
     })
   }
+
+  clearDevice() {
+    this.read({used:null,total:null})
+    this.explain.textContent = 'Can’t confirm this is the same graphics card. Check again from Home.'
+  }
 }
 
 export function telemetry(target = false) {
@@ -91,20 +125,20 @@ export function telemetry(target = false) {
     <p class="no-telemetry">GPU activity, temperature, fan and power readings are unavailable.</p>
     <div class="signal">
       <div><span>GPU use</span><strong id="load"></strong></div>
-      <small class="collecting">Waiting for another reading…</small>
+      <small class="collecting"></small>
       <svg role="img" aria-label="GPU utilization" viewBox="0 0 320 56" preserveAspectRatio="none">
         <path stroke="currentColor" vector-effect="non-scaling-stroke" fill="none" stroke-linecap="round" stroke-width="2"/>
       </svg>
     </div>
     <div><span>Temperature</span><strong id="heat"></strong><small id="threshold"></small></div>
     <div><span>${target ? 'Fan target' : 'Fan speed'}</span><strong id="fan"></strong><small>${target ? 'Driver request' : 'Driver reading'}</small></div>
-    <div><span>GPU power</span><strong id="watts"></strong><small>At the sample</small></div>
+    <div><span>GPU power</span><strong id="watts"></strong><small>Driver reading</small></div>
   </div>`
 }
 
 export class Signal {
   private samples: Telemetry[] = []
-  constructor(private element: HTMLElement, private simulated = false) {}
+  constructor(private element: HTMLElement, private firstReading = 'Waiting for another reading…') {}
 
   interrupt() { this.samples = [] }
 
@@ -119,21 +153,23 @@ export class Signal {
     const last = rows.at(-1)
     this.element.hidden = !last
     if (!last) return
-    this.element.dataset.empty = String([last.utilization,last.watts,last.fan,last.temperature].every(x=>x == null))
+    this.element.dataset.empty = String(!last.thermalSlowdown &&
+      [last.utilization,last.watts,last.fan,last.temperature].every(x=>x == null))
     const write = (id: string, x: number | null, unit: string) => {
       const el = this.element.querySelector<HTMLElement>('#'+id)!
       el.textContent = x === null ? 'Unavailable' : number(x) + unit
       el.dataset.missing = String(x === null)
     }
+    this.element.dataset.slowdown = String(last.thermalSlowdown === true)
     this.element.dataset.warm = String(warmth({...last,thermalLimit:last.thermalLimit ?? null}) > .4)
-    this.element.querySelector('#threshold')!.textContent = last.thermalLimit ? `Limit ${last.thermalLimit} °C` : 'No limit reported'
+    this.element.querySelector('#threshold')!.textContent = last.thermalSlowdown ? 'Slowed by heat' : last.thermalLimit ? `Limit ${last.thermalLimit} °C` : 'No limit reported'
     write('load', last.utilization, '%')
     write('heat', last.temperature, ' °C')
     write('fan', last.fan, '%')
     write('watts', last.watts, ' W')
     this.element.dataset.history = String(rows.some(r => r.utilization !== null && r.ms < last.ms))
     this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage sensor'
-      : this.simulated ? 'Fixed sample' : 'Waiting for another reading…'
+      : this.firstReading
     let path = '', previous: number | null = null
     const span = Math.max(1000, last.ms-rows[0]!.ms)
     for (const row of rows) {

@@ -50,6 +50,28 @@ test('a close average cannot hide wide uncertainty or a missing run', () => {
   assert.throws(() => compare(rates(() => Number.MAX_VALUE)))
 })
 
+for (const file of ['overhead-3060','overhead-wsl']) {
+  test(`${file} reproduces the public comparison in launch order`, () => {
+    const saved = JSON.parse(readFileSync(new URL(`../../docs/research/${file}.json`,import.meta.url)))
+    assert.deepEqual(saved.orders,orders)
+    assert.equal(saved.observations.length,schedule.length)
+    const inputs = saved.observations.map((row,i) => {
+      assert.equal(row.trial,`${String(i+1).padStart(2,'0')}-${schedule[i]}`)
+      assert.equal(row.warmup,i < 2)
+      if (i) assert(row.at > saved.observations[i-1].at)
+      return row.tokensPerSecond
+    })
+    const computed = compare(inputs.slice(2))
+    assert.equal(computed.verdict,saved.verdict)
+    assert.deepEqual(computed.marginPercent,saved.marginPercent)
+    const readings = r => [r.geometricTokensPerSecond.cli,r.geometricTokensPerSecond.desktop,
+      r.desktopChangePercent,...r.pairedBootstrap95Percent,...r.blockChangesPercent]
+    const expected = readings(saved)
+    assert.equal(readings(computed).length,expected.length)
+    readings(computed).forEach((v,i)=>assert.ok(Math.abs(v-expected[i]) < 1e-10))
+  })
+}
+
 test('reject pauses and reversals of the system clock', () => {
   assert.throws(() => checkGap(1, 200_000, {end:1000}), /Interrupted/)
   assert.throws(() => checkGap(1, 100, {end:1000}), /Interrupted/)

@@ -30,6 +30,8 @@ To test one job, change **What do you need?** under the first recommendation. Tr
 
 Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Copy any replies you need. Chat clears when you stop it or after ten idle minutes.
 
+Open **Inspect memory** to see how a different split would fit before starting anything. After a test, **Replay test** shows the actual readings. On supported NVIDIA GPUs it also shows [energy during one reply](docs/research/energy.md).
+
 Want to keep a browser or editor open? Choose **Compare open apps** in a result to repeat the test under different conditions. The [Windows and Linux measurements](docs/research/apps.md) show how much a background video encode changed writing time.
 
 To [save a result as an image](docs/research/kitchen-ticket.png), open **Test history → a result → Kitchen ticket** under **Measured setup**. Review the picture and choose **Save PNG**. Give it a new name. Gauge won’t replace an existing file.
