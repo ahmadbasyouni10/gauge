@@ -315,7 +315,11 @@ export function manual(excerpt, example) {
       id: 'verdict', title: 'Stop after two misses',
       what: 'Gauge attempts at least the three Quick questions. After that, a second miss stops further checks. This Deep test stops at three.',
       why: 'Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.',
-      snippet: excerpt(checks, 'failures += usize::from(!passed)', '        }'),
+      snippet: excerpt(checks, 'fn stop_early(', 3),
+      deeper: {label: 'Watch the worker apply the rule', sections: [
+        {text: 'The worker counts misses as they arrive. It records completed questions without adding empty attempts.', snippet: excerpt(checks, 'failures += usize::from(!passed)', '        }')},
+        {text: 'On reload, reject a damaged record if the worker would have stopped earlier or the questions came back in the wrong order.', snippet: excerpt(checks, 'pub(crate) fn valid_sequence(', '    checks.len() == total')}
+      ]},
       note: 'One passed, two failed, three skipped. Each stored check contains its name, outcome and explanation. The reply stays out of history.'
     },
     {

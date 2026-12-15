@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tf6rXeAZRrwLp+oyGAChM58j3uctw85C6HYv0eYOz4o='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cQQkeLYfvq+Cig1MeRrWjT7HXeit52kdUcpSRVIryBw='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -1116,8 +1116,29 @@ const book = {
       "why": "Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.",
       "snippet": {
         "file": "native/src/checks.rs",
-        "line": 135,
-        "code": "        failures += usize::from(!passed);\n        let done = checks.len() + 1;\n        let stop = stop_early(done, total, failures);\n        if stop {\n            detail.push_str(\" Stopped early after multiple failures.\");\n        }"
+        "line": 58,
+        "code": "fn stop_early(done: usize, total: usize, failures: usize) -> bool {\n    failures >= 2 && done >= expected(Level::Quick) && done \u003c total\n}"
+      },
+      "deeper": {
+        "label": "Watch the worker apply the rule",
+        "sections": [
+          {
+            "text": "The worker counts misses as they arrive. It records completed questions without adding empty attempts.",
+            "snippet": {
+              "file": "native/src/checks.rs",
+              "line": 135,
+              "code": "        failures += usize::from(!passed);\n        let done = checks.len() + 1;\n        let stop = stop_early(done, total, failures);\n        if stop {\n            detail.push_str(\" Stopped early after multiple failures.\");\n        }"
+            }
+          },
+          {
+            "text": "On reload, reject a damaged record if the worker would have stopped earlier or the questions came back in the wrong order.",
+            "snippet": {
+              "file": "native/src/checks.rs",
+              "line": 64,
+              "code": "pub(crate) fn valid_sequence(level: Level, checks: &[Check]) -> bool {\n    let total = expected(level);\n    if checks.len() > total {\n        return false;\n    }\n    let mut failures = 0;\n    for (i, (name, row)) in names(level).zip(checks).enumerate() {\n        if name != row.name {\n            return false;\n        }\n        failures += usize::from(!row.passed);\n        if stop_early(i + 1, total, failures) {\n            return checks.len() == i + 1;\n        }\n    }\n    checks.len() == total"
+            }
+          }
+        ]
       },
       "note": "One passed, two failed, three skipped. Each stored check contains its name, outcome and explanation. The reply stays out of history."
     },
