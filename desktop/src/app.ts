@@ -174,7 +174,9 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
   const expected = selectedFile
   const origin = document.activeElement
   if (view !== 'home' && view !== 'loading') {
-    show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
+    show('loading', expected?.localOnly
+      ? '<p class="focus" role="status">Checking the saved copy…</p>'
+      : '<p class="waiting" role="status">Checking this setup…</p>')
   }
   root.setAttribute('aria-busy', 'true')
   if (view === 'home') pendingChoice()
@@ -382,11 +384,14 @@ async function checkSession() {
 }
 
 function updateRecovery(status?: Status, warning?: string) {
-  const [title,reason,canStop] = sessionCopy(status)
+  const [title,reason,action] = sessionCopy(status)
   const heading = root.querySelector('h1')
   const message = root.querySelector<HTMLElement>('[role="status"]')
   const stop = root.querySelector<HTMLButtonElement>('[data-action="end-session"]')
-  if (stop && status) stop.hidden = !canStop
+  if (stop && (status || !stop.hidden)) {
+    stop.hidden = !action
+    if (stop.textContent !== action) stop.textContent = action
+  }
   if (!status && stop?.hidden) warning = 'Waiting for confirmation from the worker.'
   if (heading && heading.textContent !== title) heading.textContent = title
   if (message && message.textContent !== (warning ?? reason)) message.textContent = warning ?? reason
@@ -863,7 +868,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     if (!response) { status.textContent = ''; return }
     const {added, duplicates, skipped} = response
     const feedback = source === 'results'
-      ? `${added} measurements added · ${duplicates} already saved · ${skipped} incomplete or unknown reports.`
+      ? `${added} measurement${added === 1 ? '' : 's'} added · ${duplicates} already saved · ${skipped} incomplete or unknown report${skipped === 1 ? '' : 's'}.`
       : added ? `Found ${added} matching file set${added === 1 ? '' : 's'}. Home has been updated.`
         : 'No complete file matches. Choose the folder that contains the GGUF files.'
     status.textContent = feedback

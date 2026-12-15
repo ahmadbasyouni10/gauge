@@ -50,7 +50,10 @@ export const supplemental = {
     'job-tools-small': 'Tool requests in a narrow window',
   },
   'setup-details': { 'system-load': 'Memory to load the file' },
-  'test-history-and-import': { thresholds: 'Results near the speed thresholds' },
+  'test-history-and-import': {
+    thresholds: 'Results near the speed thresholds',
+    'import-9b-history': 'A single imported speed sample',
+  },
   'saved-test': { 'review-record': 'Review a previously tested file' },
   'download-and-verification': {
     'interrupted-local-fixture': 'Review a saved copy after a network interruption',
@@ -146,6 +149,7 @@ export const supplemental = {
     'coding-reconnected-stopping': 'Reconnected during shutdown',
     'coding-stop-unconfirmed-fixture': 'Waiting for a confirmed stop',
   },
+  'explore-all-files': { 'import-9b-explore': 'The same search after importing a speed sample' },
   'explore-top': {
     'explore-skipped-narrow': 'Skipped question in a narrow window',
     'explore-task-top': 'Compare individual checks',

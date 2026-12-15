@@ -117,7 +117,7 @@ test('a stopped download can return to the installed file without starting anyth
   const reading = await holdNextReply(page,'home')
   await action('local-review').click()
   await reading.wait()
-  await page.getByText('Checking this setup…').waitFor()
+  await page.getByText('Checking the saved copy…').waitFor()
   assert.equal(await action('test').count(),0)
   assert.equal(await action('local-review').count(),0)
   await capture('interrupted-review-pending-fixture')

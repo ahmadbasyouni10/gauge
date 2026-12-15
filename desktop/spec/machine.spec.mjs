@@ -422,6 +422,7 @@ test('reopening during setup names the stage and waits for a save without offeri
   const heading = page.locator('main h1')
   await action('end-session').waitFor()
   assert.equal(await heading.innerText(),'Checking available memory')
+  assert.equal(await action('end-session').innerText(),'Cancel')
   assert.doesNotMatch(await page.locator('main').innerText(),/model is using memory/)
   await capture('recovered-start-fixture')
   const stage = async (job,value)=>{
@@ -430,6 +431,7 @@ test('reopening during setup names the stage and waits for a save without offeri
   }
   await stage('chat','ready')
   assert.equal(await heading.innerText(),'Local chat is still running')
+  assert.equal(await action('end-session').innerText(),'Stop & free memory')
   await stage('chat','stopping')
   assert.equal(await heading.innerText(),'Releasing memory')
   assert.equal(await action('end-session').isVisible(),false)
@@ -456,6 +458,7 @@ test('loss of the status channel does not send a running test back to Home',asyn
   await page.clock.fastForward(500)
   await action('end-session').waitFor()
   assert.equal(await page.locator('h1').innerText(),'Checking the active session')
+  assert.equal(await action('end-session').innerText(),'Stop')
   const message = page.locator('main [role=status]')
   assert.match(await message.innerText(),/lost contact with the worker/)
   assert.equal(await page.locator('progress').count(),0)

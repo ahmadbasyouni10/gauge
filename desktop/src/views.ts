@@ -307,25 +307,25 @@ export function progress(h: Home, job: Status): string {
   return `${Math.floor(100 * fraction)}% complete`
 }
 
-export function sessionCopy(status?: Status): [title: string, reason: string, canStop: boolean] {
-  if (!status) return ['Checking the active session', 'The window lost contact with the worker. The model may still be using memory.', true]
+export function sessionCopy(status?: Status): [title: string, reason: string, action: string] {
+  if (!status) return ['Checking the active session', 'The window lost contact with the worker. The model may still be using memory.', 'Stop']
   const {job,stage} = status
-  if (stage === 'saving' || stage === 'stopping') return [stageName(status,false,false),waitReason(stage),false]
+  if (stage === 'saving' || stage === 'stopping') return [stageName(status,false,false),waitReason(stage),'']
   if (stage === 'ready' || stage === 'reply') {
-    return ['Local chat is still running', 'The model is using memory. Stop it before starting another session.',true]
+    return ['Local chat is still running', 'The model is using memory. Stop it before starting another session.','Stop & free memory']
   }
-  if (job === 'xray' && stage === 'load') return ['X-ray is still running', 'Stopping the untimed run discards this trace.',true]
+  if (job === 'xray' && stage === 'load') return ['X-ray is still running', 'Stopping the untimed run discards this trace.','Stop']
   if (job === 'test' && ['prompt','generate','check'].includes(stage)) {
-    return ['A test is still running', 'Wait for it to finish or stop it. Completed tests appear in Test history.',true]
+    return ['A test is still running', 'Wait for it to finish or stop it. Completed tests appear in Test history.','Stop']
   }
-  return [stageName(status,false,false), waitReason(stage),true]
+  return [stageName(status,false,false), waitReason(stage),'Cancel']
 }
 
 export function disconnected(status?: Status) {
-  const [title,reason,canStop] = sessionCopy(status)
+  const [title,reason,action] = sessionCopy(status)
   return `<section class="focus"><h1 class="stage">${title}</h1>
     <p class="reason" role="status">${reason}</p>
-    <button class="primary" data-action="end-session" ${canStop ? '' : 'hidden'}>Stop &amp; free memory</button></section>`
+    <button class="primary" data-action="end-session" ${action ? '' : 'hidden'}>${esc(action)}</button></section>`
 }
 
 export function wrongCopy(h: Home): string {
