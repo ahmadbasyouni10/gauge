@@ -89,6 +89,8 @@ export async function open(browser, options = {}) {
     window.data = home
     window.index = options.index
     window.stage = options.initial || {stage: 'idle'}
+    let worker = 0
+    const activeId = () => window.stage.sessionId ?? String(worker)
     window.__TAURI__ = {core: {invoke: async (name, args) => {
       window.commands.push({name,args:structuredClone(args)})
       if (options.smoke === 'display' && (name === 'home' || name === 'sample')) home.machine.at = Date.now()
@@ -119,15 +121,21 @@ export async function open(browser, options = {}) {
         }
         case 'start': {
           if (options.refusal) throw new Error(options.refusal)
+          worker++
           window.stage = args.offer.job === 'test'
             ? {stage: 'verify', fraction: 0.25} : {stage: 'ready', output: ''}
           return
         }
-        case 'stop': window.stage = {stage:'cancelled'}; return
+        case 'stop':
+          if (args?.sessionId === activeId()) window.stage = {stage:'cancelled'}
+          return
         case 'status':
           if (window.disconnected) throw new Error('Transport stopped')
-          return structuredClone(window.stage)
-        case 'send': window.stage = {stage: 'ready', output: args.text, replyId: args.replyId}; return
+          return structuredClone({sessionId:activeId(),...window.stage})
+        case 'send':
+          if (args.sessionId !== activeId()) throw new Error('This chat has ended.')
+          window.stage = {stage: 'ready', sessionId:activeId(), output: args.text, replyId: args.replyId}
+          return
         case 'choose_folder': return {added:0, duplicates:1, skipped:0}
         default: throw new Error('Unexpected command ' + name)
       }

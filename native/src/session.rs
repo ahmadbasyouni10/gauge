@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -259,6 +259,8 @@ pub enum Interruption {
 pub struct Status {
     pub stage: Stage,
     pub job: Option<Job>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     pub fraction: Option<f64>,
     pub output: String,
     pub reply_id: Option<u32>,
@@ -287,6 +289,22 @@ struct Progress {
 }
 
 impl Progress {
+    fn begin(job: Job) -> Self {
+        // Commands can arrive after a different worker has taken the slot.
+        // The identifier only needs to live as long as this process.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let status = Status {
+            job: Some(job),
+            session_id: Some(NEXT.fetch_add(1, Ordering::Relaxed).to_string()),
+            stage: Stage::Preflight,
+            ..Status::default()
+        };
+        Self {
+            status: Mutex::new(status),
+            ..Self::default()
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Status> {
         self.status.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -381,9 +399,7 @@ impl Controller {
             slot.as_ref().is_none_or(|t| t.progress.lock().stage.done()),
             "A local session is already running."
         );
-        let progress = Arc::new(Progress::default());
-        progress.lock().job = Some(offer.job);
-        progress.stage(Stage::Preflight, None);
+        let progress = Arc::new(Progress::begin(offer.job));
         let worker = progress.clone();
         let (messages, inbox) = mpsc::sync_channel(1);
         thread::Builder::new()
@@ -400,8 +416,21 @@ impl Controller {
     }
 
     pub fn stop(&self) {
+        self.stop_matching(None);
+    }
+
+    pub fn stop_session(&self, session_id: &str) {
+        self.stop_matching(Some(session_id));
+    }
+
+    fn stop_matching(&self, session_id: Option<&str>) {
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(job) = slot.as_ref() {
+            if let Some(expected) = session_id
+                && job.progress.lock().session_id.as_deref() != Some(expected)
+            {
+                return;
+            }
             job.progress.stop(None);
         }
     }
@@ -413,7 +442,7 @@ impl Controller {
             .unwrap_or_default()
     }
 
-    pub fn send(&self, text: String, reply_id: u32) -> Result<()> {
+    pub fn send(&self, session_id: &str, text: String, reply_id: u32) -> Result<()> {
         ensure!(
             !text.trim().is_empty() && text.chars().count() <= 4000,
             "Use a message of 1 to 4,000 characters."
@@ -421,6 +450,10 @@ impl Controller {
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let t = slot.as_ref().context("No model is running.")?;
         let mut state = t.progress.lock();
+        ensure!(
+            state.job == Some(Job::Chat) && state.session_id.as_deref() == Some(session_id),
+            "This chat has ended."
+        );
         ensure!(
             state.stage == Stage::Ready,
             "Wait for the current reply to finish."
@@ -1301,26 +1334,27 @@ mod tests {
 
     #[test]
     fn only_an_accepted_turn_can_claim_the_reply() {
-        let progress = Arc::new(Progress::default());
+        let progress = Arc::new(Progress::begin(Job::Chat));
+        let id = progress.lock().session_id.clone().unwrap();
         let (messages, inbox) = mpsc::sync_channel(1);
         let controller = Controller(Mutex::new(Some(Task {
             progress: progress.clone(),
             messages,
         })));
         progress.stage(Stage::Ready, None);
-        controller.send("first".into(), 2).unwrap();
+        controller.send(&id, "first".into(), 2).unwrap();
         assert_eq!(inbox.try_recv().unwrap(), "first");
         assert_eq!(controller.status().reply_id, Some(2));
-        assert!(controller.send("busy".into(), 3).is_err());
+        assert!(controller.send(&id, "busy".into(), 3).is_err());
         progress.lock().output = "previous".into();
         progress.lock().truncated = true;
         progress.stage(Stage::Ready, None);
-        assert!(controller.send("duplicate".into(), 2).is_err());
-        assert!(controller.send("late".into(), 1).is_err());
-        assert!(controller.send(" ".into(), 4).is_err());
+        assert!(controller.send(&id, "duplicate".into(), 2).is_err());
+        assert!(controller.send(&id, "late".into(), 1).is_err());
+        assert!(controller.send(&id, " ".into(), 4).is_err());
         assert_eq!(controller.status().reply_id, Some(2));
         assert_eq!(controller.status().output, "previous");
-        controller.send("second".into(), 5).unwrap();
+        controller.send(&id, "second".into(), 5).unwrap();
         assert_eq!(inbox.try_recv().unwrap(), "second");
         let status = controller.status();
         assert_eq!(status.reply_id, Some(5));
@@ -1329,21 +1363,50 @@ mod tests {
         assert!(status.output.is_empty());
         drop(inbox);
         progress.stage(Stage::Ready, None);
-        assert!(controller.send("disconnected".into(), 6).is_err());
+        assert!(controller.send(&id, "disconnected".into(), 6).is_err());
         assert_eq!(controller.status().reply_id, Some(5));
+    }
+
+    #[test]
+    fn a_previous_chat_cannot_send_or_stop_a_replacement() {
+        let controller = Controller::default();
+        let open = || {
+            let progress = Arc::new(Progress::begin(Job::Chat));
+            progress.stage(Stage::Ready, None);
+            let (messages, inbox) = mpsc::sync_channel(1);
+            *controller.0.lock().unwrap() = Some(Task { progress, messages });
+            (controller.status().session_id.unwrap(), inbox)
+        };
+        let (old, _) = open();
+        controller.stop_session(&old);
+        assert_eq!(controller.status().stage, Stage::Stopping);
+        let (current, inbox) = open();
+        assert_ne!(old, current);
+        controller.stop_session(&old);
+        assert!(controller.send(&old, "private".into(), 99).is_err());
+        assert!(inbox.try_recv().is_err());
+        let state = controller.status();
+        assert_eq!(state.stage, Stage::Ready);
+        assert!(state.reply_id.is_none());
+        assert!(state.output.is_empty());
+        controller.send(&current, "new".into(), 1).unwrap();
+        assert_eq!(inbox.try_recv().unwrap(), "new");
+        controller.stop_session(&current);
+        assert_eq!(controller.status().stage, Stage::Stopping);
     }
 
     #[test]
     fn cancellation_cannot_turn_into_a_result_or_accept_a_new_message() {
         let controller = Controller::default();
-        let progress = Arc::new(Progress::default());
+        let progress = Arc::new(Progress::begin(Job::Chat));
+        let id = progress.lock().session_id.clone().unwrap();
         progress.stage(Stage::Verify, Some(0.25));
         let (messages, _receiver) = mpsc::sync_channel(1);
         *controller.0.lock().unwrap() = Some(Task {
             progress: progress.clone(),
             messages,
         });
-        assert!(controller.send("hello".to_string(), 1).is_err());
+        assert!(controller.send(&id, "hello".to_string(), 1).is_err());
         controller.stop();
         progress.stage(Stage::Load, Some(1.));
         assert_eq!(controller.status().stage, Stage::Stopping);

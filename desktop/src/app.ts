@@ -31,6 +31,7 @@ let settings: Tuning = {...defaults}
 const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
 let graph: Xray | undefined
 let active: Job | undefined
+let sessionId: string | undefined
 let launching: Promise<void> | undefined
 let playback: Playback | undefined
 let inspector: Inspector | undefined
@@ -83,7 +84,10 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   inspector?.dispose()
   inspector = undefined
   if (page !== 'machine' && tuner) closePanel()
-  if (page !== 'test' && page !== 'chat' && page !== 'unknown') active = undefined
+  if (page !== 'test' && page !== 'chat' && page !== 'unknown') {
+    active = undefined
+    sessionId = undefined
+  }
   view = page
   announce.textContent = ''
   tools()
@@ -242,8 +246,11 @@ function motionPanel() {
       inspect(data, profile === 'hot' || current.live, '', profile)
     } catch {
       if (turn === epoch && tuner) {
-        tuning.querySelector('select')!.value = current.profile
-        tuning.querySelector('[data-status]')!.textContent = 'Could not load this profile.'
+        const picker = tuning.querySelector('select')!
+        picker.value = current.profile
+        const shown = picker.selectedOptions[0]?.text
+        tuning.querySelector('[data-status]')!.textContent = 'Could not load this profile.' +
+          (shown ? ` Still showing “${shown}”.` : '')
       }
     }
   }, () => {
@@ -335,6 +342,7 @@ async function boot() {
     const status = await api.status()
     if (!terminal(status)) {
       active = status.job ?? undefined
+      sessionId = status.sessionId
       return recover()
     }
   } catch { return recover() }
@@ -349,13 +357,14 @@ async function checkSession() {
     if (turn !== epoch) return
     if (st.stage === 'failed') return workerFailed(st)
     if (terminal(st)) return refresh()
+    sessionId = st.sessionId
     const job = st.job ?? active
     const message = root.querySelector<HTMLElement>('[role="status"]')
     if (message) message.textContent = job === 'chat' ? 'Local chat is still using memory. Stop it before starting another session.' :
       job === 'xray' ? 'The untimed X-ray is still running.' : 'A test is still running. Completed tests will appear in Test history.'
   } catch {
     const message = root.querySelector<HTMLElement>('[role="status"]')
-    if (turn === epoch && message) message.textContent = 'Still trying to reach the worker. You can close the app to stop the local session.'
+    if (turn === epoch && message) message.textContent = 'Gauge is checking whether the model is still running. If Stop doesn’t respond, close Gauge.'
   }
 }
 
@@ -413,6 +422,7 @@ async function sampleCurrentView() {
       const st = await api.status()
       if (!current()) return
       if (st.stage === 'idle' || st.stage === 'cancelled') return refresh()
+      if (st.sessionId !== sessionId) return recover()
       if (st.stage === 'failed') return workerFailed(st)
       chatConnection(true,st.interruption==='game')
     } catch { if (current()) chatConnection(false) }
@@ -425,6 +435,7 @@ async function start(job: Job) {
   if (job === 'xray' && (!sheet.open || detailOffer !== home)) return
   const turn = ++epoch
   active = job
+  sessionId = undefined
   displayed = initial.stage
   if (sheet.open) sheet.close()
   show('test', working(home, initial, job))
@@ -444,15 +455,20 @@ async function start(job: Job) {
   }
 }
 
+async function requestStop(turn: number) {
+  const id = sessionId ?? (await api.status()).sessionId
+  if (turn === epoch && id) await api.stop(id)
+}
+
 async function stopWorker(turn: number) {
   const pending = launching
   if (pending) {
     // A stop can reach Rust before a queued start. Ask now, then once more
     // after dispatch. An idle slot in between cannot confirm cancellation.
-    await Promise.allSettled([pending,api.stop()])
+    await Promise.allSettled([pending,requestStop(turn)])
     if (turn !== epoch) return
   }
-  await api.stop()
+  await requestStop(turn)
 }
 
 function workerFailed(state: Status) {
@@ -474,6 +490,10 @@ async function poll(turn: number, job: Job) {
   try {
     const state = await api.status()
     if (turn !== epoch) return
+    if (!terminal(state)) {
+      if (!state.sessionId || (sessionId && sessionId !== state.sessionId)) return recover()
+      sessionId = state.sessionId
+    }
     switch (state.stage) {
       case 'failed': return workerFailed(state)
       case 'idle': case 'cancelled':
@@ -724,7 +744,7 @@ for (const type of ['input','compositionstart','compositionend']) {
 root.addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.target
-  if (view !== 'chat' || !(form instanceof HTMLFormElement) || form.id !== 'compose' || form.inert) return
+  if (view !== 'chat' || !sessionId || !(form instanceof HTMLFormElement) || form.id !== 'compose' || form.inert) return
   const field = form.querySelector('textarea')!
   const message = checkDraft(field)
   if (!message) return
@@ -744,7 +764,7 @@ root.addEventListener('submit', async event => {
   const turn = ++epoch
   // Either a rejected message or a lost acknowledgement can reject this
   // promise. Only the matching worker reply can prove delivery.
-  try { await api.send(message, turn) } catch { /* Check the turn below. */ }
+  try { await api.send(sessionId, message, turn) } catch { /* Check the turn below. */ }
   if (turn !== epoch) return
   form.dataset.delivery = 'reply'
   await poll(turn, 'chat')
@@ -1017,7 +1037,7 @@ document.addEventListener('click', async event => {
     case 'end-session':
       if (view !== 'unknown') break
       button.setAttribute('disabled','')
-      try { await api.stop() } catch { /* Retry below. */ }
+      try { await requestStop(epoch) } catch { /* Retry below. */ }
       button.removeAttribute('disabled')
       if (view === 'unknown') await checkSession()
       break

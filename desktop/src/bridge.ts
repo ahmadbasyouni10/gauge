@@ -19,6 +19,7 @@ declare global {
 export type Job = 'test' | 'chat' | 'xray'
 export interface Status {
   job?: Job | null
+  sessionId?: string
   graph?: GraphTrace
   stage: 'idle' | 'preflight' | 'runtime' | 'file' | 'verify' | 'load' | 'prompt' | 'generate' |
          'check' | 'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
@@ -86,6 +87,6 @@ export const api = {
   folder: (source: 'models' | 'results', replacing?: string) =>
     call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source, replacing:replacing ?? null }),
   status: () => call<Status>('status'),
-  stop: () => call<void>('stop'),
-  send: (text: string, replyId: number) => call<void>('send', { text, replyId }),
+  stop: (sessionId: string) => call<void>('stop', { sessionId }),
+  send: (sessionId: string, text: string, replyId: number) => call<void>('send', { sessionId, text, replyId }),
 }

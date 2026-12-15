@@ -208,7 +208,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : ''
   return `<section class="hero">
     <article class="decision">
-      <p class="kicker">${title}${scope}${!exhausted && (proof || next || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
+      <p class="kicker">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
       <h1>${exhausted ? 'Don’t bother' : esc(s.model.title)}</h1>
       <p class="reason">${esc(explanation)}</p>
       <div class="test">
