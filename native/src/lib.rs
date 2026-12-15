@@ -2,6 +2,7 @@
 pub mod catalog;
 pub mod checks;
 pub mod coding;
+pub mod coding_advice;
 pub mod compare;
 pub mod history;
 pub mod library;
