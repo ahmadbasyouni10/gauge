@@ -4,6 +4,7 @@ use super::{History, Machine, Priority, Run, Setup, adapter};
 use crate::checks::{self, Level};
 use crate::verdict::{
     Grade, MIN_RATE, OUTPUT, Reason, Verdict, WRITING, assess, complete_sample, placement_matches,
+    timing,
 };
 use anyhow::Result;
 use std::{
@@ -228,17 +229,21 @@ impl<'a> Archive<'a> {
             .map(Vec::as_slice)
             .unwrap_or_default();
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
-        let exact = self.matches(s, m).max_by_key(|r| r.at);
+        let exact = self.matches(s, m).max_by_key(|r| (r.at, &r.id));
         let rate = exact.map_or(0.0, |r| r.decode);
         // A fallback is useful history, but only an exact rate can rank speed.
         let last = exact
-            .or_else(|| matching.filter(|r| complete_sample(r)).max_by_key(|r| r.at))
+            .or_else(|| {
+                matching
+                    .filter(|r| complete_sample(r))
+                    .max_by_key(|r| (r.at, &r.id))
+            })
             .or(proof)
             .or_else(|| {
                 runs.iter()
                     .copied()
                     .filter(|r| r.quant == s.model.quant)
-                    .max_by_key(|r| (r.output == OUTPUT, r.at))
+                    .max_by_key(|r| (r.output == OUTPUT, r.at, &r.id))
             })
             .cloned();
         let checks = match proof.and_then(|r| r.verdict) {
@@ -248,6 +253,7 @@ impl<'a> Archive<'a> {
         };
         s.failed_checks = checks == Checks::Failed;
         s.check_run_id = proof.map(|r| r.id.clone());
+        s.timing = exact.map(timing);
         s.last = last;
         Evidence { checks, rate }
     }
@@ -273,7 +279,7 @@ pub(crate) fn same_setup(r: &Run, s: &Setup) -> bool {
 enum Checks {
     Failed,
     Unknown,
-    // Extra questions confer no advantage once both setups cover the choice.
+    // Cap coverage at the requested level, or Deep for the quality preference.
     Passed(u32),
 }
 
@@ -298,28 +304,30 @@ pub(super) struct Candidate {
     compact: bool,
     full: bool,
     loading_room: bool,
-    room: bool,
+    pressure: u64,
     bytes: u64,
 }
 
 impl Candidate {
     pub(super) fn new(s: Setup, evidence: Evidence, compact: bool, m: &Machine) -> Self {
         let full = s.layers == s.model.layers + 1 || adapter(m).is_none();
-        let room = s.gpu_needed > 0
-            || m.ram_available.is_some_and(|free| {
-                // Leave half the unreserved host memory free on a first download.
-                // A dedicated GPU already has a separate display reserve.
-                s.ram_needed <= free.saturating_sub(s.reserve_ram) / 2
-            });
+        let available = m.ram_available.unwrap_or(0).saturating_sub(s.reserve_ram);
+        let loading = s.loading_ram.unwrap_or(0).saturating_sub(available);
+        // A soft target must still distinguish two first downloads when
+        // neither meets it. Never change the hard fit or a file's quote.
+        let pressure = if s.installed || evidence.rate > 0.0 || evidence.checks != Checks::Unknown {
+            0
+        } else if s.gpu_needed == 0 {
+            s.ram_needed.saturating_sub(available / 2)
+        } else {
+            loading
+        };
         Self {
             evidence,
             compact,
             full,
-            loading_room: s.loading_ram.is_none_or(|n| {
-                m.ram_available
-                    .is_some_and(|free| n.saturating_add(s.reserve_ram) <= free)
-            }),
-            room,
+            loading_room: loading == 0,
+            pressure,
             bytes: s.model.bytes(),
             setup: s,
         }
@@ -329,11 +337,44 @@ impl Candidate {
         self.setup.blocked.is_none() && !self.evidence.viable()
     }
 
+    /// Show a head-to-head result only when the same questions passed in
+    /// comparable conditions and writing speed actually decided the order.
+    pub(super) fn won_on_speed(
+        &self,
+        other: &Self,
+        choices: &super::Choices,
+        proofs: &HashMap<String, Run>,
+        machine: &Machine,
+    ) -> bool {
+        if self.loading_room != other.loading_room || self.evidence.rate <= other.evidence.rate {
+            return false;
+        }
+        match choices.priority {
+            Priority::Balanced
+                if self.setup.installed == other.setup.installed
+                    && self.setup.timing == other.setup.timing => {}
+            Priority::Speed => {}
+            _ => return false,
+        }
+        [self, other].iter().all(|c| {
+            let s = &c.setup;
+            s.blocked.is_none()
+                && c.evidence.viable()
+                && s.timing.is_some()
+                && proofs.get(&s.model.id).is_some_and(|r| {
+                    r.check_level == Some(choices.level) && comparable(r, s, machine)
+                })
+        })
+    }
+
     pub(super) fn compare(&self, other: &Self, priority: &Priority) -> Ordering {
         let a = &self.setup;
         let b = &other.setup;
         if a.blocked.is_some() && b.blocked.is_some() {
-            return other.bytes.cmp(&self.bytes);
+            return other
+                .bytes
+                .cmp(&self.bytes)
+                .then_with(|| b.model.id.cmp(&a.model.id));
         }
         a.blocked
             .is_none()
@@ -367,9 +408,10 @@ impl Candidate {
         let b = &other.setup;
         a.installed
             .cmp(&b.installed)
-            .then((self.evidence.rate > 0.0).cmp(&(other.evidence.rate > 0.0)))
+            .then(a.timing.cmp(&b.timing))
+            .then(self.evidence.rate.total_cmp(&other.evidence.rate))
             .then(self.full.cmp(&other.full))
-            .then(self.room.cmp(&other.room))
+            .then(other.pressure.cmp(&self.pressure))
             .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))
             .then(self.compact.cmp(&other.compact))
             .then(self.bytes.cmp(&other.bytes))

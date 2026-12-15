@@ -9,6 +9,25 @@ pub(crate) const MIN_RATE: f64 = 3.0;
 const FAST_RATE: f64 = 15.0;
 const FIRST_MS: u64 = 2_000;
 
+/// A writing sample can inform a choice without regrading any answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Timing {
+    TooSlow,
+    Usable,
+    Responsive,
+}
+
+pub(crate) fn timing(run: &Run) -> Timing {
+    if run.decode < MIN_RATE {
+        Timing::TooSlow
+    } else if run.decode >= FAST_RATE && run.first_ms.is_some_and(|ms| ms <= FIRST_MS) {
+        Timing::Responsive
+    } else {
+        Timing::Usable
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Grade {
@@ -91,15 +110,13 @@ pub fn assess(run: &Run) -> Verdict {
         (Cooked, Failed)
     } else if !complete_sample(run) {
         (Ungraded, Incomplete)
-    } else if run.decode < MIN_RATE {
-        (Cooked, VerySlow)
-    } else if run.decode < FAST_RATE {
-        (Simmering, Slow)
     } else {
-        match run.first_ms {
-            Some(ms) if ms <= FIRST_MS => (Cooking, Passed),
-            Some(_) => (Simmering, Late),
-            None => (Simmering, FirstUnknown),
+        match timing(run) {
+            Timing::Responsive => (Cooking, Passed),
+            Timing::TooSlow => (Cooked, VerySlow),
+            Timing::Usable if run.decode < FAST_RATE => (Simmering, Slow),
+            Timing::Usable if run.first_ms.is_none() => (Simmering, FirstUnknown),
+            Timing::Usable => (Simmering, Late),
         }
     };
     Verdict {
