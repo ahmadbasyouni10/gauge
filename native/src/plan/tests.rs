@@ -20,6 +20,7 @@ fn machine(ram: u64, available: u64) -> Machine {
         ram_available: Some(available * GIB),
         disk_available: Some(128 * GIB),
         apps: vec![],
+        apps_known: true,
         busy: false,
     }
 }
@@ -63,7 +64,8 @@ fn run(s: &Setup, at: u64, speed: f64, verdict: Option<bool>) -> Run {
         "cpu":"Fixture CPU", "gpu":s.gpu.clone().unwrap_or_default(), "backend":s.backend,
         "threads":s.threads, "layers":s.layers, "cpuExperts":s.cpu_experts,
         "cache":s.cache, "context":s.context, "depth":0, "prompt":45, "output":128,
-        "repeats":1, "prefill":100., "decode":speed, "apps":[]
+        "repeats":1, "prefill":100., "decode":speed, "apps":[],
+        "environment":{"platform":"linux","arch":"x86_64","threads":16,"status":"stable"}
     }))
     .unwrap();
     if let Some(passed) = verdict {
@@ -344,7 +346,12 @@ fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
     assert!(h.projection.gpu.is_none());
     assert_eq!(h.projection.points.len(), 1);
     assert!(h.projection.points[0].measurement.is_none());
-    let observed = vec![run(&s, 3, 4., Some(true))];
+    let mut local = run(&s, 3, 4., Some(true));
+    let different_os = quoted(&win, &options, vec![local.clone()]);
+    assert!(different_os.projection.points[0].measurement.is_none());
+    assert_eq!(different_os.setup.last.unwrap().id, "test-3");
+    local.environment.as_mut().unwrap().platform = pc.platform.clone();
+    let observed = vec![local];
     let h = quoted(&win, &options, observed);
     assert_eq!(
         h.projection.points[0].measurement.as_deref(),

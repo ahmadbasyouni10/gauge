@@ -34,6 +34,7 @@ fn fixture(profile: &str) -> Result<Machine> {
         unified: false,
         gpus: Vec::new(),
         apps: Vec::new(),
+        apps_known: false,
         busy: false,
     };
     match profile {

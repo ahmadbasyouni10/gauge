@@ -1,5 +1,6 @@
 //! A replay of one writing trial. Only numbers and flags survive capture.
 //! All offsets share one monotonic clock, anchored to the preflight sample.
+use crate::conditions::Observation;
 use crate::session::Job;
 use gauge_runner::{Arrivals, Event, Launch, MAX_ARRIVALS};
 use gauge_sensors::{Gpu, Machine};
@@ -76,6 +77,9 @@ pub struct Sample {
     pub watts: Option<f64>,
     /// Machine-wide activity hint. This can include the trial itself.
     pub busy: bool,
+    /// Whether the same categories were visible. No process names enter a recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation: Option<Observation>,
     #[serde(default)]
     pub unavailable: bool,
 }
@@ -209,6 +213,7 @@ impl Target {
             fan: card.and_then(|g| g.fan),
             watts: card.and_then(|g| g.watts),
             busy: m.busy,
+            observation: None,
             unavailable: m.unavailable,
         }
     }
@@ -227,20 +232,25 @@ struct Sampler {
 }
 
 impl Sampler {
-    fn start(delay: Duration, mut read: impl FnMut() -> Sample + Send + 'static) -> Option<Self> {
+    fn start(
+        delay: Duration,
+        mut read: impl FnMut(bool) -> Sample + Send + 'static,
+    ) -> Option<Self> {
         let (signal, rx) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name("gauge-sampler".into())
             .spawn(move || {
                 let mut samples = Vec::new();
+                let mut ready = false;
                 // Reserve the first and last positions for the caller's two reads.
                 while samples.len() < MAX_SAMPLES - 2 {
                     match rx.recv_timeout(delay) {
                         Ok(Signal::Loaded(ack)) => {
-                            samples.push(read());
+                            ready = true;
+                            samples.push(read(true));
                             let _ = ack.send(());
                         }
-                        Err(RecvTimeoutError::Timeout) => samples.push(read()),
+                        Err(RecvTimeoutError::Timeout) => samples.push(read(ready)),
                         _ => break,
                     }
                 }
@@ -302,15 +312,20 @@ impl Recorder {
         };
         let root = root.to_path_buf();
         let sensor = target.clone();
-        let sampler = Sampler::start(INTERVAL, move || {
+        let apps = before.apps.clone();
+        let sampler = Sampler::start(INTERVAL, move |ready| {
             let snapshot = gauge_sensors::sample(&root);
-            sensor.read(&snapshot, start.elapsed().as_millis() as u64)
+            let mut reading = sensor.read(&snapshot, start.elapsed().as_millis() as u64);
+            reading.observation = Some(Observation::read(&snapshot, &apps, ready));
+            reading
         })?;
         Some(Self::new(start, before, target, sampler))
     }
 
     fn new(start: Instant, before: &Machine, target: Target, sampler: Sampler) -> Self {
         let gpu = target.gpu(before);
+        let mut first = target.read(before, 0);
+        first.observation = Some(Observation::read(before, &before.apps, false));
         let trace = Trace {
             started_at: before.at,
             prompt_ms: 0,
@@ -323,7 +338,7 @@ impl Recorder {
             placement: None,
             model_buffers: None,
             load: Vec::new(),
-            samples: vec![target.read(before, 0)],
+            samples: vec![first],
             delta_ms: Vec::new(),
             token_ms: None,
         };
@@ -379,7 +394,7 @@ impl Recorder {
         }
     }
 
-    pub fn finish(mut self, arrivals: Arrivals, after: &Machine) -> Option<Trace> {
+    pub fn finish(mut self, arrivals: Arrivals, after: &Machine, apps: &[String]) -> Option<Trace> {
         let ms = |stamp: Instant| stamp.duration_since(self.start).as_millis() as u64;
         let mut trace = self.trace.into_inner();
         trace.done_ms = ms(Instant::now());
@@ -392,7 +407,9 @@ impl Recorder {
         trace
             .samples
             .extend(samples.into_iter().filter(|s| s.ms <= trace.done_ms));
-        trace.samples.push(self.target.read(after, trace.done_ms));
+        let mut last = self.target.read(after, trace.done_ms);
+        last.observation = Some(Observation::read(after, apps, true));
+        trace.samples.push(last);
         trace.valid().then_some(trace)
     }
 }
@@ -505,7 +522,8 @@ mod tests {
         active.gpus[1].utilization = Some(84.);
         active.gpus[1].fan = None;
         active.busy = true;
-        let sampler = Sampler::start(Duration::from_secs(60), move || {
+        let sampler = Sampler::start(Duration::from_secs(60), move |ready| {
+            assert!(ready);
             target().read(&active, start.elapsed().as_millis() as u64)
         })
         .unwrap();
@@ -532,7 +550,7 @@ mod tests {
         };
         let mut after = before.clone();
         after.gpus[1].temperature = Some(55.);
-        let trace = recorder.finish(times, &after).unwrap();
+        let trace = recorder.finish(times, &after, &before.apps).unwrap();
         assert_eq!(trace.started_at, before.at);
         assert_eq!(trace.samples.len(), 3);
         assert!(trace.samples[1].busy && trace.samples[1].fan.is_none());
@@ -568,7 +586,8 @@ mod tests {
     #[test]
     fn periodic_sampling_stops_on_drop_and_failure_does_not_unwind_the_trial() {
         let (signal, first) = mpsc::sync_channel(1);
-        let sampler = Sampler::start(Duration::from_millis(1), move || {
+        let sampler = Sampler::start(Duration::from_millis(1), move |ready| {
+            assert!(!ready);
             let _ = signal.try_send(());
             target().read(&fixture(), 100)
         })
@@ -577,7 +596,7 @@ mod tests {
         drop(sampler);
         assert!(first.into_iter().count() <= 1);
 
-        let mut failed = Sampler::start(Duration::from_secs(60), || panic!("fixture")).unwrap();
+        let mut failed = Sampler::start(Duration::from_secs(60), |_| panic!("fixture")).unwrap();
         failed.loaded();
         assert!(failed.stop().is_none());
     }

@@ -59,6 +59,8 @@ pub struct Run {
     pub elapsed_ms: Option<u64>,
     pub temperature: Option<f64>,
     pub apps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<crate::conditions::Environment>,
     #[serde(default)]
     pub checks: Vec<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,6 +111,44 @@ impl Run {
     pub(crate) fn grade(&mut self) {
         self.verdict = (self.check_level.is_some() || !self.checks.is_empty())
             .then(|| crate::verdict::chat(self));
+    }
+
+    /// Both local comparisons and public previews rely on the same writing trial.
+    pub(crate) fn validate_recording(&self, trace: &Trace) -> Result<u32> {
+        use crate::verdict::{self, Grade};
+        ensure!(
+            self.identity
+                .split('.')
+                .all(|part| crate::catalog::digest(part, 64))
+                && self.id == format!("local-{}-{}", self.at, &self.identity[..12])
+                && verdict::complete_sample(self)
+                && verdict::chat(self).grade != Grade::Ungraded
+                && trace.valid_for(self.output),
+            "Choose a complete, locally recorded chat test."
+        );
+        let layers = u32::try_from(self.layers)?;
+        // The two monotonic offsets are floored separately. Allow a single
+        // millisecond for that, and ten seconds for wall-clock sampling.
+        let first = trace.delta_ms[0] - trace.prompt_ms;
+        ensure!(
+            self.first_ms.is_none_or(|n| n.abs_diff(first) <= 1)
+                && trace
+                    .started_at
+                    .checked_add(trace.done_ms)
+                    .is_some_and(|at| at.abs_diff(self.at) <= 10_000),
+            "The saved measurements and playback times disagree."
+        );
+        ensure!(
+            self.reported_layers.is_none_or(|n| n == layers)
+                && trace.reported_layers().is_none_or(|n| n == layers)
+                && (layers == 0
+                    || self
+                        .reported_layers
+                        .or_else(|| trace.reported_layers())
+                        .is_some()),
+            "The loader could not confirm the selected placement."
+        );
+        Ok(layers)
     }
 
     fn valid(&self) -> bool {
@@ -286,6 +326,49 @@ impl History {
         Ok(out)
     }
 
+    /// Hold one SQLite snapshot for summaries and their recordings.
+    pub(crate) fn with_recording<T>(
+        &self,
+        id: &str,
+        f: impl FnOnce(&Run) -> Result<T>,
+    ) -> Result<T> {
+        let tx = self.0.unchecked_transaction()?;
+        let anchor = self
+            .by_id(id)?
+            .context("This test is no longer in history.")?;
+        let result = f(&anchor)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// Stream in distance order. The 500-row page limit would let unrelated
+    /// settings hide a nearby test. Only the selected result stays in memory.
+    pub(crate) fn nearest<T>(
+        &self,
+        anchor: &Run,
+        span: u64,
+        now: u64,
+        mut choose: impl FnMut(&Run) -> Option<T>,
+    ) -> Result<Option<T>> {
+        let at = anchor.at;
+        let low = at.saturating_sub(span);
+        let high = now.min(at.saturating_add(span));
+        let mut result = None;
+        self.visit(
+            &format!(
+                "WHERE identity=?2 AND recorded_at BETWEEN {low} AND {high} AND recorded_at != {at}
+                 ORDER BY abs(recorded_at - {at}), recorded_at DESC, id DESC"
+            ),
+            Some(&anchor.identity),
+            &mut 0,
+            |r| {
+                result = choose(&r);
+                result.is_none()
+            },
+        )?;
+        Ok(result)
+    }
+
     /// The visible page and any older checks must describe a single snapshot.
     /// Use the database boundary even if a damaged summary was skipped.
     pub(crate) fn for_plan(&self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
@@ -315,6 +398,19 @@ impl History {
         id: Option<&str>,
         remaining: &mut usize,
         mut accept: impl FnMut(Run),
+    ) -> Result<()> {
+        self.visit(scope, id, remaining, |run| {
+            accept(run);
+            true
+        })
+    }
+
+    fn visit(
+        &self,
+        scope: &str,
+        id: Option<&str>,
+        remaining: &mut usize,
+        mut keep_reading: impl FnMut(Run) -> bool,
     ) -> Result<()> {
         let mut stmt = self.0.prepare(&format!(
             "SELECT CASE WHEN octet_length(payload) <= ?1 THEN payload END, id,
@@ -352,7 +448,9 @@ impl History {
                 }
                 r.memory_change = r.memory_change.and_then(MemoryChange::measured);
                 r.grade();
-                accept(r)
+                if !keep_reading(r) {
+                    break;
+                }
             }
         }
         Ok(())
@@ -509,6 +607,7 @@ fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
             elapsed_ms: None,
             temperature: None,
             apps: vec![],
+            environment: None,
             checks: vec![],
             check_level: None,
             check_ms: None,

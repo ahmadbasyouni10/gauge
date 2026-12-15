@@ -56,7 +56,10 @@ impl Projection {
                 };
                 if let Some(id) = runtime {
                     s.runtime_id = id.into();
-                    runs.extend(evidence.matches(&s, &m.apps));
+                    runs.extend(evidence.matches(&s, m));
+                    if runs.is_empty() {
+                        runs.extend(evidence.legacy(&s, m));
+                    }
                     runs.sort_by_key(|r| r.at);
                 }
                 let measurement = runs.pop().map(|r| r.id.clone());

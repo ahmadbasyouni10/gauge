@@ -17,7 +17,7 @@ pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) 
     let s = &h.setup;
     let m = &h.machine;
     ensure!(
-        !m.unavailable && !m.busy,
+        !m.unavailable && m.apps_known && !m.busy,
         "A game, high graphics use or a missing reading prevents a fair comparison."
     );
     ensure!(
@@ -77,6 +77,8 @@ pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) 
 pub(super) fn match_host(first: &Machine, m: &Machine, setup: &Setup) -> Result<()> {
     ensure!(
         !m.unavailable
+            && first.apps_known
+            && m.apps_known
             && first.cpu == m.cpu
             && first.ram_total == m.ram_total
             && first.unified == m.unified
@@ -209,6 +211,7 @@ mod tests {
                 .unwrap();
         let mut host: Machine = serde_json::from_value(data["machine"].clone()).unwrap();
         host.apps = vec!["browser".into()];
+        host.apps_known = true;
         let cat = Catalog::bundled().unwrap();
         let setup = plan::placement(&host, cat.get("q35-9").unwrap(), &Choices::default(), None);
         (host, setup)
@@ -221,6 +224,7 @@ mod tests {
         h.setup.installed = true;
         h.setup.blocked = None;
         h.machine.disk_available = Some(1024 * MIB);
+        h.machine.apps_known = true;
         assert!(admit(&h, false, None).is_ok());
         h.setup.local_copy_bytes = 256 * MIB;
         let error = admit(&h, true, None).unwrap_err();

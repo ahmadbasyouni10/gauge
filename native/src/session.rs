@@ -37,6 +37,8 @@ pub enum Job {
 pub struct Offer {
     choices: Choices,
     apps: Vec<String>,
+    #[serde(default)]
+    apps_known: bool,
     model: String,
     identity: String,
     backend: String,
@@ -62,6 +64,7 @@ impl Offer {
         Self {
             choices: h.choices.clone(),
             apps: h.machine.apps.clone(),
+            apps_known: h.machine.apps_known,
             model: s.model.id.clone(),
             identity: s.model.identity(),
             backend: s.backend.clone(),
@@ -116,7 +119,8 @@ impl Offer {
             "A game or heavy graphics workload is running. Try again when it finishes."
         );
         ensure!(
-            self.apps.len() == machine.apps.len()
+            self.apps_known == machine.apps_known
+                && self.apps.len() == machine.apps.len()
                 && machine.apps.iter().all(|app| self.apps.contains(app)),
             "Open apps changed. Check the recommendation again."
         );
@@ -620,13 +624,14 @@ fn measure(
     let after = gauge_sensors::sample(root);
     let trace = recorder
         .zip(answer.arrivals)
-        .and_then(|(r, times)| r.finish(times, &after));
+        .and_then(|(r, times)| r.finish(times, &after, &machine.apps));
     let gpu = if s.layers > 0 {
         s.gpu.clone().unwrap_or_default()
     } else {
         String::new()
     };
     let temperature = plan::reading(&after, &gpu, &s.backend).and_then(|g| g.temperature);
+    let environment = crate::conditions::Environment::capture(&machine, s, trace.as_ref());
     Ok(Run {
         id: String::new(),
         at: after.at,
@@ -658,6 +663,7 @@ fn measure(
         elapsed_ms: None,
         temperature,
         apps: machine.apps,
+        environment: Some(environment),
         checks: Vec::new(),
         check_level: None,
         check_ms: None,

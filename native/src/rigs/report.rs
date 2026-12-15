@@ -7,7 +7,7 @@ use crate::{
     history::{Check, Run},
     index, plan,
     trace::Trace,
-    verdict::{self, Grade},
+    verdict,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -124,37 +124,7 @@ impl Report {
         let level = run
             .check_level
             .context("Choose a test with answer checks.")?;
-        ensure!(
-            run.identity.len() >= 12
-                && run.identity.is_ascii()
-                && run.id == format!("local-{}-{}", run.at, &run.identity[..12])
-                && verdict::complete_sample(run)
-                && verdict::chat(run).grade != Grade::Ungraded
-                && trace.valid_for(run.output),
-            "Choose a complete, locally recorded chat test."
-        );
-        let layers = u32::try_from(run.layers)?;
-        // The two monotonic offsets are floored separately. Allow a single
-        // millisecond for that, and ten seconds for wall-clock sampling.
-        let first = trace.delta_ms[0] - trace.prompt_ms;
-        ensure!(
-            run.first_ms.is_none_or(|n| n.abs_diff(first) <= 1)
-                && trace
-                    .started_at
-                    .checked_add(trace.done_ms)
-                    .is_some_and(|at| at.abs_diff(run.at) <= 10_000),
-            "The saved measurements and playback times disagree."
-        );
-        ensure!(
-            run.reported_layers.is_none_or(|n| n == layers)
-                && trace.reported_layers().is_none_or(|n| n == layers)
-                && (layers == 0
-                    || run
-                        .reported_layers
-                        .or_else(|| trace.reported_layers())
-                        .is_some()),
-            "The loader could not confirm the selected placement."
-        );
+        let layers = run.validate_recording(trace)?;
         let model = catalog
             .models
             .iter()

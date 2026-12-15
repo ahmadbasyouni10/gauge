@@ -361,7 +361,7 @@ fn candidates<'a, 'b>(
     let required = choices.required_checks();
     plans.into_iter().map(move |mut s| {
         let proof = proofs.get(&s.model.id);
-        let record = evidence.for_setup(&mut s, &machine.apps, proof, required);
+        let record = evidence.for_setup(&mut s, machine, proof, required);
         let compact = compact[&s.model.source] == s.model.bytes();
         evidence::Candidate::new(s, record, compact, machine)
     })

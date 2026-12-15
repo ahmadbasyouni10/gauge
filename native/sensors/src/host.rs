@@ -223,7 +223,7 @@ fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> (Vec<String>, bool)
                 "code" | "code-insiders" | "visual studio code" | "cursor" => Some("editor"),
                 "obs" | "obs64" | "streamlabs desktop" | "obs-studio" => Some("streaming"),
                 "blender" | "resolve" | "afterfx" | "adobe premiere pro" | "ffmpeg"
-                | "handbrake" => Some("rendering"),
+                | "ffmpeg-win64" | "handbrake" => Some("rendering"),
                 "llama-server"
                 | "llama-bench"
                 | "llama-cli"
