@@ -382,3 +382,95 @@ test('a spray falls into the gutter instead of disappearing at the edge', () => 
     }
   }
 })
+
+test('one outward stream pinches into a few unequal drops at the tip, then dries up', () => {
+  for (const sign of [-1,1]) {
+    const shape = sign > 0 ? profile('card') : profile('dimm')
+    const v = new Vessel({...shape,fill:.8,budget:.9})
+    v.set(.92,sign*.05)
+    assert.equal(v.drops.length,1)
+    const head = v.drops[0]
+    const mouth = head.mouth
+    if (sign > 0) close(head.lip,1-42/254)
+    const start = head.y
+    for (let i = 1; i <= 6; i++) {
+      v.set(.92+i*.06,sign*.05)
+      v.step(1/60)
+      assert.equal(v.drops.length,1)
+    }
+    assert(head.mouth > mouth)
+    const reach = sign > 0 ? head.x-1 : -head.x
+    assert(reach > .015 && 2*reach > start-head.y)
+    let count = 1
+    for (let tick = 0; tick < 192; tick++) {
+      const tail = v.drops.at(-1)
+      v.step(1/240)
+      if (v.drops.length > count) {
+        const next = v.drops.at(-1)
+        close(next.x,tail.x)
+        close(next.y,tail.y)
+        assert(next.r < .7*tail.r && next.vy > tail.vy)
+        assert.equal(tail.neck,0)
+        count++
+      }
+      assert(v.drops.filter(d=>d.neck > 0).length <= 1)
+      checkVolume(v,{...shape,budget:.9})
+    }
+    assert.equal(count,3)
+    assert.equal(v.drops.length,0)
+    for (let i = 0; i < 240; i++) v.step(1/60)
+    assert(!v.active)
+  }
+})
+
+test('reversing a spill drains the neck without recalling the airborne tip', () => {
+  const v = new Vessel({fill:.75,budget:.8})
+  v.set(1.2,.5)
+  v.step(.1)
+  const tip = v.drops[0]
+  const {x,y,neck} = tip
+  v.set(.45,-.5)
+  v.step(.06)
+  assert(tip.neck > 0 && tip.neck < neck)
+  assert(tip.x > x && tip.y < y)
+  v.step(.1)
+  assert(v.drops.length > 0)
+  assert(v.drops.every(d=>d.neck === 0))
+  checkVolume(v,{budget:.8})
+  v.tune({reduced:true})
+  assert.equal(v.drops.length,0)
+  assert(!v.active)
+})
+
+test('the spray path wraps either lip, tapers into the tip and clears at rest', () => {
+  for (const sign of [-1,1]) {
+    const {meter,read,step} = preview(profile(sign > 0 ? 'card' : 'dimm'))
+    const paths = [], mirrors = []
+    let ink = false
+    const gradient = {addColorStop() {}}
+    meter.motion = {matches:false}
+    meter.emission = 0
+    meter.canvas = {width:380,height:174}
+    meter.spray = {
+      canvas:{width:570,height:305},
+      save() {}, restore() {}, translate() {}, rotate() {}, beginPath() {}, closePath() {},
+      scale(x,y) { if (y === 1) mirrors.push(x) },
+      createLinearGradient() { return gradient }, createRadialGradient() { return gradient },
+      moveTo(x,y) { paths.push([[x,y]]) },
+      lineTo(x,y) { paths.at(-1).push([x,y]) },
+      quadraticCurveTo(cx,cy,x,y) { this.lineTo(x,y) },
+      arc() {}, fill() { ink = true }, stroke() {}, clearRect() { ink = false },
+    }
+    const data = {total:1000,used:750,free:250,reserve:100}
+    read({...data,add:0},0)
+    read({...data,add:520},sign)
+    step(9)
+    const [root,outer,inner,base] = paths.at(-2)
+    assert.equal(mirrors.at(-1),sign)
+    assert(root[0] < 0 && outer[0] > inner[0] && inner[0] > 0)
+    assert(base[1]-root[1] > outer[0]-inner[0])
+    assert(ink)
+    step(240)
+    assert(!meter.vessel.active && !ink)
+  }
+})

@@ -24,7 +24,9 @@ export interface Drop {
   alpha: number
   age: number
   lip: number
-  lift: number
+  origin: number
+  mouth: number
+  stage: number
   neck: number
 }
 
@@ -60,7 +62,6 @@ export class Vessel {
   private moving = false
   private elapsed = 0
   private spray = 0
-  private seed = 1
 
   constructor(options: Options = {}) {
     const cells = options.cells ?? 72
@@ -116,7 +117,6 @@ export class Vessel {
     this.settle()
     this.drops.length = 0
     this.elapsed = this.spray = 0
-    this.seed = 1
   }
 
   /** Change the reserve and byte count in one drag event, preserving motion across CPU-only. */
@@ -136,6 +136,9 @@ export class Vessel {
       else this.settle()
     }
     if (!this.overflow) this.spray = 0
+    if (this.overflow < previous) {
+      for (const d of this.drops) d.neck = Math.min(d.neck, .14)
+    }
     if (!Number.isFinite(impulse) || impulse === 0) return
     if (this.overflow > previous) this.spill(this.overflow - previous, previous === 0, impulse)
     if (volume <= 0 || volume >= 1) return
@@ -276,43 +279,64 @@ export class Vessel {
     this.moving = false
   }
 
-  private random() {
-    this.seed = (Math.imul(1664525, this.seed) + 1013904223) >>> 0
-    return this.seed / 4294967296
+  private lip(sign: number) {
+    const i = sign > 0 ? this.levels.length-1 : 0
+    // Extrapolate half a cell to the cut corner of the case.
+    const rim = this.roof[i]! + .5*(this.roof[i]! - this.roof[i-sign]!)
+    return clamp(this.levels[i]!, this.floor[i]!, rim)
   }
 
   private spill(extra: number, crossing: boolean, impulse: number) {
-    this.spray += (crossing ? 3 : 0) + Math.min(1, extra)*52
-    const count = Math.min(24, Math.floor(this.spray))
-    this.spray -= Math.floor(this.spray)
     const sign = Math.sign(impulse)
-    const i = sign > 0 ? this.levels.length-1 : 0
-    const power = Math.min(1, Math.abs(impulse)*6)
-    const lip = this.levels[i]!, g = 3*this.tuning.gravity
-    for (let k = 0; k < count; k++) {
-      if (this.drops.length >= 36) this.drops.shift()
-      const r = .004 + .016*this.random()**2
-      const rise = .008 + (.046 + .045*power)*this.random()**2
-      const lift = Math.sqrt(2*g*rise)
-      // Give the jet a landing point inside the narrow gutter of either vessel.
-      const flight = (lift + Math.sqrt(lift*lift + 2*g*(lip+.1)))/g
-      const reach = .018 + this.random()*.031
-      this.drops.push({
-        x: sign > 0 ? 1 : 0, y: lip, lip, age: 0, r, alpha: 1,
-        vx: sign*reach/flight, vy: lift, lift, neck: .09 + 11*r,
-      })
+    // Successive inputs feed the same stream. Only its tip can shed a drop.
+    for (const d of this.drops) {
+      if (d.neck <= 0 || sign*d.vx <= 0) continue
+      d.mouth = Math.min(.033, d.mouth + .052*extra)
+      if (!d.stage) d.r = Math.min(.024, d.r + .032*extra)
+      return
     }
+    this.spray += extra
+    if (!crossing && this.spray < .018) return
+    const power = Math.min(1, Math.abs(impulse)*3 + this.spray*4)
+    this.spray = 0
+    const lip = this.lip(sign)
+    const g = 3*this.tuning.gravity
+    if (this.drops.length >= 12) this.drops.shift()
+    this.drops.push({
+      x: sign > 0 ? 1 : 0, y: lip, lip, origin: lip, age: 0, alpha: 1,
+      vx: sign*(.155 + .035*power), vy: Math.sqrt(g)*(.038 + .04*power),
+      r: .015 + .009*power, mouth: .022 + .011*power, stage: 0, neck: .36,
+    })
   }
 
   private fall(dt: number, g: number) {
     for (let i = this.drops.length-1; i >= 0; i--) {
       const drop = this.drops[i]!
       drop.age += dt
+      // Let the sheet clear the wall. A free tip keeps more outward speed
+      // than the attached thread, with drag limiting travel to the gutter.
+      const sign = Math.sign(drop.vx)
+      if (drop.age > .1 + 1e-9) {
+        const margin = .047 - (sign > 0 ? drop.x-1 : -drop.x)
+        const drag = Math.max(drop.neck ? 8 : 0, Math.abs(drop.vx)/margin)
+        drop.vx *= Math.exp(-drag*dt)
+      }
       drop.x += dt*drop.vx
       drop.y += dt*(drop.vy - .5*g*dt)
       drop.vy -= dt*g
       if (drop.vy < 0) drop.alpha = clamp((drop.y+.1)*4, 0, 1)
-      if (!drop.alpha) this.drops.splice(i, 1)
+      if (!drop.alpha) { this.drops.splice(i, 1); continue }
+      if (!drop.neck) continue
+      const surface = this.lip(sign)
+      if (surface < drop.lip - .02) drop.neck = Math.min(drop.neck,.14)
+      if (drop.neck > .14) drop.lip = Math.max(drop.lip,surface)
+      drop.neck = Math.max(0, drop.neck - dt)
+      // Pinch off the heavy tip first. Surface tension slows the smaller
+      // remnant, which starts at the same point and can part once more.
+      if (drop.neck && drop.r > .011 && drop.origin-drop.y >= .10+.085*drop.stage && this.drops.length < 12) {
+        this.drops.push({...drop, r:drop.r*.54, vx:drop.vx*.32, vy:drop.vy*.62, stage:drop.stage+1})
+        drop.neck = 0
+      }
     }
   }
 }

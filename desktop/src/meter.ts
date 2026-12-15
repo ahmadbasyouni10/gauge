@@ -72,31 +72,48 @@ function flat(ctx: CanvasRenderingContext2D, heights: Float64Array, heat: number
   }
 }
 
-// A new drop stretches from its contact point before breaking free. Once
-// airborne the long axis follows its velocity, never an animation clock.
+// A wet lip feeds a broad sheet that narrows as it falls. As the crest
+// recedes, trim the quadratic from its source, leaving the tip in flight.
 function splash(ctx: CanvasRenderingContext2D, d: Drop, w: number, h: number) {
   const x = w*d.x, y = h*(1-d.y)
   const angle = Math.atan2(d.vx*w,d.vy*h)
   const r = Math.max(.7, d.r*h)
-  const streak = r*(1 + .46*Math.hypot(d.vx*w/h,d.vy))
-  const neck = Math.max(0,1-d.age/d.neck)
+  const streak = r*(1 + .22*Math.hypot(d.vx*w/h,d.vy))
+  const neck = Math.min(1,d.neck/.14)
   ctx.globalAlpha = d.alpha
   if (neck) {
     const lipX = d.vx > 0 ? w : 0
     const lipY = h*(1-d.lip)
-    const apex = lipY-.5*h*d.age*d.lift
+    const reach = Math.abs(x-lipX), fall = y-lipY
+    const width = Math.max(1,d.mouth*h)
+    const startX = reach - (reach+.8*width)*neck*neck
+    const startY = fall*(1-neck)**2
+    const bend = fall*(1-neck)
+    const shoulder = width*neck
+    const tip = r*.62
+    ctx.save()
+    ctx.translate(lipX,lipY)
+    ctx.scale(d.vx > 0 ? 1 : -1,1)
     ctx.beginPath()
-    ctx.moveTo(lipX,lipY)
-    ctx.quadraticCurveTo(.5*(lipX+x),apex,x,y)
-    ctx.strokeStyle = '#a64d14'
-    ctx.lineWidth = neck*2.4*r
-    ctx.stroke()
-    ctx.strokeStyle = '#ff9f45'
-    ctx.lineWidth = neck*1.8*r
-    ctx.stroke()
+    ctx.moveTo(startX,startY-shoulder*.8)
+    ctx.quadraticCurveTo(reach+tip,bend-shoulder,reach+tip,fall)
+    ctx.lineTo(reach-tip,fall)
+    ctx.quadraticCurveTo(reach-tip,bend+shoulder,startX,startY+shoulder)
+    ctx.closePath()
+    const copper = ctx.createLinearGradient(0,0,Math.max(1,reach+tip),0)
+    copper.addColorStop(0,'#ff9f45')
+    copper.addColorStop(.58,'#a64d14')
+    copper.addColorStop(.9,'#ff9f45')
+    copper.addColorStop(1,'#ffce87')
+    ctx.fillStyle = copper
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(startX,startY-shoulder*.8)
+    ctx.quadraticCurveTo(reach+tip,bend-shoulder,reach+tip,fall)
     ctx.strokeStyle = '#ffce87'
-    ctx.lineWidth = neck*.65*r
+    ctx.lineWidth = Math.max(.7,h/150)*Math.min(1,neck*3)
     ctx.stroke()
+    ctx.restore()
   }
   ctx.save()
   ctx.translate(x,y)
@@ -304,7 +321,9 @@ export class Meter {
     this.drawnSpray = true
     ctx.save()
     ctx.translate(.25*w, .5*h)
-    for (const d of this.vessel.drops) splash(ctx,d,w,h)
+    // Keep the emerging thread behind the heavy tip until they part.
+    const drops = this.vessel.drops
+    for (let i = drops.length-1; i >= 0; i--) splash(ctx,drops[i]!,w,h)
     ctx.lineWidth = Math.max(.8,h/220)
     ctx.strokeStyle = '#ffce87'
     for (let i = this.bubbles.length-1; i >= 0; i--) {
