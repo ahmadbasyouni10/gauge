@@ -109,6 +109,9 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
 export function copper(canvas: HTMLCanvasElement, lost: () => void, repaint: () => void) {
   const gl = canvas.getContext('webgl2', {
     alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: false,
+    // WebKitGTK can present the previous draw indefinitely after a seek
+    // on non-DMABUF surfaces. https://bugs.webkit.org/show_bug.cgi?id=324549
+    preserveDrawingBuffer: navigator.userAgent.includes('Linux'),
     powerPreference: 'low-power', failIfMajorPerformanceCaveat: true,
   })
   if (!gl) return
