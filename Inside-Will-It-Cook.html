@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vwuTErcNw1t51IrklFhgIkHGGc3QYHiHpf0fGYOKkxw='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3vXkZxKvMT1G9d6Qu6OerpIrmMCeikwPqNeAF6gFbMg='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · A local AI field guide</title>
   <style>
@@ -84,7 +84,12 @@ nav a[aria-current]::after { content: ""; position: absolute; bottom: -1px; left
 .map-head .label { color: var(--second) }
 .map-head a { color: var(--second); display: inline-flex; align-items: center; margin-block: -12px; min-height: 44px }
 .reading-list { font-size: var(--body); margin: 20px 12px; line-height: 1.8 }
-.experiment summary { justify-content: start; text-decoration: underline; text-underline-offset: 4px; text-align: left }
+.method summary::before { content: "+"; font-size: 1.25rem; min-width: 16px }
+.method[open] summary::before { content: "−" }
+.method p { margin-block: 12px }
+.method figure + p { margin-top: 24px }
+.method summary,.experiment summary { justify-content: start; text-align: left }
+.method summary span,.experiment summary { text-decoration: underline; text-underline-offset: 4px }
 .experiment details[open] summary { margin-bottom: 4px }
 .experiment details pre { background: var(--bar); margin-block: 12px; border-radius: 6px }
 .map-head span:last-child { text-align: right }
@@ -452,7 +457,44 @@ const book = {
         "line": 166,
         "code": "    let machine = gauge_sensors::sample(root);\n    let db = History::open(root)?;\n    let catalog = Catalog::bundled()?;\n    let lib = Library::scan(root, &db.links()?, &catalog);\n    let history = db.list()?;\n    let home = choose(machine, &catalog, &lib, history, choices)?;"
       },
-      "note": "The choose function returns a proposal. Only a completed test can supply a new measurement."
+      "note": "The choose function returns a proposal. Only a completed test can supply a new measurement.",
+      "deeper": {
+        "label": "How one model wins the recommendation",
+        "sections": [
+          {
+            "text": "First compare whether the setups can run. Then put passed checks ahead of unknowns, and unknowns ahead of failures. A fast result cannot make a failed check disappear.",
+            "snippet": {
+              "file": "native/src/plan/evidence.rs",
+              "line": 122,
+              "code": "        a.blocked\n            .is_none()\n            .cmp(&b.blocked.is_none())\n            .then_with(|| self.evidence.checks.cmp(&other.evidence.checks))\n            .then_with(|| match priority {\n                Priority::Balanced => self.balanced(other),"
+            }
+          },
+          {
+            "text": "Balanced breaks ties by preferring local files, then comparable speed evidence, then full placement on the selected device. Each comparison only matters if every previous one tied.",
+            "snippet": {
+              "file": "native/src/plan/evidence.rs",
+              "line": 150,
+              "code": "        a.installed\n            .cmp(&b.installed)\n            .then((self.evidence.rate > 0.0).cmp(&(other.evidence.rate > 0.0)))\n            .then(self.full.cmp(&other.full))\n            .then(a.last.is_some().cmp(&b.last.is_some()))\n            .then(self.room.cmp(&other.room))\n            .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))\n            .then(self.compact.cmp(&other.compact))\n            .then(self.bytes.cmp(&other.bytes))"
+            }
+          },
+          {
+            "text": "An old rate can be useful to see on Home. Ranking by speed requires a matching setup and the same detected app categories. A different runtime, cache or context can change the rate.",
+            "snippet": {
+              "file": "native/src/plan/evidence.rs",
+              "line": 31,
+              "code": "        let matching = runs.iter().copied().filter(|r| same_setup(r, s));\n        let rate = matching\n            .clone()\n            .filter(|r| r.apps == apps)\n            .max_by_key(|r| r.at)\n            .map_or(0.0, |r| r.decode);"
+            }
+          },
+          {
+            "text": "The first test duration is an allowance. It uses assumptions about disk speed, startup and token generation before a matching elapsed time exists. It excludes download time.",
+            "snippet": {
+              "file": "desktop/src/prediction.ts",
+              "line": 23,
+              "code": "  const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)\n  const rate = s.gpu && s.layers > s.model.layers ? 15 : 3\n  const setup = 15\n  const seconds = Math.ceil(bytes / gib / 0.25 + 128 / rate + setup)"
+            }
+          }
+        ]
+      }
     },
     {
       "id": "screen",
@@ -664,7 +706,7 @@ const book = {
         "line": 393,
         "code": "    let answer = server.stream(\n        json!({\n            \"messages\": [{\"role\":\"user\", \"content\":WRITING_PROMPT}],\n            \"temperature\":0, \"seed\":123, \"max_tokens\":128, \"cache_prompt\":false\n        }),\n        &p.cancelled,"
       },
-      "note": "The cap limits generated tokens. It does not guarantee that the model will finish the explanation or give a correct one."
+      "note": "The message uses an OpenAI-compatible format. It goes to llama.cpp on this PC. The token cap limits the reply and cannot guarantee a complete explanation."
     },
     {
       "id": "runtime",
@@ -2120,7 +2162,7 @@ function snippet({ file, line, code }) {
   const text = code.split('\n').map(s=>s.slice(indent)).join('\n')
   return `<figure class="inspect">
     <figcaption class="source">${link(file + '#L' + line, file)}<span>${lines}</span></figcaption>
-    <pre>${esc(text)}</pre></figure>`
+    <pre>${esc(text).replace(/(?<=[\w)])\.(?=[a-z_])/gi, '<wbr>.')}</pre></figure>`
 }
 
 function title(name, copy, actions = '') {
@@ -2135,6 +2177,12 @@ function pager(group, index, size, end) {
     <span class="muted">${index+1} of ${size}</span>
     <a class="btn primary" href="${next[0]}">${next[1]}${svg('next')}</a>
   </div>`
+}
+
+function deeper({ label, sections }) {
+  return `<details class="method"><summary><span>${esc(label)}</span></summary>
+    ${sections.map(({ text, snippet: source }) => `<p>${esc(text)}</p>${snippet(source)}`).join('')}
+  </details>`
 }
 
 function map(group, index) {
@@ -2179,6 +2227,7 @@ function map(group, index) {
         <p class="muted">${esc(page.note)}</p>
         <p><strong>Why this way?</strong> ${esc(page.why)}</p>
         ${!walking && page.reject ? `<p><strong>Tradeoff</strong> · ${esc(page.reject)}</p>` : ''}
+        ${page.deeper ? deeper(page.deeper) : ''}
         ${walking ? '' : progress}
       </article>
     </div>`

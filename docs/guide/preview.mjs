@@ -51,13 +51,17 @@ async function inspect(width, height, thorough) {
   assert(await page.locator('#content').evaluate(el=>el===document.activeElement))
   await visit('system/2')
   await check('plan',true)
+  await page.locator('.method summary').click()
+  assert.equal(await page.locator('.method pre').count(),4)
+  await check('ranking',thorough)
 
   if (thorough) {
     for (let i=0; i<9; i++) {
       await visit('system/'+i)
       await check('module-'+i)
-      assert(await page.locator('.source a').count())
-      assert(await page.locator('.inspect pre').textContent())
+      const code = await page.locator('.inspect pre').allTextContents()
+      assert(code.length > 0 && code.every(text => text.trim().length > 0))
+      assert.equal(await page.locator('.source a[href*="#L"]').count(),code.length)
     }
     for (const flow of ['test','sensor','cli']) {
       await visit(flow+'/0')

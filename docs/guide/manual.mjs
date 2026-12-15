@@ -3,6 +3,7 @@ export function manual(excerpt) {
   const app = 'desktop/src/app.ts'
   const bridge = 'desktop/src/bridge.ts'
   const plan = 'native/src/plan.rs'
+  const evidence = 'native/src/plan/evidence.rs'
   const session = 'native/src/session.rs'
   const shell = 'desktop/src-tauri/src/main.rs'
   const history = 'native/src/history.rs'
@@ -32,7 +33,28 @@ export function manual(excerpt) {
       why: 'The planner estimates space for weights, context and working buffers, then leaves room for other apps. Changing the context changes the budget.',
       reject: 'Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.',
       snippet: excerpt(plan, 'let machine = gauge_sensors::sample(root)', 6),
-      note: 'The choose function returns a proposal. Only a completed test can supply a new measurement.'
+      note: 'The choose function returns a proposal. Only a completed test can supply a new measurement.',
+      deeper: {
+        label: 'How one model wins the recommendation',
+        sections: [
+          {
+            text: 'First compare whether the setups can run. Then put passed checks ahead of unknowns, and unknowns ahead of failures. A fast result cannot make a failed check disappear.',
+            snippet: excerpt(evidence, '        a.blocked', 'Priority::Balanced =>')
+          },
+          {
+            text: 'Balanced breaks ties by preferring local files, then comparable speed evidence, then full placement on the selected device. Each comparison only matters if every previous one tied.',
+            snippet: excerpt(evidence, '        a.installed', 'self.bytes.cmp(&other.bytes)')
+          },
+          {
+            text: 'An old rate can be useful to see on Home. Ranking by speed requires a matching setup and the same detected app categories. A different runtime, cache or context can change the rate.',
+            snippet: excerpt(evidence, 'let matching = runs.iter()', '.map_or(0.0')
+          },
+          {
+            text: 'The first test duration is an allowance. It uses assumptions about disk speed, startup and token generation before a matching elapsed time exists. It excludes download time.',
+            snippet: excerpt('desktop/src/prediction.ts', 'const bytes = s.model.files.reduce', 'const seconds =')
+          }
+        ]
+      }
     },
     {
       id: 'screen', label: 'Desktop', title: 'Click “Test this model”',
@@ -135,7 +157,7 @@ export function manual(excerpt) {
       what: 'The speed probe asks the model to explain how a bicycle turns. It caps the reply and requests a fresh prompt evaluation.',
       why: 'Holding the prompt and generation settings fixed makes a repeat easier to interpret. Different tokenizers may still break the text into different pieces.',
       snippet: excerpt(session, 'let answer = server.stream(', 6),
-      note: 'The cap limits generated tokens. It does not guarantee that the model will finish the explanation or give a correct one.'
+      note: 'The message uses an OpenAI-compatible format. It goes to llama.cpp on this PC. The token cap limits the reply and cannot guarantee a complete explanation.'
     },
     runtime,
     {

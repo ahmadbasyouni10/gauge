@@ -73,7 +73,12 @@ nav a[aria-current]::after { content: ""; position: absolute; bottom: -1px; left
 .map-head .label { color: var(--second) }
 .map-head a { color: var(--second); display: inline-flex; align-items: center; margin-block: -12px; min-height: 44px }
 .reading-list { font-size: var(--body); margin: 20px 12px; line-height: 1.8 }
-.experiment summary { justify-content: start; text-decoration: underline; text-underline-offset: 4px; text-align: left }
+.method summary::before { content: "+"; font-size: 1.25rem; min-width: 16px }
+.method[open] summary::before { content: "−" }
+.method p { margin-block: 12px }
+.method figure + p { margin-top: 24px }
+.method summary,.experiment summary { justify-content: start; text-align: left }
+.method summary span,.experiment summary { text-decoration: underline; text-underline-offset: 4px }
 .experiment details[open] summary { margin-bottom: 4px }
 .experiment details pre { background: var(--bar); margin-block: 12px; border-radius: 6px }
 .map-head span:last-child { text-align: right }

@@ -19,7 +19,7 @@ function snippet({ file, line, code }) {
   const text = code.split('\n').map(s=>s.slice(indent)).join('\n')
   return `<figure class="inspect">
     <figcaption class="source">${link(file + '#L' + line, file)}<span>${lines}</span></figcaption>
-    <pre>${esc(text)}</pre></figure>`
+    <pre>${esc(text).replace(/(?<=[\w)])\.(?=[a-z_])/gi, '<wbr>.')}</pre></figure>`
 }
 
 function title(name, copy, actions = '') {
@@ -34,6 +34,12 @@ function pager(group, index, size, end) {
     <span class="muted">${index+1} of ${size}</span>
     <a class="btn primary" href="${next[0]}">${next[1]}${svg('next')}</a>
   </div>`
+}
+
+function deeper({ label, sections }) {
+  return `<details class="method"><summary><span>${esc(label)}</span></summary>
+    ${sections.map(({ text, snippet: source }) => `<p>${esc(text)}</p>${snippet(source)}`).join('')}
+  </details>`
 }
 
 function map(group, index) {
@@ -78,6 +84,7 @@ function map(group, index) {
         <p class="muted">${esc(page.note)}</p>
         <p><strong>Why this way?</strong> ${esc(page.why)}</p>
         ${!walking && page.reject ? `<p><strong>Tradeoff</strong> · ${esc(page.reject)}</p>` : ''}
+        ${page.deeper ? deeper(page.deeper) : ''}
         ${walking ? '' : progress}
       </article>
     </div>`
