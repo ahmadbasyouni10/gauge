@@ -89,6 +89,15 @@ impl History {
         Ok(())
     }
 
+    pub(crate) fn recent_studies(&self) -> Result<Vec<String>> {
+        let mut stmt = self.0.prepare(
+            "SELECT id FROM studies WHERE local=1 ORDER BY recorded_at DESC, id DESC LIMIT 20",
+        )?;
+        Ok(stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn studies(&self) -> Result<Vec<Summary>> {
         let mut stmt = self.0.prepare(
             "SELECT id,recorded_at,local,tasks,attempts FROM studies

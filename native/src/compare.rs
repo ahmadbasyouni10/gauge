@@ -3,6 +3,7 @@
 //! Linux clients and held-out graders. No code from an imported study runs.
 mod adapter;
 mod conditions;
+pub mod edit;
 mod protocol;
 mod recipe;
 
@@ -63,7 +64,9 @@ struct Study<'a> {
     recipe: &'a Recipe,
     root: &'a Path,
     catalog: &'a Catalog,
-    options: &'a Options,
+    allow_mapped: bool,
+    working_set_mib: Option<u32>,
+    cancel: &'a std::sync::atomic::AtomicBool,
 }
 
 fn save(dir: &Path, name: &str, data: &impl serde::Serialize) -> Result<()> {
@@ -76,7 +79,7 @@ fn save(dir: &Path, name: &str, data: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
-fn verify(h: &Home, library: &Library) -> Result<Launch> {
+fn verify(h: &Home, library: &Library, cancel: &std::sync::atomic::AtomicBool) -> Result<Launch> {
     if h.setup.model.files.len() > 1 {
         let files = library.paths(&h.setup.model);
         ensure!(
@@ -84,7 +87,7 @@ fn verify(h: &Home, library: &Library) -> Result<Launch> {
             "The selected split layout does not match the file list."
         );
     }
-    session::installed_launch(library, &h.setup)
+    session::installed_launch(library, &h.setup, cancel)
 }
 
 impl Study<'_> {
@@ -93,9 +96,7 @@ impl Study<'_> {
         for pick in &self.recipe.models {
             let (h, _) = self.recipe.settings(self.root, pick)?;
             let s = &h.setup;
-            let problem = admit(&h, self.options.allow_mapped)
-                .err()
-                .map(|e| e.to_string());
+            let problem = admit(&h, self.allow_mapped).err().map(|e| e.to_string());
             files.push(json!({
                 "id":pick.id,"title":s.model.title,"quant":s.model.quant,
                 "bytes":s.model.bytes(),"installed":s.installed,"build":s.runtime_id,
@@ -108,7 +109,7 @@ impl Study<'_> {
             "models":files,"tasks":self.recipe.tasks,"clients":self.recipe.clients,
             "context":self.recipe.context,"threads":self.recipe.threads,"cache":"q8_0",
             "rounds":self.recipe.rounds,"attempts":self.recipe.attempts(),
-            "workingSetMiB":self.options.working_set_mib,"downloadBytes":0,"clientTimeLimitSeconds":self.recipe.attempts()*180,
+            "workingSetMiB":self.working_set_mib,"downloadBytes":0,"clientTimeLimitSeconds":self.recipe.attempts()*180,
             "scope":"Loading, file verification and grading take extra time. No study started."
         }))
     }
@@ -121,14 +122,14 @@ impl Study<'_> {
         );
         ensure!(!folder.try_exists()?, "Choose a new results directory.");
         let (h, lib) = self.recipe.settings(self.root, &self.recipe.models[0])?;
-        admit(&h, self.options.allow_mapped)?;
+        admit(&h, self.allow_mapped)?;
         let host = &h.machine;
-        let probe = verify(&h, &lib)?;
+        let probe = verify(&h, &lib, self.cancel)?;
         let device = select_device(&probe, process::interruption())?;
         let config = self.recipe.config(self.catalog, host, &h.setup, &device)?;
         for pick in &self.recipe.models[1..] {
             let (candidate, _) = self.recipe.settings(self.root, pick)?;
-            admit(&candidate, self.options.allow_mapped)?;
+            admit(&candidate, self.allow_mapped)?;
             same_backend(&h, &candidate)?;
         }
         let mut dir = fs::DirBuilder::new();
@@ -143,14 +144,14 @@ impl Study<'_> {
             .context("Cannot create a new private results directory.")?;
         let request = |op: &str| json!({"action":op,"directory":folder,"config":config});
         eprintln!("Checking the isolated clients and grader.");
-        adapter.invoke(None, request("prepare"), 300, || Ok(()))?;
+        adapter.invoke(None, request("prepare"), 300, self.cancel, || Ok(()))?;
         let mut blocks = vec![];
         for (round, pick) in self.recipe.order() {
             eprintln!(
                 "Round {round}/{} · {} · verifying files",
                 self.recipe.rounds, pick.id
             );
-            let block = self.block(adapter, &h, &device, pick, round, request("block"))?;
+            let (block, _) = self.block(adapter, &h, &device, pick, round, request("block"))?;
             save(
                 folder,
                 &format!("{}-r{round}/measurements.json", pick.id),
@@ -159,7 +160,7 @@ impl Study<'_> {
             blocks.push(block);
         }
         process::check_cancel()?;
-        adapter.invoke(None, request("pack"), 120, || Ok(()))?;
+        adapter.invoke(None, request("pack"), 120, self.cancel, || Ok(()))?;
         let (study, digest) = studies::read(&folder.join("coding.json"), self.catalog)?;
         self.recipe.confirm(&study, &blocks, &device)?;
         let stamp = Receipt {
@@ -172,7 +173,7 @@ impl Study<'_> {
             device,
             threads: self.recipe.threads,
             blocks,
-            working_set_mib: self.options.working_set_mib,
+            working_set_mib: self.working_set_mib,
             protocol: adapter.protocol.clone(),
         };
         save(folder, "conditions.json", &stamp)?;
@@ -191,19 +192,18 @@ impl Study<'_> {
         pick: &Pick,
         round: u32,
         mut request: Value,
-    ) -> Result<Block> {
+    ) -> Result<(Block, Vec<u8>)> {
         let (h, lib) = self.recipe.settings(self.root, pick)?;
-        admit(&h, self.options.allow_mapped)?;
+        admit(&h, self.allow_mapped)?;
         same_backend(initial, &h)?;
-        let spec = verify(&h, &lib)?;
+        let spec = verify(&h, &lib, self.cancel)?;
         let (fresh, _) = self.recipe.settings(self.root, pick)?;
-        admit(&fresh, self.options.allow_mapped)?;
+        admit(&fresh, self.allow_mapped)?;
         same_backend(initial, &fresh)?;
         let mut record = Block::new(&fresh.machine, &h.setup, round)?;
         let sample = RefCell::new(&mut record);
         let start = Instant::now();
         let resident = self
-            .options
             .working_set_mib
             .map(|n| usize::try_from(u64::from(n) * crate::plan::MIB))
             .transpose()?;
@@ -216,7 +216,7 @@ impl Study<'_> {
                 "Leave at least 2 GiB available above the server's working set."
             );
         }
-        let mut server = start_study(&spec, process::interruption(), resident, &|event| {
+        let mut server = start_study(&spec, self.cancel, resident, &|event| {
             let mut b = sample.borrow_mut();
             match event {
                 Event::Placement {
@@ -256,20 +256,28 @@ impl Study<'_> {
             );
         }
         request["model"] = json!(pick.id);
-        request["round"] = json!(round);
+        let editing = request["action"] == "edit";
+        if !editing {
+            request["round"] = json!(round);
+        }
         let read = || gauge_sensors::sample(self.root);
         let mut watch = || record.observe(&initial.machine, &read(), &h.setup);
         watch()?;
         let attempts = self.recipe.tasks.len() * self.recipe.clients.len();
-        adapter.invoke(
+        let response = adapter.invoke(
             Some(&mut server),
             request,
-            attempts as u64 * 230 + 45,
+            if editing {
+                460
+            } else {
+                attempts as u64 * 230 + 45
+            },
+            self.cancel,
             &mut watch,
         )?;
         watch()?;
         drop(server);
-        Ok(record)
+        Ok((record, response))
     }
 }
 
@@ -284,6 +292,67 @@ fn same_backend(first: &Home, next: &Home) -> Result<()> {
     Ok(())
 }
 
+#[derive(serde::Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Comparison {
+    pub report: studies::Report,
+    pub advice: crate::coding_advice::Advice,
+    pub clients: bool,
+    pub mapped: bool,
+    pub blocked: Option<String>,
+}
+
+/// Keep unrelated task suites, imports, different machines and incomplete
+/// receipts out of Home. They remain available by ID in the CLI.
+pub(crate) fn latest(
+    root: &Path,
+    machine: &gauge_sensors::Machine,
+    clients: bool,
+) -> Result<Option<Comparison>> {
+    let history = History::open(root)?;
+    let ids = history.recent_studies()?;
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let catalog = Catalog::bundled()?;
+    for id in ids {
+        let Ok(Some(report)) = history.study(&id) else {
+            continue;
+        };
+        let advice = crate::coding_advice::advise(&report, machine, &catalog);
+        if !advice.comparable || !advice.same_machine {
+            continue;
+        }
+        let mut mapped = false;
+        let mut blocked = None;
+        if let Some(index) = advice.pick {
+            let row = &report.study.rows[index];
+            let placement = crate::plan::placement(
+                machine,
+                catalog.get(&row.model_id)?,
+                &crate::plan::Choices {
+                    context: report.study.context,
+                    ..Default::default()
+                },
+                Some(row.layers),
+            );
+            mapped = row.cpu_experts > 0
+                && matches!(placement.blocked.as_deref(), Some("gpu" | "memory"));
+            if !mapped {
+                blocked = placement.blocked
+            }
+        }
+        return Ok(Some(Comparison {
+            report,
+            advice,
+            clients,
+            mapped,
+            blocked,
+        }));
+    }
+    Ok(None)
+}
+
 pub fn compare(options: Options) -> Result<Value> {
     ensure!(
         options.working_set_mib.is_none() || cfg!(windows),
@@ -296,7 +365,9 @@ pub fn compare(options: Options) -> Result<Value> {
         recipe: &recipe,
         root: &root,
         catalog: &catalog,
-        options: &options,
+        allow_mapped: options.allow_mapped,
+        working_set_mib: options.working_set_mib,
+        cancel: process::interruption(),
     };
     if !options.execute {
         return study.preview();

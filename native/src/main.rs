@@ -29,6 +29,8 @@ struct Cli {
 enum Command {
     /// Compare installed models with isolated coding clients on Linux or Windows with WSL.
     Compare(gauge_local::compare::Options),
+    /// Ask the measured coding setup for a single ungraded change. No files are edited.
+    Edit(gauge_local::compare::edit::Options),
     /// List coding studies, open one, or import a report as unverified evidence.
     Studies {
         #[arg(long, conflicts_with = "import")]
@@ -211,6 +213,7 @@ impl Workload {
 fn execute(command: Command) -> Result<Value> {
     match command {
         Command::Compare(options) => gauge_local::compare::compare(options),
+        Command::Edit(options) => gauge_local::compare::edit::run(options),
         Command::Studies { id, import } => {
             let root = gauge_local::library::app_dir()?;
             let db = gauge_local::history::History::open(&root)?;
@@ -239,7 +242,7 @@ fn execute(command: Command) -> Result<Value> {
                 context,
                 ..Default::default()
             };
-            let (home, _) = gauge_local::plan::build(&root, &opts)?;
+            let home = gauge_local::plan::recommend(&root, &opts, false)?;
             Ok(serde_json::to_value(home)?)
         }
         Command::Test {

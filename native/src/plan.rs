@@ -126,6 +126,8 @@ pub struct Home {
     pub catalog_date: String,
     pub history: Vec<Run>,
     pub projection: Projection,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coding: Option<crate::compare::Comparison>,
 }
 
 pub(crate) fn reading<'a>(machine: &'a Machine, name: &str, backend: &str) -> Option<&'a Gpu> {
@@ -209,6 +211,14 @@ pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
     let history = db.list()?;
     let home = choose(machine, &catalog, &lib, history, choices)?;
     Ok((home, lib))
+}
+
+/// Only a user-facing recommendation reads coding studies. Internal
+/// preflight and slider queries need no reports or secondary file lookups.
+pub fn recommend(root: &Path, choices: &Choices, clients: bool) -> Result<Home> {
+    let (mut h, _) = build(root, choices)?;
+    h.coding = crate::compare::latest(root, &h.machine, clients)?;
+    Ok(h)
 }
 
 fn choose(
@@ -303,6 +313,7 @@ fn select(
         .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?
         .setup;
     Ok(Home {
+        coding: None,
         projection: Projection::new(&machine, cat, choices, &setup.model, &evidence),
         machine,
         setup,

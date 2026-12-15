@@ -13,6 +13,7 @@ use std::{path::PathBuf, time::Duration};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+mod coding;
 mod display;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,7 @@ enum Smoke {
 struct Desktop {
     profile: Result<PathBuf, String>,
     worker: Controller,
+    access: coding::Access,
     smoke: Smoke,
     measurement: Option<Measurement>,
 }
@@ -107,10 +109,15 @@ async fn home(app: State<'_, Desktop>, choices: Choices) -> Result<Home, String>
     } else {
         choices
     };
+    let clients = app.access.enabled();
+    let smoke = app.smoke;
     tauri::async_runtime::spawn_blocking(move || {
-        plan::build(&dir, &choices)
-            .map(|(home, _)| home)
-            .map_err(|e| e.to_string())
+        if smoke != Smoke::Off {
+            return plan::build(&dir, &choices)
+                .map(|(home, _)| home)
+                .map_err(|e| e.to_string());
+        }
+        plan::recommend(&dir, &choices, clients).map_err(|e| e.to_string())
     })
     .await
     .map_err(|_| "The hardware check was interrupted.".to_string())?
@@ -199,6 +206,7 @@ fn status(app: State<'_, Desktop>) -> Status {
 
 #[tauri::command]
 fn stop(app: State<'_, Desktop>) {
+    app.access.stop();
     app.worker.stop()
 }
 
@@ -296,6 +304,7 @@ fn main() {
     let state = Desktop {
         profile: app_dir().map_err(|e| e.to_string()),
         worker: Controller::default(),
+        access: coding::Access::from_launch(),
         measurement,
         smoke,
     };
@@ -311,6 +320,7 @@ fn main() {
             send,
             rendered,
             choose_folder,
+            coding::suggest,
             replay,
             simulate
         ])
@@ -336,6 +346,7 @@ fn main() {
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
             ) {
                 let state = window.state::<Desktop>();
+                state.access.stop();
                 state.worker.stop();
                 if state.smoke != Smoke::Off
                     && let tauri::WindowEvent::CloseRequested { api, .. } = event

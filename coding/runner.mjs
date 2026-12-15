@@ -401,7 +401,7 @@ export async function runEdit(request, signal) {
     request.model.startsWith('gauge-') ||
     ['constructor', 'prototype'].includes(request.model) ||
     !['opencode', 'aider'].includes(client) ||
-    context !== 16384 ||
+    ![8192, 16384, 32768].includes(context) ||
     !validText(source, 4096) ||
     !validText(instruction, 600)
   )

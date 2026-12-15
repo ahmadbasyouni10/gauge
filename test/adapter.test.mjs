@@ -296,14 +296,14 @@ test('private edits use one stdin frame, no host writes or grading, and only the
     ({ type: 'function', function: { name } }))
   for (const method of ['writeFile', 'mkdir']) t.mock.method(fs, method, () => assert.fail(method))
   syncBuiltinESMExports()
-  for (const client of ['aider', 'opencode']) {
-    const result = await adapter({ ...request, client })
+  for (const context of [8192, 16384, 32768]) for (const client of ['aider', 'opencode']) {
+    const result = await adapter({ ...request, client, context })
     assert.deepEqual(result, { status: 'complete', text, calls: 1, wallMs: 20 })
     assert.deepEqual(observed.edits.at(-1), {
       options: { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] },
       msg: { source: request.source, instruction: request.instruction },
     })
-    assert.deepEqual(observed.launches.at(-1).slice(-4), ['edit', client, 'gauge-q35-9', '16384'])
+    assert.deepEqual(observed.launches.at(-1).slice(-4), ['edit', client, 'gauge-q35-9', String(context)])
     const { auth, body } = observed.requests.at(-1)
     assert.equal(auth, 'Bearer ' + key)
     assert.equal(body.model, alias)
@@ -313,7 +313,7 @@ test('private edits use one stdin frame, no host writes or grading, and only the
     assert.equal(body.seed, 42)
     assert.deepEqual(body.tools, client === 'opencode' ? observed.tools.slice(0, 2) : undefined)
   }
-  assert.equal(observed.checks.length, 2)
+  assert.equal(observed.checks.length, 6)
   assert.ok(observed.checks.every((args) => args.includes('--verify')))
   for (const arg of [...observed.launches, ...observed.checks].flat())
     for (const privateText of [alias, key, request.source, request.instruction, text])
@@ -329,7 +329,7 @@ test('private edits validate native fields and UTF-8 byte limits before contacti
     { instruction: '  ' }, { source: '\n' }, { source: 'a\0b' }, { instruction: 'a\0b' },
     { source: '\ud800' }, { instruction: '\udfff' }, { source: ['x'] }, { instruction: 1 },
     { model: '../model' }, { model: 'gauge-test' }, { model: 'a'.repeat(31) }, { model: ['x'] },
-    { client: 'other' }, { client: ['aider'] }, { context: 8192 }, { context: '16384' },
+    { client: 'other' }, { client: ['aider'] }, { context: 4096 }, { context: 8193 }, { context: 65536 }, { context: '16384' },
     { connection: null }, { connection: { ...connection, host: 'example.invalid' } },
     { directory: '/tmp' }, { files: ['snippet.mjs'] }, { draft: {} }, { budget: 9000 },
   ]) await assert.rejects(adapter({ ...request, ...patch }), /Invalid (JavaScript edit|private runtime)/)

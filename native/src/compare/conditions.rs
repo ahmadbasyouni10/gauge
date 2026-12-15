@@ -174,3 +174,38 @@ impl Block {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{catalog::Catalog, plan::Choices};
+
+    #[test]
+    fn admission_stops_for_a_new_game_second_engine_or_memory_pressure() {
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("../../../desktop/spec/recorded-splits.json"))
+                .unwrap();
+        let mut host: Machine = serde_json::from_value(data["machine"].clone()).unwrap();
+        host.apps = vec!["browser".into()];
+        let cat = Catalog::bundled().unwrap();
+        let setup = plan::placement(&host, cat.get("q35-9").unwrap(), &Choices::default(), None);
+        let mut live = host.clone();
+        let mut b = Block::new(&host, &setup, 1).unwrap();
+        assert!(b.observe(&host, &live, &setup).is_err());
+        live.apps.push("inference".into());
+        live.at += 1;
+        b.observe(&host, &live, &setup).unwrap();
+        for app in ["game", "another inference app", "rendering"] {
+            let mut changed = live.clone();
+            changed.apps.push(app.into());
+            assert!(b.observe(&host, &changed, &setup).is_err());
+        }
+        let mut missing = live.clone();
+        missing.unavailable = true;
+        b.observe(&host, &missing, &setup).unwrap();
+        b.observe(&host, &missing, &setup).unwrap();
+        assert!(b.observe(&host, &missing, &setup).is_err());
+        live.ram_available = Some(256 * MIB);
+        assert!(b.observe(&host, &live, &setup).is_err());
+    }
+}

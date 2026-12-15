@@ -303,12 +303,12 @@ pub fn lease(root: &Path) -> Result<File> {
     Ok(lock)
 }
 
-pub(crate) fn installed_launch(lib: &Library, s: &Setup) -> Result<Launch> {
+pub(crate) fn installed_launch(lib: &Library, s: &Setup, cancel: &AtomicBool) -> Result<Launch> {
     ensure!(
         s.installed && s.model_bytes == 0 && s.runtime_bytes == 0,
         "Install the verified model and runtime first."
     );
-    files(lib, s, &Progress::default(), crate::process::interruption())
+    files(lib, s, &Progress::default(), cancel)
 }
 
 fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<Launch> {

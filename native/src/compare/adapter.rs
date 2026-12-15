@@ -7,6 +7,10 @@ use gauge_runner::{
     process::{Deadline, Owned},
 };
 use serde_json::Value;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use std::{
     env,
     path::{Path, PathBuf},
@@ -95,29 +99,50 @@ impl Adapter {
         Ok(cmd)
     }
 
+    /// Only the private repair action returns a body. All study evidence
+    /// continues to come from the validated, complete study directory.
     pub fn invoke(
         &self,
         mut server: Option<&mut Server>,
         message: Value,
         timeout: u64,
+        cancel: &AtomicBool,
         mut check: impl FnMut() -> Result<()>,
-    ) -> Result<()> {
-        process::check_cancel()?;
+    ) -> Result<Vec<u8>> {
+        ensure!(!cancel.load(Ordering::Relaxed), "Cancelled.");
         self.check()?;
         let mut cmd = self.command()?;
+        let private = message["action"] == "edit";
+        if private {
+            cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+        }
         let mut adapter = match server.as_ref() {
             Some(s) => s.study_adapter(&mut cmd, message)?,
             None => Owned::with_input(&mut cmd, &serde_json::to_vec(&message)?)?,
         };
+        const LIMIT: usize = 128 * 1024;
+        let result = if let Some(pipe) = adapter.child.stdout.take() {
+            let (tx, rx) = mpsc::sync_channel(1);
+            thread::Builder::new().spawn(move || {
+                let _ = tx.send(process::collect(pipe, LIMIT));
+            })?;
+            Some(rx)
+        } else {
+            None
+        };
         let clock = Deadline::seconds(timeout);
         let mut last = Instant::now();
         loop {
-            process::check_cancel()?;
+            ensure!(!cancel.load(Ordering::Relaxed), "Cancelled.");
             clock.check()?;
             if let Some(s) = server.as_mut() {
                 ensure!(s.alive(), "The study server stopped unexpectedly.");
             }
             if let Some(status) = adapter.child.try_wait()? {
+                ensure!(
+                    !private || status.success(),
+                    "The isolated client stopped before returning a suggestion."
+                );
                 ensure!(
                     status.success(),
                     "The coding adapter stopped ({status}). The incomplete study cannot be ranked."
@@ -130,6 +155,16 @@ impl Adapter {
             }
             thread::sleep(Duration::from_millis(80));
         }
-        self.check()
+        self.check()?;
+        if let Some(rx) = result {
+            let data = rx.recv_timeout(Duration::from_secs(2))??;
+            ensure!(
+                data.len() <= LIMIT,
+                "The isolated client returned too much data."
+            );
+            Ok(data)
+        } else {
+            Ok(vec![])
+        }
     }
 }
