@@ -67,6 +67,10 @@ test('hardware, model, protocol, freshness, trace and app changes invalidate the
   ]) assert.throws(() => review(patch), JSON.stringify(patch))
   assert.throws(() => validate(plan, 0, example(1), {start:100,end:1100}))
   assert.throws(() => review({trace:{...example(1).trace, deltaMs:[405,376]}}))
+  const reported = (gpuLayers,totalLayers) => review({trace:{...example(1).trace, placement:{gpuLayers,totalLayers}}})
+  assert.throws(() => reported(31,33), /different layer split/)
+  assert.throws(() => reported(33,32), /different layer split/)
+  reported(33,33)
   review({apps:['voice chat','browser']})
 })
 

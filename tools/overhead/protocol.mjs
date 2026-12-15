@@ -71,5 +71,9 @@ export function validate(plan, i, run, {start, end}, reference) {
       Array.isArray(t.deltaMs) && t.deltaMs.length > 0 &&
       t.deltaMs.every((ms, j) => integer(ms) && ms >= t.promptMs && ms <= t.doneMs && (!j || ms >= t.deltaMs[j-1])),
       'Desktop trace missing or incomplete.')
+    if (t.placement != null) {
+      check(t.placement.gpuLayers === run.layers && integer(t.placement.totalLayers) &&
+        run.layers <= t.placement.totalLayers, 'The loader reported a different layer split.')
+    }
   }
 }

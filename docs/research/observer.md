@@ -11,12 +11,12 @@ On one RTX 3060, the installed Gauge window with replay recording slowed generat
 
 ## What ran
 
-The same installed Windows package supplied both executables. Each run started a new llama.cpp b13171 CUDA server with Qwen3.5 9B Q4_K_M, all 33 layers on the GPU, F16 cache, 4,096 context and eight CPU threads. Each prompt had 45 tokens. Each response had 128. Work started with a warmup in each mode. The 20 blocks of four launches followed the fixed order from 05:46 to 06:04 UTC. All scheduled runs completed. A second read of the local receipts reproduced the summary.
+The same installed Windows package supplied both executables. Each run started a new llama.cpp b13171 CUDA server with Qwen3.5 9B Q4_K_M, 33 GPU layers requested, F16 cache, 4,096 context and eight CPU threads. Each prompt had 45 tokens. Each response had 128. Work started with a warmup in each mode. The 20 blocks of four launches followed the fixed order from 05:46 to 06:04 UTC. All scheduled runs completed. The loader reported 33 of 33 layers on the GPU for all 41 desktop launches, including the warmup. The CLI intentionally kept loader reporting off. A second read of the local receipts reproduced the summary.
 
 The desktop started from Home and used the normal test control. Its simple progress view, polling, stream metadata, placement logs and sensor sampling are included together. Chat, the full animated instrument, playback and X-ray are outside this comparison. The rate measures generation, excluding launch, verification, prompt processing and first-token latency.
 
 ## What can change the answer
 
-The browser category remained present. Other development work continued, including software-rendered UI checks. App detection cannot tell two browser workloads apart. End temperatures ranged from 56 to 65 °C in timed runs. Some individual blocks exceeded one percent. The interval applies to the average paired log difference for this session. It cannot rule out drift between blocks, other hardware behaving differently or later code changing the cost.
+The browser category remained present. Other development work continued, including software-rendered UI checks. App detection cannot tell two browser workloads apart. End temperatures ranged from 56 to 65 °C in timed runs. Three of the 20 blocks exceeded one percent. The interval applies to the average paired log difference for this session. It cannot rule out drift between blocks, other hardware behaving differently or later code changing the cost.
 
 The [protocol](overhead-protocol.md) explains how to repeat the study in a separate profile. The public summary contains timestamps, hashes, categories, settings and rates. Raw launch reports stay on the machine and out of recommendation history.
