@@ -224,7 +224,9 @@ export function manual(excerpt, example) {
       note: 'The following checks also compare download origins, reject a busy machine and enforce free space.',
       deeper: {label: 'Why disk and download costs can differ', sections:[
         {text: 'A partial download already uses some disk space. The publisher may ignore a resume request and send the entire file. The download limit stays high while the extra disk allowance shrinks.', snippet: excerpt(plan, 'setup.resumable_bytes =', 'check_disk(&mut setup')},
-        {text: 'Gauge compares the approved sources and engine download size. Even if the same filename exists on a different host, a changed URL needs another review.',snippet:excerpt(session, 's.local_copy_bytes <= self.local_copy_bytes', 's.runtime_bytes <= self.runtime_bytes')}
+        {text: 'Gauge compares the approved sources and engine download size. Even if the same filename exists on a different host, a changed URL needs another review.',snippet:excerpt(session, 's.local_copy_bytes <= self.local_copy_bytes', 's.runtime_bytes <= self.runtime_bytes')},
+        {text: 'If a failed setup still fits and needs no download, Home can offer a review beside the next candidate. The planner checks the model and engine are both present and uses the failure for the selected job.',snippet:excerpt(plan,'let file = others','proofs.remove(&file.model.id)')},
+        {text: 'Clicking Review asks for a fresh quote. The window compares the ordered file hashes again. If a copy has gone missing, review stops here and no test starts.',snippet:excerpt(app,'if (expected && !matchesFile', 'showOffer(h,!restoreFocus')}
       ]}
     },
     {
@@ -234,7 +236,7 @@ export function manual(excerpt, example) {
       snippet: excerpt('native/src/session/activity.rs', 'pub(super) fn check_game', 'self.check()'),
       note: 'A stop during testing discards that incomplete measurement. Saving an already completed result is a short, non-interruptible step. An automatic chat interruption leaves text in the window to copy.',
       deeper: {label:'What happens to a draft?', sections:[
-        {text:'An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.',snippet:excerpt(app,'const field = form.querySelector(\'textarea\')!', 'form.prepend(label)')},
+        {text:'An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.',snippet:excerpt(app,'field.hidden = !field.value', 'form.prepend(label)', -2)},
         {text:'When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.',snippet:excerpt(app,"case 'cancel': {",'await poll(turn, job)')},
         {text:'If a request to launch is still in transit, the first stop can reach an idle worker. Ask it to stop immediately, then confirm again after the launch request settles. Only then check the actual worker status.',snippet:excerpt(app,'async function stopWorker(', '  await api.stop()')}
       ]}

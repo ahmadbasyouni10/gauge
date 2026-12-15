@@ -21,8 +21,9 @@ export function openChatPath(excerpt) {
       note: 'The turn number also changes when you leave the conversation. A late response then belongs to an older screen.',
       why: 'The worker might already be answering. An automatic retry could ask the same question twice.',
       deeper: {label: 'Match the reply on both sides', sections: [
+        {text: 'Pasting 4,602 characters used to drop the last 602. The window now keeps the whole draft and counts Unicode code points after trimming outer whitespace, just as the Rust worker does. A character like 𐐀 takes two JavaScript string positions but only one place in this limit. The model has a separate limit in tokens.', snippet: excerpt(app,'Match Rust str::trim','draftWarning(field, problem, extra > 0)')},
         {text: 'Rust accepts a new number only when the worker is ready. It clears the previous output and updates the number under the same lock.', snippet: excerpt(session, 'let mut state = t.progress.lock()', 'state.reply_id = Some(reply_id)')},
-        {text: 'The window checks both partial and complete replies. If delivery is uncertain, Gauge says so and leaves the choice to you.', snippet: excerpt(app, "case 'ready':", "reply(state.output, false)")}
+        {text: 'The window checks both partial and complete replies. If delivery is uncertain, Gauge says so and leaves the choice to you.', snippet: excerpt(app, "case 'ready':", "break")}
       ]}
     },
     {
@@ -44,7 +45,7 @@ export function openChatPath(excerpt) {
       note: 'If the model stops halfway through a code block, the unfinished example still appears as code.',
       why: 'An example image tag should stay visible as code. Treating it as part of the page could make the browser request an image.',
       deeper: {label: 'How partial answers reach the screen', sections: [
-        {text: 'The same renderer draws each update. The window announces the finished reply once. A delivery notice has Gauge’s name on it.', snippet: excerpt(app, 'if (done) {', "else partial.textContent = 'Reading…'")},
+        {text: 'The same renderer draws each update. The window announces the finished reply once. A delivery notice has Gauge’s name on it.', snippet: excerpt(app, 'Announce the completed answer once', "else partial.textContent = 'Reading…'", -1)},
         {text: 'For inline formatting, the renderer chooses emphasis or code. It inserts the surrounding words as plain text.', snippet: excerpt(message, 'function inline(parent:', 'parent.appendChild(document.createTextNode(text.slice(end)))')}
       ]}
     },
