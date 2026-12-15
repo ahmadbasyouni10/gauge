@@ -1,4 +1,5 @@
 import { supportsText } from '../web/library.mjs'
+import { providerSession } from './provider-session.mjs'
 
 const minute = 60_000
 const day = 24 * 60 * minute
@@ -171,19 +172,17 @@ function retryTime(headers) {
   return time > now ? Math.min(now + day, time) : now + minute
 }
 
-const cache = new Map()
-const cooldown = new Map()
-const pending = new Map()
+const dashboard = providerSession()
 const maxConcurrent = 4
 
-function cachedPage(key, maxAge) {
+function cachedPage(cache, key, maxAge) {
   const entry = cache.get(key)
   const age = entry ? Date.now() - Date.parse(entry.fetchedAt) : Infinity
   return age >= 0 && age < maxAge ? entry : null
 }
 
-function fallback(feed, key, warning, retryAt = null) {
-  const previous = cachedPage(key, day)
+function fallback(cache, feed, key, warning, retryAt = null) {
+  const previous = cachedPage(cache, key, day)
   return {
     ...feed,
     items: [],
@@ -197,10 +196,11 @@ function fallback(feed, key, warning, retryAt = null) {
   }
 }
 
-function limited(feed, key) {
+function limited({ cache, cooldown }, feed, key) {
   const until = cooldown.get(feed.source)
   const seconds = Math.max(1, Math.ceil((until - Date.now()) / 1000))
   return fallback(
+    cache,
     feed,
     key,
     `${feed.source} search rate limit reached. Retry in ${seconds}s.`,
@@ -208,11 +208,12 @@ function limited(feed, key) {
   )
 }
 
-async function refresh(url, feed, key, controller) {
+async function refresh(session, url, feed, key, controller) {
+  const { cache, cooldown, send = fetch } = session
   const timeout = AbortSignal.timeout(10_000)
   const signal = AbortSignal.any([timeout, controller.signal])
   try {
-    const response = await fetch(url, {
+    const response = await send(url, {
       signal,
       credentials: 'omit',
       redirect: 'error',
@@ -231,9 +232,9 @@ async function refresh(url, feed, key, controller) {
       ) {
         const until = Math.max(cooldown.get(feed.source) ?? 0, retryTime(response.headers))
         cooldown.set(feed.source, until)
-        return limited(feed, key)
+        return limited(session, feed, key)
       }
-      return fallback(feed, key, feed.source + ' search returned HTTP ' + response.status + '.')
+      return fallback(cache, feed, key, feed.source + ' search returned HTTP ' + response.status + '.')
     }
     const page = normalize(await readPage(response), feed)
     signal.throwIfAborted()
@@ -253,6 +254,7 @@ async function refresh(url, feed, key, controller) {
     return result
   } catch {
     return fallback(
+      cache,
       feed,
       key,
       feed.source +
@@ -262,7 +264,7 @@ async function refresh(url, feed, key, controller) {
 }
 
 // A caller owns its wait. Only the last cancellation should stop the shared fetch.
-function subscribe(key, job, signal) {
+function subscribe(pending, key, job, signal) {
   job.waiters++
   if (!signal) return job.promise
   const cancelled = Promise.withResolvers()
@@ -280,24 +282,25 @@ function subscribe(key, job, signal) {
   )
 }
 
-export async function discoverFeed(input, { signal } = {}) {
+export async function discoverFeed(input, { signal, session = dashboard } = {}) {
+  const { cache, cooldown, pending } = session
   const { url, ...feed } = requestFor(input)
   signal?.throwIfAborted()
   const key = JSON.stringify([feed.kind, feed.sort, feed.query])
-  const fresh = cachedPage(key, 5 * minute)
+  const fresh = cachedPage(cache, key, 5 * minute)
   if (fresh) return { ...structuredClone(fresh), cached: true }
   let job = pending.get(key)
   if (!job) {
-    if (cooldown.get(feed.source) > Date.now()) return structuredClone(limited(feed, key))
+    if (cooldown.get(feed.source) > Date.now()) return structuredClone(limited(session, feed, key))
     if (pending.size >= maxConcurrent)
       return structuredClone(
-        fallback(feed, key, 'Several searches are in progress. Retry in a few seconds.'),
+        fallback(cache, feed, key, 'Several searches are in progress. Retry in a few seconds.'),
       )
     job = { controller: new AbortController(), waiters: 0 }
     pending.set(key, job)
-    job.promise = refresh(url, feed, key, job.controller).finally(() => {
+    job.promise = refresh(session, url, feed, key, job.controller).finally(() => {
       if (pending.get(key) === job) pending.delete(key)
     })
   }
-  return structuredClone(await subscribe(key, job, signal))
+  return structuredClone(await subscribe(pending, key, job, signal))
 }
