@@ -159,3 +159,9 @@ A pasted question belongs to the writer. Keep the whole draft, including the end
 The offline review gallery belongs beside the evidence. Each screen names its purpose, source and freshness. Reuse the guide type and graphite palette with a single amber selection. Name the image origin before the image. Distinguish simulated, recorded, installed and unreachable states. Never use a missing screenshot or a fixture as proof of a real result.
 
 A double click on a decision may land on a new button. Never let the second click start a job or a transfer. Honor the browser’s click count. Across replaced controls, also treat clicks within 8 CSS pixels and half a second as the same gesture. A deliberate keyboard activation works immediately. Stop stays available. A disconnected chat draft stays readable and selectable while sending is paused.
+
+## Before a large transfer
+
+Check the chosen engine and the device it can see before fetching any part of a model. Say which step is running. Keep the same 48 px stage heading, single explanation and Cancel control. Never claim the engine can load the file until it has actually loaded it. Checking the device cannot earn a verdict.
+
+When a graphics problem blocks that choice, lead to a fresh price for the same file on the computer’s processor. Explain that it may write more slowly. Reuse the existing error layout and 48 px action. On Home, keep the processor choice, memory estimate, transfer size and one primary action together. A review is never permission to start. Do not quietly change the job, file, runtime or selected device on a retry. Keep the previous result available. Do not offer this as a cure for a corrupt file, disk space, an interrupted download or a game.
