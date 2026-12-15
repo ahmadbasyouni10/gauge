@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zw89AHsEqkWOhRUHXLAFFpufg+WzDxJqCvUyDRrhbf8='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-117j4e0PP7lzyJZQ/cIdE98vKT6S+yTAufYY46uHIh4='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -640,7 +640,7 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 174,
+              "line": 176,
               "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${scope}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
             }
           },
@@ -818,7 +818,7 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 174,
+              "line": 176,
               "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${scope}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
             }
           },
@@ -1209,7 +1209,7 @@ const book = {
             "text": "The window turns the fraction back into a count for the selected level.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 243,
+              "line": 245,
               "code": "export function progress(h: Home, job: Status): string {\n  const fraction = job.fraction ?? 0\n  const count = tests[h.choices.level].count\n  if (job.stage === 'check') return `${Math.round(fraction * count)} of ${count} answers checked`"
             }
           }

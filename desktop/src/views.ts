@@ -92,7 +92,9 @@ function evidence(h: Home, next: boolean): string {
         <span><b>${rate(latest.decode)} tokens/s</b> · About ${writing(latest)} for 500 tokens</span></span>${icon('next')}</button>`
   }
   const other = !proof && r.checkLevel && !(isChat(level) && isChat(r.checkLevel)) && r.checkLevel !== level
-  const finding = other ? `${isChat(level)?'Chat':tests[level].title} answers haven’t been checked for this setup.` : summary(r)
+  const finding = !other || r.id === h.chatFailureId ? summary(r) :
+    changed ? 'The selected task hasn’t been checked with these settings.' :
+    `${isChat(level)?'Chat':tests[level].title} answers haven’t been checked for this setup.`
   if (detail && !h.noGoodChat && !warning) {
     return `${detail}<button class="evidence brief" data-action="record" data-id="${esc(r.id)}">
       <span><span>${stamp}</span><span><b>${pace}</b> · ${esc(finding)}</span></span>
