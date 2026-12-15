@@ -40,26 +40,26 @@ function slider(h: Home) {
   </div>`
 }
 
-export function machineView(h: Home, live: boolean) {
+export function machineView(h: Home, live: boolean, profile = '') {
   const {machine: m} = h
   const gpu = displayGpu(h)
-  return `<section class="inspector" data-live="${live}">
+  return `<section class="inspector" data-live="${live}" data-simulated="${!!profile}">
     <div class="toolbar">
       <div><button class="link" data-action="home">${icon('back')}Home</button>
-        <h1>${live ? 'This computer' : picker(h)}</h1>
+        <h1>${live ? (profile ? 'Simulated computer' : 'This computer') : picker(h)}</h1>
       </div>
       <div class="segments" role="group" aria-label="Memory view">
-        <button data-mode="live" aria-pressed="${live}">Live</button>
+        <button data-mode="live" aria-pressed="${live}">${profile ? 'Baseline' : 'Live'}</button>
         <button data-mode="preview" aria-pressed="${!live}">With model</button>
       </div>
     </div>
-    <div class="origin">${live ? 'Measured' : 'Estimated after loading'}<span id="basis">${live ? '' : 'From readings at '}${stamp(m.at)}</span></div>
+    <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated after loading'}<span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
     ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
-    ${live ? telemetry() : `<div class="controls">
+    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda') : `<div class="controls">
       ${slider(h)}
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>
-        <button class="primary" id="apply">Use setup</button>
+        ${profile ? '' : '<button class="primary" id="apply">Use setup</button>'}
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>
@@ -82,7 +82,7 @@ export class Inspector {
   private current: number
 
   constructor(private host: HTMLElement, private h: Home, readonly live: boolean,
-              swap: Switch, apply: (n: number | null) => void, tuning?: Tuning) {
+              swap: Switch, apply: (n: number | null) => void, tuning?: Tuning, readonly profile = '') {
     this.current = h.setup.layers
     const options = {signal:this.controller.signal}
     const video = host.querySelector<HTMLElement>('#video')
@@ -95,9 +95,11 @@ export class Inspector {
     const load = async (id: string | null, mode: boolean, focus: string) => {
       const turn = ++this.request
       this.status.textContent = 'Checking memory…'
+      if (this.range) this.range.disabled = true
       if (button) button.disabled = true
       try {
-        const next = await api.home({...h.choices, selected:id, layers:id === h.choices.selected ? h.choices.layers : null})
+        const inputs = {...h.choices, selected:id, layers:id === h.choices.selected ? h.choices.layers : null}
+        const next = await (this.profile ? api.simulate(this.profile,inputs) : api.home(inputs))
         if (turn === this.request) swap(next, mode, focus)
       } catch {
         if (turn !== this.request) return
@@ -136,8 +138,8 @@ export class Inspector {
     const {ram,gpu} = memory(h,p)
     const impulse = drag && max ? (n-this.current)/max : 0
     this.current = n
-    if (gpu) this.gpu?.read(gpu, impulse)
-    this.ram.read(ram, -impulse)
+    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse)
+    this.ram.read({...ram, sensor:null}, -impulse)
     if (this.range) {
       const description = layerNames(n,max)
       this.range.setAttribute('aria-valuetext', description)
@@ -151,19 +153,23 @@ export class Inspector {
     result.dataset.fault = String(!!p.blocked)
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
     const fit = h.projection.points.some(point => !point.blocked)
-    note.textContent = p.blocked ? !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
+    note.textContent = p.blocked === 'memoryUnknown' ? 'Free memory could not be read.'
+      : p.blocked ? !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
       ? 'Move toward the processor.' : 'Move toward the GPU.'
       : speed ? `${speed.measured ? 'Measured' : 'Estimated'} · ${time(speed.when, true)}`
-        : 'Test this split to measure it.'
-    const apply = this.host.querySelector<HTMLButtonElement>('#apply')!
-    apply.disabled = !!p.blocked
+        : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.' : 'Test this split to measure it.'
+    const apply = this.host.querySelector<HTMLButtonElement>('#apply')
+    if (apply) apply.disabled = !!p.blocked
     const f = h.setup.model
-    this.host.querySelector('#method')!.textContent = `${time(h.machine.at)} · The darker band is memory already used. The brighter band adds the model, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. The striped end stays free for other apps. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. We split the file by that count. Real layers vary in size. ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
+    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band adds the model, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Free space includes the striped reserve for other apps. Unreported memory is the difference between the total and the driver’s free and used readings. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. We split the file by that count. Real layers vary in size. ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
     this.host.querySelector('#speed-method')!.textContent = speed?.basis ?? 'Speed needs a matching test or two nearby tests of this file, engine, settings and desktop load.'
   }
 
   sample(machine: Machine) {
     if (!this.live) return
+    if (machine.unavailable) return this.stale()
+    this.gpu?.meter.pause(false)
+    this.ram.meter.pause(false)
     const h = {...this.h, machine}
     const {gpu,ram} = memory(h)
     this.ram.read(ram)
@@ -171,7 +177,7 @@ export class Inspector {
     const device = displayGpu(h)
     if (device) this.signal?.sample({...device, ms:machine.at})
     else this.signal?.plot([])
-    this.host.querySelector('#basis')!.innerHTML = stamp(machine.at)
+    if (!this.profile) this.host.querySelector('#basis')!.innerHTML = stamp(machine.at)
     this.status.textContent = ''
   }
 

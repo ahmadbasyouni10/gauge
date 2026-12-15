@@ -26,14 +26,18 @@ export function memory(h: Home, split?: Point) {
 export function capacity(v: Reading) {
   const {used, free, total, add = 0, reserve = 0} = v
   if (total === null || !total || used === null || used < 0 || used > total) return
-  const left = Math.min(total - used, free ?? total-used) - add
-  const deficit = Math.max(0, reserve-left)
-  const after = used + add
+  const reported = free != null && free >= 0 && free <= total ? free : null
+  const residual = reported === null ? 0 : total - used - reported
+  const left = reported === null ? null : reported - add
+  const deficit = left === null ? null : Math.max(0, reserve-left)
+  const accounted = Math.max(0, residual)
+  const allowed = Math.max(0, total - used - accounted)
+  const kept = Math.min(allowed, reserve)
   return {
-    label: `${(after/gib).toFixed(1)} / ${size(total)}`,
-    detail: deficit ? `${size(deficit)} over budget` : `${size(left)} free`,
-    fraction: used/total, addition: Math.min(1-used/total, add/total), reserve: reserve/total, deficit,
-    explanation: `${size(used)} in use${add ? ` + ${size(add)} estimated for the model. ${size(reserve)} kept free.` : '.'}`,
+    label: `${((used+add)/gib).toFixed(1)} / ${size(total)}`,
+    detail: left === null ? 'Free space unknown' : deficit ? `${size(deficit)} over budget` : `${size(left)} free`,
+    fraction: used/total, addition: Math.min(allowed-kept,add)/total, reserve: kept/total,
+    gap: accounted/total, residual, deficit,
   }
 }
 
@@ -52,7 +56,15 @@ export function rateAt(h: Home, n: number): Rate | undefined {
     const run = id && byId.get(id)
     return run && run.layers === i && run.decode > 0 && Number.isFinite(run.decode) ? run : undefined
   }
-  const at = (run: Run) => `${number(run.decode)} tokens/s with ${run.layers} layers on the GPU · ${time(run.at)}`
+  const at = (run: Run) => {
+    const summary = `${number(run.decode)} tokens/s with ${run.layers} layers on the GPU · ${time(run.at)}`
+    const previous = h.projection.points[run.layers]?.previous?.map(id => byId.get(id))
+      .filter((x): x is Run => !!x && x.decode > 0) || []
+    if (!previous.length) return summary
+    const rates = [run.decode,...previous.map(r => r.decode)]
+    const from = Math.min(...previous.map(r => r.at))
+    return `Latest test · ${summary}. ${rates.length} matching runs since ${time(from)} ranged from ${number(Math.min(...rates))} to ${number(Math.max(...rates))} tokens/s`
+  }
   const exact = read(n)
   if (exact) return {speed: exact.decode, measured:true, basis:at(exact), when:exact.at}
 

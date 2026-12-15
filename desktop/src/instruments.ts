@@ -19,14 +19,20 @@ export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
       <figcaption><span>${role}</span><strong>${esc(name)}</strong></figcaption>
       <div class="stage-plate">${assembly(shape, id+'-liquid')}</div>
       <div class="memory-scale"><span class="amount"></span><span class="available"></span></div>
-      <div class="allocation" aria-hidden="true"><i></i><i></i><i></i></div>
-      <p class="explain"></p>
+      <div class="allocation" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <dl class="breakdown">
+        <div><dt>In use</dt><dd></dd></div>
+        <div><dt>Model</dt><dd></dd></div>
+        <div title="Included in the free amount"><dt>Reserved</dt><dd></dd></div>
+        <div title="The driver reports some memory as neither free nor in use"><dt>Unreported</dt><dd></dd></div>
+      </dl>
+      <p class="explain" hidden></p>
     </figure>`
   }
   const twin = gpu && !unified
   return `<div class="parts ${twin ? 'twin' : 'single'}">
-    ${twin ? part('video',gpu,'Graphics memory','card') : ''}
     ${part('system',unified && gpu ? gpu : cpu,unified ? 'Shared memory' : 'System memory',twin ? 'dimm' : 'chip')}
+    ${twin ? part('video',gpu,'Graphics memory','card') : ''}
   </div>`
 }
 
@@ -35,6 +41,8 @@ export class Part {
   private readonly amount: HTMLElement
   private readonly available: HTMLElement
   private readonly explain: HTMLElement
+  private readonly breakdown: HTMLElement
+  private readonly stats: NodeListOf<HTMLElement>
   private readonly bars: NodeListOf<HTMLElement>
 
   constructor(private figure: HTMLElement, tuning?: Tuning) {
@@ -43,6 +51,8 @@ export class Part {
     this.available = figure.querySelector('.available')!
     this.explain = figure.querySelector('.explain')!
     this.bars = figure.querySelectorAll('.allocation i')
+    this.breakdown = figure.querySelector('.breakdown')!
+    this.stats = this.breakdown.querySelectorAll('dd')
   }
 
   read(data: Reading, impulse?: number) {
@@ -51,24 +61,37 @@ export class Part {
     this.figure.dataset.over = String(!!c?.deficit)
     this.amount.textContent = c?.label ?? 'No reading'
     this.available.textContent = c?.detail ?? (data.free != null ? size(data.free)+' free' : '')
-    this.explain.textContent = c?.explanation ?? 'The system did not report usage.'
+    this.breakdown.hidden = !c || data.add === undefined
+    const residual = c?.residual || 0
+    this.explain.hidden = !!c && (data.add !== undefined || residual === 0)
+    this.explain.textContent = !c ? 'The system did not report usage.' : residual > 0 ?
+      `${size(residual)} outside the driver’s used and free totals` : residual < 0 ? 'The driver counters overlap.' : ''
+    const bytes = [data.used,data.add,data.reserve,residual]
+    this.stats.forEach((el,i) => {
+      const x = bytes[i]
+      el.parentElement!.hidden = i === 3 && !residual
+      el.textContent = x == null ? 'Unknown' : i === 3 && x < 0 ? 'Overlap' : size(x)
+      el.title = x == null ? '' : x.toLocaleString('en-US') + ' bytes'
+    })
     this.bars.forEach((bar, index) => {
-      const fraction = c ? [c.fraction,c.addition,c.reserve][index]! : 0
+      const fraction = c ? [c.fraction,c.addition,c.reserve,c.gap][index]! : 0
       bar.style.width = 100*fraction + '%'
+      if (index === 2) bar.style.right = (c ? 100*c.gap : 0) + '%'
     })
   }
 }
 
-export function telemetry() {
+export function telemetry(target = false) {
   return `<div class="telemetry" hidden>
     <div class="signal">
       <div><span>GPU use</span><strong id="load"></strong></div>
+      <small class="collecting">Waiting for another reading…</small>
       <svg role="img" aria-label="GPU utilization" viewBox="0 0 320 56" preserveAspectRatio="none">
         <path stroke="currentColor" vector-effect="non-scaling-stroke" fill="none" stroke-linecap="round" stroke-width="2"/>
       </svg>
     </div>
     <div><span>Temperature</span><strong id="heat"></strong><small id="threshold"></small></div>
-    <div><span>Fan speed</span><strong id="fan"></strong><small>Driver reading</small></div>
+    <div><span>${target ? 'Fan target' : 'Fan speed'}</span><strong id="fan"></strong><small>${target ? 'Driver request' : 'Driver reading'}</small></div>
     <div><span>GPU power</span><strong id="watts"></strong><small>At the sample</small></div>
   </div>`
 }
@@ -98,6 +121,8 @@ export class Signal {
     write('heat', last.temperature, ' °C')
     write('fan', last.fan, '%')
     write('watts', last.watts, ' W')
+    this.element.dataset.history = String(rows.some(r => r.utilization !== null && r.ms < last.ms))
+    this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage sensor' : 'Waiting for another reading…'
     let path = '', previous: number | null = null
     const span = Math.max(1000, last.ms-rows[0]!.ms)
     for (const row of rows) {

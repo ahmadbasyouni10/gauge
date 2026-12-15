@@ -104,7 +104,7 @@ function dimm(): string {
   </svg>`
 }
 
-const chambers = {
+export const chambers = {
   card: {view: [610,320], glass: [36,31,554,254], cut: 'polygon(0 0, 92.42% 0, 100% 16.54%, 100% 84.65%, 92.96% 100%, 0 100%)', draw: card},
   chip: {view: [610,320], glass: [185,40,240,240], cut: 'polygon(0 4.17%, 4.17% 0, 93.33% 0, 100% 6.67%, 100% 100%, 0 100%)', draw: memoryChip},
   dimm: {view: [460,320], glass: [29,80,402,149], cut: 'inset(0)', draw: dimm},

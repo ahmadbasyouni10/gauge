@@ -110,7 +110,7 @@ export class Meter {
       this.spray.canvas.height = Math.round(h*1.75)
     }
     if (!this.renderer && !this.plain) {
-      if (!this.motion.matches) this.renderer = copper(this.canvas, this.fallback)
+      if (!this.motion.matches) this.renderer = copper(this.canvas, this.fallback, () => this.paint(0))
       if (!this.renderer) this.fallback()
     }
     this.paint(0)
@@ -201,14 +201,15 @@ export class Meter {
     }
     const changed = this.vessel.active
     if (changed) this.vessel.step(dt)
-    if (changed || this.heat || this.bubbles.length) this.paint(dt, changed)
+    const rotate = !!this.renderer && this.fan > 0
+    if (changed || rotate || this.heat || this.bubbles.length) this.paint(dt, changed || rotate)
     this.animate()
   }
 
   private paint(dt: number, changed = true) {
     if (!this.valid || this.disposed) return
     if (changed) {
-      if (this.renderer) this.renderer.draw(this.vessel.levels, this.heat, this.base)
+      if (this.renderer) this.renderer.draw(this.vessel.levels, this.heat, this.base, this.angle)
       else if (this.plain) flat(this.plain, this.vessel.levels, this.heat, this.base)
     }
     if (!this.spray) return
