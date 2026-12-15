@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
-import { fixture, launch, open } from './browser.mjs'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { fixture, open } from './browser.mjs'
 import { indexFixture } from './catalog-fixture.mjs'
-
-let browser
-before(async()=>{ browser = await launch() })
-after(async()=>{ await browser?.close() })
 
 async function visit(t,index=indexFixture(),custom={}) {
   const ui = await open(browser,{index,...custom})

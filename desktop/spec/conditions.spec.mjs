@@ -1,11 +1,8 @@
-import { test, before, after } from 'node:test'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { launch, open } from './browser.mjs'
-
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
+import { open } from './browser.mjs'
 
 // Synthetic app groups and outcomes. Native tests cover selection and evidence.
 async function setup(t, apps=['browser'], appsKnown=true) {

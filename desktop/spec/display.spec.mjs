@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict'
-import {test, before, after} from 'node:test'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
 import {readFileSync} from 'node:fs'
-import {launch, open} from './browser.mjs'
+import {open} from './browser.mjs'
 
 const data = JSON.parse(readFileSync(new URL('recorded-splits.json', import.meta.url), 'utf8'))
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
-
 async function result(page) {
   const done = await page.waitForFunction(() =>
     window.commands.find(c => c.name === 'rendered' && c.args.completed)?.args, null, {timeout: 22000})

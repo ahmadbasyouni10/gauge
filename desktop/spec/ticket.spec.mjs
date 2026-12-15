@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
-import { launch, open } from './browser.mjs'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { open } from './browser.mjs'
 import { data, studyId } from './coding-fixture.mjs'
-
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
 
 // A synthetic projection, independent of the raw record shown in Test history.
 const sample = {

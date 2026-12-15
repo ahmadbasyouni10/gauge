@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict'
-import {test, before, after} from 'node:test'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
 import {readFileSync} from 'node:fs'
-import {launch, open} from './browser.mjs'
+import {open} from './browser.mjs'
 import {revisedBlock} from '../dist/prediction.js'
 
 const fixture = () => JSON.parse(readFileSync(new URL('recorded-splits.json', import.meta.url), 'utf8'))
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
-
 async function holdNextQuote(page) {
   await page.evaluate(() => {
     const bridge = window.__TAURI__.core

@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict'
-import { test, before, after } from 'node:test'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
 import { readFileSync } from 'node:fs'
-import { launch, open } from './browser.mjs'
+import { open } from './browser.mjs'
 import { capacity, displayGpu, rateAt } from '../dist/split.js'
 import { frame } from '../dist/playback.js'
 import { estimate, memoryObservation, sampleWarning, loadWarning } from '../dist/prediction.js'
 import { warmth } from '../dist/meter.js'
 
 const capture = () => JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
-let browser
-before(async () => { browser = await launch() })
-after(async () => { await browser?.close() })
-
 test('a memory budget preserves unreported bytes, the reserve and unknowns', () => {
   const data = {used:100,total:1000,free:850,add:400,reserve:80}
   const c = capacity(data)
