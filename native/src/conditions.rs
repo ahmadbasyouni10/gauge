@@ -115,8 +115,29 @@ pub struct Environment {
 }
 
 impl Environment {
+    fn identifiable(&self, cpu: &str, backend: &str) -> bool {
+        fn known(value: &str) -> bool {
+            !matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "" | "unknown" | "n/a" | "none" | "unavailable" | "not available"
+            )
+        }
+        known(cpu)
+            && known(&self.platform)
+            && known(&self.arch)
+            && self.threads > 0
+            && match (backend, self.driver.as_deref()) {
+                // Metal and Vulkan may omit the version on both sides.
+                ("cpu" | "metal" | "vulkan", None) => true,
+                ("cuda" | "metal" | "vulkan", Some(version)) => known(version),
+                _ => false,
+            }
+    }
+
     pub(crate) fn matches(&self, m: &Machine, s: &Setup) -> bool {
         self.status == Status::Stable
+            && !m.unavailable
+            && self.identifiable(&m.cpu, &s.backend)
             && self.platform == m.platform
             && self.arch == m.arch
             && self.threads == m.threads
@@ -233,11 +254,7 @@ fn recording(db: &History, r: &Run, now: u64) -> Result<Trace, Status> {
         .and_then(|ms| r.at.checked_add(ms))
         .is_none_or(|end| end > now)
         || !r.has_trace
-        || r.cpu.trim().is_empty()
-        || env.threads == 0
-        || env.platform.is_empty()
-        || env.arch.is_empty()
-        || (r.backend == "cuda" && env.driver.as_deref().is_none_or(|s| s.trim().is_empty()))
+        || !env.identifiable(&r.cpu, &r.backend)
         || r.apps.iter().any(|s| !ordinary(s))
         || r.apps.windows(2).any(|w| w[0] >= w[1])
         || r.threads == 0

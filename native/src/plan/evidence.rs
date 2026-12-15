@@ -125,6 +125,7 @@ impl<'a> Archive<'a> {
             .copied()
             .filter(move |r| {
                 m.apps_known
+                    && r.cpu == m.cpu
                     && r.apps == m.apps
                     && r.environment.as_ref().is_some_and(|e| e.matches(m, setup))
                     && complete_sample(r)
@@ -163,6 +164,7 @@ impl<'a> Archive<'a> {
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
         let exact = self.matches(s, m).max_by_key(|r| r.at);
         let rate = exact.map_or(0.0, |r| r.decode);
+        // A fallback is useful history, but only an exact rate can rank speed.
         let last = exact
             .or_else(|| matching.filter(|r| complete_sample(r)).max_by_key(|r| r.at))
             .or(proof)
@@ -301,12 +303,6 @@ impl Candidate {
             .cmp(&b.installed)
             .then((self.evidence.rate > 0.0).cmp(&(other.evidence.rate > 0.0)))
             .then(self.full.cmp(&other.full))
-            .then(
-                a.last
-                    .as_ref()
-                    .is_some_and(|r| r.output == OUTPUT)
-                    .cmp(&b.last.as_ref().is_some_and(|r| r.output == OUTPUT)),
-            )
             .then(self.room.cmp(&other.room))
             .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))
             .then(self.compact.cmp(&other.compact))
