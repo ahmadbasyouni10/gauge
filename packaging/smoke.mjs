@@ -53,7 +53,18 @@ if (trial) {
   assert.equal(run.quant, model.quant)
   assert.equal(run.backend, 'cpu')
   assert.equal(run.layers, 0)
-  assert(run.prompt > 0 && run.output > 1 && run.prefill > 0 && run.decode > 0)
+  assert(run.prompt > 0 && run.output === 128 && run.prefill > 0 && run.decode > 0)
+  assert.equal(run.checkLevel, 'quick')
+  assert(run.checkMs > 0)
+  assert.deepEqual(run.checks.map(check => check.name), ['Chat follow-up', 'Follow instructions', 'Extract JSON'])
+  assert(run.checks.every(check => typeof check.passed === 'boolean' && check.detail.length > 0))
+  const passed = run.checks.filter(check => check.passed).length
+  assert.equal(run.verdict.passed, passed)
+  assert.equal(run.verdict.expected, 3)
+  const expected = passed < 3 || run.decode < 3 ? 'cooked'
+    : run.decode >= 15 && run.firstMs != null && run.firstMs <= 2000 ? 'cooking' : 'simmering'
+  assert.equal(run.verdict.grade, expected)
+  if (passed < 3) assert.equal(run.verdict.reason, 'failed')
 } else {
   const h = JSON.parse(launch(cli, 'recommend', 30_000))
   assert(h.setup.model.id && h.indexed > 0 && h.machine.at > 0, 'CLI returned no recommendation')

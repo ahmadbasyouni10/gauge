@@ -277,11 +277,19 @@ fn rendered(
             handle.exit(if saved.is_some() { 0 } else { 7 })
         }
         Smoke::Trial => {
-            let ok = app
-                .worker
-                .status()
-                .run
-                .is_some_and(|r| r.backend == "cpu" && r.decode > 0.);
+            let ok = app.worker.status().run.is_some_and(|r| {
+                use gauge_local::{checks::Level, verdict};
+                let grade = verdict::chat(&r);
+                r.backend == "cpu"
+                    && r.layers == 0
+                    && r.decode > 0.
+                    && r.check_level == Some(Level::Quick)
+                    && r.check_ms.is_some_and(|ms| ms > 0)
+                    && r.checks.len() == 3
+                    && grade.expected == 3
+                    && grade.grade != verdict::Grade::Ungraded
+                    && r.verdict == Some(grade)
+            });
             handle.exit(if ok { 0 } else { 5 });
         }
     }
