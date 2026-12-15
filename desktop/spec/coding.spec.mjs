@@ -189,7 +189,8 @@ test('review remains available without local clients, admission or a current win
   c.advice.sameApps = false
   c.report.local.machine.apps = ['rendering']
   c.report.study.rows[2] = row('large',opencode,'++++-+++T-',45)
-  await check('tie','method',/don’t separate.*Open apps changed/s)
+  await check('tie','method',/tied on repairs and attempts solved.*same app groups.*Open apps changed/s)
+  assert.equal(await action('method').innerText(),'How it was tested')
   await action('home').click()
   delete c.report.local.machine.appsKnown
   await check('unrecorded-apps','method',/No reliable app reading for this study/)

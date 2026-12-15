@@ -202,7 +202,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
     : (h.choices.layers === 0 || s.graphicsIssue) && !next ? `${job} on your processor` : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
       !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
-  const scope = !chat && (repeat || s.failedChecks || tooSlow || checkSpeed || h.choices.selected || repair || error) ? ` · ${job}` : ''
+  const scope = !chat && !title.includes(job) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const failedHere = !error && !repair && !exhausted && !repeat && s.failedChecks && proof?.checks.some(c=>!c.passed)
     ? proof : undefined
