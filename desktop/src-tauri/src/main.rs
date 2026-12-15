@@ -110,13 +110,7 @@ async fn home(app: State<'_, Desktop>, choices: Choices) -> Result<Home, String>
         choices
     };
     let clients = app.access.enabled();
-    let smoke = app.smoke;
     tauri::async_runtime::spawn_blocking(move || {
-        if smoke != Smoke::Off {
-            return plan::build(&dir, &choices)
-                .map(|(home, _)| home)
-                .map_err(|e| e.to_string());
-        }
         plan::recommend(&dir, &choices, clients).map_err(|e| e.to_string())
     })
     .await

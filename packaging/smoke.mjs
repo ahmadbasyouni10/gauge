@@ -68,6 +68,9 @@ if (trial) {
 } else {
   const h = JSON.parse(launch(cli, 'recommend', 30_000))
   assert(h.setup.model.id && h.indexed > 0 && h.machine.at > 0, 'CLI returned no recommendation')
+  assert.equal(h.machine.busy, false, 'Busy machines cannot accept the offer')
+  assert.equal(h.setup.blocked, null, 'Fresh install returned a blocked setup')
+  assert(h.fits > 0, 'No available model on this computer')
 }
 const step = trial ? 'CPU test and saved result' : 'first recommendation'
 const message = 'Installed ' + process.platform + ' ' + process.arch + ' · ' + step + ', launch through exit in ' + elapsed + ' ms'

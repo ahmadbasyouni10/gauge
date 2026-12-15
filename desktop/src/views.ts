@@ -126,10 +126,10 @@ export function working(h: Home, job: Status, xray = false): string {
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
   const note = waitReason(job.stage)
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)}${xray ? ' · Untimed X-ray' : ''}</p><h1 class="stage">${stage}</h1>
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}${xray ? ' · Untimed X-ray' : ''}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
     <p class="reason">${job.fraction === null ? note : progress(h,job)}</p>
-    ${job.stage === 'saving' ? '' : `<button class="secondary" data-action="cancel" ${job.stage === 'stopping' ? 'disabled' : ''}>Cancel</button>`}</section>`
+    ${job.stage === 'saving' || job.stage === 'stopping' ? '' : '<button class="secondary" data-action="cancel">Cancel</button>'}</section>`
 }
 
 function waitReason(stage: Status['stage']): string {

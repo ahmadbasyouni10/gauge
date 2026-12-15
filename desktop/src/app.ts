@@ -94,10 +94,12 @@ async function refresh(restoreFocus?: string) {
       requestAnimationFrame(() => requestAnimationFrame(() => {
         document.documentElement.dataset.ready = ''
         const title = root.querySelector('h1')
-        const action = root.querySelector<HTMLButtonElement>('.primary')
-        const answer = h.noGoodChat && !h.setup.blocked ? 'Don’t bother' : h.setup.model.title
-        const visible = title?.textContent === answer && !!action?.getBoundingClientRect().height
-        void api.rendered(visible).then(mode => {
+        const test = root.querySelector<HTMLButtonElement>('.decision [data-action="test"]:enabled')
+        const rect = test?.getBoundingClientRect()
+        const visible = !h.machine.busy && !h.setup.blocked && h.fits > 0 &&
+          title?.textContent === h.setup.model.title && !!rect && rect.width > 0 && rect.height > 0 &&
+          rect.bottom <= innerHeight && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth
+        void api.rendered(visible,false,h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : undefined).then(mode => {
           if (turn !== epoch) return
           if (mode === 'display') {
             void import('./display.js').then(m => m.measureDisplay(root))
@@ -107,8 +109,7 @@ async function refresh(restoreFocus?: string) {
           }
           if (mode !== 'trial') return
           smokeTrial = true
-          const test = root.querySelector<HTMLButtonElement>('[data-action="test"]')
-          if (test?.offsetHeight && ((h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes))) test.click()
+          if (visible && test && ((h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes))) test.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
       }))

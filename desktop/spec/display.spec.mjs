@@ -22,6 +22,21 @@ test('ordinary Home leaves the display probe unloaded', async () => {
   await close()
 })
 
+test('a model title and Check again are insufficient evidence of an actionable offer', async t => {
+  for (const kind of ['busy','disk','runtimeUnavailable','noFit']) {
+    const denied = structuredClone(data)
+    if (kind === 'busy') denied.machine.busy = true
+    else if (kind === 'noFit') denied.fits = 0
+    else denied.setup.blocked = kind
+    const {page,close} = await open(browser,{data:denied})
+    t.after(close)
+    await page.waitForFunction(()=>window.commands.some(c=>c.name==='rendered'))
+    const ready = await page.evaluate(()=>window.commands.find(c=>c.name==='rendered').args.ready)
+    assert.equal(ready,false,kind)
+    assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  }
+})
+
 test('the existing trial route still presses Test once', async () => {
   const {page, close} = await open(browser, {smoke: 'trial', data})
   assert.deepEqual(await page.evaluate(() =>
