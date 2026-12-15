@@ -1391,6 +1391,61 @@ fn a_first_automatic_download_depends_on_capacity_and_the_catalog() {
 }
 
 #[test]
+fn first_download_minimizes_the_memory_shortfall_when_no_file_has_room() {
+    let mut mac = machine(8, 3);
+    mac.platform = "macos".into();
+    mac.arch = "aarch64".into();
+    mac.unified = true;
+    mac.gpus.push(card("Apple", "metal", 0, 0, 0));
+    let mut windows = machine(8, 2);
+    windows.platform = "windows".into();
+    windows.gpus.push(card("Discrete", "cuda", 0, 12, 10));
+
+    let cat = catalog();
+    let choices = Choices::default();
+    // The extra 256 MiB lets at least one file meet the preferred margin.
+    // Before that point, a first download should avoid the biggest shortfall.
+    let picks = [
+        (machine(8, 2), 2560, "cpu", "q35-08"),
+        (mac, 3072, "metal", "q35-2"),
+        (windows, 1536, "cuda", "gemma4-e4"),
+    ]
+    .map(|(host, free, backend, local)| {
+        let offer = |free_mib: u64, installed: Option<&str>| {
+            let mut m = host.clone();
+            m.ram_available = Some(free_mib * MIB);
+            let plans = cat
+                .models
+                .iter()
+                .map(|file| {
+                    let mut s = placement(&m, file, &choices, None);
+                    if installed == Some(file.id.as_str()) {
+                        s.installed = true;
+                        s.model_bytes = 0;
+                    }
+                    s
+                })
+                .collect();
+            let s = select(m, &cat, vec![], &choices, plans).unwrap().setup;
+            assert_eq!(s.backend, backend);
+            assert!(s.blocked.is_none());
+            s.model.id
+        };
+        // The margin is a preference. A larger local file still fits.
+        assert_eq!(offer(free, Some(local)), local);
+        [offer(free, None), offer(free + 256, None)]
+    });
+    assert_eq!(
+        picks,
+        [
+            ["granite4-350m", "granite4-350m"],
+            ["granite4-350m", "granite4-350m"],
+            ["granite4-350m", "q25-05"],
+        ]
+    );
+}
+
+#[test]
 fn an_occupied_runtime_folder_cannot_authorize_a_replacement_download() {
     let dir = tempfile::tempdir().unwrap();
     let cat = catalog();
