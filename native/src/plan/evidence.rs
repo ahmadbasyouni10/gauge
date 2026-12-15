@@ -29,7 +29,7 @@ impl<'a> Archive<'a> {
             .into_iter()
             .flatten()
             .copied()
-            .filter(move |r| r.apps == apps && same_setup(r, setup))
+            .filter(move |r| r.apps == apps && r.output == 128 && same_setup(r, setup))
     }
 
     pub(super) fn for_setup(&self, s: &mut Setup, apps: &[String]) -> Evidence {
@@ -41,8 +41,13 @@ impl<'a> Archive<'a> {
         let exact = self.matches(s, apps).max_by_key(|r| r.at);
         let rate = exact.map_or(0.0, |r| r.decode);
         let last = exact
-            .or_else(|| matching.clone().max_by_key(|r| r.at))
-            .or_else(|| runs.iter().copied().max_by_key(|r| r.at))
+            .or_else(|| {
+                matching
+                    .clone()
+                    .filter(|r| r.output == 128)
+                    .max_by_key(|r| r.at)
+            })
+            .or_else(|| runs.iter().copied().max_by_key(|r| (r.output == 128, r.at)))
             .cloned();
         let checks = match matching
             .filter(|r| !r.checks.is_empty())
@@ -66,6 +71,7 @@ impl<'a> Archive<'a> {
 
 fn same_setup(r: &Run, s: &Setup) -> bool {
     r.method == WRITING
+        && r.reported_layers.is_none_or(|n| n == s.layers)
         && r.backend == s.backend
         && r.build == s.runtime_id
         && r.gpu
@@ -98,6 +104,7 @@ pub(super) struct Candidate {
     evidence: Evidence,
     compact: bool,
     full: bool,
+    loading_room: bool,
     room: bool,
     bytes: u64,
 }
@@ -115,6 +122,10 @@ impl Candidate {
             evidence,
             compact,
             full,
+            loading_room: s.loading_ram.is_none_or(|n| {
+                m.ram_available
+                    .is_some_and(|free| n.saturating_add(s.reserve_ram) <= free)
+            }),
             room,
             bytes: s.model.bytes(),
             setup: s,
@@ -131,6 +142,7 @@ impl Candidate {
             .is_none()
             .cmp(&b.blocked.is_none())
             .then_with(|| self.evidence.checks.cmp(&other.evidence.checks))
+            .then(self.loading_room.cmp(&other.loading_room))
             .then_with(|| match priority {
                 Priority::Balanced => self.balanced(other),
                 Priority::Speed => self
@@ -159,7 +171,12 @@ impl Candidate {
             .cmp(&b.installed)
             .then((self.evidence.rate > 0.0).cmp(&(other.evidence.rate > 0.0)))
             .then(self.full.cmp(&other.full))
-            .then(a.last.is_some().cmp(&b.last.is_some()))
+            .then(
+                a.last
+                    .as_ref()
+                    .is_some_and(|r| r.output == 128)
+                    .cmp(&b.last.as_ref().is_some_and(|r| r.output == 128)),
+            )
             .then(self.room.cmp(&other.room))
             .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))
             .then(self.compact.cmp(&other.compact))

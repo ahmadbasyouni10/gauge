@@ -97,6 +97,10 @@ pub struct Setup {
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
+    /// File-backed pages can remain in host memory while a separate GPU loads.
+    /// This is a planning scenario, not a required permanent allocation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loading_ram: Option<u64>,
     pub reserve_gpu: u64,
     pub reserve_ram: u64,
     pub blocked: Option<String>,
@@ -383,6 +387,8 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         disk_needed: 0,
         gpu_needed,
         ram_needed,
+        loading_ram: (machine.platform == "windows" && gpu_needed > 0)
+            .then_some(weights + 384 * MIB),
         reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },
         reserve_ram,
         blocked: blocked.map(str::to_owned),

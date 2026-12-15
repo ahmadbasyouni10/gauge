@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-K0krBmXZMlFzC2OiVtEiiSMIHvkmxCtQ6A2fuKpkhkk='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JZKVvpCwbOon/Ymq+Kzb+9DRJbbPhj4Vfe362PdoLP0='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -486,7 +486,7 @@ const book = {
       "reject": "Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 193,
+        "line": 203,
         "code": "    let machine = gauge_sensors::preflight(root);\n    let db = History::open(root)?;\n    let catalog = Catalog::bundled()?;\n    let lib = Library::scan(root, &db.links()?, &catalog);\n    let history = db.list()?;\n    let home = choose(machine, &catalog, &lib, history, choices)?;"
       },
       "note": "The choose function returns a proposal. Only a completed test can supply a new measurement.",
@@ -497,16 +497,16 @@ const book = {
             "text": "First compare whether the setups can run. Then put passed checks ahead of unknowns, and unknowns ahead of failures. A fast result cannot make a failed check disappear.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
-              "line": 130,
-              "code": "        a.blocked\n            .is_none()\n            .cmp(&b.blocked.is_none())\n            .then_with(|| self.evidence.checks.cmp(&other.evidence.checks))\n            .then_with(|| match priority {\n                Priority::Balanced => self.balanced(other),"
+              "line": 141,
+              "code": "        a.blocked\n            .is_none()\n            .cmp(&b.blocked.is_none())\n            .then_with(|| self.evidence.checks.cmp(&other.evidence.checks))\n            .then(self.loading_room.cmp(&other.loading_room))\n            .then_with(|| match priority {\n                Priority::Balanced => self.balanced(other),"
             }
           },
           {
             "text": "Balanced breaks ties by preferring local files, then comparable speed evidence, then full placement on the selected device. Each comparison only matters if every previous one tied.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
-              "line": 158,
-              "code": "        a.installed\n            .cmp(&b.installed)\n            .then((self.evidence.rate > 0.0).cmp(&(other.evidence.rate > 0.0)))\n            .then(self.full.cmp(&other.full))\n            .then(a.last.is_some().cmp(&b.last.is_some()))\n            .then(self.room.cmp(&other.room))\n            .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))\n            .then(self.compact.cmp(&other.compact))\n            .then(self.bytes.cmp(&other.bytes))"
+              "line": 170,
+              "code": "        a.installed\n            .cmp(&b.installed)\n            .then((self.evidence.rate > 0.0).cmp(&(other.evidence.rate > 0.0)))\n            .then(self.full.cmp(&other.full))\n            .then(\n                a.last\n                    .as_ref()\n                    .is_some_and(|r| r.output == 128)\n                    .cmp(&b.last.as_ref().is_some_and(|r| r.output == 128)),\n            )\n            .then(self.room.cmp(&other.room))\n            .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))\n            .then(self.compact.cmp(&other.compact))\n            .then(self.bytes.cmp(&other.bytes))"
             }
           },
           {
@@ -521,7 +521,7 @@ const book = {
             "text": "The first test duration is an allowance. It uses assumptions about disk speed, startup and token generation before a matching elapsed time exists. It excludes download time.",
             "snippet": {
               "file": "desktop/src/prediction.ts",
-              "line": 23,
+              "line": 48,
               "code": "  const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)\n  const rate = s.gpu && s.layers > s.model.layers ? 15 : 3\n  const setup = 15\n  const seconds = Math.ceil(bytes / gib / 0.25 + 128 / rate + setup)"
             }
           }
@@ -537,7 +537,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 265,
+        "line": 266,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "The turn counter ties the response to this click. An older response must not replace a newer screen.",
@@ -548,7 +548,7 @@ const book = {
             "text": "If the files are here, the action says Test this model. A download changes the wording. A blocking condition offers a fresh check.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 65,
+              "line": 66,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${error ? 'refresh' : 'test'}\">${error ? 'Check again' : download ? 'Download &amp; test' : 'Test this model'}\u003c/button>"
             }
           },
@@ -556,7 +556,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 467,
+              "line": 468,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -626,26 +626,34 @@ const book = {
       "reject": "Seeding personal history with a public sample would make another computer’s speed look like yours.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 153,
-        "code": "    pub fn store(&self, run: &Run) -> Result\u003cbool> {\n        ensure!(run.valid(), \"This test has no complete measurements.\");\n        let mut summary = run.clone();\n        let trace = summary.trace.take();\n        summary.has_trace = trace.is_some();\n        let encoded = serde_json::to_string(&summary)?;\n        let tx = self.0.unchecked_transaction()?;\n        let added = tx.execute(\n            \"INSERT INTO measurements VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING\",\n            params![run.id, i64::try_from(run.at)?, run.identity, encoded],\n        )? == 1;"
+        "line": 163,
+        "code": "        let mut summary = run.clone();\n        let trace = summary.trace.take();\n        summary.has_trace = trace.is_some();\n        // An empty object in storage means the sensors were checked. Only\n        // older recordings omit this key and need a replay lookup on list.\n        summary.memory_change = trace.as_ref().map(Trace::memory_change);\n        summary.reported_layers = trace.as_ref().and_then(Trace::reported_layers);\n        let encoded = serde_json::to_string(&summary)?;\n        ensure!(\n            encoded.len() \u003c= MAX_SUMMARY_BYTES,\n            \"Test summary exceeds the size limit.\"\n        );\n        let tx = self.0.unchecked_transaction()?;\n        let added = tx.execute(\n            \"INSERT INTO measurements VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING\",\n            params![run.id, i64::try_from(run.at)?, run.identity, encoded],\n        )? == 1;"
       },
       "note": "Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.",
       "deeper": {
-        "label": "How replay stays out of a history list",
+        "label": "What gets saved and what memory changed",
         "sections": [
           {
-            "text": "Both inserts share one transaction. When there is a trace, its samples go into a second table keyed by the same test ID. A list of results needs only the small summaries.",
+            "text": "On the recorded 9B run, system memory in use rose by as much as 5.45 GiB during the trial. All 33 layers were offloaded. File-backed pages and other apps can still take up system memory. These samples measure the whole machine. The 384 MiB planning allowance for host buffers would miss that change.",
+            "snippet": {
+              "file": "native/src/trace.rs",
+              "line": 100,
+              "code": "    pub(crate) fn memory_change(&self) -> MemoryChange {\n        let Some((before, later)) = self.samples.split_first() else {\n            return MemoryChange::default();\n        };\n        MemoryChange {\n            ram_bytes: before\n                .ram_available\n                .zip(later.iter().filter_map(|s| s.ram_available).min())\n                .map(|(initial, low)| initial.saturating_sub(low)),\n            // A driver may also reserve VRAM. Compare only observed used bytes.\n            vram_bytes: before\n                .vram_used\n                .zip(later.iter().filter_map(|s| s.vram_used).max())\n                .map(|(initial, high)| high.saturating_sub(initial)),"
+            }
+          },
+          {
+            "text": "Both inserts share one transaction. When there is a trace, its samples go into a second table keyed by the same test ID. New results only need the small summary. Up to eight old recordings can also supply a missing memory summary without rewriting the original files.",
             "snippet": {
               "file": "native/src/history.rs",
-              "line": 164,
-              "code": "        if added && let Some(trace) = trace {\n            ensure!(trace.valid(), \"Invalid replay measurements.\");\n            let payload = serde_json::to_string(&trace)?;\n            ensure!(\n                payload.len() \u003c= MAX_TRACE_BYTES,\n                \"Replay exceeds the size limit.\"\n            );\n            tx.execute(\n                \"INSERT INTO traces VALUES (?1,?2)\",\n                params![run.id, payload],\n            )?;\n        }\n        tx.commit()?;"
+              "line": 180,
+              "code": "        if added && let Some(trace) = trace {\n            let payload = serde_json::to_string(&trace)?;\n            ensure!(\n                payload.len() \u003c= MAX_TRACE_BYTES,\n                \"Replay exceeds the size limit.\"\n            );\n            tx.execute(\n                \"INSERT INTO traces VALUES (?1,?2)\",\n                params![run.id, payload],\n            )?;\n        }\n        tx.commit()?;"
             }
           },
           {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 175,
+              "line": 176,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -669,7 +677,7 @@ const book = {
       "reject": "A combined score can reward fast invalid code. The coding study in Concepts shows exactly how this can go wrong.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 47,
+        "line": 50,
         "code": "export function writing(run: Run): string {\n  const s = 500 / run.decode\n  return s \u003c 90 ? `${Math.max(1, Math.round(s))} seconds` : `${number(s / 60)} minutes`\n}"
       },
       "note": "The estimate divides output length by the recorded rate. It assumes speed stays roughly constant over the reply."
@@ -685,7 +693,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 265,
+        "line": 266,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "Recorded 2026-12-15 UTC. The click selects the test job. The turn counter prevents a delayed response from replacing a newer view.",
@@ -696,7 +704,7 @@ const book = {
             "text": "If the files are here, the action says Test this model. A download changes the wording. A blocking condition offers a fresh check.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 65,
+              "line": 66,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${error ? 'refresh' : 'test'}\">${error ? 'Check again' : download ? 'Download &amp; test' : 'Test this model'}\u003c/button>"
             }
           },
@@ -704,7 +712,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 467,
+              "line": 468,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -827,7 +835,7 @@ const book = {
       "snippet": {
         "file": "native/src/session.rs",
         "line": 374,
-        "code": "    let m = gauge_sensors::preflight(root);\n    let sampled_at = Instant::now();\n    ensure!(\n        !m.busy,\n        \"Graphics became busy while preparing the model. Try again when the other app finishes.\"\n    );\n    let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));\n    ensure!(\n        check.blocked.is_none() && check.gpu == h.setup.gpu,"
+        "code": "    let m = gauge_sensors::preflight(root);\n    let sampled_at = Instant::now();\n    ensure!(\n        !m.busy,\n        \"Graphics became busy while preparing the model. Try again when the other app finishes.\"\n    );\n    let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));\n    ensure!(\n        check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,"
       },
       "note": "A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes."
     },
@@ -838,7 +846,7 @@ const book = {
       "why": "Each sample gets its own offset. A delayed driver call would make evenly spaced snapshots misleading.",
       "snippet": {
         "file": "native/src/trace.rs",
-        "line": 264,
+        "line": 305,
         "code": "        let sampler = Sampler::start(INTERVAL, move || {\n            let snapshot = gauge_sensors::sample(&root);\n            sensor.read(&snapshot, start.elapsed().as_millis() as u64)\n        })?;\n        Some(Self::new(start, before, target, sampler))"
       },
       "note": "The animation pauses. The worker samples at loading boundaries and waits about 750 ms between periodic readings.",
@@ -960,26 +968,34 @@ const book = {
       "reject": "Seeding personal history with a public sample would make another computer’s speed look like yours.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 153,
-        "code": "    pub fn store(&self, run: &Run) -> Result\u003cbool> {\n        ensure!(run.valid(), \"This test has no complete measurements.\");\n        let mut summary = run.clone();\n        let trace = summary.trace.take();\n        summary.has_trace = trace.is_some();\n        let encoded = serde_json::to_string(&summary)?;\n        let tx = self.0.unchecked_transaction()?;\n        let added = tx.execute(\n            \"INSERT INTO measurements VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING\",\n            params![run.id, i64::try_from(run.at)?, run.identity, encoded],\n        )? == 1;"
+        "line": 163,
+        "code": "        let mut summary = run.clone();\n        let trace = summary.trace.take();\n        summary.has_trace = trace.is_some();\n        // An empty object in storage means the sensors were checked. Only\n        // older recordings omit this key and need a replay lookup on list.\n        summary.memory_change = trace.as_ref().map(Trace::memory_change);\n        summary.reported_layers = trace.as_ref().and_then(Trace::reported_layers);\n        let encoded = serde_json::to_string(&summary)?;\n        ensure!(\n            encoded.len() \u003c= MAX_SUMMARY_BYTES,\n            \"Test summary exceeds the size limit.\"\n        );\n        let tx = self.0.unchecked_transaction()?;\n        let added = tx.execute(\n            \"INSERT INTO measurements VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING\",\n            params![run.id, i64::try_from(run.at)?, run.identity, encoded],\n        )? == 1;"
       },
       "note": "A failed database operation stops the test from claiming a saved result.",
       "deeper": {
-        "label": "How replay stays out of a history list",
+        "label": "What gets saved and what memory changed",
         "sections": [
           {
-            "text": "Both inserts share one transaction. When there is a trace, its samples go into a second table keyed by the same test ID. A list of results needs only the small summaries.",
+            "text": "On the recorded 9B run, system memory in use rose by as much as 5.45 GiB during the trial. All 33 layers were offloaded. File-backed pages and other apps can still take up system memory. These samples measure the whole machine. The 384 MiB planning allowance for host buffers would miss that change.",
+            "snippet": {
+              "file": "native/src/trace.rs",
+              "line": 100,
+              "code": "    pub(crate) fn memory_change(&self) -> MemoryChange {\n        let Some((before, later)) = self.samples.split_first() else {\n            return MemoryChange::default();\n        };\n        MemoryChange {\n            ram_bytes: before\n                .ram_available\n                .zip(later.iter().filter_map(|s| s.ram_available).min())\n                .map(|(initial, low)| initial.saturating_sub(low)),\n            // A driver may also reserve VRAM. Compare only observed used bytes.\n            vram_bytes: before\n                .vram_used\n                .zip(later.iter().filter_map(|s| s.vram_used).max())\n                .map(|(initial, high)| high.saturating_sub(initial)),"
+            }
+          },
+          {
+            "text": "Both inserts share one transaction. When there is a trace, its samples go into a second table keyed by the same test ID. New results only need the small summary. Up to eight old recordings can also supply a missing memory summary without rewriting the original files.",
             "snippet": {
               "file": "native/src/history.rs",
-              "line": 164,
-              "code": "        if added && let Some(trace) = trace {\n            ensure!(trace.valid(), \"Invalid replay measurements.\");\n            let payload = serde_json::to_string(&trace)?;\n            ensure!(\n                payload.len() \u003c= MAX_TRACE_BYTES,\n                \"Replay exceeds the size limit.\"\n            );\n            tx.execute(\n                \"INSERT INTO traces VALUES (?1,?2)\",\n                params![run.id, payload],\n            )?;\n        }\n        tx.commit()?;"
+              "line": 180,
+              "code": "        if added && let Some(trace) = trace {\n            let payload = serde_json::to_string(&trace)?;\n            ensure!(\n                payload.len() \u003c= MAX_TRACE_BYTES,\n                \"Replay exceeds the size limit.\"\n            );\n            tx.execute(\n                \"INSERT INTO traces VALUES (?1,?2)\",\n                params![run.id, payload],\n            )?;\n        }\n        tx.commit()?;"
             }
           },
           {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 175,
+              "line": 176,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -1001,7 +1017,7 @@ const book = {
       "why": "A cancellation and a crash both need their own path. Neither constitutes a slow but successful run.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 305,
+        "line": 306,
         "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        last = state.run\n        home.history.unshift(last)\n        home.setup.last = last\n        show('result', result(last))"
       },
       "note": "The screen updates its in-memory history and passes the saved run to the result renderer."
@@ -1015,7 +1031,7 @@ const book = {
       "reject": "A combined score can reward fast invalid code. The coding study in Concepts shows exactly how this can go wrong.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 47,
+        "line": 50,
         "code": "export function writing(run: Run): string {\n  const s = 500 / run.decode\n  return s \u003c 90 ? `${Math.max(1, Math.round(s))} seconds` : `${number(s / 60)} minutes`\n}"
       },
       "note": "The estimate divides output length by the recorded rate. It assumes speed stays roughly constant over the reply."
@@ -1027,8 +1043,8 @@ const book = {
       "why": "“Use this model” starts a separate local chat. Keeping the server loaded after a speed probe would tie up memory while you read.",
       "snippet": {
         "file": "desktop/src/views.ts",
-        "line": 95,
-        "code": "export function result(r: Run): string {\n  return `\u003csection class=\"focus\">\u003cp class=\"kicker\">${esc(r.title)} · Measured here\u003c/p>\n    \u003ch1>${number(r.decode)} tokens/s\u003c/h1>\n    \u003cp class=\"reason\">About ${writing(r)} to write 500 tokens after startup. This speed test did not check the answers.\u003c/p>\n    \u003cp class=\"note\">The model has been unloaded. Your result is saved.\u003c/p>\n    \u003cdiv class=\"actions\">\u003cbutton class=\"primary\" data-action=\"chat\">Use this model\u003c/button>"
+        "line": 96,
+        "code": "export function result(r: Run): string {\n  return `\u003csection class=\"focus\">\u003cp class=\"kicker\">${esc(r.title)} · Measured here\u003c/p>\n    \u003ch1>${number(r.decode)} tokens/s\u003c/h1>\n    \u003cp class=\"reason\">${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`} This speed test did not check the answers.\u003c/p>\n    \u003cp class=\"note\">The model has been unloaded. Your result is saved.\u003c/p>\n    \u003cdiv class=\"actions\">\u003cbutton class=\"primary\" data-action=\"chat\">Use this model\u003c/button>"
       },
       "note": "Replay the recording to inspect the timing. For a coding decision, the harness lesson compares patches against hidden tests.",
       "link": [
@@ -1147,7 +1163,7 @@ const book = {
       "why": "Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 237,
+        "line": 238,
         "code": "    const snapshot = home\n    try {\n      const machine = await api.sample()\n      if (view === 'home' && home === snapshot) {\n        if (machine.unavailable) throw new Error('Sensor paused')\n        panel?.pause(false)\n        panel?.readings(machine,snapshot.setup)"
       },
       "note": "Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now."
@@ -1213,7 +1229,7 @@ const book = {
       "why": "Every part of the original model must match the catalog in order. Skipping an unknown file set is safer than assigning another model’s timing.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 304,
+        "line": 339,
         "code": "    let identity = hashes.join(\".\");\n    let model = cat\n        .models\n        .iter()\n        .find(|v| v.identity() == identity)\n        .context(\"File set is unknown or incomplete.\")?;"
       },
       "note": "Use “gauge import” with the old results folder to bring in compatible tests. Use “gauge link” with the weights folder to find model files."
@@ -1254,7 +1270,7 @@ const book = {
       "what": "An earlier report may have a correct first file but a different set of parts. Check that import matches the entire ordered set.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 456,
+        "line": 615,
         "code": "        let mut wrong: Value = serde_json::from_str(json).unwrap();\n        wrong[\"meta\"][\"sha256\"] = Value::String(\"f\".repeat(64));\n        assert!(legacy(wrong, &cat).is_err());"
       },
       "edit": "Insert these lines immediately before the existing assignment to the wrong hash. The original report has one part.",
@@ -1282,7 +1298,7 @@ const book = {
       "what": "Make the blocked state actionable without promising that a retry will fix a driver problem.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 61,
+        "line": 64,
         "code": "    case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'"
       },
       "edit": "Replace only the message for this case. Leave the condition intact.",
@@ -1298,7 +1314,7 @@ const book = {
       "what": "Open “Inspect memory”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 227,
+        "line": 228,
         "code": "  if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {\n    const current = inspector\n    try {\n      const machine = await api.sample()\n      if (current === inspector) current.sample(machine)"
       },
       "note": "Only the Live view asks for periodic updates. A simulated profile never reads your PC through this branch.",
@@ -1310,7 +1326,7 @@ const book = {
             "text": "Inside Inspect memory, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 148,
+              "line": 149,
               "code": "  if (view !== 'machine' || sheet.open || !event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'd') return\n  event.preventDefault()\n  if (event.repeat) return\n  if (tuner) tuning.querySelector\u003cHTMLButtonElement>('[data-close]')!.click()\n  else motionPanel()"
             }
           },
@@ -1331,7 +1347,7 @@ const book = {
       "what": "For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 342,
+        "line": 352,
         "code": "    let placed = weights * u64::from(layers) / u64::from(max);\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + kv + 512 * MIB)\n    } else if machine.unified {\n        (0, weights + kv + gpu_overhead)\n    } else {\n        (placed + kv + gpu_overhead, weights - placed + 384 * MIB)"
       },
       "note": "The estimate divides the file evenly, then allows space for context and working buffers. Real layers can have different sizes. A shared-memory computer has one pool.",
@@ -1364,7 +1380,7 @@ const book = {
       "what": "A step toward the GPU increases its share of the weights. The slider gives the two vessels opposite pushes. A fast drag produces a larger push.",
       "snippet": {
         "file": "desktop/src/machine.ts",
-        "line": 156,
+        "line": 161,
         "code": "    const impulse = drag && max ? (n-this.current)/max : 0\n    this.current = n\n    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse)\n    this.ram.read({...ram, sensor:null}, -impulse)"
       },
       "note": "The signed change drives the motion. The planner supplies the amounts. A preview deliberately omits live heat and fan inputs.",
@@ -1493,7 +1509,7 @@ const book = {
       "what": "In Setup details, Run X-ray becomes available with the model and runtime installed and no blocking condition. It loads the model again for a short calculation.",
       "snippet": {
         "file": "desktop/src/panels.ts",
-        "line": 44,
+        "line": 47,
         "code": "    ${s.installed && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `\u003ch3>Inside a forward pass\u003c/h3>\n      \u003cp>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.\u003c/p>\n      \u003cbutton class=\"link\" data-action=\"xray\">Run X-ray ${icon('next')}\u003c/button>` : ''}"
       },
       "note": "Replay reads saved measurements. X-ray runs a separate calculation that needs memory again.",

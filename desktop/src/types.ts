@@ -135,6 +135,7 @@ export interface Setup {
   runtimeId: string
   gpuNeeded: number
   ramNeeded: number
+  loadingRam?: number
   reserveGpu: number
   reserveRam: number
   diskNeeded: number

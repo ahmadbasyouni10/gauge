@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { launch, open } from './browser.mjs'
 import { capacity, displayGpu, rateAt } from '../dist/split.js'
 import { frame } from '../dist/playback.js'
+import { estimate, memoryObservation, sampleWarning, loadWarning } from '../dist/prediction.js'
 import { warmth } from '../dist/meter.js'
 
 const capture = () => JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
@@ -56,6 +57,52 @@ test('measured rates, estimates and gaps stay distinct', () => {
   assert.equal(rateAt(h,33),undefined,'no extrapolation')
   p[14].blocked = 'gpu'
   assert.equal(rateAt(h,14),undefined,'no speed promises beyond a budget')
+})
+
+test('a short run or a changed placement cannot become a time estimate', () => {
+  const h = capture()
+  const n = h.setup.layers
+  const sample = h.history.find(r=>r.id === h.projection.points[n].measurement)
+  assert.equal(sampleWarning(sample),null)
+  assert.equal(memoryObservation(sample),null)
+  assert.match(estimate({...h.setup,last:sample}).short,/About/)
+  sample.output = 2
+  assert.match(sampleWarning(sample),/shorter/)
+  assert.match(estimate({...h.setup,last:sample}).short,/Allow/)
+  assert.equal(rateAt(h,n),undefined)
+  sample.output = 128
+  sample.reportedLayers = 8
+  assert.match(sampleWarning(sample),/placed 8 layers/)
+  assert.equal(rateAt(h,n),undefined)
+  assert.match(estimate({...h.setup,last:sample}).short,/Allow/)
+  h.setup.loadingRam = 6*1024**3
+  assert.equal(loadWarning(h),null)
+  h.machine.ramAvailable = 6*1024**3
+  assert.match(loadWarning(h),/Loading may use/)
+})
+
+test('reported host change stays separate from the planned working buffers',async()=>{
+  const h = capture()
+  const t = h.setup.last.trace
+  h.setup.loadingRam = h.setup.model.files.reduce((sum,f)=>sum+f.bytes,0)+384*1024**2
+  const changed = {ramBytes:t.samples[0].ramAvailable-Math.min(...t.samples.map(s=>s.ramAvailable)),
+    vramBytes:Math.max(...t.samples.map(s=>s.vramUsed))-t.samples[0].vramUsed}
+  h.setup.last.memoryChange = changed
+  h.history.find(r=>r.id===h.setup.last.id).memoryChange = changed
+  const {page,action,capture:shot,close} = await open(browser,{data:h})
+  await action('setup').click()
+  const details = page.locator('.sheet-body')
+  assert.match(await details.textContent(),/5\.5\sGiB of system memory/)
+  await details.getByText('Space to run').evaluate(node=>node.scrollIntoView({block:'start'}))
+  await page.locator('#sheet').evaluate(sheet=>sheet.scrollTop-=100)
+  await shot('system-load')
+  await action('close').click()
+  await page.locator('button[data-action=machine]').click()
+  await page.locator('.method summary').click()
+  assert.match(await page.locator('#memory-observed').innerText(),/includes other apps/)
+  await page.locator('#layers').press('Home')
+  assert.equal(await page.locator('#memory-observed').isVisible(),false)
+  await close()
 })
 
 test('seek never reads a future sample or presents chunks as tokens', () => {

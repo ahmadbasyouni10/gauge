@@ -116,13 +116,17 @@ export function manual(excerpt, example) {
       what: 'Gauge writes the measurement to SQLite. A row preserves the file identity, hardware, runtime, settings and what was actually measured.',
       why: 'The primary key makes repeat imports safe. A previous speed measurement can remain useful even when it had no answer checks.',
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
-      snippet: excerpt(history, 'pub fn store(&self, run:', ')? == 1;'),
+      snippet: excerpt(history, 'let mut summary = run.clone()', ')? == 1;'),
       note: 'Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.',
       deeper: {
-        label: 'How replay stays out of a history list',
+        label: 'What gets saved and what memory changed',
         sections: [
           {
-            text: 'Both inserts share one transaction. When there is a trace, its samples go into a second table keyed by the same test ID. A list of results needs only the small summaries.',
+            text: 'On the recorded 9B run, system memory in use rose by as much as 5.45 GiB during the trial. All 33 layers were offloaded. File-backed pages and other apps can still take up system memory. These samples measure the whole machine. The 384 MiB planning allowance for host buffers would miss that change.',
+            snippet: excerpt(record,'pub(crate) fn memory_change(&self)', '.map(|(initial, high)|')
+          },
+          {
+            text: 'Both inserts share one transaction. When there is a trace, its samples go into a second table keyed by the same test ID. New results only need the small summary. Up to eight old recordings can also supply a missing memory summary without rewriting the original files.',
             snippet: excerpt(history, 'if added && let Some(trace) = trace', 'tx.commit()?')
           },
           {

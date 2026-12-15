@@ -2,6 +2,7 @@ import { api } from './bridge.js'
 import { device, esc, number, size, time } from './format.js'
 import { icon } from './icons.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
+import { memoryObservation } from './prediction.js'
 import { displayGpu, layerNames, memory, rateAt } from './split.js'
 import type { Home, Machine } from './types.js'
 import type { Tuning } from './fluid.js'
@@ -68,7 +69,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
         <button data-mode="preview" aria-pressed="${!live}">With model</button>
       </div>
     </div>
-    <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated after loading'}<span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
+    <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated placement'}<span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
     ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
     ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda') : `<div class="controls">
       ${slider(h)}
@@ -78,7 +79,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>
-      <p id="method"></p><p id="speed-method"></p>
+      <p id="memory-observed" hidden></p><p id="method"></p><p id="speed-method"></p>
     </details>`}
     <p id="monitor-status" role="status"></p>
   </section>`
@@ -182,7 +183,12 @@ export class Inspector {
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked
     const f = h.setup.model
-    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band adds the model, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Free space includes the striped reserve for other apps. Unreported memory is the difference between the total and the driver’s free and used readings. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. We split the file by that count. Real layers vary in size. ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
+    const measured = p.measurement && h.history.find(r=>r.id === p.measurement)
+    const actual = measured && memoryObservation(measured)
+    const observed = this.host.querySelector<HTMLElement>('#memory-observed')!
+    observed.hidden = !actual
+    observed.textContent = actual || ''
+    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band adds the model, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Loading can temporarily keep file pages in system memory as well. Free space includes the striped reserve for other apps. Unreported memory is the difference between the total and the driver’s free and used readings. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. We split the file by that count. Real layers vary in size. ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
     this.host.querySelector('#speed-method')!.textContent = speed?.basis ?? 'Speed needs a matching test or two nearby tests of this file, engine, settings and desktop load.'
   }
 

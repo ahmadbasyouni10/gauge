@@ -1,4 +1,5 @@
 import { findGpu, inGiB, memorySize, number, time } from './format.js'
+import { sampleWarning } from './prediction.js'
 import type { Reading } from './meter.js'
 import type { Adapter, Home, Point, Run } from './types.js'
 
@@ -53,12 +54,12 @@ export function rateAt(h: Home, n: number): Rate | undefined {
   const read = (i: number) => {
     const id = h.projection.points[i]?.measurement
     const run = id && byId.get(id)
-    return run && run.layers === i && run.decode > 0 && Number.isFinite(run.decode) ? run : undefined
+    return run && !sampleWarning(run) && run.layers === i && run.decode > 0 && Number.isFinite(run.decode) ? run : undefined
   }
   const at = (run: Run) => {
     const summary = `${number(run.decode)} tokens/s · ${run.layers} GPU layers requested · ${time(run.at)}`
     const previous = h.projection.points[run.layers]?.previous?.map(id => byId.get(id))
-      .filter((x): x is Run => !!x && x.decode > 0) || []
+      .filter((x): x is Run => !!x && !sampleWarning(x) && x.decode > 0) || []
     if (!previous.length) return summary
     const rates = [run.decode,...previous.map(r => r.decode)]
     const from = Math.min(...previous.map(r => r.at))

@@ -2,7 +2,7 @@ import type { Home, Run } from './types.js'
 import type { Status } from './bridge.js'
 import { blocked, esc, number, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
-import { changes, estimate } from './prediction.js'
+import { changes, estimate, loadWarning, sampleWarning } from './prediction.js'
 import { instrument } from './instrument.js'
 
 export function header(light: boolean, busy: boolean): string {
@@ -40,7 +40,7 @@ function evidence(r: Run | null, h: Home): string {
   return `<button class="evidence" data-action="record" data-index="${ix}">
     <span>${changes(h.setup, r).length ? 'Same file, different settings' : 'Last speed test'} · ${time(r.at, true)}</span>
     <strong>${number(r.decode)} tokens/s</strong>
-    <span>About ${writing(r)} to write 500 tokens after startup.</span>
+    <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
     ${r.checks.length ? '' : '<span>Answer quality wasn’t tested.</span>'}
     ${icon('next')}</button>`
 }
@@ -48,6 +48,7 @@ function evidence(r: Run | null, h: Home): string {
 export function recommendation(h: Home): string {
   const s = h.setup
   const error = blocked(h)
+  const warning = loadWarning(h)
   const download = s.modelBytes + s.runtimeBytes > 0
   const canChat = !error && !download && s.last && !changes(s, s.last).length
   const cost = download
@@ -58,7 +59,7 @@ export function recommendation(h: Home): string {
     <article class="decision">
       <p class="kicker">${title}</p>
       <h1>${esc(s.model.title)}</h1>
-      <p class="reason">${esc(error || (s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : reason(h)))}</p>
+      <p class="reason">${esc(error || (s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : warning || reason(h)))}</p>
       <div class="test">
         ${error ? '' : `<p>${cost}</p>`}
         <div class="actions${canChat ? ' has-chat' : ''}">
@@ -95,7 +96,7 @@ export function working(h: Home, job: Status, xray = false): string {
 export function result(r: Run): string {
   return `<section class="focus"><p class="kicker">${esc(r.title)} · Measured here</p>
     <h1>${number(r.decode)} tokens/s</h1>
-    <p class="reason">About ${writing(r)} to write 500 tokens after startup. This speed test did not check the answers.</p>
+    <p class="reason">${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`} This speed test did not check the answers.</p>
     <p class="note">The model has been unloaded. Your result is saved.</p>
     <div class="actions"><button class="primary" data-action="chat">Use this model</button>
     ${r.hasTrace ? '<button class="link" data-action="replay">Replay test</button>' : ''}

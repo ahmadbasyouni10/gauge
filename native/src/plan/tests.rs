@@ -538,3 +538,50 @@ fn the_slider_uses_the_execution_planner_and_only_matching_measurements() {
     assert_eq!(h.projection.points.len(), 1);
     assert_eq!(h.projection.gpu, None);
 }
+
+#[test]
+fn windows_loading_room_is_a_preference_not_a_hard_minimum() {
+    let mut m = desktop();
+    m.platform = "windows".into();
+    m.ram_available = Some(5 * GIB);
+    let big = auto(&m, "q35-9");
+    let compact = auto(&m, "q35-2");
+    assert!(big.blocked.is_none());
+    assert_eq!(big.loading_ram, Some(big.model.bytes() + 384 * MIB));
+    assert!(big.ram_needed < big.loading_ram.unwrap());
+    let picked = pick(
+        m.clone(),
+        vec![big.clone(), compact.clone()],
+        vec![],
+        Priority::Quality,
+    );
+    assert_eq!(picked.setup.model.id, "q35-2");
+    m.ram_available = Some(16 * GIB);
+    assert_eq!(
+        pick(m, vec![big, compact], vec![], Priority::Quality)
+            .setup
+            .model
+            .id,
+        "q35-9"
+    );
+}
+
+#[test]
+fn shortened_replies_and_contradictory_placement_cannot_win_the_speed_test() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let other = auto(&m, "q35-4");
+    let normal = run(&file, 1, 40., None);
+    let mut early = run(&other, 2, 900., None);
+    early.output = 2;
+    let mut changed = run(&other, 3, 300., None);
+    changed.reported_layers = Some(8);
+    let h = pick(
+        m,
+        vec![file, other],
+        vec![normal, early, changed],
+        Priority::Speed,
+    );
+    assert_eq!(h.setup.model.id, "q35-9");
+    assert_eq!(h.history.len(), 3);
+}

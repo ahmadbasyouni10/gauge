@@ -1,4 +1,4 @@
-import { changes, estimate } from './prediction.js'
+import { changes, estimate, memoryObservation, sampleWarning } from './prediction.js'
 import { icon } from './icons.js'
 import { device, duration, esc, number, size, time, writing } from './format.js'
 import type { Home, Run } from './types.js'
@@ -20,6 +20,7 @@ export function details(h: Home) {
   const s = h.setup
   const model = s.model
   const transfer = s.modelBytes + s.runtimeBytes
+  const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const destination = h.machine.unified ? 'Shared memory' : s.gpu && s.layers ? device(s.gpu) : 'Processor'
   const explanation = s.gpu && s.layers === model.layers + 1
     ? `All ${model.layers} transformer blocks and the output layer fit on the graphics processor by estimate.`
@@ -35,12 +36,14 @@ export function details(h: Home) {
     ])}
     <h3>Time to test</h3><p>${esc(estimate(s).short)}${transfer ? ' after the download' : ''}</p>
     <details><summary>How we estimated this</summary><p>${esc(estimate(s).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
-    <h3>Space to run</h3><p>Estimated from file size and conversation length. Actual use varies as the runtime loads.</p>
+    <h3>Space to run</h3><p>Estimated from file size and conversation length. ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
-      [h.machine.unified ? 'Shared memory' : 'System memory', size(s.ramNeeded)],
+      [h.machine.unified ? 'Shared memory' : 'System memory for processing', size(s.ramNeeded)],
+      ...(s.loadingRam ? [['If the file stays in memory', size(s.loadingRam)+' total']] as [string,string][] : []),
       ['Free disk needed', size(s.diskNeeded)], ['Download', transfer ? size(transfer) : 'None'],
     ])}
+    ${observed ? `<p>${esc(observed)}</p>` : ''}
     ${s.installed && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
       <p>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
@@ -67,18 +70,20 @@ export function history(h: Home) {
 
 export function record(r: Run, comparison?: Home) {
   const compare = comparison ? changes(comparison.setup, r) : []
+  const observed = memoryObservation(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     </div>
     ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
-    <p>Measured ${time(r.at)} with ${esc(r.method)}. At that speed, writing 500 tokens would take about ${writing(r)}, after loading and reading the prompt.</p>
+    <p>Measured ${time(r.at)} with ${esc(r.method)}. ${sampleWarning(r) ?? `At that speed, writing 500 tokens would take about ${writing(r)}, after loading and reading the prompt.`}</p>
     ${rows([
       ['Writing', number(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
       ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), ['GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
     ])}
+    ${observed ? `<p>${esc(observed)}</p>` : ''}
     <h3>Correctness</h3>
     ${r.checks.length ? rows(r.checks.map(c => [c.name, c.passed ? 'Passed' : 'Failed · ' + c.detail]))
        : '<p>This test only measured speed. It tells you how quickly the model writes. Answer quality is unknown.</p>'}
@@ -86,6 +91,7 @@ export function record(r: Run, comparison?: Home) {
     ${rows([
       ['Processor', r.cpu], ['Graphics', r.gpu || 'CPU only'], ['Runtime', r.backend + ' · ' + r.build],
       ['File format', r.quant], ['GPU layers requested', r.layers === 99 ? 'All (legacy request)' : String(r.layers)],
+      ...(r.reportedLayers == null ? [] : [['GPU layers confirmed', String(r.reportedLayers)] as [string,string]]),
       ['Expert layers on CPU', r.cpuExperts === null ? 'Not recorded' : String(r.cpuExperts)],
       ['Threads', String(r.threads)], ['Cache', r.cache], ['Conversation limit', r.context ? number(r.context) : 'Not recorded'],
     ])}
