@@ -15,6 +15,14 @@ export function device(name: string): string {
 }
 
 export const gib = 1024 ** 3
+export function inGiB(bytes: number): string {
+  return bytes > 0 && bytes < gib/20 ? '<0.1' : (bytes/gib).toFixed(1)
+}
+
+export function memorySize(bytes: number): string {
+  return inGiB(bytes) + '\u00A0GiB'
+}
+
 export function size(bytes: number | null): string {
   if (bytes === null) return 'Unavailable'
   if (bytes < gib / 10) return `${Math.ceil(bytes / 1024 ** 2)} MiB`

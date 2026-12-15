@@ -17,6 +17,23 @@ function picker(h: Home) {
   </label>`
 }
 
+function marks(points: Home['projection']['points'], auto: number) {
+  const max = points.length-1
+  const ticks = points.map((p,i) =>
+    `<i style="left:${i*100/max}%" data-ok="${!p.blocked}" data-auto="${i === auto}" data-measured="${!!p.measurement}"></i>`
+  )
+  // Draw one hatched interval per contiguous group of unavailable positions.
+  for (let first = 0; first <= max; first++) {
+    if (!points[first]!.blocked) continue
+    const left = Math.max(0,first-.5)
+    const reason = points[first]!.blocked
+    while (points[first+1]?.blocked === reason) first++
+    const right = Math.min(max,first+.5)
+    ticks.push(`<b data-unknown="${reason === 'memoryUnknown'}" style="left:${left*100/max}%;width:${(right-left)*100/max}%"></b>`)
+  }
+  return ticks.join('')
+}
+
 function slider(h: Home) {
   const {points, auto} = h.projection
   const max = points.length - 1
@@ -30,9 +47,7 @@ function slider(h: Home) {
       <button class="link" id="auto" title="Use the automatic split of ${auto} layers on the GPU">${icon('refresh')}Auto</button>
     </div>
     <div class="rail">
-      <div class="marks" aria-hidden="true">${points.map((p,i) =>
-        `<i data-ok="${!p.blocked}" data-auto="${i === auto}" data-measured="${!!p.measurement}"></i>`
-      ).join('')}</div>
+      <div class="marks" aria-hidden="true">${marks(points,auto)}</div>
       <input type="range" id="layers" min="0" max="${max}" step="1" value="${h.setup.layers}" aria-describedby="split-help">
     </div>
     <div class="ends"><span>Processor</span><output for="layers"></output><span>GPU</span></div>
@@ -105,6 +120,8 @@ export class Inspector {
         if (turn !== this.request) return
         this.status.textContent = 'Readings stopped. Try again or go back to Home.'
         if (select) select.value = h.setup.model.id
+        if (this.range) this.range.disabled = false
+        if (!this.live) this.draw(false)
       }
     }
     for (const mode of host.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
@@ -114,7 +131,7 @@ export class Inspector {
       }, options)
     }
     if (live) {
-      this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!)
+      this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!,!!this.profile)
       this.sample(h.machine)
     } else {
       select?.addEventListener('change', () => void load(select.value, false, '#preview-file'), options)
@@ -142,7 +159,7 @@ export class Inspector {
     this.ram.read({...ram, sensor:null}, -impulse)
     if (this.range) {
       const description = layerNames(n,max)
-      this.range.setAttribute('aria-valuetext', description)
+      this.range.setAttribute('aria-valuetext', p.blocked === 'memoryUnknown' ? description + ', memory unknown' : p.blocked ? description + ', outside the memory budget' : description)
       this.host.querySelector('output')!.textContent = description
       this.range.closest<HTMLElement>('.rail')!.style.setProperty('--ratio', String(n/max))
     }
@@ -153,7 +170,7 @@ export class Inspector {
     result.dataset.fault = String(!!p.blocked)
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
     const fit = h.projection.points.some(point => !point.blocked)
-    note.textContent = p.blocked === 'memoryUnknown' ? 'Free memory could not be read.'
+    note.textContent = p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
       : p.blocked ? !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
       ? 'Move toward the processor.' : 'Move toward the GPU.'
       : speed ? `${speed.measured ? 'Measured' : 'Estimated'} · ${time(speed.when, true)}`
@@ -161,7 +178,7 @@ export class Inspector {
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked
     const f = h.setup.model
-    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band adds the model, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Free space includes the striped reserve for other apps. Unreported memory is the difference between the total and the driver’s free and used readings. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. We split the file by that count. Real layers vary in size. ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
+    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band adds the model, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Free space includes the striped reserve for other apps. Unreported memory is the difference between the total and the driver’s free and used readings. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. We split the file by that count. Real layers vary in size. ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
     this.host.querySelector('#speed-method')!.textContent = speed?.basis ?? 'Speed needs a matching test or two nearby tests of this file, engine, settings and desktop load.'
   }
 

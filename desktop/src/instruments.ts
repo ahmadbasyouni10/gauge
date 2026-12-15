@@ -1,6 +1,6 @@
 import { assembly, type Shape } from './chassis.js'
 import type { Tuning } from './fluid.js'
-import { esc, number, size, time } from './format.js'
+import { esc, memorySize, number, time } from './format.js'
 import { Meter, type Reading, warmth } from './meter.js'
 import { capacity } from './split.js'
 
@@ -59,18 +59,23 @@ export class Part {
     this.meter.update(data, impulse)
     const c = capacity(data)
     this.figure.dataset.over = String(!!c?.deficit)
-    this.amount.textContent = c?.label ?? 'No reading'
-    this.available.textContent = c?.detail ?? (data.free != null ? size(data.free)+' free' : '')
+    if (!c) this.amount.textContent = 'Usage unknown'
+    else {
+      const used = document.createElement('span')
+      used.textContent = c.amount
+      this.amount.replaceChildren(used, ' / ' + c.total)
+    }
+    this.available.textContent = c?.detail ?? (data.free != null ? memorySize(data.free)+' free' : '')
     this.breakdown.hidden = !c || data.add === undefined
     const residual = c?.residual || 0
     this.explain.hidden = !!c && (data.add !== undefined || residual === 0)
-    this.explain.textContent = !c ? 'The system did not report usage.' : residual > 0 ?
-      `${size(residual)} outside the driver’s used and free totals` : residual < 0 ? 'The driver counters overlap.' : ''
+    this.explain.textContent = !c ? data.total ? memorySize(data.total)+' total' : 'No capacity reported.' : residual > 0 ?
+      `${memorySize(residual)} outside the driver’s used and free totals` : residual < 0 ? 'The driver counters overlap.' : ''
     const bytes = [data.used,data.add,data.reserve,residual]
     this.stats.forEach((el,i) => {
       const x = bytes[i]
       el.parentElement!.hidden = i === 3 && !residual
-      el.textContent = x == null ? 'Unknown' : i === 3 && x < 0 ? 'Overlap' : size(x)
+      el.textContent = x == null ? 'Unknown' : i === 3 && x < 0 ? 'Overlap' : memorySize(x)
       el.title = x == null ? '' : x.toLocaleString('en-US') + ' bytes'
     })
     this.bars.forEach((bar, index) => {
@@ -83,6 +88,7 @@ export class Part {
 
 export function telemetry(target = false) {
   return `<div class="telemetry" hidden>
+    <p class="no-telemetry">GPU activity, temperature, fan and power readings are unavailable.</p>
     <div class="signal">
       <div><span>GPU use</span><strong id="load"></strong></div>
       <small class="collecting">Waiting for another reading…</small>
@@ -98,7 +104,7 @@ export function telemetry(target = false) {
 
 export class Signal {
   private samples: Telemetry[] = []
-  constructor(private element: HTMLElement) {}
+  constructor(private element: HTMLElement, private simulated = false) {}
 
   sample(sample: Telemetry) {
     this.samples.push(sample)
@@ -110,6 +116,7 @@ export class Signal {
     const last = rows.at(-1)
     this.element.hidden = !last
     if (!last) return
+    this.element.dataset.empty = String([last.utilization,last.watts,last.fan,last.temperature].every(x=>x == null))
     const write = (id: string, x: number | null, unit: string) => {
       const el = this.element.querySelector<HTMLElement>('#'+id)!
       el.textContent = x === null ? 'Unavailable' : number(x) + unit
@@ -122,7 +129,8 @@ export class Signal {
     write('fan', last.fan, '%')
     write('watts', last.watts, ' W')
     this.element.dataset.history = String(rows.some(r => r.utilization !== null && r.ms < last.ms))
-    this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage sensor' : 'Waiting for another reading…'
+    this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage sensor'
+      : this.simulated ? 'Fixed sample' : 'Waiting for another reading…'
     let path = '', previous: number | null = null
     const span = Math.max(1000, last.ms-rows[0]!.ms)
     for (const row of rows) {

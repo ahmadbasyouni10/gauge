@@ -1,4 +1,4 @@
-import { gib, number, size, time } from './format.js'
+import { inGiB, memorySize, number, time } from './format.js'
 import type { Reading } from './meter.js'
 import type { Adapter, Home, Point, Run } from './types.js'
 
@@ -34,8 +34,8 @@ export function capacity(v: Reading) {
   const allowed = Math.max(0, total - used - accounted)
   const kept = Math.min(allowed, reserve)
   return {
-    label: `${((used+add)/gib).toFixed(1)} / ${size(total)}`,
-    detail: left === null ? 'Free space unknown' : deficit ? `${size(deficit)} over budget` : `${size(left)} free`,
+    amount: inGiB(used+add), total: memorySize(total),
+    detail: left === null ? 'Free space unknown' : deficit ? `${memorySize(deficit)} over budget` : `${memorySize(left)} free`,
     fraction: used/total, addition: Math.min(allowed-kept,add)/total, reserve: kept/total,
     gap: accounted/total, residual, deficit,
   }
