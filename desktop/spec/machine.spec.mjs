@@ -294,12 +294,17 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
   const reserve = id => page.locator('#'+id+' .breakdown > div').filter({hasText:'Reserve'}).locator('dd')
   const video = reserve('video')
   await slider.press('End')
-  assert.equal(await video.textContent(),'0.3 of 0.8\u00a0GiB')
+  assert.equal(await video.textContent(),'0.5\u00a0GiB short')
   assert.match(await video.getAttribute('title'),/268,435,456 of 805,306,368 bytes/)
   assert.match(await video.getAttribute('aria-label'),/Target 0\.8\sGiB\. Short by 0\.5\sGiB/)
   assert.equal(await reserve('system').textContent(),'<0.1\u00a0GiB short')
   assert.match(await reserve('system').getAttribute('title'),/2,147,483,647 of 2,147,483,648 bytes/)
   assert.match(await reserve('system').getAttribute('aria-label'),/Short by under 0\.1\sGiB/)
+  await page.locator('.method summary').click()
+  const detail = page.locator('#reserve-detail')
+  assert.match(await detail.innerText(),/Graphics memory.*268,435,456 of 805,306,368 bytes/)
+  assert.match(await detail.innerText(),/System memory.*2,147,483,647 of 2,147,483,648 bytes/)
+  await page.locator('.method summary').click()
   assert.equal(await page.locator('#video .allocation i').nth(1).evaluate(el=>el.style.width),'0%')
   for (const width of [1220,940,610,380,320]) {
     await page.setViewportSize({width,height:820})
@@ -313,7 +318,7 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
     assert.equal(await video.getAttribute('aria-label'),null)
     assert.equal(await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY),top)
     await slider.press('End')
-    assert.equal(await video.textContent(),'0.3 of 0.8\u00a0GiB')
+    assert.equal(await video.textContent(),'0.5\u00a0GiB short')
   }
 })
 

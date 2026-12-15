@@ -59,6 +59,7 @@ function slider(h: Home) {
 
 export function machineView(h: Home, live: boolean, profile = '') {
   const {machine: m} = h
+  const {model:f,context} = h.setup
   const gpu = displayGpu(h)
   return `<section class="inspector" data-live="${live}" data-simulated="${!!profile}">
     <div class="toolbar">
@@ -80,7 +81,13 @@ export function machineView(h: Home, live: boolean, profile = '') {
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>
-      <p id="memory-observed" hidden></p><p id="method"></p><p id="speed-method"></p>
+      <p id="memory-observed" hidden></p>
+      <p>${profile ? 'Simulated' : time(m.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. Model needs include the weights, space for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can also leave file pages in system memory.</p>
+      <p>Usable memory excludes the reserve target and any bytes the driver leaves unreported. The stripes on the bar show how much of the reserve fits. The dashed line marks the usable limit. Each number is rounded separately.</p>
+      <p id="reserve-detail" hidden></p>
+      ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} model layers and one output layer. Stripes on the slider mark an overrun. Dots mark a missing reading. ${esc(placementNote(h.setup))}</p>` : ''}
+      ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
+      <p id="speed-method"></p>
     </details>`}
   </section>`
 }
@@ -199,13 +206,18 @@ export class Inspector {
         : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.' : 'Test this split to measure it.'
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked
-    const f = h.setup.model
     const measured = p.measurement && h.history.find(r=>r.id === p.measurement)
     const actual = measured && memoryObservation(measured)
     const observed = this.host.querySelector<HTMLElement>('#memory-observed')!
     observed.hidden = !actual
     observed.textContent = actual || ''
-    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. Model needs include the weights, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Loading may also keep file pages in system memory. Usable memory excludes the reserve target and any bytes the driver leaves unreported. The striped bar shows how much of the reserve fits. The dashed line marks that limit when the setup needs more. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. ${placementNote(h.setup)} ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
+    const detail = this.host.querySelector<HTMLElement>('#reserve-detail')!
+    const held = [
+      this.ram.reserveDetail && `${h.machine.unified ? 'Shared' : 'System'} memory reserve · ${this.ram.reserveDetail}`,
+      this.gpu?.reserveDetail && `Graphics memory reserve · ${this.gpu.reserveDetail}`,
+    ].filter(Boolean).join(' ')
+    detail.hidden = !held
+    detail.textContent = held
     this.host.querySelector('#speed-method')!.textContent = speed?.basis ?? 'Speed needs a matching test or two nearby tests of this file, engine, settings and desktop load.'
   }
 
@@ -216,7 +228,8 @@ export class Inspector {
     this.ram.meter.pause(false)
     const {gpu,ram,sensor:device} = memory(this.h,undefined,machine)
     this.ram.read(ram)
-    this.gpu?.read(gpu ?? {used:null,total:null})
+    if (gpu) this.gpu?.read(gpu)
+    else this.gpu?.clearDevice()
     if (device) this.signal?.sample({...device, ms:machine.at,
       thermalSlowdown: device.hwThermalSlowdown || device.swThermalSlowdown})
     else {

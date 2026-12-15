@@ -1,6 +1,6 @@
 import { assembly, type Shape } from './chassis.js'
 import type { Tuning } from './fluid.js'
-import { esc, gib, inGiB, memorySize, number, time } from './format.js'
+import { esc, gib, memorySize, number, time } from './format.js'
 import { Meter, type Reading, warmth } from './meter.js'
 import { capacity } from './split.js'
 
@@ -47,15 +47,15 @@ function reserveReading(el: HTMLElement, target: number, short: number | null | 
     return
   }
   const kept = target - short
-  const fits = inGiB(kept)
-  // Two equal rounded values would hide a small shortfall.
-  el.textContent = fits === inGiB(target) ? memorySize(short) + ' short' : fits + ' of ' + goal
-  el.title = `The stripes show what fits. ${kept.toLocaleString('en-US')} of ${bytes}.`
+  el.textContent = memorySize(short) + ' short'
+  el.title = `${kept.toLocaleString('en-US')} of ${bytes} fit.`
   el.setAttribute('aria-label', `Target ${goal}. Short by ${memorySize(short).replace('<','under ')}.`)
+  return el.title
 }
 
 export class Part {
   readonly meter: Meter
+  reserveDetail?: string
   private readonly amount: HTMLElement
   private readonly available: HTMLElement
   private readonly usable: HTMLElement
@@ -99,8 +99,11 @@ export class Part {
     this.stats.forEach((el,i) => {
       const x = bytes[i]
       el.parentElement!.hidden = i === 3 && !residual
-      if (i === 2 && x != null) return reserveReading(el,x,c?.reserveShortfall)
-      if (i === 2) el.removeAttribute('aria-label')
+      if (i === 2) {
+        this.reserveDetail = x == null ? undefined : reserveReading(el,x,c?.reserveShortfall)
+        if (x != null) return
+        el.removeAttribute('aria-label')
+      }
       el.textContent = x == null ? 'Unknown' : i === 3 && x < 0 ? 'Overlap' : memorySize(x)
       el.title = x == null ? '' : x.toLocaleString('en-US') + ' bytes'
     })
@@ -109,6 +112,11 @@ export class Part {
       bar.style.width = 100*fraction + '%'
       if (index === 2) bar.style.right = (c ? 100*c.gap : 0) + '%'
     })
+  }
+
+  clearDevice() {
+    this.read({used:null,total:null})
+    this.explain.textContent = 'Can’t confirm this is the same graphics card. Check again from Home.'
   }
 }
 

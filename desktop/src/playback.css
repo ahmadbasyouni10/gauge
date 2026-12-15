@@ -1,4 +1,5 @@
 .inspector.playback { padding-block: 12px }
+.playback h1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px }
 .playback h1 small { display: inline-block; font: var(--mono); color: var(--muted); letter-spacing: 0 }
 .sequence, .track-controls, .stepper, .jumps, .readout { display: flex; align-items: center; gap: 16px }
 .sequence { gap: 0 16px; flex-wrap: wrap; justify-content: space-between; padding: 8px 0 0 }
