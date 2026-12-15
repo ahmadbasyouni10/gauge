@@ -1,4 +1,4 @@
-import { board } from './hardware.mjs'
+import { board, showLoad } from './hardware.mjs'
 
 const value = (n, unit, digits = 0) => (Number.isFinite(n) ? n.toFixed(digits) + unit : '—')
 const esc = (s) =>
@@ -7,8 +7,10 @@ const esc = (s) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
 const samples = []
+let liveSample
 export function observeMachine(state) {
   const t = Date.parse(state?.sampledAt)
+  liveSample = state
   if (!Number.isFinite(t) || t <= samples.at(-1)?.t) return
   samples.push({
     t,
@@ -88,15 +90,22 @@ export function instruments(root, state) {
   const cpu = state?.cpu
   const vr = Number.isFinite(gpu?.freeMiB) ? gpu.freeMiB : gpu?.totalMiB - gpu?.usedMiB
   if (!state) {
+    showLoad(root)
     root.textContent = 'Live readings unavailable. Reconnect to the local server.'
     return
   }
-  if (root.dataset.at === state.sampledAt && root.querySelector('.device-drawing')) return
+  const live = state === liveSample
+  const device = gpu ? 'gpu:' + gpu.index + ':' + gpu.name : 'cpu'
+  const sameDevice = root.dataset.device === device && root.querySelector('.device-drawing')
+  if (sameDevice && root.dataset.at === state.sampledAt && root.dataset.live === String(live)) return
   root.dataset.at = state.sampledAt || ''
-  if (!root.querySelector('.device-drawing') || root.dataset.device !== (gpu?.name ?? '')) {
-    root.dataset.device = gpu?.name ?? ''
+  root.dataset.live = String(live)
+  if (!sameDevice) {
+    showLoad(root)
+    root.dataset.device = device
     root.innerHTML = `<div class="device-drawing">${gpu ? board() : cpuDiagram()}<span>${gpu ? 'GPU · ' + String(gpu.index ?? 0).padStart(2, '0') : 'CPU'} / ${esc(state.os?.arch || 'local')}</span></div><div class="device-facts"></div><div class="readings"></div>`
   }
+  showLoad(root, live ? gpu?.utilizationPct : null, state.sampledAt)
   root.querySelector('.device-facts').innerHTML =
     `<h2>${esc(gpu?.name || cpu?.name || 'System memory')}</h2><p>${esc(gpu ? cpu?.name : state.os?.name) || 'Hardware details unavailable'}</p>
    ${gpu ? memoryMeter('VRAM', vr / 1024, gpu.totalMiB / 1024) : ''}
@@ -127,6 +136,9 @@ export function monitorDetail(state) {
     ]),
     ['NVIDIA driver', g?.driver],
     ['GPU power limit', value(g?.powerLimitW, ' W')],
+    ...(g && Number.isFinite(g.utilizationPct)
+      ? [['Blade motion', 'Illustrates GPU utilization. Fan speed is not measured.']]
+      : []),
     ['Memory clock', value(g?.memoryMHz, ' MHz')],
     ['Tracked apps', state.apps?.join(', ') || 'None detected'],
     ['Sampled', state.sampledAt && new Date(state.sampledAt).toLocaleTimeString()],

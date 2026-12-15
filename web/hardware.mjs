@@ -8,10 +8,68 @@ function fan(x) {
   ).join('')
   return `<g transform="translate(${x} 61)" stroke-linejoin="round">
    <circle r="46" fill="#f7f7f6"/><circle r="43" fill="#545962"/>
-   <circle r="41" fill="#fff"/>${blades}
+   <circle r="41" fill="#fff"/><g data-blades>${blades}</g>
    <circle r="12" fill="#f9f9f8"/><circle r="9" fill="#edeff2"/>
    <path d="M-4 4V-2 M-1 4V-6 M2 4V-3 M5 4V1" stroke-width="1.6"/>
   </g>`
+}
+
+const motion = new WeakMap()
+
+// The blades illustrate whole-device utilization. Their speed is decorative.
+export function showLoad(root, percent, sampledAt) {
+  const current = motion.get(root)
+  const remaining = 10_000 - (Date.now() - Date.parse(sampledAt))
+  if (
+    !Number.isFinite(percent) ||
+    percent <= 0 ||
+    percent > 100 ||
+    !(remaining > 0 && remaining <= 10_000)
+  )
+    return current?.stop()
+  if (current) return current.update(percent, remaining)
+
+  const doc = root.ownerDocument
+  const reduced = doc?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')
+  if (!reduced?.addEventListener) return
+  const rotors = [...root.querySelectorAll('[data-blades]')]
+  if (!rotors.length || !rotors.every((r) => r.animate && r.getAnimations)) return
+
+  let expiry, rate
+  const effects = rotors.map((r) => r.getAnimations().find((a) => a.id === 'gpu-load'))
+  function pause() {
+    for (const effect of effects) effect?.pause()
+  }
+  function refresh() {
+    if (!root.isConnected) return stop()
+    if (doc.hidden || reduced.matches) return pause()
+    for (const [index, rotor] of rotors.entries()) {
+      const effect = (effects[index] ??= rotor.animate(
+        [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+        { id: 'gpu-load', duration: 12000, iterations: Infinity },
+      ))
+      if (effect.updatePlaybackRate) effect.updatePlaybackRate(rate)
+      else effect.playbackRate = rate
+      if (effect.playState === 'paused') effect.play()
+    }
+  }
+  function stop() {
+    clearTimeout(expiry)
+    doc.removeEventListener('visibilitychange', refresh)
+    reduced.removeEventListener('change', refresh)
+    pause()
+    motion.delete(root)
+  }
+  function update(load, duration) {
+    clearTimeout(expiry)
+    expiry = setTimeout(stop, duration)
+    rate = 0.5 + load / 50
+    refresh()
+  }
+  motion.set(root, { update, stop })
+  doc.addEventListener('visibilitychange', refresh)
+  reduced.addEventListener('change', refresh)
+  update(percent, remaining)
 }
 
 export function board() {
