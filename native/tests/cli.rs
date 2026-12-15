@@ -20,6 +20,7 @@ impl Sandbox {
         Command::new(env!("CARGO_BIN_EXE_gauge"))
             .args(args)
             .current_dir(&self.0)
+            .env("GAUGE_HOME", &self.0)
             .output()
             .unwrap()
     }
@@ -99,6 +100,23 @@ fn ingests_with_snapshot_and_protects_existing_files() {
     fs::write(s.0.join("result.json"), result.to_string()).unwrap();
     let checked = parse(s.gauge(&["check", "--input", "result.json"]));
     assert_eq!(checked["trialsPerPhase"], 3);
+}
+
+#[test]
+fn terminal_runs_share_the_desktop_lease() {
+    let sandbox = Sandbox::create();
+    let _live = gauge_local::session::lease(&sandbox.0).unwrap();
+    let output = sandbox.gauge(&[
+        "run",
+        "--runtime-dir",
+        ".",
+        "--profile",
+        "quiet",
+        "--model",
+        "missing.gguf",
+    ]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Another Gauge session"));
 }
 
 #[cfg(unix)]

@@ -1,0 +1,375 @@
+//! An offer is a bounded commitment. Rebuild it immediately before spending any bytes.
+use crate::{
+    catalog::{Catalog, Variant},
+    history::{History, Run},
+    library::Library,
+};
+use anyhow::{Result, ensure};
+use gauge_acquire::{runtime_candidate, runtime_plan, runtime_storage_bytes};
+use gauge_sensors::{Gpu, Machine};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
+mod evidence;
+mod prerequisites;
+#[cfg(test)]
+mod tests;
+
+pub const MIB: u64 = 1024 * 1024;
+const GIB: u64 = 1024 * MIB;
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Priority {
+    #[default]
+    Balanced,
+    Speed,
+    Quality,
+    Quiet,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct Choices {
+    pub priority: Priority,
+    pub reserve: bool,
+    pub context: u32,
+    pub selected: Option<String>,
+    pub layers: Option<u32>,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            priority: Priority::Balanced,
+            reserve: false,
+            context: 4096,
+            selected: None,
+            layers: None,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Setup {
+    pub model: Variant,
+    pub backend: String,
+    pub gpu: Option<String>,
+    pub layers: u32,
+    pub cpu_experts: u32,
+    pub threads: u32,
+    pub context: u32,
+    pub cache: String,
+    pub installed: bool,
+    pub model_bytes: u64,
+    pub runtime_bytes: u64,
+    pub runtime_id: String,
+    pub disk_needed: u64,
+    pub gpu_needed: u64,
+    pub ram_needed: u64,
+    pub reserve_gpu: u64,
+    pub reserve_ram: u64,
+    pub blocked: Option<String>,
+    pub last: Option<Run>,
+    pub failed_checks: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check_run_id: Option<String>,
+    #[serde(skip)]
+    pub local_runtime: Option<PathBuf>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Home {
+    pub machine: Machine,
+    pub choices: Choices,
+    pub setup: Setup,
+    pub indexed: usize,
+    pub fits: usize,
+    pub measured: usize,
+    pub catalog_date: String,
+    pub history: Vec<Run>,
+}
+
+pub fn adapter(machine: &Machine) -> Option<&Gpu> {
+    machine
+        .gpus
+        .iter()
+        .filter(|g| {
+            if g.name.trim().is_empty()
+                || machine.gpus.iter().any(|other| {
+                    other.index != g.index
+                        && other.backend == g.backend
+                        && other.name.trim().eq_ignore_ascii_case(g.name.trim())
+                })
+            {
+                // The runtime identifies an adapter by name, not by sensor index.
+                return false;
+            }
+            if machine.unified {
+                return g.backend == "metal" && machine.arch == "aarch64";
+            }
+            matches!(g.backend.as_str(), "cuda" | "vulkan")
+                && g.total
+                    .zip(g.free)
+                    .is_some_and(|(total, free)| total >= GIB && free <= total)
+        })
+        .max_by_key(|g| g.free.unwrap_or(0))
+}
+
+struct Runtime {
+    id: String,
+    transfer: u64,
+    space: u64,
+    local: Option<PathBuf>,
+}
+
+impl Runtime {
+    fn resolve(lib: &Library, backend: &str) -> Result<Self> {
+        let spec = runtime_plan(&lib.root, backend)?;
+        let local = if spec.installed {
+            None
+        } else {
+            lib.locations
+                .iter()
+                .find(|dir| {
+                    let server = dir.join(crate::machine::program("llama-server"));
+                    server.is_file() && runtime_candidate(dir, backend).is_ok()
+                })
+                .cloned()
+        };
+        let have = spec.installed || local.is_some();
+        // Acquisition refuses to replace a conflicting installation. Don't
+        // advertise a repair download if the destination is already occupied.
+        ensure!(
+            have || !lib.root.join("runtimes").join(&spec.id).try_exists()?,
+            "The installed runtime layout is incomplete."
+        );
+        Ok(Self {
+            id: spec.id,
+            transfer: if have { 0 } else { spec.bytes },
+            space: if have {
+                0
+            } else {
+                runtime_storage_bytes(backend)?
+            },
+            local,
+        })
+    }
+}
+
+pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
+    let machine = gauge_sensors::preflight(root);
+    let db = History::open(root)?;
+    let catalog = Catalog::bundled()?;
+    let lib = Library::scan(root, &db.links()?, &catalog);
+    let history = db.list()?;
+    let home = choose(machine, &catalog, &lib, history, choices)?;
+    Ok((home, lib))
+}
+
+fn choose(
+    machine: Machine,
+    cat: &Catalog,
+    lib: &Library,
+    history: Vec<Run>,
+    choices: &Choices,
+) -> Result<Home> {
+    let mut runtimes = HashMap::new();
+    let needs = prerequisites::Windows::inspect(&machine);
+    let mut plans = Vec::with_capacity(cat.models.len());
+    ensure!(
+        [2048, 4096, 8192, 16384, 32768].contains(&choices.context),
+        "Use a supported context length."
+    );
+    if let Some(id) = &choices.selected {
+        let selected = cat.get(id)?;
+        ensure!(
+            choices.layers.is_none_or(|n| n <= selected.layers + 1),
+            "The requested layer count is out of range."
+        );
+    } else {
+        ensure!(
+            choices.layers.is_none(),
+            "Choose the model before setting layers."
+        );
+    }
+    for model in &cat.models {
+        let manual = if choices.layers == Some(0) || choices.selected.as_deref() == Some(&model.id)
+        {
+            choices.layers
+        } else {
+            None
+        };
+        let mut setup = placement(&machine, model, choices, manual);
+        setup.installed = lib.installed(model);
+        setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
+        let runtime = runtimes
+            .entry(setup.backend.clone())
+            .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok());
+        let issue = needs.missing(&setup, &machine);
+        if let Some(runtime) = runtime {
+            setup.runtime_bytes = runtime.transfer;
+            setup.runtime_id.clone_from(&runtime.id);
+            setup.local_runtime.clone_from(&runtime.local);
+            setup.disk_needed = setup.model_bytes + runtime.space + 64 * MIB;
+            check_disk(&mut setup, machine.disk_available);
+            if let Some(reason) = issue {
+                setup.blocked.get_or_insert_with(|| reason.into());
+            }
+        } else {
+            setup
+                .blocked
+                .get_or_insert_with(|| "runtimeUnavailable".into());
+        }
+        plans.push(setup);
+    }
+    select(machine, cat, history, choices, plans)
+}
+
+fn check_disk(s: &mut Setup, available: Option<u64>) {
+    if s.blocked.is_none() {
+        match available {
+            Some(space) if space < s.disk_needed => s.blocked = Some("disk".into()),
+            None if s.model_bytes != 0 || s.runtime_bytes != 0 => {
+                s.blocked = Some("diskUnknown".into())
+            }
+            _ => {}
+        }
+    }
+}
+
+fn select(
+    machine: Machine,
+    cat: &Catalog,
+    history: Vec<Run>,
+    choices: &Choices,
+    plans: Vec<Setup>,
+) -> Result<Home> {
+    let mut compact = HashMap::new();
+    for m in &cat.models {
+        compact
+            .entry(&m.source)
+            .and_modify(|b: &mut u64| *b = (*b).min(m.bytes()))
+            .or_insert(m.bytes());
+    }
+    let evidence = evidence::Archive::new(&history, &machine);
+    let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
+    let mut measured = 0;
+    let candidates = plans.into_iter().map(|mut s| {
+        let record = evidence.for_setup(&mut s, &machine.apps);
+        measured += usize::from(s.last.is_some());
+        let compact = compact[&s.model.source] == s.model.bytes();
+        evidence::Candidate::new(s, record, compact, &machine)
+    });
+    let setup = candidates
+        .filter(|c| {
+            choices
+                .selected
+                .as_deref()
+                .map_or(c.setup.model.family == "chat", |selected| {
+                    selected == c.setup.model.id
+                })
+        })
+        .max_by(|a, b| a.compare(b, &choices.priority))
+        .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?
+        .setup;
+    Ok(Home {
+        machine,
+        setup,
+        choices: choices.clone(),
+        indexed: cat.models.len(),
+        fits,
+        measured,
+        catalog_date: cat.as_of.clone(),
+        history,
+    })
+}
+
+pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32>) -> Setup {
+    let candidate = if manual == Some(0) {
+        None
+    } else {
+        adapter(machine)
+    };
+    let threads = match c.priority {
+        Priority::Quiet => machine.threads.div_ceil(4).clamp(1, 4),
+        _ => machine.threads.div_ceil(2).clamp(1, 12),
+    };
+    let weights = v.bytes();
+    let kv = u64::from(c.context) * v.kv_bytes;
+    let reserve_ram = if c.reserve {
+        3 * GIB
+    } else {
+        (machine.ram_total / 8).clamp(512 * MIB, 2 * GIB)
+    };
+    let reserve_gpu = if c.reserve { 2 * GIB } else { 768 * MIB };
+    let gpu_overhead = 768 * MIB;
+    let budget = candidate
+        .and_then(|g| g.free)
+        .unwrap_or_default()
+        .saturating_sub(reserve_gpu + gpu_overhead + kv);
+    let max = v.layers + 1;
+    let auto = if candidate.is_none() {
+        0
+    } else if machine.unified || weights <= budget {
+        max
+    } else {
+        ((budget * u64::from(max) / weights) as u32).min(v.layers)
+    };
+    let layers = manual.unwrap_or(auto).min(max);
+    let gpu = candidate.filter(|_| layers > 0);
+    let backend = gpu.map_or("cpu", |g| g.backend.as_str());
+    // Per-layer sizes vary. Reserve the entire KV estimate once. Count
+    // all experts as resident until a measured working set is available.
+    let placed = weights * u64::from(layers) / u64::from(max);
+    let (gpu_needed, ram_needed) = if layers == 0 {
+        (0, weights + kv + 512 * MIB)
+    } else if machine.unified {
+        (0, weights + kv + gpu_overhead)
+    } else {
+        (placed + kv + gpu_overhead, weights - placed + 384 * MIB)
+    };
+    let available = machine
+        .ram_available
+        .filter(|&n| n <= machine.ram_total && machine.ram_total > 0);
+    let blocked = if layers > 0 && gpu.is_none() {
+        Some("gpuUnknown")
+    } else if gpu_needed > 0 && gpu_needed + reserve_gpu > gpu.and_then(|g| g.free).unwrap_or(0) {
+        Some("gpu")
+    } else {
+        match available {
+            None => Some("memoryUnknown"),
+            Some(n) if ram_needed + reserve_ram > n => Some("memory"),
+            _ => None,
+        }
+    };
+    Setup {
+        model: v.clone(),
+        backend: backend.into(),
+        gpu: gpu.map(|g| g.name.clone()),
+        layers,
+        cpu_experts: 0,
+        threads,
+        context: c.context,
+        cache: "f16".into(),
+        installed: false,
+        model_bytes: weights,
+        runtime_bytes: 0,
+        runtime_id: String::new(),
+        disk_needed: 0,
+        gpu_needed,
+        ram_needed,
+        reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },
+        reserve_ram,
+        blocked: blocked.map(str::to_owned),
+        last: None,
+        failed_checks: false,
+        check_run_id: None,
+        local_runtime: None,
+    }
+}

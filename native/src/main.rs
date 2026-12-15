@@ -1,9 +1,6 @@
 #![forbid(unsafe_code)]
 
-mod machine;
-mod model;
-mod process;
-mod report;
+use gauge_local::{machine, model, process, report};
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -30,6 +27,34 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Choose a model from available memory, installed weights and local evidence.
+    Recommend {
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long, requires = "model")]
+        layers: Option<u32>,
+        #[arg(long, default_value_t = 4096)]
+        context: u32,
+    },
+    /// Test one verified model, save its measurements and unload it.
+    Test {
+        #[arg(long)]
+        model: Option<String>,
+        /// Permit the model and runtime downloads quoted by recommend.
+        #[arg(long)]
+        download: bool,
+        /// Override automatic placement for a selected model. Zero means processor only.
+        #[arg(long, requires = "model")]
+        layers: Option<u32>,
+        #[arg(long, default_value_t = 4096)]
+        context: u32,
+    },
+    /// Read older local result folders without changing their contents.
+    Import { path: PathBuf },
+    /// Reuse an existing folder of local model files.
+    Link { path: PathBuf },
+    /// List completed measurements in this profile.
+    History,
     /// Read memory, check runtime availability and optionally inspect GGUF shards.
     Doctor {
         #[arg(long)]
@@ -159,6 +184,79 @@ impl Workload {
 
 fn execute(command: Command) -> Result<Value> {
     match command {
+        Command::Recommend {
+            model,
+            layers,
+            context,
+        } => {
+            let root = gauge_local::library::app_dir()?;
+            let opts = gauge_local::plan::Choices {
+                selected: model,
+                layers,
+                context,
+                ..Default::default()
+            };
+            let (home, _) = gauge_local::plan::build(&root, &opts)?;
+            Ok(serde_json::to_value(home)?)
+        }
+        Command::Test {
+            model,
+            download,
+            layers,
+            context,
+        } => {
+            use gauge_local::session::{Controller, Job, Offer, Stage};
+            let root = gauge_local::library::app_dir()?;
+            let opts = gauge_local::plan::Choices {
+                selected: model,
+                layers,
+                context,
+                ..Default::default()
+            };
+            let (home, _) = gauge_local::plan::build(&root, &opts)?;
+            let bytes = home.setup.model_bytes + home.setup.runtime_bytes;
+            ensure!(
+                bytes == 0 || download,
+                "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use --download."
+            );
+            let controller = Controller::default();
+            controller.start(root, Offer::from_home(&home, Job::Test))?;
+            let mut phase = Stage::Idle;
+            loop {
+                if process::check_cancel().is_err() {
+                    controller.stop()
+                }
+                let state = controller.status();
+                if state.stage != phase {
+                    phase = state.stage;
+                    eprintln!("{phase:?}");
+                }
+                if phase.done() {
+                    let record = state
+                        .run
+                        .context(state.error.unwrap_or_else(|| "Cancelled.".into()))?;
+                    break Ok(serde_json::to_value(record)?);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(80));
+            }
+        }
+        Command::Import { path } => {
+            let root = gauge_local::library::app_dir()?;
+            let mut db = gauge_local::history::History::open(&root)?;
+            let catalog = gauge_local::catalog::Catalog::bundled()?;
+            Ok(serde_json::to_value(db.import(&path, &catalog)?)?)
+        }
+        Command::Link { path } => {
+            let root = gauge_local::library::app_dir()?;
+            let db = gauge_local::history::History::open(&root)?;
+            db.link(&std::path::absolute(path)?)?;
+            Ok(json!({"linked":true}))
+        }
+        Command::History => {
+            let root = gauge_local::library::app_dir()?;
+            let db = gauge_local::history::History::open(&root)?;
+            Ok(serde_json::to_value(db.list()?)?)
+        }
         Command::Doctor {
             runtime_dir,
             model,
@@ -194,6 +292,7 @@ fn execute(command: Command) -> Result<Value> {
             timeout,
             profile,
         } => {
+            let _lease = gauge_local::session::lease(&gauge_local::library::app_dir()?)?;
             let flags = workload.flags()?;
             let exe = runtime_dir.join(machine::program("llama-bench"));
             ensure!(exe.is_file(), "llama-bench missing in runtime directory");

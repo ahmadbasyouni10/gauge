@@ -1,0 +1,11 @@
+//! Hardware, model identity and measurements shared by the CLI and desktop.
+pub mod catalog;
+pub mod history;
+pub mod library;
+pub mod machine;
+pub mod model;
+pub mod plan;
+pub mod process;
+pub mod report;
+pub mod session;
+pub use gauge_sensors as sensors;

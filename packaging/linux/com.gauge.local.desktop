@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Gauge
+Comment=Find a local AI model that fits this computer
+Exec=gauge-desktop
+TryExec=gauge-desktop
+Icon=gauge-desktop
+Terminal=false
+Categories=Utility;

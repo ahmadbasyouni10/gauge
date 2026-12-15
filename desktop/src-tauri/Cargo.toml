@@ -1,0 +1,23 @@
+[package]
+name = "gauge-desktop"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+tauri-plugin-dialog = "2.9.0"
+tauri = { version = "2.13.1", features = [] }
+gauge-local = { path = "../../native" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+strip = "symbols"
+opt-level = "s"

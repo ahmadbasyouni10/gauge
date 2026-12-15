@@ -1,0 +1,37 @@
+import type { Choices, Home, Machine, Run } from './types.js'
+
+declare global {
+  interface Window {
+    __TAURI__?: { core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> } }
+  }
+}
+
+export type Job = 'test' | 'chat'
+export interface Status {
+  stage: 'idle' | 'preflight' | 'runtime' | 'file' | 'verify' | 'load' | 'prompt' | 'generate' |
+         'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
+  fraction: number | null
+  output: string
+  run: Run | null
+  error: string | null
+}
+function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!window.__TAURI__) return Promise.reject('Open the installed Gauge app to read your computer.')
+  return window.__TAURI__.core.invoke<T>(command, args)
+}
+
+export const api = {
+  home: (choices: Choices) => call<Home>('home', { choices }),
+  rendered: (ready: boolean, completed = false, reason?: string) => call<boolean>('rendered', { ready, completed, reason }),
+  sample: () => call<Machine>('sample'),
+  start: (h: Home, job: Job) => call<void>('start', { offer: {
+    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,
+    identity: h.setup.model.files.map(file => file.sha256).join('.'),
+    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,
+    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
+  }}),
+  folder: (source: 'models' | 'results') => call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source }),
+  status: () => call<Status>('status'),
+  stop: () => call<void>('stop'),
+  send: (text: string) => call<void>('send', { text }),
+}

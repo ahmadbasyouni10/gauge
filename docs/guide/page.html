@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- Rebuild this offline reader with node docs/guide/build.mjs. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{hash}}'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="dark light">
+  <title>Inside Gauge · A local AI field guide</title>
+  <style>
+    @font-face{font-family:Inter;src:url(data:font/woff2;base64,{{font}}) format("woff2");font-display:swap;font-weight:100 900}
+    {{style}}
+  </style>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to guide</a>
+  <header>
+    <div class="bar">
+      <a class="brand" href="#system" aria-label="Gauge, back to the system map">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 18a10 10 0 1 1 20 0h-4a6.6 6.6 0 1 0-12 0zM10 16l7-6-3 8a2.3 2.3 0 1 1-4-2"/></svg>Gauge
+      </a>
+      <nav aria-label="Guide">
+        <a href="#system">System</a>
+        <a href="#concepts">Concepts</a>
+        <a href="#review">First edits</a>
+      </nav>
+      <button type="button" class="icon" id="theme" aria-label="Use light theme" title="Use light theme"></button>
+    </div>
+  </header>
+  <main id="content" tabindex="-1">
+    <noscript>Open this file with JavaScript enabled to inspect the source and try the examples. No internet connection is needed.</noscript>
+  </main>
+  <footer>
+    <span>Gauge · Built with Codex</span>
+    <span>Offline guide · Links open separately</span>
+    <details><summary>Inter license</summary><pre>{{license}}</pre></details>
+  </footer>
+  <script>{{script}}</script>
+</body>
+</html>

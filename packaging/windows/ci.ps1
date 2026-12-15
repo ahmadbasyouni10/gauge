@@ -1,0 +1,33 @@
+#Requires -Version 7.0
+# Only the disposable GitHub runner may provision a missing WebView2 runtime.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+    throw 'Use package.ps1 and test-installer.ps1 for local builds.'
+}
+function Test-GaugeWebView {
+    $key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    foreach ($base in @('HKLM:\Software\WOW6432Node', 'HKCU:\Software')) {
+        $version = Get-ItemPropertyValue -LiteralPath "$base\$key" -Name pv -ErrorAction SilentlyContinue
+        if ($version -and $version -ne '0.0.0.0') { return $true }
+    }
+    return $false
+}
+
+$hasWebView = Test-GaugeWebView
+$thin = $hasWebView -and $env:GITHUB_EVENT_NAME -eq 'pull_request'
+$cache = Join-Path $env:RUNNER_TEMP 'gauge-tools'
+$exe = Join-Path $env:GAUGE_BIN 'gauge-desktop.exe'
+$version = (Get-Content -Raw -LiteralPath 'desktop/src-tauri/tauri.conf.json' | ConvertFrom-Json).version
+$package = & "$PSScriptRoot\package.ps1" -DesktopExe $exe -Toolchain MSVC -Version $version `
+    -OutputDirectory $env:GAUGE_DIST -CacheDirectory $cache -FetchTools -RequireInstalledWebView2:$thin
+
+if (-not $hasWebView) {
+    # package.ps1 verified both the SHA-256 digest and the Microsoft signature.
+    $runtime = Join-Path $cache 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+    $setup = Start-Process -FilePath $runtime -ArgumentList '/silent /install' -WindowStyle Hidden -PassThru -Wait
+    if (-not (Test-GaugeWebView)) { throw "WebView2 setup did not complete (exit $($setup.ExitCode))." }
+}
+
+& "$PSScriptRoot\test-installer.ps1" -Installer $package.FullName -DesktopExe $exe -Launch `
+    -DownloadTest:($env:GAUGE_CPU_TEST -eq 'true')
