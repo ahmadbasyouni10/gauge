@@ -42,11 +42,19 @@ function deeper({ label, sections }) {
   </details>`
 }
 
+const walkthroughs = {
+  test: ['Test walkthrough', 'Follow one click from the desktop to the saved result.', '#concepts/replay', 'Replay'],
+  sensor: ['Sensor walkthrough', 'Follow a temperature from the NVIDIA driver to the display.', '#machine/0', 'Slider'],
+  machine: ['Memory slider', 'See how moving a layer changes the liquid.', '#concepts/offload', 'Try a split'],
+  xray: ['X-ray', 'Follow a forward pass through the untimed worker.', '#concepts/xray', 'Shapes'],
+  cli: ['Command line', 'Start from a terminal and follow the shared Rust code.', '#system', 'Finish']
+}
+
 function map(group, index) {
   const pages = book[group]
   const page = pages[index]
   const walking = group !== 'system'
-  const caption = { test:'Test walkthrough', sensor:'Temperature walkthrough', cli:'Command line' }[group]
+  const [caption, description, end, verb] = walkthroughs[group] ?? []
   const parts = book.system.map(({ id, label }, i) => `
     <a href="#system/${i}" class="node" ${id === page.id ? 'aria-current="step"' : ''}>
       ${part(id, i)}<span>${label}</span>
@@ -55,25 +63,23 @@ function map(group, index) {
     ? '<a class="btn" href="#system">Exit walkthrough</a>'
     : `<a class="btn ghost" href="#sensor/0">Trace a reading</a><a class="btn primary" href="#test/0">Trace a test ${svg('next')}</a>`
   const progress = walking
-    ? pager(group, index, pages.length, ['#system','Finish'])
+    ? pager(group, index, pages.length, [end,verb])
     : `<div class="actions">
         <a class="btn back-to-map ghost" href="#system">Map</a>
         <a class="btn" href="${index < pages.length-1 ? '#system/'+(index+1) : '#concepts/timing'}">
         ${index < pages.length-1 ? 'Next · ' + pages[index+1].label : 'Try the timing calculator'}${svg('next')}</a>
       </div>`
-  return title('Inside Gauge', walking
-    ? { test:'Follow one click from the desktop to the saved result.',
-        sensor:'Follow the temperature from an NVIDIA card to the display.',
-        cli:'Start from a terminal and follow the shared Rust code.' }[group]
-    : 'Pick a part to read its code, or follow one request end to end.',
+  return title(walking ? caption : 'Inside Gauge', walking ? description
+    : 'Pick a part to see how Gauge chooses and tests a model.',
     `<div class="actions">${choices}</div>`) + `
     <div class="layout">
       <div class="map">
-        <div class="map-head"><span class="label">System map</span><span class="muted">${walking ? caption : '<a href="#cli/0">Where the CLI joins</a>'}</span></div>
+        <div class="map-head"><span class="label">System map</span><span class="muted">${walking ? '← → Step through' : '<a href="#cli/0">Command line</a>'}</span></div>
         <div class="net" role="group" aria-label="System map">${parts}</div>
         <div class="legend">
-          <a href="#concepts/timing">Read timings ${svg('next')}</a>
-          <a href="#concepts/harnesses">Inspect a patch ${svg('next')}</a>
+          <a href="#concepts/offload">Split layers ${svg('next')}</a>
+          <a href="#concepts/replay">Replay ${svg('next')}</a>
+          <a href="#concepts/xray">X-ray ${svg('next')}</a>
         </div>
       </div>
       <article class="stage ${walking ? 'walkthrough' : ''}" id="reading" tabindex="-1" aria-labelledby="detail">
@@ -85,6 +91,7 @@ function map(group, index) {
         <p><strong>Why this way?</strong> ${esc(page.why)}</p>
         ${!walking && page.reject ? `<p><strong>Tradeoff</strong> · ${esc(page.reject)}</p>` : ''}
         ${page.deeper ? deeper(page.deeper) : ''}
+        ${page.link ? `<a class="branch" href="${page.link[0]}">${esc(page.link[1])} ${svg('next')}</a>` : ''}
         ${walking ? '' : progress}
       </article>
     </div>`
@@ -131,7 +138,7 @@ function render(initial = false) {
   if (section === 'review') content.innerHTML = review(valid(book.edits))
   else if (section === 'concepts') lesson(Math.max(lessons.findIndex(p => p.id === value), 0))
   else {
-    const kind = ['sensor','test','cli'].includes(group) ? group : 'system'
+    const kind = Object.hasOwn(walkthroughs,group) ? group : 'system'
     content.innerHTML = map(kind, valid(book[kind]))
   }
   if (initial && !value) return

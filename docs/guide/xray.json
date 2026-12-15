@@ -1,0 +1,59 @@
+{
+  "archivedAt": "2026-12-15T05:42:36.687Z",
+  "sourceSha256": "addf4b5b33d5cf64b21f16a6603323d1d5d4986f55922d63cdf2cca158a84268",
+  "setup": {
+    "title": "Qwen3.5 9B",
+    "quant": "Q4_K_M",
+    "identity": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "build": "b13171-win-cuda",
+    "threads": 8,
+    "layers": 33,
+    "cpuExperts": 0,
+    "context": 4096,
+    "cache": "f16",
+    "gpu": "NVIDIA GeForce RTX 3060"
+  },
+  "promptTokens": 6,
+  "prefill": {
+    "count": 2050,
+    "omitted": 0
+  },
+  "decode": {
+    "count": 2050,
+    "omitted": 0
+  },
+  "examples": [
+    {
+      "index": 0,
+      "op": "GET_ROWS",
+      "stage": "embedding",
+      "device": "Host",
+      "prefill": [4096, 6, 1, 1],
+      "decode": [4096, 1, 1, 1]
+    },
+    {
+      "index": 56,
+      "op": "GATED_DELTA_NET",
+      "stage": "recurrent",
+      "device": "CUDA0",
+      "prefill": [4096, 134, 1, 1],
+      "decode": [4096, 129, 1, 1]
+    },
+    {
+      "index": 245,
+      "op": "FLASH_ATTN_EXT",
+      "stage": "attention",
+      "device": "CUDA0",
+      "prefill": [256, 16, 6, 1],
+      "decode": [256, 16, 1, 1]
+    },
+    {
+      "index": 2049,
+      "op": "MUL_MAT",
+      "stage": "output",
+      "device": "CUDA0",
+      "prefill": [248320, 1, 1, 1],
+      "decode": [248320, 1, 1, 1]
+    }
+  ]
+}

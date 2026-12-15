@@ -1,0 +1,53 @@
+#tuning:empty { display: none }
+#tuning {
+  border-top: 1px solid var(--line);
+  background: var(--frame);
+  color: var(--soft);
+  font-size: 13px;
+  padding-block: 8px 20px;
+}
+.tune-title, .tune-label { display: flex; gap: 8px; align-items: center }
+.tune-title { flex-wrap: wrap; margin-bottom: 12px }
+.tune-title h2 { font-size: 16px; color: var(--ink) }
+.tune-title p { font-size: 13px; margin-left: 8px; max-width: none }
+.tune-title [data-reset] { margin-left: auto; font-size: 13px }
+.tune-reduced { display: none; color: var(--accent) }
+.tune-fields {
+  display: grid;
+  grid-template-columns: minmax(192px,1.3fr) repeat(5,minmax(0,1fr));
+  gap: 8px 24px;
+}
+.tune-label { justify-content: space-between; align-items: baseline }
+.tune-label [data-number] { font: var(--mono); color: var(--ink); text-align: end; min-width: 4ch }
+.tune-fields select, .tune-fields input {
+  cursor: pointer;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.tune-fields select {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: var(--small);
+  padding-inline: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.tune-fields select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.tune-fields input { accent-color: var(--accent); border-radius: var(--small) }
+@media (max-width: 1080px) {
+  .tune-fields { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .tune-title p { order: 1; width: 100%; margin-left: 0 }
+}
+@media (max-width: 720px) {
+  .tune-fields { grid-template-columns: minmax(192px,1.2fr) minmax(0,1fr); column-gap: 16px }
+}
+@media (max-width: 376px) {
+  .tune-fields { grid-template-columns: minmax(0,1fr) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tune-reduced { display: inline }
+}

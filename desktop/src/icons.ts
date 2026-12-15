@@ -1,4 +1,8 @@
 const strokes = {
+  play: '<path d="M6 4V20L20 12Z" fill="currentColor"/>',
+  pause: '<path d="M7 5V19M17 5V19" stroke-width="4"/>',
+  rewind: '<path d="M6 5V19M18 5L8 12L18 19Z"/>',
+  step: '<path d="M18 5V19M6 5L16 12L6 19Z"/>',
   gauge: '<path d="M2 18a10 10 0 1 1 20 0h-4a6.6 6.6 0 1 0-12 0z" fill="currentColor" stroke="none"/><path d="m10 16 7-6-3 8a2.3 2.3 0 1 1-4-2" fill="currentColor" stroke="none"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   moon: '<path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/>',

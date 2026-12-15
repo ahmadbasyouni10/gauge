@@ -5,7 +5,7 @@
 mod http;
 mod launch;
 mod port;
-mod process;
+pub mod process;
 mod stream;
 
 use anyhow::{Result, anyhow, ensure};
@@ -20,8 +20,9 @@ use std::{
         mpsc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
+pub use stream::MAX_ARRIVALS;
 
 #[derive(Clone)]
 pub struct Launch {
@@ -41,10 +42,28 @@ pub struct Launch {
 pub enum Event {
     /// A measured load fraction in [0, 1].
     Load(f64),
-    /// A short diagnostic with no raw child output.
-    Log(String),
+    /// The runtime's reported placement, including the output layer.
+    Placement {
+        gpu_layers: u32,
+        total_layers: u32,
+    },
+    /// Rounded loader buffer sizes. These exclude the KV cache and scratch buffers.
+    ModelBuffers {
+        host_mib: f64,
+        device_mib: f64,
+    },
     Token(String),
     Thinking(String),
+}
+
+/// Client-side arrivals on the same monotonic clock as the sampler.
+/// The server may group or suppress output. Token times require a contiguous
+/// sequence of server counters ending at the reported generation count.
+#[derive(Debug)]
+pub struct Arrivals {
+    pub request: Instant,
+    pub deltas: Vec<Instant>,
+    pub tokens: Option<Vec<Instant>>,
 }
 
 #[derive(Debug)]
@@ -62,6 +81,7 @@ pub struct Response {
     /// Time from the request to the first nonempty generated delta.
     pub first_ms: u64,
     pub finish: String,
+    pub arrivals: Option<Arrivals>,
 }
 
 /// Dropping the session stops and reaps its child.
@@ -98,10 +118,29 @@ fn nonce() -> Result<String> {
 }
 
 pub fn start(spec: &Launch, cancel: &AtomicBool, progress: &dyn Fn(Event)) -> Result<Server> {
+    launch_server(spec, cancel, progress, false)
+}
+
+/// Request the loader's offload report for an instrumented writing test.
+/// Ordinary chats keep the server's quieter log level.
+pub fn start_with_placement(
+    spec: &Launch,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(Event),
+) -> Result<Server> {
+    launch_server(spec, cancel, progress, true)
+}
+
+fn launch_server(
+    spec: &Launch,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(Event),
+    placement: bool,
+) -> Result<Server> {
     check_cancel(cancel)?;
     let key = nonce()?;
     let alias = format!("gauge-{}", nonce()?);
-    let mut cmd = launch::command(spec, cancel, &key, &alias)?;
+    let mut cmd = launch::command(spec, cancel, &key, &alias, placement)?;
     check_cancel(cancel)?;
     let mut child = Owned::launch(&mut cmd)?;
     let diagnostics = Diagnostics::attach(&mut child)?;

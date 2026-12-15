@@ -1,0 +1,78 @@
+.inspector.playback { padding-block: 12px }
+.playback h1 small { font-weight: 440; color: var(--muted); font-size: 16px; letter-spacing: 0; margin-left: 8px }
+.sequence, .track-controls, .stepper, .jumps, .readout { display: flex; align-items: center; gap: 16px }
+.sequence { gap: 0 16px; flex-wrap: wrap; justify-content: space-between; padding: 8px 0 0 }
+.jumps span { font-size: 13px; color: var(--muted) }
+.track-controls { flex-shrink: 0 }
+.track { order: 3; flex: 1 1 100%; min-width: 0; position: relative }
+#play { width: 116px; min-height: 44px; padding: 0 16px }
+#play .icon { width: 16px }
+.times { width: 120px; font-size: 14px }
+.times small { font-size: 12px; color: var(--muted) }
+.stepper { gap: 4px }
+#pace { min-width: 72px; height: 44px; font: var(--body); font-size: 14px; color: var(--soft); padding: 4px; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--small) }
+#pace:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.jumps { gap: 12px }
+.jumps button { font-size: 13px; font-weight: 440; min-width: 44px }
+.jumps [aria-pressed="true"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); border-radius: 0 }
+.film { position: relative; height: 44px; display: grid; place-items: center }
+.pulses { position: absolute; left: 8px; right: 8px; display: flex; align-items: center; height: 20px; background: linear-gradient(to right, var(--raised) var(--load), var(--muted) var(--load) var(--read), transparent var(--read)); pointer-events: none }
+.pulses i { position: absolute; width: 1px; height: 12px; background: var(--muted) }
+.pulses i.arrived { background: var(--accent); height: 16px; animation: arrival var(--move) ease-out }
+@keyframes arrival { from { height: 36px; background: var(--ink) } to { height: 16px; background: var(--accent) } }
+#playhead { position: relative; width: 100%; appearance: none; height: 44px; cursor: ew-resize; margin: 0; padding: 0 }
+#playhead::-webkit-slider-thumb { appearance: none; height: 32px; width: 16px; box-shadow: 0 2px 4px var(--veil); border-radius: var(--small); background: var(--fill); border: 2px solid var(--canvas) }
+.readout { display: grid; grid-template-columns: minmax(0,1fr) minmax(300px,1.5fr) minmax(0,1fr); color: var(--soft); font-size: 14px; min-height: 48px; padding: 8px 0 }
+.readout h2 { color: var(--ink); font-size: 16px; min-width: 176px; letter-spacing: -.015em }
+#confirmed { text-align: right }
+#route { display: grid; justify-content: center; font-size: 13px }
+#route > div { display: none; height: 28px; gap: 8px; align-items: center }
+#route[data-phase="load"] .bus, #route[data-phase="read"] .batch, #route[data-phase="write"] .stream { display: flex }
+.bus small { font-size: 12px; color: var(--muted) }
+.bus i, .batch i { height: 8px; width: 64px; background: var(--line); mask: repeating-linear-gradient(to right,black 0 6px,transparent 6px 8px) }
+.bus i::after { content: ""; display: block; height: 100%; width: var(--from); background: var(--accent) }
+.bus i:nth-of-type(2)::after { width: var(--to) }
+.batch i { width: calc(var(--tokens)*4px); height: 16px; background: var(--accent); mask: repeating-linear-gradient(to right,black 0 2px,transparent 2px 4px) }
+.playback .stage-plate { height: clamp(172px,min(30vh,26vw),312px) }
+.playback .stage-plate .assembly[data-shape="card"], .playback .stage-plate .assembly[data-shape="chip"] { max-width: clamp(320px,57vh,592px) }
+.playback .stage-plate .assembly[data-shape="dimm"] { max-width: clamp(244px,43vh,448px) }
+.playback .part { position: relative }
+.playback .explain { margin: 0; font-size: 12px }
+.playback .telemetry { margin-top: 12px }
+.playback .parts { padding: 12px 0 8px }
+.playback .allocation { margin: 8px 0 4px }
+.playback .part { padding-bottom: 20px }
+.playback .explain { position: absolute; bottom: 0; height: 20px; min-height: 0 }
+.sample-note { margin-top: 8px; color: var(--muted); font-size: 12px }
+@media (max-width: 980px) {
+  .sequence { gap: 16px }
+  .track-controls { gap: 8px }
+  #play { width: 100px }
+  .readout { font-size: 13px }
+}
+@media (max-width: 800px) {
+  .sequence { gap: 0 12px }
+  .jumps { order: 2; flex-basis: 100%; justify-content: center }
+  .stepper { margin-left: auto }
+  .track { order: 3; flex-basis: 100% }
+  .readout { display: grid; gap: 4px; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(24px, auto) 28px }
+  .readout h2 { min-width: 0; font-size: 14px }
+  #route { grid-area: 2 / 1 / 3 / 3 }
+  .bus i { width: clamp(24px,8vw,56px) }
+  .playback .stage-plate { height: min(32vw,216px) }
+  .playback .part { padding-bottom: 0 }
+  .playback .explain { position: static; height: auto }
+  .playback .part { min-height: calc(32vw + 176px) }
+  .playback .parts { padding-bottom: 12px }
+}
+@media (max-width: 480px) {
+  .sequence { gap: 0 }
+  .readout { grid-template-rows: minmax(44px, auto) 28px }
+  .times { width: 60px; line-height: 1.3 }
+  .times small { display: block }
+  .bus i { width: 24px }
+  .stepper { gap: 0 }
+  #play { width: 84px; padding-inline: 4px; font-size: 13px }
+  #pace { min-width: 0; padding: 0; font-size: 12px }
+  .playback .toolbar { row-gap: 4px }
+}

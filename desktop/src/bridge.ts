@@ -1,4 +1,6 @@
-import type { Choices, Home, Machine, Run } from './types.js'
+import type { GraphTrace } from './xray.js'
+import type { measureDisplay } from './display.js'
+import type { Choices, Home, Machine, Run, Trace } from './types.js'
 
 declare global {
   interface Window {
@@ -6,8 +8,10 @@ declare global {
   }
 }
 
-export type Job = 'test' | 'chat'
+export type Job = 'test' | 'chat' | 'xray'
 export interface Status {
+  job?: Job | null
+  graph?: GraphTrace
   stage: 'idle' | 'preflight' | 'runtime' | 'file' | 'verify' | 'load' | 'prompt' | 'generate' |
          'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
   fraction: number | null
@@ -22,7 +26,10 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   home: (choices: Choices) => call<Home>('home', { choices }),
-  rendered: (ready: boolean, completed = false, reason?: string) => call<boolean>('rendered', { ready, completed, reason }),
+  rendered: (ready: boolean, completed = false, reason?: string, display?: Awaited<ReturnType<typeof measureDisplay>>) =>
+    call<'trial' | 'display' | null>('rendered', { ready, completed, reason, display }),
+  simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
+  replay: (id: string) => call<Trace | null>('replay', { id }),
   sample: () => call<Machine>('sample'),
   start: (h: Home, job: Job) => call<void>('start', { offer: {
     choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,

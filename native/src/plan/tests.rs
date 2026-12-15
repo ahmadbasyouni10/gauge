@@ -7,6 +7,7 @@ fn machine(ram: u64, available: u64) -> Machine {
         platform: "linux".into(),
         arch: "x86_64".into(),
         at: 100,
+        unavailable: false,
         cpu: "Fixture CPU".into(),
         threads: 16,
         gpus: vec![],
@@ -133,6 +134,29 @@ fn amd_is_eligible_with_usable_memory_but_no_thermometer() {
     let reserved = placement(&m, &larger, &smaller_budget, None);
     assert!(reserved.layers < auto(&m, "q35-9").layers);
     assert_eq!(reserved.reserve_ram, 3 * GIB);
+}
+
+#[test]
+fn auto_can_use_a_smaller_workspace_on_shared_memory() {
+    let mut m = machine(8, 6);
+    m.platform = "macos".into();
+    m.arch = "aarch64".into();
+    m.unified = true;
+    m.gpus.push(card("Apple", "metal", 0, 0, 0));
+    let s = auto(&m, "q35-2");
+    let required = s.reserve_ram + s.ram_needed;
+    assert_eq!(s.backend, "metal");
+    for (free, backend, fits) in [
+        (required, "metal", true),
+        (required - 1, "cpu", true),
+        (required - 256 * MIB, "cpu", true),
+        (required - 256 * MIB - 1, "metal", false),
+    ] {
+        m.ram_available = Some(free);
+        let choice = auto(&m, "q35-2");
+        assert_eq!(choice.backend, backend);
+        assert_eq!(choice.blocked.is_none(), fits);
+    }
 }
 
 #[test]
@@ -470,4 +494,117 @@ fn an_occupied_runtime_folder_cannot_authorize_a_replacement_download() {
         std::fs::read(conflicting.join("other")).unwrap(),
         b"leave it alone"
     );
+}
+
+#[test]
+fn a_more_recent_partial_split_does_not_hide_the_matching_chat_or_speed() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let exact = run(&file, 1, 51., None);
+    let mut other = run(&file, 2, 13., None);
+    other.layers = 12;
+    let mut busy = run(&file, 3, 19., None);
+    busy.apps.push("game".into());
+    let h = pick(m, vec![file], vec![exact, other, busy], Priority::Balanced);
+    assert_eq!(h.setup.last.unwrap().at, 1);
+}
+
+#[test]
+fn the_slider_uses_the_execution_planner_and_only_matching_measurements() {
+    let m = desktop();
+    let file = auto(&m, "q4-35");
+    let mut cpu = placement(&m, &file.model, &Choices::default(), Some(0));
+    cpu.runtime_id = gauge_acquire::runtime_id("cpu").unwrap().to_owned();
+    let mut wrong = run(&cpu, 2, 17., None);
+    wrong.context = Some(8192);
+    let h = pick(
+        m.clone(),
+        vec![file.clone()],
+        vec![run(&cpu, 1, 9., None), wrong],
+        Priority::Balanced,
+    );
+    assert_eq!(h.projection.auto, file.layers);
+    assert_eq!(
+        h.projection.points[0].measurement.as_deref(),
+        Some("test-1")
+    );
+    assert_eq!(h.projection.points.len(), (file.model.layers + 2) as usize);
+    for (i, p) in h.projection.points.into_iter().enumerate() {
+        let s = placement(&m, &file.model, &Choices::default(), Some(i as u32));
+        assert_eq!(
+            (
+                p.gpu_needed,
+                p.ram_needed,
+                p.reserve_gpu,
+                p.reserve_ram,
+                p.blocked
+            ),
+            (
+                s.gpu_needed,
+                s.ram_needed,
+                s.reserve_gpu,
+                s.reserve_ram,
+                s.blocked
+            )
+        );
+        if i > 0 {
+            assert!(p.measurement.is_none());
+        }
+    }
+    let laptop = machine(16, 9);
+    let h = pick(
+        laptop.clone(),
+        vec![auto(&laptop, "q35-4")],
+        vec![],
+        Priority::Balanced,
+    );
+    assert_eq!(h.projection.points.len(), 1);
+    assert_eq!(h.projection.gpu, None);
+}
+
+#[test]
+fn windows_loading_room_is_a_preference_not_a_hard_minimum() {
+    let mut m = desktop();
+    m.platform = "windows".into();
+    m.ram_available = Some(5 * GIB);
+    let big = auto(&m, "q35-9");
+    let compact = auto(&m, "q35-2");
+    assert!(big.blocked.is_none());
+    assert_eq!(big.loading_ram, Some(big.model.bytes() + 384 * MIB));
+    assert!(big.ram_needed < big.loading_ram.unwrap());
+    let picked = pick(
+        m.clone(),
+        vec![big.clone(), compact.clone()],
+        vec![],
+        Priority::Quality,
+    );
+    assert_eq!(picked.setup.model.id, "q35-2");
+    m.ram_available = Some(16 * GIB);
+    assert_eq!(
+        pick(m, vec![big, compact], vec![], Priority::Quality)
+            .setup
+            .model
+            .id,
+        "q35-9"
+    );
+}
+
+#[test]
+fn shortened_replies_and_contradictory_placement_cannot_win_the_speed_test() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let other = auto(&m, "q35-4");
+    let normal = run(&file, 1, 40., None);
+    let mut early = run(&other, 2, 900., None);
+    early.output = 2;
+    let mut changed = run(&other, 3, 300., None);
+    changed.reported_layers = Some(8);
+    let h = pick(
+        m,
+        vec![file, other],
+        vec![normal, early, changed],
+        Priority::Speed,
+    );
+    assert_eq!(h.setup.model.id, "q35-9");
+    assert_eq!(h.history.len(), 3);
 }

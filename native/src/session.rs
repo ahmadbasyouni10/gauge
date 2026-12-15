@@ -4,6 +4,7 @@ use crate::{
     history::{History, Run},
     library::Library,
     plan::{self, Choices, Home, Setup},
+    trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::{Artifact, ensure_file, ensure_runtime, hash_file, validate_runtime};
@@ -22,11 +23,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Job {
     Test,
     Chat,
+    Xray,
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,6 +63,13 @@ impl Offer {
         }
     }
 
+    pub fn installed_test(&self, id: &str) -> bool {
+        self.job == Job::Test
+            && self.model == id
+            && self.model_bytes == 0
+            && self.runtime_bytes == 0
+    }
+
     fn check(&self, h: &Home) -> Result<()> {
         let s = &h.setup;
         ensure!(
@@ -82,10 +91,10 @@ impl Offer {
             s.blocked.is_none(),
             "Available memory or disk space changed. Check the recommendation again."
         );
-        if self.job == Job::Chat {
+        if self.job != Job::Test {
             ensure!(
                 s.installed && s.runtime_bytes == 0,
-                "The model or runtime moved. Test it again before chatting."
+                "The model or runtime moved. Test it again before continuing."
             );
         }
         Ok(())
@@ -125,10 +134,19 @@ impl Stage {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub stage: Stage,
+    pub job: Option<Job>,
     pub fraction: Option<f64>,
     pub output: String,
     pub run: Option<Run>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graph: Option<Arc<gauge_xray::Trace>>,
     pub error: Option<String>,
+}
+
+enum Outcome {
+    Measured(Box<Run>),
+    Graph(Arc<gauge_xray::Trace>),
+    Closed,
 }
 
 #[derive(Default)]
@@ -159,17 +177,21 @@ impl Progress {
         Ok(())
     }
 
-    fn finish(&self, result: Result<Option<Run>>) {
+    fn finish(&self, result: Result<Outcome>) {
         let mut s = self.lock();
         s.fraction = None;
         s.output.clear();
         match result {
-            Ok(Some(run)) => {
+            Ok(Outcome::Measured(run)) => {
                 s.stage = Stage::Complete;
-                s.run = Some(run);
+                s.run = Some(*run);
             }
             _ if self.stopped() => s.stage = Stage::Cancelled,
-            Ok(None) => s.stage = Stage::Idle,
+            Ok(Outcome::Graph(graph)) => {
+                s.stage = Stage::Complete;
+                s.graph = Some(graph);
+            }
+            Ok(Outcome::Closed) => s.stage = Stage::Idle,
             Err(e) => {
                 s.stage = Stage::Failed;
                 s.error = Some(e.to_string());
@@ -194,6 +216,7 @@ impl Controller {
             "A local session is already running."
         );
         let progress = Arc::new(Progress::default());
+        progress.lock().job = Some(offer.job);
         progress.stage(Stage::Preflight, None);
         let worker = progress.clone();
         let (messages, inbox) = mpsc::sync_channel(1);
@@ -273,10 +296,14 @@ pub fn lease(root: &Path) -> Result<File> {
 fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
     p.check()?;
     p.stage(Stage::Runtime, None);
-    let dir = if let Some(path) = &s.local_runtime {
-        validate_runtime(path, &s.backend)
+    let dir = if s.runtime_bytes == 0 {
+        let path = s
+            .local_runtime
+            .clone()
+            .unwrap_or_else(|| lib.root.join("runtimes").join(&s.runtime_id));
+        validate_runtime(&path, &s.backend)
             .context("The local runtime failed verification. Check the original installation.")?;
-        path.clone()
+        path
     } else {
         ensure_runtime(&lib.root, &s.backend, &p.cancelled, &|done, total| {
             p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
@@ -333,7 +360,7 @@ fn execute(
     offer: Offer,
     p: &Progress,
     inbox: mpsc::Receiver<String>,
-) -> Result<Option<Run>> {
+) -> Result<Outcome> {
     let began = Instant::now();
     let _lock = lease(root)?;
     p.check()?;
@@ -345,18 +372,33 @@ fn execute(
     let launch = files(&library, &h.setup, p)?;
     p.check()?;
     let m = gauge_sensors::preflight(root);
+    let sampled_at = Instant::now();
     ensure!(
         !m.busy,
         "Graphics became busy while preparing the model. Try again when the other app finishes."
     );
     let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));
     ensure!(
-        check.blocked.is_none() && check.gpu == h.setup.gpu,
+        check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,
         "Available memory changed. Check the recommendation again."
     );
     p.stage(Stage::Load, None);
+    if offer.job == Job::Xray {
+        let graph = gauge_xray::trace(&launch, &p.cancelled)?;
+        p.check()?;
+        return Ok(Outcome::Graph(Arc::new(graph)));
+    }
+    let recorder = Recorder::start(offer.job, sampled_at, root, &m, &launch);
+    let launch_server = if recorder.is_some() && launch.layers > 0 {
+        gauge_runner::start_with_placement
+    } else {
+        gauge_runner::start
+    };
     let start = Instant::now();
-    let mut server = gauge_runner::start(&launch, &p.cancelled, &|event| {
+    let mut server = launch_server(&launch, &p.cancelled, &|event| {
+        if let Some(record) = &recorder {
+            record.event(&event);
+        }
         if let Event::Load(f) = event {
             p.stage(Stage::Load, Some(f))
         }
@@ -364,9 +406,9 @@ fn execute(
     let load_ms = start.elapsed().as_millis() as u64;
     if offer.job == Job::Chat {
         converse(&mut server, p, inbox)?;
-        return Ok(None);
+        return Ok(Outcome::Closed);
     }
-    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p)?;
+    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;
     drop(server);
     p.stage(Stage::Saving, None);
     p.check()?;
@@ -376,7 +418,7 @@ fn execute(
     run.id = format!("local-{}-{}", run.at, &run.identity[..12]);
     let db = History::open(root)?;
     ensure!(db.store(&run)?, "This result is already saved.");
-    Ok(Some(run))
+    Ok(Outcome::Measured(Box::new(run)))
 }
 
 const WRITING_PROMPT: &str = "Write a 300-word introduction to how a bicycle turns. Cover steering, leaning and tire grip. Write in complete sentences and begin directly with the explanation.";
@@ -388,15 +430,25 @@ fn measure(
     server: &mut Server,
     load_ms: u64,
     p: &Progress,
+    recorder: Option<Recorder>,
 ) -> Result<Run> {
+    if let Some(record) = &recorder {
+        p.check()?;
+        record.loaded();
+    }
+    p.check()?;
     p.stage(Stage::Prompt, None);
     let answer = server.stream(
         json!({
             "messages": [{"role":"user", "content":WRITING_PROMPT}],
-            "temperature":0, "seed":123, "max_tokens":128, "cache_prompt":false
+            "temperature":0, "seed":123, "max_tokens":128, "cache_prompt":false,
+            "timings_per_token": recorder.is_some()
         }),
         &p.cancelled,
         &|event| {
+            if let Some(record) = &recorder {
+                record.event(&event);
+            }
             if matches!(event, Event::Token(_) | Event::Thinking(_)) {
                 p.stage(Stage::Generate, None)
             }
@@ -406,17 +458,17 @@ fn measure(
         answer.output >= 2 && answer.decode > 0. && answer.prompt > 0 && answer.prefill > 0.,
         "The model stopped before a speed measurement was possible."
     );
+    p.check()?;
     let after = gauge_sensors::sample(root);
+    let trace = recorder
+        .zip(answer.arrivals)
+        .and_then(|(r, times)| r.finish(times, &after));
     let gpu = if s.layers > 0 {
         s.gpu.clone().unwrap_or_default()
     } else {
         String::new()
     };
-    let temperature = after
-        .gpus
-        .iter()
-        .find(|g| g.name == gpu)
-        .and_then(|g| g.temperature);
+    let temperature = plan::reading(&after, &gpu, &s.backend).and_then(|g| g.temperature);
     Ok(Run {
         id: String::new(),
         at: after.at,
@@ -449,6 +501,10 @@ fn measure(
         temperature,
         apps: machine.apps,
         checks: Vec::new(),
+        has_trace: trace.is_some(),
+        memory_change: trace.as_ref().and_then(|t| t.memory_change().measured()),
+        reported_layers: trace.as_ref().and_then(|t| t.reported_layers()),
+        trace,
     })
 }
 
@@ -497,6 +553,19 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancelled_callback_cannot_publish_a_completed_graph() {
+        let p = Progress::default();
+        p.cancelled.store(true, Ordering::Relaxed);
+        p.finish(Ok(Outcome::Graph(Arc::new(gauge_xray::Trace {
+            prompt_tokens: 1,
+            prefill: Default::default(),
+            decode: Default::default(),
+        }))));
+        assert_eq!(p.lock().stage, Stage::Cancelled);
+        assert!(p.lock().graph.is_none());
+    }
 
     fn fixture() -> Home {
         let temp = tempfile::tempdir().unwrap();

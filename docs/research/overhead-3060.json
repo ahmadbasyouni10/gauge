@@ -1,0 +1,659 @@
+{
+  "protocol": "gauge.overhead.v1",
+  "model": "q35-9",
+  "quant": "Q4_K_M",
+  "identity": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+  "binaries": {
+    "cli": "42a6bad6406f93f844dce0747c1ad1df15bb0b5940219f6163c8fd62ad860165",
+    "desktop": "8ba61f4156616ecc55d554bafea7df0aab926db52b2cfd0725d127ab4b20c055"
+  },
+  "device": "3f32210676350d1923d6d3d36b8ef2002d3c61e2c28df21e19b25e4a217c21ae",
+  "backend": "cuda",
+  "build": "b13171-win-cuda",
+  "method": "llama-server · writing v1",
+  "context": 4096,
+  "cache": "f16",
+  "layers": 33,
+  "cpuExperts": 0,
+  "threads": 8,
+  "apps": [
+    "browser"
+  ],
+  "depth": 0,
+  "prompt": 45,
+  "output": 128,
+  "orders": [
+    "ABBA",
+    "BAAB",
+    "BAAB",
+    "ABBA",
+    "ABBA",
+    "BAAB",
+    "ABBA",
+    "BAAB",
+    "BAAB",
+    "ABBA",
+    "BAAB",
+    "ABBA",
+    "ABBA",
+    "BAAB",
+    "BAAB",
+    "ABBA",
+    "ABBA",
+    "BAAB",
+    "BAAB",
+    "ABBA"
+  ],
+  "geometricTokensPerSecond": {
+    "cli": 52.39983978013221,
+    "desktop": 52.15590861018759
+  },
+  "desktopChangePercent": -0.46551892327936706,
+  "pairedBootstrap95Percent": [
+    -0.7022414391391953,
+    -0.2449139535087846
+  ],
+  "marginPercent": [
+    -1,
+    1
+  ],
+  "verdict": "equivalent",
+  "blockChangesPercent": [
+    -0.09096638442875038,
+    -0.6278079161712208,
+    -0.3555846114765773,
+    0.2676726740637012,
+    -0.40867532748335206,
+    -0.3404952803767874,
+    -0.5412006616569458,
+    -0.24775422490021806,
+    -0.6168037293314476,
+    -0.2841117850160101,
+    -1.0157004735224133,
+    -0.4022231660345328,
+    -0.9264872312436466,
+    -1.0693543075308714,
+    0.5593765382948227,
+    -1.9350218828112355,
+    -0.5591561356691662,
+    -0.43364173952609303,
+    -0.41496605378501183,
+    0.15941620911853593
+  ],
+  "observations": [
+    {
+      "trial": "01-A",
+      "warmup": true,
+      "at": 1797313610389,
+      "tokensPerSecond": 52.28476175027975,
+      "temperatureC": 62
+    },
+    {
+      "trial": "02-B",
+      "warmup": true,
+      "at": 1797313623950,
+      "tokensPerSecond": 51.9588485919152,
+      "temperatureC": 64
+    },
+    {
+      "trial": "03-A",
+      "warmup": false,
+      "at": 1797313636931,
+      "tokensPerSecond": 51.96259020828407,
+      "temperatureC": 65
+    },
+    {
+      "trial": "04-B",
+      "warmup": false,
+      "at": 1797313650112,
+      "tokensPerSecond": 52.048476393556975,
+      "temperatureC": 64
+    },
+    {
+      "trial": "05-B",
+      "warmup": false,
+      "at": 1797313663379,
+      "tokensPerSecond": 52.23517179202011,
+      "temperatureC": 62
+    },
+    {
+      "trial": "06-A",
+      "warmup": false,
+      "at": 1797313676256,
+      "tokensPerSecond": 52.416828525981,
+      "temperatureC": 61
+    },
+    {
+      "trial": "07-B",
+      "warmup": false,
+      "at": 1797313689307,
+      "tokensPerSecond": 51.74389136879297,
+      "temperatureC": 60
+    },
+    {
+      "trial": "08-A",
+      "warmup": false,
+      "at": 1797313702219,
+      "tokensPerSecond": 52.12540304839208,
+      "temperatureC": 60
+    },
+    {
+      "trial": "09-A",
+      "warmup": false,
+      "at": 1797313714760,
+      "tokensPerSecond": 52.36301505416067,
+      "temperatureC": 59
+    },
+    {
+      "trial": "10-B",
+      "warmup": false,
+      "at": 1797313728109,
+      "tokensPerSecond": 52.08884470223638,
+      "temperatureC": 59
+    },
+    {
+      "trial": "11-B",
+      "warmup": false,
+      "at": 1797313741115,
+      "tokensPerSecond": 52.06648603285765,
+      "temperatureC": 59
+    },
+    {
+      "trial": "12-A",
+      "warmup": false,
+      "at": 1797313754282,
+      "tokensPerSecond": 52.28004816350894,
+      "temperatureC": 58
+    },
+    {
+      "trial": "13-A",
+      "warmup": false,
+      "at": 1797313767188,
+      "tokensPerSecond": 52.00667978709202,
+      "temperatureC": 58
+    },
+    {
+      "trial": "14-B",
+      "warmup": false,
+      "at": 1797313780075,
+      "tokensPerSecond": 51.84928433698442,
+      "temperatureC": 57
+    },
+    {
+      "trial": "15-A",
+      "warmup": false,
+      "at": 1797313793282,
+      "tokensPerSecond": 51.84742161139337,
+      "temperatureC": 57
+    },
+    {
+      "trial": "16-B",
+      "warmup": false,
+      "at": 1797313806542,
+      "tokensPerSecond": 51.888072117066024,
+      "temperatureC": 57
+    },
+    {
+      "trial": "17-B",
+      "warmup": false,
+      "at": 1797313819518,
+      "tokensPerSecond": 52.091664923441655,
+      "temperatureC": 57
+    },
+    {
+      "trial": "18-A",
+      "warmup": false,
+      "at": 1797313832346,
+      "tokensPerSecond": 51.85453455655594,
+      "temperatureC": 57
+    },
+    {
+      "trial": "19-A",
+      "warmup": false,
+      "at": 1797313845016,
+      "tokensPerSecond": 51.96084688815898,
+      "temperatureC": 57
+    },
+    {
+      "trial": "20-B",
+      "warmup": false,
+      "at": 1797313858520,
+      "tokensPerSecond": 51.9839234600172,
+      "temperatureC": 57
+    },
+    {
+      "trial": "21-B",
+      "warmup": false,
+      "at": 1797313871458,
+      "tokensPerSecond": 52.03659770793128,
+      "temperatureC": 57
+    },
+    {
+      "trial": "22-A",
+      "warmup": false,
+      "at": 1797313884067,
+      "tokensPerSecond": 52.4878410056505,
+      "temperatureC": 56
+    },
+    {
+      "trial": "23-B",
+      "warmup": false,
+      "at": 1797313896957,
+      "tokensPerSecond": 52.03009551824229,
+      "temperatureC": 57
+    },
+    {
+      "trial": "24-A",
+      "warmup": false,
+      "at": 1797313909729,
+      "tokensPerSecond": 52.07931803158221,
+      "temperatureC": 56
+    },
+    {
+      "trial": "25-A",
+      "warmup": false,
+      "at": 1797313922269,
+      "tokensPerSecond": 52.36411614938204,
+      "temperatureC": 57
+    },
+    {
+      "trial": "26-B",
+      "warmup": false,
+      "at": 1797313935149,
+      "tokensPerSecond": 52.057330286954766,
+      "temperatureC": 57
+    },
+    {
+      "trial": "27-A",
+      "warmup": false,
+      "at": 1797313948119,
+      "tokensPerSecond": 52.40724639535119,
+      "temperatureC": 57
+    },
+    {
+      "trial": "28-B",
+      "warmup": false,
+      "at": 1797313961006,
+      "tokensPerSecond": 52.25251542374939,
+      "temperatureC": 57
+    },
+    {
+      "trial": "29-B",
+      "warmup": false,
+      "at": 1797313974016,
+      "tokensPerSecond": 52.0132826360823,
+      "temperatureC": 56
+    },
+    {
+      "trial": "30-A",
+      "warmup": false,
+      "at": 1797313986926,
+      "tokensPerSecond": 52.42563506226474,
+      "temperatureC": 57
+    },
+    {
+      "trial": "31-B",
+      "warmup": false,
+      "at": 1797313999644,
+      "tokensPerSecond": 52.1613057576635,
+      "temperatureC": 57
+    },
+    {
+      "trial": "32-A",
+      "warmup": false,
+      "at": 1797314012272,
+      "tokensPerSecond": 52.31644445909122,
+      "temperatureC": 56
+    },
+    {
+      "trial": "33-A",
+      "warmup": false,
+      "at": 1797314024678,
+      "tokensPerSecond": 52.274302611410114,
+      "temperatureC": 56
+    },
+    {
+      "trial": "34-B",
+      "warmup": false,
+      "at": 1797314037470,
+      "tokensPerSecond": 52.17030523736462,
+      "temperatureC": 56
+    },
+    {
+      "trial": "35-B",
+      "warmup": false,
+      "at": 1797314050515,
+      "tokensPerSecond": 52.242735380261294,
+      "temperatureC": 57
+    },
+    {
+      "trial": "36-A",
+      "warmup": false,
+      "at": 1797314063088,
+      "tokensPerSecond": 52.51551378573587,
+      "temperatureC": 56
+    },
+    {
+      "trial": "37-A",
+      "warmup": false,
+      "at": 1797314075549,
+      "tokensPerSecond": 52.45285232002683,
+      "temperatureC": 56
+    },
+    {
+      "trial": "38-B",
+      "warmup": false,
+      "at": 1797314088339,
+      "tokensPerSecond": 52.07829294736894,
+      "temperatureC": 56
+    },
+    {
+      "trial": "39-A",
+      "warmup": false,
+      "at": 1797314101198,
+      "tokensPerSecond": 52.32071195717776,
+      "temperatureC": 57
+    },
+    {
+      "trial": "40-B",
+      "warmup": false,
+      "at": 1797314114131,
+      "tokensPerSecond": 52.34490760299479,
+      "temperatureC": 57
+    },
+    {
+      "trial": "41-B",
+      "warmup": false,
+      "at": 1797314127001,
+      "tokensPerSecond": 52.12026895700365,
+      "temperatureC": 57
+    },
+    {
+      "trial": "42-A",
+      "warmup": false,
+      "at": 1797314139549,
+      "tokensPerSecond": 52.44193604065861,
+      "temperatureC": 57
+    },
+    {
+      "trial": "43-B",
+      "warmup": false,
+      "at": 1797314152398,
+      "tokensPerSecond": 52.105898880092425,
+      "temperatureC": 57
+    },
+    {
+      "trial": "44-A",
+      "warmup": false,
+      "at": 1797314164964,
+      "tokensPerSecond": 53.08656579661826,
+      "temperatureC": 57
+    },
+    {
+      "trial": "45-A",
+      "warmup": false,
+      "at": 1797314178078,
+      "tokensPerSecond": 52.32564846722931,
+      "temperatureC": 57
+    },
+    {
+      "trial": "46-B",
+      "warmup": false,
+      "at": 1797314191574,
+      "tokensPerSecond": 52.23300196223348,
+      "temperatureC": 56
+    },
+    {
+      "trial": "47-A",
+      "warmup": false,
+      "at": 1797314204223,
+      "tokensPerSecond": 52.85735630810927,
+      "temperatureC": 57
+    },
+    {
+      "trial": "48-B",
+      "warmup": false,
+      "at": 1797314217512,
+      "tokensPerSecond": 52.17030523736462,
+      "temperatureC": 57
+    },
+    {
+      "trial": "49-B",
+      "warmup": false,
+      "at": 1797314230610,
+      "tokensPerSecond": 51.96171853359939,
+      "temperatureC": 56
+    },
+    {
+      "trial": "50-A",
+      "warmup": false,
+      "at": 1797314243729,
+      "tokensPerSecond": 51.70138258453175,
+      "temperatureC": 56
+    },
+    {
+      "trial": "51-A",
+      "warmup": false,
+      "at": 1797314257007,
+      "tokensPerSecond": 52.83127811341586,
+      "temperatureC": 57
+    },
+    {
+      "trial": "52-B",
+      "warmup": false,
+      "at": 1797314270549,
+      "tokensPerSecond": 52.03376212704186,
+      "temperatureC": 56
+    },
+    {
+      "trial": "53-B",
+      "warmup": false,
+      "at": 1797314283562,
+      "tokensPerSecond": 52.233474583067874,
+      "temperatureC": 56
+    },
+    {
+      "trial": "54-A",
+      "warmup": false,
+      "at": 1797314296735,
+      "tokensPerSecond": 52.41165849883931,
+      "temperatureC": 57
+    },
+    {
+      "trial": "55-B",
+      "warmup": false,
+      "at": 1797314310012,
+      "tokensPerSecond": 52.05372436200374,
+      "temperatureC": 56
+    },
+    {
+      "trial": "56-A",
+      "warmup": false,
+      "at": 1797314322967,
+      "tokensPerSecond": 52.31836259179401,
+      "temperatureC": 57
+    },
+    {
+      "trial": "57-A",
+      "warmup": false,
+      "at": 1797314335922,
+      "tokensPerSecond": 52.92815648730412,
+      "temperatureC": 57
+    },
+    {
+      "trial": "58-B",
+      "warmup": false,
+      "at": 1797314349011,
+      "tokensPerSecond": 52.06558952391143,
+      "temperatureC": 57
+    },
+    {
+      "trial": "59-B",
+      "warmup": false,
+      "at": 1797314362057,
+      "tokensPerSecond": 52.46921358564277,
+      "temperatureC": 56
+    },
+    {
+      "trial": "60-A",
+      "warmup": false,
+      "at": 1797314374971,
+      "tokensPerSecond": 51.96227129951912,
+      "temperatureC": 56
+    },
+    {
+      "trial": "61-A",
+      "warmup": false,
+      "at": 1797314387741,
+      "tokensPerSecond": 52.37204108277339,
+      "temperatureC": 56
+    },
+    {
+      "trial": "62-B",
+      "warmup": false,
+      "at": 1797314400778,
+      "tokensPerSecond": 52.447913440294045,
+      "temperatureC": 56
+    },
+    {
+      "trial": "63-A",
+      "warmup": false,
+      "at": 1797314413418,
+      "tokensPerSecond": 52.75977229380795,
+      "temperatureC": 57
+    },
+    {
+      "trial": "64-B",
+      "warmup": false,
+      "at": 1797314426242,
+      "tokensPerSecond": 52.14776953313785,
+      "temperatureC": 56
+    },
+    {
+      "trial": "65-B",
+      "warmup": false,
+      "at": 1797314439153,
+      "tokensPerSecond": 52.13790023022783,
+      "temperatureC": 56
+    },
+    {
+      "trial": "66-A",
+      "warmup": false,
+      "at": 1797314451926,
+      "tokensPerSecond": 53.58688226877577,
+      "temperatureC": 57
+    },
+    {
+      "trial": "67-A",
+      "warmup": false,
+      "at": 1797314464409,
+      "tokensPerSecond": 52.44052851794395,
+      "temperatureC": 56
+    },
+    {
+      "trial": "68-B",
+      "warmup": false,
+      "at": 1797314477178,
+      "tokensPerSecond": 52.29457906981532,
+      "temperatureC": 57
+    },
+    {
+      "trial": "69-B",
+      "warmup": false,
+      "at": 1797314490297,
+      "tokensPerSecond": 52.02035593392514,
+      "temperatureC": 57
+    },
+    {
+      "trial": "70-A",
+      "warmup": false,
+      "at": 1797314502968,
+      "tokensPerSecond": 52.460609104848515,
+      "temperatureC": 56
+    },
+    {
+      "trial": "71-B",
+      "warmup": false,
+      "at": 1797314515776,
+      "tokensPerSecond": 52.31767290990896,
+      "temperatureC": 56
+    },
+    {
+      "trial": "72-A",
+      "warmup": false,
+      "at": 1797314528413,
+      "tokensPerSecond": 52.54386792374768,
+      "temperatureC": 56
+    },
+    {
+      "trial": "73-A",
+      "warmup": false,
+      "at": 1797314540853,
+      "tokensPerSecond": 52.45870219649129,
+      "temperatureC": 56
+    },
+    {
+      "trial": "74-B",
+      "warmup": false,
+      "at": 1797314553676,
+      "tokensPerSecond": 52.22956497707452,
+      "temperatureC": 56
+    },
+    {
+      "trial": "75-B",
+      "warmup": false,
+      "at": 1797314566593,
+      "tokensPerSecond": 52.379514742977435,
+      "temperatureC": 57
+    },
+    {
+      "trial": "76-A",
+      "warmup": false,
+      "at": 1797314579138,
+      "tokensPerSecond": 52.53897709507445,
+      "temperatureC": 57
+    },
+    {
+      "trial": "77-A",
+      "warmup": false,
+      "at": 1797314591618,
+      "tokensPerSecond": 52.45363222817247,
+      "temperatureC": 56
+    },
+    {
+      "trial": "78-B",
+      "warmup": false,
+      "at": 1797314604383,
+      "tokensPerSecond": 52.17757136823561,
+      "temperatureC": 56
+    },
+    {
+      "trial": "79-A",
+      "warmup": false,
+      "at": 1797314616930,
+      "tokensPerSecond": 52.57662732941368,
+      "temperatureC": 56
+    },
+    {
+      "trial": "80-B",
+      "warmup": false,
+      "at": 1797314629773,
+      "tokensPerSecond": 52.257503580873426,
+      "temperatureC": 57
+    },
+    {
+      "trial": "81-B",
+      "warmup": false,
+      "at": 1797314642664,
+      "tokensPerSecond": 53.0116237376868,
+      "temperatureC": 56
+    },
+    {
+      "trial": "82-A",
+      "warmup": false,
+      "at": 1797314655364,
+      "tokensPerSecond": 52.52226820103374,
+      "temperatureC": 56
+    }
+  ]
+}

@@ -45,7 +45,15 @@ impl Gpu {
         }
         let percent = |value: &f64| (0.0..=100.0).contains(value);
         self.utilization = self.utilization.filter(percent);
-        self.fan = self.fan.filter(percent);
+        // NVML reports the requested percent of a noise-limited speed.
+        // Values above 100 are valid, unlike utilization percentages.
+        self.fan = self.fan.filter(|v| {
+            if self.vendor == "nvidia" && self.backend == "cuda" {
+                v.is_finite() && *v >= 0. && *v < f64::from(u32::MAX)
+            } else {
+                percent(v)
+            }
+        });
         self.temperature = self.temperature.filter(|t| (-50.0..=200.0).contains(t));
         self.thermal_limit = self.thermal_limit.filter(|t| (1.0..=200.0).contains(t));
         self.watts = self.watts.filter(|w| w.is_finite() && *w >= 0.0);
@@ -127,6 +135,16 @@ mod tests {
             [0, 1, 6, 2]
         );
         assert!(combine(vec![], vec![]).is_empty());
+    }
+
+    #[test]
+    fn nvml_can_request_more_than_the_noise_limit() {
+        let mut gpu = Gpu::new("GPU".into(), "nvidia", "cuda", 0);
+        gpu.fan = Some(105.);
+        gpu.utilization = Some(105.);
+        let card = gpu.checked();
+        assert_eq!(card.fan, Some(105.));
+        assert!(card.utilization.is_none());
     }
 
     #[test]

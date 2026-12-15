@@ -13,23 +13,92 @@ use std::{path::PathBuf, time::Duration};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+mod display;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Smoke {
     Off,
     Home,
     Trial,
+    Measure,
+    Display,
 }
 
 struct Desktop {
     profile: Result<PathBuf, String>,
     worker: Controller,
     smoke: Smoke,
+    measurement: Option<Measurement>,
+}
+
+struct Measurement {
+    model: Option<String>,
+    output: PathBuf,
+}
+
+impl Measurement {
+    fn request(smoke: Smoke) -> Option<Self> {
+        let profile = PathBuf::from(std::env::var_os("GAUGE_HOME")?);
+        let output = PathBuf::from(std::env::var_os("GAUGE_REPORT")?);
+        if !profile.is_absolute()
+            || !profile.is_dir()
+            || !output.is_absolute()
+            || !output.parent()?.is_dir()
+            || output.extension()? != "json"
+            || output.try_exists().ok()?
+        {
+            return None;
+        }
+        let model = if smoke == Smoke::Measure {
+            let model = std::env::args().nth(2)?;
+            Catalog::bundled().ok()?.get(&model).ok()?;
+            Some(model)
+        } else {
+            None
+        };
+        Some(Self { model, output })
+    }
+
+    fn write(&self, report: &impl serde::Serialize) -> Option<()> {
+        let file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&self.output)
+            .ok()?;
+        serde_json::to_writer(&file, report).ok()?;
+        file.sync_all().ok()
+    }
+}
+
+#[tauri::command]
+fn simulate(profile: String, choices: Choices) -> Result<Home, String> {
+    plan::simulate(&profile, &choices).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn replay(
+    app: State<'_, Desktop>,
+    id: String,
+) -> Result<Option<gauge_local::trace::Trace>, String> {
+    let dir = app.profile.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        History::open(&dir)
+            .and_then(|db| db.trace(&id))
+            .map_err(|_| "This recording could not be read.".to_string())
+    })
+    .await
+    .map_err(|_| "Replay was interrupted.".to_string())?
 }
 
 #[tauri::command]
 async fn home(app: State<'_, Desktop>, choices: Choices) -> Result<Home, String> {
     let dir = app.profile.clone()?;
-    let choices = if app.smoke == Smoke::Trial {
+    let choices = if let Some(model) = app.measurement.as_ref().and_then(|m| m.model.as_ref()) {
+        Choices {
+            selected: Some(model.clone()),
+            ..Default::default()
+        }
+    } else if app.smoke == Smoke::Trial {
         Choices {
             selected: Some("q25-05".into()),
             layers: Some(0),
@@ -108,6 +177,11 @@ async fn choose_folder(
 
 #[tauri::command]
 fn start(app: State<'_, Desktop>, offer: Offer) -> Result<(), String> {
+    if let Some(m) = &app.measurement
+        && m.model.as_ref().is_none_or(|id| !offer.installed_test(id))
+    {
+        return Err("The study needs a verified local model and runtime.".into());
+    }
     app.worker
         .start(app.profile.clone()?, offer)
         .map_err(|e| e.to_string())
@@ -135,7 +209,8 @@ fn rendered(
     ready: bool,
     completed: bool,
     reason: Option<String>,
-) -> bool {
+    display: Option<display::Report>,
+) -> Option<&'static str> {
     match app.smoke {
         Smoke::Off => (),
         _ if !ready => {
@@ -148,6 +223,7 @@ fn rendered(
                 Some("result") => 14,
                 Some("test") if status.error.is_none() => 15,
                 Some("test") => 16,
+                Some("display") => 17,
                 _ => 2,
             };
             if app.smoke == Smoke::Trial
@@ -170,7 +246,22 @@ fn rendered(
             handle.exit(code)
         }
         Smoke::Home => handle.exit(0),
-        Smoke::Trial if !completed => return true,
+        Smoke::Trial | Smoke::Measure if !completed => return Some("trial"),
+        Smoke::Display if !completed => return Some("display"),
+        Smoke::Display => {
+            let saved = app
+                .measurement
+                .as_ref()
+                .and_then(|m| m.write(&display.filter(display::Report::valid)?));
+            handle.exit(if saved.is_some() { 0 } else { 7 })
+        }
+        Smoke::Measure => {
+            let saved = app
+                .measurement
+                .as_ref()
+                .and_then(|m| m.write(&app.worker.status().run?));
+            handle.exit(if saved.is_some() { 0 } else { 7 })
+        }
         Smoke::Trial => {
             let ok = app
                 .worker
@@ -180,21 +271,27 @@ fn rendered(
             handle.exit(if ok { 0 } else { 5 });
         }
     }
-    false
+    None
 }
 
 fn main() {
+    gauge_local::xray::worker_if_requested();
     let smoke = match std::env::args().nth(1).as_deref() {
         Some("--smoke") => Smoke::Home,
+        Some("--measure-installed") => Smoke::Measure,
+        Some("--measure-display") => Smoke::Display,
         Some("--smoke-test") if std::env::var_os("GAUGE_HOME").is_some_and(|s| !s.is_empty()) => {
             Smoke::Trial
         }
         Some("--smoke-test") => std::process::exit(6),
         _ => Smoke::Off,
     };
+    let measurement = matches!(smoke, Smoke::Measure | Smoke::Display)
+        .then(|| Measurement::request(smoke).unwrap_or_else(|| std::process::exit(6)));
     let state = Desktop {
         profile: app_dir().map_err(|e| e.to_string()),
         worker: Controller::default(),
+        measurement,
         smoke,
     };
     tauri::Builder::default()
@@ -208,17 +305,21 @@ fn main() {
             stop,
             send,
             rendered,
-            choose_folder
+            choose_folder,
+            replay,
+            simulate
         ])
         .setup(move |app| {
             if smoke != Smoke::Off {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(if smoke == Smoke::Trial {
-                        700
-                    } else {
-                        59
-                    }));
+                    std::thread::sleep(Duration::from_secs(
+                        if matches!(smoke, Smoke::Trial | Smoke::Measure) {
+                            700
+                        } else {
+                            59
+                        },
+                    ));
                     handle.exit(3);
                 });
             }

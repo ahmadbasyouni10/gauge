@@ -1,0 +1,87 @@
+//! The slider previews the same memory limits the runner will enforce.
+//! Picking a point doesn't authorize a download. Re-quote before launching.
+use super::{Catalog, Choices, Machine, Variant, adapter, evidence::Archive, placement};
+use serde::Serialize;
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Projection {
+    pub gpu: Option<String>,
+    pub backend: Option<String>,
+    pub auto: u32,
+    pub points: Vec<Point>,
+    pub files: Vec<FileChoice>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Point {
+    pub gpu_needed: u64,
+    pub ram_needed: u64,
+    pub reserve_gpu: u64,
+    pub reserve_ram: u64,
+    pub blocked: Option<String>,
+    pub measurement: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub previous: Vec<String>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct FileChoice {
+    pub id: String,
+    pub title: String,
+    pub quant: String,
+    pub bytes: u64,
+}
+
+impl Projection {
+    pub(super) fn new(
+        m: &Machine,
+        cat: &Catalog,
+        c: &Choices,
+        file: &Variant,
+        evidence: &Archive<'_>,
+    ) -> Self {
+        let device = adapter(m);
+        let max = device.map_or(0, |_| file.layers + 1);
+        let points = (0..=max)
+            .map(|layers| {
+                let mut s = placement(m, file, c, Some(layers));
+                let mut runs = Vec::new();
+                if let Ok(id) = gauge_acquire::runtime_id(&s.backend) {
+                    s.runtime_id = id.into();
+                    runs.extend(evidence.matches(&s, &m.apps));
+                    runs.sort_by_key(|r| r.at);
+                }
+                let measurement = runs.pop().map(|r| r.id.clone());
+                Point {
+                    gpu_needed: s.gpu_needed,
+                    ram_needed: s.ram_needed,
+                    reserve_gpu: s.reserve_gpu,
+                    reserve_ram: s.reserve_ram,
+                    blocked: s.blocked,
+                    measurement,
+                    previous: runs.into_iter().map(|r| r.id.clone()).collect(),
+                }
+            })
+            .collect();
+        let mut files: Vec<_> = cat
+            .models
+            .iter()
+            .map(|v| FileChoice {
+                id: v.id.clone(),
+                title: v.title.clone(),
+                quant: v.quant.clone(),
+                bytes: v.bytes(),
+            })
+            .collect();
+        files.sort_by_key(|f| f.bytes);
+        Self {
+            gpu: device.map(|g| g.name.clone()),
+            backend: device.map(|g| g.backend.clone()),
+            auto: placement(m, file, c, None).layers,
+            points,
+            files,
+        }
+    }
+}

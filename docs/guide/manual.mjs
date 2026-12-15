@@ -1,5 +1,7 @@
+import { instrumentPaths } from './instrument.mjs'
+
 // Name one unambiguous source line and either the last marker or the number of lines.
-export function manual(excerpt) {
+export function manual(excerpt, example) {
   const app = 'desktop/src/app.ts'
   const bridge = 'desktop/src/bridge.ts'
   const plan = 'native/src/plan.rs'
@@ -8,16 +10,19 @@ export function manual(excerpt) {
   const shell = 'desktop/src-tauri/src/main.rs'
   const history = 'native/src/history.rs'
   const sensors = 'native/sensors/src/lib.rs'
+  const instrument = 'desktop/src/instrument.ts'
+  const record = 'native/src/trace.rs'
+  const meter = 'desktop/src/meter.ts'
   const thermal = excerpt('native/sensors/src/nvidia.rs', 'gpu.temperature = device', 4)
 
   const system = [
     {
       id: 'sensors', label: 'Sensors', title: 'What can this PC spare?',
-      what: 'Gauge checks the CPU, memory, disk and graphics cards. It can recommend a model offline.',
+      what: 'Gauge looks at free memory before it suggests a model. It can make that first choice offline.',
       why: 'Each GPU gets its own reading. Two cards can have different amounts of free memory and support different runtimes.',
       reject: 'Adding every card together could recommend a file too large for the card that runs it.',
       snippet: excerpt(sensors, 'let primary = nvidia::adapters()', 6),
-      note: 'DXGI checks for more devices on Windows. Linux uses DRM. The separate Metal path handles Apple’s shared memory.'
+      note: 'The first call looks for NVIDIA cards. Windows and Linux also check for other GPUs. Apple’s shared memory takes a separate path.'
     },
     {
       id: 'library', label: 'Library', title: 'Is the file already here?',
@@ -62,7 +67,24 @@ export function manual(excerpt) {
       why: 'TypeScript handles the interaction. Tauri hosts it in the system webview, so a user can start without a terminal or a separate web server.',
       reject: 'A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.',
       snippet: excerpt(app, 'async function start(job:', 'await poll(turn, job)'),
-      note: 'The turn counter ties the response to this click. An older response must not replace a newer screen.'
+      note: 'The turn counter ties the response to this click. An older response must not replace a newer screen.',
+      deeper: {
+        label: 'From the button to the event handler',
+        sections: [
+          {
+            text: 'If the files are here, the action says Test this model. A download changes the wording. A blocking condition offers a fresh check.',
+            snippet: excerpt('desktop/src/views.ts', 'data-action="${error ?', 1)
+          },
+          {
+            text: 'The click handler reads data-action. This branch passes the action to start as a job.',
+            snippet: excerpt(app, "case 'test': case 'chat': case 'xray':", 1)
+          },
+          {
+            text: 'Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.',
+            snippet: excerpt(app, 'function show(page:', 'inspector = undefined')
+          }
+        ]
+      }
     },
     {
       id: 'guard', label: 'Command', title: 'What did the user agree to?',
@@ -70,7 +92,7 @@ export function manual(excerpt) {
       why: 'The native side can check the offer against current conditions. The user may have opened a game since the recommendation.',
       reject: 'Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.',
       snippet: excerpt(bridge, 'start: (h: Home', '}}),'),
-      note: 'The offer includes a job. A test measures output. Chat is a separate request to keep a model available.'
+      note: 'A test times writing. Chat keeps a model available for a conversation. X-ray records a separate, untimed calculation.'
     },
     {
       id: 'files', label: 'Verification', title: 'Read every byte back',
@@ -86,15 +108,37 @@ export function manual(excerpt) {
       why: 'The prompt and the reply stress different parts of the machine. A single tokens-per-second number would hide which phase took the time.',
       reject: 'Reporting how quickly the model read the question as its writing speed would wildly understate the wait.',
       snippet: excerpt('native/runner/src/stream.rs', 'let prompt = count(&t[', 4),
-      note: 'The runtime reports both rates. Gauge separately times the first nonempty output, which can include reasoning or a tool call.'
+      note: 'The runtime reports both rates. Gauge separately times the first nonempty output, which can include reasoning or a tool call.',
+      link: ['#xray/0', 'How X-ray captures a forward pass']
     },
     {
       id: 'archive', label: 'History', title: 'Save the evidence locally',
       what: 'Gauge writes the measurement to SQLite. A row preserves the file identity, hardware, runtime, settings and what was actually measured.',
       why: 'The primary key makes repeat imports safe. A previous speed measurement can remain useful even when it had no answer checks.',
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
-      snippet: excerpt(history, 'pub fn store(&self, run:', 7),
-      note: 'Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.'
+      snippet: excerpt(history, 'let mut summary = run.clone()', ')? == 1;'),
+      note: 'Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.',
+      deeper: {
+        label: 'What gets saved and what memory changed',
+        sections: [
+          {
+            text: 'On the recorded 9B run, system memory in use rose by as much as 5.45 GiB during the trial. All 33 layers were offloaded. File-backed pages and other apps can still take up system memory. These samples measure the whole machine. The 384 MiB planning allowance for host buffers would miss that change.',
+            snippet: excerpt(record,'pub(crate) fn memory_change(&self)', '.map(|(initial, high)|')
+          },
+          {
+            text: 'Both inserts share one transaction. When there is a trace, its samples go into a second table keyed by the same test ID. New results only need the small summary. Up to eight old recordings can also supply a missing memory summary without rewriting the original files.',
+            snippet: excerpt(history, 'if added && let Some(trace) = trace', 'tx.commit()?')
+          },
+          {
+            text: 'A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.',
+            snippet: excerpt(app, 'const trace = run.trace ||', "show('replay', replayView")
+          },
+          {
+            text: 'Playback chooses the last sample at or before the selected instant. The prompt request starts the reading phase. The first token or chunk received starts writing. A later sensor value must never leak into an earlier frame.',
+            snippet: excerpt('desktop/src/playback.ts', 'export function frame(t: Trace', 'placement: t.placement')
+          }
+        ]
+      }
     },
     {
       id: 'verdict', label: 'Result', title: 'How long will a reply take?',
@@ -106,15 +150,28 @@ export function manual(excerpt) {
     },
   ]
 
-  const [hardware, , , screen, command, files, runtime, archive, result] = system
+  const [hardware, , , screen, command, , runtime, archive, result] = system
+  const measured = example.points.at(-1).rate
+  const stamp = new Date(example.trace.startedAt).toISOString().slice(0,10)
   const test = [
-    screen, command,
+    {...screen,
+      what: 'Follow a recorded writing test of Qwen3.5 9B Q4_K_M on an RTX 3060. This page runs no model.',
+      note: 'Recorded ' + stamp + ' UTC. The click selects the test job. The turn counter prevents a delayed response from replacing a newer view.'
+    },
+    command,
     {
       id: 'guard', title: 'Hand the request to Rust',
       what: 'Tauri exposes a short list of native commands to the webview. The start command receives the offer as a Rust structure.',
       why: 'The application decides where its data lives. The message can name a catalog entry but cannot pick an arbitrary executable.',
-      snippet: excerpt(shell, 'fn start(app:', 5),
-      note: 'This starts a worker thread. The command returns before the benchmark finishes so the app can still respond to Cancel.'
+      snippet: excerpt(shell, 'fn start(app:', '.start(app.profile.clone()?, offer)'),
+      note: 'The extra guard applies to the installed-app overhead study. A normal user test continues directly to the worker.',
+      deeper: {
+        label: 'Why Cancel still works',
+        sections: [{
+          text: 'The controller starts a worker thread and returns. The desktop can keep checking progress or request cancellation while the worker runs.',
+          snippet: excerpt(session, 'let worker = progress.clone()', 'worker.finish(result)')
+        }]
+      }
     },
     {
       id: 'guard', title: 'Reserve the session',
@@ -137,13 +194,44 @@ export function manual(excerpt) {
       snippet: excerpt('native/acquire/src/runtime.rs', 'let mut contents = Sha256::new()', 9),
       note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.'
     },
-    files,
     {
-      id: 'sensors', title: 'Check memory again after the transfer',
-      what: 'After a long download the first snapshot can be stale. Gauge repeats the busy check and estimates placement again for the same layer count.',
-      why: 'A game launched during a download could have claimed the memory reserved for the test.',
-      snippet: excerpt(session, 'let m = gauge_sensors::preflight(root)', 6),
+      id: 'files', title: 'Verify the local copy',
+      what: 'The file is already on disk. Gauge reads it in full and compares its SHA-256 fingerprint with the catalog. Split files require a match for every part.',
+      why: 'A file can have the expected name and size yet contain different weights. Failure leaves the existing file in place.',
+      snippet: excerpt(session, 'let actual = hash_file(path', 'actual == part.sha256,'),
+      note: 'For a missing file the download path takes over. It verifies even a resumed transfer from the first byte.',
+      deeper: {label: 'See the download path', sections: [{text: system[5].what, snippet: system[5].snippet}]}
+    },
+    {
+      id: 'sensors', title: 'Check memory again before loading',
+      what: 'After checking a large file the first snapshot can be stale. Gauge repeats the busy check and estimates placement again for the same layer count.',
+      why: 'A game launched during verification could have claimed the memory reserved for the test.',
+      snippet: excerpt(session, 'let m = gauge_sensors::preflight(root)', 'check.blocked.is_none()'),
       note: 'A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes.'
+    },
+    {
+      id: 'sensors', title: 'Start a separate recording clock',
+      what: 'A worker samples memory and heat during a writing test. Its timeline starts just before loading. Verification and downloads are already over.',
+      why: 'Each sample gets its own offset. A delayed driver call would make evenly spaced snapshots misleading.',
+      snippet: excerpt(record, 'let sampler = Sampler::start(INTERVAL,', 'Some(Self::new('),
+      note: 'The animation pauses. The worker samples at loading boundaries and waits about 750 ms between periodic readings.',
+      deeper: {
+        label: 'How much does recording cost?',
+        sections: [
+          {
+            text: 'A is the installed CLI with tracing off. B is the installed desktop with recording on. This compares the whole cost of the desktop, polling and recording. Hold the file, hardware, settings, open app categories and 128 output tokens constant. Exclude two warmups. Keep all 80 timed runs in blocks of four.',
+            snippet: excerpt('tools/overhead/protocol.mjs', 'export const orders =', 'export const schedule')
+          },
+          {
+            text: 'Each block compares relative writing speed. Resample whole blocks 20,000 times within each order. The entire 95% interval must fall strictly inside −1% to +1% to meet the target. A boundary touch or overlap is inconclusive. A single trace cannot prove the result.',
+            snippet: excerpt('tools/overhead/report.mjs', 'const epsilon =', "'inconclusive'")
+          },
+          {
+            text: 'In the Windows study on 15 December 2026, the RTX 3060 wrote 52.40 tokens/s for A and 52.16 for B. The desktop cost about 0.47%. The interval stayed within one percent on that build. Other PCs, models and releases need their own measurements.',
+            snippet: excerpt('docs/research/overhead-3060.json','"geometricTokensPerSecond":', '"verdict":')
+          }
+        ]
+      }
     },
     {
       id: 'runtime', title: 'Launch a private server',
@@ -157,9 +245,24 @@ export function manual(excerpt) {
       what: 'The speed probe asks the model to explain how a bicycle turns. It caps the reply and requests a fresh prompt evaluation.',
       why: 'Holding the prompt and generation settings fixed makes a repeat easier to interpret. Different tokenizers may still break the text into different pieces.',
       snippet: excerpt(session, 'let answer = server.stream(', 6),
-      note: 'The message uses an OpenAI-compatible format. It goes to llama.cpp on this PC. The token cap limits the reply and cannot guarantee a complete explanation.'
+      note: 'The message uses an OpenAI-compatible format. It goes to llama.cpp on this PC. The recorded request had ' + example.trace.prompt + ' input tokens and produced ' + example.trace.tokenMs.length + ' output tokens.'
     },
-    runtime,
+    {
+      id: 'runtime', title: 'Match arrivals to the recording',
+      what: 'The client watches the stream. A pulse can stand for a token only when the server reports every count in order through the final total.',
+      why: 'A chunk of output can hold several tokens. Incomplete token counts leave the client with chunk arrival times only.',
+      snippet: excerpt('native/runner/src/stream.rs', 'if let (Some(tokens), Some(n))', 7),
+      note: 'The trace keeps offsets and sensor readings. It discards the words, paths and logs.',
+      deeper: {label: 'Check the final count', sections: [{
+        text: 'The end-of-stream count catches a missing suffix even if every earlier counter arrived in order.',
+        snippet: excerpt('native/runner/src/stream.rs', 'times.tokens = times.tokens.take()', 1)
+      }]}
+    },
+    {...runtime,
+      title: 'Read the final rates',
+      what: `The runtime reported ${example.trace.prefill.toFixed(1)} tokens/s while reading the prompt and ${measured.toFixed(1)} tokens/s while writing. The client separately timed the first output at ${example.trace.firstMs} ms.`,
+      note: 'The client times the first nonempty output from the start of the request. Subtracting two separately rounded offsets in a replay can differ by a millisecond.'
+    },
     {
       id: 'archive', title: 'Release the model before saving',
       what: 'When the measurement succeeds, the test drops the server and marks the saving stage. It stores the completed record under an ID tied to the timestamp and file fingerprint.',
@@ -172,16 +275,17 @@ export function manual(excerpt) {
       id: 'screen', title: 'Cross back into the desktop',
       what: 'The interface asks the native side for progress. A complete test must carry a measurement before the desktop renders a result.',
       why: 'A cancellation and a crash both need their own path. Neither constitutes a slow but successful run.',
-      snippet: excerpt(app, "case 'complete':", 6),
+      snippet: excerpt(app, "if (!state.run) return fail(", "show('result', result(last))"),
       note: 'The screen updates its in-memory history and passes the saved run to the result renderer.'
     },
     result,
     {
       id: 'verdict', title: 'What did the test prove?',
-      what: 'You know how fast the model writes. You still need a task with a verifiable answer before trusting it to fix a bug.',
+      what: `This run wrote ${measured.toFixed(1)} tokens/s. That projects to about ${Math.round(500/measured)} seconds for 500 tokens after startup. The test never graded the answer.`,
       why: '“Use this model” starts a separate local chat. Keeping the server loaded after a speed probe would tie up memory while you read.',
       snippet: excerpt('desktop/src/views.ts', 'export function result(', 6),
-      note: 'To see what a quality check adds, open the patch comparison under the system map.'
+      note: 'Replay the recording to inspect the timing. For a coding decision, the harness lesson compares patches against hidden tests.',
+      link: ['#concepts/harnesses', 'Compare the actual patches']
     }
   ]
 
@@ -196,16 +300,29 @@ export function manual(excerpt) {
     {
       id: hardware.id, title: 'Check the unit and range',
       what: 'Each optional reading is checked independently. An implausible temperature disappears while a valid fan reading remains usable.',
-      why: 'Zero fan speed can be real on a cool GPU. A missing fan sensor needs a different display.',
+      why: 'A zero fan target can be real on a cool GPU. A missing fan sensor needs a different display.',
       snippet: excerpt('native/sensors/src/gpu.rs', 'self.temperature = self.temperature', 3),
-      note: 'These are broad input sanity checks. They do not specify safe operating temperatures.'
+      note: 'These are broad input sanity checks. They do not specify safe operating temperatures.',
+      deeper: {
+        label: 'Why an NVIDIA fan can read above 100%',
+        sections: [
+          {
+            text: 'The NVIDIA driver reports its requested fan speed as a percentage of a noise-limited reference. It can request more than that reference.',
+            snippet: excerpt('native/sensors/src/gpu.rs', 'self.fan = self.fan.filter', '});')
+          },
+          {
+            text: 'The animation follows the request and caps the drawing at full speed. The number preserves the reported percentage. Zero means a zero request. Missing fan data leaves the rotor still.',
+            snippet: excerpt(meter, 'this.fan = sensor?.fan', 'this.element.dataset.fan =')
+          }
+        ]
+      }
     },
     {
       id: 'guard', title: 'Preserve the missing value',
       what: 'Rust stores this sample as a Gpu field inside Machine. The object carries its capture time in Unix milliseconds.',
       why: 'Serde converts None to JSON null. The desktop can distinguish an absent reading from a numeric zero.',
       snippet: excerpt(sensors, 'pub temperature:', 5),
-      note: 'Thermal limit and fan are separate fields. A percentage for the fan cannot be interpreted as rotations per minute.'
+      note: 'Thermal limit and fan are separate fields. NVIDIA reports a target percentage. Actual rotations per minute (RPM) require a different reading.'
     },
     {
       id: 'guard', title: 'Read counters away from the UI',
@@ -215,18 +332,37 @@ export function manual(excerpt) {
       note: 'The JavaScript side gets serializable fields. It has no need for a driver handle.'
     },
     {
+      id: hardware.id, title: 'Let a slow reading expire',
+      what: 'A periodic poll has a 500 ms deadline. Each request has its own reply channel. A late reply cannot become the next reading.',
+      why: 'A stuck driver should cost at most one sensor worker. Starting another worker for every poll could exhaust system resources.',
+      snippet: excerpt('native/sensors/src/timeout.rs', 'let remaining = deadline.checked_duration_since', 'then_some(snapshot)'),
+      note: 'A timeout marks the snapshot unavailable. The live view pauses on the last sample. Missing values in the replay stay empty. Startup checks have a separate time allowance.',
+      deeper: {label:'Check the deadline', sections:[
+        {text:'The regular polling limit lives in the sensors crate.', snippet:excerpt(sensors,'const POLL_WAIT:',1)},
+        {text:'An expired reading and a failed worker use the same explicit unavailable state.',snippet:excerpt('native/sensors/src/timeout.rs', 'pub(super) fn read(root:', '.unwrap_or_else(unavailable)')}
+      ]}
+    },
+    {
       id: 'screen', title: 'Refresh the active view',
       what: 'The desktop requests a snapshot while Home is visible. Only the current recommendation gets the update.',
       why: 'Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.',
-      snippet: excerpt(app, 'const machine = await api.sample()', 2),
-      note: 'This guard also keeps monitoring separate from the test result in history.'
+      snippet: excerpt(app, 'const snapshot = home', 'panel?.readings(machine,snapshot.setup)'),
+      note: 'Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now.'
     },
     {
       id: 'screen', title: 'Show a number or a reason',
       what: 'The instrument formats the selected GPU’s temperature for reading. The underlying snapshot retains its original precision.',
       why: 'The missing state stays visible. A made-up zero would suggest a perfectly cold card.',
-      snippet: excerpt('desktop/src/instrument.ts', "const temp = document.querySelector", 2),
+      snippet: excerpt(instrument, 'if (temp) temp.textContent =', 'meter.update({total, used, sensor: gpu})'),
       note: 'The display is only as fresh as the timestamp on that sample.'
+    },
+    {
+      id: 'screen', title: 'What makes the copper heat up?',
+      what: 'The measured temperature sets the color and the rate of bubbles. When the driver reports a slowdown threshold, getting closer to it makes the signal stronger.',
+      why: 'If the threshold is missing, the scale stays at half strength or below. A missing temperature removes the heat effect entirely.',
+      snippet: excerpt(meter, 'export function warmth(', 'return clamp(1 - (limit'),
+      note: 'Bubbles illustrate heat. A hot reading alone cannot establish that a GPU reduced its clocks.',
+      link: ['#machine/0','Follow the memory slider']
     }
   ]
 
@@ -301,5 +437,5 @@ export function manual(excerpt) {
       expect: 'The TypeScript check should pass with the desktop dependencies installed. Trigger the missing-memory case and confirm the text fits in a narrow window.'
     }
   ]
-  return { system, test, sensor, cli, edits }
+  return { system, test, sensor, cli, edits, ...instrumentPaths(excerpt) }
 }

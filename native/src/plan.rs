@@ -15,6 +15,10 @@ use std::{
 
 mod evidence;
 mod prerequisites;
+mod projection;
+mod simulation;
+pub use projection::Projection;
+pub use simulation::simulate;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +57,28 @@ impl Default for Choices {
     }
 }
 
+impl Choices {
+    fn validate(&self, cat: &Catalog) -> Result<()> {
+        ensure!(
+            [2048, 4096, 8192, 16384, 32768].contains(&self.context),
+            "Use a supported context length."
+        );
+        if let Some(id) = &self.selected {
+            let selected = cat.get(id)?;
+            ensure!(
+                self.layers.is_none_or(|n| n <= selected.layers + 1),
+                "The requested layer count is out of range."
+            );
+        } else {
+            ensure!(
+                self.layers.is_none(),
+                "Choose the model before setting layers."
+            );
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Setup {
@@ -71,6 +97,10 @@ pub struct Setup {
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
+    /// File-backed pages can remain in host memory while a separate GPU loads.
+    /// This is a planning scenario, not a required permanent allocation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loading_ram: Option<u64>,
     pub reserve_gpu: u64,
     pub reserve_ram: u64,
     pub blocked: Option<String>,
@@ -93,6 +123,19 @@ pub struct Home {
     pub measured: usize,
     pub catalog_date: String,
     pub history: Vec<Run>,
+    pub projection: Projection,
+}
+
+pub(crate) fn reading<'a>(machine: &'a Machine, name: &str, backend: &str) -> Option<&'a Gpu> {
+    if machine.unavailable || name.trim().is_empty() {
+        return None;
+    }
+    let mut matches = machine
+        .gpus
+        .iter()
+        .filter(|g| g.backend == backend && g.name.trim().eq_ignore_ascii_case(name.trim()));
+    let gpu = matches.next()?;
+    matches.next().is_none().then_some(gpu)
 }
 
 pub fn adapter(machine: &Machine) -> Option<&Gpu> {
@@ -100,13 +143,7 @@ pub fn adapter(machine: &Machine) -> Option<&Gpu> {
         .gpus
         .iter()
         .filter(|g| {
-            if g.name.trim().is_empty()
-                || machine.gpus.iter().any(|other| {
-                    other.index != g.index
-                        && other.backend == g.backend
-                        && other.name.trim().eq_ignore_ascii_case(g.name.trim())
-                })
-            {
+            if reading(machine, &g.name, &g.backend).is_none() {
                 // The runtime identifies an adapter by name, not by sensor index.
                 return false;
             }
@@ -182,22 +219,7 @@ fn choose(
     let mut runtimes = HashMap::new();
     let needs = prerequisites::Windows::inspect(&machine);
     let mut plans = Vec::with_capacity(cat.models.len());
-    ensure!(
-        [2048, 4096, 8192, 16384, 32768].contains(&choices.context),
-        "Use a supported context length."
-    );
-    if let Some(id) = &choices.selected {
-        let selected = cat.get(id)?;
-        ensure!(
-            choices.layers.is_none_or(|n| n <= selected.layers + 1),
-            "The requested layer count is out of range."
-        );
-    } else {
-        ensure!(
-            choices.layers.is_none(),
-            "Choose the model before setting layers."
-        );
-    }
+    choices.validate(cat)?;
     for model in &cat.models {
         let manual = if choices.layers == Some(0) || choices.selected.as_deref() == Some(&model.id)
         {
@@ -279,6 +301,7 @@ fn select(
         .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?
         .setup;
     Ok(Home {
+        projection: Projection::new(&machine, cat, choices, &setup.model, &evidence),
         machine,
         setup,
         choices: choices.clone(),
@@ -316,10 +339,23 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
     let max = v.layers + 1;
     let auto = if candidate.is_none() {
         0
-    } else if machine.unified || weights <= budget {
+    } else if machine.unified {
+        // Use the smaller CPU workspace if it makes the difference between
+        // keeping and consuming the shared-memory reserve.
+        let cpu = reserve_ram + weights + kv + 512 * MIB;
+        let accelerated = reserve_ram + weights + kv + gpu_overhead;
+        if machine
+            .ram_available
+            .is_some_and(|n| (cpu..accelerated).contains(&n))
+        {
+            0
+        } else {
+            max
+        }
+    } else if weights <= budget {
         max
     } else {
-        ((budget * u64::from(max) / weights) as u32).min(v.layers)
+        ((u128::from(budget) * u128::from(max) / u128::from(weights)) as u32).min(v.layers)
     };
     let layers = manual.unwrap_or(auto).min(max);
     let gpu = candidate.filter(|_| layers > 0);
@@ -364,6 +400,8 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         disk_needed: 0,
         gpu_needed,
         ram_needed,
+        loading_ram: (machine.platform == "windows" && gpu_needed > 0)
+            .then_some(weights + 384 * MIB),
         reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },
         reserve_ram,
         blocked: blocked.map(str::to_owned),

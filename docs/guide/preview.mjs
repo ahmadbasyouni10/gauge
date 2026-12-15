@@ -32,6 +32,7 @@ async function inspect(width, height, thorough) {
     if (capture) await page.screenshot({ path:resolve(samples,`${width}-${name}.png`), fullPage:true })
     assert.equal(await page.locator('article h2').count(),1,name)
     assert.equal(await page.locator('nav [aria-current]').count(),1,name)
+    assert.equal(await page.locator('.net .node[aria-current]').count(),await page.locator('.map').count(),name)
   }
   const visit = async route => {
     const anchor = page.locator(`a[href="#${route}"]`).first()
@@ -63,15 +64,29 @@ async function inspect(width, height, thorough) {
       assert(code.length > 0 && code.every(text => text.trim().length > 0))
       assert.equal(await page.locator('.source a[href*="#L"]').count(),code.length)
     }
-    for (const flow of ['test','sensor','cli']) {
+    for (const flow of ['test','sensor','cli','machine','xray']) {
+      if (flow === 'machine') await visit('concepts/offload')
+      if (flow === 'xray') await visit('concepts/xray')
       await visit(flow+'/0')
       await check(flow,true)
+      if (flow === 'machine') {
+        assert.match(await page.locator('.inspect pre').first().textContent(),/current === inspector/)
+      }
       const count = Number((await page.locator('.pager .muted').innerText()).split(' ').at(-1))
       for (let index=1;index<count;index++) {
         await page.keyboard.press('ArrowRight')
         await page.waitForURL(guide+'#'+flow+'/'+index)
         await page.waitForFunction(i=>document.querySelector('.pager .muted').textContent.startsWith(i+' of'),index+1)
         await check(flow+'-'+index, index===count-1)
+        const panel = page.locator('article')
+        if (flow==='sensor' && index===5) assert.match(await panel.innerText(),/home === snapshot/)
+        if (flow==='test' && index===2) assert.match(await panel.innerText(),/\.start\(app\.profile/)
+        if (flow==='test' && index===count-1) assert.match(await panel.innerText(),/52\.4 tokens\/s.*10 seconds/)
+        if (await panel.locator('.method').count()) {
+          await panel.locator('summary').click()
+          await check(flow+'-note-'+index,flow==='test' && index===8)
+          await panel.locator('summary').click()
+        }
       }
       await page.keyboard.press('ArrowLeft')
       await page.waitForURL(guide+'#'+flow+'/'+(count-2))
@@ -86,9 +101,49 @@ async function inspect(width, height, thorough) {
     assert.match(await result.textContent(),/4 tokens/)
     await page.locator('#line').fill('ƥش🌐</span><script>throw 1</script>')
     assert.equal(await page.locator('#result script').count(),0)
-    for (const id of ['attention','cache','quant','experts','offload','timing','harnesses']) {
+    for (const id of ['attention','cache','quant','experts','offload','replay','xray','timing','harnesses']) {
       await visit('concepts/'+id)
       await check(id,true)
+      if (id === 'offload') {
+        const slider = page.locator('#layers')
+        assert.equal(await page.locator('.measured').count(),12)
+        assert.match(await result.innerText(),/52\.38 tokens\/s\s+Measured/)
+        const dots = await page.locator('.curve i').evaluateAll(nodes => nodes.map(n=>getComputedStyle(n).backgroundColor))
+        assert.equal(new Set(dots).size,2,'The measured and estimated dots must look different')
+        await page.locator('.curve').click({position:{x:0,y:1}})
+        assert.equal(await slider.inputValue(),'0')
+        await slider.fill('14')
+        assert.match(await result.innerText(),/Estimated from the time per token at 12 layers .* and 16 layers/)
+        await check('estimate',true)
+        await slider.fill('16')
+        assert.match(await result.innerText(),/16\.23 tokens\/s\s+Measured/)
+        await slider.press('Home')
+        assert.match(await result.innerText(),/9\.44 tokens\/s\s+Measured/)
+      }
+      if (id === 'replay') {
+        await page.getByRole('button',{name:'Start',exact:true}).click()
+        assert.match(await result.innerText(),/Loading.*No report yet/s)
+        await page.getByRole('button',{name:'Prompt',exact:true}).click()
+        assert.match(await result.innerText(),/Reading.*0 \/ 128/s)
+        await page.getByRole('button',{name:'First token',exact:true}).click()
+        assert.match(await result.innerText(),/Writing.*1 \/ 128/s)
+        await page.getByRole('button',{name:'End',exact:true}).click()
+        assert.match(await result.innerText(),/Complete.*128 \/ 128.*61 °C/s)
+        await check('recorded-end',true)
+        await page.locator('#clock').fill('3707')
+        assert.match(await result.innerText(),/49 °C/)
+        await page.locator('#clock').press('ArrowRight')
+        assert.match(await result.innerText(),/59 °C/)
+      }
+      if (id === 'xray') {
+        assert.match(await result.innerText(),/4,096 × 6 × 1 × 1.*4,096 × 1 × 1 × 1/s)
+        for (const [index,name] of ['GET_ROWS','GATED_DELTA_NET','FLASH_ATTN_EXT','MUL_MAT'].entries()) {
+          await page.locator('#operation').selectOption({index})
+          assert.match(await result.innerText(),new RegExp(name))
+          await check('graph-'+index,index===1)
+        }
+        await page.locator('#operation').selectOption({index:0})
+      }
       const ranges = page.locator('input[type=range]')
       for (const input of await ranges.all()) {
         await input.press('Home')
@@ -134,8 +189,9 @@ try {
   await inspect(380,830,true)
   await inspect(1024,640,false)
   await inspect(820,640,false)
-  await inspect(320,667,false)
+  await inspect(320,667,true)
   await inspect(480,540,false)
+  await inspect(720,640,false)
 } finally {
   await browser.close()
 }

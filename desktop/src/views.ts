@@ -2,7 +2,7 @@ import type { Home, Run } from './types.js'
 import type { Status } from './bridge.js'
 import { blocked, esc, number, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
-import { changes, estimate } from './prediction.js'
+import { changes, estimate, loadWarning, sampleWarning } from './prediction.js'
 import { instrument } from './instrument.js'
 
 export function header(light: boolean, busy: boolean): string {
@@ -17,6 +17,7 @@ function preferences(h: Home): string {
   const c = h.choices
   return `<div class="preferences">
     <div><h2>What matters most?</h2>
+    ${c.selected ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
     <p id="priority-note">${({
       balanced: 'Favors models that already run well on this computer.',
       speed: 'Prefers measured speed, then smaller files.',
@@ -35,11 +36,10 @@ function preferences(h: Home): string {
 function evidence(r: Run | null, h: Home): string {
   if (!r) return `<div class="unmeasured"><h2>What the test does</h2>
     <p>Gauge checks the files, loads the model and times a short reply. It frees the memory afterward.</p></div>`
-  const ix = h.history.findIndex(v => v.id === r.id)
-  return `<button class="evidence" data-action="record" data-index="${ix}">
+  return `<button class="evidence" data-action="record" data-id="${esc(r.id)}">
     <span>${changes(h.setup, r).length ? 'Same file, different settings' : 'Last speed test'} · ${time(r.at, true)}</span>
     <strong>${number(r.decode)} tokens/s</strong>
-    <span>About ${writing(r)} to write 500 tokens after startup.</span>
+    <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
     ${r.checks.length ? '' : '<span>Answer quality wasn’t tested.</span>'}
     ${icon('next')}</button>`
 }
@@ -47,17 +47,18 @@ function evidence(r: Run | null, h: Home): string {
 export function recommendation(h: Home): string {
   const s = h.setup
   const error = blocked(h)
+  const warning = loadWarning(h)
   const download = s.modelBytes + s.runtimeBytes > 0
   const canChat = !error && !download && s.last && !changes(s, s.last).length
   const cost = download
     ? `${transfer(s)}<br>${estimate(s).short} for the test after download`
     : `${transfer(s)} · ${estimate(s).short} for the test`
-  const title = error && s.blocked ? 'No safe fit' : s.failedChecks ? 'Failed a check' : h.choices.selected ? 'Your selection' : 'Recommended for chat'
+  const title = s.blocked === 'busy' ? 'Computer busy' : error && s.blocked ? 'Setup unavailable' : s.failedChecks ? 'Failed a check' : h.choices.selected ? 'Your selection' : 'Recommended for chat'
   return `<section class="hero">
     <article class="decision">
       <p class="kicker">${title}</p>
       <h1>${esc(s.model.title)}</h1>
-      <p class="reason">${esc(error || (s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : reason(h)))}</p>
+      <p class="reason">${esc(error || (s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : warning || reason(h)))}</p>
       <div class="test">
         ${error ? '' : `<p>${cost}</p>`}
         <div class="actions${canChat ? ' has-chat' : ''}">
@@ -75,8 +76,8 @@ export function recommendation(h: Home): string {
   </section>`
 }
 
-export function working(h: Home, job: Status): string {
-  const stage = ({
+export function working(h: Home, job: Status, xray = false): string {
+  const stage = xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
     file: 'Downloading the model', verify: 'Checking file integrity', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', saving: 'Saving the result',
@@ -84,7 +85,7 @@ export function working(h: Home, job: Status): string {
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
   const timed = job.stage === 'prompt' || job.stage === 'generate'
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)}</p><h1 class="stage">${stage}</h1>
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)}${xray ? ' · Untimed X-ray' : ''}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
     <p class="reason">${timed ? 'Graphics pause during timing to keep the measurement clean.' :
     job.fraction === null ? 'This can take a moment.' : `${Math.floor(100*job.fraction)}% complete`}</p>
@@ -94,11 +95,19 @@ export function working(h: Home, job: Status): string {
 export function result(r: Run): string {
   return `<section class="focus"><p class="kicker">${esc(r.title)} · Measured here</p>
     <h1>${number(r.decode)} tokens/s</h1>
-    <p class="reason">About ${writing(r)} to write 500 tokens after startup. This speed test did not check the answers.</p>
+    <p class="reason">${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`} This speed test did not check the answers.</p>
     <p class="note">The model has been unloaded. Your result is saved.</p>
     <div class="actions"><button class="primary" data-action="chat">Use this model</button>
+    ${r.hasTrace ? '<button class="link" data-action="replay">Replay test</button>' : ''}
     <button class="link" data-action="record">Test details ${icon('next')}</button>
     <button class="link" data-action="home">Home</button></div></section>`
+}
+
+export function disconnected() {
+  return `<section class="focus"><h1 class="stage">Checking the active session</h1>
+    <p class="reason" role="status">The window lost contact with the worker. The model may still be using memory.</p>
+    <button class="primary" data-action="end-session">Stop &amp; free memory</button>
+    <p class="note">Gauge will check again until the worker stops.</p></section>`
 }
 
 export function notice(title: string, message: string, retry = false) {

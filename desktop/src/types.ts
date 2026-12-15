@@ -15,6 +15,7 @@ export interface Adapter {
 }
 
 export interface Machine {
+  unavailable?: boolean
   at: number
   platform: string
   arch: string
@@ -55,7 +56,41 @@ export interface Choices {
   layers: number | null
 }
 
+export interface Sample {
+  ms: number
+  unavailable?: boolean
+  ramAvailable: number | null
+  vramFree: number | null
+  vramUsed: number | null
+  temperature: number | null
+  utilization: number | null
+  fan: number | null
+  watts: number | null
+  busy: boolean
+}
+
+export interface Trace {
+  startedAt: number
+  promptMs: number
+  doneMs: number
+  ramTotal: number | null
+  vramTotal: number | null
+  unified: boolean
+  thermalLimit: number | null
+  fanTarget?: boolean
+  placement: {ms: number, gpuLayers: number, totalLayers: number} | null
+  modelBuffers?: {hostMib: number, deviceMib: number}
+  load: {ms: number, fraction: number}[]
+  samples: Sample[]
+  deltaMs: number[]
+  tokenMs?: number[]
+}
+
 export interface Run {
+  reportedLayers?: number | null
+  memoryChange?: {ramBytes?: number | null, vramBytes?: number | null} | null
+  hasTrace?: boolean
+  trace?: Trace
   id: string
   at: number
   identity: string
@@ -100,6 +135,7 @@ export interface Setup {
   runtimeId: string
   gpuNeeded: number
   ramNeeded: number
+  loadingRam?: number
   reserveGpu: number
   reserveRam: number
   diskNeeded: number
@@ -108,7 +144,26 @@ export interface Setup {
   last: Run | null
 }
 
+export interface Point {
+  gpuNeeded: number
+  ramNeeded: number
+  reserveGpu: number
+  reserveRam: number
+  blocked: string | null
+  measurement: string | null
+  previous?: string[]
+}
+
+export interface Projection {
+  gpu: string | null
+  backend: string | null
+  auto: number
+  points: Point[]
+  files: {id: string, title: string, quant: string, bytes: number}[]
+}
+
 export interface Home {
+  projection: Projection
   machine: Machine
   choices: Choices
   setup: Setup

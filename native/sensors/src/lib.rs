@@ -7,7 +7,7 @@ use std::{
     env,
     path::Path,
     thread,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[cfg(target_os = "linux")]
 mod cgroup;
@@ -21,12 +21,22 @@ mod host;
 mod metal;
 #[cfg(any(windows, target_os = "linux"))]
 mod nvidia;
+mod timeout;
+
+const POLL_WAIT: Duration = Duration::from_millis(500);
+const RECHECK_DELAY: Duration = Duration::from_millis(500);
+// A cold driver may need the full three-second fallback command timeout.
+const PREFLIGHT_READ: Duration = Duration::from_millis(3500);
+const PREFLIGHT_WAIT: Duration = Duration::from_secs(6);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Machine {
-    /// Unix milliseconds, taken at sampling time.
+    /// Unix milliseconds when the reading or failed attempt finished.
     pub at: u64,
+    /// The probe failed as a whole. Empty counters cannot authorize a launch.
+    #[serde(default)]
+    pub unavailable: bool,
     pub platform: String,
     pub arch: String,
     pub cpu: String,
@@ -39,6 +49,7 @@ pub struct Machine {
     pub gpus: Vec<Gpu>,
     /// Coarse local activity hints. Never raw process names or paths.
     pub apps: Vec<String>,
+    /// Meaningful only for a completed probe (`unavailable == false`).
     pub busy: bool,
 }
 
@@ -66,8 +77,39 @@ pub struct Gpu {
     pub driver: Option<String>,
 }
 
-/// Capture one snapshot. This never writes files or submits any work to a GPU.
+/// Read a snapshot without writing files or submitting GPU work. A stalled
+/// poll yields an unavailable snapshot after 500 ms so the recorder can stop.
 pub fn sample(data_root: &Path) -> Machine {
+    timeout::read(data_root, Instant::now() + POLL_WAIT)
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn unavailable() -> Machine {
+    Machine {
+        at: now_ms(),
+        unavailable: true,
+        platform: env::consts::OS.to_owned(),
+        arch: env::consts::ARCH.to_owned(),
+        cpu: String::new(),
+        threads: 0,
+        ram_total: 0,
+        ram_available: None,
+        disk_available: None,
+        unified: cfg!(all(target_os = "macos", target_arch = "aarch64")),
+        gpus: Vec::new(),
+        apps: Vec::new(),
+        busy: false,
+    }
+}
+
+// Keep every OS call on the bounded reader, including disk and process queries.
+fn probe(data_root: &Path) -> Machine {
     let cpu = host::cpu();
     let apps = host::apps();
     let disk_available = host::disk(data_root);
@@ -82,16 +124,15 @@ pub fn sample(data_root: &Path) -> Machine {
     };
     #[cfg(target_os = "macos")]
     let (gpus, unified) = metal::adapters();
+    let threads = thread::available_parallelism().map_or(0, |count| count.get() as u32);
     let (ram_total, ram_available) = host::ram();
     Machine {
-        at: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64,
+        at: now_ms(),
+        unavailable: false,
         platform: env::consts::OS.to_owned(),
         arch: env::consts::ARCH.to_owned(),
         cpu,
-        threads: thread::available_parallelism().map_or(0, |count| count.get() as u32),
+        threads,
         ram_total,
         ram_available,
         disk_available,
@@ -106,15 +147,20 @@ pub fn sample(data_root: &Path) -> Machine {
 /// wait out a recognized game. For other loads, require a quiet reading before
 /// allowing work and return the most recent memory budget.
 pub fn preflight(root: &Path) -> Machine {
-    confirm_activity(sample(root), || {
-        thread::sleep(std::time::Duration::from_millis(500));
-        sample(root)
+    let deadline = Instant::now() + PREFLIGHT_WAIT;
+    let read = || timeout::read(root, deadline.min(Instant::now() + PREFLIGHT_READ));
+    confirm_activity(read(), || {
+        if Instant::now() + RECHECK_DELAY >= deadline {
+            return unavailable();
+        }
+        thread::sleep(RECHECK_DELAY);
+        read()
     })
 }
 
 fn confirm_activity(mut m: Machine, mut read: impl FnMut() -> Machine) -> Machine {
     for _ in 0..3 {
-        if !m.busy || m.apps.iter().any(|app| app == "game") {
+        if m.unavailable || !m.busy || m.apps.iter().any(|app| app == "game") {
             break;
         }
         m = read();
@@ -130,6 +176,7 @@ mod tests {
     fn transient_graphics_highs_are_rechecked_but_games_and_continuous_load_block() {
         let mut high = Machine {
             at: 1,
+            unavailable: false,
             platform: "fixture".into(),
             arch: "test".into(),
             cpu: "test".into(),
@@ -160,6 +207,9 @@ mod tests {
             .busy
         );
         assert_eq!(count, 3);
+        let lost = confirm_activity(high.clone(), unavailable);
+        assert!(lost.unavailable && lost.ram_available.is_none() && lost.disk_available.is_none());
+        assert!(lost.gpus.is_empty() && lost.apps.is_empty() && lost.at > 0);
         high.apps.push("game".into());
         assert!(confirm_activity(high, || panic!("a game requires no second opinion")).busy);
         assert!(!confirm_activity(quiet, || panic!("fast path unexpectedly stalled")).busy);

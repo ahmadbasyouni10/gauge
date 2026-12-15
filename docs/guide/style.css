@@ -104,6 +104,8 @@ nav a[aria-current]::after { content: ""; position: absolute; bottom: -1px; left
 .legend a { text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; gap: 4px }
 .legend a:hover { text-decoration: underline }
 .legend svg { width: 16px; height: 16px }
+.branch { display: inline-flex; gap: 8px; min-height: 44px; align-items: center; justify-self: start }
+.branch svg { width: 16px; height: 16px }
 #reading { scroll-margin: 16px; min-width: 0 }
 #reading:focus { outline: none }
 .stage { padding-top: 8px; display: grid; gap: 16px; font-size: var(--body) }
@@ -156,6 +158,25 @@ code { color: var(--ink); background: var(--raised); border-radius: 4px; padding
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--body) }
 .track { margin: 4px 0; width: 100%; height: 12px; background: var(--rule); border-radius: 4px; overflow: hidden }
 .track i { background: var(--accent); display: block; height: 100% }
+.plot { display: grid; gap: 12px }
+.scale,.shape,.readings div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline }
+.scale { font-size: var(--small); color: var(--second) }
+.curve,.timeline { position: relative; margin-inline: 8px; height: 104px; border-block: 1px solid var(--rule); touch-action: pan-y; cursor: crosshair }
+.curve b,.timeline b { position: absolute; left: var(--position); top: -4px; bottom: -4px; width: 2px; transform: translateX(-50%); background: var(--accent); pointer-events: none }
+.curve i,.sample { position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%,50%); border: 1px solid var(--second); background: var(--panel) }
+.curve .measured,.sample { background: var(--ink); border-color: var(--ink) }
+.timeline { height: 64px }
+.timeline .load,.timeline .arrival { position: absolute; width: 1px; top: 8px; bottom: 16px; background: var(--second) }
+.timeline .arrival { top: 16px }
+.timeline .sample { bottom: 0 }
+[data-lesson="offload"] .metric span { min-height: 3em }
+[data-lesson="offload"] .metric + p { margin-top: -12px }
+.stops { display: flex; gap: 8px }
+.stops button { font-size: var(--small); padding-inline: 8px; flex: auto }
+.shape { flex-wrap: wrap; font-size: var(--body) }
+.readings { margin: 0; display: grid; gap: 4px; font-size: var(--body) }
+.readings dt { color: var(--second) }
+.readings dd { margin: 0; text-align: right }
 .tokens { display: flex; gap: 4px; flex-wrap: wrap; align-items: start; min-height: 44px }
 .tokens span { font: 440 var(--body)/1.5 var(--mono); color: var(--accent); padding: 4px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bar); white-space: pre-wrap; overflow-wrap: anywhere }
 .tokens span:nth-child(even) { color: var(--ink) }
@@ -236,6 +257,12 @@ footer pre { padding: 0; max-width: 80ch }
   .menu a { gap: 8px; font-size: var(--small) }
   .menu a .label { display: none }
   .lesson { gap: 16px }
+  .curve i { height: 6px; width: 6px }
+  .timeline .arrival { width: min(1px,.2vw); opacity: .6 }
+  .scale { font-size: var(--caption) }
+  .stops { display: grid; grid-template-columns: 1fr 1fr }
+  .readings { font-size: var(--small) }
+  .shape { display: grid; gap: 4px }
   .stage p,.lesson p { font-size: var(--body) }
   .source { padding-inline: 12px }
   .walkthrough .pager .btn { min-width: 80px }
@@ -250,6 +277,9 @@ footer pre { padding: 0; max-width: 80ch }
   nav { gap: 10px }
   .btn { padding-inline: 8px; font-size: var(--small) }
   .node { font-size: var(--caption) }
+  .legend svg { display: none }
+  .lesson[data-lesson="xray"] .metric { font-size: 1.25rem }
+  [data-lesson="offload"] .metric span { min-height: 4.5em }
 }
 @media (min-width: 601px) and (max-width: 900px) and (max-height: 840px) {
   .title { flex-direction: row; justify-content: space-between; align-items: center }
@@ -280,6 +310,8 @@ footer pre { padding: 0; max-width: 80ch }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none } }
 @media (forced-colors: active) {
+  .curve .measured,.timeline i { background: CanvasText; forced-color-adjust: none }
+  .curve b,.timeline b { background: Highlight; forced-color-adjust: none }
   .track,.strip span { border: 1px solid CanvasText }
   .track i,.strip .on { background: Highlight; forced-color-adjust: none }
   [aria-current] { outline: 1px solid LinkText }

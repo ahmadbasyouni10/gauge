@@ -1,0 +1,242 @@
+import { api } from './bridge.js'
+import { device, esc, number, size, time } from './format.js'
+import { icon } from './icons.js'
+import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
+import { memoryObservation } from './prediction.js'
+import { displayGpu, layerNames, memory, rateAt } from './split.js'
+import type { Home, Machine } from './types.js'
+import type { Tuning } from './fluid.js'
+
+function picker(h: Home) {
+  const id = h.setup.model.id
+  return `<label class="picker">
+    <span>${esc(h.setup.model.title)}</span><small>${esc(h.setup.model.quant)}</small>${icon('down')}
+    <select aria-label="Preview a model" id="preview-file">
+      ${h.projection.files.map(f => `<option value="${esc(f.id)}" ${f.id === id ? 'selected' : ''}>
+        ${esc(f.title)} · ${esc(f.quant)} · ${size(f.bytes)}</option>`).join('')}
+    </select>
+  </label>`
+}
+
+function marks(points: Home['projection']['points'], auto: number) {
+  const max = points.length-1
+  const ticks = points.map((p,i) =>
+    `<i style="left:${i*100/max}%" data-ok="${!p.blocked}" data-auto="${i === auto}" data-measured="${!!p.measurement}"></i>`
+  )
+  // Draw one hatched interval per contiguous group of unavailable positions.
+  for (let first = 0; first <= max; first++) {
+    if (!points[first]!.blocked) continue
+    const left = Math.max(0,first-.5)
+    const reason = points[first]!.blocked
+    while (points[first+1]?.blocked === reason) first++
+    const right = Math.min(max,first+.5)
+    ticks.push(`<b data-unknown="${reason === 'memoryUnknown'}" style="left:${left*100/max}%;width:${(right-left)*100/max}%"></b>`)
+  }
+  return ticks.join('')
+}
+
+function slider(h: Home) {
+  const {points, auto} = h.projection
+  const max = points.length - 1
+  if (!max || h.machine.unified) return `<div class="no-split">
+    <h2>${h.machine.unified ? 'One shared pool' : 'Using the processor'}</h2>
+    <p>${h.machine.unified ? 'The processor and graphics chip use the same memory. Moving layers won’t free a second pool.'
+      : 'No separate graphics memory is available to split this model across.'}</p>
+  </div>`
+  return `<div class="split">
+    <div><h2><label for="layers">Where the model runs</label></h2>
+      <button class="link" id="auto" title="Use the automatic split of ${auto} layers on the GPU">${icon('refresh')}Auto</button>
+    </div>
+    <div class="rail">
+      <div class="marks" aria-hidden="true">${marks(points,auto)}</div>
+      <input type="range" id="layers" min="0" max="${max}" step="1" value="${h.setup.layers}" aria-describedby="split-help">
+    </div>
+    <div class="ends"><span>Processor</span><output for="layers"></output><span>GPU</span></div>
+    <p class="sr" id="split-help">Move right to put more layers on the GPU. Moving the slider does not run a test.</p>
+  </div>`
+}
+
+export function machineView(h: Home, live: boolean, profile = '') {
+  const {machine: m} = h
+  const gpu = displayGpu(h)
+  return `<section class="inspector" data-live="${live}" data-simulated="${!!profile}">
+    <div class="toolbar">
+      <div><button class="link" data-action="home">${icon('back')}Home</button>
+        <h1>${live ? (profile ? 'Simulated computer' : 'This computer') : picker(h)}</h1>
+      </div>
+      <div class="segments" role="group" aria-label="Memory view">
+        <button data-mode="live" aria-pressed="${live}">${profile ? 'Baseline' : 'Live'}</button>
+        <button data-mode="preview" aria-pressed="${!live}">With model</button>
+      </div>
+    </div>
+    <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated placement'}<span id="monitor-status" role="status"></span><span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
+    ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
+    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda') : `<div class="controls">
+      ${slider(h)}
+      <div class="forecast">
+        <div><strong id="speed"></strong><p id="speed-note"></p></div>
+        ${profile ? '' : '<button class="primary" id="apply">Use setup</button>'}
+      </div>
+    </div>
+    <details class="method"><summary>How this estimate works</summary>
+      <p id="memory-observed" hidden></p><p id="method"></p><p id="speed-method"></p>
+    </details>`}
+  </section>`
+}
+
+export type Switch = (h: Home, live: boolean, focus: string) => void
+
+export class Inspector {
+  private readonly gpu?: Part
+  private readonly ram: Part
+  private readonly signal?: Signal
+  private readonly range: HTMLInputElement | null
+  private readonly status: HTMLElement
+  private readonly controller = new AbortController()
+  private request = 0
+  private current: number
+
+  constructor(private host: HTMLElement, private h: Home, readonly live: boolean,
+              swap: Switch, apply: (n: number | null) => void, tuning?: Tuning, readonly profile = '') {
+    this.current = h.setup.layers
+    const options = {signal:this.controller.signal}
+    const video = host.querySelector<HTMLElement>('#video')
+    if (video) this.gpu = new Part(video, tuning)
+    this.ram = new Part(host.querySelector<HTMLElement>('#system')!, tuning)
+    this.status = host.querySelector('#monitor-status')!
+    this.range = host.querySelector<HTMLInputElement>('#layers')
+    const select = host.querySelector<HTMLSelectElement>('#preview-file')
+    const button = host.querySelector<HTMLButtonElement>('#apply')
+    const auto = host.querySelector<HTMLButtonElement>('#auto')
+    let manual = h.choices.layers != null
+    let pending = false
+    const load = async (id: string | null, mode: boolean, focus: string) => {
+      const turn = ++this.request
+      pending = true
+      this.status.dataset.checking = 'true'
+      if (auto) auto.disabled = true
+      this.status.textContent = 'Checking memory…'
+      if (this.range) this.range.disabled = true
+      if (button) button.disabled = true
+      try {
+        const inputs = {...h.choices, selected:id, layers:id === h.setup.model.id && manual ? this.current : null}
+        const next = await (this.profile ? api.simulate(this.profile,inputs) : api.home(inputs))
+        if (turn === this.request) swap(next, mode, focus)
+      } catch {
+        if (turn !== this.request) return
+        pending = false
+        delete this.status.dataset.checking
+        if (auto) auto.disabled = false
+        this.status.textContent = 'Update failed. Previous setup shown.'
+        if (select) select.value = h.setup.model.id
+        if (this.range) this.range.disabled = false
+        if (!this.live) this.draw(false)
+      }
+    }
+    for (const mode of host.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
+      mode.addEventListener('click', () => {
+        const next = mode.dataset.mode === 'live'
+        if (next !== live) void load(select?.value ?? h.setup.model.id, next, `[data-mode="${mode.dataset.mode}"]`)
+      }, options)
+    }
+    if (live) {
+      this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!,!!this.profile)
+      this.sample(h.machine)
+    } else {
+      select?.addEventListener('change', () => void load(select.value, false, '#preview-file'), options)
+      this.range?.addEventListener('input', () => {
+        if (pending) return
+        manual = true
+        this.draw(true)
+      }, options)
+      auto?.addEventListener('click', () => {
+        if (!this.range || pending) return
+        manual = false
+        this.range.value = String(h.projection.auto)
+        this.draw(true)
+      }, options)
+      button?.addEventListener('click', () => {
+        if (!pending && !button.disabled) apply(manual ? this.current : null)
+      }, options)
+      this.draw(false)
+    }
+  }
+
+  private draw(drag: boolean) {
+    const h = this.h
+    const n = this.range?.valueAsNumber ?? (h.machine.unified ? h.setup.layers : h.projection.auto)
+    const p = h.projection.points[n]!
+    const max = h.projection.points.length-1
+    const {ram,gpu} = memory(h,p)
+    const impulse = drag && max ? (n-this.current)/max : 0
+    this.current = n
+    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse)
+    this.ram.read({...ram, sensor:null}, -impulse)
+    if (this.range) {
+      const description = layerNames(n,max)
+      this.range.setAttribute('aria-valuetext', p.blocked === 'memoryUnknown' ? description + ', memory unknown' : p.blocked ? description + ', outside the memory budget' : description)
+      this.host.querySelector('output')!.textContent = description
+      this.range.closest<HTMLElement>('.rail')!.style.setProperty('--ratio', String(n/max))
+    }
+    const speed = rateAt(h,n)
+    const result = this.host.querySelector<HTMLElement>('#speed')!
+    result.textContent = p.blocked ? (p.blocked === 'memoryUnknown' ? 'Memory unknown' : 'Over budget') :
+      speed ? `${number(speed.speed)} tokens/s` : 'Speed unknown'
+    result.dataset.fault = String(!!p.blocked)
+    const note = this.host.querySelector<HTMLElement>('#speed-note')!
+    const fit = h.projection.points.some(point => !point.blocked)
+    note.textContent = p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
+      : p.blocked ? !this.range ? 'Close apps or choose a smaller file.' : !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
+      ? 'Move toward the processor.' : 'Move toward the GPU.'
+      : speed ? `${speed.measured ? 'Measured' : 'Estimated'} · ${time(speed.when, true)}`
+        : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.' : 'Test this split to measure it.'
+    const apply = this.host.querySelector<HTMLButtonElement>('#apply')
+    if (apply) apply.disabled = !!p.blocked
+    const f = h.setup.model
+    const measured = p.measurement && h.history.find(r=>r.id === p.measurement)
+    const actual = measured && memoryObservation(measured)
+    const observed = this.host.querySelector<HTMLElement>('#memory-observed')!
+    observed.hidden = !actual
+    observed.textContent = actual || ''
+    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band adds the model, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Loading can temporarily keep file pages in system memory as well. Free space includes the striped reserve for other apps. Unreported memory is the difference between the total and the driver’s free and used readings. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. We split the file by that count. Real layers vary in size. ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
+    this.host.querySelector('#speed-method')!.textContent = speed?.basis ?? 'Speed needs a matching test or two nearby tests of this file, engine, settings and desktop load.'
+  }
+
+  sample(machine: Machine) {
+    if (!this.live) return
+    if (machine.unavailable) return this.stale()
+    this.gpu?.meter.pause(false)
+    this.ram.meter.pause(false)
+    const h = {...this.h, machine}
+    const {gpu,ram} = memory(h)
+    this.ram.read(ram)
+    this.gpu?.read(gpu ?? {used:null,total:null})
+    const device = displayGpu(h)
+    if (device) this.signal?.sample({...device, ms:machine.at})
+    else {
+      this.signal?.interrupt()
+      this.signal?.plot([])
+    }
+    if (!this.profile) this.host.querySelector('#basis')!.innerHTML = stamp(machine.at)
+    if (!this.status.dataset.checking) this.status.textContent = ''
+  }
+
+  stale() {
+    this.signal?.interrupt()
+    this.status.textContent = 'Readings paused. Showing the last sample.'
+    this.gpu?.meter.pause(true)
+    this.ram.meter.pause(true)
+  }
+
+  tune(t: Tuning) {
+    this.gpu?.meter.tune(t)
+    this.ram.meter.tune(t)
+  }
+
+  dispose() {
+    this.request++
+    this.controller.abort()
+    this.gpu?.meter.dispose()
+    this.ram.meter.dispose()
+  }
+}

@@ -6,7 +6,7 @@ The recommendation chooses a file to try. A speed result says how quickly the mo
 
 [The planner](../../native/src/plan.rs) reads one machine snapshot, the bundled catalog, local file locations and saved runs. It makes no network requests. Counts on Home are file variants across the catalog. A split model counts once. Home chooses from chat models unless the operator explicitly selected a file.
 
-[The comparison](../../native/src/plan/evidence.rs) first checks fit, then correctness, then the requested preference. A passing check wins over an untested setup, which wins over a failed one. All three can be tested again. An explicit selection keeps its file identity even when the setup is blocked.
+[The comparison](../../native/src/plan/evidence.rs) first checks fit, then correctness, then the requested preference. A passing check wins over an untested setup, which wins over a failed one. Among otherwise equal candidates, prefer room to load before comparing speed. All three can be tested again. An explicit selection keeps its file identity even when the setup is blocked.
 
 | Preference | With equal fit and correctness |
 | --- | --- |
@@ -20,7 +20,7 @@ The default thread count is half the available threads, rounded up and capped at
 ## Two meanings of measured
 
 - **This file.** Match every ordered SHA-256, the processor name and, for accelerated runs, a GPU name on this computer. Show the latest zero-depth speed test for that file, including an older `llama-bench` run. This lets a previous test stay visible after changing settings.
-- **This setup.** For a ranking comparison, require the desktop writing protocol, runtime build, backend, selected GPU, quantization, context length, cache format, processor threads, layer placement and CPU expert count. Read the last actual check separately from the last speed test. A new speed-only run cannot erase a known failure. Rates also require the same coarse application categories. Apps with the same label can use different amounts of memory.
+- **This setup.** For a ranking comparison, require all 128 generated tokens, no contradiction from any reported layer count, the desktop writing protocol, runtime build, backend, selected GPU, quantization, context length, cache format, processor threads, layer placement and CPU expert count. Read the last actual check separately from the last speed test. A new speed-only run cannot erase a known failure. Rates also require the same coarse application categories. Apps with the same label can use different amounts of memory.
 
 The current evidence window is the latest 500 stored rows. Matching a hardware name does not establish the same clock settings, driver or power limit. A long-context run, an agent score or another quantization cannot silently become a chat speed measurement.
 
@@ -29,9 +29,16 @@ The current evidence window is the latest 500 stored rows. Matching a hardware n
 - Use one distinguishable accelerator with the most reported free memory. Different adapters' memory is never added together. When two cards have the same runtime name, the runner cannot safely choose between them by that name. If no usable adapter remains, Auto quotes the processor.
 - A manual choice of zero GPU layers always quotes the CPU build and no GPU. Apple silicon uses a shared Metal and CPU package. Shared memory is counted once.
 - For a dedicated GPU, subtract a 768 MiB display reserve, a 768 MiB runtime estimate and the context cache from current free graphics memory. With the extra-app option, the display reserve becomes 2 GiB. Allocate a proportional number of transformer blocks and one output layer from the remaining budget. The GPU estimate includes the whole cache. The unplaced bytes and 384 MiB of workspace count against system memory.
+- When Windows loads onto a dedicated GPU, allow for the *possibility* that all file pages stay in system memory alongside the 384 MiB host buffers. If the full file, buffers and normal reserve would exceed available RAM, rank a roomy alternative higher and warn on Home. The system can reclaim backed pages. Treating every byte as permanently resident would reject viable configurations.
 - For CPU execution, allow 512 MiB of workspace. For shared GPU execution, allow 768 MiB. Both count the file and context cache once. System memory reserves one eighth of total RAM, bounded to 512 MiB through 2 GiB, or 3 GiB with the extra-app option.
 - The F16 cache estimate multiplies the context limit by the catalog's per-token KV bytes. Actual tensors have different sizes. Sparse models may map more data than they actively read. Counting the entire file can reject a workable split. This is an estimate and does not prove the runtime will allocate successfully.
 - Unknown free RAM blocks a launch. Insufficient disk blocks a write. Unknown free disk blocks a download. Include archive extraction and 64 MiB of free space in the budget. A busy graphics workload or a detected game pauses testing independently of fit.
+
+## Check the memory estimate against a recording
+
+On the [recorded Windows 9B example](../../desktop/spec/recorded-splits.json), system memory available before launch was 17,250,893,824 bytes. At the lowest observed sample it was 11,397,685,248. That is a 5.45 GiB increase in system memory used during the run. The loader also confirmed all 33 layers on the GPU. That combination illustrates why the 384 MiB host workspace estimate alone cannot predict peak memory. The other 5.1 GiB cannot be attributed solely to loading. The OS and all other programs share the counters.
+
+[The recorder](../../native/src/trace.rs) calculates maximum sampled increases in used system and graphics memory from their own preflight baselines. It requires two usable readings per memory pool. A sampled increase cannot be a negative value. The system and GPU peaks may be at different times. Do not add them together. Missing GPU usage cannot be inferred from free bytes. [Local history](../../native/src/history.rs) includes the summaries for new runs and reads up to eight recent legacy traces per listing, without updating the old records.
 
 ## Before a transfer
 

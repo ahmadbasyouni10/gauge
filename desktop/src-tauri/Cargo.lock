@@ -1155,6 +1155,7 @@ dependencies = [
  "gauge-acquire",
  "gauge-runner",
  "gauge-sensors",
+ "gauge-xray",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1185,6 +1186,19 @@ dependencies = [
  "serde",
  "sysinfo",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "gauge-xray"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gauge-acquire",
+ "gauge-runner",
+ "libloading 0.8.9",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

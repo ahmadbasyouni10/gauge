@@ -56,6 +56,11 @@ fn select(os: &str, arch: &str, backend: &str) -> Result<&'static Bundle> {
         .context("No pinned runtime for this backend on this computer.")
 }
 
+/// Identify the pinned backend without reading the filesystem.
+pub fn runtime_id(backend: &str) -> Result<&'static str> {
+    Ok(select(OS, ARCH, backend)?.id)
+}
+
 /// Local and read-only. This checks the entire layout without reading model or library contents.
 pub fn runtime_plan(root: &Path, backend: &str) -> Result<RuntimePlan> {
     let bundle = select(OS, ARCH, backend)?;

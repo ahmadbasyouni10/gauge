@@ -16,6 +16,11 @@ pub(super) struct Endpoint {
     pub alias: String,
 }
 
+pub(super) struct Payload {
+    body: Vec<u8>,
+    timed: bool,
+}
+
 fn client() -> Agent {
     Agent::config_builder()
         .proxy(None)
@@ -76,7 +81,7 @@ impl Endpoint {
         stream::loading(events(response)?, &self.alias, send)
     }
 
-    pub fn payload(&self, mut request: Value) -> Result<Vec<u8>> {
+    pub fn payload(&self, mut request: Value) -> Result<Payload> {
         let messages = request["messages"]
             .as_array()
             .filter(|messages| !messages.is_empty())
@@ -97,15 +102,16 @@ impl Endpoint {
         request["model"] = json!(self.alias);
         request["stream"] = json!(true);
         request["stream_options"] = json!({"include_usage": true});
-        request["timings_per_token"] = json!(false);
+        let timed = request["timings_per_token"] == true;
+        request["timings_per_token"] = json!(timed);
         request["n"] = json!(1);
         let bytes =
             serde_json::to_vec(&request).map_err(|_| anyhow!("Invalid local model request."))?;
         ensure!(bytes.len() <= 8 * 1024 * 1024, "The request exceeds 8 MiB.");
-        Ok(bytes)
+        Ok(Payload { body: bytes, timed })
     }
 
-    pub fn chat(&self, body: Vec<u8>, send: &dyn Fn(Event)) -> Result<Response> {
+    pub fn chat(&self, payload: Payload, send: &dyn Fn(Event)) -> Result<Response> {
         let request = client()
             .post(format!(
                 "http://127.0.0.1:{}/v1/chat/completions",
@@ -114,7 +120,7 @@ impl Endpoint {
             .header("Authorization", format!("Bearer {}", self.key))
             .header("Content-Type", "application/json");
         let started = Instant::now();
-        let reply = request.send(&body[..]).map_err(transport)?;
-        stream::completion(events(reply)?, started, send)
+        let reply = request.send(&payload.body[..]).map_err(transport)?;
+        stream::completion(events(reply)?, started, payload.timed, send)
     }
 }

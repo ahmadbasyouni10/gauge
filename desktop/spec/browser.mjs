@@ -39,17 +39,26 @@ export async function open(browser, options = {}) {
   await page.addInitScript(({home, options}) => {
     window.commands = []
     window.data = home
-    window.stage = {stage: 'idle'}
+    window.stage = options.initial || {stage: 'idle'}
     window.__TAURI__ = {core: {invoke: async (name, args) => {
       window.commands.push({name, args})
+      if (options.smoke === 'display' && (name === 'home' || name === 'sample')) home.machine.at = Date.now()
       switch (name) {
         case 'home': {
           if (options.hold) await new Promise(resolve => { window.release = resolve })
           if (options.error) throw new Error(options.error)
           return structuredClone({...home, choices: args.choices})
         }
-        case 'rendered': return false
+        case 'rendered': return args.completed ? null : options.smoke ?? null
         case 'sample': return structuredClone(home.machine)
+        case 'simulate': {
+          if (!options.simulated) throw new Error('No simulation fixture')
+          return structuredClone({...options.simulated, choices:args.choices})
+        }
+        case 'replay': {
+          if (options.traceError) throw new Error('Unavailable recording')
+          return structuredClone(home.history.find(row => row.id === args.id)?.trace || home.setup.last?.trace || null)
+        }
         case 'start': {
           if (options.refusal) throw new Error(options.refusal)
           window.stage = args.offer.job === 'test'
@@ -57,7 +66,9 @@ export async function open(browser, options = {}) {
           return
         }
         case 'stop': window.stage = {stage:'cancelled'}; return
-        case 'status': return structuredClone(window.stage)
+        case 'status':
+          if (window.disconnected) throw new Error('Transport stopped')
+          return structuredClone(window.stage)
         case 'send': window.stage = {stage: 'ready', output: args.text}; return
         case 'choose_folder': return {added:0, duplicates:1, skipped:0}
         default: throw new Error('Unexpected command ' + name)
@@ -65,7 +76,9 @@ export async function open(browser, options = {}) {
     }}}
   }, {home, options})
   await page.goto('http://gauge.local/')
-  if (!options.hold && !options.error) await page.locator('.decision').waitFor()
+  if (options.smoke === 'display') await page.locator('.inspector[data-live=true]').waitFor()
+  else if (options.smoke === 'trial') await page.locator('[data-action=cancel]').waitFor()
+  else if (!options.hold && !options.error && !options.initial) await page.locator('.decision').waitFor()
   await page.evaluate(() => document.fonts.ready)
   const action = name => page.locator(`[data-action="${name}"]`).first()
   const capture = async name => {

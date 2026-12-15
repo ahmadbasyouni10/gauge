@@ -5,8 +5,11 @@ export function esc(value: unknown): string {
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 }
 
-export function findGpu(machine: Machine, setup: Setup): Adapter | undefined {
-  return machine.gpus.find(g => g.name === setup.gpu && g.backend === setup.backend)
+export function findGpu(machine: Machine, setup: Pick<Setup,'gpu'|'backend'> | Home['projection']): Adapter | undefined {
+  const name = setup.gpu?.trim().toLowerCase()
+  if (!name) return
+  const matches = machine.gpus.filter(g => g.backend === setup.backend && g.name.trim().toLowerCase() === name)
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 export function device(name: string): string {
@@ -15,6 +18,14 @@ export function device(name: string): string {
 }
 
 export const gib = 1024 ** 3
+export function inGiB(bytes: number): string {
+  return bytes > 0 && bytes < gib/20 ? '<0.1' : (bytes/gib).toFixed(1)
+}
+
+export function memorySize(bytes: number): string {
+  return inGiB(bytes) + '\u00A0GiB'
+}
+
 export function size(bytes: number | null): string {
   if (bytes === null) return 'Unavailable'
   if (bytes < gib / 10) return `${Math.ceil(bytes / 1024 ** 2)} MiB`
@@ -48,12 +59,13 @@ export function blocked(home: Home): string | null {
     case 'vulkanDriver': return 'The Vulkan driver is missing. Update the graphics driver or use your processor.'
     case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
     case 'runtimeUnavailable': return 'No verified version of llama.cpp is available for this system.'
-    case 'gpu': return `This needs about ${size(s.gpuNeeded + s.reserveGpu)} of graphics memory with room for the display. ${size(gpu?.free ?? null)} is free. Try fewer layers.`
+    case 'gpu': return `This needs about ${size(s.gpuNeeded + s.reserveGpu)} of graphics memory with room for the display. ${size(gpu?.free ?? null)} is free. Close other apps and check again.`
     case 'memory': return `This needs about ${size(s.ramNeeded + s.reserveRam)} including spare memory. ${size(m.ramAvailable)} is free. Close other apps and check again.`
     case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'
     case 'disk': return `Installation needs ${size(s.diskNeeded)} of disk space. ${size(m.diskAvailable)} is available. Free some space and check again.`
     case 'diskUnknown': return 'Gauge could not check free disk space. No download has started.'
     case 'gpuUnknown': return 'The graphics card is unavailable. Use automatic settings to check the processor instead.'
+    case 'busy':
     case null: return m.busy ? 'A game or heavy graphics workload is running. Close it before testing.' : null
     default: return 'This setup cannot run with the available resources.'
   }

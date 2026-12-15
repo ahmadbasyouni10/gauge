@@ -131,6 +131,7 @@ pub(super) fn command(
     cancel: &AtomicBool,
     key: &str,
     alias: &str,
+    placement: bool,
 ) -> Result<Command> {
     ensure!(spec.model.is_file(), "The verified model is missing.");
     ensure!(
@@ -197,6 +198,11 @@ pub(super) fn command(
         .arg(spec.threads.to_string())
         .arg("--gpu-layers")
         .arg(spec.layers.to_string());
+    if placement {
+        // b13171 maps the loader's GGML info messages to trace (4).
+        // The normal server threshold (3) suppresses the offload report.
+        cmd.args(["--verbosity", "4"]);
+    }
     if spec.layers == 0 {
         cmd.args(["--no-kv-offload", "--no-op-offload"]);
     }
@@ -213,6 +219,7 @@ pub(super) fn command(
 enum Notice {
     Port(u16),
     Placement(u32, u32),
+    ModelBuffers(u64, u64),
     Failure(&'static str),
 }
 
@@ -225,7 +232,7 @@ fn notice(line: &str) -> Option<Notice> {
             .filter(|n| *n > 0)
             .map(Notice::Port);
     }
-    if let Some((_, rest)) = line.split_once("offloaded ") {
+    if let Some(rest) = line.strip_prefix("load_tensors: offloaded ") {
         let (done, total) = rest.strip_suffix(" layers to GPU")?.split_once('/')?;
         let (done, total) = (done.parse().ok()?, total.parse().ok()?);
         return (done <= total && total > 0).then_some(Notice::Placement(done, total));
@@ -252,6 +259,61 @@ fn notice(line: &str) -> Option<Notice> {
     None
 }
 
+// b13171 prints model buffers in hundredths of a MiB between the offload
+// report and context construction. Accumulate only that group. A different
+// adapter or an unknown buffer invalidates the whole split.
+#[derive(Default)]
+struct ModelBuffers {
+    host: u64,
+    device: u64,
+    card: Option<(&'static str, u16)>,
+}
+
+impl ModelBuffers {
+    fn add(mut self, row: &str) -> Option<Self> {
+        let (name, size) = row.split_once(" model buffer size =")?;
+        let (whole, fraction) = size.trim().strip_suffix(" MiB")?.split_once('.')?;
+        if fraction.len() != 2 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let amount = u64::from(whole.parse::<u32>().ok()?) * 100 + fraction.parse::<u64>().ok()?;
+        let name = name.trim();
+        if matches!(name, "CPU" | "CPU_Mapped" | "CUDA_Host" | "Vulkan_Host") {
+            self.host = self.host.checked_add(amount)?;
+        } else {
+            let card = ["CUDA", "Vulkan"].into_iter().find_map(|family| {
+                Some((family, name.strip_prefix(family)?.parse::<u16>().ok()?))
+            })?;
+            if self.card.is_some_and(|prior| prior != card) {
+                return None;
+            }
+            self.card = Some(card);
+            self.device = self.device.checked_add(amount)?;
+        }
+        Some(self)
+    }
+}
+
+fn loader_notice(line: &str, pending: &mut Option<ModelBuffers>) -> Option<Notice> {
+    let line = line.trim();
+    if line == "llama_context: constructing llama_context" {
+        let sizes = pending.take()?;
+        return (sizes.host > 0 && sizes.device > 0)
+            .then_some(Notice::ModelBuffers(sizes.host, sizes.device));
+    }
+    if let Some(row) = line.strip_prefix("load_tensors:")
+        && row.contains("model buffer")
+    {
+        *pending = pending.take().and_then(|sizes| sizes.add(row));
+        return None;
+    }
+    let event = notice(line)?;
+    if matches!(event, Notice::Placement(..)) {
+        *pending = Some(ModelBuffers::default());
+    }
+    Some(event)
+}
+
 pub(super) struct Diagnostics(mpsc::Receiver<Notice>);
 
 impl Diagnostics {
@@ -267,15 +329,19 @@ impl Diagnostics {
         thread::Builder::new().spawn(move || {
             let mut reader = BufReader::new(input);
             let mut line = Vec::new();
+            let mut pending = None;
             while let Ok(n) = (&mut reader).take(4096).read_until(b'\n', &mut line) {
                 if n == 0 {
                     break;
                 }
                 if line.last() != Some(&b'\n') && n == 4096 {
+                    pending = None;
                     if reader.skip_until(b'\n').is_err() {
                         break;
                     }
-                } else if let Some(event) = notice(&String::from_utf8_lossy(&line)) {
+                } else if let Some(event) =
+                    loader_notice(&String::from_utf8_lossy(&line), &mut pending)
+                {
                     let _ = tx.try_send(event);
                 }
                 line.clear();
@@ -290,9 +356,14 @@ impl Diagnostics {
             match event {
                 Notice::Failure(msg) => bail!(msg),
                 Notice::Port(value) => port = Some(value),
-                Notice::Placement(count, total) => progress(Event::Log(format!(
-                    "The GPU holds {count} of {total} layers."
-                ))),
+                Notice::Placement(gpu_layers, total_layers) => progress(Event::Placement {
+                    gpu_layers,
+                    total_layers,
+                }),
+                Notice::ModelBuffers(host, device) => progress(Event::ModelBuffers {
+                    host_mib: host as f64 / 100.,
+                    device_mib: device as f64 / 100.,
+                }),
             }
         }
         Ok(port)
@@ -374,9 +445,22 @@ mod tests {
             gpu: None,
         };
         let cancel = AtomicBool::new(false);
-        let cmd = command(&spec, &cancel, "fixture-key", "alias").unwrap();
+        let cmd = command(&spec, &cancel, "fixture-key", "alias", false).unwrap();
         let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
         assert!(!args.contains(&"fixture-key"));
+        assert!(!args.contains(&"--verbosity"));
+        let traced = command(&spec, &cancel, "fixture-key", "alias", true).unwrap();
+        let traced_args: Vec<_> = traced.get_args().map(|v| v.to_str().unwrap()).collect();
+        assert!(
+            traced_args
+                .windows(2)
+                .any(|pair| pair == ["--verbosity", "4"])
+        );
+        assert!(
+            !traced_args
+                .iter()
+                .any(|arg| matches!(*arg, "--log-file" | "--log-verbosity" | "--verbose"))
+        );
         assert!(
             cmd.get_envs()
                 .any(|(k, v)| k == "LLAMA_API_KEY" && v.unwrap() == "fixture-key")
@@ -407,16 +491,80 @@ mod tests {
             assert!(args.contains(&flag));
         }
         spec.cache = "--agent".into();
-        assert!(command(&spec, &cancel, "k", "a").is_err());
+        assert!(command(&spec, &cancel, "k", "a", false).is_err());
+    }
+
+    #[test]
+    fn loader_buffers_require_a_complete_single_device_report() {
+        let heading = "load_tensors: offloaded 33/33 layers to GPU\r\n";
+        let host = "load_tensors:   CPU_Mapped model buffer size =   545.62 MiB\r\n";
+        let device = "load_tensors:        CUDA0 model buffer size =  4861.28 MiB\r\n";
+        let end = "llama_context: constructing llama_context\r\n";
+        let report = |rows: &[&str]| {
+            let mut pending = None;
+            for row in rows {
+                loader_notice(row, &mut pending);
+            }
+            loader_notice(end, &mut pending)
+        };
+        assert_eq!(
+            report(&[heading, host, device]),
+            Some(Notice::ModelBuffers(54562, 486128))
+        );
+        assert_eq!(
+            report(&[heading, host, device, host]),
+            Some(Notice::ModelBuffers(109124, 486128))
+        );
+        assert_eq!(
+            report(&[heading, host, &device.replace("CUDA0", "Vulkan2")]),
+            Some(Notice::ModelBuffers(54562, 486128))
+        );
+        assert_eq!(report(&[host, device]), None);
+        assert_eq!(report(&[heading, host]), None);
+        assert_eq!(report(&[heading, device]), None);
+        assert_eq!(report(&[heading, host, device, end]), None);
+        for unsupported in [
+            device.replace("CUDA0", "CUDA1"),
+            device.replace("CUDA0", "Vulkan0"),
+            device.replace("CUDA0", "redacted"),
+            device.replace("4861.28", "-6.00"),
+            device.replace("4861.28", "NaN"),
+            device.replace("MiB", "MB"),
+        ] {
+            assert_eq!(report(&[heading, host, device, &unsupported]), None);
+        }
     }
 
     #[test]
     fn diagnostics_remain_numeric_or_static() {
         assert_eq!(
+            notice("load_tensors: offloaded 33/33 layers to GPU\r\n"),
+            Some(Notice::Placement(33, 33))
+        );
+        assert_eq!(
+            notice("load_tensors: offloading 31 repeating layers to GPU\r\n"),
+            None
+        );
+        assert_eq!(
             notice("load_tensors: offloaded 9/12 layers to GPU"),
             Some(Notice::Placement(9, 12))
         );
         assert_eq!(notice("load_tensors: offloaded 9/8 layers to GPU"), None);
+        assert_eq!(
+            notice("model.description: offloaded 9/12 layers to GPU"),
+            None
+        );
+        let (sender, inbox) = mpsc::channel();
+        sender.send(Notice::Placement(9, 12)).unwrap();
+        let received = std::cell::Cell::new(None);
+        Diagnostics(inbox).poll(&|e| received.set(Some(e))).unwrap();
+        assert_eq!(
+            received.take(),
+            Some(Event::Placement {
+                gpu_layers: 9,
+                total_layers: 12
+            })
+        );
         assert_eq!(notice("key: secret /home/you/name"), None);
         assert_eq!(
             notice("srv  server_on_li: listening on http://127.0.0.1:14123"),
