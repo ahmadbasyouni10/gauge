@@ -136,6 +136,11 @@ impl Library {
         }
     }
 
+    /// Count complete, recognizable file sets without a full drive search.
+    pub fn count_folder(root: &Path, folder: &Path, catalog: &Catalog) -> usize {
+        Self::from_dirs(root, vec![folder.to_path_buf()], &[], catalog).found.len()
+    }
+
     pub fn installed(&self, m: &Variant) -> bool {
         self.found.contains_key(&m.id)
     }

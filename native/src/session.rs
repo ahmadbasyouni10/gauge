@@ -331,6 +331,7 @@ fn execute(
     p: &Progress,
     inbox: mpsc::Receiver<String>,
 ) -> Result<Option<Run>> {
+    let began = Instant::now();
     let _lock = lease(root)?;
     p.check()?;
     // Pin the chosen file. A preference change must never authorize a different download.
@@ -366,6 +367,9 @@ fn execute(
     drop(server);
     p.stage(Stage::Saving, None);
     p.check()?;
+    if h.setup.runtime_bytes + h.setup.model_bytes == 0 {
+        run.elapsed_ms = Some(began.elapsed().as_millis() as u64);
+    }
     run.id = format!("local-{}-{}", run.at, &run.identity[..12]);
     let db = History::open(root)?;
     ensure!(db.store(&run)?, "This result is already saved.");
@@ -438,6 +442,7 @@ fn measure(
         decode: answer.decode,
         first_ms: Some(answer.first_ms),
         load_ms: Some(load_ms),
+        elapsed_ms: None,
         temperature,
         apps: machine.apps,
         checks: Vec::new(),

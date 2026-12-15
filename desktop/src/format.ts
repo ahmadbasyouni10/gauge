@@ -18,7 +18,7 @@ export const gib = 1024 ** 3
 export function size(bytes: number | null): string {
   if (bytes === null) return 'Unavailable'
   if (bytes < gib / 10) return `${Math.ceil(bytes / 1024 ** 2)} MiB`
-  return `${(bytes / gib).toFixed(1)} GiB`
+  return `${(bytes / gib).toFixed(1)}\u00A0GiB`
 }
 
 export function time(at: number | string, brief = false): string {
@@ -44,6 +44,10 @@ export function blocked(home: Home): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
   switch (s.blocked) {
+    case 'vcRuntime': return 'Install the Microsoft Visual C++ v14 x64 Redistributable, then check again. No files have been downloaded.'
+    case 'vulkanDriver': return 'The Vulkan driver is missing. Update the graphics driver or use your processor.'
+    case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
+    case 'runtimeUnavailable': return 'No verified version of llama.cpp is available for this system.'
     case 'gpu': return `This needs about ${size(s.gpuNeeded + s.reserveGpu)} of graphics memory with room for the display. ${size(gpu?.free ?? null)} is free. Try fewer layers.`
     case 'memory': return `This needs about ${size(s.ramNeeded + s.reserveRam)} including spare memory. ${size(m.ramAvailable)} is free. Close other apps and check again.`
     case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'
@@ -61,11 +65,11 @@ export function reason(home: Home): string {
   if (m.unified) return `It should fit in shared memory, leaving about ${size((m.ramAvailable ?? 0) - s.ramNeeded)} for your other apps.`
   if (!gpu || !s.layers) return `It can use your processor with about ${size(s.ramNeeded)} of memory. No dedicated graphics card required.`
   if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of the model. Sharing the work with your processor will slow replies.`
-  return `It should fit entirely on your ${device(gpu.name)}, leaving about ${size((gpu.free ?? 0) - s.gpuNeeded)} of graphics memory free.`
+  return `It should fit on your ${device(gpu.name)} with about ${size((gpu.free ?? 0) - s.gpuNeeded)} of graphics memory left after loading.`
 }
 
 export function transfer(s: Setup): string {
   if (!s.modelBytes && !s.runtimeBytes) return 'Already downloaded'
-  if (!s.modelBytes) return `Model on disk · ${size(s.runtimeBytes)} runtime download`
+  if (!s.modelBytes) return `Model on disk · ${size(s.runtimeBytes)} for the engine`
   return `${size(s.modelBytes + s.runtimeBytes)} download`
 }

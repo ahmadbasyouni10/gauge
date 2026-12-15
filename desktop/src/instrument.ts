@@ -114,7 +114,7 @@ export function readings(m: Machine, s: Setup) {
   const label = document.querySelector<HTMLElement>('#in-use')
   if (!label) return
   const stamp = document.querySelector<HTMLTimeElement>('#sample')!
-  stamp.textContent = new Date(m.at).toLocaleTimeString('en-GB')
+  stamp.textContent = 'Measured at ' + new Date(m.at).toLocaleTimeString('en-GB')
   stamp.dateTime = new Date(m.at).toISOString()
   stamp.title = 'Measured on this computer · ' + time(m.at)
   const temp = document.querySelector<HTMLElement>('#degrees')

@@ -22,13 +22,14 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   home: (choices: Choices) => call<Home>('home', { choices }),
-  rendered: (ready: boolean) => call<void>('rendered', { ready }),
+  rendered: (ready: boolean, completed = false) => call<boolean>('rendered', { ready, completed }),
   sample: () => call<Machine>('sample'),
   start: (h: Home, job: Job) => call<void>('start', { offer: {
     choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,
     gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
   }}),
+  folder: (source: 'models' | 'results') => call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source }),
   status: () => call<Status>('status'),
   stop: () => call<void>('stop'),
   send: (text: string) => call<void>('send', { text }),

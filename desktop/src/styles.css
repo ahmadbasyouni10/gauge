@@ -44,7 +44,7 @@
   --fault: #a83626;
 }
 * { box-sizing: border-box }
-html { scrollbar-gutter: stable; font: var(--body); color: var(--ink); background: var(--canvas) }
+html { font: var(--body); color: var(--ink); background: var(--canvas) }
 body, h1, h2, h3, p, figure, dl, dd { margin: 0 }
 body { font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased }
 h1, h2, h3, b, strong { font-weight: 620; text-wrap: balance }
@@ -56,8 +56,9 @@ button, input, textarea { color: inherit; font: inherit; background: none; borde
 button, summary, .check { cursor: pointer; min-height: 44px; font-size: 14px; font-weight: 550; border-radius: var(--small) }
 button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0;
-  transition: color var(--fast), background-color var(--fast), border-color var(--fast);
+  transition: none;
 }
+html[data-ready] button:hover { transition: color var(--fast), background-color var(--fast), border-color var(--fast) }
 button:disabled { opacity: .55; cursor: default }
 button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
@@ -85,10 +86,14 @@ header { background: var(--frame); border-bottom: 1px solid var(--line) }
 .brand svg { width: 28px; height: 28px; color: var(--accent) }
 nav { gap: 24px }
 .hero, .support { display: grid; grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); column-gap: var(--gap); align-items: center }
-.hero { min-height: clamp(460px, 65vh, 680px); padding-block: var(--gap) }
+.hero { min-height: clamp(420px, calc(100vh - 324px), 680px); padding-block: min(var(--gap), 5vh) }
 .kicker { font: var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--accent); margin-bottom: 16px }
 .reason { font-size: 20px; margin-top: 24px; max-width: 40ch; letter-spacing: -.02em }
-.test { margin-top: 48px }
+.test { margin-top: 36px }
+.test p { text-wrap: balance }
+.unmeasured h2 { font-size: 16px }
+.unmeasured p { margin-top: 8px; font-size: 14px }
+.stage { font-size: clamp(26px, 4vw, 48px); min-height: 1.1em }
 .test p, .note, .preferences p { font-size: 14px; color: var(--muted) }
 .actions { margin-top: 12px; gap: 12px 24px; flex-wrap: wrap }
 .instrument { width: 100%; display: grid; gap: 16px; font-size: 14px; color: var(--soft); align-self: center }
@@ -99,14 +104,14 @@ nav { gap: 24px }
 .legend strong { display: block; font-size: 16px; color: var(--ink); letter-spacing: -.02em; font-weight: 550 }
 #temperature { gap: 4px; align-self: end }
 #temperature .icon { color: var(--soft) }
-.support { border-top: 1px solid var(--line); padding-block: 32px 48px; align-items: start }
+.support { border-top: 1px solid var(--line); padding-block: 32px 24px; align-items: start }
 .support > div { min-width: 0 }
 .evidence { width: 100%; display: grid; grid-template-columns: 1fr auto; justify-items: start; gap: 4px 16px; text-align: left; color: var(--soft); font-weight: 440 }
 .evidence strong { color: var(--ink); font-size: 26px; letter-spacing: -.04em }
 .evidence span { text-wrap: pretty }
-.evidence .icon { grid-row: 1 / span 3; grid-column: 2 }
+.evidence .icon { grid-row: 1 / span 4; grid-column: 2 }
 .evidence:hover, .evidence:hover strong { color: var(--accent) }
-.preferences { display: grid; gap: 12px; justify-items: start }
+.preferences { display: grid; gap: 8px; justify-items: start }
 .preferences p { margin-top: 4px }
 .preferences h2 { font-size: 16px; letter-spacing: -.02em }
 .segments { display: flex; align-items: center; max-width: 100%; border: 1px solid var(--line); border-radius: var(--medium); padding: 4px; gap: 4px }
@@ -136,6 +141,8 @@ dt { color: var(--muted) }
 dd { text-align: right; min-width: 0; max-width: 62%; overflow-wrap: anywhere }
 summary { padding-block: 12px }
 .hash { font: var(--mono) }
+.folder-status:not(:empty) { color: var(--accent) }
+.folder-status:empty { display: none }
 .history button { width: 100%; align-items: center; text-align: left; border-radius: 0 }
 .history button:hover { color: var(--accent) }
 .history small { display: block; color: var(--muted); font-size: 12px; font-weight: 440 }
@@ -148,6 +155,10 @@ summary { padding-block: 12px }
 #messages p { white-space: pre-wrap; max-width: 90%; overflow-wrap: anywhere; margin-bottom: 24px }
 #messages .mine { margin-left: auto; width: fit-content; padding: 12px 16px; border-radius: var(--large); background: var(--raised); color: var(--ink) }
 #compose { display: flex; align-items: end; gap: 12px; border-radius: var(--large); background: var(--surface); border: 1px solid var(--line); padding: 12px }
+#compose:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+#compose textarea:focus-visible { outline: none }
+#messages pre { background: var(--frame); border-radius: var(--small); padding: 12px; overflow: auto; white-space: pre-wrap }
+#messages code { font: var(--mono); background: var(--frame); padding: 4px }
 #compose .primary { padding: 0; width: 48px; flex-shrink: 0 }
 #compose textarea { flex: 1; min-width: 0; resize: none }
 @media (max-width: 1050px) {
@@ -173,6 +184,8 @@ summary { padding-block: 12px }
   .reason { margin-top: 16px }
   .actions { gap: 8px 16px }
   .primary, .secondary { padding-inline: 16px }
+  .actions.has-chat .primary { flex-basis: 100% }
+  .actions.has-chat { justify-content: space-between }
   .segments { width: 100%; flex-wrap: wrap }
   .segments button { flex: 1; padding: 0 8px }
   .instrument figcaption, .legend strong { font-size: 14px }

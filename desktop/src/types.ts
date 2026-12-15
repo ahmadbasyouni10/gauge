@@ -79,6 +79,7 @@ export interface Run {
   decode: number
   firstMs: number | null
   loadMs: number | null
+  elapsedMs?: number | null
   temperature: number | null
   apps: string[]
   checks: {name: string, passed: boolean, detail: string}[]
@@ -103,6 +104,7 @@ export interface Setup {
   reserveRam: number
   diskNeeded: number
   blocked: string | null
+  failedChecks?: boolean
   last: Run | null
 }
 

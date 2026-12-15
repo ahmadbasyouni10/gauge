@@ -40,6 +40,8 @@ pub struct Run {
     pub decode: f64,
     pub first_ms: Option<u64>,
     pub load_ms: Option<u64>,
+    #[serde(default)]
+    pub elapsed_ms: Option<u64>,
     pub temperature: Option<f64>,
     pub apps: Vec<String>,
     #[serde(default)]
@@ -311,6 +313,7 @@ fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
                 .context("Missing generation measurement.")?,
             first_ms: None,
             load_ms: None,
+            elapsed_ms: None,
             temperature: None,
             apps: vec![],
             checks: vec![],

@@ -1,0 +1,29 @@
+import { gib, number, time } from './format.js'
+import type { Run, Setup } from './types.js'
+
+export function changes(s: Setup, r: Run): string[] {
+  const differences: string[] = []
+  if (r.build !== s.runtimeId) differences.push('runtime')
+  if (r.method !== 'llama-server · writing v1') differences.push('test method')
+  if (r.cache !== s.cache) differences.push('cache format')
+  if (r.context !== s.context) differences.push(r.context === null ? 'unknown conversation limit' : 'conversation limit')
+  if (r.threads !== s.threads) differences.push('processor threads')
+  if (Math.min(r.layers, s.model.layers + 1) !== s.layers || r.cpuExperts !== s.cpuExperts) differences.push('layer split')
+  if (r.gpu !== (s.gpu || '') || r.backend !== s.backend) differences.push('device')
+  if (r.depth !== 0) differences.push('prior tokens')
+  return differences
+}
+
+export function estimate(s: Setup): { short: string, basis: string } {
+  const prior = s.last
+  if (prior?.elapsedMs && !changes(s, prior).length) {
+    return {short: `About ${Math.max(1, Math.round(prior.elapsedMs/1000))} s`,
+      basis: `The same test took ${number(prior.elapsedMs/1000)} seconds on this computer on ${time(prior.at, true)}. That includes file checks, model startup and generation.`}
+  }
+  const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)
+  const rate = s.gpu && s.layers > s.model.layers ? 15 : 3
+  const setup = 15
+  const seconds = Math.ceil(bytes / gib / 0.25 + 128 / rate + setup)
+  return {short: `Allow ${Math.ceil(seconds / 60)} min`,
+    basis: `Rough planning estimate before a timed test. Assumes 0.25 GiB/s to check and load the file, ${setup} seconds for startup and 128 tokens at ${rate} tokens/s. Your hardware may take longer.`}
+}

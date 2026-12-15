@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
+import { basename, extname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+
+const dist = fileURLToPath(new URL('../dist/', import.meta.url))
+const example = readFileSync(new URL('rtx3060.json', import.meta.url), 'utf8')
+const types = {'.html':'text/html', '.css':'text/css', '.js':'text/javascript',
+  '.woff2':'font/woff2', '.svg':'image/svg+xml', '.json':'application/json'}
+
+export const fixture = () => JSON.parse(example)
+export const launch = () => chromium.launch({
+  channel: process.env.GAUGE_BROWSER, headless: true,
+  args: process.env.GAUGE_HARDWARE_RENDER ? [] : ['--disable-gpu'],
+})
+
+export async function open(browser, options = {}) {
+  const home = options.data || fixture()
+  const page = await browser.newPage({
+    viewport: {width: 1220, height: 820}, reducedMotion: options.motion || 'reduce',
+    timezoneId: 'America/New_York', locale: 'en-US',
+  })
+  page.setDefaultTimeout(4500)
+  const errors = []
+  const external = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== 'http://gauge.local') {
+      external.push(url.origin)
+      return route.abort()
+    }
+    const name = basename(url.pathname) || 'index.html'
+    return route.fulfill({path: resolve(dist, name), contentType: types[extname(name)]})
+  })
+  // This adapter is only in the test process. The application never reads a fixture.
+  await page.addInitScript(({home, options}) => {
+    window.commands = []
+    window.data = home
+    window.stage = {stage: 'idle'}
+    window.__TAURI__ = {core: {invoke: async (name, args) => {
+      window.commands.push({name, args})
+      switch (name) {
+        case 'home': {
+          if (options.hold) await new Promise(resolve => { window.release = resolve })
+          if (options.error) throw new Error(options.error)
+          return structuredClone({...home, choices: args.choices})
+        }
+        case 'rendered': return false
+        case 'sample': return structuredClone(home.machine)
+        case 'start': {
+          if (options.refusal) throw new Error(options.refusal)
+          window.stage = args.offer.job === 'test'
+            ? {stage: 'verify', fraction: 0.25} : {stage: 'ready', output: ''}
+          return
+        }
+        case 'stop': window.stage = {stage:'cancelled'}; return
+        case 'status': return structuredClone(window.stage)
+        case 'send': window.stage = {stage: 'ready', output: args.text}; return
+        case 'choose_folder': return {added:0, duplicates:1, skipped:0}
+        default: throw new Error('Unexpected command ' + name)
+      }
+    }}}
+  }, {home, options})
+  await page.goto('http://gauge.local/')
+  if (!options.hold && !options.error) await page.locator('.decision').waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  const action = name => page.locator(`[data-action="${name}"]`).first()
+  const capture = async name => {
+    if (!process.env.GAUGE_SHOTS) return
+    const dir = resolve(process.env.GAUGE_SHOTS)
+    await mkdir(dir, {recursive: true})
+    await page.screenshot({path: resolve(dir, name + '.png'), fullPage:true, animations:'disabled'})
+  }
+  const close = async () => {
+    await page.close()
+    assert.deepEqual(errors, [])
+    assert.deepEqual(external, [])
+  }
+  return {page, action, capture, close}
+}

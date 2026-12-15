@@ -78,7 +78,9 @@ pub(super) fn listener(pid: u32) -> Option<u16> {
     // MIB_TCPTABLE_OWNER_PID contains a DWORD count and rows of DWORDs.
     const WORDS: usize = mem::size_of::<MIB_TCPROW_OWNER_PID>() / 4;
     buffer[1..]
-        .chunks_exact(WORDS)
+        .as_chunks::<WORDS>()
+        .0
+        .iter()
         .take(buffer[0] as usize)
         .find_map(|words| {
             // SAFETY: each complete chunk holds one POD record. Reading

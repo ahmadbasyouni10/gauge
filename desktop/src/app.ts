@@ -1,5 +1,6 @@
 import { api } from './bridge.js'
 import type { Job, Status } from './bridge.js'
+import { answer } from './message.js'
 import { readings } from './instrument.js'
 import { details, history, record } from './panels.js'
 import type { Choices, Home, Priority, Run } from './types.js'
@@ -13,6 +14,7 @@ let home: Home | undefined
 let last: Run | null = null
 let view: 'loading' | 'home' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
+let smokeTrial = false
 let light = localStorage.getItem('theme') === 'light'
 const choices: Choices = {
   priority: (['balanced', 'speed', 'quality', 'quiet'].find(v => v === localStorage.getItem('priority')) || 'balanced') as Priority,
@@ -24,16 +26,17 @@ function tools() {
   top.innerHTML = header(light, !home || view === 'test' || view === 'chat')
 }
 
-function show(page: typeof view, content: string, focus = true) {
+function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
   view = page
   tools()
   root.innerHTML = content
   root.removeAttribute('aria-busy')
   if (focus) root.focus({preventScroll: true})
-  window.scrollTo({top: 0})
+  if (!preserveScroll) window.scrollTo({top: 0})
 }
 
 function fail(error: unknown, retry = false) {
+  if (smokeTrial) void api.rendered(false, true)
   show('message', notice(retry ? 'Could not check this computer' : 'Could not finish', String(error), retry))
 }
 
@@ -44,15 +47,21 @@ async function refresh(restoreFocus?: string) {
     const h = await api.home(choices)
     if (epoch !== turn) return
     home = h
-    show('home', recommendation(h), !restoreFocus && turn !== 1)
+    show('home', recommendation(h), !restoreFocus && turn !== 1, !!restoreFocus)
     readings(h.machine, h.setup)
     if (turn === 1) {
       await document.fonts.ready
       requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.documentElement.dataset.ready = ''
         const title = root.querySelector('h1')
         const action = root.querySelector<HTMLButtonElement>('.primary')
         const visible = title?.textContent === h.setup.model.title && !!action?.getBoundingClientRect().height
-        void api.rendered(visible)
+        void api.rendered(visible).then(trial => {
+          if (!trial || turn !== epoch) return
+          smokeTrial = true
+          if (action?.dataset.action === 'test' && h.setup.model.id === 'q25-05' && h.setup.layers === 0) action.click()
+          else void api.rendered(false, true)
+        })
       }))
     }
     if (restoreFocus) {
@@ -76,6 +85,14 @@ async function monitor() {
       if (stamp) stamp.textContent = 'Sensor paused'
     }
   }
+  if (view === 'chat') {
+    const turn = epoch
+    try {
+      const st = await api.status()
+      if (turn === epoch && st.stage === 'idle') await refresh()
+      if (turn === epoch && st.stage === 'failed') fail(st.error || 'Local chat ended.')
+    } catch { /* A send or stop still reports a command error. */ }
+  }
   window.setTimeout(monitor, 2000)
 }
 
@@ -83,6 +100,7 @@ const initial: Status = {stage: 'preflight', fraction: null, output: '', run: nu
 async function start(job: Job) {
   if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return
   const turn = ++epoch
+  displayed = initial.stage
   show('test', working(home, initial))
   try {
     await api.start(home, job)
@@ -107,7 +125,12 @@ async function poll(turn: number, job: Job) {
         last = state.run
         home.history.unshift(last)
         home.setup.last = last
-        return show('result', result(last))
+        show('result', result(last))
+        if (smokeTrial) requestAnimationFrame(() => {
+          const visible = !!root.querySelector<HTMLButtonElement>('[data-action="chat"]')?.offsetHeight
+          void api.rendered(visible, true)
+        })
+        return
       case 'ready':
         if (view !== 'chat') show('chat', chat(home))
         else reply(state.output, true)
@@ -116,11 +139,14 @@ async function poll(turn: number, job: Job) {
       case 'reply': reply(state.output, false); break
       default: {
         const focus = document.activeElement?.matches('[data-action="cancel"]')
-        const html = working(home, state)
-        if (html !== displayed) {
-          displayed = html
-          root.innerHTML = html
+        if (state.stage !== displayed || view === 'chat') {
+          displayed = state.stage
+          root.innerHTML = working(home, state)
+          announce.textContent = root.querySelector('h1')?.textContent || ''
           if (focus) root.querySelector<HTMLElement>('[data-action="cancel"]')?.focus()
+        } else if (state.fraction !== null) {
+          root.querySelector('progress')!.value = state.fraction
+          root.querySelector('.reason')!.textContent = `${Math.floor(100 * state.fraction)}% complete`
         }
       }
     }
@@ -134,7 +160,8 @@ let displayed = ''
 function reply(value: string, done: boolean) {
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
-  log.lastElementChild!.textContent = value || (done ? 'The model returned no text.' : 'Reading…')
+  if (done && value) answer(log.lastElementChild!, value)
+  else log.lastElementChild!.textContent = value || (done ? 'The model returned no text.' : 'Reading…')
   if (follow) log.scrollTop = log.scrollHeight
   root.querySelector<HTMLButtonElement>('#compose button')!.disabled = !done
 }
@@ -170,6 +197,42 @@ root.addEventListener('keydown', e => {
   }
 })
 
+async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
+  const status = sheet.querySelector<HTMLElement>('.folder-status')!
+  button.disabled = true
+  status.textContent = 'Choose a folder…'
+  try {
+    const response = await api.folder(source)
+    if (!response) { status.textContent = ''; return }
+    const {added, duplicates, skipped} = response
+    const feedback = source === 'results'
+      ? `${added} measurements added · ${duplicates} already saved · ${skipped} incomplete or unknown reports.`
+      : added ? `Found ${added} matching file set${added === 1 ? '' : 's'}. Home has been updated.`
+        : 'No complete file matches. Choose the folder that contains the GGUF files.'
+    status.textContent = feedback
+    if (added > 0 && home) {
+      const updated = await api.home(choices)
+      if (view === 'home') {
+        home = updated
+        root.innerHTML = recommendation(home)
+        readings(home.machine, home.setup)
+      } else {
+        home.history = updated.history
+      }
+      if (sheet.open && sheet.contains(button)) {
+        if (source === 'results') history(home)
+        else details(home)
+        sheet.querySelector<HTMLElement>('.folder-status')!.textContent = feedback
+        sheet.querySelector<HTMLElement>(`[data-action="${source}"]`)?.focus()
+      }
+    }
+  } catch (e) {
+    status.textContent = String(e)
+  } finally {
+    button.disabled = false
+  }
+}
+
 document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
@@ -184,12 +247,14 @@ document.addEventListener('click', async event => {
     case 'close': sheet.close(); break
     case 'history': if (home) history(home); break
     case 'setup': if (home) details(home); break
+    case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
       const run = index === undefined ? last : home?.history[Number(index)]
-      if (run) record(run)
+      if (run) record(run, run.identity === home?.setup.last?.identity ? home : undefined)
       break
     }
     case 'priority':
+      if (choices.priority === value) break
       choices.priority = value as Priority
       localStorage.setItem('priority', choices.priority)
       await refresh(`[data-value="${choices.priority}"]`)

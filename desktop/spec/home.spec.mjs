@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict'
+import { test, before, after } from 'node:test'
+import { launch, fixture, open } from './browser.mjs'
+
+let browser
+before(async () => { browser = await launch() })
+after(async () => { await browser?.close() })
+
+test('one answer from local readings before questions, with the right prior evidence', async () => {
+  const {page, action, capture, close} = await open(browser, {hold:true})
+  await page.getByRole('status').filter({hasText:'Checking available memory'}).waitFor()
+  await capture('loading')
+  await page.evaluate(() => window.release())
+  await action('test').waitFor()
+  assert.equal(await page.getByRole('heading', {level:1}).innerText(), 'Qwen3.5 9B')
+  assert.match(await page.locator('.evidence').innerText(), /52\.3 tokens\/s/)
+  assert.doesNotMatch(await page.locator('main').innerText(), /Q4_K_M|99 layers|untested|view file/i)
+  assert.equal(await page.locator('main .primary').count(), 1)
+  await capture('home')
+  await action('record').click()
+  const dialog = page.getByRole('dialog')
+  assert.match(await dialog.innerText(), /432\.2 tokens\/s/)
+  assert.match(await dialog.innerText(), /105 ms/)
+  await capture('measurement')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'record')
+  await action('history').click()
+  await capture('history')
+  await page.locator('dialog [data-index="2"]').click()
+  assert.match(await dialog.innerText(), /cache format/)
+  assert.match(await dialog.innerText(), /unknown conversation limit/)
+  assert.match(await dialog.innerText(), /52\.4 tokens\/s/)
+  await capture('different-settings')
+  await page.keyboard.press('Escape')
+  await action('setup').click()
+  assert.match(await dialog.innerText(), /Q4_K_M/)
+  await capture('setup')
+  await action('models').click()
+  await dialog.getByText(/No complete file/).waitFor()
+  await page.keyboard.press('Escape')
+  await action('theme').click()
+  await capture('light')
+  await close()
+})
+
+test('small windows, high zoom, keyboard focus and optional preferences', async () => {
+  const {page, action, capture, close} = await open(browser)
+  for (const [width,height] of [[1440,900],[1220,820],[940,720],[800,700],[610,410],[480,540],[380,800],[320,640]]) {
+    await page.setViewportSize({width,height})
+    const {max, pageWidth, pageHeight, actionBottom, small} = await page.evaluate(() => {
+      const doc = document.documentElement
+      return {max:doc.scrollWidth, pageWidth:doc.clientWidth, pageHeight:doc.scrollHeight,
+        actionBottom:document.querySelector('.primary').getBoundingClientRect().bottom,
+        small:[...document.querySelectorAll('button')].filter(b => b.offsetHeight && b.offsetHeight < 44).map(b => b.textContent)}
+    })
+    assert(max <= pageWidth, `${width}px overflow`)
+    assert.deepEqual(small,[])
+    if (width === 1220 || width === 1440) assert(pageHeight <= height)
+    if (height >= 540) assert(actionBottom <= height)
+    if (width <= 610) await capture('home-' + width)
+  }
+  const speed = page.getByRole('button',{name:'Speed',exact:true})
+  await speed.focus()
+  await page.keyboard.press('Space')
+  await page.locator('[data-value="speed"][aria-pressed="true"]').waitFor()
+  assert.equal(await speed.evaluate(e => e === document.activeElement), true)
+  const p = await speed.boundingBox()
+  assert(p.y >= 0 && p.y + p.height <= 640)
+  await action('reserve').click()
+  await page.reload()
+  await page.locator('[data-value="speed"][aria-pressed="true"]').waitFor()
+  assert(await action('reserve').isChecked())
+  await close()
+})
+
+test('fresh profile gets a transfer quote without starting a download', async () => {
+  const data = fixture()
+  data.history = []
+  data.measured = 0
+  data.setup.last = null
+  data.setup.installed = false
+  data.setup.modelBytes = data.setup.model.files[0].bytes
+  const {page, action, capture, close} = await open(browser, {data})
+  assert.equal(await action('test').innerText(), 'Download & test')
+  assert.match(await page.locator('.test').innerText(), /5\.3\sGiB download/)
+  assert.equal(await action('chat').count(), 0)
+  assert.equal(await page.evaluate(() => window.commands.some(c=>c.name==='start')),false)
+  await capture('first-run')
+  await action('history').click()
+  await page.getByText('Nothing on the stove.').waitFor()
+  await capture('empty-history')
+  await action('results').click()
+  await page.getByText(/1 already saved/).waitFor()
+  await page.keyboard.press('Escape')
+  await action('test').click()
+  await action('cancel').waitFor()
+  const offer = await page.evaluate(() => window.commands.find(c=>c.name==='start').args.offer)
+  assert.equal(offer.modelBytes, data.setup.modelBytes)
+  assert.equal(offer.layers, data.setup.layers)
+  assert.equal(offer.backend,'cuda')
+  assert.equal(offer.model, data.setup.model.id)
+  assert(!('url' in offer) && !('path' in offer))
+  await close()
+})
+
+test('a cancelled or failed transfer never becomes measured', async () => {
+  const {page, action, capture, close} = await open(browser)
+  await action('test').click()
+  await page.locator('progress[value]').waitFor()
+  await capture('verifying')
+  await action('cancel').click()
+  await page.getByText('Test cancelled').waitFor()
+  await capture('cancelled')
+  await action('home').click()
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(() => { window.stage = {stage:'failed', error:'Download interrupted. Retry to resume.'} })
+  await page.getByText(/Download interrupted/).waitFor()
+  await capture('interrupted')
+  assert.equal(await action('chat').count(), 0)
+  const count = await page.evaluate(() => window.commands.filter(c => c.name === 'stop').length)
+  assert.equal(count,1)
+  await close()
+})
+
+test('a completed test opens chat and treats model output as inert text', async () => {
+  const {page, action, capture, close} = await open(browser)
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(() => { window.stage = {stage:'generate',fraction:null} })
+  await page.getByRole('heading',{name:'Measuring writing speed'}).waitFor()
+  await capture('timing')
+  assert.equal(await page.locator('svg.device').count(),0)
+  await page.evaluate(() => { window.stage = {stage:'complete',run:window.data.setup.last} })
+  await action('chat').waitFor()
+  await capture('finished')
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.waitFor()
+  await capture('chat-ready')
+  await field.fill('**Answer** <img src=x onerror=alert(1)> ```js\nalert(1)\n```')
+  await page.keyboard.press('Enter')
+  await page.locator('#messages pre').waitFor()
+  assert.equal(await page.locator('#messages strong').innerText(), 'Answer')
+  assert.equal(await page.locator('#messages img').count(),0)
+  assert.match(await page.locator('#messages').innerText(), /onerror=alert/)
+  await action('cancel').click()
+  await action('test').waitFor()
+  assert.equal(await page.locator('#messages').count(),0)
+  await close()
+})
+
+test('missing sensors, low storage, busy desktop and incomplete records stay explicit', async () => {
+  for (const [kind, text] of [['disk',/disk space/],['memory',/Close other apps/],['busy',/workload is running/],['gpuUnknown',/unavailable/]]) {
+    const data = fixture()
+    if (kind === 'busy') data.machine.busy = true
+    else data.setup.blocked = kind
+    if (kind === 'disk') data.machine.diskAvailable = 64
+    if (kind === 'memory') data.machine.ramAvailable = 32
+    const {page,action,capture,close} = await open(browser,{data})
+    assert.equal(await action('test').count(),0)
+    assert.equal(await action('chat').count(),0)
+    assert.match(await page.locator('.reason').innerText(),text)
+    await capture(kind)
+    await close()
+  }
+  const data = fixture()
+  data.machine.gpus[0].temperature = null
+  data.machine.gpus[0].used = null
+  data.setup.last = data.history[2]
+  const {page,action,capture,close} = await open(browser,{data})
+  assert.equal(await page.locator('#liquid').getAttribute('visibility'),'hidden')
+  assert.match(await page.locator('.evidence').innerText(),/different settings/)
+  assert.equal(await action('chat').count(),0)
+  await capture('partial')
+  await close()
+})
+
+test('initial discovery errors offer recovery and never imply lack of memory', async () => {
+  const {page, action, capture, close} = await open(browser, {error:'Cannot open saved tests.'})
+  await action('refresh').waitFor()
+  assert.match(await page.getByRole('alert').innerText(),/Cannot open saved/)
+  await capture('storage-error')
+  await close()
+})
