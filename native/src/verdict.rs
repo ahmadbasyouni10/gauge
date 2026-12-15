@@ -81,14 +81,15 @@ pub fn chat(run: &Run) -> Verdict {
         (Ungraded, Incomplete)
     } else if !placement_matches(run) {
         (Ungraded, Placement)
+    } else if !run
+        .check_level
+        .is_some_and(|level| checks::valid_sequence(level, &run.checks))
+    {
+        (Ungraded, Incomplete)
     } else if run.checks.iter().any(|check| !check.passed) {
         // A deliberate early stop after wrong answers is still a failure.
         (Cooked, Failed)
-    } else if expected == 0
-        || passed != expected
-        || run.checks.len() != expected
-        || !complete_sample(run)
-    {
+    } else if !complete_sample(run) {
         (Ungraded, Incomplete)
     } else if run.decode < MIN_RATE {
         (Cooked, VerySlow)
@@ -190,6 +191,35 @@ mod tests {
             json!(chat(&run)),
             json!({"grade":"cooked","reason":"failed","passed":1,"expected":6})
         );
+    }
+
+    #[test]
+    fn a_damaged_failure_cannot_disqualify_another_test() {
+        let mut run = trial(Level::Deep);
+        run.checks[0].passed = false;
+        for n in 1..run.checks.len() {
+            let mut partial = run.clone();
+            partial.checks.truncate(n);
+            assert_eq!(chat(&partial).reason, Reason::Incomplete);
+        }
+        let mut missing = run.clone();
+        missing.check_level = None;
+        assert_eq!(chat(&missing).reason, Reason::Incomplete);
+        let mut wrong = run.clone();
+        wrong.checks.swap(2, 3);
+        assert_eq!(chat(&wrong).reason, Reason::Incomplete);
+        run.checks[1].passed = false;
+        assert_eq!(
+            chat(&run).reason,
+            Reason::Incomplete,
+            "the worker would have stopped"
+        );
+        run.checks.truncate(3);
+        assert_eq!(chat(&run).reason, Reason::Failed);
+        run.checks[2].passed = false;
+        assert_eq!(chat(&run).reason, Reason::Failed);
+        run.checks[0].name.clear();
+        assert_eq!(chat(&run).reason, Reason::Incomplete);
     }
 
     #[test]

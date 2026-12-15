@@ -55,6 +55,30 @@ pub(crate) fn names(level: Level) -> impl Iterator<Item = &'static str> {
     SUITE[..expected(level)].iter().map(|&(_, name, _)| name)
 }
 
+fn stop_early(done: usize, total: usize, failures: usize) -> bool {
+    failures >= 2 && done >= expected(Level::Quick) && done < total
+}
+
+/// Reject sequences the worker could not have produced, including a
+/// truncated suite that merely contains a single bad answer.
+pub(crate) fn valid_sequence(level: Level, checks: &[Check]) -> bool {
+    let total = expected(level);
+    if checks.len() > total {
+        return false;
+    }
+    let mut failures = 0;
+    for (i, (name, row)) in names(level).zip(checks).enumerate() {
+        if name != row.name {
+            return false;
+        }
+        failures += usize::from(!row.passed);
+        if stop_early(i + 1, total, failures) {
+            return checks.len() == i + 1;
+        }
+    }
+    checks.len() == total
+}
+
 /// Report completed checks and the original total. Only attempted checks are
 /// returned. Passing a level requires the full count and every check to pass.
 pub fn run(
@@ -110,7 +134,7 @@ fn run_with(
         }
         failures += usize::from(!passed);
         let done = checks.len() + 1;
-        let stop = failures >= 2 && done >= expected(Level::Quick) && done < total;
+        let stop = stop_early(done, total, failures);
         if stop {
             detail.push_str(" Stopped early after multiple failures.");
         }
