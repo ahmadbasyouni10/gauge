@@ -493,6 +493,120 @@ fn one_prior_measurement_does_not_transfer_to_another_file_or_machine() {
 }
 
 #[test]
+fn equal_length_jobs_cannot_repair_or_promote_one_another() {
+    let m = desktop();
+    let big = auto(&m, "q35-9");
+    let small = auto(&m, "q35-4");
+    let mut trials = vec![
+        run(&big, 1, 90., Some(true)),
+        run(&small, 2, 40., Some(false)),
+    ];
+    for (i, level) in [Level::Json, Level::Tools, Level::Math, Level::Recall]
+        .into_iter()
+        .enumerate()
+    {
+        for (setup, speed, passed) in [(&big, 90., false), (&small, 40., true)] {
+            let mut attempt = run(setup, trials.len() as u64 + 1, speed, None);
+            set_checks(&mut attempt, level, passed);
+            trials.push(attempt);
+        }
+        let choose = |category| {
+            pick_level(
+                m.clone(),
+                vec![big.clone(), small.clone()],
+                trials.clone(),
+                Priority::Speed,
+                category,
+            )
+        };
+        let job = choose(level);
+        assert_eq!(job.setup.model.id, "q35-4");
+        assert!(!job.setup.failed_checks);
+        assert_eq!(job.ruled_out_chat, 1);
+        assert_eq!(
+            job.setup.check_run_id.unwrap(),
+            format!("test-{}", 4 + 2 * i)
+        );
+        assert_eq!(job.chat_failure_id.as_deref(), Some("test-2"));
+        let chat = choose(Level::Quick);
+        assert_eq!(chat.setup.model.id, "q35-9");
+        assert_eq!(chat.setup.check_run_id.as_deref(), Some("test-1"));
+        assert!(chat.chat_failure_id.is_none());
+    }
+    // Recheck the oldest job after the newer, unrelated trials.
+    let json = pick_level(m, vec![big, small], trials, Priority::Balanced, Level::Json);
+    assert_eq!(json.setup.check_run_id.as_deref(), Some("test-4"));
+}
+
+#[test]
+fn focused_failure_needs_a_strictly_newer_pass_in_that_job() {
+    let m = desktop();
+    let s = auto(&m, "q35-9");
+    let mut fail = run(&s, 1, 35., None);
+    set_checks(&mut fail, Level::Recall, false);
+    let mut tie = fail.clone();
+    tie.id = "z-last".into();
+    set_checks(&mut tie, Level::Recall, true);
+    let mut chat = run(&s, 2, 43., None);
+    set_checks(&mut chat, Level::Deep, true);
+    let mut other = run(&s, 3, 55., None);
+    set_checks(&mut other, Level::Math, true);
+    let mut wrong = run(&s, 4, 60., None);
+    set_checks(&mut wrong, Level::Recall, true);
+    wrong.context = Some(8192);
+    let choose = |runs: Vec<Run>| {
+        pick_level(
+            m.clone(),
+            vec![s.clone()],
+            runs,
+            Priority::Speed,
+            Level::Recall,
+        )
+    };
+    let mut runs = vec![fail, tie, chat, other, wrong];
+    for _ in 0..2 {
+        let failed = choose(runs.clone());
+        assert!(failed.no_good_chat && failed.setup.failed_checks);
+        assert_eq!(failed.setup.check_run_id.as_deref(), Some("test-1"));
+        runs.reverse();
+    }
+    let mut fixed = run(&s, 5, 39., None);
+    set_checks(&mut fixed, Level::Recall, true);
+    runs.push(fixed);
+    let fresh = choose(runs);
+    assert!(!fresh.no_good_chat && !fresh.setup.failed_checks);
+    assert_eq!(fresh.setup.check_run_id.as_deref(), Some("test-5"));
+}
+
+#[test]
+fn a_task_keeps_both_decisions_inspectable_past_the_history_page() {
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let s = auto(&m, "q35-9");
+    db.store(&run(&s, 1, 45., Some(false))).unwrap();
+    let mut passing = run(&s, 2, 45., None);
+    set_checks(&mut passing, Level::Json, true);
+    db.store(&passing).unwrap();
+    for at in 3..=502 {
+        db.store(&run(&s, at, 46., None)).unwrap();
+    }
+    let home = pick_level(m, vec![s.clone()], &db, Priority::Balanced, Level::Json);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-2"));
+    assert_eq!(home.chat_failure_id.as_deref(), Some("test-1"));
+    for id in ["test-1", "test-2"] {
+        assert_eq!(home.history.iter().filter(|row| row.id == id).count(), 1);
+        assert_eq!(home.reviewable[id], s.model.id);
+    }
+    assert_eq!(
+        unresolved_failure(&db, &home).unwrap().unwrap().id,
+        "test-1"
+    );
+    db.store(&run(&s, 503, 45., Some(true))).unwrap();
+    assert!(unresolved_failure(&db, &home).unwrap().is_none());
+}
+
+#[test]
 fn completion_rechecks_the_database_even_if_home_predates_a_cli_failure() {
     let root = tempfile::tempdir().unwrap();
     let db = History::open(root.path()).unwrap();
@@ -620,7 +734,7 @@ fn a_deep_failure_survives_faster_shallower_and_incomplete_retests() {
     set_checks(&mut standard, Level::Standard, true);
     let mut partial = run(&big, 4, 100., None);
     set_checks(&mut partial, Level::Deep, true);
-    partial.verdict = Some(crate::verdict::chat(&partial));
+    partial.verdict = Some(crate::verdict::assess(&partial));
     partial.checks.pop(); // The stored grade no longer describes these checks.
     let mut short = run(&big, 5, 110., None);
     set_checks(&mut short, Level::Deep, true);
@@ -733,7 +847,7 @@ fn a_quick_pass_at_the_history_boundary_cannot_erase_a_deep_failure() {
 
 #[test]
 fn only_a_complete_matching_retest_can_supersede_an_archived_check() {
-    use crate::verdict::{Reason, chat};
+    use crate::verdict::{Reason, assess};
     use rusqlite::Connection;
 
     let root = tempfile::tempdir().unwrap();
@@ -758,7 +872,7 @@ fn only_a_complete_matching_retest_can_supersede_an_archived_check() {
         "UPDATE measurements SET payload=json_set(
              json_remove(payload, '$.hasTrace', '$.elapsedMs'), '$.verdict', json(?1))
          WHERE id='test-1'",
-        [serde_json::to_string(&chat(&retest)).unwrap()],
+        [serde_json::to_string(&assess(&retest)).unwrap()],
     )
     .unwrap();
     sql.execute_batch(

@@ -25,6 +25,28 @@ fn local() -> Run {
 }
 
 #[test]
+fn every_focused_report_carries_the_job_but_no_prompt_or_answer() -> Result<()> {
+    use checks::Level;
+    for level in [Level::Json, Level::Tools, Level::Math, Level::Recall] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let mut run = local();
+        run.check_level = Some(level);
+        for (row, name) in run.checks.iter_mut().zip(checks::names(level)) {
+            row.name = name.to_owned();
+        }
+        db.store(&run)?;
+        let copy = preview(root.path(), &run.id)?;
+        let report = check_submission(&copy.payload)?.report;
+        assert_eq!(report.level, level);
+        assert_eq!(report.checks, [true, false, true]);
+        assert!(!copy.payload.contains("SECRET"));
+        assert!(!copy.payload.contains(level.anchor().unwrap()));
+    }
+    Ok(())
+}
+
+#[test]
 fn only_the_exact_public_subset_survives_a_saved_preview() -> Result<()> {
     let root = tempfile::tempdir()?;
     let db = History::open(root.path())?;

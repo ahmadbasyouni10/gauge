@@ -39,6 +39,10 @@ pub struct Entry {
     /// A measured answer applies only to this exact file and Auto settings.
     /// Setup.last may also record a speed sample under different settings.
     pub answer: Option<Run>,
+    /// Full three-question result for the selected job, independent of
+    /// single questions answered during the chat test.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focused: Option<Run>,
     pub ruled_out: bool,
     /// Only checks whose latest attempt differs from the chat decision.
     /// The ID points to setup.last or one of the additional summaries below.
@@ -97,25 +101,37 @@ fn entries(
     plans: Vec<Setup>,
 ) -> Result<Vec<Entry>> {
     let mut attempts = HashMap::<String, Attempts>::new();
-    let (recent, mut answers) = evidence::read_with_checks(
+    let evidence::Snapshot {
+        recent,
+        mut selected,
+        mut chat,
+    } = evidence::read_with_checks(
         source,
         machine,
         &plans,
-        choices.required_checks(),
+        choices.level,
         |id, run, verdict| {
             attempts.entry(id.into()).or_default().record(run, verdict);
         },
     )?;
     let archive = evidence::Archive::new(&recent, machine);
     let mut ranked =
-        candidates(machine, catalog, choices, plans, &archive, &answers).collect::<Vec<_>>();
+        candidates(machine, catalog, choices, plans, &archive, &selected).collect::<Vec<_>>();
     ranked.sort_by(|a, b| b.compare(a, &choices.priority));
     Ok(ranked
         .into_iter()
         .map(|c| {
+            let id = &c.setup.model.id;
+            let decision = selected.remove(id);
+            let (answer, focused) = if choices.level.is_chat() {
+                (decision, None)
+            } else {
+                (chat.remove(id), decision)
+            };
             let mut entry = Entry {
                 ruled_out: c.ruled_out(),
-                answer: answers.remove(&c.setup.model.id),
+                answer,
+                focused,
                 setup: c.setup,
                 task_run_ids: BTreeMap::new(),
                 task_runs: Vec::new(),

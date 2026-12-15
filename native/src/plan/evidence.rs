@@ -1,8 +1,9 @@
 //! Compare fit before correctness, then apply the requested preference.
 //! A speed measurement cannot override a known failure.
 use super::{History, Machine, Priority, Run, Setup, adapter};
+use crate::checks::{self, Level};
 use crate::verdict::{
-    Grade, MIN_RATE, OUTPUT, Reason, Verdict, WRITING, chat, complete_sample, placement_matches,
+    Grade, MIN_RATE, OUTPUT, Reason, Verdict, WRITING, assess, complete_sample, placement_matches,
 };
 use anyhow::Result;
 use std::{
@@ -28,13 +29,22 @@ impl Source for Vec<Run> {
     }
 }
 
+/// A three-question extraction test and a Quick chat test have the same
+/// length. Only a retest of the same job can change its decision.
+pub(super) struct Snapshot {
+    pub recent: Vec<Run>,
+    pub selected: HashMap<String, Run>,
+    /// Keep the chat decision visible alongside a narrower test.
+    pub chat: HashMap<String, Run>,
+}
+
 pub(super) fn read(
     source: impl Source,
     machine: &Machine,
     plans: &[Setup],
-    required: u32,
-) -> Result<(Vec<Run>, HashMap<String, Run>)> {
-    read_with_checks(source, machine, plans, required, |_, _, _| {})
+    level: Level,
+) -> Result<Snapshot> {
+    read_with_checks(source, machine, plans, level, |_, _, _| {})
 }
 
 /// Explore needs individual checks before chat reduces the same history
@@ -43,31 +53,50 @@ pub(super) fn read_with_checks(
     source: impl Source,
     machine: &Machine,
     plans: &[Setup],
-    required: u32,
+    level: Level,
     mut on_checks: impl FnMut(&str, &Run, Verdict),
-) -> Result<(Vec<Run>, HashMap<String, Run>)> {
+) -> Result<Snapshot> {
     let setups: HashMap<_, _> = plans.iter().map(|s| (s.model.identity(), s)).collect();
     let mut answers = HashMap::<_, Answers>::new();
+    let mut focused = HashMap::<_, Answers>::new();
     let mut inspect = |r: &Run| {
         if !r.checks.is_empty()
+            && let Some(tested) = r.check_level
+            && (tested == level || tested.is_chat())
             && let Some(s) = setups.get(&r.identity)
             && r.on(machine)
             && same_setup(r, s)
         {
-            let verdict = chat(r);
+            let verdict = assess(r);
             if verdict.grade != Grade::Ungraded {
-                on_checks(&s.model.id, r, verdict);
-                answers.entry(&s.model.id).or_default().record(r, verdict);
+                let bucket = if tested.is_chat() {
+                    on_checks(&s.model.id, r, verdict);
+                    &mut answers
+                } else {
+                    &mut focused
+                };
+                bucket.entry(&s.model.id).or_default().record(r, verdict);
             }
         }
     };
     let recent = source.page(|r| inspect(&r))?;
     recent.iter().for_each(inspect);
-    let decisive = answers
-        .into_iter()
-        .filter_map(|(id, trials)| trials.decisive(required).map(|r| (id.clone(), r)))
-        .collect();
-    Ok((recent, decisive))
+    let decisions = |rows: HashMap<&String, Answers>, requested: Level| {
+        let required = checks::expected(requested) as u32;
+        rows.into_iter()
+            .filter_map(|(id, trials)| trials.decisive(required).map(|r| (id.clone(), r)))
+            .collect()
+    };
+    let (selected, chat) = if level.is_chat() {
+        (decisions(answers, level), HashMap::new())
+    } else {
+        (decisions(focused, level), decisions(answers, Level::Quick))
+    };
+    Ok(Snapshot {
+        recent,
+        selected,
+        chat,
+    })
 }
 
 // At each depth only its latest graded attempt can still matter. A later

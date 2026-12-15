@@ -182,7 +182,7 @@ pub struct Reading {
 
 impl Reading {
     fn from_recording(r: &Run, t: &Trace) -> Self {
-        let v = verdict::chat(r);
+        let v = verdict::assess(r);
         let start = &t.samples[0];
         Self {
             id: r.id.clone(),

@@ -690,8 +690,8 @@ fn execute(
         db.store_observed(&run, reported.get())?,
         "This result is already saved."
     );
-    // Home may predate a CLI run. A shorter pass cannot repair a deeper
-    // failure, and a clock change can put a fresh pass before a saved miss.
+    // Another run or a clock change can make the offer's history stale.
+    // A shorter pass or a different job cannot repair a chat failure.
     let earlier = if run.verdict.is_some_and(|v| {
         use crate::verdict::Grade;
         matches!(v.grade, Grade::Cooking | Grade::Simmering)

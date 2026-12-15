@@ -27,6 +27,7 @@ pub enum Source {
 #[serde(rename_all = "camelCase")]
 enum Kind {
     Chat,
+    Task,
     Speed,
     Coding,
 }
@@ -136,7 +137,7 @@ fn writing(run: &Run, catalog: &Catalog) -> Result<Ticket> {
         verdict::WRITING | "llama-bench" => engine(&run.backend, &run.gpu),
         _ => ("Unknown".into(), "Unknown"),
     };
-    let v = verdict::chat(run);
+    let v = verdict::assess(run);
     let missed = run
         .check_level
         .filter(|&level| checks::valid_sequence(level, &run.checks))
@@ -159,6 +160,8 @@ fn writing(run: &Run, catalog: &Catalog) -> Result<Ticket> {
         cpu_experts: run.cpu_experts,
         kind: if v.reason == Reason::SpeedOnly {
             Kind::Speed
+        } else if run.check_level.is_some_and(|level| !level.is_chat()) {
+            Kind::Task
         } else {
             Kind::Chat
         },

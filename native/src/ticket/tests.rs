@@ -26,6 +26,24 @@ fn trial() -> Run {
 }
 
 #[test]
+fn failed_job_names_the_actual_test_on_its_ticket() -> Result<()> {
+    let mut run = trial();
+    run.check_level = Some(Level::Tools);
+    for (row, name) in run.checks.iter_mut().zip(checks::names(Level::Tools)) {
+        row.name = name.to_owned();
+    }
+    let ticket = json!(writing(&run, &Catalog::bundled()?)?);
+    assert_eq!(ticket["kind"], "task");
+    assert_eq!(ticket["level"], "tools");
+    assert_eq!(
+        ticket["missed"],
+        json!([run.checks[1].name, run.checks[2].name])
+    );
+    assert!(!ticket.to_string().contains("private"));
+    Ok(())
+}
+
+#[test]
 fn a_ticket_regrades_the_selected_trial_and_keeps_early_stops() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut run = trial();

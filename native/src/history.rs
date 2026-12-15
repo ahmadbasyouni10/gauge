@@ -113,7 +113,7 @@ impl Run {
 
     pub(crate) fn grade(&mut self) {
         self.verdict = (self.check_level.is_some() || !self.checks.is_empty())
-            .then(|| crate::verdict::chat(self));
+            .then(|| crate::verdict::assess(self));
     }
 
     /// Both local comparisons and public previews rely on the same writing trial.
@@ -125,9 +125,9 @@ impl Run {
                 .all(|part| crate::catalog::digest(part, 64))
                 && self.id == format!("local-{}-{}", self.at, &self.identity[..12])
                 && verdict::complete_sample(self)
-                && verdict::chat(self).grade != Grade::Ungraded
+                && verdict::assess(self).grade != Grade::Ungraded
                 && trace.valid_for(self.output),
-            "Choose a complete, locally recorded chat test."
+            "Choose a complete, locally recorded test with answer checks."
         );
         let layers = u32::try_from(self.layers)?;
         // The two monotonic offsets are floored separately. Allow a single

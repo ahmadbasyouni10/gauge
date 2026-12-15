@@ -83,7 +83,7 @@ enum Command {
         /// Approve the download or temporary copy in this exact recommendation.
         #[arg(long, value_name = "QUOTE")]
         accept: Option<String>,
-        /// Check chat, instructions and structured answers. Deeper levels add tools, math and retrieval.
+        /// Quick, standard and deep check chat. Each other choice tests one job three ways.
         #[arg(long, value_enum)]
         level: Option<gauge_local::checks::Level>,
         /// Measure the writing workload alone. No quality verdict.

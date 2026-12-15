@@ -161,6 +161,9 @@ pub struct Home {
     /// Auto found fits, but every one failed an answer or was measured too slow.
     pub no_good_chat: bool,
     pub ruled_out_chat: usize,
+    /// A failed chat test is still relevant when choosing a narrower job.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_failure_id: Option<String>,
     /// Saved result ID to catalog ID. A title alone never identifies a file.
     pub reviewable: HashMap<String, String>,
     pub measured: usize,
@@ -398,8 +401,11 @@ fn select(
     choices: &Choices,
     plans: Vec<Setup>,
 ) -> Result<Home> {
-    let (mut history, mut proofs) =
-        evidence::read(history, &machine, &plans, choices.required_checks())?;
+    let evidence::Snapshot {
+        recent: mut history,
+        selected: mut proofs,
+        mut chat,
+    } = evidence::read(history, &machine, &plans, choices.level)?;
     let evidence = evidence::Archive::new(&history, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
@@ -426,10 +432,12 @@ fn select(
     let setup = best.setup;
     let projection = Projection::new(&machine, cat, choices, &setup, &evidence);
     // Keep the history page bounded and every decision inspectable by ID.
-    if let Some(proof) = proofs.remove(&setup.model.id)
-        && !history.iter().any(|r| r.id == proof.id)
-    {
-        history.push(proof);
+    let failure = chat.remove(&setup.model.id).filter(failed);
+    let chat_failure_id = failure.as_ref().map(|r| r.id.clone());
+    for proof in proofs.remove(&setup.model.id).into_iter().chain(failure) {
+        if !history.iter().any(|r| r.id == proof.id) {
+            history.push(proof);
+        }
     }
     let variants: HashMap<_, _> = cat.models.iter().map(|m| (m.identity(), m)).collect();
     let reviewable = history
@@ -441,6 +449,7 @@ fn select(
         .collect();
     Ok(Home {
         coding: None,
+        chat_failure_id,
         ruled_out_chat,
         reviewable,
         projection,
@@ -456,17 +465,24 @@ fn select(
     })
 }
 
+fn failed(r: &Run) -> bool {
+    r.verdict
+        .is_some_and(|v| v.reason == crate::verdict::Reason::Failed)
+}
+
 pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result<Option<Run>> {
-    let (_, mut answers) = evidence::read(
+    let mut snapshot = evidence::read(
         db,
         &h.machine,
         std::slice::from_ref(&h.setup),
-        h.choices.required_checks(),
+        h.choices.level,
     )?;
-    Ok(answers.remove(&h.setup.model.id).filter(|r| {
-        r.verdict
-            .is_some_and(|v| v.reason == crate::verdict::Reason::Failed)
-    }))
+    let id = &h.setup.model.id;
+    Ok(snapshot
+        .selected
+        .remove(id)
+        .filter(failed)
+        .or_else(|| snapshot.chat.remove(id).filter(failed)))
 }
 
 pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32>) -> Setup {
