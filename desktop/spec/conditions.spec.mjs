@@ -81,11 +81,11 @@ test('a change of capacity sends the user back to a fresh recommendation',async 
   await start()
   await page.evaluate(()=>{window.incompatible=true})
   await tap('repeat-apps')
-  await dialog.getByText(/memory capacity/).waitFor()
+  await dialog.getByText(/couldn’t verify the same setup/).waitFor()
   assert.doesNotMatch(await dialog.innerText(),/One more test|Repeat this test/)
   await capture('app-capacity')
   assert.equal(await dialog.locator('[data-action="repeat-apps"]').count(),0)
-  await dialog.getByRole('button',{name:'Check Home'}).click()
+  await dialog.getByRole('button',{name:'Back to Home'}).click()
   await action('open-apps').waitFor()
   assert.equal(await dialog.isVisible(),false)
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
@@ -113,11 +113,24 @@ test('driver changes, games and unverified activity block the repeat offer',asyn
 
 test('starting a comparison explains missing signals and other engines before the first test',async t=>{
   for (const state of ['missing','inference']) {
-    const {action,dialog,capture}=await setup(t,state==='inference'?['inference']:[],state!=='missing')
+    const {action,dialog,capture,page}=await setup(t,state==='inference'?['inference']:[],state!=='missing')
     await action('open-apps').click()
     assert.match(await dialog.innerText(),state==='missing'?/reliable app reading/:/Another AI runtime is open/)
     assert.doesNotMatch(await dialog.innerText(),/Test with your usual apps/)
     await capture('app-before-'+state)
+    assert.doesNotMatch(await dialog.innerText(),/App groups detected/)
+    const prior=await dialog.locator('.app-caption').innerText()
+    await page.evaluate(()=>{
+      const m=window.data.machine
+      Object.assign(m,{appsKnown:true,apps:['browser'],at:m.at+5000})
+    })
+    await dialog.getByRole('button',{name:'Refresh Home'}).click()
+    await action('open-apps').click()
+    assert.equal(await dialog.locator('h3').innerText(),'Browser')
+    assert.notEqual(await dialog.locator('.app-caption').innerText(),prior)
+    assert.match(await dialog.innerText(),/Test with your usual apps/)
+    assert.equal(await dialog.getByRole('button',{name:'Refresh Home'}).count(),0)
+    await capture('app-refreshed-'+state)
   }
 })
 
@@ -133,7 +146,11 @@ test('the comparison names a selected baseline and never asks for an expired rep
   await action('reserve').click()
   await start()
   await dialog.locator('summary').click()
-  assert.match(await dialog.innerText(),/You chose the earlier test/)
+  const dates = await dialog.locator('th[scope="col"] small:first-child').allTextContents()
+  assert.equal(dates.length, 2)
+  const stamps=dates[0].split(' · ')[0]===dates[1].split(' · ')[0] ?
+    dates.map(s=>s.split(' · ').at(-1)) : dates
+  assert.ok((await dialog.innerText()).includes(`The test at ${stamps[1]} repeated the one at ${stamps[0]}.`))
   assert.doesNotMatch(await dialog.innerText(),/closest match/)
   await capture('app-chosen')
   await page.keyboard.press('Escape')
@@ -150,7 +167,7 @@ test('the comparison names a selected baseline and never asks for an expired rep
   assert.equal(await dialog.locator('[data-action="repeat-apps"]').count(),0)
   await capture('app-expired')
   const message=await dialog.locator('.app-status').boundingBox()
-  const check=await dialog.getByRole('button',{name:'Check Home'}).boundingBox()
+  const check=await dialog.getByRole('button',{name:'Back to Home'}).boundingBox()
   assert.ok(check.y - message.y - message.height >= 16)
   await tap('record')
 })
