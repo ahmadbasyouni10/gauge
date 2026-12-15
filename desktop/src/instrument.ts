@@ -15,7 +15,7 @@ export function instrument({ machine, setup }: Home): string {
     <div class="legend">
       <span>${machine.unified ? 'Shared memory' : gpu ? 'Graphics memory' : 'System memory'}<strong id="in-use"></strong></span>
       <button class="link" data-action="machine">Inspect memory ${icon('next')}</button>
-      ${gpu ? `<span id="temperature">${icon('heat')}<strong id="degrees"></strong></span>` : ''}
+      ${gpu ? `<span id="temperature">${icon('heat')}<span class="sr">Temperature </span><strong id="degrees"></strong></span>` : ''}
     </div>
   </figure>`
 }
@@ -34,7 +34,7 @@ export function instrumentPanel(origin: Machine) {
       stamp.textContent = 'Measured at ' + new Date(m.at).toLocaleTimeString('en-GB')
       stamp.dateTime = new Date(m.at).toISOString()
       stamp.title = 'Measured on this computer · ' + time(m.at)
-      if (temp) temp.textContent = gpu?.temperature == null ? 'No sensor' : `${Math.round(gpu.temperature)} °C`
+      if (temp) temp.textContent = gpu?.temperature == null ? 'Unavailable' : `${Math.round(gpu.temperature)} °C`
       label.textContent = !total || used === null || used < 0 || used > total ? 'Reading unavailable'
         : `${(used / gib).toFixed(1)} of ${size(total)} used`
       meter.update({total, used, sensor: gpu})

@@ -230,7 +230,7 @@ test('a failed file change restores the preview and its manual split', async t =
   assert(await layers.isDisabled())
   assert(await page.locator('#apply').isDisabled())
   await next.fail('Could not read the selected file')
-  await page.locator('#monitor-status').filter({hasText:'Update failed. Previous setup shown.'}).waitFor()
+  await page.locator('#monitor-status').filter({hasText:'Couldn’t refresh memory. Showing the last reading.'}).waitFor()
   assert(await file.evaluate(el=>el===document.activeElement))
   assert.equal(await file.inputValue(),data.setup.model.id)
   assert.equal(await layers.inputValue(),count)
@@ -342,7 +342,7 @@ for (const failure of ['driver','device']) test(`a lost ${failure} preserves the
   if (failure === 'driver') {
     assert.equal(await layers.inputValue(),'2')
     assert.equal(await page.locator('#speed').innerText(),'GPU blocked')
-    assert.match(await page.locator('#speed-note').innerText(),/Driver unavailable.*Choose Auto/)
+    assert.match(await page.locator('#speed-note').innerText(),/NVIDIA library missing.*Choose Auto/)
     assert.match(await page.locator('#video .available').innerText(),/GiB free at check/)
     assert.equal(await page.locator('#apply').isEnabled(),false)
     await page.locator('#auto').press('Enter')

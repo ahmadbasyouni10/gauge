@@ -283,18 +283,19 @@ export function working(h: Home, job: Status, kind: Job): string {
   const xray = kind === 'xray'
   const label = xray ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
   const stage = stageName(job,xray,!!h.setup.localCopyBytes)
-  const note = waitReason(job.stage)
+  const note = waitReason(job.stage,h.setup.layers)
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
     <p class="reason">${job.fraction === null ? note : progress(h,job)}</p>
     ${job.stage === 'saving' || job.stage === 'stopping' ? '' : '<button class="secondary" data-action="cancel">Cancel</button>'}</section>`
 }
 
-function waitReason(stage: Status['stage']): string {
+function waitReason(stage: Status['stage'], layers?: number): string {
   switch (stage) {
     case 'preflight': return 'Checking the space left by other apps before loading the model.'
     case 'runtime': return 'Checking the local engine and its files.'
-    case 'device': return 'The engine lists the devices it can use before it opens the model.'
+    case 'device': return layers ? 'Checking that the engine can see the selected graphics card before moving model files.'
+      : 'Checking that the engine starts before moving model files.'
     case 'file': return 'The transfer can resume if the connection drops.'
     case 'verify': return 'Checking the file against its published fingerprint.'
     case 'load': return 'The engine is opening the model in memory.'
@@ -347,10 +348,11 @@ export function wrongCopy(h: Home): string {
     <p role="status" class="folder-status"></p></section>`
 }
 
-export function graphicsFailure(h: Home): string {
+export function graphicsFailure(h: Home, reason: string | null): string {
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
     <h1>Can’t test on this GPU</h1>
-    <p class="reason" role="alert">The engine couldn’t use the selected graphics card. Check the same model on your processor. Replies may be slower.</p>
+    <p class="reason" role="alert">${esc(reason || 'The engine couldn’t use the selected graphics card.')}</p>
+    <p class="note">Check the same model on your processor. Replies may be slower.</p>
     <div class="actions">
       <button class="primary" data-action="processor">Check processor instead</button>
       <button class="link" data-action="home">Back to Home</button>

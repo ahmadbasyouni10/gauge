@@ -141,7 +141,9 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       return `Allow ${allowance(s.diskNeeded)} of free disk space.${missing}`
     }
     case 'diskUnknown': return 'Gauge could not check free disk space. No download has started.'
-    case 'gpuUnknown': return 'The graphics card is unavailable. Your processor may be slower.'
+    case 'gpuUnknown': return gpu
+      ? 'Gauge can’t confirm the graphics card is ready for this test. Replies may be slower on your processor.'
+      : 'The selected graphics card is unavailable. Your processor may be slower.'
     case 'busy':
     case null: return m.busy ? 'A game or heavy graphics workload is running. Close it before testing.' : null
     default: return 'This setup cannot run with the available resources.'

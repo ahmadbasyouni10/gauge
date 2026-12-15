@@ -87,7 +87,7 @@ test('a missing reading withdraws the action without losing the focused preferen
   assert.equal(await action('test').count(),0)
   assert.equal(await action('chat').count(),0)
   assert.equal((await accessible(page,'button','Quality')).focused,true)
-  assert.match(await page.locator('.instrument').ariaSnapshot(),/Reading unavailable[\s\S]*No sensor/)
+  assert.match(await page.locator('.instrument').ariaSnapshot(),/Reading unavailable[\s\S]*Temperature[\s\S]*Unavailable/)
   await page.keyboard.press('Tab')
   assert.equal((await accessible(page,'button','Quiet')).focused,true)
 })

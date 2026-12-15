@@ -95,7 +95,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
       <p>Model needs include the weights, space for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can also leave file pages in system memory.</p>
       <p>Usable memory excludes the reserve target and any bytes the driver leaves unreported. The stripes on the bar show how much of the reserve fits. The dashed line marks the usable limit. Each number is rounded separately.</p>
       <p id="reserve-detail" hidden></p>
-      ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} model layers and one output layer. Stripes mark placements you can’t use. Dots mark a missing reading. ${esc(placementNote(h.setup))}</p>` : ''}
+      ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} model layers and one output layer. The dot above marks Auto. Stripes below mark unavailable placements and dots below mean a missing reading. ${esc(placementNote(h.setup))}</p>` : ''}
       ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
       <p id="speed-method"></p>
     </details>`}
@@ -151,7 +151,7 @@ export class Inspector {
         pending = false
         delete this.status.dataset.checking
         if (auto) auto.disabled = false
-        this.status.textContent = 'Update failed. Previous setup shown.'
+        this.status.textContent = 'Couldn’t refresh memory. Showing the last reading.'
         if (select) select.value = h.setup.model.id
         if (this.range) this.range.disabled = false
         if (!this.live) this.draw(false)
@@ -212,7 +212,9 @@ export class Inspector {
     result.dataset.fault = String(!!p.blocked)
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
     const fit = h.projection.points.some(point => !point.blocked)
-    const cause = h.setup.graphicsIssue === 'vcRuntime' ? 'Missing Windows runtime.' : 'Driver unavailable.'
+    const cause = h.setup.graphicsIssue === 'vcRuntime' ? 'Missing Windows runtime.'
+      : h.setup.graphicsIssue === 'libcuda.so.1' ? 'NVIDIA library missing.'
+      : h.setup.graphicsIssue === 'libvulkan.so.1' ? 'Vulkan library missing.' : 'Driver unavailable.'
     note.textContent = graphics ? (fit ? `${cause} Choose Auto for the processor.` : `${cause} Try a smaller model.`)
       : p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
       : p.blocked ? !this.range ? 'Close apps or choose a smaller file.' : !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'

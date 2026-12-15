@@ -172,7 +172,7 @@ export class Signal {
     write('fan', last.fan, '%')
     write('watts', last.watts, ' W')
     this.element.dataset.history = String(rows.some(r => r.utilization !== null && r.ms < last.ms))
-    this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage sensor'
+    this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage reading'
       : this.firstReading
     let path = '', previous: number | null = null
     const span = Math.max(1000, last.ms-rows[0]!.ms)

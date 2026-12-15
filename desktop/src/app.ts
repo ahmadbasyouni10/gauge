@@ -99,7 +99,9 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
 
 function fail(error: unknown, retry = false) {
   if (smokeTrial) void api.rendered(false, true, 'test')
-  show('message', notice(retry ? 'Could not check this computer' : 'Could not finish', String(error), retry))
+  const title = retry ? 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
+    : active === 'chat' ? 'Chat couldn’t start' : 'Test stopped'
+  show('message', notice(title, String(error), retry))
 }
 
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
@@ -519,7 +521,9 @@ function workerFailed(state: Status) {
     return show('message',notice('Game detected',state.error))
   }
   if (home && state.interruption==='modelCopy') return show('message',wrongCopy(home))
-  if (home && state.interruption==='graphics' && home.setup.layers>0) return show('message',graphicsFailure(home))
+  if (home && state.interruption==='graphics' && home.setup.layers>0) {
+    return show('message',graphicsFailure(home, state.error))
+  }
   if (home && state.interruption==='runtimeCopy') return show('message',wrongEngine(home))
   if (home && active==='test' && state.retryDownload && state.error) {
     return show('message', interrupted(home, state.error))

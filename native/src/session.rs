@@ -257,7 +257,22 @@ impl Offer {
             if let Some(package) = plan::linux_package(block) {
                 bail!("Missing {block}. On Ubuntu, install {package} and check again.");
             }
-            bail!("This setup is unavailable ({block}). Check the recommendation again.");
+            let reason = match block {
+                "diskUnknown" => "Gauge couldn’t check free disk space.",
+                "disk" => "There’s no longer enough disk space for this setup.",
+                "gpu" => "There’s too little free graphics memory for this placement.",
+                "gpuUnknown" => "Gauge couldn’t confirm the selected graphics card.",
+                "memory" => "There’s too little free system memory for this model.",
+                "memoryUnknown" => "Gauge couldn’t check free system memory.",
+                "runtimeUnavailable" => "No verified llama.cpp build is available for this system.",
+                "repairBlocked" => {
+                    "Check permissions on both engine folders in Gauge’s data folder."
+                }
+                "vcRuntime" => "This engine requires the Microsoft Visual C++ v14 runtime.",
+                "cpuPackage" => "Reinstall Gauge to restore its included processor engine.",
+                _ => "This setup is no longer available.",
+            };
+            bail!("{reason} Check the recommendation again.");
         }
         ensure!(
             self.job != Job::Xray || !s.bundled_cpu,
@@ -456,8 +471,10 @@ impl Progress {
                     s.interruption = Some(Interruption::ModelCopy);
                 } else if e.is::<RuntimeConflict>() {
                     s.interruption = Some(Interruption::RuntimeCopy);
-                } else if e.is::<GraphicsUnavailable>() {
+                } else if let Some(reason) = e.downcast_ref::<GraphicsUnavailable>() {
                     s.interruption = Some(Interruption::Graphics);
+                    s.error = Some(reason.to_string());
+                    return;
                 }
                 s.retry_download =
                     s.job == Some(Job::Test) && e.is::<gauge_acquire::TransferError>();
@@ -1240,6 +1257,25 @@ mod tests {
                 offer.check(&home).unwrap_err().is::<GraphicsUnavailable>(),
                 graphics
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_changed_setup_explains_the_block_instead_of_an_internal_code() -> Result<()> {
+        let mut home = plan::simulate("cpu", &Choices::default())?;
+        let offer = Offer::from_home(&home, Job::Test);
+        for (code, words) in [
+            ("diskUnknown", "free disk space"),
+            ("memoryUnknown", "free system memory"),
+            ("repairBlocked", "permissions"),
+            ("cpuPackage", "Reinstall Gauge"),
+            ("runtimeUnavailable", "verified llama.cpp"),
+            ("unexpectedBlock", "no longer available"),
+        ] {
+            home.setup.blocked = Some(code.into());
+            let message = offer.check(&home).unwrap_err().to_string();
+            assert!(message.contains(words) && !message.contains(code));
         }
         Ok(())
     }

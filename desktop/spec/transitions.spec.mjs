@@ -120,7 +120,7 @@ test('a missing X-ray pass returns to Home without opening a partial graph', asy
   await recordXray(ui)
   const error = "The runtime didn't report both forward passes. No trace was saved."
   await page.evaluate(error=>{window.stage={stage:'failed',job:'xray',error}},error)
-  await page.getByRole('heading',{name:'Could not finish'}).waitFor()
+  await page.getByRole('heading',{name:'X-ray stopped'}).waitFor()
   assert.equal(await page.getByRole('alert').innerText(),error)
   assert.equal(await page.locator('.xray,.result,.chat,[data-action=cancel]').count(),0)
   await capture('xray-failed-fixture')

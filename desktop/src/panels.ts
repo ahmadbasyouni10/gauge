@@ -56,7 +56,7 @@ export function details(h: Home) {
     ${driver ? `<p>${driver}</p>` : ''}
     ${writingComparison(h)}
     ${rows([
-      ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
+      ['Planned device', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
       ['Runtime', 'llama.cpp · ' + engine], ['Chat', 'Built into Gauge'],
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
