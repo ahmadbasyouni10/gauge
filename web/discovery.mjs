@@ -167,8 +167,8 @@ function details(row, context) {
   return detail
 }
 
-function save(rows, settings) {
-  const variants = rows.map((r) => {
+export function candidateReport(rows, settings, plan) {
+  const variants = (plan ? plan.picks.map((p) => p.row) : rows).map((r, i) => {
     const { source: s, variant: v } = r
     return {
       source: s.local ? 'local' : s.id,
@@ -188,6 +188,7 @@ function save(rows, settings) {
       })),
       status: r.status,
       reasons: r.reason,
+      selectionReason: plan?.picks[i].reason,
       warning: s.warning,
       placement: r.status === 'candidate' ? r.placement : null,
       estimatedGiB: r.estimate,
@@ -195,10 +196,20 @@ function save(rows, settings) {
     }
   })
   const { models, ...options } = settings
-  const data = { schema: 'gauge.candidates.v1', created: new Date().toISOString(), options, variants }
+  return {
+    schema: 'gauge.candidates.v1',
+    created: new Date().toISOString(),
+    options,
+    plannedDownloadGB: plan?.downloadGB,
+    variants,
+  }
+}
+
+function save(rows, settings, plan) {
+  const data = candidateReport(rows, settings, plan)
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
   const a = node('a')
-  a.download = 'gauge-candidates.json'
+  a.download = plan ? 'gauge-test-plan.json' : 'gauge-candidates.json'
   a.href = URL.createObjectURL(blob)
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
@@ -336,15 +347,23 @@ export function mountDiscovery(root, initial = null) {
         ),
         ...plan.picks.map(({ row, reason }, i) => {
           const item = node('div')
-          item.append(node('b', i + 1 + '. ' + row.variant.name), node('span', reason))
+          const title = node('b', i + 1 + '. ' + row.variant.name)
+          title.append(
+            node(
+              'small',
+              (row.source.local ? 'Local file' : row.source.id) +
+                ' · ' +
+                row.placement +
+                ' · ' +
+                gib(row.estimate),
+            ),
+          )
+          item.append(title, node('span', reason))
           return item
         }),
         node('p', guidance[budget.workload ?? 'code']),
         button('Export test plan', () =>
-          save(
-            plan.picks.map((p) => p.row),
-            { ...options, trialLimit: Number($('[data-limit]').value) },
-          ),
+          save(rows, { ...options, trialLimit: Number($('[data-limit]').value) }, plan),
         ),
       )
     }

@@ -16,7 +16,7 @@ Inspected files → estimated fit → small trial list → measured coding study
 
 1. [Inspect the files](discovery.md) at your intended context size. Memory is a per-run constraint. Test one model at a time. Leave room for the other programs you normally keep open.
 2. Set a total download budget. A 0 GB budget allows local files only. Gauge counts all shards in decimal GB, checks integer byte totals before display rounding and charges local selections zero. It does not check free disk space, initiate downloads or reserve memory.
-3. Test one variant from each shortlisted family. Use the same task set, harness version, context, prompt, time and token limits. A family here is a filename stem with the quantization suffix removed, falling back to the repository name for format-only filenames. Check the model cards. A similar name alone cannot establish identical training, architecture or weights.
+3. Test one variant from each shortlisted family. Use the same task set, harness version, context, prompt, time and token limits. Gauge groups matching file stems inside a single repository revision. Two publishers can both distribute a file called `model-Q4_K_M.gguf` and still get separate trials.
 4. Use remaining slots for a second quantization. To isolate its effect, verify the base checkpoint and conversion settings. If the larger file crosses from GPU to hybrid placement, record that change too. A measured slowdown could come from offloading.
 5. Compare harnesses with the strongest surviving model and one alternative. Run every combination in this smaller grid, rotate run order and repeat. Include failed attempts. Keep studies on different hardware or task versions separate.
 
@@ -24,7 +24,11 @@ Inspected files → estimated fit → small trial list → measured coding study
 
 [`planTrials`](../web/tournament.mjs) takes the ordered rows from `compareVariants`. It sets review and excluded rows aside. If all shards have SHA-256 values, the ordered hashes and byte lengths identify a repeated artifact across publishers. Otherwise it uses source, revision, name, byte count and paths. It never assumes a matching local filename proves a download is already present.
 
-The planner reserves the cheapest file per family in ascending cost order, then fills leftover slots with distinct family and format pairs. Unknown formats share one slot per family. It revisits the original preference order, considering local files first, and exchanges reservations when it can preserve family coverage, trial count and the total budget. The default cap is three. The result is a suggested order of experiments. It cannot predict quality or guarantee a model will load.
+Local variants with the same architecture and filename stem form a tentative family. Gauge can group them with a single remote snapshot when a filename, architecture and byte count match unambiguously. This is a planning convenience. Verify the publisher, base checkpoint and checksums before attributing results to quantization. A remote file always retains its full download cost.
+
+The planner reserves the cheapest file per family in ascending cost order, then fills leftover slots with distinct family and format pairs. It exchanges reservations only when it can preserve family coverage, trial count and the total budget. The default cap is three.
+
+For a family with multiple slots, Gauge favors different nominal bit widths before repeating one. Starting at `Q4_K_M`, it prefers `Q5_K_M` and `Q3_K_M` on the same device over two more 4-bit recipes. When the closest labels are unavailable, it considers other recipes at the same placement, then changes in placement. A label such as **GPU → Hybrid** flags a possible offload cost. Limits can still leave only same-width options. The numbers in format names are approximate guides to precision. They do not predict actual memory usage, speed or correctness.
 
 For `n` inspected variants and a limit of `k` trials, sorting and checking reservations costs `O(n log n + nk)`, plus reading the shard metadata. The test suite compares the result against every possible subset of a small fixture.
 

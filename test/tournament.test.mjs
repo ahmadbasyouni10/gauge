@@ -66,6 +66,62 @@ test('deduplicates complete artifact hashes across publishers and checks every s
   assert.equal(result.downloadGB, 2)
 })
 
+test('shared filenames do not imply shared weights across publishers or revisions', () => {
+  const source = (id, revision, sizes) => ({ ...model('model', sizes), id, revision })
+  const rows = compare(
+    source('lab/small', 'a'.repeat(40), { Q4_K_M: 3 }),
+    source('lab/large', 'b'.repeat(40), { Q4_K_M: 6 }),
+    source('lab/large', 'c'.repeat(40), { Q8_0: 11 }),
+  )
+  const result = planTrials(rows)
+  assert.equal(result.picks.length, 3)
+  assert.equal(new Set(result.picks.map((p) => p.family)).size, 3)
+  assert.ok(result.picks.every((p) => !p.reason.startsWith('Compare with')))
+})
+
+test('ambiguous local matches remain separate from both remote snapshots', () => {
+  const local = model('Opal', { Q4_K_M: 4 }, true)
+  const remote = model('Opal', { Q4_K_M: 4 })
+  const rows = compare(local, remote, { ...remote, id: 'other/opal' })
+  const result = planTrials(rows)
+  assert.equal(result.picks.length, 3)
+  assert.equal(result.downloadGB, 8)
+  assert.match(result.picks[0].reason, /verify source/)
+  assert.equal(planTrials(rows, { downloadGB: 0 }).picks.length, 1)
+})
+
+test('varies nominal width while holding the recipe and placement steady when possible', () => {
+  const rows = compare(
+    model('A', {
+      Q4_K_M: 5.68,
+      IQ4_XS: 5.3,
+      IQ4_NL: 5.45,
+      Q5_K_S: 6.3,
+      Q5_K_M: 6.55,
+      'UD-IQ2_XXS': 3.2,
+      Q3_K_M: 4.67,
+      Q6_K: 7.5,
+      Q8_0: 9.53,
+    }),
+  )
+  const result = planTrials(rows)
+  assert.deepEqual(names(result), ['A-Q4_K_M', 'A-Q5_K_M', 'A-Q3_K_M'])
+  assert.deepEqual(result, planTrials(rows))
+  const tight = planTrials(rows, { downloadGB: 14 })
+  assert.equal(tight.picks.length, 3)
+  assert.ok(tight.downloadGB <= 14)
+})
+
+test('shows offload changes when a second width crosses the GPU budget', () => {
+  const choices = model('A', { Q4_K_M: 4, IQ4_XS: 3.9, Q8_0: 8 })
+  const rows = compareVariants([choices], { gpuGiB: 6, ramGiB: 16, context: 4096 })
+  const result = planTrials(rows, { limit: 2 })
+  assert.deepEqual(names(result), ['A-Q4_K_M', 'A-Q8_0'])
+  assert.match(result.picks[1].reason, /GPU → Hybrid/)
+  const small = planTrials(rows, { limit: 2, downloadGB: 7.9 })
+  assert.deepEqual(names(small), ['A-Q4_K_M', 'A-IQ4_XS'])
+})
+
 test('unknown sizes, restricted access and oversized weights stay out of trials', () => {
   const rows = compare(
     model('Huge', { Q4_K_M: 42 }),

@@ -17,8 +17,7 @@ function artifact({ source, variant }) {
   ])
 }
 
-// A filename stem groups related trials. Only the artifact key can suppress a duplicate.
-function familyName({ source, variant }) {
+function fileStem({ source, variant }) {
   const stem = variant.name.split('/').pop()
   const quant = variant.quant?.toUpperCase()
   if (!quant || quant === 'UNKNOWN' || !stem.toUpperCase().endsWith(quant)) return stem
@@ -31,6 +30,69 @@ function familyName({ source, variant }) {
       .replace(/[-_.]gguf$/i, '') ||
     source.id
   )
+}
+
+// Matching filenames across publishers do not establish a shared checkpoint. A local
+// family can tentatively join one snapshot if there is an unambiguous matching file.
+function groupFamilies(candidates) {
+  const remote = new Map()
+  const local = new Map()
+  function remember(index, key, group) {
+    if (!index.has(key)) index.set(key, group)
+    else if (index.get(key) !== group) index.set(key, null)
+  }
+  for (const candidate of candidates) {
+    const { source, variant } = candidate.row
+    const stem = fileStem(candidate.row).toLowerCase()
+    const arch = source.architecture || source.config?.model_type
+    candidate.match = JSON.stringify([arch, variant.name.split('/').pop(), variant.bytes])
+    candidate.group = source.local
+      ? JSON.stringify(['local', arch, stem])
+      : JSON.stringify(['hub', source.id, source.revision, stem])
+    if (!source.local) remember(remote, candidate.match, candidate.group)
+  }
+  for (const candidate of candidates) {
+    if (candidate.row.source.local && remote.has(candidate.match))
+      remember(local, candidate.group, remote.get(candidate.match))
+  }
+  for (const candidate of candidates) {
+    candidate.group = local.get(candidate.group) ?? candidate.group
+    candidate.format = JSON.stringify([candidate.group, candidate.quant])
+  }
+}
+
+// Prefer a controlled comparison such as Q4_K_M versus Q5_K_M before changing
+// placement or comparing several recipes for the same nominal width.
+function diverseFormats(ranked) {
+  const baseline = new Map()
+  const first = [],
+    matched = [],
+    other = [],
+    moved = [],
+    repeats = []
+  for (const candidate of ranked) {
+    const parts = candidate.quant.match(/^((?:UD[-_])?(?:I?Q|TQ|BF|F|MXFP|NVFP))(\d+)(_.+)?$/)
+    const recipe = parts && parts[1] + (parts[3] ?? '')
+    candidate.bits = parts?.[2]
+    const placement = candidate.row.placement
+    const anchor = baseline.get(candidate.group)
+    if (!anchor) {
+      baseline.set(candidate.group, { recipe, placement })
+      first.push(candidate)
+    } else if (!parts) repeats.push(candidate)
+    else if (placement !== anchor.placement) moved.push(candidate)
+    else if (recipe === anchor.recipe) matched.push(candidate)
+    else other.push(candidate)
+  }
+  const seen = new Set()
+  const distinct = []
+  for (const candidate of [...first, ...matched, ...other, ...moved]) {
+    const key = JSON.stringify([candidate.group, candidate.bits])
+    if (seen.has(key)) repeats.push(candidate)
+    else distinct.push(candidate)
+    seen.add(key)
+  }
+  return [...distinct, ...repeats]
 }
 
 function inventory(rows) {
@@ -56,22 +118,24 @@ function inventory(rows) {
     }
     const key = artifact(row)
     if (candidates.has(key) && (!source.local || candidates.get(key).row.source.local)) continue
-    const family = familyName(row)
-    const group = family.toLowerCase()
     const quant = variant.quant?.toUpperCase() || 'UNKNOWN'
-    const format = JSON.stringify([group, quant])
     const bytes = source.local ? 0 : variant.bytes
-    candidates.set(key, { row, key, family, group, format, quant, bytes })
+    candidates.set(key, { row, key, quant, bytes })
   }
   const ranked = [...candidates.values()].sort((a, b) => Number(a.bytes > 0) - Number(b.bytes > 0))
-  return { ranked, excluded, review }
+  groupFamilies(ranked)
+  return { ranked: diverseFormats(ranked), excluded, review }
 }
 
 function trialReason(candidate, baseline, index) {
-  if (!index) return candidate.bytes ? 'First trial' : 'Local baseline'
-  if (candidate === baseline) return 'Different model family'
+  if (!index) return candidate.bytes ? 'First trial' : 'Local baseline · verify source'
+  if (candidate === baseline) return 'Different source or model'
   if (baseline.quant === 'UNKNOWN' || candidate.quant === 'UNKNOWN') return 'Compare another file'
-  return 'Compare with ' + baseline.quant
+  const from = baseline.row.placement,
+    to = candidate.row.placement
+  const change = from === to ? '' : ' · ' + from + ' → ' + to
+  const note = candidate.row.source.local ? ' · verify source' : ''
+  return 'Compare with ' + baseline.quant + change + note
 }
 
 export function planTrials(rows, { limit = 3, downloadGB = Infinity } = {}) {
@@ -128,15 +192,21 @@ export function planTrials(rows, { limit = 3, downloadGB = Infinity } = {}) {
     reserve(candidate)
     locked.add(candidate)
   }
+  // Keep the preferred family order even if a cheaper format takes its first slot.
   const first = new Map()
+  for (const { group } of ranked) if (counts.has(group)) first.set(group, null)
   const alternatives = []
   for (const candidate of locked) {
-    if (first.has(candidate.group)) alternatives.push(candidate)
+    if (first.get(candidate.group)) alternatives.push(candidate)
     else first.set(candidate.group, candidate)
   }
   const picks = [...first.values(), ...alternatives].map((candidate, i) => {
-    const { row, key, family, group, bytes } = candidate
-    const reason = trialReason(candidate, first.get(group), i)
+    const { row, key, group, bytes } = candidate
+    const baseline = first.get(group)
+    const reason = trialReason(candidate, baseline, i)
+    const { source } = baseline.row
+    const origin = source.local ? 'Local' : source.id + (source.revision ? '@' + source.revision : '')
+    const family = origin + ' · ' + fileStem(baseline.row)
     return { row, key, family, reason, downloadGB: bytes / GB }
   })
   return { picks, downloadGB: spent / GB, eligible: ranked.length, excluded, review }
