@@ -1,0 +1,356 @@
+{
+  "asOf": "2026-12-15T04:37:32.165Z",
+  "models": [
+    {
+      "id": "q25-05",
+      "title": "Qwen2.5 0.5B",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "bartowski/Qwen2.5-0.5B-Instruct-GGUF",
+      "source": "Qwen/Qwen2.5-0.5B-Instruct",
+      "license": "apache-2.0",
+      "revision": "41ba88dbac95fed2528c92514c131d73eb5a174b",
+      "updated": "2024-09-19T17:51:30Z",
+      "layers": 24,
+      "kvBytes": 12288,
+      "architecture": "qwen2",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+          "name": "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+          "bytes": 397808192,
+          "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653"
+        }
+      ]
+    },
+    {
+      "id": "q35-08",
+      "title": "Qwen3.5 0.8B",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+      "source": "Qwen/Qwen3.5-0.8B",
+      "license": "apache-2.0",
+      "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+      "updated": "2026-03-02T14:08:04Z",
+      "layers": 24,
+      "kvBytes": 12288,
+      "architecture": "qwen35",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3.5-0.8B-Q4_K_M.gguf",
+          "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+          "bytes": 532517120,
+          "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+        }
+      ]
+    },
+    {
+      "id": "q35-2",
+      "title": "Qwen3.5 2B",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/Qwen3.5-2B-GGUF",
+      "source": "Qwen/Qwen3.5-2B",
+      "license": "apache-2.0",
+      "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+      "updated": "2026-03-02T14:07:35Z",
+      "layers": 24,
+      "kvBytes": 12288,
+      "architecture": "qwen35",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3.5-2B-Q4_K_M.gguf",
+          "name": "Qwen3.5-2B-Q4_K_M.gguf",
+          "bytes": 1280835840,
+          "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+        }
+      ]
+    },
+    {
+      "id": "q35-4",
+      "title": "Qwen3.5 4B",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/Qwen3.5-4B-GGUF",
+      "source": "Qwen/Qwen3.5-4B",
+      "license": "apache-2.0",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "updated": "2026-03-02T14:08:17Z",
+      "layers": 32,
+      "kvBytes": 32768,
+      "architecture": "qwen35",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3.5-4B-Q4_K_M.gguf",
+          "name": "Qwen3.5-4B-Q4_K_M.gguf",
+          "bytes": 2740937888,
+          "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+        }
+      ]
+    },
+    {
+      "id": "q35-4-q5_k_m",
+      "title": "Qwen3.5 4B",
+      "family": "chat",
+      "quant": "Q5_K_M",
+      "repo": "unsloth/Qwen3.5-4B-GGUF",
+      "source": "Qwen/Qwen3.5-4B",
+      "license": "apache-2.0",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "updated": "2026-03-02T14:08:17Z",
+      "layers": 32,
+      "kvBytes": 32768,
+      "architecture": "qwen35",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3.5-4B-Q5_K_M.gguf",
+          "name": "Qwen3.5-4B-Q5_K_M.gguf",
+          "bytes": 3143656608,
+          "sha256": "8814232b85594dcd46c50e5b8b29324a7efe9e746edbe8a3d1df3d3fce7aad39"
+        }
+      ]
+    },
+    {
+      "id": "q35-4-q8_0",
+      "title": "Qwen3.5 4B",
+      "family": "chat",
+      "quant": "Q8_0",
+      "repo": "unsloth/Qwen3.5-4B-GGUF",
+      "source": "Qwen/Qwen3.5-4B",
+      "license": "apache-2.0",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "updated": "2026-03-02T14:08:17Z",
+      "layers": 32,
+      "kvBytes": 32768,
+      "architecture": "qwen35",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3.5-4B-Q8_0.gguf",
+          "name": "Qwen3.5-4B-Q8_0.gguf",
+          "bytes": 4482403488,
+          "sha256": "10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1"
+        }
+      ]
+    },
+    {
+      "id": "q35-9",
+      "title": "Qwen3.5 9B",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/Qwen3.5-9B-GGUF",
+      "source": "Qwen/Qwen3.5-9B",
+      "license": "apache-2.0",
+      "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "updated": "2026-03-02T14:08:36Z",
+      "layers": 32,
+      "kvBytes": 32768,
+      "architecture": "qwen35",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3.5-9B-Q4_K_M.gguf",
+          "name": "Qwen3.5-9B-Q4_K_M.gguf",
+          "bytes": 5680522464,
+          "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+        }
+      ]
+    },
+    {
+      "id": "q35-9-q5_k_m",
+      "title": "Qwen3.5 9B",
+      "family": "chat",
+      "quant": "Q5_K_M",
+      "repo": "unsloth/Qwen3.5-9B-GGUF",
+      "source": "Qwen/Qwen3.5-9B",
+      "license": "apache-2.0",
+      "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "updated": "2026-03-02T14:08:36Z",
+      "layers": 32,
+      "kvBytes": 32768,
+      "architecture": "qwen35",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3.5-9B-Q5_K_M.gguf",
+          "name": "Qwen3.5-9B-Q5_K_M.gguf",
+          "bytes": 6577841376,
+          "sha256": "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c"
+        }
+      ]
+    },
+    {
+      "id": "q35-9-q8_0",
+      "title": "Qwen3.5 9B",
+      "family": "chat",
+      "quant": "Q8_0",
+      "repo": "unsloth/Qwen3.5-9B-GGUF",
+      "source": "Qwen/Qwen3.5-9B",
+      "license": "apache-2.0",
+      "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "updated": "2026-03-02T14:08:36Z",
+      "layers": 32,
+      "kvBytes": 32768,
+      "architecture": "qwen35",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3.5-9B-Q8_0.gguf",
+          "name": "Qwen3.5-9B-Q8_0.gguf",
+          "bytes": 9527502048,
+          "sha256": "809626574d0cb43d4becfa56169980da2bb448f2299270f7be443cb89d0a6ae4"
+        }
+      ]
+    },
+    {
+      "id": "q25-coder",
+      "title": "Qwen2.5 Coder 7B",
+      "family": "code",
+      "quant": "Q4_K_M",
+      "repo": "bartowski/Qwen2.5-Coder-7B-Instruct-GGUF",
+      "source": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "license": "apache-2.0",
+      "revision": "1f629da0c8bed16b9e50cee91c70693650e66c35",
+      "updated": "2024-09-19T14:54:16Z",
+      "layers": 28,
+      "kvBytes": 57344,
+      "architecture": "qwen2",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
+          "name": "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
+          "bytes": 4683074336,
+          "sha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6"
+        }
+      ]
+    },
+    {
+      "id": "q25-coder-q5_k_m",
+      "title": "Qwen2.5 Coder 7B",
+      "family": "code",
+      "quant": "Q5_K_M",
+      "repo": "bartowski/Qwen2.5-Coder-7B-Instruct-GGUF",
+      "source": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "license": "apache-2.0",
+      "revision": "1f629da0c8bed16b9e50cee91c70693650e66c35",
+      "updated": "2024-09-19T14:54:16Z",
+      "layers": 28,
+      "kvBytes": 57344,
+      "architecture": "qwen2",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen2.5-Coder-7B-Instruct-Q5_K_M.gguf",
+          "name": "Qwen2.5-Coder-7B-Instruct-Q5_K_M.gguf",
+          "bytes": 5444832032,
+          "sha256": "98266f7c5ada4873f0a4d117e9fd61f374d1b136542a0f613cb63e4535607a89"
+        }
+      ]
+    },
+    {
+      "id": "q25-coder-q8_0",
+      "title": "Qwen2.5 Coder 7B",
+      "family": "code",
+      "quant": "Q8_0",
+      "repo": "bartowski/Qwen2.5-Coder-7B-Instruct-GGUF",
+      "source": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "license": "apache-2.0",
+      "revision": "1f629da0c8bed16b9e50cee91c70693650e66c35",
+      "updated": "2024-09-19T14:54:16Z",
+      "layers": 28,
+      "kvBytes": 57344,
+      "architecture": "qwen2",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen2.5-Coder-7B-Instruct-Q8_0.gguf",
+          "name": "Qwen2.5-Coder-7B-Instruct-Q8_0.gguf",
+          "bytes": 8098525984,
+          "sha256": "ddabea51a3751a6412f06a8beaf9818a3e3e6931596337458407726220097071"
+        }
+      ]
+    },
+    {
+      "id": "q3-coder",
+      "title": "Qwen3 Coder 30B",
+      "family": "code",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
+      "source": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "license": "apache-2.0",
+      "revision": "b17cb02dd882d5b6ab62fc777ad2995f19668350",
+      "updated": "2026-01-30T06:29:38Z",
+      "layers": 48,
+      "kvBytes": 98304,
+      "architecture": "qwen3moe",
+      "experts": 128,
+      "files": [
+        {
+          "source": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+          "name": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+          "bytes": 18556689568,
+          "sha256": "fadc3e5f8d42bf7e894a785b05082e47daee4df26680389817e2093056f088ad"
+        }
+      ]
+    },
+    {
+      "id": "gemma4-e4",
+      "title": "Gemma 4 E4B",
+      "family": "chat",
+      "quant": "Q4_K_M",
+      "repo": "unsloth/gemma-4-E4B-it-GGUF",
+      "source": "google/gemma-4-E4B-it",
+      "license": "apache-2.0",
+      "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+      "updated": "2026-07-17T12:49:21Z",
+      "layers": 42,
+      "kvBytes": 172032,
+      "architecture": "gemma4",
+      "experts": 0,
+      "files": [
+        {
+          "source": "gemma-4-E4B-it-Q4_K_M.gguf",
+          "name": "gemma-4-E4B-it-Q4_K_M.gguf",
+          "bytes": 4977171584,
+          "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+        }
+      ]
+    },
+    {
+      "id": "q4-35",
+      "title": "Qwen4 35B A3B",
+      "family": "chat",
+      "quant": "IQ3_XXS",
+      "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+      "source": "Qwen/Qwen4-35B-A3B",
+      "license": "apache-2.0",
+      "revision": "5ad37d0645bfce69cab202c1077fad1243e25bed",
+      "updated": "2026-12-08T09:39:40Z",
+      "layers": 41,
+      "kvBytes": 22528,
+      "architecture": "qwen4exp",
+      "experts": 256,
+      "files": [
+        {
+          "source": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+          "name": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+          "bytes": 15537914144,
+          "sha256": "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033"
+        },
+        {
+          "source": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+          "name": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
+          "bytes": 21760487616,
+          "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
+        }
+      ]
+    }
+  ]
+}

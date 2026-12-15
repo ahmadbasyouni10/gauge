@@ -1,9 +1,6 @@
 #![forbid(unsafe_code)]
 
-mod machine;
-mod model;
-mod process;
-mod report;
+use gauge_local::{machine, model, process, report};
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -30,6 +27,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Read older local result folders without changing their contents.
+    Import { path: PathBuf },
+    /// Reuse an existing folder of local model files.
+    Link { path: PathBuf },
+    /// List completed measurements in this profile.
+    History,
     /// Read memory, check runtime availability and optionally inspect GGUF shards.
     Doctor {
         #[arg(long)]
@@ -159,6 +162,23 @@ impl Workload {
 
 fn execute(command: Command) -> Result<Value> {
     match command {
+        Command::Import { path } => {
+            let root = gauge_local::library::app_dir()?;
+            let mut db = gauge_local::history::History::open(&root)?;
+            let catalog = gauge_local::catalog::Catalog::bundled()?;
+            Ok(serde_json::to_value(db.import(&path, &catalog)?)?)
+        }
+        Command::Link { path } => {
+            let root = gauge_local::library::app_dir()?;
+            let db = gauge_local::history::History::open(&root)?;
+            db.link(&std::path::absolute(path)?)?;
+            Ok(json!({"linked":true}))
+        }
+        Command::History => {
+            let root = gauge_local::library::app_dir()?;
+            let db = gauge_local::history::History::open(&root)?;
+            Ok(serde_json::to_value(db.list()?)?)
+        }
         Command::Doctor {
             runtime_dir,
             model,
