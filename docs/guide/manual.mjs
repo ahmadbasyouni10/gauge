@@ -173,6 +173,14 @@ export function manual(excerpt, example) {
             snippet: excerpt(history, 'if added && let Some(trace) = trace', 'tx.commit()?')
           },
           {
+            text: 'The first 500 rows can hide a file measured long ago. Gauge also asks the SQLite index for older samples of each missing file and device. It can display a speed from the archive without ranking the file by that speed.',
+            snippet: excerpt(history, 'fn latest_baselines()', 'ORDER BY recorded_at DESC, id DESC LIMIT 2')
+          },
+          {
+            text: 'Import while Explore is open and the old search should immediately see the new measurement. The local index read keeps your filters, cancels any stale view of the old history and does not request a catalog update.',
+            snippet: excerpt('desktop/src/explore.ts', 'historyChanged(history:', '    if (choices) void this.load')
+          },
+          {
             text: 'A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.',
             snippet: excerpt(app, 'const trace = run.trace ||', "show('replay', replayView")
           },

@@ -24,6 +24,7 @@ export function openChatPath(excerpt) {
         {text: 'Pasting 4,602 characters used to drop the last 602. The window now keeps the whole draft and counts Unicode code points after trimming outer whitespace, just as the Rust worker does. A character like 𐐀 takes two JavaScript string positions but only one place in this limit. The model has a separate limit in tokens.', snippet: excerpt(app,'Match Rust str::trim','draftWarning(field, problem, extra > 0)')},
         {text: 'A delayed message could otherwise reach a later chat after you pressed Stop. Rust checks the current session, then accepts a new reply number only when that worker is ready.', snippet: excerpt(session, 'let mut state = t.progress.lock()', '.try_send(text)')},
         {text: 'Rust clears the previous output and updates the number under the same lock. The worker cannot write new tokens until it gets that lock.', snippet: excerpt(session, 'The worker writes tokens under the same lock', 'state.reply_id = Some(reply_id)')},
+        {text: 'The worker can start answering before the window hears that Send succeeded. When the session and message numbers match, Gauge can use that reply immediately. A later acknowledgement cannot start a second reader.', snippet: excerpt(app, "if (phase === 'sending' && st.replyId", "return poll(turn, 'chat', st)", -2)},
         {text: 'The window checks both partial and complete replies. If delivery is uncertain, Gauge says so and leaves the choice to you.', snippet: excerpt(app, "case 'ready':", "break")}
       ]}
     },

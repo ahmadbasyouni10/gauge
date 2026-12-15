@@ -39,6 +39,8 @@ The speed column compares the revised top two eligible files. [Home](../desktop.
 
 `gauge history` lists up to 500 recent measurements. [Home and Explore](../../native/src/history.rs) also check older records from each file’s first answer check onward. If the recent list has no comparable speed, the planner keeps the latest matching speed from those older records, including a later speed-only test. That speed cannot clear a failed answer. Home includes the records behind the choice, including any unresolved chat failure beside a focused test.
 
+If the visible list has no baseline for an indexed file on this computer, a separate SQLite index looks for a previous writing sample or imported llama-bench baseline. It matches the ordered file hashes, precision and hardware and rechecks the saved record in Rust. It retains at most one fallback per file, for display only. A probe reads the two newest candidates for each file and device, so repeated damaged records can hide a valid older one. Hardware names differing only by non-ASCII capitalization or unusual whitespace can miss the index. A failed lookup cannot promote a file or supply an answer verdict.
+
 ## What fits
 
 - Use one distinguishable accelerator with the most reported free memory. Different adapters' memory is never added together. When two cards have the same runtime name, the runner cannot safely choose between them by that name. If no usable adapter remains, Auto quotes the processor.
