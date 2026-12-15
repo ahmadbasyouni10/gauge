@@ -19,6 +19,12 @@ pub use runtime::{
 use anyhow::{Result, ensure};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// Read-only lookup across supported hosts. Runtime selection still has to
+/// match the machine it is running on.
+pub fn pinned_build(id: &str) -> bool {
+    pins::BUNDLES.iter().any(|b| b.id == id)
+}
+
 /// A fresh, explicitly requested attempt can reuse this transfer. Keep the
 /// cause typed so a desktop action never depends on matching translated text.
 #[derive(Debug)]

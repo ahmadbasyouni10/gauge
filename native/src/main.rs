@@ -29,6 +29,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check a proposed public report or preview one recent local result. No upload.
+    Rig {
+        #[arg(long, required_unless_present = "check", conflicts_with = "check")]
+        preview: Option<String>,
+        #[arg(long, value_name = "JSON")]
+        check: Option<PathBuf>,
+    },
     /// Compare installed models with isolated coding clients on Linux or Windows with WSL.
     Compare(gauge_local::compare::Options),
     /// Ask the measured coding setup for a single ungraded change. No files are edited.
@@ -228,6 +235,15 @@ impl Workload {
 
 fn execute(command: Command) -> Result<Value> {
     match command {
+        Command::Rig { preview, check } => {
+            if let Some(path) = check {
+                return Ok(serde_json::to_value(gauge_local::rigs::check_file(&path)?)?);
+            }
+            let root = gauge_local::library::app_dir()?;
+            let id = preview.context("Choose a local test ID.")?;
+            let result = gauge_local::rigs::preview(&root, &id)?;
+            Ok(serde_json::from_str(&result.payload)?)
+        }
         Command::Compare(options) => gauge_local::compare::compare(options),
         Command::Edit(options) => gauge_local::compare::edit::run(options),
         Command::Studies { id, import } => {

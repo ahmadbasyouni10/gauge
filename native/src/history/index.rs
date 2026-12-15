@@ -38,11 +38,21 @@ impl History {
         data: &str,
         check: impl Fn() -> Result<()>,
     ) -> Result<()> {
+        self.write_indexes(&[(key, data)], check)
+    }
+
+    // Keep the catalog and any accompanying reviewed data on one side of
+    // the last cancellation point. Existing profiles use the same keys.
+    pub(crate) fn write_indexes(
+        &self,
+        parts: &[(&str, &str)],
+        check: impl Fn() -> Result<()>,
+    ) -> Result<()> {
         ensure!(
-            data.len() <= 4 * 1024 * 1024,
+            parts.iter().all(|(_, data)| data.len() <= 4 * 1024 * 1024),
             "Index exceeds local storage budget."
         );
-        let hash = seal(data);
+        let hashes: Vec<_> = parts.iter().map(|(_, data)| seal(data)).collect();
         // Preserve the profile's total writer wait, but check for cancellation
         // between short waits. BEGIN IMMEDIATE reserves the writer before INSERT.
         let millis: u32 = self
@@ -67,11 +77,13 @@ impl History {
         self.0.busy_timeout(timeout)?;
         check()?;
         let tx = pending?;
-        tx.execute(
-            "INSERT OR REPLACE INTO catalog_copies(name, sha256, payload) VALUES (?, ?, ?)",
-            params![key, hash, data],
-        )
-        .context(SAVE_ERROR)?;
+        for ((key, data), hash) in parts.iter().zip(hashes) {
+            tx.execute(
+                "INSERT OR REPLACE INTO catalog_copies(name, sha256, payload) VALUES (?, ?, ?)",
+                params![key, hash, data],
+            )
+            .context(SAVE_ERROR)?;
+        }
         // Last cancellation point. A dropped transaction rolls back the row.
         // Once commit starts, report SQLite's durable outcome even if stopped.
         check()?;

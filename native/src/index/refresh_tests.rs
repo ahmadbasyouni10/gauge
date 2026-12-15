@@ -20,6 +20,7 @@ fn file(url: &str) -> Result<String> {
         "models.json" => include_str!("../../data/models.json").to_owned(),
         "families.json" => include_str!("../../data/families.json").to_owned(),
         "directory.json" => include_str!("../../data/directory.json").to_owned(),
+        "rigs.json" => include_str!("../../data/rigs.json").to_owned(),
         "activity.json" => samples().to_string(),
         "main" => head(1),
         _ => anyhow::bail!("Unexpected request"),
@@ -100,7 +101,8 @@ fn follow_the_commit_not_the_branch_and_reuse_checked_files() {
         file(url)
     })
     .unwrap();
-    assert_eq!(count.get(), 5);
+    assert_eq!(count.get(), 6);
+    assert!(db.read_index(crate::rigs::CACHE).unwrap().is_some());
     assert!(saved.cache.activity_current);
     let second = History::open(dir.path()).unwrap();
     let local = current(&second).unwrap();

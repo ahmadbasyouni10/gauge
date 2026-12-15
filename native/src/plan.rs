@@ -71,7 +71,7 @@ impl Choices {
         crate::checks::expected(self.level) as u32
     }
 
-    fn validate_context(&self) -> Result<()> {
+    pub(crate) fn validate_context(&self) -> Result<()> {
         ensure!(
             [2048, 4096, 8192, 16384, 32768].contains(&self.context),
             "Use a supported context length."

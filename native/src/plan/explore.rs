@@ -18,6 +18,7 @@ pub struct Explore {
     pub families: Families,
     pub directory: Directory,
     pub trends: Trends,
+    pub rigs: crate::rigs::Results,
     pub rows: Vec<Entry>,
     pub coding: Option<crate::compare::Comparison>,
 }
@@ -73,6 +74,7 @@ pub fn explore(
         .collect();
     let coding = crate::compare::latest(root, &machine, &library, clients)?;
     Ok(Explore {
+        rigs: crate::rigs::browse(&db, &catalog, &machine)?,
         machine,
         choices,
         cache: source.cache,

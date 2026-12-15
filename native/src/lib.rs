@@ -12,6 +12,7 @@ pub mod model;
 pub mod plan;
 pub mod process;
 pub mod report;
+pub mod rigs;
 pub mod session;
 pub mod trace;
 pub mod verdict;
