@@ -95,7 +95,7 @@ const lessons = [
         <p>For Q4_K_M, K names a block quantization family and M means Medium. The recipe can mix precisions across tensors. Four bits per parameter alone will not predict the actual file size.</p>`
     },
     takeaway: 'Keep weight format separate from cache format. A Q4 file can use a higher-precision KV cache. Test each file on the same task before estimating what quality it gives up.',
-    refs: catalog + ' · ' + link(llamaDocs('quantize'),'llama.cpp quantization'),
+    refs: catalog + ' · <a href="#concepts/trials">Compare 9B answers</a> · <a href="#concepts/repairs">Compare 9B repairs</a> · ' + link(llamaDocs('quantize'),'llama.cpp quantization'),
   },
   {
     id: 'experts', label: 'Experts', title: 'Active weights and stored weights',
@@ -158,7 +158,7 @@ const lessons = [
     takeaway: 'Divide each length by its own rate and add the seconds. This assumes constant rates and separate phases. Time to the first visible answer also depends on loading, queuing and the client. This microbenchmark does not measure that latency.',
     refs: link(timing.file,'Saved speed study') + ' · ' + date(timing.pairs[0].read.at) + ' UTC · ' + link(llamaDocs('llama-bench'),'llama-bench methodology'),
   },
-  ...evidenceLessons(book.paired, book.questions),
+  ...evidenceLessons(),
   {
     id: 'harnesses', label: 'Earlier patches', title: 'Why copying the outer array can still fail',
     intro: 'Inspect a timeline repair from the earlier two-model study. Both harnesses had to merge ranges without changing the input. Open the patch below the counts.',
@@ -180,8 +180,8 @@ const lessons = [
         <p>${stops ? stops + ' attempts exhausted the budget. ' : ''}${ungraded ? ungraded + ' finished without a grade. ' : ''}${stops || ungraded ? 'Both conditions count as unsolved.' : 'Every attempt finished within budget and received a grade.'}</p>
         ${patchEvidence(runs.find(a=>a.example))}`
     },
-    takeaway: 'Keep these 40 attempts separate. The later study added a model, changed placement requests and capped server memory. These changes prevent attributing the difference to one cause.',
-    refs: '<a href="#concepts/repairs">Compare the later study</a> · ' + link(study.file,'Earlier coding study') + ' · ' + link('coding/tasks/README.md','Held-out grading method'),
+    takeaway: 'Keep these attempts separate. The later Windows study added a model, changed placement requests and capped server memory. These changes prevent attributing the difference to one cause.',
+    refs: '<a href="#concepts/repairs">Compare the later studies</a> · ' + link(study.file,'Earlier coding study') + ' · ' + link('coding/tasks/README.md','Held-out grading method'),
   },
 ]
 
@@ -200,6 +200,7 @@ function patchEvidence(run) {
 function lesson(index) {
   const page = lessons[index]
   const next = lessons[index+1]
+  let experiment = page.studies?.[0] ?? page
   content.innerHTML = title('How models run', 'Try one change and watch what it costs in memory, time or accuracy.') + `
     <div class="split">
       ${sidebar('concepts',lessons,index)}
@@ -207,11 +208,12 @@ function lesson(index) {
         <div class="kicker">Concept ${step(index)} · ${esc(page.label)}</div>
         <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.intro)}</p>
         <div class="experiment">
-          <span class="label">${esc(page.source)}</span>${page.controls}
+          <span class="label">${esc(experiment.source)}</span>
+          ${page.studies ? select('study','Study',page.studies.map(s => s.label)) + '<div class="choices">'+experiment.controls+'</div>' : page.controls}
           <div id="result" aria-live="polite" aria-atomic="true"></div>
         </div>
         <p class="note">${esc(page.takeaway)}</p>
-        <div class="ref">${page.refs}</div>
+        <div class="ref">${experiment.refs}</div>
         <div class="pager">
           <a class="btn ghost" href="#concepts">All concepts</a>
           <a class="btn primary" href="${next ? '#concepts/'+next.id : '#review'}">${next ? next.label : 'First edits'}${svg('next')}</a>
@@ -219,6 +221,15 @@ function lesson(index) {
       </article>
     </div>`
   const panel = content.querySelector('.experiment')
+  // Replace the dependent choices before reading them. The study picker
+  // keeps focus, and no model or client carries over from the previous run.
+  const picker = panel.querySelector('#study')
+  picker?.addEventListener('input', () => {
+    experiment = page.studies[picker.selectedIndex]
+    panel.querySelector('.label').textContent = experiment.source
+    panel.querySelector('.choices').innerHTML = experiment.controls
+    content.querySelector('.ref').innerHTML = experiment.refs
+  })
   function update() {
     const params = {}
     for (const control of panel.querySelectorAll('input,select')) {
@@ -230,7 +241,7 @@ function lesson(index) {
         }
       }
     }
-    panel.querySelector('#result').innerHTML = page.render(params)
+    panel.querySelector('#result').innerHTML = experiment.render(params)
   }
   panel.addEventListener('input',update)
   const plot = panel.querySelector('.curve,.timeline')

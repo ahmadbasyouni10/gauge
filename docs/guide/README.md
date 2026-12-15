@@ -5,8 +5,9 @@ Open [the offline reader](../../Inside-Will-It-Cook.html) directly. Select a par
 ## Follow a decision
 
 - [Test this model](../../Inside-Will-It-Cook.html#test/0) follows a synthetic Deep chat test from the click to the verdict. The [desktop fixture](../../desktop/spec/checks.spec.mjs) misses two answers and skips three checks. [Retests](../../Inside-Will-It-Cook.html#concepts/retests) uses separate [planner fixtures](../../native/src/plan/tests.rs). Change the levels and timestamp order to see when a failure clears.
-- [Coding study](../../Inside-Will-It-Cook.html#coding/0) follows a controlled CLI comparison through grading, the local receipt and the assisted choice. In [Harnesses](../../Inside-Will-It-Cook.html#concepts/repairs), switch clients on the 35B and compare the paging checks. The [15 December export](../research/paired-summary.json) holds all 60 attempts. [Earlier patches](../../Inside-Will-It-Cook.html#concepts/harnesses) uses the separate [13 December study](../../web/coding-sample.mjs).
-- [Snippet](../../Inside-Will-It-Cook.html#edit/0) follows a single optional, ungraded edit. Inspect the reservation, the temporary workspace and a stop that races the reply. The reader itself starts no processes.
+- [Deep trials](../../Inside-Will-It-Cook.html#concepts/trials) shows measured answers from the [installed Windows CLI](../research/windows-checks.md) and [Linux under WSL2](../research/chat-results.md). Compare the 9B files in the same study. Skipped questions stay separate from failed answers.
+- [Coding study](../../Inside-Will-It-Cook.html#coding/0) follows the Windows comparison through grading, the local receipt and the assisted choice. In [Harnesses](../../Inside-Will-It-Cook.html#concepts/repairs), switch clients on the [Windows 35B](../research/paired-results.md) and compare paging. Then switch to [Linux](../research/linux-repairs.md) and try both 9B files with OpenCode on intervals. [Earlier patches](../../Inside-Will-It-Cook.html#concepts/harnesses) uses the separate [13 December study](../../web/coding-sample.mjs).
+- [Snippet](../../Inside-Will-It-Cook.html#edit/0) follows an ungraded edit. Inspect the reservation, temporary workspace and a stop that races the reply. The [recorded drafts](../research/coding-use.md) used the CLI. The reader starts no processes.
 
 ## Inspect the machine
 
@@ -29,7 +30,7 @@ node docs/guide/build.mjs --check
 
 - Edit [manual.mjs](manual.mjs), [instrument.mjs](instrument.mjs) or [coding.mjs](coding.mjs) when the paths change. Each excerpt names a file, unique anchor, length or end marker and optional offset. Missing or ambiguous anchors stop the build. Keep the steps in execution order and check links to numbered steps.
 - [build.mjs](build.mjs) embeds actual source lines. [examples.mjs](examples.mjs) checks the recording against the file digest, settings, byte estimates and event order. Preserve the original graph digest when replacing the shape excerpt.
-- The coding example pins the reviewed public record and checks the model files and five ordered task fingerprints. Review the data before updating its digest. Run `node --test test/paired-summary.test.mjs` to verify the arithmetic. These checks cannot authenticate a private run or regrade an edit.
+- The lessons pin the four reviewed public records. Check privacy, file identities, recipes and explanations before updating a digest. Run `node --test test/chat-summary.test.mjs test/windows-checks.test.mjs test/paired-summary.test.mjs` to verify the tables. These checks cannot authenticate a private run or regrade a reply.
 - [reader.js](reader.js) handles navigation and [drawing.js](drawing.js) projects the map. [lessons.js](lessons.js), [evidence.js](evidence.js) and [figures.js](figures.js) render the experiments. Label toy examples, measurements and estimates separately. None enters local history.
 - Inspect the generated diff. The check catches a changed excerpt, moved line, asset or example. It cannot tell whether prose still explains new behavior. Review that before committing.
 
@@ -37,6 +38,6 @@ node docs/guide/build.mjs --check
 
 Run `node docs/guide/preview.mjs` with desktop Playwright installed. Set `GAUGE_PLAYWRIGHT` to use an existing installation elsewhere. The script opens the local file offline with GPU acceleration disabled. It defaults to Edge on Windows and Playwright Chromium elsewhere. Set `GAUGE_BROWSER` for another installed Chromium channel.
 
-The checks cover keyboard navigation, source links, excerpts, all 27 retest combinations and every archived coding attempt. Screenshots go to the ignored `.review/` folder.
+The checks cover keyboard navigation, source links, excerpts, all retest combinations, every Deep trial and both rounds of each repair. Changing studies must replace the choices, measurements and source links together. Screenshots go to the ignored `.review/` folder.
 
 Check the first screen, every changed step, the example shown after opening a patch and the first-edit instructions on a narrow window. Verify the command still works from a fresh checkout. No local benchmark needs to run to browse this document.

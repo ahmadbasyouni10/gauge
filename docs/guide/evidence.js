@@ -37,11 +37,12 @@ function retests(names) {
   }
 }
 
-// This study and the Windows speed recording have different runtimes.
 // A null in the public export is an unasked question, never a failed answer.
 function chatTrials(data) {
-  const trials = data.files.flatMap(file => file.runs.map(run => ({file, run})))
-  const selected = trials.findLastIndex(({file}) => file.modelSha256 === book.variants[0].sha256)
+  const {trials} = data
+  const [q4,q5] = book.variants.slice(0,2).map(v => trials.findLast(run => run.modelSha256 === v.sha256))
+  const test = data.commit ? 'test/windows-checks.test.mjs' : 'test/chat-summary.test.mjs'
+  const findings = data.commit ? 'docs/research/windows-checks.md' : 'docs/research/chat-results.md'
   const reasons = {
     wordsOrFormat: 'Expected “tea/water”.',
     wrongCount: 'Expected 10 full packs and 5 loose cards.',
@@ -51,32 +52,37 @@ function chatTrials(data) {
   const outcome = code => code === null ? 'Skipped' : code === 'pass' ? 'Passed'
     : '<strong class="fault">Failed</strong> · '+esc(reasons[code])
   return {
-    id: 'trials', label: 'Deep trials', title: 'Which answers failed in a real test?',
-    intro: 'The walkthrough uses a synthetic result. These seven Deep tests ran on five files. Compare the two Qwen3.5 9B formats. Did the larger file fix a miss?',
-    source: 'Measured · '+date(data.dateUtc)+' UTC · '+data.gpu+' · WSL2',
-    controls: select('trial','Trial',trials.map(({file,run}) =>
-      file.title+' '+file.quant+' · '+run.atUtc.slice(11,19)),selected),
+    label: data.commit ? 'Windows · Installed CLI' : 'Linux under WSL2',
+    source: 'Measured · '+date(data.dateUtc)+' UTC · '+data.gpu+' · '+trials.length+' trials',
+    controls: select('trial','Trial',trials.map(run => {
+      const repeated = trials.some(other => other !== run && other.modelSha256 === run.modelSha256)
+      return run.title+' '+run.quant+(repeated ? ' · '+run.atUtc.slice(11,16) : '')
+    }),trials.indexOf(q4)),
     render({trial}) {
-      const {file,run} = trials[trial]
+      const run = trials[trial]
       const {grade, passed, expected} = run.verdict
       const attempted = run.outcomes.filter(code => code !== null).length
+      const lesson = run === q5 || run.modelSha256 === q4.modelSha256
+        ? `${q5.quant} adds ${size(q5.bytes-q4.bytes)} over ${q4.quant}. Both 9B files missed the same instruction and gave the wrong count.`
+        : run.outcomes[4] === 'invalidObject' ? 'The totals reply failed the JSON check. We cannot tell whether the arithmetic was right.'
+        : run.outcomes[4] === null ? 'The second miss stopped the test before it could ask for totals.'
+        : 'This file wrote fastest in this study. It missed the same two checks as both 9B files.'
       return metric(grade[0].toUpperCase()+grade.slice(1),
-        `${file.title} · ${file.quant} · ${size(file.bytes)} · ${run.atUtc.slice(11,19)} UTC`) +
+        `${run.title} · ${run.quant} · ${size(run.bytes)} · ${run.atUtc.slice(11,19)} UTC`) +
         `<p>Writing reached ${num(run.tokensPerSecond,1)} tokens/s. First output took ${num(run.firstMs)} ms. The answer checks then took ${num(run.checkMs/1000,3)} s.</p>
         <table class="attempts"><caption>${passed} of ${attempted} attempted checks passed · ${expected-attempted} skipped</caption>
         <thead><tr><th scope="col">Deep check</th><th scope="col">Outcome</th></tr></thead>
-        <tbody>${data.checks.map((name,i) => `<tr><th scope="row">${esc(name)}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
+        <tbody>${book.questions.map((name,i) => `<tr><th scope="row">${esc(name)}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
+        <p>${esc(lesson)}</p>
         <details><summary>Measured setup and file</summary>
-          <p>${esc(data.environment)} · ${esc(data.build)} · ${data.threads} threads · ${num(data.context)} tokens of context · ${esc(data.cache.toUpperCase())} cache. The loader confirmed ${file.reportedLayers} of ${file.requestedLayers} requested GPU layers.</p>
-          <p>The writing sample used ${file.promptTokens} prompt tokens and ${data.output} output tokens. The timestamp marks the end of writing. Background load is unknown.</p>
-          <p>Model SHA-256</p><pre>${esc(file.modelSha256)}</pre>
-          <p>Check the table from the repository root. The public data contains outcomes only, so this cannot regrade replies.</p><pre>node --test test/chat-summary.test.mjs</pre>
+          <p>${esc(data.environment)}${data.commit ? ' · Installed MSVC CLI '+esc(data.commit.slice(0,7)) : ''} · ${esc(data.build)} · ${data.threads} threads · ${num(data.context)} tokens of context · ${esc(data.cache.toUpperCase())} cache. The loader confirmed ${run.reportedLayers} of ${run.requestedLayers} requested GPU layers.</p>
+          <p>The writing sample used ${run.promptTokens} prompt tokens and ${data.output} output tokens. The timestamp marks the end of writing. Background load is unknown.</p>
+          <p>${link(book.catalogFile,'Catalog file size')} matched by SHA-256</p><pre>${esc(run.modelSha256)}</pre>
+          <p>Check the table from the repository root. The export omits replies, so this cannot regrade them.</p><pre>node --test ${test}</pre>
         </details>`
     },
-    takeaway: 'Deep requires six passes. Every run stopped after two misses. None reached “Find two records”, so retrieval remains untested. The Windows replay is a separate speed test.',
-    refs: '<a href="#test/16">Stopping rule</a> · <a href="#concepts/replay">Windows replay</a> · ' +
-      link(data.file,'Public measurements')+' · '+link('docs/research/chat-results.md','Findings')+' · '+
-      link('test/chat-summary.test.mjs','Validation code'),
+    refs: '<a href="#test/16">Stopping rule</a> · <a href="#concepts/quant">Weight formats</a> · ' +
+      link(data.file,'Public measurements')+' · '+link(findings,'Findings')+' · '+link(test,'Validation code'),
   }
 }
 
@@ -84,7 +90,10 @@ function repairs(data) {
   const clients = {opencode: 'OpenCode', aider: 'Aider'}
   const names = {intervals:'Merge intervals', lru:'Expire cache entries', pages:'Sync pages',
     pool:'Cancel queued work', csv:'Parse streamed CSV'}
-  const { policy, runtime, hardware, models, tasks } = data
+  const { policy, runtime, hardware, models, tasks, windows } = data
+  const settings = windows
+    ? `A browser was open. The ${runtime.workingSetMiB/1024} GiB server working set limit could cause disk rereads.`
+    : 'No server working set cap. WSL2 could not see Windows foreground apps. A browser check overlapped some Q5 attempts.'
   const seconds = ms => num(ms/1000,1)+' s'
   const records = data.results.map(pair => {
     const problems = tasks.map(task => {
@@ -100,7 +109,7 @@ function repairs(data) {
     return { model:pair.model, client:pair.client, problems,
       both:problems.filter(p => p.tries.every(t => t.solved)).length,
       solved:tries.length-misses.length, count:tries.length,
-      median:(times[4]+times[5])/2, total:times.reduce((a,b) => a+b),
+      median:(times[times.length/2-1]+times[times.length/2])/2, total:times.reduce((a,b) => a+b),
       lost:misses.reduce((ms,t) => ms+t.ms,0) }
   })
   const best = records.toSorted((a,b) => b.both-a.both || b.solved-a.solved || a.total-b.total)[0]
@@ -109,43 +118,64 @@ function repairs(data) {
   const missed = cases.flatMap(p => p.tries.filter(t =>
     t.visible === p.task.public && t.hidden < p.task.heldOut)).length
 
+  const stops = {tokenLimit:'Token limit', budget:'Budget spent', truncated:'Cut off', syntaxError:'Syntax error'}
   function outcome(t, task) {
-    const limit = t.state === 'tokenLimit'
-    const label = limit ? 'Token limit' : t.state === 'unchanged' ? 'No edit' : t.solved ? 'Solved' : 'Missed'
-    const score = limit ? 'Ungraded' :
+    const label = stops[t.state] || (t.state === 'unchanged' ? 'No edit' : t.solved ? 'Solved' : 'Missed')
+    const score = stops[t.state] ? 'Ungraded' :
       `${t.visible}/${task.public}<span class="sr-only"> visible</span> · ${t.hidden}/${task.heldOut}<span class="sr-only"> held out</span>`
     return `<td><div><strong>${label}</strong><span>${score}</span><span>${seconds(t.ms)}</span></div></td>`
   }
+  function comparison({model,client}) {
+    if (model === 'q4-35') return 'Both clients passed every visible paging check. Aider finished sooner but missed one hidden case each round.'
+    if (model === 'gemma4-e4') return client === 'aider'
+      ? 'Aider fixed the cache twice. On paging it retried when the flag was “yes”. The task required the Boolean true.'
+      : 'Both cache edits failed to parse. Switch to Aider to see the same file solve this repair twice.'
+    if (model === 'q25-coder') return 'OpenCode left every starter unchanged. Aider changed the files, but every edit missed a hidden check.'
+    if (model === 'q35-4') return 'Switch clients on intervals. OpenCode passed the visible checks but still missed a hidden case.'
+    if (windows) return 'OpenCode fixed intervals twice. It reached the token limit on queue cancellation and CSV in both rounds.'
+    return client === 'opencode'
+      ? 'Frozen, unsorted input separated the 9B files on intervals. Q4_K_M passed twice. Q5_K_M missed twice. One case cannot rank formats in general.'
+      : 'Neither 9B file solved a repair with Aider. Try both with OpenCode on intervals.'
+  }
   return {
-    id: 'repairs', label: 'Harnesses', title: 'Which pair would you try first?',
-    intro: 'A harness chooses the prompt, tools and edit format. Switch the 35B from OpenCode to Aider. What changes on the paging task?',
-    source: 'RTX 3060 · '+date(data.dateUtc)+' UTC · Measured',
-    controls: select('file','Model',models.map(m=>m.title),models.findIndex(m=>m.id===best.model)) +
-      select('tool','Harness',Object.values(clients)),
+    label: windows ? 'Windows + WSL2' : 'Linux under WSL2',
+    source: 'Measured · '+date(data.dateUtc)+' UTC · '+hardware.gpu+' · '+records.length+' pairs',
+    controls: select('file','Model file',models.map(m=>m.title+' '+m.quant),models.findIndex(m=>m.id===best.model)) +
+      select('tool','Harness',Object.values(clients),Object.keys(clients).indexOf(best.client)),
     render({file,tool}) {
       const model = models[file], client = Object.keys(clients)[tool]
       const r = records.find(pair => pair.model === model.id && pair.client === client)
       const unattended = r.solved < r.count ? 'Cooked' : r.median <= 60_000 ? 'Cooking' : 'Simmering'
       return metric(r.both+' / '+tasks.length+' fixed twice', r.solved+' / '+r.count+' attempts solved · '+seconds(r.median)+' median') +
         `<p><strong>${r === best ? 'First for assisted repairs. ' : ''}${unattended} for unattended work.</strong> Misses took <span class="unit">${seconds(r.lost)}</span> of <span class="unit">${seconds(r.total)}</span>.</p>
-        <table class="attempts"><caption>Checks passed · Visible · Held out</caption>
+        <p>${esc(comparison(r))}</p>
+        <table class="attempts"><caption>Checks passed · Visible · Hidden</caption>
         <thead><tr><th scope="col">Repair</th><th scope="col">Round 1</th><th scope="col">Round 2</th></tr></thead>
         <tbody>${r.problems.map(({task,tries}) => `<tr data-task="${task.id}"><th scope="row">${names[task.id]}</th>${tries.map(t=>outcome(t,task)).join('')}</tr>`).join('')}</tbody></table>
-        <p>A solve needs a changed file and every check passing. Across six pairs, ${missed} of ${visible.length} attempts that passed all visible checks failed a held-out case.</p>
+        <p>In this study, ${missed} of ${visible.length} attempts that passed all visible checks failed a hidden case. A solve requires an edit and every check passing. Ungraded attempts count as losses.</p>
         <details><summary>Measured setup · ${esc(model.quant)} · ${clients[client]} ${esc(data.clients[client])}</summary>
           <p>${esc(model.title)} ${esc(model.quant)} · ${model.gpuLayers} GPU layers.${model.cpuExpertLayers ? ' The recipe requested CPU placement for experts in '+model.cpuExpertLayers+' layers. The loader did not confirm individual experts.' : ''} ${client === 'opencode' ? 'OpenCode used Build mode with file tools.' : 'Aider rewrote whole files.'}</p>
-          <p>${esc(hardware.environment)} · ${esc(hardware.gpu)} · Driver ${esc(hardware.driver)} · Browser open. llama.cpp ${esc(runtime.build)}, ${runtime.threads} threads, ${num(runtime.context)} tokens of context, ${esc(runtime.cache.toUpperCase())} cache. The ${runtime.workingSetMiB/1024} GiB server memory limit could cause disk rereads.</p>
-          <p>Each attempt had ${policy.maxCalls} calls, ${num(policy.maxGeneratedTokens)} output tokens and ${policy.maxSeconds} seconds. Temperature ${policy.temperature}, seed ${policy.seed}. Client time includes retries and losses. Verification, loading and grading are separate.</p>
+          <p>${esc(hardware.environment)} · Driver ${esc(hardware.driver)} · llama.cpp ${esc(runtime.build)} · CUDA ${esc(runtime.cuda)} · ${runtime.threads} threads · ${num(runtime.context)} tokens of context · ${esc(runtime.cache.toUpperCase())} cache. ${settings}</p>
+          <p>Each attempt allowed up to ${policy.maxCalls} calls, ${num(policy.maxGeneratedTokens)} output tokens and ${policy.maxSeconds} seconds. Temperature ${policy.temperature}, seed ${policy.seed}. Client time includes retries and losses. Verification, loading and grading are separate.</p>
           <p>File SHA-256 in load order</p><pre>${model.sha256.join('\n')}</pre>
-          <p>Gauge ${esc(data.gauge.revision.slice(0,7))} · ${link('docs/research/coding-protocol.md','Protocol')} · ${link('coding/tasks/README.md','Task definitions')} · ${link('coding/README.md','Run a comparison')} · ${link('coding/INSTALL.md','Install the isolated clients')}</p>
+          <p>Gauge ${esc(data.revision.slice(0,7))} · ${link(data.recipe,'Recipe')} · ${link('docs/research/coding-protocol.md','Protocol')} · ${link('coding/tasks/README.md','Tasks')} · ${link('coding/README.md','Run a comparison')} · ${link('coding/INSTALL.md','Client setup')} · ${link('docs/research/coding-use.md','CLI drafts')}</p>
         </details>`
     },
-    takeaway: 'Assisted work favors repairs solved twice, then total solves. Unattended work requires a perfect record. Five fixed problems cannot predict success on your own code.',
-    refs: '<a href="#coding/0">Trace the study</a> · <a href="#edit/0">Trace an optional edit</a> · ' +
-      link(data.file,'Public measurements') + ' · ' + link('docs/research/paired-results.md','Findings')
+    refs: '<a href="#coding/0">Trace the Windows study</a> · <a href="#edit/0">Trace an edit</a> · ' +
+      link(data.file,'Public measurements') + ' · ' + link(windows ? 'docs/research/paired-results.md' : 'docs/research/linux-repairs.md','Findings')
   }
 }
 
-function evidenceLessons(data, names) {
-  return [chatTrials(book.chat), retests(names), repairs(data)]
+function evidenceLessons() {
+  return [{
+    id: 'trials', label: 'Deep trials', title: 'Which answers failed in a real test?',
+    intro: 'The walkthrough uses a synthetic result. Try both Qwen3.5 9B formats in one measured study. Did the larger file fix a miss?',
+    studies: book.chat.map(chatTrials),
+    takeaway: 'Deep requires six passes. Every run stopped after two misses, before “Find two records”. Retrieval remains untested. With background load unknown, the timings cannot tell us which operating system was faster.'
+  }, retests(book.questions), {
+    id: 'repairs', label: 'Harnesses', title: 'Which pair would you try first?',
+    intro: 'A harness controls the prompt and tools. OpenCode can edit in steps. Aider asks for whole files. Switch clients on one file, then compare both 9B formats with OpenCode on Linux.',
+    studies: book.paired.map(repairs),
+    takeaway: 'Assisted work favors repairs solved twice, then total solves. Unattended work requires a perfect record. Keep the studies separate. The files, runtime and memory limits changed.'
+  }]
 }

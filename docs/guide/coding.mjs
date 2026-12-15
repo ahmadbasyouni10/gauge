@@ -10,8 +10,8 @@ export function codingPaths(excerpt) {
   const edit = 'native/src/compare/edit.rs'
   const coding = [
     {
-      id: 'plan', title: 'Compare six pairs on five repairs',
-      what: 'Three model files, two clients, five JavaScript problems. Each pair tries each problem twice. The recipe below sets the workload.',
+      id: 'plan', title: 'Start with the Windows recipe',
+      what: 'Each client tries each JavaScript problem twice per model file. The Windows runtime serves both clients in WSL2.',
       snippet: excerpt('coding/compare.example.json', '"rounds":', '  ]'),
       note: '“gauge compare --recipe coding/compare.example.json” previews the workload. The recorded Windows study also used --working-set-mib 11264 and --allow-mapped. A preview saves no flags and starts no study.',
       deeper: {label: 'What did the Windows study require?', sections: [
@@ -20,7 +20,7 @@ export function codingPaths(excerpt) {
         {text: 'The 11 GiB limit applies to the server’s resident pages. It excludes GPU allocations. Allowing mapped experts above the ordinary estimate can cause disk rereads or exhaust memory. Both flags need a fresh decision at execution.', snippet: excerpt(compare, '/// Explicitly allow a mapped expert', 'working_set_mib: Option<u32>')}
       ]},
       why: 'The client controls the prompt, tools and edit format. Changing the client changes what the model can do.',
-      link: ['#concepts/repairs', 'Inspect the 60 recorded attempts']
+      link: ['#concepts/repairs', 'Inspect the Windows and Linux studies']
     },
     {
       id: 'runtime', title: 'Reverse the order in round two',
@@ -42,14 +42,15 @@ export function codingPaths(excerpt) {
       why: 'Parts of the starter already work. A few passing tests could reward a client that changed nothing.',
       deeper: {label: 'What the grader can establish', sections: [
         {text: 'The fixture and visible checks enter the client sandbox. The grader gets the submitted files in a separate directory.', snippet: excerpt('coding/isolate.sh', 'if [[ $mode = grade ]]', 'sandbox+=(--ro-bind "$1/fixture"')},
-        {text: 'The runner supplies both suites after submission. Candidate JavaScript executes alongside the checks, so a passing record still merits review.', snippet: excerpt(runner, "await writeFile(join(gradeDir, 'public.mjs')", 'const { log, ...score } = grade(')}
+        {text: 'The runner supplies both suites after submission. Candidate JavaScript executes alongside the checks, so a passing record still merits review.', snippet: excerpt(runner, "await writeFile(join(gradeDir, 'public.mjs')", 'const { log, ...score } = grade(')},
+        {text: 'Sorting the input in place fails here. In the separate Linux study, OpenCode passed this case with Qwen3.5 9B Q4_K_M and missed it with Q5_K_M.', snippet: excerpt('coding/tasks/intervals/hidden.mjs', 'frozen input works even when unsorted', 4)}
       ]}
     },
     {
       id: 'archive', title: 'Tie a study to this computer',
       what: 'Rust checks the final report against the recipe. A local receipt records the computer, runtime, protocol digest and observed blocks.',
       snippet: excerpt(compare, 'save(folder, "conditions.json"', 'History::open(self.root)?.save_study'),
-      note: '“gauge studies” lists reports. Imported JSON has no local receipt. The public summary in this guide never enters the app.',
+      note: '“gauge studies” lists reports. Imported JSON has no local receipt. The guide’s public summaries never enter the app.',
       why: 'Matching file names cannot establish where a study ran. Even the local receipt can detect only some inconsistencies.',
       deeper: {label: 'When Home shows Coding', sections: [
         {text: 'The worker pairs the report digest with actual settings and observed blocks.', snippet: excerpt(compare, 'self.recipe.confirm(', 'protocol: adapter.protocol.clone()')},
@@ -59,7 +60,7 @@ export function codingPaths(excerpt) {
     },
     {
       id: 'plan', title: 'Choose a pair for assisted repairs',
-      what: 'Count repairs solved every round, then total solves. On the RTX 3060, Qwen4 35B A3B with OpenCode solved three twice. Aider with that file solved two twice.',
+      what: 'Count repairs solved every round, then total solves. On Windows, Qwen4 35B A3B IQ3_XXS solved one more repair with OpenCode than with Aider.',
       snippet: excerpt(advice, 'let correctness =', 'let best ='),
       note: 'Total time can break a tie only when the same kinds of apps are open. No winner if the tie stands or every attempt fails.',
       why: 'One paging check separated these clients. Aider finished sooner but missed that held-out check both times. Speed could not erase the miss.',
@@ -70,7 +71,7 @@ export function codingPaths(excerpt) {
     },
     {
       id: 'verdict', title: 'Why the best pair still earned Cooked',
-      what: 'Qwen4 35B A3B with OpenCode solved six of ten attempts. It missed queue cancellation and streamed CSV twice each. Those misses cost 131.9 seconds.',
+      what: 'The Windows pick missed queue cancellation and streamed CSV in both rounds. The Linux study had a different lineup and no server memory cap. Its pick, Gemma 4 E4B Q4_K_M with Aider, also missed paging.',
       snippet: excerpt(advice, '*grade = if row.solved', '};'),
       note: 'Unattended work requires every attempt. With a perfect record, a median of at most 60 seconds earns Cooking. A longer median earns Simmering.',
       why: 'The assisted choice assumes someone will review the edit. Five repeated problems cannot predict success on your repository.',
@@ -144,6 +145,10 @@ export function codingPaths(excerpt) {
       snippet: excerpt(form, 'const line = document.createElement(mark)', 'add(right.slice(start,'),
       note: 'For the example, check that [0, false, "", null, undefined] becomes [0, false, ""]. Run your own checks before keeping an edit.',
       why: 'The client’s measured success belongs to five fixed problems. A readable suggestion can still be wrong.',
+      deeper: {label: 'Which clients returned drafts?', sections: [{
+        text: 'On 15 December 2026 the installed Windows MSVC CLI (d7e495b) returned a draft with Qwen4 35B A3B IQ3_XXS and OpenCode. The Linux CLI (4d2c145) used Gemma 4 E4B Q4_K_M and Aider. Both drafts stayed ungraded and unapplied. These runs exercised the command line only.',
+        snippet: excerpt(edit, 'let proposal = clients.suggest(', 2)
+      }]},
       link: ['#coding/0', 'See how the pair was chosen']
     }
   ]

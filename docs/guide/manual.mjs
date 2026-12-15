@@ -379,7 +379,7 @@ export function manual(excerpt, example) {
         {text: 'The browser test supplies the Deep result. Its assertions cover both failed names, three skips and the action.', snippet: excerpt('desktop/spec/checks.spec.mjs', "checked('cooked','deep'))", 'getAttribute(\'data-action\')')},
         {text: 'For the separate recording, the desktop divides the reply length by the measured rate. This assumes a steady pace.', snippet: excerpt('desktop/src/format.ts', 'export function writing(', 4)}
       ]},
-      link: ['#concepts/trials', 'Inspect seven measured Deep tests']
+      link: ['#concepts/trials', 'Inspect Deep trials on Windows and Linux']
     }
   ]
 
