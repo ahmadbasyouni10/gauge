@@ -415,6 +415,8 @@ fn auto_prices_the_available_processor_before_ranking_and_never_moves_an_authori
     assert!(auto.fits > 0);
     assert_eq!(auto.projection.auto, 0);
     assert_eq!(auto.projection.points.len(), 1);
+    assert_eq!(auto.projection.gpu.as_ref(), Some(&pc.gpus[0].name));
+    assert_eq!(auto.projection.points[0].gpu_needed, 0);
     let pinned = Choices {
         selected: Some(auto.setup.model.id.clone()),
         ..Choices::default()

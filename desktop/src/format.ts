@@ -86,6 +86,17 @@ export function graphicsBlocked(reason: Setup['blocked']) {
   }
 }
 
+export function graphicsDetail(issue: string | null | undefined) {
+  switch (issue) {
+    case 'libvulkan.so.1': return 'Missing libvulkan.so.1. On Ubuntu, check the libvulkan1 package and the driver for your card.'
+    case 'libcuda.so.1': return 'Missing libcuda.so.1. Check the NVIDIA driver. In WSL, check the Windows driver and Linux library paths.'
+    case 'vcRuntime': return 'The graphics engine requires the Microsoft Visual C++ v14 runtime. The included processor engine works without it.'
+    case 'vulkanDriver': return 'The graphics engine needs a Vulkan driver. Check for a driver update from the graphics card maker.'
+    case 'cudaDriver': return 'The graphics engine needs the NVIDIA driver. Check for a driver update from NVIDIA.'
+    default: return ''
+  }
+}
+
 export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
@@ -138,6 +149,7 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
 export function reason(home: Home): string {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
+  if (s.graphicsIssue) return `It should fit in about ${size(s.ramNeeded)} of system memory. Gauge can’t use the graphics card here, so replies may be slower.`
   if (s.bundledCpu) return `It should fit in about ${size(s.ramNeeded)} of system memory. The processor test uses the engine included in the app.`
   if (m.unified) return `It should fit in shared memory, leaving about ${size((m.ramAvailable ?? 0) - s.ramNeeded)} for your other apps.`
   if (!gpu || !s.layers) {

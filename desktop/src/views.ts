@@ -200,7 +200,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : exhausted ? `Local ${job}`
     : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
-    : h.choices.layers === 0 ? 'On your processor' : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
+    : (h.choices.layers === 0 || s.graphicsIssue) && !next ? 'On your processor' : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
       !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
   const scope = !chat && (repeat || s.failedChecks || tooSlow || checkSpeed || h.choices.selected || repair || error) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
@@ -272,7 +272,7 @@ function stageName(job: Status, xray: boolean, copy: boolean) {
   return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
     device: 'Checking the engine',
-    file: 'Downloading the model', verify: copy ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
+    file: 'Downloading the model', verify: copy && job.fraction !== null ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',

@@ -43,11 +43,17 @@ impl Projection {
         evidence: &Archive<'_>,
     ) -> Self {
         let file = &setup.model;
+        // The sensor can report heat and memory even if the engine is
+        // missing a driver. Preserve the readings without offering layers.
         let device = adapter(m).filter(|_| {
-            setup.graphics_issue.is_none()
-                && !setup.package.as_ref().is_some_and(|p| p.processor_only)
+            setup.graphics_issue.is_some()
+                || !setup.package.as_ref().is_some_and(|p| p.processor_only)
         });
-        let max = device.map_or(0, |_| file.layers + 1);
+        let max = if device.is_some() && setup.graphics_issue.is_none() {
+            file.layers + 1
+        } else {
+            0
+        };
         let points = (0..=max)
             .map(|layers| {
                 let mut s = placement(m, file, c, Some(layers));

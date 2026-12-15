@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { allowance, blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
+import { allowance, blocked, device, duration, esc, graphicsDetail, number, placementNote, rate, size, time, writing } from './format.js'
 import type { Home, Run } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
 
@@ -42,6 +42,7 @@ export function details(h: Home) {
   const model = s.model
   const transfer = s.modelBytes + s.runtimeBytes
   const engine = !s.runtimeId ? 'Unavailable' : s.bundledCpu ? 'Included CPU engine' : s.runtimeId
+  const driver = graphicsDetail(s.graphicsIssue ?? s.blocked)
   const space = s.runtimeId ? allowance(s.diskNeeded) : 'Unknown'
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const duration = estimate(s,h.choices.level,h.machine,checkedRun(h))
@@ -52,8 +53,7 @@ export function details(h: Home) {
       : 'Your processor will run the model using system memory.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
     <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
-    ${s.blocked === 'libvulkan.so.1' ? '<p>Missing libvulkan.so.1. On Ubuntu, check the libvulkan1 package and the driver for your card.</p>' :
-      s.blocked === 'libcuda.so.1' ? '<p>Missing libcuda.so.1. Check the NVIDIA driver. In WSL, check the Windows driver and Linux library paths.</p>' : ''}
+    ${driver ? `<p>${driver}</p>` : ''}
     ${writingComparison(h)}
     ${rows([
       ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],

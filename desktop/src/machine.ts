@@ -42,6 +42,7 @@ function slider(h: Home) {
   if (!max || h.machine.unified) return `<div class="no-split">
     <h2>${h.machine.unified ? 'One shared pool' : 'Using the processor'}</h2>
     <p>${h.machine.unified ? 'The processor and graphics chip use the same memory. Moving layers won’t free a second pool.'
+      : h.setup.graphicsIssue ? 'The graphics card reports its memory, but the engine can’t use it. See Setup details on Home.'
       : 'No separate graphics memory is available to split this model across.'}</p>
   </div>`
   return `<div class="split">
@@ -203,7 +204,8 @@ export class Inspector {
       : p.blocked ? !this.range ? 'Close apps or choose a smaller file.' : !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
       ? 'Move toward the processor.' : 'Move toward the GPU.'
       : speed ? `${speed.measured ? 'Measured' : 'Estimated'} · ${time(speed.when, true)}`
-        : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.' : 'Test this split to measure it.'
+        : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
+        : this.range ? 'Test this split to measure it.' : 'Test this setup to measure it.'
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked
     const measured = p.measurement && h.history.find(r=>r.id === p.measurement)

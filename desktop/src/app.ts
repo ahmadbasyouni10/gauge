@@ -595,7 +595,8 @@ async function poll(turn: number, job: Job, observed?: Status) {
         if (view === 'chat') {
           displayed = state.stage
           show('test', working(home, state, job))
-        } else if (state.stage !== displayed) {
+        } else if (state.stage !== displayed ||
+            (state.stage === 'verify' && (state.fraction !== null) !== root.querySelector('progress')?.hasAttribute('value'))) {
           displayed = state.stage
           root.innerHTML = working(home, state, job)
           announce.textContent = root.querySelector('h1')?.textContent || ''

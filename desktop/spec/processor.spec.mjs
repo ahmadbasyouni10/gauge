@@ -24,6 +24,52 @@ async function processor(page,blocked=null) {
 
 const commands = (page,name)=>page.evaluate(name=>window.commands.filter(c=>c.name===name).map(c=>c.args),name)
 
+test('Auto can quote the processor and show sensor readings without offering GPU layers',async t=>{
+  const data = fixture()
+  data.machine.platform = 'linux'
+  Object.assign(data.setup,{backend:'cpu',layers:0,gpu:null,gpuNeeded:0,ramNeeded:6500000000,
+    loadingRam:null,runtimeId:'fixture-cpu',runtimeBytes:0,last:null,graphicsIssue:'libcuda.so.1'})
+  const {model,ramNeeded,reserveRam} = data.setup
+  data.projection = {auto:0,backend:'cuda',gpu:data.machine.gpus[0].name,
+    files:[{...model,bytes:model.files.reduce((sum,file)=>sum+file.bytes,0)}],
+    points:[{gpuNeeded:0,ramNeeded,reserveGpu:0,reserveRam,blocked:null,measurement:null}]}
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  assert.equal(await action('test').innerText(),'Test this model')
+  assert.match(await page.locator('.decision .kicker').innerText(),/on your processor/i)
+  assert.match(await page.locator('.decision .reason').innerText(),/can’t use the graphics card/)
+  assert.equal(await action('processor').count(),0)
+  await capture('processor-auto-fixture')
+  await action('setup').press('Enter')
+  assert.match(await page.getByRole('dialog').innerText(),/libcuda\.so\.1/)
+  await capture('processor-details-fixture')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('.inspector').waitFor()
+  assert.equal(await page.locator('#layers').count(),0)
+  assert.match(await page.locator('.no-split').innerText(),/engine can’t use it/)
+  assert.match(await page.locator('.inspector').innerText(),/3060/)
+  await capture('processor-inspect-fixture')
+  await page.locator('[data-mode="live"]').press('Enter')
+  assert.match(await page.locator('.inspector').innerText(),/3060/)
+  await capture('processor-live-fixture')
+  assert.equal((await commands(page,'start')).length,0)
+})
+
+test('checking existing parts and copying them have different progress even if the probe finished between polls',async t=>{
+  const data = fixture()
+  data.setup.localCopyBytes = 1234567
+  const {page,action,close} = await open(browser,{data})
+  t.after(close)
+  await action('test').press('Enter')
+  await page.evaluate(()=>{window.stage = {stage:'verify',fraction:null}})
+  await page.getByRole('heading',{name:'Checking file integrity'}).waitFor()
+  assert.equal(await page.locator('progress').getAttribute('value'),null)
+  await page.evaluate(()=>{window.stage = {stage:'verify',fraction:0.6}})
+  await page.getByRole('heading',{name:'Copying and checking files'}).waitFor()
+  assert.equal(await page.locator('progress').getAttribute('value'),'0.6')
+})
+
 test('the driver block offers the same file at a fresh price without starting it',async t=>{
   const {page,action,capture} = await visit(t,'libcuda.so.1')
   const check = action('processor')
