@@ -141,6 +141,25 @@ pub(crate) async fn browse(
 }
 
 #[tauri::command]
+pub(crate) async fn preview_rig(
+    app: State<'_, Desktop>,
+    id: String,
+) -> Result<gauge_local::rigs::Preview, String> {
+    let dir = app.profile.clone()?;
+    if app.smoke != Smoke::Off {
+        return Err("Test profiles cannot share results.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        gauge_local::rigs::preview(&dir, &id).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "Could not read this test.".to_string())?
+}
+
+// Opening the form is a separate user action. Never put a report in the URL.
+const FORM: &str = "https://github.com/ahmadbasyouni10/gauge/issues/new?template=rig.yml";
+
+#[tauri::command]
 pub(crate) async fn open_source(app: State<'_, Desktop>, url: String) -> Result<(), String> {
     let dir = app.profile.clone()?;
     if app.smoke != Smoke::Off || url.len() > 640 {
@@ -150,7 +169,7 @@ pub(crate) async fn open_source(app: State<'_, Desktop>, url: String) -> Result<
         let snapshot = History::open(&dir)
             .and_then(|db| index::current(&db))
             .map_err(|e| e.to_string())?;
-        if !snapshot.reviewed.contains_link(&url) {
+        if url != FORM && !snapshot.reviewed.contains_link(&url) {
             return Err("The source list changed. Reopen Explore.".into());
         }
         open::that_detached(&url)
