@@ -458,12 +458,12 @@ fn select(
     plans: Vec<Setup>,
 ) -> Result<Home> {
     let evidence::Snapshot {
-        recent: mut history,
-        mut older_speed,
+        page,
+        older_speed,
         selected: mut proofs,
         mut chat,
     } = evidence::read(history, &machine, &plans, choices.evidence_level())?;
-    let evidence = evidence::Archive::new(history.iter().chain(older_speed.values()), &machine);
+    let evidence = evidence::Archive::new(&page, &older_speed, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
     let mut ruled_out_chat = 0;
@@ -506,18 +506,19 @@ fn select(
     // Keep the history page bounded and every decision inspectable by ID.
     let failure = chat.remove(&setup.model.id).filter(failed);
     let chat_failure_id = failure.as_ref().map(|r| r.id.clone());
+    let mut history = page.recent;
     let recent = history.len();
     for proof in proofs
-        .remove(&setup.model.id)
+        .get(&setup.model.id)
         .into_iter()
-        .chain(failure)
-        .chain(local)
-        .chain(older_speed.remove(&setup.model.id))
-        .chain(peer_id.and_then(|id| proofs.remove(id)))
-        .chain(peer_id.and_then(|id| older_speed.remove(id)))
+        .chain(failure.as_ref())
+        .chain(local.as_ref())
+        .chain(setup.last.as_ref())
+        .chain(peer_id.and_then(|id| proofs.get(id)))
+        .chain(peer_id.and_then(|id| older_speed.get(id)))
     {
         if !history.iter().any(|r| r.id == proof.id) {
-            history.push(proof);
+            history.push(proof.clone());
         }
     }
     history[recent..].sort_unstable_by(|a, b| (b.at, &b.id).cmp(&(a.at, &a.id)));

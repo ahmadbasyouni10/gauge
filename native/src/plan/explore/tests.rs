@@ -99,6 +99,32 @@ fn latest_json_does_not_replace_the_unresolved_chat_failure() {
 }
 
 #[test]
+fn archived_speed_only_file_keeps_its_latest_measurement_without_answers() {
+    let (m, s) = fixture();
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let mut speed = trial(&m, &s, 1, Level::Quick, &[]);
+    speed.checks.clear();
+    speed.check_level = None;
+    db.store(&speed).unwrap();
+    speed.id = "later".into();
+    speed.at = 2;
+    speed.apps.push("browser".into());
+    db.store(&speed).unwrap();
+    speed.identity.push('0');
+    for at in 3..=502 {
+        speed.at = at;
+        speed.id = format!("other-{at}");
+        db.store(&speed).unwrap();
+    }
+    let entry = file(&db, &m, &s);
+    assert_eq!(entry.setup.last.unwrap().id, "later");
+    assert!(entry.setup.timing.is_none());
+    assert!(entry.answer.is_none() && entry.focused.is_none());
+    assert!(!entry.ruled_out && entry.task_runs.is_empty());
+}
+
+#[test]
 fn early_stop_keeps_only_real_attempts_even_beyond_the_history_page() {
     let (m, s) = fixture();
     let root = tempfile::tempdir().unwrap();

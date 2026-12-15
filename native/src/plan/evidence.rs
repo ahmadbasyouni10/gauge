@@ -2,6 +2,7 @@
 //! A speed measurement cannot override a known failure.
 use super::{History, Machine, Priority, Run, Setup, adapter};
 use crate::checks::{self, Level};
+use crate::history::Page;
 use crate::verdict::{
     Grade, MIN_RATE, OUTPUT, Reason, Verdict, WRITING, assess, complete_sample, placement_matches,
     timing,
@@ -15,25 +16,41 @@ use std::{
 /// Simulations and study quotes supply rows directly. Only a saved history
 /// can have checks beyond the visible page.
 pub(crate) trait Source {
-    fn page(self, older: impl FnMut(Run)) -> Result<Vec<Run>>;
+    fn page(
+        self,
+        machine: &Machine,
+        setups: &HashMap<String, &Setup>,
+        older: impl FnMut(Run),
+    ) -> Result<Page>;
 }
 
 impl Source for &History {
-    fn page(self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
-        self.for_plan(older)
+    fn page(
+        self,
+        machine: &Machine,
+        setups: &HashMap<String, &Setup>,
+        older: impl FnMut(Run),
+    ) -> Result<Page> {
+        let files = setups
+            .iter()
+            .map(|(k, s)| (k.as_str(), s.model.quant.as_str()));
+        self.for_plan(machine, files, older)
     }
 }
 
 impl Source for Vec<Run> {
-    fn page(self, _: impl FnMut(Run)) -> Result<Vec<Run>> {
-        Ok(self)
+    fn page(self, _: &Machine, _: &HashMap<String, &Setup>, _: impl FnMut(Run)) -> Result<Page> {
+        Ok(Page {
+            recent: self,
+            ..Page::default()
+        })
     }
 }
 
 /// A three-question extraction test and a Quick chat test have the same
 /// length. Only a retest of the same job can change its decision.
 pub(super) struct Snapshot {
-    pub recent: Vec<Run>,
+    pub page: Page,
     pub older_speed: HashMap<String, Run>,
     pub selected: HashMap<String, Run>,
     /// Keep the chat decision visible alongside a narrower test.
@@ -89,13 +106,13 @@ pub(super) fn read_with_checks(
     };
     // The archive is newest first. Keep just the latest comparable sample
     // per file, and only if the visible page doesn't already have one.
-    let recent = source.page(|r| {
+    let page = source.page(machine, &setups, |r| {
         inspect(&r);
         if let Some(s) = speed_for(&r) {
             older_speed.entry(s.model.id.clone()).or_insert(r);
         }
     })?;
-    for run in &recent {
+    for run in &page.recent {
         inspect(run);
         if !older_speed.is_empty()
             && let Some(s) = speed_for(run)
@@ -115,7 +132,7 @@ pub(super) fn read_with_checks(
         (decisions(focused, level), decisions(answers, Level::Quick))
     };
     Ok(Snapshot {
-        recent,
+        page,
         older_speed,
         selected,
         chat,
@@ -163,7 +180,10 @@ impl Answers {
     }
 }
 
-pub(super) struct Archive<'a>(HashMap<&'a str, Vec<&'a Run>>);
+pub(super) struct Archive<'a> {
+    records: HashMap<&'a str, Vec<&'a Run>>,
+    fallback: &'a HashMap<String, Run>,
+}
 
 fn comparable(r: &Run, setup: &Setup, m: &Machine) -> bool {
     r.depth == 0
@@ -176,23 +196,25 @@ fn comparable(r: &Run, setup: &Setup, m: &Machine) -> bool {
 }
 
 impl<'a> Archive<'a> {
-    pub(super) fn new(records: impl IntoIterator<Item = &'a Run>, machine: &Machine) -> Self {
-        let mut index = Self(HashMap::new());
-        for run in records {
-            if matches!(run.method.as_str(), WRITING | "llama-bench")
-                && run.depth == 0
-                && run.on(machine)
-                && run.decode.is_finite()
-                && run.decode > 0.0
-            {
-                index.0.entry(&run.identity).or_default().push(run);
+    pub(super) fn new(
+        page: &'a Page,
+        older_speed: &'a HashMap<String, Run>,
+        machine: &Machine,
+    ) -> Self {
+        let mut index = Self {
+            records: HashMap::new(),
+            fallback: &page.fallback,
+        };
+        for run in page.recent.iter().chain(older_speed.values()) {
+            if run.baseline_on(machine) {
+                index.records.entry(&run.identity).or_default().push(run);
             }
         }
         index
     }
 
     pub(super) fn matches(&self, setup: &Setup, m: &Machine) -> impl Iterator<Item = &'a Run> {
-        self.0
+        self.records
             .get(setup.model.identity().as_str())
             .into_iter()
             .flatten()
@@ -203,7 +225,7 @@ impl<'a> Archive<'a> {
     /// Keep dated measurements on older sliders without ranking an
     /// unobserved background as if it matched the current desktop.
     pub(super) fn legacy(&self, setup: &Setup, m: &Machine) -> impl Iterator<Item = &'a Run> {
-        self.0
+        self.records
             .get(setup.model.identity().as_str())
             .into_iter()
             .flatten()
@@ -223,9 +245,10 @@ impl<'a> Archive<'a> {
         proof: Option<&Run>,
         required: u32,
     ) -> Evidence {
+        let identity = s.model.identity();
         let runs = self
-            .0
-            .get(s.model.identity().as_str())
+            .records
+            .get(identity.as_str())
             .map(Vec::as_slice)
             .unwrap_or_default();
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
@@ -245,6 +268,7 @@ impl<'a> Archive<'a> {
                     .filter(|r| r.quant == s.model.quant)
                     .max_by_key(|r| (r.output == OUTPUT, r.at, &r.id))
             })
+            .or_else(|| self.fallback.get(&identity))
             .cloned();
         let checks = match proof.and_then(|r| r.verdict) {
             Some(v) if v.reason == Reason::Failed => Checks::Failed,

@@ -500,6 +500,107 @@ fn one_prior_measurement_does_not_transfer_to_another_file_or_machine() {
 }
 
 #[test]
+fn archived_speed_only_import_stays_reviewable_without_ranking() {
+    let root = tempfile::tempdir().unwrap();
+    let mut db = History::open(root.path()).unwrap();
+    let path = root.path().join("result.json");
+    std::fs::write(&path, include_str!("../../../Baseline.json")).unwrap();
+    assert_eq!(db.import(&path, &catalog()).unwrap().added, 4);
+    let rows = db.list().unwrap();
+    let baseline = rows.iter().find(|r| r.depth == 0).unwrap();
+    let mut m = desktop();
+    m.cpu.clone_from(&baseline.cpu);
+    m.gpus[0].name.clone_from(&baseline.gpu);
+    let file = auto(&m, "q35-9");
+    let other = auto(&m, "q35-4");
+    for at in rows[0].at + 1..=rows[0].at + 500 {
+        db.store(&run(&other, at, 20., None)).unwrap();
+    }
+    drop(db);
+    let db = History::open(root.path()).unwrap();
+    let home = pick(m, vec![file.clone()], &db, Priority::Balanced);
+    assert_eq!(home.measured, 1);
+    assert!(home.setup.timing.is_none() && home.setup.check_run_id.is_none());
+    let last = home.setup.last.unwrap();
+    assert_eq!(last.id, baseline.id);
+    assert!(last.verdict.is_none());
+    assert_eq!(home.history.len(), 501);
+    assert_eq!(home.history.last().unwrap().id, baseline.id);
+    assert_eq!(home.reviewable[&baseline.id], file.model.id);
+    assert_eq!(db.list().unwrap().len(), 500);
+}
+
+#[test]
+fn archived_speed_only_appends_preserve_shard_order_and_never_supply_a_rank() {
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let split = auto(&m, "q4-35");
+    let other = auto(&m, "q35-4");
+    let wrong: [fn(&mut Run); 7] = [
+        |r| r.identity = r.identity.split('.').rev().collect::<Vec<_>>().join("."),
+        |r| r.identity.truncate(64),
+        |r| r.quant.push('0'),
+        |r| r.cpu.push('0'),
+        |r| r.gpu.push('0'),
+        |r| r.depth = 4096,
+        |r| r.method = "other".into(),
+    ];
+    for (i, change) in wrong.into_iter().enumerate() {
+        let mut r = run(&split, 50 + i as u64, 99., None);
+        change(&mut r);
+        db.store(&r).unwrap();
+    }
+    for at in 100..600 {
+        db.store(&run(&other, at, 20., None)).unwrap();
+    }
+    let review = || pick(m.clone(), vec![split.clone()], &db, Priority::Speed);
+    assert_eq!(review().measured, 0);
+
+    // Append backdated samples below the cutoff. Even an apparently matching
+    // speed is only a historical observation on this lookup path.
+    let changes: [fn(&mut Run); 4] = [
+        |r| r.apps.push("browser".into()),
+        |r| r.environment.as_mut().unwrap().driver = Some("old".into()),
+        |r| r.context = Some(8192),
+        |_| {},
+    ];
+    for (i, change) in changes.into_iter().enumerate() {
+        let mut r = run(&split, 1 + i as u64, 1., None);
+        change(&mut r);
+        db.store(&r).unwrap();
+        let home = review();
+        assert_eq!(home.measured, 1);
+        assert_eq!(home.setup.last.unwrap().id, r.id);
+        assert!(home.setup.timing.is_none() && home.setup.check_run_id.is_none());
+        assert!(!home.no_good_chat && !home.setup.failed_checks);
+        assert_eq!(home.history.len(), 501);
+        assert_eq!(home.reviewable[&r.id], split.model.id);
+    }
+    let mut tied = run(&split, 4, 900., None);
+    tied.id.push_str("-later");
+    db.store(&tied).unwrap();
+    assert_eq!(review().setup.last.unwrap().id, tied.id);
+    let ranked = pick(
+        m.clone(),
+        vec![split.clone(), other.clone()],
+        &db,
+        Priority::Speed,
+    );
+    assert_eq!(ranked.measured, 2);
+    assert_eq!(ranked.setup.model.id, other.model.id);
+    assert_eq!(ranked.history.len(), 500);
+
+    let fresh = run(&split, 600, 40., Some(true));
+    db.store(&fresh).unwrap();
+    let home = review();
+    assert_eq!(home.setup.last.unwrap().id, fresh.id);
+    assert!(home.setup.timing.is_some());
+    assert_eq!(home.setup.check_run_id.as_deref(), Some(fresh.id.as_str()));
+    assert_eq!(home.history.len(), 500);
+}
+
+#[test]
 fn equal_length_jobs_cannot_repair_or_promote_one_another() {
     let m = desktop();
     let big = auto(&m, "q35-9");
