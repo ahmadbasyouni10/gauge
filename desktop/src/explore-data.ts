@@ -1,9 +1,9 @@
 import type { Comparison, Pairing } from './coding-types.js'
 import type { Reports } from './rigs.js'
-import type { Choices, Level, Machine, Run, Setup } from './types.js'
+import type { ChatLevel, Choices, Level, Machine, Run, Setup, Task } from './types.js'
 import { comparableApps, sameApps } from './matching.js'
 export { appStatus, sameApps } from './matching.js'
-import { changes, sampleWarning, tests } from './prediction.js'
+import { changes, isChat, sampleWarning, tests } from './prediction.js'
 
 export interface Link { title: string, url: string }
 export interface Family {
@@ -29,6 +29,7 @@ export interface Tool {
 export interface Entry {
   setup: Setup
   answer: Run | null
+  focused?: Run
   ruledOut: boolean
   taskRunIds?: Record<string,string>
   taskRuns?: Run[]
@@ -53,14 +54,14 @@ export type Section = keyof typeof sections
 export const views = { personal:'For you', top:'Top', hot:'Hot', new:'New', all:'All files' }
 export type Browse = keyof typeof views
 
-interface Use { label: string, check?: string, level: Level }
+interface Use { label: string, check?: string, level?: Task, inChat?: ChatLevel }
 export const purposes: Record<string, Use> = {
-  chat:{label:'Chat', level:'quick'},
-  code:{label:'Code repairs', level:'quick'},
-  json:{label:'Extract JSON', check:'Extract JSON', level:'quick'},
-  tools:{label:'Call a tool', check:'Call a tool', level:'standard'},
-  math:{label:'Calculate totals', check:'Calculate totals', level:'standard'},
-  recall:{label:'Find two records', check:'Find two records', level:'deep'},
+  chat:{label:'Chat'},
+  code:{label:'Code repairs'},
+  json:{label:tests.json.title, check:'Extract JSON', level:'json', inChat:'quick'},
+  tools:{label:tests.tools.title, check:'Call a tool', level:'tools', inChat:'standard'},
+  math:{label:tests.math.title, check:'Calculate totals', level:'math', inChat:'standard'},
+  recall:{label:tests.recall.title, check:'Find two records', level:'recall', inChat:'deep'},
 }
 export const purpose = (id: string): Use => purposes[id] ?? purposes.chat!
 export interface Filters {
@@ -97,26 +98,49 @@ export function pairs(index: Index, entry: Entry): Pairing[] {
 // A deeper chat failure can remain decisive after a shorter retest.
 // Never assume setup.last supplies an answer without an explicit reference.
 export function answerFor(row: Entry, check?: string): Run | null {
-  if (!check) return row.answer
+  if (!check) return row.answer?.checkLevel && isChat(row.answer.checkLevel) ? row.answer : null
   const id = row.taskRunIds?.[check]
   const trial = id === undefined ? row.answer :
     row.setup.last?.id === id ? row.setup.last : row.taskRuns?.find(r => r.id === id)
-  return trial?.verdict && trial.verdict.grade !== 'ungraded' &&
+  return trial?.checkLevel && isChat(trial.checkLevel) && trial.verdict && trial.verdict.grade !== 'ungraded' &&
     trial.checks.some(c => c.name === check) ? trial : null
 }
 
+// A chat question is a clue only until this file has its own task test.
+// In particular, a newer Quick result cannot clear a failed JSON test.
+export function trialFor(row: Entry, level: Level): Run | null {
+  if (isChat(level)) return answerFor(row)
+  return row.focused?.checkLevel === level ? row.focused : answerFor(row,purpose(level).check)
+}
+
+export function hasFocused(data: Index, level: Level) {
+  return !isChat(level) && data.rows.some(r=>r.focused?.checkLevel === level)
+}
+
+export function skipped(row: Entry, level: Level) {
+  const {inChat,check} = purpose(level)
+  const a = answerFor(row)
+  return inChat && check && a?.verdict?.reason === 'failed' && a.verdict.expected >= tests[inChat].count &&
+    a.checks.length < a.verdict.expected && !a.checks.some(c=>c.name === check) && !row.taskRunIds?.[check]
+}
+
 export function success(row: Entry, job: string, level: Level) {
-  const name = purpose(job).check
-  const a = answerFor(row,name)
-  if (!a?.verdict || a.verdict.grade === 'ungraded') return false
-  if (name) return a.checks.some(c => c.name === name && c.passed)
-  return !row.ruledOut && ['simmering','cooking'].includes(a.verdict.grade) &&
-    a.verdict.expected >= tests[level].count
+  const {check,level:task} = purpose(job)
+  if (!isChat(level) && level !== task) return false
+  const a = trialFor(row,task ?? level)
+  if (!a?.checkLevel || !a.verdict || a.verdict.grade === 'ungraded') return false
+  if (check && isChat(a.checkLevel)) return a.checks.some(c => c.name === check && c.passed)
+  if (row.ruledOut || !['simmering','cooking'].includes(a.verdict.grade)) return false
+  if (!task) return a.verdict.expected >= tests[level].count
+  const count = tests[task].count
+  return a.verdict.expected === count && a.verdict.passed === count &&
+    a.checks.length === count && a.checks.every(c=>c.passed)
 }
 
 export function reviewLevel(data: Index, row: Entry): Level {
   const level = data.choices.level
-  const prior = row.answer
+  if (!isChat(level)) return level
+  const prior = answerFor(row)
   if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&
       tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel
   return level
@@ -127,11 +151,12 @@ function comparable(row: Entry, a: Run | null): a is Run {
     !sampleWarning(a) && !changes(row.setup,a).length
 }
 
-export function answerComparison(selected: Entry, variants: Entry[], check?: string): string {
-  const a = answerFor(selected,check)
+export function answerComparison(selected: Entry, variants: Entry[], level: Level = 'quick'): string {
+  const a = trialFor(selected,level)
   if (!comparable(selected,a)) return ''
+  const check = a.checkLevel && isChat(a.checkLevel) ? purpose(level).check : undefined
   const runs = variants.flatMap(v => {
-    const b = answerFor(v,check)
+    const b = trialFor(v,level)
     return comparable(v,b) ? [b] : []
   }).filter(b =>
     a.checkLevel === b.checkLevel && a.build === b.build && a.context === b.context &&
@@ -164,7 +189,9 @@ export function eligible(index: Index, row: Entry, job: string, top: boolean) {
   }
   if (!success(row,job,index.choices.level)) return false
   if (top) {
-    const trial = answerFor(row,purpose(job).check)
+    const level = purpose(job).level ?? index.choices.level
+    const trial = trialFor(row,level)
+    if (hasFocused(index,level) && trial?.checkLevel !== level) return false
     return comparable(row,trial) && sameApps(index,trial)
   }
   return !row.setup.blocked
@@ -197,7 +224,7 @@ export function list(index: Index, filters: Filters) {
     return rows.sort((a,b) => rank(a)-rank(b))
   }
   if (view === 'top') {
-    const speed = (r: Entry) => answerFor(r,purpose(job).check)?.decode ?? 0
+    const speed = (r: Entry) => trialFor(r,index.choices.level)?.decode ?? 0
     return rows.sort((a,b) => speed(b)-speed(a))
   }
   if (view === 'hot' || view === 'new') {
@@ -205,6 +232,10 @@ export function list(index: Index, filters: Filters) {
     for (const row of rows) if (!distinct.has(source(row))) distinct.set(source(row),row)
     const key = view === 'hot' ? increase : rowDate
     return [...distinct.values()].sort((a,b) => key(b)-key(a))
+  }
+  if (view === 'personal' && hasFocused(index,index.choices.level)) {
+    const focused = (r: Entry) => Number(r.focused?.checkLevel === index.choices.level)
+    return rows.sort((a,b) => focused(b)-focused(a))
   }
   return rows
 }
@@ -226,7 +257,7 @@ export function toolList(index: Index, {section, search, view}: Filters) {
 export function status(index: Index, tool: Tool) {
   const c = index.coding
   if (tool.id === 'llama-cpp') {
-    if (index.rows.some(r => r.setup.last) || c) return 'Measured here'
+    if (index.rows.some(r => r.setup.last || r.answer || r.focused) || c) return 'Measured here'
     if (index.rows.some(r => !r.setup.blocked && !r.setup.runtimeBytes)) return 'Runnable'
   }
   if (c && tool.kind === 'harness' && c.report.study.rows.some(p => p.client.id === tool.id)) {

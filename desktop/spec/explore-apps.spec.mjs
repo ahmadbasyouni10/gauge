@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { answerComparison, eligible, sameApps } from '../dist/explore-data.js'
+import { answerComparison, answerFor, eligible, reviewLevel, sameApps, trialFor } from '../dist/explore-data.js'
 
 const home = JSON.parse(readFileSync(new URL('rtx3060.json',import.meta.url)))
 
@@ -74,6 +74,44 @@ test('matching CPU runs need no driver, while CUDA needs two known versions',()=
       assert.equal(answerComparison(row,data.rows),'')
     }
   }
+})
+
+test('the same three-question count cannot bridge chat, JSON and other tasks',()=>{
+  const data = trials('cpu')
+  const [row,other] = data.rows
+  const json = row.focused = {...structuredClone(row.answer),id:'json',checkLevel:'json',
+    checks:['Extract JSON','List open orders','Apply a correction'].map(name=>({name,passed:true}))}
+  data.choices.level = 'json'
+  assert.equal(trialFor(row,'json'),json)
+  assert.equal(trialFor(row,'quick'),row.answer)
+  assert.equal(trialFor(row,'math'),null)
+  assert.equal(reviewLevel(data,row),'json')
+  assert(eligible(data,row,'json',true))
+  assert(eligible(data,other,'json',false))
+  assert(!eligible(data,other,'json',true))
+  assert.equal(answerComparison(row,data.rows,'json'),'')
+  for (const invalid of [
+    {verdict:{...json.verdict,expected:6}},
+    {verdict:{...json.verdict,passed:2}},
+    {checks:json.checks.slice(0,2)},
+    {checks:json.checks.map((q,i)=>({...q,passed:i!==2}))},
+    {verdict:{grade:'ungraded'}},
+  ]) {
+    row.focused = {...json,...invalid}
+    assert(!eligible(data,row,'json',false))
+    assert(!eligible(data,row,'json',true))
+  }
+  row.focused = {...json,verdict:{grade:'cooked',reason:'failed',passed:2,expected:3}}
+  assert(!eligible(data,row,'json',false))
+  assert(!eligible(data,other,'json',true))
+  // A reference to the overlapping question must still come from chat.
+  row.setup.last = json
+  row.taskRunIds = {'Extract JSON':json.id}
+  assert.equal(answerFor(row,'Extract JSON'),null)
+  row.answer = json
+  data.choices.level = 'quick'
+  assert(!eligible(data,row,'chat',false))
+  assert(!eligible(data,row,'chat',true))
 })
 
 test('Metal and Vulkan allow two unreported versions but reject one or an ambiguous GPU',()=>{
