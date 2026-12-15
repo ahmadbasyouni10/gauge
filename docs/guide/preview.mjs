@@ -10,6 +10,7 @@ const { chromium } = require(process.env.GAUGE_PLAYWRIGHT || 'playwright')
 const samples = resolve(import.meta.dirname, '.review')
 const guide = pathToFileURL(resolve(root,'Inside-Will-It-Cook.html')).href
 const read = file => readFileSync(resolve(root,file),'utf8').replaceAll('\r\n','\n')
+const chat = JSON.parse(read('docs/research/chat-summary.json'))
 const paired = JSON.parse(read('docs/research/paired-summary.json'))
 mkdirSync(samples, { recursive:true })
 const browser = await chromium.launch({
@@ -45,7 +46,10 @@ async function checkRetests(page, check) {
         const value = await result.innerText()
         const resolved = when === 0 && passed >= failed
         assert(value.includes(resolved ? 'Failure cleared' : 'Failed a check'))
-        assert.equal(value.includes('More to check'),when === 0 && passed < failed)
+        assert.equal(value.includes('More to check'),!resolved)
+        assert.equal(value.includes('Check the computer clock'),when !== 0)
+        if (when === 0 && passed < failed) assert.match(value,/never asked/)
+        if (when === 2) assert.match(value,/clock went backward.*earlier timestamp/s)
         const counts = [3,5,6]
         const states = await result.locator('tbody tr').evaluateAll(rows=>
           rows.map(row=>Array.from(row.cells).slice(1).map(cell=>cell.textContent)))
@@ -59,6 +63,43 @@ async function checkRetests(page, check) {
       }
     }
   }
+}
+
+async function checkTrials(page, check) {
+  const result = page.locator('#result')
+  assert.match(await result.innerText(),/Cooked.*Qwen3\.5 9B · Q4_K_M.*54\.7 tokens\/s.*3 of 5 attempted checks passed · 1 skipped/s)
+  const picker = page.locator('#trial')
+  const reasons = {
+    wordsOrFormat: 'tea/water', wrongCount: '10 full packs and 5 loose cards',
+    invalidObject: 'single JSON object', toolCallCount: 'exactly one tool call',
+  }
+  let index = 0
+  for (const file of chat.files) for (const run of file.runs) {
+    await picker.selectOption({index:index++})
+    const text = await result.innerText()
+    assert(text.includes(file.title+' · '+file.quant))
+    assert(text.includes(run.atUtc.slice(11,19)+' UTC'))
+    assert(text.includes(run.tokensPerSecond.toFixed(1)+' tokens/s'))
+    assert(text.includes(run.firstMs+' ms'))
+    assert(text.includes((run.checkMs/1000).toFixed(3)+' s'))
+    const attempted = run.outcomes.filter(code=>code!==null).length
+    assert(text.includes(`${run.verdict.passed} of ${attempted} attempted checks passed · ${chat.checks.length-attempted} skipped`))
+    const rows = await result.locator('tbody tr').evaluateAll(rows =>
+      rows.map(row => Array.from(row.cells).map(cell=>cell.textContent)))
+    assert.equal(rows.length,chat.checks.length)
+    for (const [i,code] of run.outcomes.entries()) {
+      assert.equal(rows[i][0],chat.checks[i])
+      if (code === null || code === 'pass') assert.equal(rows[i][1],code === null ? 'Skipped' : 'Passed')
+      else assert(rows[i][1].startsWith('Failed') && rows[i][1].includes(reasons[code]))
+    }
+    await result.locator('summary').click()
+    const details = await result.locator('details').innerText()
+    assert(details.includes(file.modelSha256) && details.includes(chat.build))
+    await check('deep-trial-'+index,index===3)
+    await result.locator('summary').click()
+  }
+  assert.equal(index,7)
+  assert.equal(await picker.locator('option').count(),index)
 }
 
 async function checkPairs(page, check) {
@@ -98,6 +139,9 @@ async function checkPairs(page, check) {
     assert.match(text,/Cooked for unattended work/)
     assert.equal(text.includes('First for assisted repairs'),pair.client==='opencode' && pair.model==='q4-35')
     await result.locator('summary').click()
+    if (pair.model === 'q4-35') {
+      assert.match(await result.locator('details').innerText(),/requested CPU placement for experts in 29 layers.*did not confirm individual experts/s)
+    }
     await check('repairs-'+pair.model+'-'+pair.client, pair.model==='q4-35' && pair.client==='opencode')
     await result.locator('summary').click()
   }
@@ -191,7 +235,10 @@ async function inspect(width, height, thorough) {
         if (flow==='test' && index===16) assert.match(await panel.innerText(),/failures >= 2.*three skipped/s)
         if (flow==='test' && index===17) assert.match(await panel.innerText(),/run\.grade\(\)/)
         if (flow==='test' && index===20) assert.match(await panel.innerText(),/result\(last,previousFailure\)/)
-        if (flow==='test' && index===count-1) assert.match(await panel.innerText(),/Cooked.*Follow instructions.*Extract JSON/s)
+        if (flow==='test' && index===count-1) {
+          assert.match(await panel.innerText(),/Cooked.*Follow instructions.*Extract JSON/s)
+          assert.equal(await panel.locator('.branch').getAttribute('href'),'#concepts/trials')
+        }
         if (flow==='coding' && index===2) assert.match(await panel.innerText(),/run\.hidden\.ok.*run\.changed/)
         if (flow==='coding' && index===count-1) assert.match(await panel.innerText(),/row\.solved != row\.attempts.*60_000/s)
         if (flow==='edit' && index===1) assert.match(await panel.innerText(),/reserveEdit.*stopEdit.*suggest.*cancelled/s)
@@ -204,6 +251,10 @@ async function inspect(width, height, thorough) {
           }
           if (flow==='test' && index===20) {
             assert.match(await panel.innerText(),/at > failed.at && retested >= required.*More to check/s)
+            assert.match(await panel.innerText(),/unresolved\.at >= r\.at.*computer clock/s)
+          }
+          if (flow==='edit' && index===2) {
+            assert.match(await panel.innerText(),/device_budget\(b, kv, s\.reserve_gpu\).*host\.saturating_add.*observed\.max\(workspace\)/s)
           }
           await check(flow+'-note-'+index,flow==='test' && (index===8 || index===17))
           await panel.locator('summary').click()
@@ -226,7 +277,7 @@ async function inspect(width, height, thorough) {
     assert.match(await result.textContent(),/4 tokens/)
     await page.locator('#line').fill('ƥش🌐</span><script>throw 1</script>')
     assert.equal(await page.locator('#result script').count(),0)
-    for (const id of ['attention','cache','quant','experts','offload','replay','xray','timing','retests','repairs','harnesses']) {
+    for (const id of ['attention','cache','quant','experts','offload','replay','xray','timing','trials','retests','repairs','harnesses']) {
       await visit('concepts/'+id)
       await check(id,true)
       if (id === 'offload') {
@@ -283,6 +334,10 @@ async function inspect(width, height, thorough) {
         await input.selectOption({index:0})
       }
       await check(id+'-edited')
+      if (id === 'trials') {
+        await visit('concepts/trials')
+        await checkTrials(page,check)
+      }
       if (id === 'retests') {
         await visit('concepts/retests')
         await checkRetests(page,check)
@@ -306,12 +361,13 @@ async function inspect(width, height, thorough) {
     await visit('review')
     for(let i=0;i<5;i++) {
       await visit('review/'+i)
+      await checkSources(page.locator('article'))
       await check('edit-'+i)
     }
   }
   await page.locator('#theme').click()
   await visit('concepts')
-  for (const id of ['retests','repairs']) {
+  for (const id of ['trials','retests','repairs']) {
     await visit('concepts/'+id)
     await check(id+'-light',width===1024 || width===320)
   }

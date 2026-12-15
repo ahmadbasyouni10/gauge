@@ -13,7 +13,12 @@ export function codingPaths(excerpt) {
       id: 'plan', title: 'Compare six pairs on five repairs',
       what: 'Three model files, two clients, five JavaScript problems. Each pair tries each problem twice. The recipe below sets the workload.',
       snippet: excerpt('coding/compare.example.json', '"rounds":', '  ]'),
-      note: '“gauge compare --recipe coding/compare.example.json” is a preview. Only an explicit --execute with installed files and isolated clients starts the study.',
+      note: '“gauge compare --recipe coding/compare.example.json” previews the workload. The recorded Windows study also used --working-set-mib 11264 and --allow-mapped. A preview saves no flags and starts no study.',
+      deeper: {label: 'What did the Windows study require?', sections: [
+        {text: 'Install the model files, matching runtime and isolated clients first. Execution needs --execute, --node for trusted host Node 24, --adapter for coding/adapter.mjs and --results for a new private directory.', snippet: excerpt(compare, '#[arg(long,requires_all=', 'results: Option<PathBuf>')},
+        {text: 'Set GAUGE_TOOLS to the isolated Linux client installation. Windows uses WSL2. The Harnesses lesson links to setup instructions and the full commands.', snippet: excerpt('native/src/compare/adapter.rs', 'env::var_os("GAUGE_TOOLS")', 'let protocol =')},
+        {text: 'The 11 GiB limit applies to the server’s resident pages. It excludes GPU allocations. Allowing mapped experts above the ordinary estimate can cause disk rereads or exhaust memory. Both flags need a fresh decision at execution.', snippet: excerpt(compare, '/// Explicitly allow a mapped expert', 'working_set_mib: Option<u32>')}
+      ]},
       why: 'The client controls the prompt, tools and edit format. Changing the client changes what the model can do.',
       link: ['#concepts/repairs', 'Inspect the 60 recorded attempts']
     },
@@ -81,7 +86,7 @@ export function codingPaths(excerpt) {
       note: 'Linux or Windows with WSL2 only. A normal launch can review the comparison. The reader itself cannot start an edit.',
       why: 'The project stays in your editor. Gauge can propose a change to one pasted function without access to the rest of your files.',
       deeper: {label: 'How the optional tools are selected', sections: [{
-        text: 'The desktop needs --with-clients followed by absolute paths to Node and the trusted adapter. The webview and saved study cannot choose executables.',
+        text: 'Set GAUGE_TOOLS for the isolated clients. Launch the desktop with --with-clients followed by absolute paths to Node 24 and the trusted adapter. The webview and saved study cannot choose executables.',
         snippet: excerpt(access, 'pub(super) fn from_launch()', 'clients: Clients::open')
       }]}
     },
@@ -101,10 +106,12 @@ export function codingPaths(excerpt) {
       id: 'files', title: 'Check the measured setup again',
       what: 'Rust takes the inference lock and looks up the local receipt. It recomputes the pick from a fresh reading and checks the file, runtime, device and placement.',
       snippet: excerpt(edit, 'if let Some(pair) = &target.pair', '        }'),
-      note: 'No download or silent client switch. The loader must confirm the expected layer counts and GPU buffer size before the client receives code.',
+      note: 'No download or silent client switch. Before dispatch, Gauge compares layer counts and GPU buffer size with the saved loader reports. Those reports cannot locate each expert.',
       why: 'Another app may have taken memory. Even the same file can load differently since the study.',
       deeper: {label: 'Verify placement before dispatch', sections: [
         {text: 'The setup must still match the measured file and settings.', snippet: excerpt('native/src/compare/measured.rs', 's.model.identity() == self.row.identity', 's.cpu_experts == self.row.cpu_experts')},
+        {text: 'Every CPU expert setup needs room for the largest observed increase in system memory plus a reserve. This applies even if the ordinary estimate says every layer fits on the GPU.', snippet: excerpt('native/src/compare/measured.rs','for b in blocks.iter().filter(', 'n >= host.saturating_add')},
+        {text: 'For GPU memory, take the larger of the observed increase and the budget for buffers, cache and workspace. Add the display reserve.', snippet: excerpt('native/src/compare/measured.rs', 'let observed = b', 'Ok(observed.max(workspace)')},
         {text: 'Each earlier block for this model must agree with the new loader report.', snippet: excerpt('native/src/compare/measured.rs','fn observed_same(',3)}
       ]}
     },

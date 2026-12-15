@@ -108,8 +108,16 @@ function study() {
 const example = recording(read, variants[0])
 const questions = Array.from(read('native/src/checks.rs').matchAll(/\(Task::\w+, "([^"]+)", \d+\),/g), m => m[1])
 assert.equal(questions.length, 6, 'Review the retest example against the new chat suite')
+// Only the public export is embedded. test/chat-summary.test.mjs checks each
+// outcome, stopping point, model identity and the accompanying results table.
+const chatFile = 'docs/research/chat-summary.json'
+const chat = JSON.parse(read(chatFile))
+assert.equal(createHash('sha256').update(JSON.stringify(chat)).digest('hex'),
+  'c23c0ab6642b2c8f24ff73805b94196d5ccdb4314207fe2716a60786e5928582',
+  'Review the public Deep trials and their explanations before replacing the export')
+assert.deepEqual(chat.checks, questions, 'Review the measured trials against the current chat suite')
 const book = { ...manual(excerpt, example), example, graph: graph(asset, example, variants[0]),
-  catalogFile, asOf: catalog.asOf, variants, questions,
+  catalogFile, asOf: catalog.asOf, variants, questions, chat: {file: chatFile, ...chat},
   moe: model('q4-35'), timing: timing(), study: study(), paired: pairedStudy(read, catalog) }
 const code = ['drawing.js', 'figures.js', 'evidence.js', 'lessons.js', 'reader.js'].map(asset).join('\n')
 const script = `"use strict"\nconst book = ${JSON.stringify(book, null, 2).replaceAll('<','\\u003c')}\n${code}`

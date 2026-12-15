@@ -39,20 +39,20 @@ export function manual(excerpt, example) {
     },
     {
       id: 'plan', label: 'Planner', title: 'Which setup goes first?',
-      what: 'One Rust function gathers the snapshot, local files and earlier measurements. The desktop and the command line share this decision.',
+      what: 'The desktop and CLI use one Rust planner. Auto chooses among chat models. Selecting a file limits the choice to that file.',
       why: 'The planner estimates space for weights, context and working buffers, then leaves room for other apps. Changing the context changes the budget.',
       reject: 'Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.',
       snippet: excerpt(plan, 'let machine = gauge_sensors::preflight(root)', 6),
-      note: 'The choose function returns a proposal. Only a completed test can supply a new measurement.',
+      note: 'The choose function returns a proposal. Checking memory or changing preferences never starts a test.',
       deeper: {
         label: 'How one model wins the recommendation',
         sections: [
           {
-            text: 'Check memory and disk first. A fitting option with no bad result outranks one that failed an answer or wrote below 3 tokens/s under matching load. A pass then beats an unknown result.',
+            text: 'Check fit first. Prefer a setup without a failed answer or a matching speed below 3 tokens/s. Then favor passed answers over unknown ones. On Windows, room to load the file into system memory breaks the next tie.',
             snippet: excerpt(evidence, '        a.blocked', 'Priority::Balanced =>')
           },
           {
-            text: 'Balanced breaks ties by preferring local files, then comparable speed evidence, then full placement on the selected device. Each comparison only matters if every previous one tied.',
+            text: 'Balanced then favors a local file, comparable speed evidence and full placement, in that order. If still tied, it checks for a past 128-token sample and memory headroom before comparing model types and file sizes.',
             snippet: excerpt(evidence, '        a.installed', 'self.bytes.cmp(&other.bytes)')
           },
           {
@@ -60,7 +60,7 @@ export function manual(excerpt, example) {
             snippet: excerpt(evidence, 'let matching = runs.iter()', 'let rate = exact')
           },
           {
-            text: 'The first test duration is an allowance. It uses assumptions about disk speed, startup and token generation before a matching elapsed time exists. It excludes download time.',
+            text: 'The first estimate allows time for file checks, startup, writing and answer checks. Deep adds time for reading a long prompt. Downloads take extra time. A matching run that attempted every question can supply the duration instead.',
             snippet: excerpt('desktop/src/prediction.ts', 'const bytes = s.model.files.reduce', 'const seconds =')
           }
         ]
@@ -162,7 +162,7 @@ export function manual(excerpt, example) {
   const stamp = new Date(example.trace.startedAt).toISOString().slice(0,10)
   const test = [
     {...screen,
-      what: 'Home starts with Quick. For this example choose Deep and click “Test this model”. The window starts a job for the displayed setup.',
+      what: 'On first launch, Home defaults to Quick. It remembers the last level you chose. Choose Deep and click “Test this model” for the installed file.',
       note: 'This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.'
     },
     command,
@@ -171,7 +171,7 @@ export function manual(excerpt, example) {
       what: 'Tauri exposes a short list of native commands to the webview. The start command receives the offer as a Rust structure.',
       why: 'The application decides where its data lives. The message can name a catalog entry but cannot pick an arbitrary executable.',
       snippet: excerpt(shell, 'fn start(app:', '.start(app.profile.clone()?, offer)'),
-      note: 'Only a special timing study skips the desktop checks. The same lock guards a normal start and an optional coding edit.',
+      note: 'Only the desktop timing study skips the answer checks. DefaultTrial is an installer test with a download limit. A normal click uses neither mode.',
       deeper: {
         label: 'Why Cancel still works',
         sections: [{
@@ -354,16 +354,19 @@ export function manual(excerpt, example) {
     { ...archive, note: 'A failed database operation stops the test from claiming a saved result.' },
     {
       id: 'screen', title: 'Cross back into the desktop',
-      what: 'The window polls Rust for progress. It combines the completed run with a reference to any earlier failure for this setup.',
+      what: 'The window polls Rust for progress. This failed test returns its own checks. For Cooking or Simmering, Rust also returns any unresolved answer failure for this setup.',
       why: 'A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.',
       snippet: excerpt(app, "if (!state.run) return fail(", "show('result', result(last,"),
-      note: 'The worker reads the saved history again before showing a pass. A command-line test could have finished since the window opened.',
-      deeper: {label: 'How Home keeps an older failure', sections: [
+      note: 'The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The time on each run marks the end of writing, before the answer checks.',
+      deeper: {label: 'How Home keeps an unresolved failure', sections: [
+        {text: 'Rust saves this run first. Only the two positive grades trigger another search before the result appears.', snippet: excerpt(session, 'let earlier = if run.verdict', 'Ok(Outcome::Measured(')},
         {text: 'Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.', snippet: excerpt(evidence, 'fn same_setup(', 'r.quant == s.model.quant')},
-        {text: 'The planner reads older answer checks even after they fall off the 500 most recent results. It keeps the latest attempt at each depth, then starts at Deep. Only a newer pass at the same depth or deeper clears a miss.', snippet: excerpt(evidence, 'fn decisive(self)', 14)},
-        {text: 'On completion the same planner looks for misses again. Change the clock and an older timestamp cannot clear a miss. The desktop can open the deciding result even when it was saved by a different process.', snippet: excerpt(plan, 'pub(crate) fn unresolved_failure(', 7)},
-        {text: 'The planner test tries nine level pairs at three different time orders. The test’s independent condition uses strict time and inclusive depth.', snippet: excerpt('native/src/plan/tests.rs', 'let levels = [Level::Quick', 'let resolved = at > failed.at')},
-        {text: 'A positive shorter retest with an unresolved longer failure displays “More to check”. Open “See the earlier failure”. Review the longer retest to see the new cost before starting it.', snippet: excerpt(results, 'const unresolved =', 'const negative =')}
+        {text: 'The planner reads answer checks even beyond the latest 500 results. It keeps the latest graded attempt at each level, then starts at Deep. Only a strictly newer complete pass at the same level or deeper clears a miss.', snippet: excerpt(evidence, 'fn decisive(self)', 14)},
+        {text: 'A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.', snippet: excerpt(plan, 'pub(crate) fn unresolved_failure(', 7)},
+        {text: 'The synthetic retest uses a first output at 150 ms. The failed test misses just its last check.', snippet: excerpt('native/src/plan/tests.rs', 'trial.first_ms = Some(150)', 'trial.checks.last_mut()')},
+        {text: 'The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.', snippet: excerpt('native/src/plan/tests.rs', 'let levels = [Level::Quick', 'let picked = winner(rows)')},
+        {text: 'A pass with an unresolved failure displays “More to check”. For a tied or earlier timestamp, check the computer clock. Otherwise review the longer retest and its cost before starting it.', snippet: excerpt(results, 'const unresolved =', 'const negative =')},
+        {text: 'This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.', snippet: excerpt(results, 'unresolved.at >= r.at', 'See the earlier failure')}
       ]}
     },
     {
@@ -376,7 +379,7 @@ export function manual(excerpt, example) {
         {text: 'The browser test supplies the Deep result. Its assertions cover both failed names, three skips and the action.', snippet: excerpt('desktop/spec/checks.spec.mjs', "checked('cooked','deep'))", 'getAttribute(\'data-action\')')},
         {text: 'For the separate recording, the desktop divides the reply length by the measured rate. This assumes a steady pace.', snippet: excerpt('desktop/src/format.ts', 'export function writing(', 4)}
       ]},
-      link: ['#concepts/replay', 'Replay the separate speed sample']
+      link: ['#concepts/trials', 'Inspect seven measured Deep tests']
     }
   ]
 
@@ -484,12 +487,12 @@ export function manual(excerpt, example) {
   const edits = [
     {
       label: 'CLI help', title: 'Say what a recommendation costs',
-      what: 'Try this edit first. The desktop and CLI both call the Rust planner. Make it clear in the command-line help that a recommendation does not download weights.',
+      what: 'Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.',
       snippet: excerpt('native/src/main.rs', /^\s+Recommend \{$/, 5, -1),
       edit: 'Replace the documentation line above Recommend with this line.',
       patch: '    /// Suggest a setup from memory and local tests without downloading model files.',
       check: 'cargo run --manifest-path native/Cargo.toml -- --help',
-      expect: 'Look for the new sentence beside recommend. The subcommand name, options and JSON output should stay unchanged.'
+      expect: 'Look for the new sentence beside recommend. Leave the options and JSON output unchanged. Cargo may download build dependencies on the first run.'
     },
     {
       label: 'Missing sensor', title: 'Keep a real zero',
@@ -525,7 +528,7 @@ export function manual(excerpt, example) {
       edit: 'Replace only the message for this case. Leave the condition intact.',
       patch: "    case 'memoryUnknown': return 'Gauge could not read free memory. Check available RAM in your system monitor, then choose Check again.'",
       check: 'pnpm --dir desktop run check',
-      expect: 'The TypeScript check should pass with the desktop dependencies installed. Trigger the missing-memory case and confirm the text fits in a narrow window.'
+      expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
     }
   ]
   return { system, test, sensor, cli, edits, ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
