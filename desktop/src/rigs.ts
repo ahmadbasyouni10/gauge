@@ -29,7 +29,7 @@ interface Report {
 const warnings = {
   unusualRate:'The writing speed is outside the review range.',
   unusualDelay:'The first token took over five minutes.',
-  outsidePeers:'Speed differs by more than four times from the middle of comparable reports.',
+  outsidePeers:'Writing speed is over four times the median of comparable reports or below a quarter of it.',
 }
 type Flag = keyof typeof warnings | null
 interface Observation {
@@ -114,7 +114,7 @@ export function rigView(data: Index, history: Run[]) {
     !regular.length ? 'All reports need a closer look before comparison.' :
     !matches.length ? missing :
     exact===matches.length ? 'The GPU model and memory size match yours. Your speed may differ.' :
-    'These tests used a similar amount of the same kind of memory. The processors can differ.'
+    'These computers have similar memory capacity. The processors may differ.'
   const share = candidates(data,history).length > 0
   const extra = (title:string, rows:Observation[])=>rows.length ?
     `<details class="rig-more"><summary>${title} · ${number(rows.length)}</summary>${groups(data,rows)}</details>` : ''
@@ -122,7 +122,7 @@ export function rigView(data: Index, history: Run[]) {
     <p class="catalog-why">${intro}</p>
     ${data.rigs.revision!==data.cache.revision?`<p class="rig-note">No updated reports. Showing the copy from ${day(data.rigs.asOf)}.</p>`:''}
     ${groups(data,matches)}
-    ${extra('Other hardware',others)}
+    ${extra(data.machine.unavailable ? 'Reports' : 'Other hardware',others)}
     ${extra('Unusual readings kept separate',flagged)}
     <p class="rig-note">${!all.some(i=>i.source==='community') && all.length?'No community reports yet. ':''}${share ?
       'Only your own tests count toward your verdict.' :
@@ -182,7 +182,7 @@ function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run)
     <textarea readonly spellcheck="false" aria-label="Exact report in JSON"></textarea>
     ${warning?`<p>${warning}</p>`:`<div class="actions"><button class="primary">${icon('copy')} Copy report</button></div>
       <p role="status" class="folder-status"></p>
-      <h3>To submit for review</h3><p>Paste just this report into the blank form. Posting makes your GitHub account and the report public.</p>
+      <h3>To submit for review</h3><p>Paste just this report into the blank form. GitHub shows your username beside the public report.</p>
       ${sources([{title:'Open GitHub form',url:form}])}`}`
   const field = area.querySelector('textarea')!
   field.value = payload

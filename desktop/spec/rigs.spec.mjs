@@ -61,7 +61,8 @@ test('unknown or unmatched hardware, removed data and warnings never fill the ma
   assert.match(await page.locator('.catalog-body').innerText(),/Couldn’t read[\s\S]*No updated reports/)
   assert.equal(await button('report').first().isVisible(),false)
   await capture('rigs-stale-fixture')
-  await page.getByText(/Other hardware/).press('Enter')
+  assert.doesNotMatch(await page.locator('.catalog-body').innerText(),/Other hardware/)
+  await page.getByText(/^Reports · 4$/).press('Enter')
   assert.equal(await page.locator('.rig-row:visible').count(),4)
   await capture('rigs-other-hardware-fixture')
   await page.getByText(/Unusual readings/).click()
@@ -142,6 +143,7 @@ test('copy uses the exact preview and an explicit click opens only the blank iss
   assert.equal(await field.inputValue(),messages[0])
   assert.equal(await field.getAttribute('readonly'),'')
   assert.deepEqual(await calls('preview_rig'),[{id:'local-fixture-0'}])
+  assert.match(await page.getByRole('dialog').innerText(),/GitHub shows your username beside the public report/)
   await capture('rigs-preview-fixture')
   for (const width of [1220,980,820,610,480,320]) {
     await page.setViewportSize({width,height:740})

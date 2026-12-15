@@ -294,8 +294,8 @@ function waitReason(stage: Status['stage'], layers?: number): string {
   switch (stage) {
     case 'preflight': return 'Checking the space left by other apps before loading the model.'
     case 'runtime': return 'Checking the local engine and its files.'
-    case 'device': return layers ? 'Checking that the engine can see the selected graphics card before moving model files.'
-      : 'Checking that the engine starts before moving model files.'
+    case 'device': return layers ? 'Gauge checks that the engine can see the selected graphics card.'
+      : 'Gauge checks that the engine starts without loading the model.'
     case 'file': return 'The transfer can resume if the connection drops.'
     case 'verify': return 'Checking the file against its published fingerprint.'
     case 'load': return 'The engine is opening the model in memory.'
