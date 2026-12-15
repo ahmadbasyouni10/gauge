@@ -15,6 +15,7 @@ import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview } from './choice.js'
+import { protectActivation } from './activation.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
@@ -558,7 +559,10 @@ function chatConnection(connected: boolean, stopping = false) {
   status.hidden = !message
   status.textContent = message
   const form = root.querySelector<HTMLFormElement>('#compose')!
-  form.inert = !!message
+  form.inert = stopping
+  const field = form.querySelector('textarea')!
+  field.readOnly = !connected || stopping
+  checkDraft(field)
   if (stopping) {
     const bar = root.querySelector<HTMLElement>('.chat-bar')!
     bar.querySelector('p')!.textContent = 'Stopping · Your messages stay here to copy.'
@@ -592,6 +596,7 @@ function endChat(error: string | null, game: boolean) {
   close.disabled = false
   const form = root.querySelector<HTMLFormElement>('#compose')!
   form.inert = false
+  form.dataset.ended = ''
   delete form.dataset.delivery
   const field = form.querySelector('textarea')!
   draftWarning(field, '')
@@ -703,7 +708,7 @@ function checkDraft(field: HTMLTextAreaElement) {
     `Remove ${extra.toLocaleString('en-US')} character${extra === 1 ? '' : 's'} to fit the 4,000-character limit.` :
     /\p{Surrogate}/u.test(message) ? 'Replace the incomplete character before sending.' : ''
   draftWarning(field, problem, extra > 0)
-  send.disabled = !!problem || !!form.dataset.delivery
+  send.disabled = !message || !!problem || field.readOnly || !!form.dataset.delivery
   return send.disabled ? '' : message
 }
 
@@ -1035,6 +1040,7 @@ document.addEventListener('click', async event => {
   }
 })
 
+protectActivation()
 tools()
 void boot()
 void monitor()

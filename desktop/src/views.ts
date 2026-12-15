@@ -340,6 +340,6 @@ export function chat(h: Home) {
     <p class="chat-status note" role="status" hidden></p>
     <form id="compose"><span id="draft-warning" class="note" hidden></span>
     <textarea rows="2" aria-label="Message" placeholder="Message this model"></textarea>
-    <button class="primary" aria-label="Send message" type="submit">${icon('arrow')}</button></form>
+    <button class="primary" aria-label="Send message" type="submit" disabled>${icon('arrow')}</button></form>
   </section>`
 }

@@ -246,10 +246,10 @@ summary { padding-block: 12px }
 .chat-bar p { font-size: 14px; margin-top: 4px }
 #messages { overflow: auto; flex: 1 1 auto; min-height: 96px }
 .chat-status { font-size: 14px; width: fit-content; max-width: 100%; border-radius: var(--small); overflow-wrap: anywhere; color: var(--fault) }
-#compose:has(textarea[readonly]) { align-items: center; justify-content: flex-end }
+#compose[data-ended] { align-items: center; justify-content: flex-end }
 #compose:has(textarea[readonly][hidden]) { padding: 0; background: none; border: 0 }
 #compose .primary[data-action="chat"] { width: auto; padding-inline: 24px }
-#compose textarea[readonly] { flex-basis: 240px; border-radius: var(--small) }
+#compose[data-ended] textarea { flex-basis: 240px; border-radius: var(--small) }
 #messages p { white-space: pre-wrap; max-width: 90%; overflow-wrap: anywhere; margin-bottom: 24px }
 #messages:has(.waiting) { display: grid; place-items: center }
 #messages:has(.waiting):has(+ .chat-status:not([hidden])) { visibility: hidden }
