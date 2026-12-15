@@ -48,7 +48,17 @@ export interface Variant {
 }
 
 export type Priority = 'balanced' | 'speed' | 'quality' | 'quiet'
+export type Level = 'quick' | 'standard' | 'deep'
+export type Grade = 'cooking' | 'simmering' | 'cooked' | 'ungraded'
+export interface Verdict {
+  grade: Grade
+  reason: 'passed' | 'slow' | 'late' | 'firstUnknown' | 'verySlow' | 'failed' | 'speedOnly' | 'incomplete' | 'placement'
+  passed: number
+  expected: number
+}
+
 export interface Choices {
+  level: Level
   priority: Priority
   reserve: boolean
   context: number
@@ -117,6 +127,9 @@ export interface Run {
   elapsedMs?: number | null
   temperature: number | null
   apps: string[]
+  checkLevel?: Level
+  checkMs?: number
+  verdict?: Verdict
   checks: {name: string, passed: boolean, detail: string}[]
 }
 
@@ -141,6 +154,7 @@ export interface Setup {
   diskNeeded: number
   blocked: string | null
   failedChecks?: boolean
+  checkRunId?: string
   last: Run | null
 }
 

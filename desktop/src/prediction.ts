@@ -1,5 +1,5 @@
 import { findGpu, gib, memorySize, number, time } from './format.js'
-import type { Home, Machine, Run, Setup } from './types.js'
+import type { Home, Level, Machine, Run, Setup } from './types.js'
 
 // The planner owns the budget. A later sample can withdraw this exact offer
 // when the promised space is gone. Only a fresh plan can make another offer.
@@ -57,16 +57,26 @@ export function changes(s: Setup, r: Run): string[] {
   return differences
 }
 
-export function estimate(s: Setup): { short: string, basis: string } {
+export const tests = {
+  quick: {title: 'Quick', count: 3, tokens: 96, detail: 'Follow a conversation, obey instructions and return structured data.'},
+  standard: {title: 'Standard', count: 5, tokens: 224, detail: 'Also check a calculation and a request to use a tool. No tool runs.'},
+  deep: {title: 'Deep', count: 6, tokens: 256, detail: 'Add a longer document. The model must find two exact records in order.'},
+} as const
+
+export function estimate(s: Setup, level: Level = 'quick'): {short: string, basis: string} {
   const prior = s.last
-  if (prior?.elapsedMs && !sampleWarning(prior) && !changes(s, prior).length) {
+  const test = tests[level]
+  if (prior?.elapsedMs && prior.checkLevel === level && prior.checks.length === test.count &&
+      !sampleWarning(prior) && !changes(s, prior).length) {
     return {short: `About ${Math.max(1, Math.round(prior.elapsedMs/1000))} s`,
-      basis: `The same test took ${number(prior.elapsedMs/1000)} seconds on this computer on ${time(prior.at, true)}. That includes file checks, model startup and generation.`}
+      basis: `On ${time(prior.at, true)} this test took ${number(prior.elapsedMs/1000)} seconds here, including file checks, startup and all ${test.count} questions. Other apps can affect the time.`}
   }
   const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)
   const rate = s.gpu && s.layers > s.model.layers ? 15 : 3
   const setup = 15
-  const seconds = Math.ceil(bytes / gib / 0.25 + 128 / rate + setup)
+  const tokens = 128 + test.tokens
+  const prompt = level === 'deep' ? Math.min(16_384, s.context) : 0
+  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5))
   return {short: `Allow ${Math.ceil(seconds / 60)} min`,
-    basis: `Rough planning estimate before a timed test. Assumes 0.25 GiB/s to check and load the file, ${setup} seconds for startup and 128 tokens at ${rate} tokens/s. Your hardware may take longer.`}
+    basis: `Rough estimate assuming 0.25 GiB/s to read the file, ${setup} seconds for startup and up to ${tokens} output tokens at ${rate} tokens/s.${prompt ? ' Includes time to read up to '+number(prompt)+' extra tokens at '+number(rate*5)+' tokens/s.' : ''} It can take longer.`}
 }

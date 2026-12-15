@@ -7,10 +7,11 @@ import { Tuner, tuningPanel } from './tuning.js'
 import { Playback, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
-import { revisedBlock } from './prediction.js'
-import { details, history, record } from './panels.js'
-import type { Choices, Home, Priority, Run } from './types.js'
-import { chat, disconnected, header, notice, recommendation, result, working } from './views.js'
+import { revisedBlock, tests } from './prediction.js'
+import { result } from './results.js'
+import { details, history, levels, record } from './panels.js'
+import type { Choices, Home, Level, Priority, Run } from './types.js'
+import { chat, disconnected, header, notice, progress, recommendation, working } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -31,7 +32,9 @@ let view: 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test
 let epoch = 0
 let smokeTrial = false
 let light = localStorage.getItem('theme') === 'light'
+const savedLevel = localStorage.getItem('level')
 const choices: Choices = {
+  level: savedLevel && Object.hasOwn(tests,savedLevel) ? savedLevel as Level : 'quick',
   priority: (['balanced', 'speed', 'quality', 'quiet'].find(v => v === localStorage.getItem('priority')) || 'balanced') as Priority,
   reserve: localStorage.getItem('reserve') === 'true', context: 4096, selected: null, layers: null,
 }
@@ -97,7 +100,8 @@ async function refresh(restoreFocus?: string) {
           }
           if (mode !== 'trial') return
           smokeTrial = true
-          if (action?.dataset.action === 'test' && ((h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes))) action.click()
+          const test = root.querySelector<HTMLButtonElement>('[data-action="test"]')
+          if (test?.offsetHeight && ((h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes))) test.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
       }))
@@ -358,7 +362,7 @@ async function poll(turn: number, job: Job) {
           if (focus) root.querySelector<HTMLElement>('[data-action="cancel"]')?.focus()
         } else if (state.fraction !== null) {
           root.querySelector('progress')!.value = state.fraction
-          root.querySelector('.reason')!.textContent = `${Math.floor(100 * state.fraction)}% complete`
+          root.querySelector('.reason')!.textContent = progress(home,state)
         }
       }
     }
@@ -484,6 +488,15 @@ document.addEventListener('click', async event => {
     case 'close': sheet.close(); break
     case 'history': if (home) history(home); break
     case 'setup': if (home) showDetails(home); break
+    case 'levels':
+      if (view === 'home' && home && !root.hasAttribute('aria-busy')) levels(home)
+      break
+    case 'level':
+      if (!sheet.open || view !== 'home' || !value || !Object.hasOwn(tests,value)) break
+      choices.level = value as Level
+      localStorage.setItem('level',value)
+      await refresh('[data-action="levels"]')
+      break
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
       const run = id === undefined ? last : home?.history.find(r => r.id === id)

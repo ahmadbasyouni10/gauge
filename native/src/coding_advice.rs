@@ -421,9 +421,7 @@ fn controlled(s: &Study, r: &Receipt, catalog: &Catalog) -> bool {
         return false;
     }
     let mut files = HashSet::new();
-    for (model, pair) in s.rows.chunks_exact(2).enumerate() {
-        let a = &pair[0];
-        let b = &pair[1];
+    for (model, [a, b]) in s.rows.as_chunks::<2>().0.iter().enumerate() {
         let Ok(file) = catalog.get(&a.model_id) else {
             return false;
         };

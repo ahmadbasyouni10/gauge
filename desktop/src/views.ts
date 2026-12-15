@@ -1,8 +1,9 @@
-import type { Home, Run } from './types.js'
+import type { Home } from './types.js'
 import type { Status } from './bridge.js'
 import { blocked, esc, number, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
-import { changes, estimate, loadWarning, sampleWarning } from './prediction.js'
+import { grades, summary } from './results.js'
+import { changes, estimate, loadWarning, sampleWarning, tests } from './prediction.js'
 import { instrument } from './instrument.js'
 
 export function header(light: boolean, busy: boolean): string {
@@ -33,14 +34,19 @@ function preferences(h: Home): string {
   </div>`
 }
 
-function evidence(r: Run | null, h: Home): string {
+function evidence(h: Home): string {
+  const {last, failedChecks, checkRunId} = h.setup
+  const r = failedChecks && checkRunId ? h.history.find(row => row.id === checkRunId) ?? last : last
   if (!r) return `<div class="unmeasured"><h2>What the test does</h2>
-    <p>Gauge checks the files, loads the model and times a short reply. It frees the memory afterward.</p></div>`
+    <p>Gauge times a short reply and checks ${tests[h.choices.level].count} answers. It unloads the model afterward.</p></div>`
+  const changed = changes(h.setup,r).length
+  const label = changed ? 'Same file, different settings' : r.verdict ? 'Chat test' : 'Last speed test'
+  const verdict = r.verdict && !changed ? grades[r.verdict.grade] + ' · ' : ''
   return `<button class="evidence" data-action="record" data-id="${esc(r.id)}">
-    <span>${changes(h.setup, r).length ? 'Same file, different settings' : 'Last speed test'} · ${time(r.at, true)}</span>
-    <strong>${number(r.decode)} tokens/s</strong>
+    <span>${label} · ${time(r.at, true)}</span>
+    <strong>${verdict}${number(r.decode)} tokens/s</strong>
     <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
-    ${r.checks.length ? '' : '<span>Answer quality wasn’t tested.</span>'}
+    <span>${esc(summary(r))}</span>
     ${icon('next')}</button>`
 }
 
@@ -50,9 +56,14 @@ export function recommendation(h: Home): string {
   const warning = loadWarning(h)
   const download = s.modelBytes + s.runtimeBytes > 0
   const canChat = !error && !download && s.last && !changes(s, s.last).length
-  const cost = download
-    ? `${transfer(s)}<br>${estimate(s).short} for the test after download`
-    : `${transfer(s)} · ${estimate(s).short} for the test`
+  const level = h.choices.level
+  const tested = canChat && !s.failedChecks && s.last && s.last.id === s.checkRunId &&
+    (s.last.verdict?.grade === 'cooking' || s.last.verdict?.grade === 'simmering') && s.last.checkLevel === level
+  const cost = `<div class="test-cost">
+    <span>${transfer(s)}</span>
+    <button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>
+    <span>${estimate(s,level).short}${download ? ' after download' : ''}</span>
+  </div>`
   const title = s.blocked === 'busy' ? 'Computer busy' : error && s.blocked ? 'Setup unavailable' : s.failedChecks ? 'Failed a check' : h.choices.selected ? 'Your selection' : 'Recommended for chat'
   return `<section class="hero">
     <article class="decision">
@@ -60,10 +71,10 @@ export function recommendation(h: Home): string {
       <h1>${esc(s.model.title)}</h1>
       <p class="reason">${esc(error || (s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : warning || reason(h)))}</p>
       <div class="test">
-        ${error ? '' : `<p>${cost}</p>`}
+        ${error ? '' : cost}
         <div class="actions${canChat ? ' has-chat' : ''}">
-          <button class="primary" data-action="${error ? 'refresh' : 'test'}">${error ? 'Check again' : download ? 'Download &amp; test' : 'Test this model'}</button>
-          ${canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
+          <button class="primary" data-action="${error ? 'refresh' : tested ? 'chat' : 'test'}">${error ? 'Check again' : tested ? 'Open chat' : download ? 'Download &amp; test' : 'Test this model'}</button>
+          ${tested ? '<button class="link" data-action="test">Test again</button>' : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}
           <button class="link" data-action="setup">Setup details ${icon('next')}</button>
         </div>
       </div>
@@ -71,7 +82,7 @@ export function recommendation(h: Home): string {
     ${instrument(h)}
   </section>
   <section class="support">
-    <div>${evidence(s.last, h)}</div>
+    <div>${evidence(h)}</div>
     ${preferences(h)}
   </section>`
 }
@@ -80,7 +91,7 @@ export function working(h: Home, job: Status, xray = false): string {
   const stage = xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
     file: 'Downloading the model', verify: 'Checking file integrity', load: 'Loading the model',
-    prompt: 'Reading the prompt', generate: 'Measuring writing speed', saving: 'Saving the result',
+    prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
@@ -88,19 +99,15 @@ export function working(h: Home, job: Status, xray = false): string {
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)}${xray ? ' · Untimed X-ray' : ''}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
     <p class="reason">${timed ? 'Graphics pause during timing to keep the measurement clean.' :
-    job.fraction === null ? 'This can take a moment.' : `${Math.floor(100*job.fraction)}% complete`}</p>
+    job.fraction === null ? 'This can take a moment.' : progress(h,job)}</p>
     <button class="secondary" data-action="cancel" ${job.stage === 'stopping' ? 'disabled' : ''}>Cancel</button></section>`
 }
 
-export function result(r: Run): string {
-  return `<section class="focus"><p class="kicker">${esc(r.title)} · Measured here</p>
-    <h1>${number(r.decode)} tokens/s</h1>
-    <p class="reason">${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`} This speed test did not check the answers.</p>
-    <p class="note">The model has been unloaded. Your result is saved.</p>
-    <div class="actions"><button class="primary" data-action="chat">Use this model</button>
-    ${r.hasTrace ? '<button class="link" data-action="replay">Replay test</button>' : ''}
-    <button class="link" data-action="record">Test details ${icon('next')}</button>
-    <button class="link" data-action="home">Home</button></div></section>`
+export function progress(h: Home, job: Status): string {
+  const fraction = job.fraction ?? 0
+  const count = tests[h.choices.level].count
+  if (job.stage === 'check') return `${Math.round(fraction * count)} of ${count} answers checked`
+  return `${Math.floor(100 * fraction)}% complete`
 }
 
 export function disconnected() {

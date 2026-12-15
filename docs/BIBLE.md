@@ -49,3 +49,11 @@ The projected liquid height integrates to the predicted amount, except for exces
 One displayed file authorizes one launch with exactly the displayed costs and settings. When memory or load changes, withdraw the offer and ask for a fresh check. Never silently switch to another download. Inspect memory takes a new reading for the same file, then holds the baseline steady during a drag. Preserve explicit placement across Live and preview. A new selection disables old actions until the quote resolves. Navigation away wins over a delayed reply. Test both orders of a race.
 
 A discontinuity in data is also a discontinuity in the drawing. Clear a missing sensor, break graphs across failed readings, reset heat effects on seek, label the temperature at finish separately from replay samples. Test actual pixels after a reversal. Compare the slowest frames alongside the typical frame interval.
+
+## Reading a result
+
+The result has one decision on the left and its checks on the right. Stick to the existing grids, 64 px headline, 20 px explanation, 16 px test names and 14 px detail. Use tabular numbers on a stable baseline. Use a 1 px rule to separate outcomes. Pair every icon with words. Use the fault ink only for a failed check or a broken setup. A passed check needs no color. At small sizes, put the decision first, then the evidence. Keep the primary action in reach.
+
+A speed-only sample has no verdict. Chat checks and code repairs have different rules. Explain a failure by name. Give the check time separately from the writing sample. If a later run tests fewer things, preserve any failure it did not cover. The word “Cooking” never appears on a recommendation when the same setup has an unresolved deeper failure.
+
+An observed coding result can choose a pairing only for the computer and driver on the receipt. Put the actual client, model and task count together. Preserve the losses. Never use a task result to estimate a person's success rate on their own repository. Prefer a short annotated comparison to a sorting control. Show no experimental control for an engine the app cannot start.

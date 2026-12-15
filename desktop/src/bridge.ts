@@ -13,7 +13,7 @@ export interface Status {
   job?: Job | null
   graph?: GraphTrace
   stage: 'idle' | 'preflight' | 'runtime' | 'file' | 'verify' | 'load' | 'prompt' | 'generate' |
-         'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
+         'check' | 'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
   fraction: number | null
   output: string
   run: Run | null

@@ -1,7 +1,8 @@
-import { changes, estimate, memoryObservation, sampleWarning } from './prediction.js'
+import { checkList, grades } from './results.js'
+import { changes, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { blocked, device, duration, esc, number, size, time, writing } from './format.js'
-import type { Home, Run } from './types.js'
+import type { Home, Level, Run } from './types.js'
 
 export function sheet(title: string, body: string) {
   const dialog = document.querySelector<HTMLDialogElement>('#sheet')!
@@ -14,6 +15,24 @@ export function sheet(title: string, body: string) {
 }
 export function rows(entries: [string, string][]) {
   return `<dl>${entries.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`
+}
+
+export function levels(h: Home) {
+  const transfer = h.setup.modelBytes + h.setup.runtimeBytes > 0
+  const list = Object.keys(tests) as Level[]
+  sheet('Choose a test', `<p>Each test times a short reply, then checks the answers below. Choosing one updates the estimate on Home.</p>
+    <div class="levels">${list.map(level => {
+      const t = tests[level]
+      const selected = level === h.choices.level
+      return `<button class="depth" data-action="level" data-value="${level}" aria-pressed="${selected}">
+        <strong>${t.title} · ${t.count} checks</strong><span>${estimate(h.setup,level).short}</span>
+        <span>${t.detail}</span>${selected ? icon('check') : ''}
+      </button>`
+    }).join('')}</div>
+    <p>Times are estimates${transfer ? ' after download' : ''}. Testing stops early after two misses once the first three answers are in.</p>
+    <details><summary>How the time is estimated</summary>
+      ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level).basis)}</p>`).join('')}
+    </details>`)
 }
 
 export function details(h: Home) {
@@ -34,8 +53,8 @@ export function details(h: Home) {
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
     ])}
-    <h3>Time to test</h3><p>${esc(estimate(s).short)}${transfer ? ' after the download' : ''}</p>
-    <details><summary>How we estimated this</summary><p>${esc(estimate(s).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
+    <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level).short)}${transfer ? ' after the download' : ''}</p>
+    <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Space to run</h3><p>Estimated from file size and conversation length. ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
@@ -61,7 +80,7 @@ export function details(h: Home) {
 export function history(h: Home) {
   const results = h.history.length ? `<p>Completed tests saved here. Open a row to check its hardware, file, settings and date.</p>
     <div class="history">${h.history.map(r => `<button data-action="record" data-id="${esc(r.id)}">
-      <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${number(r.depth)} prior tokens</small></span>
+      <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${r.verdict && r.checkLevel ? grades[r.verdict.grade]+` · ${tests[r.checkLevel].title}` : number(r.depth)+` prior tokens`}</small></span>
       <strong>${number(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`
     : '<h3>Nothing on the stove.</h3><p>Your first completed test will appear here. Results stay on this computer.</p>'
   sheet('Test history', `<button class="link" data-action="results">Import earlier Gauge results ${icon('next')}</button>
@@ -81,12 +100,17 @@ export function record(r: Run, comparison?: Home) {
       ['Writing', number(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
-      ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU temperature at finish' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
+      ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU after writing' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
     ])}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
-    <h3>Correctness</h3>
-    ${r.checks.length ? rows(r.checks.map(c => [c.name, c.passed ? 'Passed' : 'Failed · ' + c.detail]))
-       : '<p>This test only measured speed. It tells you how quickly the model writes. Answer quality is unknown.</p>'}
+    <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
+    ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${r.verdict.passed} of ${r.verdict.expected} passed${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
+    ${checkList(r)}
+    ${r.checkLevel ? `<details><summary>How the verdict works</summary>
+      <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
+      <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
+      <p>These are small chat tasks. They don’t measure coding skill. A token is a piece of text, sometimes part of a word.</p>
+      </details>` : ''}
     <h3>Measured setup</h3>
     ${rows([
       ['Processor', r.cpu], ['Graphics', r.gpu || 'CPU only'], ['Runtime', r.backend + ' · ' + r.build],

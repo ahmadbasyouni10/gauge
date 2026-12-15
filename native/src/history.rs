@@ -450,6 +450,40 @@ mod tests {
     }
 
     #[test]
+    fn reload_regrades_answers_and_ignores_any_saved_grade() {
+        use crate::{
+            checks::{self, Level},
+            verdict::Grade,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        run.check_level = Some(Level::Quick);
+        run.check_ms = Some(300);
+        run.checks = checks::names(Level::Quick)
+            .map(|name| Check {
+                name: name.into(),
+                passed: true,
+                detail: "Fixture".into(),
+            })
+            .collect();
+        run.grade();
+        assert_eq!(run.verdict.unwrap().grade, Grade::Cooking);
+        run.checks[1].passed = false;
+        assert!(db.store(&run).unwrap());
+        db.0.execute(
+            "UPDATE measurements SET payload=json_set(payload,'$.verdict',json(?1))",
+            [serde_json::to_string(&run.verdict).unwrap()],
+        )
+        .unwrap();
+        let listed = db.list().unwrap().pop().unwrap();
+        assert_eq!(listed.verdict.unwrap().grade, Grade::Cooked);
+        assert_eq!(listed.verdict.unwrap().passed, 2);
+        assert_eq!(listed.check_ms, Some(300));
+        assert_eq!(listed.check_level, Some(Level::Quick));
+    }
+
+    #[test]
     fn recorded_peaks_and_actual_placement_survive_without_loading_the_trace() {
         let root = tempfile::tempdir().unwrap();
         let db = History::open(root.path()).unwrap();
