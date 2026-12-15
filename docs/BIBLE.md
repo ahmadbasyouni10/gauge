@@ -75,3 +75,11 @@ Check a visible control in the region where the user will find it. If a live ann
 Show the next file as a candidate to test. An estimate can’t overturn a failed answer. Say when earlier choices fell short. Put the reason in the existing 20 px explanation and the link to the tested alternatives on the existing evidence line. Avoid a second primary button or a repeated download prompt. A saved result can take the user back to Home with the same ordered file hashes, current Auto placement and a fresh cost check. It never initiates a transfer. If the file no longer matches, keep the record readable and make no offer for it.
 
 When preparing a code change, reuse the test stage headline and one stable, two-line explanation. Use the worker’s actual stage and no invented percentage. Once the change arrives distinguish client time from the wait including setup. Show a single Cancel action until the worker confirms the stop.
+
+## Choosing another setup
+
+Explore answers “What else could I try here, and why?” Start with a fresh reading and keep it still while the person compares. Use the same Home header and the existing 36 px page title. One flat list, 64 px or taller rows, 16 px names, 14 px reasons, a 12 px source and date. Use a 48 px action in the details sheet to return one exact file to Home for a fresh quote. Opening a row or checking the index never starts inference or downloads weights. No leading-zero ranks, color-coded scores or decorative trend lines.
+
+For you requires both a fit and comparable evidence for the selected job. Top compares like trials and names the scope. New uses a sourced release date. Hot compares our observations exactly seven UTC days apart and says what rose. An empty list says what evidence is missing. Keep a direct route to all indexed files when there are no results yet. A stale or failed refresh preserves the last checked local copy and its real timestamp.
+
+A tool is listed unless Gauge can actually run it or has evidence for this machine. Compatibility on a publisher's site does not make it runnable here. Distinguish a client that edits code, a runtime that loads weights, a bundle and a benchmark. Source links leave the app only after a deliberate action. File checksums and runtime pins have separate trust boundaries. A data update cannot install a tool, enable code or authorize a new transfer.
