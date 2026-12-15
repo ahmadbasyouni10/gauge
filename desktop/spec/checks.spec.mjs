@@ -359,7 +359,7 @@ test('Stop clears the chat before a game shutdown or a stalled acknowledgement',
   assert.doesNotMatch(await page.locator('main').innerText(),/Note to erase|Private draft/)
 })
 
-for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n```text\n* **raw** <img src=x>']) {
+for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n   * The shortest wavelengths scatter more strongly on their way through the atmosphere than the longer wavelengths.\n```text\n* **raw** <img src=x>']) {
   test('an interrupted reply preserves only text the model wrote · '+(part.slice(0,12) || 'no text'), async t=>{
     const {page,action,close,capture}=await open(browser)
     t.after(close)
@@ -382,10 +382,15 @@ for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n```te
     assert.equal(await log.getByRole('group').count(),part?2:1)
     assert.equal(await log.getByText('Reading…',{exact:true}).count(),Number(part==='Reading…'))
     assert.equal(await log.getByText('The reply was interrupted.').count(),Number(!!part))
+    assert(await page.locator('.chat-status').evaluate(el=>el===document.activeElement && getComputedStyle(el).outlineWidth==='2px'))
     if (part.startsWith('*')) {
       assert.equal(await log.locator('strong').innerText(),'At noon')
       assert.equal(await log.locator('pre').innerText(),'* **raw** <img src=x>')
       assert.equal(await log.locator('img').count(),0)
+      const first=await log.locator('.bullet > span').first().boundingBox()
+      const nested=await log.locator('.nested > span').boundingBox()
+      assert.equal(nested.x-first.x,16)
+      assert(nested.height>first.height)
       await capture('chat-interrupted')
     }
   })
@@ -436,6 +441,7 @@ test('a stopped chat keeps the conversation and an unsent draft until a fresh st
   assert(await draft.evaluate(el=>el===document.activeElement))
   assert.equal(await draft.inputValue(),'A draft that never went to the model')
   assert.equal(await draft.isEditable(),false)
+  assert(await draft.evaluate(el=>getComputedStyle(el).outlineWidth==='2px' && getComputedStyle(el.form).outlineStyle==='none'))
   assert.match(await page.locator('#messages').innerText(),/Saved in the window[\s\S]*Last submitted question[\s\S]*Partial reply/)
   assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('never went')),false)
   await capture('closed-chat')
