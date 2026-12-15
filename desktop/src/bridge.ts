@@ -26,6 +26,7 @@ export interface Status {
   fraction: number | null
   output: string
   replyId?: number | null
+  idleWarning?: boolean
   truncated?: boolean
   retryDownload?: boolean
   interruption?: 'game' | 'modelCopy' | 'runtimeCopy'

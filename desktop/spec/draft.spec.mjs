@@ -235,6 +235,27 @@ test('a game can still stop a hidden chat with a long draft, which stays availab
   assert.deepEqual(await sent(),[])
 })
 
+test('only the worker can warn of expiry and a new reply removes the warning',async t=>{
+  const {page,capture,field,send,sent}=await chat(t)
+  const status = page.locator('.chat-status')
+  assert.match(await page.locator('.chat-bar').innerText(),/last reply, even while typing/)
+  assert.ok(await status.isHidden())
+  await field.fill(long)
+  await page.setViewportSize({width:320,height:640})
+  await page.evaluate(()=>{window.stage.idleWarning=true})
+  await status.filter({hasText:/within a minute/}).waitFor()
+  assert.ok(await send.isDisabled())
+  assert.equal(await field.inputValue(),long)
+  assert.ok(await field.isEditable())
+  assert.ok(await field.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight))
+  await capture('draft-expiry-fixture')
+  await field.fill(question)
+  assert.ok(await send.isEnabled())
+  await field.press('Enter')
+  await status.waitFor({state:'hidden'})
+  assert.deepEqual(await sent(),[question])
+})
+
 test('an idle deadline clears even a draft that cannot be sent',async t=>{
   const {page,field,sent}=await chat(t)
   await field.fill(long)

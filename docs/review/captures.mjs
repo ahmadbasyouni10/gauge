@@ -68,6 +68,7 @@ export const supplemental = {
   },
   'local-chat': {
     'draft-normal-fixture': 'A draft within the message limit',
+    'draft-expiry-fixture': 'A warning from the idle worker with an unsent draft',
     'draft-long-fixture': 'More text than Gauge can send',
     'draft-narrow-fixture': 'A long draft in a narrow window',
     'draft-offline-fixture': 'Long draft while reconnecting to the model',

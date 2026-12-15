@@ -264,6 +264,7 @@ pub struct Status {
     pub fraction: Option<f64>,
     pub output: String,
     pub reply_id: Option<u32>,
+    pub idle_warning: bool,
     pub truncated: bool,
     pub retry_download: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -326,6 +327,25 @@ impl Progress {
         Ok(())
     }
 
+    fn chat_idle_expired(&self, idle: Duration) -> bool {
+        const LIMIT: Duration = Duration::from_secs(600);
+        if idle < LIMIT - Duration::from_secs(60) {
+            return false;
+        }
+        // Send and expiry contend for the same ready slot. A message accepted
+        // just after recv_timeout must never be discarded by a late timeout.
+        let mut state = self.lock();
+        if state.stage != Stage::Ready {
+            return false;
+        }
+        state.idle_warning = idle < LIMIT;
+        if idle >= LIMIT {
+            state.stage = Stage::Stopping;
+            return true;
+        }
+        false
+    }
+
     fn stop(&self, reason: Option<Interruption>) {
         let mut s = self.lock();
         if s.stage.done() || s.stage == Stage::Saving || self.stopped() {
@@ -333,6 +353,7 @@ impl Progress {
         }
         self.cancelled.store(true, Ordering::Relaxed);
         s.stage = Stage::Stopping;
+        s.idle_warning = false;
         s.fraction = None;
         s.output.clear();
         s.truncated = false;
@@ -347,6 +368,7 @@ impl Progress {
 
     fn finish(&self, result: Result<Outcome>) {
         let mut s = self.lock();
+        s.idle_warning = false;
         s.fraction = None;
         s.output.clear();
         match result {
@@ -468,6 +490,7 @@ impl Controller {
         // The worker writes tokens under the same lock. A status read can
         // never attribute text left over from an earlier turn to this one.
         state.stage = Stage::Reply;
+        state.idle_warning = false;
         state.output.clear();
         state.truncated = false;
         state.reply_id = Some(reply_id);
@@ -872,7 +895,7 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
                     server.alive(),
                     "The local runtime exited. Memory has been released."
                 );
-                if idle.elapsed() >= Duration::from_secs(600) {
+                if p.chat_idle_expired(idle.elapsed()) {
                     return Ok(());
                 }
                 continue;
@@ -1330,6 +1353,34 @@ mod tests {
         assert!(lease(dir.path()).is_err());
         drop(first);
         assert!(lease(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn idle_expiry_and_send_cannot_both_claim_the_ready_slot() {
+        let progress = Arc::new(Progress::begin(Job::Chat));
+        let id = progress.lock().session_id.clone().unwrap();
+        let (messages, inbox) = mpsc::sync_channel(1);
+        let controller = Controller(Mutex::new(Some(Task {
+            progress: progress.clone(),
+            messages,
+        })));
+        progress.stage(Stage::Ready, None);
+        assert!(!progress.chat_idle_expired(Duration::from_secs(539)));
+        assert!(!controller.status().idle_warning);
+        assert!(!progress.chat_idle_expired(Duration::from_secs(540)));
+        assert!(controller.status().idle_warning);
+        controller.send(&id, "in time".into(), 1).unwrap();
+        assert!(!progress.chat_idle_expired(Duration::from_secs(600)));
+        assert_eq!(inbox.try_recv().unwrap(), "in time");
+        assert!(!controller.status().idle_warning);
+        assert_eq!(controller.status().stage, Stage::Reply);
+        progress.stage(Stage::Ready, None);
+        assert!(!progress.chat_idle_expired(Duration::from_secs(599)));
+        assert!(progress.chat_idle_expired(Duration::from_secs(600)));
+        assert!(!controller.status().idle_warning);
+        assert_eq!(controller.status().stage, Stage::Stopping);
+        assert!(controller.send(&id, "too late".into(), 2).is_err());
+        assert!(inbox.try_recv().is_err());
     }
 
     #[test]

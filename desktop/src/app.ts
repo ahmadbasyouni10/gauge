@@ -423,7 +423,7 @@ async function sampleCurrentView() {
       if (st.stage === 'idle' || st.stage === 'cancelled') return refresh()
       if (st.sessionId !== sessionId) return recover()
       if (st.stage === 'failed') return workerFailed(st)
-      chatConnection(true,st.interruption==='game')
+      chatConnection(true,st.interruption==='game',st.stage==='ready' && st.idleWarning)
     } catch { if (current()) chatConnection(false) }
   }
 }
@@ -570,9 +570,10 @@ async function poll(turn: number, job: Job) {
   }
 }
 
-function chatConnection(connected: boolean, stopping = false) {
+function chatConnection(connected: boolean, stopping = false, expiring = false) {
   const status = root.querySelector<HTMLElement>('.chat-status')!
   const message = stopping ? 'Game detected. Stopping the model…' :
+    expiring ? 'Chat and drafts clear within a minute. Send a message to keep chatting or copy your draft.' :
     connected ? '' : 'Lost contact with the model. Reconnecting…'
   if (status.textContent === message && status.hidden === !message) return
   status.hidden = !message
