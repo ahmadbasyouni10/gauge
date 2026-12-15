@@ -53,9 +53,40 @@ function Assert-GaugePayload([string]$Expected, [string]$Installed) {
     }
 }
 
-function Assert-GaugeCpuPayload {
+function Assert-GaugeInstallerChecksum([string]$File) {
+    $sidecar = "$File.sha256"
+    if (-not (Test-Path -LiteralPath $sidecar)) {
+        if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted' -or $env:GITHUB_ACTIONS -eq 'true' -or $env:CI -in @('1', 'true')) {
+            throw 'CI requires a checksum file for each installer.'
+        }
+        return
+    }
+    # Both packaging generations write one SHA-256 and the exact basename.
+    $line = [IO.File]::ReadAllText($sidecar)
+    if ($line -cnotmatch '\A([0-9A-Fa-f]{64})  ([^\r\n]+)(?:\r?\n)?\z' -or
+        $Matches[2] -cne [IO.Path]::GetFileName($File) -or
+        $Matches[1] -ne (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash) {
+        throw "Installer checksum or filename mismatch for $([IO.Path]::GetFileName($File))."
+    }
+}
+
+function Assert-GaugeInstallRecord([string]$File) {
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($File)
+    $version = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart)"
+    $text = Get-Content -LiteralPath $record -Raw
+    if ($text -notmatch '(?m)^scope=isolated\r?$' -or
+        $text -notmatch '(?m)^version=(\d+\.\d+\.\d+)\r?$' -or $Matches[1] -ne $version) {
+        throw "Expected an isolated Gauge $version install record."
+    }
+    return $version
+}
+
+function Assert-GaugeCpuPayload([switch]$Legacy) {
     $recordText = Get-Content -LiteralPath $record -Raw
-    if (-not $env:GAUGE_CPU_SHA256) {
+    if ($Legacy -and $recordText -match '(?m)^cpu(?:_sha256)?=') {
+        throw 'The previous installer unexpectedly wrote CPU ownership fields.'
+    }
+    if ($Legacy -or -not $env:GAUGE_CPU_SHA256) {
         if ($recordText -match '(?m)^cpu(?:=1|_sha256=)' -or (Test-Path -LiteralPath $cpu) -or
             (Test-Path -LiteralPath (Join-Path $dest 'llama-LICENSE.txt')) -or
             (Test-Path -LiteralPath (Join-Path $dest 'llama-NOTICES.txt'))) {
@@ -82,33 +113,37 @@ function Assert-GaugeCpuPayload {
     }
 }
 
-function Assert-GaugeRejectedUpdate([int]$Expected) {
+function Assert-GaugeRejectedUpdate([int]$Expected, [string]$Setup = $Installer) {
     $old = Get-ChildItem -LiteralPath $dest -File -Force -Recurse | Get-FileHash
-    Invoke-GaugeSetupTest $Installer $arguments $Expected
+    Invoke-GaugeSetupTest $Setup $arguments $Expected
     $restored = Get-ChildItem -LiteralPath $dest -File -Force -Recurse | Get-FileHash
     if (Compare-Object $old $restored -Property Path,Hash) { throw 'Rejected update changed installed files.' }
 }
 
 $before = Get-GaugeRegistrationState
 if (Test-Path -LiteralPath $dest) { throw 'The isolated test directory already exists.' }
-if (Test-Path -LiteralPath "$Installer.sha256") {
-    $sum = (Get-Content -LiteralPath "$Installer.sha256" -Raw).Split(' ')[0]
-    if ($sum -ne (Get-FileHash -LiteralPath $Installer).Hash) { throw 'Installer checksum mismatch.' }
-}
+Assert-GaugeInstallerChecksum $Installer
 if ($PreviousInstaller) {
     $PreviousInstaller = (Get-Item -LiteralPath $PreviousInstaller).FullName
-    Invoke-GaugeSetupTest $PreviousInstaller $arguments
-} else {
-    Invoke-GaugeSetupTest $Installer $arguments
+    Assert-GaugeInstallerChecksum $PreviousInstaller
 }
-if ((Get-Content -LiteralPath $record -Raw) -notmatch '(?m)^scope=isolated\r?$') {
-    throw 'The first install did not record isolated scope.'
+$first = if ($PreviousInstaller) { $PreviousInstaller } else { $Installer }
+Invoke-GaugeSetupTest $first $arguments
+$initialVersion = Assert-GaugeInstallRecord $first
+if ($PreviousInstaller -and [version]$initialVersion -lt [version]'0.3.0') {
+    Assert-GaugeCpuPayload -Legacy
+} elseif (-not $PreviousInstaller) {
+    Assert-GaugeCpuPayload
 }
 [IO.File]::WriteAllText($fixture, '{"sentinel":true}')
 $handle = [IO.File]::Open($app, 'Open', 'Read', 'Read')
-try { Invoke-GaugeSetupTest $Installer $arguments 14 } finally { $handle.Dispose() }
+try { Assert-GaugeRejectedUpdate 14 } finally { $handle.Dispose() }
 Invoke-GaugeSetupTest $Installer $arguments
-if ($PreviousInstaller) { Invoke-GaugeSetupTest $PreviousInstaller $arguments 16 }
+$installedVersion = Assert-GaugeInstallRecord $Installer
+if ($PreviousInstaller) {
+    if ([version]$installedVersion -le [version]$initialVersion) { throw 'The installer did not advance the version.' }
+    Assert-GaugeRejectedUpdate 16 $PreviousInstaller
+}
 Assert-GaugePayload $DesktopExe $app
 Assert-GaugeCpuPayload
 $metadata = Get-Content -LiteralPath $record -Raw
@@ -198,4 +233,7 @@ if ($env:GAUGE_CPU_SHA256) {
 }
 if ($before -ne (Get-GaugeRegistrationState)) { throw 'Isolated uninstall changed user registration.' }
 [IO.Directory]::Delete($dest)
+if ($PreviousInstaller) {
+    Write-Output "Isolated installer upgrade from $initialVersion to $installedVersion and downgrade rejection passed."
+}
 Write-Output 'Isolated installation, locked update, replacement and uninstall checks passed.'

@@ -31,3 +31,12 @@ if (-not $hasWebView) {
 
 & "$PSScriptRoot\test-installer.ps1" -Installer $package.FullName -DesktopExe $exe -Launch `
     -DownloadTest:($env:GAUGE_CPU_TEST -in @('1', 'true'))
+
+# Exercise the previous installer format using today's app and CLI. This
+# checks migration of installed files and ownership. App data is untested.
+$previousScript = Join-Path $env:GITHUB_WORKSPACE 'build\previous\packaging\windows\package.ps1'
+$previousOutput = Join-Path $env:RUNNER_TEMP ('gauge-previous-' + [guid]::NewGuid().ToString('N'))
+$previous = & $previousScript -DesktopExe $exe -CliExe (Join-Path $env:GAUGE_BIN 'gauge.exe') `
+    -Toolchain MSVC -Version '0.2.0' -OutputDirectory $previousOutput -CacheDirectory $cache -RequireInstalledWebView2
+& "$PSScriptRoot\test-installer.ps1" -Installer $package.FullName -DesktopExe $exe `
+    -PreviousInstaller $previous.FullName
