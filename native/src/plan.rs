@@ -209,6 +209,17 @@ pub(crate) fn reading<'a>(machine: &'a Machine, name: &str, backend: &str) -> Op
     matches.next().is_none().then_some(gpu)
 }
 
+/// Require a unique match to the visible device details from preflight.
+/// Cards identical in every reported field remain indistinguishable.
+pub(crate) fn same_device<'a>(machine: &'a Machine, origin: &Gpu) -> Option<&'a Gpu> {
+    reading(machine, &origin.name, &origin.backend).filter(|next| {
+        next.index == origin.index
+            && next.vendor == origin.vendor
+            && next.driver == origin.driver
+            && next.total == origin.total
+    })
+}
+
 pub fn adapter(machine: &Machine) -> Option<&Gpu> {
     machine
         .gpus

@@ -299,11 +299,12 @@ impl History {
     /// Only a live server may supply placement independently of a replay.
     pub(crate) fn store_observed(&self, run: &Run, loader: Option<u32>) -> Result<bool> {
         ensure!(run.valid(), "This test has no complete measurements.");
-        if let Some(trace) = &run.trace {
-            ensure!(trace.valid_for(run.output), "Invalid replay measurements.");
-        }
         let mut summary = run.clone();
-        let trace = summary.trace.take();
+        let mut trace = summary.trace.take();
+        if let Some(t) = &mut trace {
+            t.clear_missing();
+            ensure!(t.valid_for(run.output), "Invalid replay measurements.");
+        }
         summary.has_trace = trace.is_some();
         // An empty object in storage means the sensors were checked. Only
         // older recordings omit this key and need a replay lookup on list.
@@ -351,8 +352,9 @@ impl History {
             .optional()?;
         payload
             .map(|(data, output)| {
-                let trace: Trace = serde_json::from_str(&data)
+                let mut trace: Trace = serde_json::from_str(&data)
                     .map_err(|_| anyhow::anyhow!("Cannot read this replay."))?;
+                trace.clear_missing();
                 ensure!(trace.valid_for(output), "Invalid replay measurements.");
                 Ok(trace)
             })

@@ -113,6 +113,23 @@ impl MemoryChange {
 }
 
 impl Trace {
+    // Older recordings can carry stale fields on failed polls. Keep the gap
+    // and its time, but never use those values for a peak, plot or warning.
+    pub(crate) fn clear_missing(&mut self) {
+        for s in self.samples.iter_mut().filter(|s| s.unavailable) {
+            self.energy = None;
+            s.ram_available = None;
+            s.vram_free = None;
+            s.vram_used = None;
+            s.temperature = None;
+            s.fan = None;
+            s.watts = None;
+            s.utilization = None;
+            s.thermal_slowdown = None;
+            s.counter = None;
+        }
+    }
+
     pub(crate) fn memory_change(&self) -> MemoryChange {
         let Some((before, later)) = self.samples.split_first() else {
             return MemoryChange::default();
@@ -170,7 +187,15 @@ impl Trace {
             && self.samples.iter().map(|s| s.ms).is_sorted()
             && self.samples.iter().all(|s| {
                 let percent = |n| (0.0..=100.0).contains(&n);
-                (!s.unavailable || s.thermal_slowdown.is_none())
+                (!s.unavailable
+                    || (s.thermal_slowdown.is_none()
+                        && s.ram_available.is_none()
+                        && s.vram_free.is_none()
+                        && s.vram_used.is_none()
+                        && s.temperature.is_none()
+                        && s.utilization.is_none()
+                        && s.fan.is_none()
+                        && s.watts.is_none()))
                     && s.temperature.is_none_or(|c| (-50.0..=200.0).contains(&c))
                     && s.utilization.is_none_or(percent)
                     && s.fan.is_none_or(|n| {
@@ -208,13 +233,12 @@ impl Trace {
 
 #[derive(Clone)]
 struct Target {
-    name: Option<String>,
-    backend: String,
+    origin: Option<Gpu>,
 }
 
 impl Target {
     fn gpu<'a>(&self, m: &'a Machine) -> Option<&'a Gpu> {
-        crate::plan::reading(m, self.name.as_deref()?, &self.backend)
+        crate::plan::same_device(m, self.origin.as_ref()?)
     }
 
     fn read(&self, m: &Machine, ms: u64) -> Sample {
@@ -222,7 +246,7 @@ impl Target {
         let dedicated = card.filter(|_| !m.unified);
         Sample {
             ms,
-            ram_available: m.ram_available,
+            ram_available: if m.unavailable { None } else { m.ram_available },
             vram_free: dedicated.and_then(|g| g.free),
             vram_used: dedicated.and_then(|g| g.used),
             temperature: card.and_then(|g| g.temperature),
@@ -332,8 +356,12 @@ impl Recorder {
             return None;
         }
         let target = Target {
-            name: launch.gpu.clone().filter(|_| launch.layers > 0),
-            backend: launch.backend.clone(),
+            origin: launch
+                .gpu
+                .as_deref()
+                .filter(|_| launch.layers > 0)
+                .and_then(|name| crate::plan::reading(before, name, &launch.backend))
+                .cloned(),
         };
         let root = root.to_path_buf();
         let sensor = target.clone();
@@ -474,8 +502,7 @@ mod tests {
 
     fn target() -> Target {
         Target {
-            name: Some("redacted".to_owned()),
-            backend: "cuda".to_owned(),
+            origin: Some(fixture().gpus.remove(1)),
         }
     }
 
@@ -490,6 +517,23 @@ mod tests {
         m.unavailable = true;
         let s = target().read(&m, 3);
         assert!(s.unavailable && s.temperature.is_none());
+    }
+
+    #[test]
+    fn changed_driver_hardware_or_capacity_breaks_the_gpu_series() {
+        for change in [
+            |g: &mut Gpu| g.index = 5,
+            |g| g.driver = Some("different".into()),
+            |g| g.total = Some(1024),
+            |g| g.vendor = "other".into(),
+        ] as [fn(&mut Gpu); 4]
+        {
+            let mut m = fixture();
+            change(&mut m.gpus[1]);
+            let s = target().read(&m, 3);
+            assert!(s.temperature.is_none() && s.vram_used.is_none() && s.watts.is_none());
+            assert!(s.ram_available.is_some());
+        }
     }
 
     #[test]
@@ -619,6 +663,12 @@ mod tests {
         bad.samples[0].vram_used = Some(u64::MAX);
         assert!(!bad.valid());
         bad = decoded;
+        bad.samples[1].unavailable = true;
+        assert!(!bad.valid(), "an unavailable sensor sent a reading");
+        bad.clear_missing();
+        assert!(bad.valid() && bad.samples[1].temperature.is_none());
+        assert!(bad.samples[1].vram_used.is_none() && bad.samples[1].ram_available.is_none());
+        assert!(bad.samples[1].unavailable);
         bad.delta_ms = vec![bad.done_ms + 1];
         assert!(!bad.valid());
     }

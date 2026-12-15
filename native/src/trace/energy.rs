@@ -6,32 +6,22 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug)]
 pub(super) struct Counter {
-    index: u32,
-    driver: String,
-    capacity: u64,
     mj: u64,
     pub(super) before_prompt: bool,
 }
 
 impl Counter {
     pub(super) fn read(gpu: &Gpu) -> Option<Self> {
-        if gpu.vendor != "nvidia" || gpu.backend != "cuda" {
+        if gpu.vendor != "nvidia"
+            || gpu.backend != "cuda"
+            || gpu.driver.as_ref().is_none_or(String::is_empty)
+        {
             return None;
         }
         Some(Self {
-            index: gpu.index,
-            driver: gpu.driver.clone().filter(|s| !s.is_empty())?,
-            capacity: gpu.total.filter(|n| *n > 0)?,
             mj: gpu.total_energy_mj?,
             before_prompt: false,
         })
-    }
-
-    fn follows(&self, previous: &Self) -> bool {
-        self.index == previous.index
-            && self.driver == previous.driver
-            && self.capacity == previous.capacity
-            && self.mj >= previous.mj
     }
 }
 
@@ -53,7 +43,7 @@ impl Energy {
         let mut previous = t.samples.first()?.counter.as_ref()?;
         for sample in &t.samples[1..] {
             let counter = sample.counter.as_ref()?;
-            if sample.unavailable || !counter.follows(previous) {
+            if sample.unavailable || counter.mj < previous.mj {
                 return None;
             }
             previous = counter;
@@ -118,10 +108,6 @@ mod tests {
                        {"ms":2800,"busy":true},{"ms":3011,"busy":false}]
         }))
         .unwrap();
-        let target = Target {
-            name: Some("card".into()),
-            backend: "cuda".into(),
-        };
         let mut m: gauge_sensors::Machine = serde_json::from_value(json!({
             "platform":"test","arch":"test","cpu":"test","threads":2,
             "ramTotal":256,"unified":false,"at":1005,"apps":[],"busy":false,
@@ -129,6 +115,9 @@ mod tests {
                      "backend":"cuda","total":2048}]
         }))
         .unwrap();
+        let target = Target {
+            origin: Some(m.gpus[0].clone()),
+        };
         for (reading, mj) in t.samples.iter_mut().zip([50000, 125000, 180000, 220000]) {
             m.gpus[0].total_energy_mj = Some(mj);
             *reading = target.read(&m, reading.ms);
@@ -160,12 +149,12 @@ mod tests {
     fn gaps_delays_and_resets_leave_a_usable_trace_without_energy() {
         for change in [
             |t: &mut Trace| t.samples[2].counter = None,
-            |t| t.samples[2].counter.as_mut().unwrap().index = 2,
             |t| t.samples[2].counter.as_mut().unwrap().mj = 10,
             |t| t.samples[3].counter.as_mut().unwrap().mj = 125000,
-            |t| t.samples[3].counter.as_mut().unwrap().capacity = 1234,
-            |t| t.samples[3].counter.as_mut().unwrap().driver = "v2".into(),
-            |t| t.samples[2].unavailable = true,
+            |t| {
+                t.samples[2].unavailable = true;
+                t.samples[2].vram_used = None;
+            },
             |t| t.samples[1].counter.as_mut().unwrap().before_prompt = false,
             |t| t.placement = None,
             |t| {
@@ -176,7 +165,7 @@ mod tests {
                 t.prompt_ms = 2600;
                 t.delta_ms[0] = 2601;
             },
-        ] as [fn(&mut Trace); 11]
+        ] as [fn(&mut Trace); 8]
         {
             let mut t = fixture();
             change(&mut t);

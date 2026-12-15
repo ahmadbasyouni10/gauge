@@ -759,7 +759,9 @@ fn measure(
     } else {
         String::new()
     };
-    let temperature = plan::reading(&after, &gpu, &s.backend).and_then(|g| g.temperature);
+    let temperature = plan::reading(&machine, &gpu, &s.backend)
+        .and_then(|g| plan::same_device(&after, g))
+        .and_then(|g| g.temperature);
     let environment = crate::conditions::Environment::capture(&machine, s, trace.as_ref());
     Ok(Run {
         id: String::new(),
