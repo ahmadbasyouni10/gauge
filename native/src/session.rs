@@ -2,7 +2,7 @@
 //! Files, commands, ports and runtime credentials never cross the page boundary.
 use crate::{
     history::{History, Run},
-    library::{Library, Prepared},
+    library::{Library, Prepared, VerifiedParts},
     plan::{self, Choices, Home, Setup},
     trace::Recorder,
 };
@@ -384,7 +384,7 @@ pub fn lease(root: &Path) -> Result<File> {
 /// Keep the loader's private split names until the last server handle closes.
 pub(crate) struct PreparedLaunch {
     pub(crate) spec: Launch,
-    _model: Prepared,
+    model: Prepared,
 }
 
 pub(crate) fn installed_launch(
@@ -433,6 +433,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
         })?
     } else {
         let paths = lib.paths(&s.model);
+        let mut verified = VerifiedParts::default();
         let total = s.model.bytes();
         let mut before = 0;
         for (part, path) in s.model.files.iter().zip(&paths) {
@@ -451,9 +452,10 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
                     p.stage(Stage::File, progress(done))
                 }
             })?;
+            verified.hold(path, part.bytes)?;
             before += part.bytes;
         }
-        Prepared::direct(&paths)?
+        verified.finish(&paths, cancel)?
     };
     let spec = Launch {
         dir,
@@ -466,10 +468,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
         backend: s.backend.clone(),
         gpu: s.gpu.clone(),
     };
-    Ok(PreparedLaunch {
-        spec,
-        _model: model,
-    })
+    Ok(PreparedLaunch { spec, model })
 }
 
 fn execute(
@@ -479,12 +478,13 @@ fn execute(
     inbox: mpsc::Receiver<String>,
 ) -> Result<Outcome> {
     let began = Instant::now();
-    let _lock = lease(root)?;
+    let lock = lease(root)?;
     p.check()?;
     // Pin the chosen file. A preference change must never authorize a different download.
     let mut choices = offer.choices.clone();
     choices.selected = Some(offer.model.clone());
-    let (h, library) = plan::build(root, &choices)?;
+    let (h, library) = plan::build_with_lease(root, &choices, Some(&lock))?;
+    p.check()?;
     offer.check(&h)?;
     let prepared = files(&library, &h.setup, p, &p.cancelled)?;
     let launch = &prepared.spec;
@@ -497,6 +497,7 @@ fn execute(
         check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,
         "Available memory changed. Check the recommendation again."
     );
+    prepared.model.recheck(&p.cancelled)?;
     p.stage(Stage::Load, None);
     if offer.job == Job::Xray {
         let graph = gauge_xray::trace(launch, &p.cancelled)?;

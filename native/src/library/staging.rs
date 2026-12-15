@@ -44,7 +44,7 @@ pub(super) fn link_result(result: std::io::Result<()>, root: &Path, first: &Path
         }
         failed.push((root.to_owned(), first.to_owned()));
         anyhow::bail!(
-            "Cannot link these files. In the desktop app, recheck the setup in the same session for a temporary copy estimate. You can also choose a folder with numbered split files."
+            "Cannot link these files. Recheck in this desktop session or set GAUGE_COPY_SPLITS=1 in the CLI for a temporary copy estimate. You can also choose a folder with numbered split files."
         );
     }
     Ok(())
@@ -61,13 +61,13 @@ struct Stamp {
     change: (i64, i64),
 }
 
-fn stamp(path: &Path) -> Result<Stamp> {
+fn stamp(file: &File) -> Result<Stamp> {
     #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
-    let file = File::open(path)?;
     let meta = file.metadata()?;
+    ensure!(meta.is_file(), "Expected a regular model file.");
     Ok(Stamp {
-        id: identity(&file)?,
+        id: identity(file)?,
         bytes: meta.len(),
         modified: meta.modified()?,
         #[cfg(unix)]
@@ -106,30 +106,68 @@ pub(super) fn link_candidate(root: &Path, path: &Path) -> bool {
 /// previous job's aliases or expose their paths to the desktop.
 pub(crate) struct Prepared {
     pub(crate) first: PathBuf,
-    #[cfg(windows)]
-    _readers: Vec<File>,
+    // Readers must be released before removing aliases.
+    verified: VerifiedParts,
     _stage: Option<Workspace>,
 }
 
-// Keep writes and replacement through either name out until server shutdown.
-// Readers drop before the workspace so they cannot block alias cleanup.
-#[cfg(windows)]
-fn reader(path: &Path) -> std::io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    File::options().read(true).share_mode(1).open(path)
+impl Prepared {
+    pub(crate) fn recheck(&self, cancel: &AtomicBool) -> Result<()> {
+        check(cancel)?;
+        for (path, before) in &self.verified.parts {
+            ensure!(
+                exact_file(path, before.bytes) && stamp(&File::open(path)?)? == *before,
+                "A model shard changed during verification."
+            );
+            check(cancel)?;
+        }
+        Ok(())
+    }
 }
 
-impl Prepared {
-    pub(crate) fn direct(paths: &[PathBuf]) -> Result<Self> {
-        Ok(Self {
-            first: paths.first().context("Missing model file.")?.clone(),
-            #[cfg(windows)]
-            _readers: paths
-                .iter()
-                .map(|p| reader(p))
-                .collect::<std::io::Result<_>>()?,
+// Start tracking each file as soon as it is available. A slow download of
+// the next shard must not leave an earlier verified one unguarded.
+#[derive(Default)]
+pub(crate) struct VerifiedParts {
+    parts: Vec<(PathBuf, Stamp)>,
+    #[cfg(windows)]
+    readers: Vec<File>,
+}
+
+impl VerifiedParts {
+    pub(crate) fn hold(&mut self, path: &Path, bytes: u64) -> Result<()> {
+        ensure!(exact_file(path, bytes), "The local model changed size.");
+        let mut options = File::options();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(1); // Deny writes and replacement through either name.
+        }
+        let file = options.read(true).open(path)?;
+        let before = stamp(&file)?;
+        ensure!(before.bytes == bytes, "The local model changed size.");
+        self.parts.push((path.to_owned(), before));
+        #[cfg(windows)]
+        self.readers.push(file);
+        Ok(())
+    }
+
+    pub(crate) fn finish(self, paths: &[PathBuf], cancel: &AtomicBool) -> Result<Prepared> {
+        check(cancel)?;
+        let first = paths.first().context("Missing model file.")?;
+        ensure!(
+            self.parts.iter().map(|(p, _)| p).eq(paths)
+                && crate::model::parts(first)? == paths
+                && (paths.len() == 1 || crate::model::inspect(first)?.files == paths),
+            "The split model is incomplete."
+        );
+        let prepared = Prepared {
+            first: first.clone(),
+            verified: self,
             _stage: None,
-        })
+        };
+        prepared.recheck(cancel)?;
+        Ok(prepared)
     }
 }
 
@@ -193,11 +231,12 @@ impl Library {
                 && quoted_copy == self.local_copy_bytes(model),
             "Local files changed. Check the setup again."
         );
+        let staged = sources.iter().any(|s| s.access != Access::Direct);
+        let stage = staged.then(|| Workspace::new(&self.root)).transpose()?;
+        check(cancel)?;
         if quoted_copy > 0 {
             room(&self.root, quoted_copy)?;
         }
-        let staged = sources.iter().any(|s| s.access != Access::Direct);
-        let stage = staged.then(|| Workspace::new(&self.root)).transpose()?;
         let paths: Vec<_> = match &stage {
             Some(stage) => model
                 .files
@@ -218,9 +257,7 @@ impl Library {
         );
         let total = model.bytes() + quoted_copy;
         let mut before = 0;
-        #[cfg(windows)]
-        let mut readers = Vec::new();
-        let mut stamps = Vec::new();
+        let mut verified = VerifiedParts::default();
         for ((part, source), path) in model.files.iter().zip(sources).zip(&paths) {
             check(cancel)?;
             if let Some(stage) = &stage {
@@ -251,15 +288,7 @@ impl Library {
                     Access::Direct => anyhow::bail!("Incomplete split layout."),
                 }
             }
-            #[cfg(windows)]
-            readers.push(reader(path)?);
-            if paths.len() > 1 {
-                stamps.push(stamp(path)?);
-            }
-            ensure!(
-                exact_file(path, part.bytes),
-                "The local model changed size."
-            );
+            verified.hold(path, part.bytes)?;
             let digest =
                 gauge_acquire::hash_file(path, cancel, &|n, _| progress(before + n, total))
                     .context("Cannot read the model. Check that its folder is still available.")?;
@@ -269,24 +298,8 @@ impl Library {
             );
             before += part.bytes;
         }
-        check(cancel)?;
-        if paths.len() > 1 {
-            ensure!(
-                crate::model::inspect(&paths[0])?.files == paths,
-                "The split model is incomplete."
-            );
-            for (path, before) in paths.iter().zip(stamps) {
-                ensure!(
-                    stamp(path)? == before,
-                    "A model shard changed during verification."
-                );
-            }
-        }
-        Ok(Prepared {
-            first: paths[0].clone(),
-            #[cfg(windows)]
-            _readers: readers,
-            _stage: stage,
-        })
+        let mut prepared = verified.finish(&paths, cancel)?;
+        prepared._stage = stage;
+        Ok(prepared)
     }
 }

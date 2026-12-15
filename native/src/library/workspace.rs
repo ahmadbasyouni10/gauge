@@ -225,14 +225,23 @@ fn pending(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-pub(super) fn recover(root: &Path) {
+// A refresh must not disturb a running job. A worker can pass the profile
+// lease it already owns, before that worker has created a workspace.
+pub(crate) fn recover(root: &Path, lease: Option<&File>) {
     let dirs = pending(root);
-    if !dirs.is_empty()
-        && let Ok(_lease) = crate::session::lease(root)
-    {
-        for dir in dirs {
-            let _ = reclaim(&dir);
-        }
+    if dirs.is_empty() {
+        return;
+    }
+    let _acquired = if lease.is_none() {
+        let Ok(lock) = crate::session::lease(root) else {
+            return;
+        };
+        Some(lock)
+    } else {
+        None
+    };
+    for dir in dirs {
+        let _ = reclaim(&dir);
     }
 }
 
@@ -306,7 +315,7 @@ mod tests {
         let record = stage.dir.with_extension(EXT);
         assert_eq!(fs::metadata(&record).unwrap().len(), LIMIT as u64);
         drop(stage.journal.take());
-        recover(root.path());
+        recover(root.path(), None);
         assert!(!record.exists());
         assert!(!stage.dir.exists());
     }
@@ -321,7 +330,7 @@ mod tests {
         fs::rename(dir, &moved).unwrap();
         fs::create_dir(dir).unwrap();
         fs::rename(moved.join(path.file_name().unwrap()), &path).unwrap();
-        recover(root);
+        recover(root, None);
         assert_eq!(fs::read(path).unwrap(), b"partial");
     }
 
@@ -335,7 +344,7 @@ mod tests {
         let moved = root.join("moved");
         fs::rename(&record, &moved).unwrap();
         std::os::unix::fs::symlink(&moved, &record).unwrap();
-        recover(root);
+        recover(root, None);
         assert_eq!(fs::read(path).unwrap(), b"partial");
         assert!(record.is_symlink());
     }
@@ -348,8 +357,66 @@ mod tests {
         let journal = path.parent().unwrap().with_extension(EXT);
         fs::rename(&journal, root.join("previous")).unwrap();
         fs::copy(root.join("previous"), &journal).unwrap();
-        recover(root);
+        recover(root, None);
         assert_eq!(fs::read(path).unwrap(), b"partial");
+    }
+
+    #[test]
+    fn cancelled_jobs_skip_staging_but_a_low_space_refusal_still_recovers_old_copies() {
+        use crate::library::{Access, Catalog, Library, Source};
+        use std::sync::atomic::AtomicBool;
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let _lease = crate::session::lease(root).unwrap();
+        let path = interrupted(root);
+        let mut model = Catalog::bundled().unwrap().get("q4-35").unwrap().clone();
+        // Force a low-space quote without allocating or copying large files.
+        model.files[0].bytes = 1 << 60;
+        let sources = model
+            .files
+            .iter()
+            .map(|part| Source {
+                path: root.join(&part.source),
+                access: Access::Copy,
+            })
+            .collect::<Vec<_>>();
+        let lib = Library {
+            root: root.to_owned(),
+            locations: vec![],
+            found: [(model.id.clone(), sources)].into(),
+        };
+        let error = |cancelled| {
+            lib.prepare(
+                &model,
+                model.bytes(),
+                &AtomicBool::new(cancelled),
+                &|_, _| {},
+            )
+            .err()
+            .unwrap()
+            .to_string()
+        };
+        assert!(error(true).contains("Cancelled"));
+        assert!(path.exists());
+        assert!(error(false).contains("free space"));
+        assert!(!path.exists());
+        assert!(pending(root).is_empty());
+    }
+
+    #[test]
+    fn refresh_is_read_only_when_idle_and_the_worker_can_reuse_its_lease() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        recover(root, None);
+        assert!(!root.join("inference.lock").exists());
+        let lease = crate::session::lease(root).unwrap();
+        let path = interrupted(root);
+        // A competing refresh must not delete an in-use workspace.
+        recover(root, None);
+        assert!(path.exists());
+        recover(root, Some(&lease));
+        assert!(!path.parent().unwrap().exists());
+        assert!(crate::session::lease(root).is_err());
     }
 
     #[test]
@@ -358,17 +425,17 @@ mod tests {
         let root = root.path();
         let lease = crate::session::lease(root).unwrap();
         let path = interrupted(root);
-        recover(root);
+        recover(root, None);
         assert_eq!(fs::read(&path).unwrap(), b"partial");
         drop(lease);
-        recover(root);
+        recover(root, None);
         assert!(!path.parent().unwrap().exists());
         assert!(!path.parent().unwrap().with_extension(EXT).exists());
 
         let path = interrupted(root);
         fs::rename(&path, root.join("moved")).unwrap();
         fs::write(&path, b"other").unwrap();
-        recover(root);
+        recover(root, None);
         assert_eq!(fs::read(path).unwrap(), b"other");
     }
 
@@ -382,7 +449,7 @@ mod tests {
         let moved = root.join("elsewhere");
         fs::rename(dir, &moved).unwrap();
         std::os::unix::fs::symlink(&moved, dir).unwrap();
-        recover(root);
+        recover(root, None);
         assert_eq!(fs::read(path).unwrap(), b"partial");
     }
 }

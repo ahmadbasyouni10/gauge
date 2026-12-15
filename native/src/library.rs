@@ -3,13 +3,16 @@ use crate::catalog::{Catalog, Part, Variant};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{HashMap, HashSet},
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     path::{Path, PathBuf},
 };
 
 mod staging;
 mod workspace;
-pub(crate) use staging::Prepared;
+pub(crate) use staging::{Prepared, VerifiedParts};
+pub(crate) use workspace::recover;
 
 pub fn app_dir() -> Result<PathBuf> {
     let path = match env::var_os("GAUGE_HOME").filter(|p| !p.is_empty()) {
@@ -20,7 +23,7 @@ pub fn app_dir() -> Result<PathBuf> {
     };
     ensure!(path.is_absolute(), "Use an absolute Gauge data directory.");
     fs::create_dir_all(&path).context("Cannot create the local Gauge folder.")?;
-    workspace::recover(&path);
+    recover(&path, None);
     Ok(path)
 }
 
@@ -81,7 +84,10 @@ fn discover(root: &Path, dir: &Path, model: &Variant) -> Option<Vec<Source>> {
                 Some(Source { path, access })
             })
             .collect::<Option<Vec<_>>>()?;
-        if stage && staging::needs_copy(root, &parts.first()?.path) {
+        if stage
+            && (staging::needs_copy(root, &parts.first()?.path)
+                || env::var_os("GAUGE_COPY_SPLITS").as_deref() == Some(OsStr::new("1")))
+        {
             for part in &mut parts {
                 part.access = Access::Copy;
             }

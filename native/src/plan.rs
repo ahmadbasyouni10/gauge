@@ -231,6 +231,17 @@ impl Runtime {
 }
 
 pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
+    build_with_lease(root, choices, None)
+}
+
+pub(crate) fn build_with_lease(
+    root: &Path,
+    choices: &Choices,
+    lease: Option<&std::fs::File>,
+) -> Result<(Home, Library)> {
+    // Reclaim interrupted local copies before measuring the space available
+    // to a fresh quote. A low-space refusal would otherwise block cleanup.
+    crate::library::recover(root, lease);
     let machine = gauge_sensors::preflight(root);
     let db = History::open(root)?;
     let catalog = db.catalog()?;

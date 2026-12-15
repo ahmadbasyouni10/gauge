@@ -112,10 +112,18 @@ fn a_failed_link_requires_a_new_quote_in_the_same_profile_for_that_source() {
 #[test]
 fn downloaded_files_keep_the_first_shard_and_guard_every_path_on_windows() {
     let (root, cat) = fixture();
-    let paths = sources(root.path(), &cat.models[0]);
-    assert!(Prepared::direct(&[]).is_err());
-    for files in [&paths[..1], &paths[..]] {
-        let prepared = Prepared::direct(files).unwrap();
+    let m = &cat.models[0];
+    let paths = collect(root.path(), &cat).paths(m);
+    let single = [root.path().join("single.gguf")];
+    let stop = AtomicBool::new(false);
+    assert!(VerifiedParts::default().finish(&[], &stop).is_err());
+    for files in [&single[..], &paths[..]] {
+        let mut guard = VerifiedParts::default();
+        for (i, path) in files.iter().enumerate() {
+            write(path, i);
+            guard.hold(path, m.files[i].bytes).unwrap();
+        }
+        let prepared = guard.finish(files, &stop).unwrap();
         assert_eq!(prepared.first, files[0]);
         #[cfg(windows)]
         for path in files {
@@ -125,6 +133,78 @@ fn downloaded_files_keep_the_first_shard_and_guard_every_path_on_windows() {
         for path in files {
             assert!(fs::File::options().write(true).open(path).is_ok());
         }
+    }
+    let mut guard = VerifiedParts::default();
+    guard.hold(&paths[0], m.files[0].bytes).unwrap();
+    assert!(guard.finish(&paths, &stop).is_err());
+    let mut guard = VerifiedParts::default();
+    guard.hold(&single[0], m.files[0].bytes).unwrap();
+    stop.store(true, Ordering::Release);
+    assert!(guard.finish(&single, &stop).is_err());
+    assert!(fs::File::options().write(true).open(&single[0]).is_ok());
+}
+
+fn change_first(path: &Path, replace: bool) -> std::io::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    if replace {
+        let new = path.with_extension("replacement");
+        let mut file = fs::File::create_new(&new)?;
+        file.write_all(&bytes(99))?;
+        file.set_modified(path.metadata()?.modified()?)?;
+        drop(file);
+        fs::rename(new, path)
+    } else {
+        let mut file = fs::File::options().write(true).open(path)?;
+        file.seek(SeekFrom::Start(63))?;
+        file.write_all(&[99])?;
+        // Make even a coarse timestamp change deterministic.
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+    }
+}
+
+#[test]
+fn publishing_a_later_shard_cannot_hide_edits_or_replacement_of_the_first() {
+    for replace in [false, true] {
+        let (root, cat) = fixture();
+        let m = &cat.models[0];
+        let paths = collect(root.path(), &cat).paths(m);
+        let stop = AtomicBool::new(false);
+        let attempted = Cell::new(false);
+        let mut guard = VerifiedParts::default();
+        for (i, (path, part)) in paths.iter().zip(&m.files).enumerate() {
+            // A complete resumable download exercises verification and
+            // publication without requesting any bytes from the network.
+            let partial = path.with_file_name(format!(".gauge-{}.part", part.sha256));
+            write(&partial, i);
+            let asset = gauge_acquire::Artifact {
+                url: m.url(part),
+                bytes: part.bytes,
+                sha256: part.sha256.clone(),
+            };
+            gauge_acquire::ensure_file(&asset, path, &stop, &|_, _| {
+                if i == 1 && !attempted.replace(true) {
+                    let change = change_first(&paths[0], replace);
+                    #[cfg(unix)]
+                    change.unwrap();
+                    #[cfg(windows)]
+                    assert!(change.is_err());
+                }
+            })
+            .unwrap();
+            guard.hold(path, part.bytes).unwrap();
+        }
+        assert!(attempted.get());
+        let result = guard.finish(&paths, &stop);
+        #[cfg(unix)]
+        assert!(
+            result
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("changed during verification")
+        );
+        #[cfg(windows)]
+        assert!(result.is_ok());
     }
 }
 
@@ -148,19 +228,11 @@ fn a_verified_earlier_shard_cannot_be_changed_unnoticed_while_hashing_the_next()
             if n <= m.files[0].bytes || attempted.replace(true) {
                 return;
             }
-            let writer = fs::File::options().write(true).open(first);
+            let change = change_first(first, false);
             #[cfg(windows)]
-            assert!(writer.is_err());
+            assert!(change.is_err());
             #[cfg(unix)]
-            {
-                use std::io::{Seek, SeekFrom, Write};
-                let mut file = writer.unwrap();
-                file.seek(SeekFrom::Start(63)).unwrap();
-                file.write_all(&[99]).unwrap();
-                // Make even a coarse timestamp change deterministic.
-                file.set_modified(std::time::SystemTime::UNIX_EPOCH)
-                    .unwrap();
-            }
+            change.unwrap();
         });
         assert!(attempted.get());
         #[cfg(windows)]

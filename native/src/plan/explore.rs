@@ -41,6 +41,7 @@ pub fn explore(
     choices.layers = None;
     choices.selected = None;
     choices.validate_context()?;
+    crate::library::recover(root, None);
     let db = History::open(root)?;
     let source = match refresh {
         Some(cancel) => index::refresh(root, cancel)?,
