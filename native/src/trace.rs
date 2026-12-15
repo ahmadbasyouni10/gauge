@@ -30,6 +30,8 @@ pub struct Trace {
     pub unified: bool,
     pub thermal_limit: Option<f64>,
     pub placement: Option<Placement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_buffers: Option<ModelBuffers>,
     pub load: Vec<Load>,
     pub samples: Vec<Sample>,
     pub delta_ms: Vec<u64>,
@@ -43,6 +45,13 @@ pub struct Placement {
     pub ms: u64,
     pub gpu_layers: u32,
     pub total_layers: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelBuffers {
+    pub host_mib: f64,
+    pub device_mib: f64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -115,6 +124,13 @@ impl Trace {
                 .all(|e| e.ms <= self.prompt_ms && (0.0..=1.0).contains(&e.fraction))
             && self.placement.as_ref().is_none_or(|p| {
                 p.ms <= self.done_ms && p.total_layers > 0 && p.gpu_layers <= p.total_layers
+            })
+            && self.model_buffers.as_ref().is_none_or(|b| {
+                !self.unified
+                    && self.placement.as_ref().is_some_and(|p| p.gpu_layers > 0)
+                    && b.host_mib > 0.
+                    && b.device_mib > 0.
+                    && (b.host_mib + b.device_mib).is_finite()
             })
     }
 }
@@ -259,6 +275,7 @@ impl Recorder {
             unified: before.unified,
             thermal_limit: gpu.and_then(|g| g.thermal_limit),
             placement: None,
+            model_buffers: None,
             load: Vec::new(),
             samples: vec![target.read(before, 0)],
             delta_ms: Vec::new(),
@@ -292,11 +309,25 @@ impl Recorder {
                 gpu_layers,
                 total_layers,
             } => {
-                self.trace.borrow_mut().placement = Some(Placement {
+                let mut trace = self.trace.borrow_mut();
+                trace.model_buffers = None;
+                trace.placement = Some(Placement {
                     ms: self.start.elapsed().as_millis() as u64,
                     gpu_layers,
                     total_layers,
                 });
+            }
+            Event::ModelBuffers {
+                host_mib,
+                device_mib,
+            } => {
+                let mut trace = self.trace.borrow_mut();
+                if !trace.unified && trace.placement.as_ref().is_some_and(|p| p.gpu_layers > 0) {
+                    trace.model_buffers = Some(ModelBuffers {
+                        host_mib,
+                        device_mib,
+                    });
+                }
             }
             Event::Thinking(_) | Event::Token(_) => {}
         }
@@ -395,6 +426,10 @@ mod tests {
             gpu_layers: 5,
             total_layers: 9,
         });
+        recorder.event(&Event::ModelBuffers {
+            host_mib: 12.3,
+            device_mib: 45.6,
+        });
         for i in 0..=MAX_LOAD {
             recorder.event(&Event::Load(0.8 * i as f64 / MAX_LOAD as f64));
         }
@@ -423,6 +458,10 @@ mod tests {
         let decoded: Trace = serde_json::from_str(&encoded).unwrap();
         assert!(decoded.valid() && decoded.token_ms.is_none());
         assert_eq!(decoded.placement.as_ref().unwrap().gpu_layers, 5);
+        assert_eq!(
+            serde_json::to_value(&decoded).unwrap()["modelBuffers"],
+            json!({"hostMib":12.3,"deviceMib":45.6})
+        );
         let mut bad = decoded.clone();
         bad.samples[1].fan = Some(105.);
         assert!(!bad.valid());

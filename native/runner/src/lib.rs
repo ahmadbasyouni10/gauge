@@ -47,6 +47,11 @@ pub enum Event {
         gpu_layers: u32,
         total_layers: u32,
     },
+    /// Rounded loader buffer sizes. These exclude the KV cache and scratch buffers.
+    ModelBuffers {
+        host_mib: f64,
+        device_mib: f64,
+    },
     Token(String),
     Thinking(String),
 }
