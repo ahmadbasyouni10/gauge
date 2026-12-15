@@ -517,39 +517,71 @@ impl History {
     }
 }
 
+fn legacy_model<'a>(meta: &Value, cat: &'a Catalog) -> Result<&'a Variant> {
+    fn hash(value: &Value) -> Result<String> {
+        let s = value
+            .as_str()
+            .context("Missing file digest.")?
+            .to_ascii_lowercase();
+        ensure!(crate::catalog::digest(&s, 64), "Invalid file digest.");
+        Ok(s)
+    }
+
+    // An omitted list is fine. A damaged or empty one must not fall back
+    // to the first file, or be masked by another writer's fields.
+    let shards = meta.get("shardSha256");
+    let manifest = meta["source"].get("files");
+    let mut hashes = Vec::new();
+    for (list, plain) in [
+        (meta.get("files"), false),
+        (shards, true),
+        (manifest, false),
+    ] {
+        let Some(list) = list else { continue };
+        let parts = list
+            .as_array()
+            .filter(|a| (1..=128).contains(&a.len()))
+            .context("Invalid file list.")?
+            .iter()
+            .map(|p| hash(if plain { p } else { &p["sha256"] }))
+            .collect::<Result<Vec<_>>>()?;
+        ensure!(hashes.is_empty() || hashes == parts, "File lists disagree.");
+        hashes = parts;
+    }
+    if let Some(value) = meta.get("sha256") {
+        let primary = hash(value)?;
+        if hashes.is_empty() {
+            hashes.push(primary);
+        } else if primary != hashes[0] {
+            // Native and PowerShell identify the first part. Node hashes the
+            // concatenated bytes, which can't be recovered from part hashes.
+            // That aggregate must not identify a different catalog file.
+            ensure!(
+                shards.is_none()
+                    && manifest.is_none()
+                    && hashes.len() > 1
+                    && !cat
+                        .models
+                        .iter()
+                        .flat_map(|v| &v.files)
+                        .any(|p| p.sha256 == primary),
+                "Primary digest conflicts with the file list."
+            );
+        }
+    }
+    cat.models
+        .iter()
+        .find(|v| v.files.iter().map(|p| &p.sha256).eq(&hashes))
+        .context("File set is unknown or incomplete.")
+}
+
 fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
     let m = &v["meta"];
     ensure!(m["schema"] == 1, "Unknown report schema.");
+    let model = legacy_model(m, cat)?;
+    let identity = model.identity();
     let data = Measurements::parse(v["rows"].clone())?;
     let rows = v["rows"].as_array().context("Missing rows.")?;
-    let mut hashes = Vec::new();
-    if let Some(parts) = m["files"].as_array().filter(|f| !f.is_empty()) {
-        for p in parts {
-            hashes.push(
-                p["sha256"]
-                    .as_str()
-                    .context("Missing part digest.")?
-                    .to_ascii_lowercase(),
-            )
-        }
-    } else if let Some(parts) = m["shardSha256"].as_array().filter(|f| !f.is_empty()) {
-        for h in parts {
-            hashes.push(h.as_str().context("Invalid hash.")?.to_ascii_lowercase())
-        }
-    } else {
-        hashes.push(
-            m["sha256"]
-                .as_str()
-                .context("Missing model digest.")?
-                .to_ascii_lowercase(),
-        );
-    }
-    let identity = hashes.join(".");
-    let model = cat
-        .models
-        .iter()
-        .find(|v| v.identity() == identity)
-        .context("File set is unknown or incomplete.")?;
     let mut runs = vec![];
     for depth in data.depths {
         let row = |n| {
@@ -626,6 +658,9 @@ fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
 }
 
 use sha2::Digest;
+
+#[cfg(test)]
+mod legacy_tests;
 
 #[cfg(test)]
 mod tests {
