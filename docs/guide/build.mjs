@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { Script } from 'node:vm'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { manual } from './manual.mjs'
@@ -106,6 +107,23 @@ function study() {
 }
 
 const example = recording(read, variants[0])
+// Preserve the historical sensor readings and rates. Recalculate the illustrated
+// weight split using the current planner’s reviewed CUDA layout.
+const layouts = JSON.parse(read('native/data/layouts.json'))
+const layout = layouts.layouts.find(item=>item.identity === variants[0].sha256)
+assert(layout && layout.blocks.length === variants[0].layers)
+const order = [layout.output, ...layout.blocks.toReversed()]
+assert.equal(order.reduce((sum,n)=>sum+n,0)+layout.host+layout.header+layout.mapped, variants[0].bytes)
+let assigned = 0
+for (const [n,bytes] of order.entries()) {
+  const point = example.points[n+1]
+  assigned += bytes
+  point.placed = assigned
+  point.gpuNeeded = assigned + example.context * variants[0].kvBytes + 768 * 2**20
+  point.ramNeeded = variants[0].bytes - assigned + 384 * 2**20
+  assert(point.gpuNeeded + point.reserveGpu <= example.gpuFree && point.ramNeeded + point.reserveRam <= example.ramFree)
+}
+example.layoutDate = layouts.asOf
 const questions = Array.from(read('native/src/checks.rs').matchAll(/\(Task::\w+, "([^"]+)", \d+\),/g), m => m[1])
 assert.equal(questions.length, 6, 'Review the retest example against the new chat suite')
 const chat = chatStudies(read, catalog, questions)
@@ -115,6 +133,7 @@ const book = { ...manual(excerpt, example), example, graph: graph(asset, example
   moe: model('q4-35'), timing: timing(), study: study() }
 const code = ['drawing.js', 'figures.js', 'evidence.js', 'lessons.js', 'reader.js'].map(asset).join('\n')
 const script = `"use strict"\nconst book = ${JSON.stringify(book, null, 2).replaceAll('<','\\u003c')}\n${code}`
+new Script(script, {filename:'Inside-Will-It-Cook.html'})
 const font = readFileSync(join(source, 'web/inter.woff2')).toString('base64')
 const content = { script, hash: digest(script), style: asset('style.css'), font,
   license: read('web/Inter-LICENSE.txt').replaceAll('<','&lt;') }

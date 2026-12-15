@@ -58,3 +58,15 @@ Keep client comparisons separate. [Nineteen visible passes failed hidden checks]
 The Windows archive has a Visual C++ dependency. Asking a first-time user to provision it could end their test. Build a small static CPU fallback for the x64 installer. Pin its exact hash independently in the desktop and CLI. Test the installed bytes, a missing server and a modified copy. Keep the official runtime for acceleration and X-ray. [Build details](../packaging/windows/README.md). No installer acquires weights.
 
 **Cuts.** Replaced the estimate above a failed choice, a misleading Quick price on a Deep retry, a generic wait for an edit and Cancel during final save. Kept the precision visible at the point of choice. A 500 ms poll reads actual worker phases without pretending to know fractional progress. An unexplained disconnection leaves the chat and draft available to copy. An explicit stop clears them.
+
+## Compare without starting a job
+
+The first recommendation belongs on Home. [Explore](inventory.md) shows which other files and clients have evidence for the selected task. One [Rust scan](../native/src/plan/explore.rs) keeps the baseline steady for every row. A change of conversation length or a return to Home gets a new estimate. Model rows open a decision sheet. A source link opens only the selected reviewed page in the default browser.
+
+**For you** checks fit and evidence together. A JSON pass can help someone choosing a parser even if the same file missed a word problem. Keep the failed chat result beside the pass. A miss count describes a trial. It cannot rank trials because [the checks stop early](research/checks.md). **Top** compares measured results with the same open app categories, or repairs solved in every round under a shared protocol. Neither a publisher score nor a popularity count can supply a missing grade.
+
+**All files** starts with local files, including failures. This mattered on the development PC. The first six rows had become downloads while the tested 9B was below the fold. For quantizations compare only the attempted questions from matching runs. A [three-file experiment](research/precision.md) found a large speed change with no change in the outcomes of the five attempted checks. Those trials cannot establish a difference from the untested original.
+
+The catalog is data. [The daily job](research/freshness.md) finds candidates and broken links. Only a reviewed file can reach the planner. A metadata refresh can never replace executable pins. A [transfer quote](../native/src/session.rs) binds ordered model hashes, download URLs, costs and settings. Complete cache sets are preferable to a new download. A temporary local copy also needs space and explicit consent.
+
+**Cuts.** Removed the duplicate setup picker, an ambiguous speed ranking, repeated failed verdicts in the list, a blanket CLI download flag and comparisons across mismatched trials. No automatic execution of discovered projects. Hot shows the missing dates until there are two real observations a week apart. Single-file success never certifies a coding tool.

@@ -29,7 +29,7 @@ function splitExample(n) {
   const rate = rateAt(points,n)
   const model = book.variants[0]
   const kv = context*model.kvBytes
-  const placed = Math.floor(model.bytes*n/(points.length-1))
+  const placed = points[n].placed
   const measured = rate?.measured
   const bounds = rate?.basis.map(i=>`${i} ${i === 1 ? 'layer' : 'layers'} (${num(points[i].rate,2)} tokens/s)`).join(' and ')
   const basis = !rate ? 'There is no matching test on both sides.'
@@ -37,7 +37,7 @@ function splitExample(n) {
     : `Estimated from the time per token at ${bounds}.`
   const seconds = rate ? `About ${Math.round(500/rate.speed)} seconds for 500 tokens after startup.` : ''
   const bytes = n
-    ? `GPU budget includes ${size(placed)} of weights, ${num(kv/2**20)} MiB of cache and 768 MiB of working space. The CPU gets ${n===points.length-1 ? '' : 'the remaining weights and '}384 MiB of working space.`
+    ? `The GPU gets ${size(placed)} of weights, ${num(kv/2**20)} MiB of cache and 768 MiB of working space. The host keeps ${size(model.bytes-placed)} of model data and 384 MiB of working space.`
     : `The CPU gets ${size(model.bytes)} of weights, ${num(kv/2**20)} MiB of cache and 512 MiB of working space.`
   return metric(rate ? num(rate.speed,2)+' tokens/s' : 'Speed unknown', basis) +
     `<p>${seconds}</p>` +
