@@ -52,6 +52,12 @@ enum Command {
         /// Permit the model and runtime downloads quoted by recommend.
         #[arg(long)]
         download: bool,
+        /// Check chat, instructions and structured answers. Deeper levels add tools, math and retrieval.
+        #[arg(long, value_enum)]
+        level: Option<gauge_local::checks::Level>,
+        /// Measure the writing workload alone. No quality verdict.
+        #[arg(long, conflicts_with = "level")]
+        speed_only: bool,
         /// Override automatic placement for a selected model. Zero means processor only.
         #[arg(long, requires = "model")]
         layers: Option<u32>,
@@ -239,6 +245,8 @@ fn execute(command: Command) -> Result<Value> {
         Command::Test {
             model,
             download,
+            level,
+            speed_only,
             layers,
             context,
         } => run_session(
@@ -247,6 +255,7 @@ fn execute(command: Command) -> Result<Value> {
             context,
             download,
             gauge_local::session::Job::Test,
+            (!speed_only).then(|| level.unwrap_or_default()),
         ),
         Command::Xray {
             model,
@@ -258,6 +267,7 @@ fn execute(command: Command) -> Result<Value> {
             context,
             false,
             gauge_local::session::Job::Xray,
+            None,
         ),
         Command::Replay { id } => {
             let root = gauge_local::library::app_dir()?;
@@ -374,10 +384,12 @@ fn run_session(
     context: u32,
     download: bool,
     job: gauge_local::session::Job,
+    level: Option<gauge_local::checks::Level>,
 ) -> Result<Value> {
     use gauge_local::session::{Controller, Offer, Stage};
     let root = gauge_local::library::app_dir()?;
     let opts = gauge_local::plan::Choices {
+        level: level.unwrap_or_default(),
         selected: model,
         layers,
         context,
@@ -390,7 +402,15 @@ fn run_session(
         "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use 'gauge test --download'."
     );
     let controller = Controller::default();
-    controller.start(root, Offer::from_home(&home, job))?;
+    let offer = Offer::from_home(&home, job);
+    controller.start(
+        root,
+        if level.is_none() {
+            offer.speed_only()
+        } else {
+            offer
+        },
+    )?;
     let mut phase = Stage::Idle;
     loop {
         if process::check_cancel().is_err() {

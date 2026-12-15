@@ -182,6 +182,11 @@ fn start(app: State<'_, Desktop>, offer: Offer) -> Result<(), String> {
     {
         return Err("The study needs a verified local model and runtime.".into());
     }
+    let offer = if app.smoke == Smoke::Measure {
+        offer.speed_only()
+    } else {
+        offer
+    };
     app.worker
         .start(app.profile.clone()?, offer)
         .map_err(|e| e.to_string())

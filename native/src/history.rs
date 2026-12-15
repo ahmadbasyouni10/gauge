@@ -50,6 +50,13 @@ pub struct Run {
     pub apps: Vec<String>,
     #[serde(default)]
     pub checks: Vec<Check>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_level: Option<crate::checks::Level>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_ms: Option<u64>,
+    /// Derived from this row on read. Stored grades are not evidence.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<crate::verdict::Verdict>,
     #[serde(default)]
     pub has_trace: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +93,11 @@ impl Run {
 
     pub fn for_variant(&self, v: &Variant) -> bool {
         self.identity == v.identity()
+    }
+
+    pub(crate) fn grade(&mut self) {
+        self.verdict = (self.check_level.is_some() || !self.checks.is_empty())
+            .then(|| crate::verdict::chat(self));
     }
 
     fn valid(&self) -> bool {
@@ -173,6 +185,7 @@ impl History {
         // older recordings omit this key and need a replay lookup on list.
         summary.memory_change = trace.as_ref().map(Trace::memory_change);
         summary.reported_layers = trace.as_ref().and_then(Trace::reported_layers);
+        summary.verdict = None;
         let encoded = serde_json::to_string(&summary)?;
         ensure!(
             encoded.len() <= MAX_SUMMARY_BYTES,
@@ -251,6 +264,7 @@ impl History {
                     }
                 }
                 r.memory_change = r.memory_change.and_then(MemoryChange::measured);
+                r.grade();
                 out.push(r)
             }
         }
@@ -409,6 +423,9 @@ fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
             temperature: None,
             apps: vec![],
             checks: vec![],
+            check_level: None,
+            check_ms: None,
+            verdict: None,
             has_trace: false,
             memory_change: None,
             reported_layers: None,

@@ -18,7 +18,7 @@ function command(arm, profile, model, output) {
   env.GAUGE_HOME = profile
   if (arm === 'A') {
     env.GAUGE_TRACE = '0'
-    return {args:['test', '--model', model, '--output', output], env}
+    return {args:['test', '--speed-only', '--model', model, '--output', output], env}
   }
   env.GAUGE_TRACE = '1'
   env.GAUGE_REPORT = output

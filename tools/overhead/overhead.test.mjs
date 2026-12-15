@@ -86,7 +86,7 @@ function sandbox(t, fault) {
     assert.equal(env.GAUGE_TRACE, b ? '1' : '0')
     const path = b ? env.GAUGE_REPORT : args.at(-1)
     assert.equal(basename(path).endsWith('B.json'), b)
-    assert.deepEqual(args, b ? ['--measure-installed',plan.model] : ['test','--model',plan.model,'--output',path])
+    assert.deepEqual(args, b ? ['--measure-installed',plan.model] : ['test','--speed-only','--model',plan.model,'--output',path])
     if (!b) assert.equal(env.GAUGE_REPORT, undefined)
     now += 1200
     const run = example(i, now-200)

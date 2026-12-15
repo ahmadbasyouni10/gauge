@@ -44,6 +44,9 @@ pub struct Offer {
     model_bytes: u64,
     runtime_bytes: u64,
     job: Job,
+    // Only the native timing harness can omit the user-facing checks.
+    #[serde(skip)]
+    speed_only: bool,
 }
 
 impl Offer {
@@ -60,7 +63,13 @@ impl Offer {
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
             job,
+            speed_only: false,
         }
+    }
+
+    pub fn speed_only(mut self) -> Self {
+        self.speed_only = true;
+        self
     }
 
     pub fn installed_test(&self, id: &str) -> bool {
@@ -113,6 +122,7 @@ pub enum Stage {
     Load,
     Prompt,
     Generate,
+    Check,
     Saving,
     Complete,
     Ready,
@@ -417,6 +427,27 @@ fn execute(
         return Ok(Outcome::Closed);
     }
     let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;
+    // End the speed trace before asking the correctness questions. No
+    // generated answer or tool argument enters the replay or database.
+    if !offer.speed_only {
+        let level = choices.level;
+        let started = Instant::now();
+        run.checks = crate::checks::run(
+            &mut server,
+            level,
+            h.setup.context,
+            &p.cancelled,
+            &|done, total| {
+                p.stage(Stage::Check, Some(done as f64 / total as f64));
+            },
+        )
+        .context(
+            "The answer checks stopped before a score could be saved. Check the runtime and retry.",
+        )?;
+        run.check_ms = Some(started.elapsed().as_millis() as u64);
+        run.check_level = Some(level);
+        run.grade();
+    }
     drop(server);
     p.stage(Stage::Saving, None);
     p.check()?;
@@ -449,7 +480,7 @@ fn measure(
     let answer = server.stream(
         json!({
             "messages": [{"role":"user", "content":WRITING_PROMPT}],
-            "temperature":0, "seed":123, "max_tokens":128, "cache_prompt":false,
+            "temperature":0, "seed":123, "max_tokens":crate::verdict::OUTPUT, "cache_prompt":false,
             "timings_per_token": recorder.is_some()
         }),
         &p.cancelled,
@@ -483,7 +514,7 @@ fn measure(
         identity: s.model.identity(),
         title: s.model.title.clone(),
         quant: s.model.quant.clone(),
-        method: "llama-server · writing v1".into(),
+        method: crate::verdict::WRITING.into(),
         build: s.runtime_id.clone(),
         cpu: machine.cpu,
         gpu,
@@ -509,6 +540,9 @@ fn measure(
         temperature,
         apps: machine.apps,
         checks: Vec::new(),
+        check_level: None,
+        check_ms: None,
+        verdict: None,
         has_trace: trace.is_some(),
         memory_change: trace.as_ref().and_then(|t| t.memory_change().measured()),
         reported_layers: trace.as_ref().and_then(|t| t.reported_layers()),

@@ -39,6 +39,7 @@ pub enum Priority {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Choices {
     pub priority: Priority,
+    pub level: crate::checks::Level,
     pub reserve: bool,
     pub context: u32,
     pub selected: Option<String>,
@@ -49,6 +50,7 @@ impl Default for Choices {
     fn default() -> Self {
         Self {
             priority: Priority::Balanced,
+            level: crate::checks::Level::Quick,
             reserve: false,
             context: 4096,
             selected: None,
