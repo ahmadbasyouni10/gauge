@@ -76,3 +76,20 @@ One Home action now fetches the file if needed and runs a writing sample plus [Q
 - Extended the [package checks](research/ci.md) to record the first enabled offer and exercise the installed Windows shortcut with the developer tools off PATH. [Retail Windows](NEEDS-AHMAD.md) still needs a separate machine.
 
 **Removal pass.** Dropped repeated limits in identical rows. Kept the submission outside the app. No new top-level destination or imported local grade. Next, test what changes with normal apps open while holding the file and settings steady.
+
+## Test with other apps open · 15 December 2026 UTC
+
+[Rigs merged](https://github.com/ahmadbasyouni10/gauge/pull/5) after the [three installed builds](https://github.com/ahmadbasyouni10/gauge/actions/runs/49530798890) passed. Its [main build](https://github.com/ahmadbasyouni10/gauge/actions/runs/49534390338) also passed. The [first catalog observation](research/freshness.md) saved 13 like totals and 20 star totals and opened [issue 6](https://github.com/ahmadbasyouni10/gauge/issues/6). The Linux CLI loaded the new history. A single day cannot supply the Hot view.
+
+The app now compares saved writing tests with different groups of programs open. **Compare open apps** on Home explains the first run. The same link in a result finds a compatible test or offers a repeat. Review the current memory and transfer cost before pressing the test button again. The [interactive guide](../Inside-Will-It-Cook.html#activity/0) follows the readings, SQLite selection and consent.
+
+- On the [same 9B file](research/apps.md) in Ubuntu under WSL2, median writing speeds with and without a one-thread encode were 54.80 and 54.87 tokens/s. Both project to 9.1 seconds for 500 tokens after loading. All eight trials missed the instruction. The Windows browser was outside the Linux process scan.
+- Reviewed timing and setup differences, approvals, missing drivers, mixed app readings, seven-day boundaries and changing memory. An independent review found that the closest test could displace the selected baseline. The saved ID now survives closing and reopening. A missing baseline gives no replacement. The app rechecks capacity before offering a repeat and before a transfer.
+- The design review rejected an ambiguous test level and a missing-reading state that claimed detection. The expired comparison now separates the action from the explanation. An inspection of the rendered spacing led to a permanent check.
+- The Windows packaging check now routes the optional CPU trial through the original per-user shortcut. [Its test protocol](research/ci.md) distinguishes the first offer, saved result, separate offline launch and installer checks.
+
+**Removal pass.** Removed an old timing tie-break that favored a file when the app readings could not be compared. Removed repeat instructions for stale tests and an action that could only produce the same refusal. No speed ranking on an unknown CUDA driver. No process list, app management, new tab or synthetic illustration of slowdown.
+
+### The wait before a reply
+
+On this PC the entire 9B Quick test under WSL2 took a median 61.710 seconds reading from Windows and 11.710 seconds from Linux storage. Median writing was 53.13 and 53.26 tokens/s, respectively. The [separate storage comparison](research/storage.md) used a single temporary verified copy and four fresh server launches per location. Released the temporary copy and verified the Windows original was still there. No VM memory changes, automatic duplication or performance claim for native Windows. Open the [writing-time explanation](../Inside-Will-It-Cook.html#activity/4) for the two timers.

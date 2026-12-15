@@ -28,6 +28,8 @@ Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system pro
 
 Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Copy any replies you need. Chat clears when you stop it or after ten idle minutes.
 
+Want to keep a browser or editor open? Choose **Compare open apps** in a result to repeat the test under different conditions. The [eight-run example](docs/research/apps.md) shows why a tiny speed difference can leave the estimated writing time unchanged.
+
 Open [Explore](docs/inventory.md) to compare files on this computer. Pick a task under **For you** to see what passed here. Choose **All files** to see failures and files you haven’t tested. A selection goes back to Home for a fresh estimate.
 
 In Explore, [Rigs like yours](docs/rigs.md) compares reviewed reports by hardware. The five initial reports came from Gauge’s own Windows tests. You can inspect the exact data before sharing a result. Submitting it takes a separate action on GitHub.

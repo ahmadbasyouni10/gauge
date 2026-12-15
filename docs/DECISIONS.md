@@ -80,3 +80,13 @@ Use a small reviewed [dataset](../native/data/rigs.json) and a blank GitHub issu
 A refresh can replace the reports alongside the index in one transaction. It must preserve active project rows and their source labels. If an optional update fails, hide retired files individually and retain the valid remainder. A checksum detects damage to the local copy. It cannot authenticate a contributor.
 
 **Cuts.** No new top-level destination, account system, collector service, automatic upload, hardware leaderboard, invented seed submissions or combined score. Removed repeated context limits when the whole group uses one value. A suspect measurement never gets a shortcut to a local decision.
+
+## Compare a repeat with the test the person picked
+
+A desktop includes other programs. Process names and window titles stay outside the database. The [sensor](../native/sensors/src/host.rs) recognizes a few categories locally. Empty, unreadable and changing scans mean different things. A missing driver cannot support a CUDA speed claim. Metal and Vulkan can omit driver versions on both sides and disclose the gap. Earlier answer failures still matter when a timing cannot rank a setup.
+
+Require a [complete recording](../native/src/conditions.rs) including a pre-load and two running observations. Ignore the server we just started. Reject a second engine, game or a change in visible groups. Compare only when one test adds groups to the other. The data cannot separate Discord from its individual calls, Chrome from its tabs, or a Windows program from an unobserved WSL desktop. Do not blame one program for a timing difference.
+
+The default partner is the closest eligible measurement within a week, picked without seeing the speed. A repeat binds the new record to the requested local ID. Consider a browser run, an editor run, then a requested repeat of the browser run with both open. Picking the closest date for the last run would silently answer the wrong question. Recheck the selected setup and capacities at review and launch. If the file changes or the original expires, tell the person.
+
+**Cuts.** No new dashboard, process inventory, app-kill control, game benchmark, percent slowdown badge or “clean desktop” label. The [video encode](research/apps.md) changed the median writing estimate by too little to move the tenth-of-a-second display. The measured rates and raw timings are still accessible.
