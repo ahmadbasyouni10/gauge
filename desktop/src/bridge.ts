@@ -17,6 +17,7 @@ export interface Status {
          'check' | 'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
   fraction: number | null
   output: string
+  replyId?: number | null
   truncated?: boolean
   retryDownload?: boolean
   run: Run | null
@@ -48,5 +49,5 @@ export const api = {
   folder: (source: 'models' | 'results') => call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source }),
   status: () => call<Status>('status'),
   stop: () => call<void>('stop'),
-  send: (text: string) => call<void>('send', { text }),
+  send: (text: string, replyId: number) => call<void>('send', { text, replyId }),
 }

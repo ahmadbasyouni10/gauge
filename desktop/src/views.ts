@@ -176,7 +176,7 @@ export function chat(h: Home) {
   return `<section class="chat">
     <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · Clears on stop or after 10 minutes idle.</p></div>
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
-    <div id="messages" role="log" aria-label="Conversation"><p class="waiting">This model can read what you type here. It has no web or file access.</p></div>
+    <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">This model can read what you type here. It has no web or file access.</p></div>
     <p class="chat-status note" role="status" hidden></p>
     <form id="compose"><textarea rows="2" maxlength="4000" aria-label="Message" placeholder="Message this model"></textarea>
     <button class="primary" aria-label="Send message" type="submit">${icon('arrow')}</button></form>

@@ -198,14 +198,14 @@ test('a cut-off chat reply keeps its text and lets the user continue', async () 
     const invoke = window.__TAURI__.core.invoke
     window.__TAURI__.core.invoke = async (name, args) => {
       const response = await invoke(name,args)
-      if (name === 'send' && args.text === 'long') window.stage = {stage:'reply',output:'Part one'}
+      if (name === 'send' && args.text === 'long') window.stage = {stage:'reply',output:'Part one',replyId:args.replyId}
       return response
     }
   })
   await field.fill('long')
   await page.keyboard.press('Enter')
   await page.getByText('Part one',{exact:true}).waitFor()
-  await page.evaluate(() => { window.stage = {stage:'ready', output:'Part one ended', truncated:true} })
+  await page.evaluate(() => { window.stage = {...window.stage, stage:'ready', output:'Part one ended', truncated:true} })
   await page.getByText(/reply reached its limit/).waitFor()
   await page.getByText('Part one ended',{exact:true}).waitFor()
   await capture('cut-off-chat')
@@ -229,7 +229,7 @@ test('a stopped chat keeps the conversation and an unsent draft until a fresh st
     const invoke = window.__TAURI__.core.invoke
     window.__TAURI__.core.invoke = async (name,args) => {
       const reply = await invoke(name,args)
-      if (name === 'send') window.stage = {stage:'reply', output:'Partial reply'}
+      if (name === 'send') window.stage = {stage:'reply', output:'Partial reply',replyId:args.replyId}
       return reply
     }
   })
@@ -276,6 +276,105 @@ test('chat reconnects a dropped reply without repeating the send', async () => {
   await action('cancel').click()
   await action('test').waitFor()
   await close()
+})
+
+test('a rejected send and a lost read never pair an old answer with a new question', async t => {
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.fill('First message')
+  await field.press('Enter')
+  const log = page.getByRole('log')
+  const model = fixture().setup.model.title
+  await log.getByRole('group',{name:model, exact:true}).waitFor()
+  assert.equal(await log.getByRole('group',{name:'You'}).innerText(),'First message')
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke = async (name,args) => {
+      if (name === 'send' && args.text === 'Second message') {
+        window.disconnected = true
+        throw new Error('Message rejected')
+      }
+      return invoke(name,args)
+    }
+  })
+  await field.fill('Second message')
+  await field.press('Enter')
+  await page.getByText(/Reconnecting/).waitFor()
+  await page.evaluate(()=>{window.disconnected=false})
+  await log.getByText(/Couldn’t confirm delivery/).waitFor()
+  assert.equal(await log.getByRole('group',{name:model,exact:true}).count(),1)
+  assert.equal(await log.getByText('First message',{exact:true}).count(),2)
+  assert.equal(await log.getByText('Second message',{exact:true}).count(),1)
+  await capture('chat-unconfirmed')
+  await field.fill('Third message')
+  await field.press('Enter')
+  await log.locator('p:last-child').filter({hasText:'Third message'}).waitFor()
+})
+
+test('a lost acknowledgement recovers the matching reply and leaves Stop focused', async t => {
+  const {page,action,close} = await open(browser)
+  t.after(close)
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.waitFor()
+  await page.evaluate(()=>{
+    const invoke = window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke = async (name,args) => {
+      const result = await invoke(name,args)
+      if (name === 'send') {
+        window.stage = {...window.stage, stage:'reply',output:'Working'}
+        throw new Error('Acknowledgement lost')
+      }
+      return result
+    }
+  })
+  await field.fill('Question')
+  await field.press('Enter')
+  await page.getByText('Working',{exact:true}).waitFor()
+  const log = page.getByRole('log')
+  assert.equal(await log.getByRole('group').count(),1)
+  await field.fill('Do not send this draft')
+  await page.keyboard.press('Shift+Tab')
+  assert(await log.evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Shift+Tab')
+  assert(await action('cancel').evaluate(el => el === document.activeElement))
+  await page.evaluate(()=>{window.stage={...window.stage,stage:'ready',output:'Actual answer'}})
+  await log.getByText('Actual answer').waitFor()
+  assert.equal(await log.getByRole('group').count(),2)
+  assert(await action('cancel').evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Enter')
+  await action('test').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='send').length),1)
+})
+
+test('a slow stop across monitor ticks releases chat and restores live sampling', async t => {
+  const {page,action,capture,close} = await open(browser)
+  t.after(close)
+  await action('chat').click()
+  await page.getByRole('textbox',{name:'Message'}).waitFor()
+  await page.evaluate(()=>{
+    const invoke = window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke = async (name,args) => {
+      if (name === 'stop') { window.stage = {stage:'stopping',job:'chat',fraction:null}; return }
+      return invoke(name,args)
+    }
+  })
+  await action('cancel').click()
+  await page.getByRole('heading',{name:'Releasing memory'}).waitFor()
+  await capture('chat-stop')
+  await page.waitForTimeout(2200)
+  assert.equal(await action('cancel').count(),0)
+  await page.evaluate(()=>{window.disconnected=true})
+  await action('end-session').waitFor()
+  await page.evaluate(()=>{
+    window.disconnected=false
+    window.stage = {stage:'cancelled'}
+    window.commands = []
+  })
+  await action('test').waitFor()
+  await page.waitForFunction(()=>window.commands.some(c=>c.name==='sample'),null,{timeout:6000})
 })
 
 test('Saving has no Cancel button once the worker owns the write', async () => {

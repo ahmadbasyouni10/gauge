@@ -70,7 +70,7 @@ export async function open(browser, options = {}) {
         case 'status':
           if (window.disconnected) throw new Error('Transport stopped')
           return structuredClone(window.stage)
-        case 'send': window.stage = {stage: 'ready', output: args.text}; return
+        case 'send': window.stage = {stage: 'ready', output: args.text, replyId: args.replyId}; return
         case 'choose_folder': return {added:0, duplicates:1, skipped:0}
         default: throw new Error('Unexpected command ' + name)
       }

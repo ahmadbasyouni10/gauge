@@ -155,6 +155,7 @@ pub struct Status {
     pub job: Option<Job>,
     pub fraction: Option<f64>,
     pub output: String,
+    pub reply_id: Option<u32>,
     pub truncated: bool,
     pub retry_download: bool,
     pub run: Option<Run>,
@@ -276,7 +277,7 @@ impl Controller {
             .unwrap_or_default()
     }
 
-    pub fn send(&self, text: String) -> Result<()> {
+    pub fn send(&self, text: String, reply_id: u32) -> Result<()> {
         ensure!(
             !text.trim().is_empty() && text.chars().count() <= 4000,
             "Use a message of 1 to 4,000 characters."
@@ -288,11 +289,19 @@ impl Controller {
             state.stage == Stage::Ready,
             "Wait for the current reply to finish."
         );
+        ensure!(
+            reply_id > state.reply_id.unwrap_or_default(),
+            "This message has already been handled."
+        );
         t.messages
             .try_send(text)
             .map_err(|_| anyhow::anyhow!("Local chat has stopped."))?;
+        // The worker writes tokens under the same lock. A status read can
+        // never attribute text left over from an earlier turn to this one.
         state.stage = Stage::Reply;
         state.output.clear();
+        state.truncated = false;
+        state.reply_id = Some(reply_id);
         Ok(())
     }
 }
@@ -719,6 +728,40 @@ mod tests {
     }
 
     #[test]
+    fn only_an_accepted_turn_can_claim_the_reply() {
+        let progress = Arc::new(Progress::default());
+        let (messages, inbox) = mpsc::sync_channel(1);
+        let controller = Controller(Mutex::new(Some(Task {
+            progress: progress.clone(),
+            messages,
+        })));
+        progress.stage(Stage::Ready, None);
+        controller.send("first".into(), 2).unwrap();
+        assert_eq!(inbox.try_recv().unwrap(), "first");
+        assert_eq!(controller.status().reply_id, Some(2));
+        assert!(controller.send("busy".into(), 3).is_err());
+        progress.lock().output = "previous".into();
+        progress.lock().truncated = true;
+        progress.stage(Stage::Ready, None);
+        assert!(controller.send("duplicate".into(), 2).is_err());
+        assert!(controller.send("late".into(), 1).is_err());
+        assert!(controller.send(" ".into(), 4).is_err());
+        assert_eq!(controller.status().reply_id, Some(2));
+        assert_eq!(controller.status().output, "previous");
+        controller.send("second".into(), 5).unwrap();
+        assert_eq!(inbox.try_recv().unwrap(), "second");
+        let status = controller.status();
+        assert_eq!(status.reply_id, Some(5));
+        assert_eq!(status.stage, Stage::Reply);
+        assert!(!status.truncated);
+        assert!(status.output.is_empty());
+        drop(inbox);
+        progress.stage(Stage::Ready, None);
+        assert!(controller.send("disconnected".into(), 6).is_err());
+        assert_eq!(controller.status().reply_id, Some(5));
+    }
+
+    #[test]
     fn cancellation_cannot_turn_into_a_result_or_accept_a_new_message() {
         let controller = Controller::default();
         let progress = Arc::new(Progress::default());
@@ -728,7 +771,7 @@ mod tests {
             progress: progress.clone(),
             messages,
         });
-        assert!(controller.send("hello".to_string()).is_err());
+        assert!(controller.send("hello".to_string(), 1).is_err());
         controller.stop();
         progress.stage(Stage::Load, Some(1.));
         assert_eq!(controller.status().stage, Stage::Stopping);

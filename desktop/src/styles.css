@@ -62,7 +62,7 @@ button {
 }
 html[data-ready] button:hover { transition: color var(--fast), background-color var(--fast), border-color var(--fast) }
 button:disabled { opacity: .55; cursor: default }
-button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible, textarea:focus-visible {
+[tabindex="0"]:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 main:focus, h2:focus { outline: none }

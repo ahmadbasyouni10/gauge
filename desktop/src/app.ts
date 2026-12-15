@@ -268,6 +268,11 @@ async function checkSession() {
 }
 
 async function monitor() {
+  try { await sampleCurrentView() }
+  finally { window.setTimeout(monitor, 2000) }
+}
+
+async function sampleCurrentView() {
   if (view === 'unknown') await checkSession()
   if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {
     const current = inspector
@@ -305,7 +310,7 @@ async function monitor() {
       }
     }
   }
-  if (view === 'chat') {
+  if (view === 'chat' && !root.querySelector('#compose button:disabled')) {
     const turn = epoch
     try {
       const st = await api.status()
@@ -314,7 +319,6 @@ async function monitor() {
       if (turn === epoch && view === 'chat') chatConnection(true)
     } catch { if (turn === epoch && view === 'chat') chatConnection(false) }
   }
-  window.setTimeout(monitor, 2000)
 }
 
 const initial: Status = {stage: 'preflight', fraction: null, output: '', run: null, error: null}
@@ -378,17 +382,24 @@ async function poll(turn: number, job: Job) {
         })
         return
       case 'ready':
-        if (view !== 'chat') show('chat', chat(home))
-        else {
+        if (view !== 'chat') {
+          show('chat', chat(home))
+          root.querySelector('textarea')?.focus()
+        } else {
           chatConnection(true)
-          reply(state.output, true, state.truncated)
+          if (state.replyId === turn) reply(state.output, true, state.truncated)
+          else reply('Couldn’t confirm delivery. Gauge didn’t resend your message.', true, false, 'Gauge')
         }
-        root.querySelector('textarea')?.focus()
         return
-      case 'reply': reply(state.output, false); break
+      case 'reply':
+        if (state.replyId === turn && view === 'chat') reply(state.output, false)
+        break
       default: {
         const focus = document.activeElement?.matches('[data-action="cancel"]')
-        if (state.stage !== displayed || view === 'chat') {
+        if (view === 'chat') {
+          displayed = state.stage
+          show('test', working(home, state, false))
+        } else if (state.stage !== displayed) {
           displayed = state.stage
           root.innerHTML = working(home, state, job === 'xray')
           announce.textContent = root.querySelector('h1')?.textContent || ''
@@ -423,6 +434,7 @@ function endChat(error: string | null) {
   active = undefined
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
+  log.lastElementChild?.removeAttribute('aria-hidden')
   const status = root.querySelector<HTMLElement>('.chat-status')!
   status.hidden = false
   status.textContent = error || 'The local model stopped.'
@@ -458,11 +470,23 @@ function endChat(error: string | null) {
 }
 
 let displayed = ''
-function reply(value: string, done: boolean, truncated = false) {
+function messageLine(speaker: string) {
+  const line = document.createElement('p')
+  line.setAttribute('role','group')
+  line.setAttribute('aria-label',speaker)
+  return line
+}
+
+function reply(value: string, done: boolean, truncated = false, speaker = home!.setup.model.title) {
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
-  if (done && value) answer(log.lastElementChild!, value)
-  else log.lastElementChild!.textContent = value || (done ? 'The model returned no text.' : 'Reading…')
+  if (done) {
+    // Announce the completed answer once, without reading every partial prefix.
+    const line = messageLine(speaker)
+    if (value) answer(line, value)
+    else line.textContent = 'The model returned no text.'
+    log.lastElementChild!.replaceWith(line)
+  } else log.lastElementChild!.textContent = value || 'Reading…'
   if (done && truncated) {
     const note = document.createElement('p')
     note.className = 'note'
@@ -482,28 +506,19 @@ root.addEventListener('submit', async event => {
   send.disabled = true
   const log = root.querySelector<HTMLElement>('#messages')!
   log.querySelector('.waiting')?.remove()
-  const user = document.createElement('p')
+  const user = messageLine('You')
   user.className = 'mine'
   user.textContent = message
-  log.append(user, document.createElement('p'))
+  const partial = messageLine(home!.setup.model.title)
+  partial.setAttribute('aria-hidden','true')
+  log.append(user, partial)
   log.scrollTop = log.scrollHeight
   field.value = ''
   const turn = ++epoch
-  try {
-    await api.send(message)
-    if (turn === epoch) await poll(turn, 'chat')
-  } catch (e) {
-    if (turn !== epoch) return
-    // A lost acknowledgement is not proof that the message was rejected.
-    // Never retry a send implicitly.
-    try {
-      const state = await api.status()
-      if (turn !== epoch) return
-      if (state.stage === 'failed') return endChat(state.error)
-      if (state.stage !== 'ready') return poll(turn, 'chat')
-    } catch { return poll(turn, 'chat') }
-    reply(String(e), true)
-  }
+  // Either a rejected message or a lost acknowledgement can reject this
+  // promise. Only the matching worker reply can prove delivery.
+  try { await api.send(message, turn) } catch { /* Check the turn below. */ }
+  if (turn === epoch) await poll(turn, 'chat')
 })
 
 root.addEventListener('keydown', e => {

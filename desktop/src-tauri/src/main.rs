@@ -212,8 +212,8 @@ fn stop(app: State<'_, Desktop>) {
 }
 
 #[tauri::command]
-fn send(app: State<'_, Desktop>, text: String) -> Result<(), String> {
-    app.worker.send(text).map_err(|e| e.to_string())
+fn send(app: State<'_, Desktop>, text: String, reply_id: u32) -> Result<(), String> {
+    app.worker.send(text, reply_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
