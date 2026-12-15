@@ -44,7 +44,7 @@ const choices: Choices = {
 
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  top.innerHTML = header(light, !home || view === 'test' || view === 'chat' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
+  top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
     view === 'home' && !!home?.coding)
 }
 
@@ -221,15 +221,22 @@ function recover() {
   show('unknown',disconnected())
 }
 
+// An edit holds a separate reservation. An idle chat worker alone cannot
+// prove that it is safe to leave recovery and offer a new test.
+async function reconnectEdit(turn: number): Promise<boolean> {
+  const running = await api.editStatus()
+  if (turn !== epoch) return true
+  if (!running) return false
+  ++epoch
+  show('edit', '')
+  reconnect(root, running, () => void refresh())
+  return true
+}
+
 async function boot() {
   if (!window.__TAURI__) return refresh()
   try {
-    const running = await api.editStatus()
-    if (running) {
-      show('edit', '')
-      reconnect(root, running, () => void refresh())
-      return
-    }
+    if (await reconnectEdit(epoch)) return
     const status = await api.status()
     if (!terminal(status)) {
       active = status.job ?? undefined
@@ -242,6 +249,7 @@ async function boot() {
 async function checkSession() {
   const turn = epoch
   try {
+    if (await reconnectEdit(turn)) return
     const st = await api.status()
     if (turn !== epoch) return
     if (st.stage === 'failed') return fail(st.error || 'The worker stopped.')
