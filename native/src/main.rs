@@ -399,13 +399,14 @@ fn run_session(
         ..Default::default()
     };
     let (home, _) = gauge_local::plan::build(&root, &opts)?;
+    let offer = Offer::from_home(&home, job);
+    offer.check(&home)?;
     let bytes = home.setup.model_bytes + home.setup.runtime_bytes;
     ensure!(
         bytes == 0 || download,
         "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use 'gauge test --download'."
     );
     let controller = Controller::default();
-    let offer = Offer::from_home(&home, job);
     controller.start(
         root,
         if level.is_none() {

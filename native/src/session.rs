@@ -82,7 +82,9 @@ impl Offer {
             && self.runtime_bytes == 0
     }
 
-    fn check(&self, h: &Home) -> Result<()> {
+    /// Reject the initial quote before asking for transfer permission.
+    /// The worker checks it again with fresh resources before doing any work.
+    pub fn check(&self, h: &Home) -> Result<()> {
         let s = &h.setup;
         ensure!(
             s.model.id == self.model
@@ -100,10 +102,12 @@ impl Offer {
             !h.machine.busy,
             "A game or heavy graphics workload is running. Try again when it finishes."
         );
-        ensure!(
-            s.blocked.is_none(),
-            "Available memory or disk space changed. Check the recommendation again."
-        );
+        if let Some(block) = s.blocked.as_deref() {
+            if let Some(package) = plan::linux_package(block) {
+                bail!("Missing {block}. On Ubuntu, install {package} and check again.");
+            }
+            bail!("This setup is unavailable ({block}). Check the recommendation again.");
+        }
         if self.job != Job::Test {
             ensure!(
                 s.installed && s.runtime_bytes == 0,
@@ -656,6 +660,18 @@ mod tests {
         assert!(terms.check(&h).is_ok());
         h.setup.model.files[0].sha256.clear();
         assert!(terms.check(&h).is_err());
+    }
+
+    #[test]
+    fn missing_linux_dependency_names_the_package_before_any_transfer() {
+        let mut h = fixture();
+        h.setup.blocked = Some("libgomp.so.1".into());
+        h.setup.model_bytes = h.setup.model.bytes();
+        let message = Offer::from_home(&h, Job::Test)
+            .check(&h)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("libgomp.so.1") && message.contains("libgomp1"));
     }
 
     #[test]
