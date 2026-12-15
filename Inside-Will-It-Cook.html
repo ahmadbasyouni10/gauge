@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jQzkumRtHtEM113S2dbNrh+LK87h8dX/ansdjd+zsX0='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-dvYV4xferrRevuw9wKfgjFCcqHN1fnCjcKYGCE9GN78='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -887,7 +887,7 @@ const book = {
       "why": "A file can have the expected name and size yet contain different weights. Failure leaves the existing file in place.",
       "snippet": {
         "file": "native/src/library/staging.rs",
-        "line": 293,
+        "line": 294,
         "code": "                gauge_acquire::hash_file(path, cancel, &|n, _| progress(before + n, total))\n                    .context(\"Cannot read the model. Check that its folder is still available.\")?;\n            ensure!(\n                digest == part.sha256,"
       },
       "note": "For a missing file the download path takes over. It verifies even a resumed transfer from the first byte.",

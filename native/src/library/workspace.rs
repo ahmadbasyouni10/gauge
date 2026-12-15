@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
@@ -64,9 +65,26 @@ fn directory_seal(journal: &File, dir: &Path) -> Result<String> {
     seal(journal, &options.read(true).open(dir)?, dir)
 }
 
+fn link_seal(proof: &str) -> String {
+    format!("{:x}", Sha256::digest(format!("link {proof}")))
+}
+
+fn links(file: &File) -> Result<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(file.metadata()?.nlink())
+    }
+    #[cfg(windows)]
+    {
+        Ok(winapi_util::file::information(file)?.number_of_links())
+    }
+}
+
 pub(super) struct Workspace {
     pub dir: PathBuf,
     journal: Option<File>,
+    aliases: HashMap<PathBuf, File>,
 }
 
 impl Workspace {
@@ -75,7 +93,7 @@ impl Workspace {
         // The launch already holds the profile lease. Retry cleanup of any
         // files that were still open when the app first started.
         for dir in pending(root) {
-            let _ = reclaim(&dir);
+            let _ = reclaim(&dir, None);
         }
         let mut stage = tempfile::Builder::new();
         #[cfg(unix)]
@@ -93,10 +111,28 @@ impl Workspace {
         Ok(Self {
             dir: temp.keep(),
             journal: Some(journal),
+            aliases: HashMap::new(),
         })
     }
 
+    pub fn register_alias(&mut self, path: &Path, original: File) -> Result<()> {
+        ensure!(
+            identity(&original)? == identity(&File::open(path)?)?,
+            "The cached split file changed."
+        );
+        self.record(path, &original, true)?;
+        // A backdated mtime can change birth time on macOS. An open
+        // original pins the inode, even during a failed verification.
+        #[cfg(unix)]
+        self.aliases.insert(path.to_owned(), original);
+        Ok(())
+    }
+
     pub fn register(&self, path: &Path, file: &File) -> Result<()> {
+        self.record(path, file, false)
+    }
+
+    fn record(&self, path: &Path, file: &File, link: bool) -> Result<()> {
         ensure!(
             path.parent() == Some(self.dir.as_path()) && ordinary(path)?.is_file(),
             "Expected a regular model file."
@@ -107,6 +143,7 @@ impl Workspace {
             .context("Invalid shard name.")?;
         let mut journal = self.journal.as_ref().unwrap();
         let proof = seal(journal, file, path)?;
+        let proof = if link { link_seal(&proof) } else { proof };
         writeln!(journal, "{proof} {name}")?;
         journal.sync_data()?;
         Ok(())
@@ -117,14 +154,14 @@ impl Drop for Workspace {
     fn drop(&mut self) {
         if let Some(journal) = self.journal.take() {
             drop(journal);
-            let _ = reclaim(&self.dir);
+            let _ = reclaim(&self.dir, Some(&self.aliases));
         }
     }
 }
 
 // Never scan linked libraries or remove a directory recursively. If a path
 // was changed or the record is damaged, leave it for manual recovery.
-fn reclaim(dir: &Path) -> Result<()> {
+fn reclaim(dir: &Path, aliases: Option<&HashMap<PathBuf, File>>) -> Result<()> {
     let root = dir.parent().context("Missing profile folder.")?;
     let path = dir.with_extension(EXT);
     ensure!(
@@ -187,10 +224,23 @@ fn reclaim(dir: &Path) -> Result<()> {
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             data => ensure!(data?.is_file(), "Unexpected split file."),
         }
-        ensure!(
-            seal(&journal, &File::open(&file)?, &file)? == proof,
-            "Split file changed."
-        );
+        let current = File::open(&file)?;
+        let linked = if let Some(original) = aliases.and_then(|files| files.get(&file)) {
+            ensure!(
+                identity(&current)? == identity(original)?,
+                "Split alias changed."
+            );
+            true
+        } else {
+            let actual = seal(&journal, &current, &file)?;
+            let link = link_seal(&actual) == proof;
+            ensure!(actual == proof || link, "Split file changed.");
+            link
+        };
+        if linked {
+            ensure!(links(&current)? > 1, "The original link is missing.");
+        }
+        drop(current);
         fs::remove_file(file)?;
     }
     check_dir()?;
@@ -241,7 +291,7 @@ pub(crate) fn recover(root: &Path, lease: Option<&File>) {
         None
     };
     for dir in dirs {
-        let _ = reclaim(&dir);
+        let _ = reclaim(&dir, None);
     }
 }
 
@@ -318,6 +368,42 @@ mod tests {
         recover(root.path(), None);
         assert!(!record.exists());
         assert!(!stage.dir.exists());
+    }
+
+    #[test]
+    fn cleanup_and_recovery_keep_the_only_remaining_link() {
+        let root = tempfile::tempdir().unwrap();
+        let original = root.path().join("original.gguf");
+        fs::write(&original, b"only copy").unwrap();
+        let mut stage = Workspace::new(root.path()).unwrap();
+        let alias = stage.dir.join("test.gguf");
+        fs::hard_link(&original, &alias).unwrap();
+        stage
+            .register_alias(&alias, File::open(&original).unwrap())
+            .unwrap();
+        fs::remove_file(&original).unwrap();
+        drop(stage);
+        recover(root.path(), None);
+        assert_eq!(fs::read(alias).unwrap(), b"only copy");
+    }
+
+    #[test]
+    fn replacing_a_live_alias_cannot_authorize_deleting_its_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let original = root.path().join("original.gguf");
+        fs::write(&original, b"private").unwrap();
+        let mut stage = Workspace::new(root.path()).unwrap();
+        let alias = stage.dir.join("test.gguf");
+        fs::hard_link(&original, &alias).unwrap();
+        stage
+            .register_alias(&alias, File::open(&original).unwrap())
+            .unwrap();
+        fs::remove_file(&alias).unwrap();
+        fs::write(&alias, b"replacement").unwrap();
+        drop(stage);
+        recover(root.path(), None);
+        assert_eq!(fs::read(&alias).unwrap(), b"replacement");
+        assert_eq!(fs::read(original).unwrap(), b"private");
     }
 
     #[test]

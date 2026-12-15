@@ -4,7 +4,7 @@ use std::{
     env,
     io::Read,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, RecvTimeoutError},
     },
     thread,
@@ -143,44 +143,67 @@ fn agent() -> Result<Agent> {
         .new_agent())
 }
 
-/// One agent for the whole update. Shutting it down interrupts a pending
-/// socket read, including a partially received response body.
+/// Keep all writes on the caller. If a socket read outlives cancellation,
+/// the reader only owns an HTTP client, URL and bounded response channel.
 pub fn repository_data<T>(
     cancel: &AtomicBool,
     update: impl FnOnce(&dyn Fn(&str, u64) -> Result<String>) -> Result<T>,
 ) -> Result<T> {
     let client = agent()?;
-    interruptible(&client, cancel, || {
-        update(&|url, limit| repository_get(&client, url, limit))
-    })
+    update(&|url, limit| repository_get(&client, cancel, url, limit))
 }
 
-fn interruptible<T>(
-    client: &Agent,
-    cancel: &AtomicBool,
-    run: impl FnOnce() -> Result<T>,
-) -> Result<T> {
-    thread::scope(|scope| {
-        let (done, wait) = mpsc::channel::<()>();
-        let stop = client.clone();
-        thread::Builder::new().spawn_scoped(scope, move || {
-            while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_millis(40))
-            {
-                if cancel.load(Ordering::Acquire) {
-                    stop.shutdown();
-                    break;
-                }
-            }
-        })?;
-        let result = run();
-        drop(done);
-        result
-    })
+// Repeated cancellations must not spawn unlimited pending socket reads.
+struct Reader;
+static READERS: AtomicUsize = AtomicUsize::new(0);
+
+impl Reader {
+    fn reserve() -> Result<Self> {
+        READERS
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < 4).then_some(n + 1)
+            })
+            .map_err(|_| anyhow!("Previous network reads are closing. Try again shortly."))?;
+        Ok(Self)
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        READERS.fetch_sub(1, Ordering::Release);
+    }
+}
+
+fn interruptible(client: &Agent, cancel: &AtomicBool, url: &str, limit: u64) -> Result<String> {
+    check_cancel(cancel)?;
+    let slot = Reader::reserve()?;
+    let (tx, rx) = mpsc::sync_channel(1);
+    let reader = client.clone();
+    let url = url.to_owned();
+    thread::Builder::new().spawn(move || {
+        let result = read_index(&reader, &url, limit);
+        drop(slot);
+        let _ = tx.send(result);
+    })?;
+    loop {
+        let message = rx.recv_timeout(Duration::from_millis(40));
+        if cancel.load(Ordering::Acquire) {
+            // Shutdown alone did not wake a blocked Windows body read. Drop
+            // the receiver now. The reader has no way to publish late data.
+            client.clone().shutdown();
+            bail!("Update cancelled.");
+        }
+        match message {
+            Ok(result) => return result,
+            Err(RecvTimeoutError::Disconnected) => bail!("The catalog read stopped unexpectedly."),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
 }
 
 /// Catalog updates use public, byte-limited GETs. Never follow redirects or
 /// accept an alternate origin, even if the local cache has been modified.
-fn repository_get(client: &Agent, url: &str, limit: u64) -> Result<String> {
+fn repository_get(client: &Agent, cancel: &AtomicBool, url: &str, limit: u64) -> Result<String> {
     let uri = parse(url)?;
     ensure!(
         matches!(
@@ -189,7 +212,7 @@ fn repository_get(client: &Agent, url: &str, limit: u64) -> Result<String> {
         ) && (1..=2_097_152).contains(&limit),
         "Invalid index source."
     );
-    read_index(client, url, limit)
+    interruptible(client, cancel, url, limit)
 }
 
 fn read_index(client: &Agent, url: &str, limit: u64) -> Result<String> {
@@ -316,6 +339,16 @@ mod tests;
 
 #[test]
 fn cancelling_stops_a_get_stalled_mid_body() -> Result<()> {
+    cancel_stalled(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello")
+}
+
+#[test]
+fn cancelling_stops_a_get_before_the_first_header() -> Result<()> {
+    cancel_stalled(b"")
+}
+
+#[cfg(test)]
+fn cancel_stalled(response: &[u8]) -> Result<()> {
     use std::{io::Write, net::TcpListener};
 
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -325,7 +358,7 @@ fn cancelling_stops_a_get_stalled_mid_body() -> Result<()> {
     let (tx, rx) = mpsc::channel();
     thread::scope(|scope| -> Result<()> {
         let worker = scope.spawn(|| {
-            let result = interruptible(&client, &cancel, || read_index(&client, &url, 100));
+            let result = interruptible(&client, &cancel, &url, 100);
             let _ = tx.send(result);
         });
         let (mut socket, _) = listener.accept()?;
@@ -333,11 +366,12 @@ fn cancelling_stops_a_get_stalled_mid_body() -> Result<()> {
         let mut request = [0; 4];
         socket.read_exact(&mut request)?;
         assert_eq!(&request, b"GET ");
-        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello")?;
-        // Keep the connection open. A cancellation must wake the body reader.
+        socket.write_all(response)?;
+        // Keep the peer open beyond the deadline for reporting a stop.
         cancel.store(true, Ordering::Release);
         let result = rx.recv_timeout(Duration::from_secs(1))?;
         assert!(result.is_err());
+        assert_eq!(result.unwrap_err().to_string(), "Update cancelled.");
         worker.join().unwrap();
         Ok(())
     })

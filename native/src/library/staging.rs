@@ -232,7 +232,7 @@ impl Library {
             "Local files changed. Check the setup again."
         );
         let staged = sources.iter().any(|s| s.access != Access::Direct);
-        let stage = staged.then(|| Workspace::new(&self.root)).transpose()?;
+        let mut stage = staged.then(|| Workspace::new(&self.root)).transpose()?;
         check(cancel)?;
         if quoted_copy > 0 {
             room(&self.root, quoted_copy)?;
@@ -260,7 +260,7 @@ impl Library {
         let mut verified = VerifiedParts::default();
         for ((part, source), path) in model.files.iter().zip(sources).zip(&paths) {
             check(cancel)?;
-            if let Some(stage) = &stage {
+            if let Some(stage) = &mut stage {
                 let origin = source
                     .path
                     .canonicalize()
@@ -275,9 +275,10 @@ impl Library {
                             link_candidate(&self.root, &origin),
                             "Check the local copy cost again."
                         );
+                        let original = File::open(&origin)?;
                         link_result(fs::hard_link(&origin, path), &self.root, &sources[0].path)?;
                         ensure!(ordinary(path)?.is_file(), "Expected a regular model file.");
-                        stage.register(path, &File::open(path)?)?;
+                        stage.register_alias(path, original)?;
                     }
                     Access::Copy => {
                         room(&self.root, part.bytes)?;
