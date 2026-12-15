@@ -1,7 +1,10 @@
 runs/
 *.gguf
 node_modules/
-.env
+.env*
+!.env.example
+*.log
+__pycache__/
 Report.html
 Field-guide.html
 Qwen4.html
