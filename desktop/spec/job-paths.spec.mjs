@@ -246,3 +246,37 @@ test('a writing sample under different settings still names the task that passed
   assert(await action('test').isEnabled())
   assert.deepEqual(await calls('start'),[])
 })
+
+// Adversarial transport fixture. A delayed call can reach the worker after
+// another call, or only its acknowledgement can be delayed.
+for (const delayed of ['dispatch','acknowledgement']) {
+  test('Cancel accounts for a delayed start '+delayed, async t=>{
+    const {page,picker,action,calls} = await visit(t)
+    await picker.selectOption('tools')
+    await page.evaluate(delayed=>{
+      const api = window.__TAURI__.core
+      const invoke = api.invoke
+      const hold = ()=>new Promise(resolve=>{window.deliver=resolve})
+      api.invoke = async (name,args)=>{
+        if (name==='start' && delayed==='dispatch') await hold()
+        // Native Stop before any worker exists is a no-op.
+        if (name==='stop' && window.stage.stage==='idle') return
+        const result = await invoke(name,args)
+        if (name==='start' && delayed==='acknowledgement') await hold()
+        return result
+      }
+    },delayed)
+    await action('test').press('Enter')
+    await page.waitForFunction(()=>!!window.deliver)
+    await action('cancel').press('Enter')
+    const cancelled = page.getByRole('heading',{name:'Test cancelled'})
+    const premature = delayed==='dispatch' && await cancelled.isVisible()
+    await page.evaluate(()=>window.deliver())
+    await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'))
+    await cancelled.waitFor()
+    assert.equal(await page.evaluate(()=>window.stage.stage),'cancelled')
+    assert.equal(premature,false)
+    assert.equal((await calls('start')).length,1)
+    assert.equal(await action('chat').count(),0)
+  })
+}
