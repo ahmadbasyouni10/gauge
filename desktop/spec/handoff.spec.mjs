@@ -43,6 +43,19 @@ test('a past failure is a local option only for the same job and a download offe
   }
 })
 
+test('files with the same title name the local precision on the review link',async t=>{
+  const {data,failed} = alternatives()
+  Object.assign(data.setup.model,{title:failed.title,quant:'Q8_0'})
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  await page.setViewportSize({width:320,height:640})
+  assert.match(await page.locator('.kicker').innerText(),/Q8_0/)
+  const link = action('local-review')
+  assert.equal(await link.innerText(),'Review Qwen3.5 9B · Q4_K_M on disk')
+  assert.ok(await link.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth))
+  await capture('local-precision-fixture')
+})
+
 test('a new download shows the installed alternative, its misses and a single step to review it',async t=>{
   const {page,action,capture,installed,failed} = await review(t)
   const local = action('record')

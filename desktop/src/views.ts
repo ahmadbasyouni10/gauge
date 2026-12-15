@@ -220,7 +220,7 @@ export function recommendation(h: Home, repeat?:string): string {
           ${!error && retest ? retest : exhausted ? `<button class="link" data-action="test">${download ? downloadAction : 'Test again'}</button>` : !tested && canChat && level !== 'tools' ? '<button class="link" data-action="chat">Open chat</button>' : ''}
           <button class="link" data-action="setup">Setup details ${icon('next')}</button>
         </div>
-        ${local ? `<button class="link on-disk" data-action="local-review" data-id="${esc(local.id)}">Review ${esc(local.title)} on disk ${icon('next')}</button>` : ''}
+        ${local ? `<button class="link on-disk" data-action="local-review" data-id="${esc(local.id)}">Review ${esc(local.title)}${local.title === s.model.title ? ` · ${esc(local.quant)}` : ''} on disk ${icon('next')}</button>` : ''}
         ${tested ? cost : ''}
         ${modelConflict ? '<p class="folder-status" role="status"></p>' : ''}
       </div>
@@ -277,9 +277,16 @@ export function progress(h: Home, job: Status): string {
   return `${Math.floor(100 * fraction)}% complete`
 }
 
-export function disconnected() {
+export function activeMessage(job?: Job) {
+  if (job === 'chat') return 'Local chat is still using memory. Stop it before starting another session.'
+  if (job === 'xray') return 'The untimed X-ray is still running.'
+  if (job === 'test') return 'A test is still running. Completed tests will appear in Test history.'
+  return 'The window lost contact with the worker. The model may still be using memory.'
+}
+
+export function disconnected(job?: Job) {
   return `<section class="focus"><h1 class="stage">Checking the active session</h1>
-    <p class="reason" role="status">The window lost contact with the worker. The model may still be using memory.</p>
+    <p class="reason" role="status">${activeMessage(job)}</p>
     <button class="primary" data-action="end-session">Stop &amp; free memory</button></section>`
 }
 

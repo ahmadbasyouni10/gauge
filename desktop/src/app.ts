@@ -20,7 +20,7 @@ import { protectActivation } from './activation.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy, wrongEngine } from './views.js'
+import { activeMessage, chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -317,10 +317,10 @@ async function replay(run: Run) {
 
 const terminal = (s: Status) => ['idle','complete','failed','cancelled'].includes(s.stage)
 
-function recover() {
+function recover(confirmed?: Job) {
   epoch++
   if (smokeTrial) void api.rendered(false,true,'test')
-  show('unknown',disconnected())
+  show('unknown',disconnected(confirmed))
 }
 
 // An edit holds a separate reservation. An idle chat worker alone cannot
@@ -343,7 +343,7 @@ async function boot() {
     if (!terminal(status)) {
       active = status.job ?? undefined
       sessionId = status.sessionId
-      return recover()
+      return recover(active)
     }
   } catch { return recover() }
   await refresh()
@@ -360,8 +360,7 @@ async function checkSession() {
     sessionId = st.sessionId
     const job = st.job ?? active
     const message = root.querySelector<HTMLElement>('[role="status"]')
-    if (message) message.textContent = job === 'chat' ? 'Local chat is still using memory. Stop it before starting another session.' :
-      job === 'xray' ? 'The untimed X-ray is still running.' : 'A test is still running. Completed tests will appear in Test history.'
+    if (message) message.textContent = activeMessage(job)
   } catch {
     const message = root.querySelector<HTMLElement>('[role="status"]')
     if (turn === epoch && message) message.textContent = 'Gauge is checking whether the model is still running. If Stop doesn’t respond, close Gauge.'
