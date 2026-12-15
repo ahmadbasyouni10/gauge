@@ -142,7 +142,7 @@ export interface Run {
     arch: string
     threads: number
     driver: string | null
-    status: 'stable' | 'unknown' | 'changed' | 'conflict' | 'missing'
+    status: 'stable' | 'unknown' | 'changed' | 'conflict' | 'device' | 'missing'
   }
   checkLevel?: Level
   checkMs?: number

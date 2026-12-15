@@ -44,7 +44,7 @@ test('only a complete current scan can confirm even an empty set of categories',
 
 test('interrupted or mismatched trials still count as answers but cannot join exact comparisons',()=>{
   for (const change of [
-    {status:'missing'}, {status:'unknown'}, {status:'conflict'}, {status:'changed'},
+    {status:'missing'}, {status:'unknown'}, {status:'conflict'}, {status:'changed'}, {status:'device'},
     {driver:'different'}, {driver:null}, {driver:' '}, {threads:8}, {platform:'linux'}, {arch:'aarch64'},
   ]) {
     const data = trials()

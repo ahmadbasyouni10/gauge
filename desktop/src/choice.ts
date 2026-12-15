@@ -19,6 +19,7 @@ export function condition(h: Home, r: Run): string {
     match: '', different: 'Different apps open', changed: 'Apps changed during the test',
     driverUnknown: 'Driver unknown', driverChanged: 'Driver changed', unreported: 'Driver not recorded',
     conflict: 'Another workload detected', host: 'System settings changed', missing: 'No app recording',
+    device: 'Graphics device unverified during the test',
     unknown: 'Incomplete app readings', noScan: 'Open apps unknown', legacy: 'Apps weren’t tracked',
   }[appStatus(h,r)]
 }

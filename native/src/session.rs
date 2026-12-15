@@ -778,6 +778,7 @@ fn measure(
         String::new()
     };
     let temperature = plan::reading(&machine, &gpu, &s.backend)
+        .filter(|_| machine.unified == after.unified)
         .and_then(|g| plan::same_device(&after, g))
         .and_then(|g| g.temperature);
     let environment = crate::conditions::Environment::capture(&machine, s, trace.as_ref());

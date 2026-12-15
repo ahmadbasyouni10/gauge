@@ -33,6 +33,7 @@ const conditions = {
   unknown: 'App readings were incomplete during the test.',
   changed: 'App categories changed during the test.',
   conflict: 'Gauge detected a game or another AI engine during the test.',
+  device: 'Gauge couldn’t verify the same graphics device and driver throughout this test.',
   different: 'Different kinds of apps are open now.',
   host: 'The system or processor settings don’t match this test.',
   driverUnknown: 'Gauge couldn’t verify the graphics driver for this test.',

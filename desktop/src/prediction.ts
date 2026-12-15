@@ -28,6 +28,9 @@ export function sampleWarning(r: Run): string | null {
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) {
     return `The loader placed ${r.reportedLayers} layers on the GPU instead of ${r.layers}. This run is excluded from speed comparisons.`
   }
+  if (r.environment?.status === 'device') {
+    return 'Gauge couldn’t verify the same graphics device and driver throughout this test. This result won’t affect recommendations.'
+  }
   return null
 }
 
@@ -58,6 +61,7 @@ export function changes(s: Setup, r: Run): string[] {
   const requested = r.method === 'llama-bench' ? Math.min(r.layers, s.model.layers + 1) : r.layers
   if (requested !== s.layers || r.cpuExperts !== s.cpuExperts) differences.push('layer split')
   if (r.gpu !== (s.gpu || '') || r.backend !== s.backend) differences.push('device')
+  else if (r.environment?.status === 'device') differences.push('unverified device')
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) differences.push('actual GPU placement')
   if (r.depth !== 0) differences.push('prior tokens')
   return differences

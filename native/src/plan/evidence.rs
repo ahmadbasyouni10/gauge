@@ -261,6 +261,9 @@ impl<'a> Archive<'a> {
 
 pub(crate) fn same_setup(r: &Run, s: &Setup) -> bool {
     r.method == WRITING
+        && r.environment
+            .as_ref()
+            .is_none_or(|e| e.status != crate::conditions::Status::Device)
         && placement_matches(r)
         && r.backend == s.backend
         && r.build == s.runtime_id

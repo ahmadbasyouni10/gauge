@@ -200,6 +200,7 @@ test('unavailable, interrupted and mismatched comparisons never replace a saved 
   const {page,start,tap,dialog,capture}=await setup(t)
   for (const [reason, message] of Object.entries({
     unknown:'verify the apps',conflict:'another AI runtime',changed:'apps changed',missing:'comparable recording',
+    device:'same graphics device and driver',
     mismatch:'Couldn’t compare',error:'Couldn’t compare'
   })) {
     await page.evaluate(reason=>{

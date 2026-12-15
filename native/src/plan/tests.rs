@@ -1131,9 +1131,12 @@ fn balanced_keeps_unmatched_runs_in_history_without_ranking_them() {
     legacy.environment = None;
     let mut different = exact.clone();
     different.apps.push("browser".into());
+    let mut lost_device = exact.clone();
+    lost_device.environment.as_mut().unwrap().status = crate::conditions::Status::Device;
+    set_checks(&mut lost_device, Level::Quick, true);
     let mut changed = exact;
     changed.environment.as_mut().unwrap().status = crate::conditions::Status::Changed;
-    for trial in [legacy, different, changed] {
+    for trial in [legacy, different, changed, lost_device] {
         let home = choose(vec![trial]);
         assert_eq!(home.setup.model.id, "q35-9");
         assert_eq!(home.measured, 1);
