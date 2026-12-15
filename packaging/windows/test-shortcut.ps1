@@ -9,6 +9,7 @@ if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or
     $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_RUN_ID -cnotmatch '\A[0-9]+\z') {
     throw 'The shortcut check requires a disposable GitHub-hosted Windows runner.'
 }
+. "$PSScriptRoot\test-path.ps1"
 
 function Get-GaugeFileHash([string]$Path) {
     $file = Get-Item -LiteralPath $Path -Force
@@ -68,7 +69,9 @@ function Invoke-GaugeShortcutCheck([int]$Slot) {
     if (-not $Slot -and (Get-GaugeFileHash $file) -ne $script:installedUninstallerHash) {
         throw 'The installed uninstaller changed unexpectedly.'
     }
-    $process = Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+    $process = Invoke-GaugeSystemPath {
+        Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+    }
     if ($process.ExitCode -ne 0) { throw "Shortcut setup failed with exit code $($process.ExitCode)." }
 
     foreach ($path in $preserved.Keys) {
@@ -96,7 +99,7 @@ function Invoke-GaugeShortcutCheck([int]$Slot) {
         throw 'Incorrect installation record or desktop executable.'
     }
     $script:installedUninstallerHash = Get-GaugeFileHash $uninstaller
-    $linkPath = Join-Path $programs "Gauge ($Slot).lnk"
+    $linkPath = if ($Slot -eq 1) { $primary } else { Join-Path $programs "Gauge ($Slot).lnk" }
     $null = Get-GaugeFileHash $linkPath
     $link = $shell.CreateShortcut($linkPath)
     if ($link.TargetPath -ne $app -or $link.Arguments) { throw 'Incorrect Gauge shortcut target or arguments.' }
@@ -104,6 +107,42 @@ function Invoke-GaugeShortcutCheck([int]$Slot) {
 
 $expectedApp = Get-GaugeFileHash (Join-Path $env:GAUGE_BIN 'gauge-desktop.exe')
 $shell = New-Object -ComObject WScript.Shell
+
+# Open the original link before occupying any slots. The argument applies
+# to this launch only. The installed GUI must acknowledge a rendered Home.
+Invoke-GaugeShortcutCheck 1
+$launchHome = Join-Path $env:RUNNER_TEMP ('gauge-home-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $launchHome | Out-Null
+$launchMs = Invoke-GaugeSystemPath {
+    $savedHome = $env:GAUGE_HOME
+    $savedLibrary = $env:GAUGE_LIBRARY
+    $savedWebView = $env:WEBVIEW2_USER_DATA_FOLDER
+    try {
+        $env:GAUGE_HOME = $launchHome
+        $env:GAUGE_LIBRARY = $null
+        $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $launchHome 'WebView2'
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $process = Start-Process -FilePath $primary -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
+        $exited = $process -and $process.WaitForExit(60000)
+        $timer.Stop()
+        if (-not $exited -or $timer.Elapsed.TotalSeconds -gt 60) {
+            throw 'The Start menu shortcut did not complete the launch check within 60 seconds.'
+        }
+        if ($process.ExitCode -ne 0) { throw "Shortcut launch failed with exit code $($process.ExitCode)." }
+        [Math]::Ceiling($timer.Elapsed.TotalMilliseconds)
+    } finally {
+        $env:GAUGE_HOME = $savedHome
+        $env:GAUGE_LIBRARY = $savedLibrary
+        $env:WEBVIEW2_USER_DATA_FOLDER = $savedWebView
+    }
+}
+$db = Get-Item -LiteralPath (Join-Path $launchHome 'gauge.sqlite3') -Force
+if ($db.PSIsContainer -or ($db.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $db.Length -lt 512) {
+    throw 'The Start menu launch did not initialize the fresh profile.'
+}
+Invoke-GaugeShortcutCheck 0
+Write-Output "Start menu shortcut opened Home and exited in $launchMs ms."
+
 $scratch = Join-Path $env:RUNNER_TEMP ('gauge-link-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 $target = Join-Path $scratch 'unrelated.txt'

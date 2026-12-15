@@ -6,6 +6,8 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') {
     throw 'Use package.ps1 and test-installer.ps1 for local builds.'
 }
+. "$PSScriptRoot\test-path.ps1"
+
 function Test-GaugeWebView {
     $key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
     foreach ($base in @('HKLM:\Software\WOW6432Node', 'HKCU:\Software')) {
@@ -26,7 +28,9 @@ $package = & "$PSScriptRoot\package.ps1" -DesktopExe $exe -Toolchain MSVC -Versi
 if (-not $hasWebView) {
     # package.ps1 verified both the SHA-256 digest and the Microsoft signature.
     $runtime = Join-Path $cache 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
-    $setup = Start-Process -FilePath $runtime -ArgumentList '/silent /install' -WindowStyle Hidden -PassThru -Wait
+    $setup = Invoke-GaugeSystemPath {
+        Start-Process -FilePath $runtime -ArgumentList '/silent /install' -WindowStyle Hidden -PassThru -Wait
+    }
     if (-not (Test-GaugeWebView)) { throw "WebView2 setup did not complete (exit $($setup.ExitCode))." }
 }
 
