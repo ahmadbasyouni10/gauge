@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ur1dm3/QKsZ/jTWQjx+ZC1XE3SZHuk8QRQ7iySMKuuI='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qi2gvoWK0AwyFcihx39DT6uZJN0zN7vrWETnRh//X/E='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -530,12 +530,12 @@ const book = {
       "id": "plan",
       "label": "Planner",
       "title": "Which setup goes first?",
-      "what": "The desktop and CLI use one Rust planner. Auto chooses among chat models. Selecting a file limits the choice to that file.",
+      "what": "The desktop and CLI use one Rust planner. Auto starts with chat. Pick a job to ask a different question of the same pool of models. A selection limits the choice to that file.",
       "why": "The planner estimates space for weights, context and working buffers, then leaves room for other apps. Changing the context changes the budget.",
       "reject": "Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 239,
+        "line": 242,
         "code": "    let machine = gauge_sensors::preflight(root);\n    let db = History::open(root)?;\n    let catalog = db.catalog()?;\n    let lib = Library::scan(root, &db.links()?, &catalog);\n    let home = choose(machine, &catalog, &lib, &db, choices)?;\n    Ok((home, lib))"
       },
       "note": "The choose function returns a proposal. Checking memory or changing preferences never starts a test.",
@@ -546,7 +546,7 @@ const book = {
             "text": "Check fit first. Prefer a setup without a failed answer or a matching speed below 3 tokens/s. Then favor passed answers over unknown ones. On Windows, room to load the file into system memory breaks the next tie.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
-              "line": 284,
+              "line": 338,
               "code": "        a.blocked\n            .is_none()\n            .cmp(&b.blocked.is_none())\n            .then_with(|| self.evidence.viable().cmp(&other.evidence.viable()))\n            .then_with(|| self.evidence.checks.cmp(&other.evidence.checks))\n            .then(self.loading_room.cmp(&other.loading_room))\n            .then_with(|| match priority {\n                Priority::Balanced => self.balanced(other),"
             }
           },
@@ -554,7 +554,7 @@ const book = {
             "text": "Balanced then favors a local file, comparable speed evidence and full placement, in that order. If still tied, it checks for a past 128-token sample and memory headroom before comparing model types and file sizes.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
-              "line": 314,
+              "line": 368,
               "code": "        a.installed\n            .cmp(&b.installed)\n            .then((self.evidence.rate > 0.0).cmp(&(other.evidence.rate > 0.0)))\n            .then(self.full.cmp(&other.full))\n            .then(self.room.cmp(&other.room))\n            .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))\n            .then(self.compact.cmp(&other.compact))\n            .then(self.bytes.cmp(&other.bytes))"
             }
           },
@@ -562,16 +562,24 @@ const book = {
             "text": "One run can supply the latest speed and another the decisive answer failure. Only speed comparisons require matching foreground apps. Both require the same file and setup.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
-              "line": 176,
+              "line": 230,
               "code": "        let matching = runs.iter().copied().filter(|r| same_setup(r, s));\n        let exact = self.matches(s, m).max_by_key(|r| r.at);\n        let rate = exact.map_or(0.0, |r| r.decode);"
             }
           },
           {
-            "text": "The first estimate allows time for file checks, startup, writing and answer checks. Deep adds time for reading a long prompt. Downloads take extra time. To use a previous duration, check for a complete graded test at this level with matching settings, app groups and device information.",
+            "text": "A pass on three arithmetic problems changes the arithmetic pick. It can’t clear a failure on three chat questions. The planner returns both when a failed chat test still matters.",
+            "snippet": {
+              "file": "native/src/plan/evidence.rs",
+              "line": 111,
+              "code": "    let (selected, chat) = if level.is_chat() {\n        (decisions(answers, level), HashMap::new())\n    } else {\n        (decisions(focused, level), decisions(answers, Level::Quick))\n    };\n    Ok(Snapshot {\n        recent,\n        older_speed,\n        selected,\n        chat,"
+            }
+          },
+          {
+            "text": "The first estimate allows time for file checks, startup, writing and answer checks. Deep budgets one longer prompt. Record lookup budgets three. Downloads take extra time. To use a previous duration, check for a complete graded test at this level with matching settings, app groups and device information.",
             "snippet": {
               "file": "desktop/src/prediction.ts",
-              "line": 82,
-              "code": "  const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)\n  const rate = s.gpu && s.layers > s.model.layers ? 15 : 3\n  const setup = 15\n  const tokens = 128 + test.tokens\n  const prompt = level === 'deep' ? Math.min(16_384, s.context) : 0\n  const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125\n  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)"
+              "line": 100,
+              "code": "  const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)\n  const rate = s.gpu && s.layers > s.model.layers ? 15 : 3\n  const setup = 15\n  const tokens = 128 + test.tokens\n  const documents = level === 'recall' ? 3 : level === 'deep' ? 1 : 0\n  const prompt = documents * Math.min(20_480, s.context)\n  const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125\n  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)"
             }
           }
         ]
@@ -590,8 +598,8 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 353,
-        "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
+        "line": 393,
+        "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job))\n  try {\n    launching = api.start(home, job)\n    try { await launching } finally { launching = undefined }\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "The turn counter ties the response to this click. An older response must not replace a newer screen.",
       "deeper": {
@@ -601,15 +609,23 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 121,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+              "line": 157,
+              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${scope}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+            }
+          },
+          {
+            "text": "Selecting a job requests a new offer. Returning to Chat restores your last chat depth. A successful tool test opens the harness directory because built-in chat can only answer in text.",
+            "snippet": {
+              "file": "desktop/src/app.ts",
+              "line": 53,
+              "code": "function rememberLevel(level: Level) {\n  choices.level = level\n  localStorage.setItem('level',level)\n  if (isChat(level)) localStorage.setItem('chatDepth',level)\n}\n\nfunction chatDepth(): ChatLevel {\n  const saved = localStorage.getItem('chatDepth') as Level | null\n  return saved && isChat(saved) ? saved : 'quick'"
             }
           },
           {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 841,
+              "line": 913,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -617,7 +633,7 @@ const book = {
             "text": "Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 56,
+              "line": 70,
               "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  inspector?.dispose()\n  inspector = undefined"
             }
           }
@@ -716,7 +732,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 234,
+              "line": 274,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -755,13 +771,13 @@ const book = {
       "id": "screen",
       "label": "Desktop",
       "title": "Click “Test this model”",
-      "what": "On first launch, Home defaults to Quick. It remembers the last level you chose. Choose Deep and click “Test this model” for the installed file.",
+      "what": "Home starts with Quick chat and remembers your choice. For this trace, select Chat. Choose Deep and click “Test this model” for the installed file.",
       "why": "TypeScript handles the interaction. Tauri hosts it in the system webview, so a user can start without a terminal or a separate web server.",
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 353,
-        "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
+        "line": 393,
+        "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job))\n  try {\n    launching = api.start(home, job)\n    try { await launching } finally { launching = undefined }\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.",
       "deeper": {
@@ -771,15 +787,23 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 121,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+              "line": 157,
+              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${scope}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+            }
+          },
+          {
+            "text": "Selecting a job requests a new offer. Returning to Chat restores your last chat depth. A successful tool test opens the harness directory because built-in chat can only answer in text.",
+            "snippet": {
+              "file": "desktop/src/app.ts",
+              "line": 53,
+              "code": "function rememberLevel(level: Level) {\n  choices.level = level\n  localStorage.setItem('level',level)\n  if (isChat(level)) localStorage.setItem('chatDepth',level)\n}\n\nfunction chatDepth(): ChatLevel {\n  const saved = localStorage.getItem('chatDepth') as Level | null\n  return saved && isChat(saved) ? saved : 'quick'"
             }
           },
           {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 841,
+              "line": 913,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -787,7 +811,7 @@ const book = {
             "text": "Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 56,
+              "line": 70,
               "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  inspector?.dispose()\n  inspector = undefined"
             }
           }
@@ -863,7 +887,7 @@ const book = {
             "text": "A partial download already uses some disk space. The publisher may ignore a resume request and send the entire file. The download limit stays high while the extra disk allowance shrinks.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 340,
+              "line": 343,
               "code": "            setup.resumable_bytes = setup.model_bytes.saturating_sub(model_space);\n            setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;\n            check_disk(&mut setup, machine.disk_available);"
             }
           },
@@ -896,7 +920,7 @@ const book = {
             "text": "An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 506,
+              "line": 563,
               "code": "  const field = form.querySelector('textarea')!\n  field.hidden = !field.value\n  field.readOnly = true\n  field.setAttribute('aria-label','Unsent draft')\n  if (field.value) {\n    const label = document.createElement('span')\n    label.className = 'note'\n    label.textContent = 'Unsent draft · Copy it before closing.'\n    form.prepend(label)"
             }
           },
@@ -904,8 +928,16 @@ const book = {
             "text": "When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 849,
-              "code": "    case 'cancel': {\n      const job = active || 'test'\n      const turn = ++epoch\n      button.setAttribute('disabled', '')\n      // An explicit stop clears private text before the worker acknowledges it,\n      // even if automatic shutdown won the race on the other side of the bridge.\n      if (view === 'chat' && home) {\n        displayed = 'stopping'\n        show('test', working(home, {...initial, stage:'stopping'}))\n      }\n      try {\n        await api.stop()\n        await poll(turn, job)"
+              "line": 921,
+              "code": "    case 'cancel': {\n      const job = active || 'test'\n      const turn = ++epoch\n      button.setAttribute('disabled', '')\n      // An explicit stop clears private text before the worker acknowledges it,\n      // even if automatic shutdown won the race on the other side of the bridge.\n      if ((view === 'chat' || launching) && home) {\n        displayed = 'stopping'\n        show('test', working(home, {...initial, stage:'stopping'}, job))\n      }\n      try {\n        await stopWorker(turn)\n        await poll(turn, job)"
+            }
+          },
+          {
+            "text": "If a request to launch is still in transit, the first stop can reach an idle worker. Ask it to stop immediately, then confirm again after the launch request settles. Only then check the actual worker status.",
+            "snippet": {
+              "file": "desktop/src/app.ts",
+              "line": 417,
+              "code": "async function stopWorker(turn: number) {\n  const pending = launching\n  if (pending) {\n    // A stop can reach Rust before a queued start. Ask now, then once more\n    // after dispatch. An idle slot in between cannot confirm cancellation.\n    await Promise.allSettled([pending,api.stop()])\n    if (turn !== epoch) return\n  }\n  await api.stop()"
             }
           }
         ]
@@ -1065,7 +1097,7 @@ const book = {
       "why": "Holding the prompt and generation settings fixed makes a repeat easier to interpret. Different tokenizers may still break the text into different pieces.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 725,
+        "line": 729,
         "code": "    let answer = server.stream(\n        json!({\n            \"messages\": [{\"role\":\"user\", \"content\":WRITING_PROMPT}],\n            \"temperature\":0, \"seed\":123, \"max_tokens\":crate::verdict::OUTPUT, \"cache_prompt\":false,\n            \"timings_per_token\": recorder.is_some()\n        }),"
       },
       "note": "The message goes to local llama.cpp. Gauge needs one 128-token reply with no prior tokens for a passing chat test."
@@ -1113,7 +1145,7 @@ const book = {
             "text": "The final sample uses whole-machine counters. Finishing the recording consumes the arrival times before the first answer check.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 746,
+              "line": 750,
               "code": "    let after = gauge_sensors::sample(root);\n    p.observe(&after);\n    p.check()?;\n    let trace = recorder\n        .zip(answer.arrivals)\n        .and_then(|(r, times)| r.finish(times, &after, &machine.apps));"
             }
           }
@@ -1138,7 +1170,7 @@ const book = {
             "text": "The worker reports attempted checks out of the original total.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 146,
+              "line": 187,
               "code": "        progress(done, total);\n        if stop {\n            break;"
             }
           },
@@ -1146,7 +1178,7 @@ const book = {
             "text": "The window turns the fraction back into a count for the selected level.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 182,
+              "line": 226,
               "code": "export function progress(h: Home, job: Status): string {\n  const fraction = job.fraction ?? 0\n  const count = tests[h.choices.level].count\n  if (job.stage === 'check') return `${Math.round(fraction * count)} of ${count} answers checked`"
             }
           }
@@ -1160,18 +1192,18 @@ const book = {
       "why": "Each level repeats the earlier questions in order. The same suite makes a retest comparable. Public questions can be memorized.",
       "snippet": {
         "file": "native/src/checks.rs",
-        "line": 37,
+        "line": 86,
         "code": "const SUITE: [(Task, &str, u32); 6] = [\n    (Task::Chat, \"Chat follow-up\", 24),\n    (Task::Instructions, \"Follow instructions\", 24),\n    (Task::Extract, \"Extract JSON\", 48),\n    (Task::Tool, \"Call a tool\", 80),\n    (Task::Math, \"Calculate totals\", 48),\n    (Task::Recall, \"Find two records\", 32),\n];"
       },
       "note": "The last column limits output tokens. Temperature is zero, the seed is 123 and prompt caching is off. Previous answers never feed the next prompt.",
       "deeper": {
-        "label": "Inspect the first two prompts and their limits",
+        "label": "Compare the chat test with a test for one job",
         "sections": [
           {
             "text": "The first prompt includes a previous turn. The second asks for just two words.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 158,
+              "line": 202,
               "code": "        Task::Chat => json!({\"messages\":[\n            {\"role\":\"user\",\"content\":\"The atlas is on the oak shelf. The dictionary is on the pine shelf.\"},\n            {\"role\":\"assistant\",\"content\":\"Got it.\"},\n            {\"role\":\"user\",\"content\":\"I moved the dictionary to the maple shelf. Where is the atlas? Reply with only the wood name in lowercase.\"}\n        ]}),\n        Task::Instructions => user(\n            \"From this list, return only the second and fourth words in that order. \\\n             Use lowercase with one slash between the words and no spaces.\\nBread, Tea, Rice, Water\","
             }
           },
@@ -1179,8 +1211,32 @@ const book = {
             "text": "Every request gets the same sampling settings and its own output limit.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 192,
+              "line": 244,
               "code": "    body[\"temperature\"] = json!(0);\n    body[\"seed\"] = json!(123);\n    body[\"cache_prompt\"] = json!(false);\n    body[\"max_tokens\"] = json!(limit);"
+            }
+          },
+          {
+            "text": "For a single job, the first question comes from chat. Two more target the same skill. Arithmetic checks integer answers in JSON. You can pick it even if the chat test stopped before asking about numbers.",
+            "snippet": {
+              "file": "native/src/checks.rs",
+              "line": 54,
+              "code": "    fn suite(self) -> &'static [(Task, &'static str, u32)] {\n        match self {\n            Self::Quick => &SUITE[..3],\n            Self::Standard => &SUITE[..5],\n            Self::Deep => &SUITE,\n            Self::Json => &focused::JSON,\n            Self::Tools => &focused::TOOLS,\n            Self::Math => &focused::MATH,\n            Self::Recall => &focused::RECALL,"
+            }
+          },
+          {
+            "text": "Tools asks for an item, a lookup and a direct answer. The last question tests restraint. No lookup actually runs. In the table, SUITE[3] refers to the fourth chat question because Rust counts from zero.",
+            "snippet": {
+              "file": "native/src/checks/focused.rs",
+              "line": 13,
+              "code": "pub(super) const TOOLS: Suite = [\n    SUITE[3],\n    (Task::Lookup, \"Choose a lookup\", 80),\n    (Task::SkipLookup, \"Skip an unneeded call\", 32),\n];"
+            }
+          },
+          {
+            "text": "Record lookup creates three lists. These are bounded examples, never a claim that the model can use an entire book. The grader records the actual prompt length and row count for each one.",
+            "snippet": {
+              "file": "native/src/checks.rs",
+              "line": 251,
+              "code": "fn record_count(task: Task, context: u32) -> Option\u003cu32> {\n    match task {\n        Task::Recall | Task::LatestBin => Some(rows(context)),\n        Task::Route => Some(focused::roster_rows(context)),\n        _ => None,\n    }"
             }
           }
         ]
@@ -1193,7 +1249,7 @@ const book = {
       "why": "A small rule can identify a specific miss. Asking a second model to judge would add another source of uncertainty.",
       "snippet": {
         "file": "native/src/checks/grade.rs",
-        "line": 70,
+        "line": 115,
         "code": "        Task::Extract => {\n            let packing_note = |fields: Folders| {\n                check(\n                    fields.color == \"green\" && fields.count == 17 && !fields.labeled,\n                    \"All three fields matched the packing note.\",\n                    \"The note lists 17 green folders with no labels.\",\n                )\n            };\n            grade_json(&reply.text, packing_note)"
       },
       "note": "This synthetic test passes the shelf question and misses instructions and JSON. It provides outcomes only.",
@@ -1201,18 +1257,26 @@ const book = {
         "label": "Check the exact rules",
         "sections": [
           {
-            "text": "A reply cut off at the limit fails. Ordinary text answers can have whitespace around them.",
+            "text": "A reply cut off at the limit fails, even if the beginning looks right.",
             "snippet": {
               "file": "native/src/checks/grade.rs",
-              "line": 51,
-              "code": "    if reply.finish == \"length\" {\n        return Err(\"The reply reached the token limit.\");\n    }\n    if task != Task::Tool\n        && (reply.finish != \"stop\" || !reply.tools.as_array().is_some_and(Vec::is_empty))\n    {\n        return Err(\"Expected a direct answer without tool calls.\");\n    }\n    let text = reply.text.trim();\n    match task {\n        Task::Chat => check(\n            text == \"oak\",\n            \"Named the right shelf after another book moved.\",\n            \"The atlas stayed on the oak shelf. The answer should be “oak”.\",\n        ),\n        Task::Instructions if text == \"tea/water\" => {"
+              "line": 88,
+              "code": "    if reply.finish == \"length\" {\n        return Err(\"The reply reached the token limit.\");\n    }"
+            }
+          },
+          {
+            "text": "A plain answer can have whitespace around it. The order and slash still have to match.",
+            "snippet": {
+              "file": "native/src/checks/grade.rs",
+              "line": 104,
+              "code": "    let text = reply.text.trim();\n    match task {\n        Task::Chat => check(\n            text == \"oak\",\n            \"Named the right shelf after another book moved.\",\n            \"The atlas stayed on the oak shelf. The answer should be “oak”.\",\n        ),\n        Task::Instructions if text == \"tea/water\" => {\n            Ok(\"Returned both words in the requested order and format.\")\n        }\n        Task::Instructions => Err(word_miss(text)),"
             }
           },
           {
             "text": "Typed fields reject extra or duplicate keys and wrong types. The parser also requires an object, excluding arrays.",
             "snippet": {
               "file": "native/src/checks/grade.rs",
-              "line": 32,
+              "line": 69,
               "code": "fn object\u003cT: DeserializeOwned>(text: &str) -> Result\u003cT, &'static str> {\n    const INVALID: &str = \"Expected a single JSON object with no other text.\";\n    if !text.trim_start().starts_with('{') {\n        return Err(INVALID);\n    }\n    serde_json::from_str(text).map_err(|error| {"
             }
           },
@@ -1220,7 +1284,7 @@ const book = {
             "text": "The stock tool is only a declaration. The grader checks the name, shape and arguments without executing the call.",
             "snippet": {
               "file": "native/src/checks/grade.rs",
-              "line": 171,
+              "line": 297,
               "code": "    let fields: Stock = object(raw).map_err(|_| invalid)?;\n    check(\n        fields.item == \"pencils\" && fields.shelf == 27,\n        \"Requested the right item and shelf. Nothing was executed.\","
             }
           }
@@ -1230,11 +1294,11 @@ const book = {
     {
       "id": "verdict",
       "title": "Count the missed answers",
-      "what": "Gauge attempts at least the three Quick questions. Once it has three answers, two or more misses stop further checks. This Deep test stops at three.",
+      "what": "Chat starts with all three Quick questions. Once the worker has three answers, two or more misses stop further checks. A test for one job always asks its three questions. This Deep test stops at three.",
       "why": "Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.",
       "snippet": {
         "file": "native/src/checks.rs",
-        "line": 58,
+        "line": 103,
         "code": "fn stop_early(done: usize, total: usize, failures: usize) -> bool {\n    failures >= 2 && done >= expected(Level::Quick) && done \u003c total\n}"
       },
       "deeper": {
@@ -1244,7 +1308,7 @@ const book = {
             "text": "The worker counts misses as they arrive. It records completed questions without adding empty attempts.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 135,
+              "line": 176,
               "code": "        failures += usize::from(!passed);\n        let done = checks.len() + 1;\n        let stop = stop_early(done, total, failures);\n        if stop {\n            detail.push_str(\" Stopped early after multiple failures.\");\n        }"
             }
           },
@@ -1252,7 +1316,7 @@ const book = {
             "text": "On reload, reject a damaged record if the worker would have stopped earlier or the questions came back in the wrong order.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 64,
+              "line": 109,
               "code": "pub(crate) fn valid_sequence(level: Level, checks: &[Check]) -> bool {\n    let total = expected(level);\n    if checks.len() > total {\n        return false;\n    }\n    let mut failures = 0;\n    for (i, (name, row)) in names(level).zip(checks).enumerate() {\n        if name != row.name {\n            return false;\n        }\n        failures += usize::from(!row.passed);\n        if stop_early(i + 1, total, failures) {\n            return checks.len() == i + 1;\n        }\n    }\n    checks.len() == total"
             }
           }
@@ -1275,11 +1339,11 @@ const book = {
         "label": "Follow the Rust verdict rules",
         "sections": [
           {
-            "text": "Run.grade calls the chat grader. Speed-only history has no stored verdict.",
+            "text": "Run.grade checks the questions for the selected test. Speed-only history has no stored verdict.",
             "snippet": {
               "file": "native/src/history.rs",
               "line": 114,
-              "code": "    pub(crate) fn grade(&mut self) {\n        self.verdict = (self.check_level.is_some() || !self.checks.is_empty())\n            .then(|| crate::verdict::chat(self));"
+              "code": "    pub(crate) fn grade(&mut self) {\n        self.verdict = (self.check_level.is_some() || !self.checks.is_empty())\n            .then(|| crate::verdict::assess(self));"
             }
           },
           {
@@ -1299,7 +1363,7 @@ const book = {
             }
           },
           {
-            "text": "Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking. Other complete passes earn Simmering, including fast ones with no first-token time.",
+            "text": "The same speed limits apply to the common writing sample for chat and single jobs. Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking. Other complete passes earn Simmering, including fast ones with no first-token time.",
             "snippet": {
               "file": "native/src/verdict.rs",
               "line": 92,
@@ -1384,7 +1448,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 234,
+              "line": 274,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -1402,30 +1466,30 @@ const book = {
     {
       "id": "screen",
       "title": "Cross back into the desktop",
-      "what": "The window polls Rust for progress. This failed test returns its own checks. For Cooking or Simmering, Rust also returns any unresolved answer failure for this setup.",
+      "what": "The window polls Rust for progress. This failed test returns its own checks. If all the answers pass, Rust checks for an unresolved failure on the same setup, even when writing was too slow.",
       "why": "A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 408,
-        "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        last = state.run\n        previousFailure = state.previousFailure\n        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {\n          home.history.unshift(previousFailure)\n        }\n        home.history.unshift(last)\n        home.setup.last = last\n        show('result', result(last,previousFailure,home.setup.localCopyBytes))"
+        "line": 460,
+        "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        last = state.run\n        previousFailure = state.previousFailure\n        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {\n          home.history.unshift(previousFailure)\n        }\n        home.history.unshift(last)\n        home.setup.last = last\n        for (const record of [last,previousFailure]) {\n          if (!record || !matchesFile(record,home.setup.model)) continue\n          home.reviewable ??= {}\n          home.reviewable[record.id] = home.setup.model.id\n        }\n        show('result', result(last,previousFailure,home.setup.localCopyBytes))"
       },
       "note": "The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The time on each run marks the end of writing, before the answer checks.",
       "deeper": {
         "label": "How Home keeps an unresolved failure",
         "sections": [
           {
-            "text": "Rust saves this run first. Only the two positive grades trigger another search before the result appears.",
+            "text": "Rust saves this run first. If the grader recognized the test and all answers passed, the desktop and CLI receive any earlier failure that still matters.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 695,
-              "code": "    let earlier = if run.verdict.is_some_and(|v| {\n        use crate::verdict::Grade;\n        matches!(v.grade, Grade::Cooking | Grade::Simmering)\n    }) {\n        plan::unresolved_failure(&db, &h)\n            .context(\"Saved this test but could not check it against earlier runs. Reopen Home.\")?\n            .map(Box::new)\n    } else {\n        None\n    };\n    Ok(Outcome::Measured(Box::new(run), earlier))"
+              "line": 697,
+              "code": "fn previous_failure(db: &History, h: &Home, run: &Run) -> Result\u003cOption\u003cBox\u003cRun>>> {\n    // Another run or a clock change can make the offer's history stale.\n    // A shorter pass or a different job cannot repair a chat failure.\n    // Correct answers still count when writing was too slow for this job.\n    if run\n        .verdict\n        .is_none_or(|v| v.grade == crate::verdict::Grade::Ungraded || v.passed != v.expected)\n    {\n        return Ok(None);\n    }\n    Ok(plan::unresolved_failure(db, h)\n        .context(\"Saved this test but could not check it against earlier runs. Reopen Home.\")?\n        .map(Box::new))"
             }
           },
           {
             "text": "Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
-              "line": 202,
+              "line": 256,
               "code": "pub(crate) fn same_setup(r: &Run, s: &Setup) -> bool {\n    r.method == WRITING\n        && placement_matches(r)\n        && r.backend == s.backend\n        && r.build == s.runtime_id\n        && r.gpu\n            .trim()\n            .eq_ignore_ascii_case(s.gpu.as_deref().unwrap_or_default().trim())\n        && r.threads == s.threads\n        && r.layers == s.layers as i32\n        && r.cpu_experts == Some(s.cpu_experts)\n        && r.context == Some(s.context)\n        && r.cache == s.cache\n        && r.quant == s.model.quant"
             }
           },
@@ -1433,7 +1497,7 @@ const book = {
             "text": "The planner reads answer checks even beyond the latest 500 results. It keeps the latest graded attempt at each level, then starts at Deep. Only a strictly newer complete pass at the same level or deeper clears a miss. When you select Deep, a newer Quick pass cannot replace a valid Deep pass. If both clear your requested level, the newer pass wins.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
-              "line": 92,
+              "line": 143,
               "code": "    fn decisive(self, required: u32) -> Option\u003cRun> {\n        let mut latest_pass_at = None;\n        let mut preferred = None;\n        for (count, (failed, run)) in self.0.into_iter().rev() {\n            if failed {\n                // Only a strictly newer pass at this depth or deeper clears it.\n                if latest_pass_at.is_none_or(|at| at \u003c= run.at) {\n                    return Some(run);\n                }\n            } else if latest_pass_at.is_none_or(|at| at \u003c run.at) {\n                latest_pass_at = Some(run.at);\n                // A newer, shorter pass can clear shallower failures without\n                // replacing the best evidence for the requested questions.\n                if preferred.is_none() || count >= required {\n                    preferred = Some(run);\n                }\n            }\n        }\n        preferred\n    }"
             }
           },
@@ -1441,8 +1505,8 @@ const book = {
             "text": "A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 459,
-              "code": "pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result\u003cOption\u003cRun>> {\n    let (_, mut answers) = evidence::read(\n        db,\n        &h.machine,\n        std::slice::from_ref(&h.setup),\n        h.choices.required_checks(),\n    )?;\n    Ok(answers.remove(&h.setup.model.id).filter(|r| {\n        r.verdict\n            .is_some_and(|v| v.reason == crate::verdict::Reason::Failed)\n    }))\n}"
+              "line": 481,
+              "code": "pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result\u003cOption\u003cRun>> {\n    let mut snapshot = evidence::read(\n        db,\n        &h.machine,\n        std::slice::from_ref(&h.setup),\n        h.choices.level,\n    )?;\n    let id = &h.setup.model.id;\n    Ok(snapshot\n        .selected\n        .remove(id)\n        .filter(failed)"
             }
           },
           {
@@ -1457,24 +1521,24 @@ const book = {
             "text": "The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.",
             "snippet": {
               "file": "native/src/plan/tests.rs",
-              "line": 800,
+              "line": 954,
               "code": "    let levels = [Level::Quick, Level::Standard, Level::Deep];\n    for (required, failed_level) in levels.into_iter().enumerate() {\n        let mut failed = run(&big, 2, 99., None);\n        failed.id = \"failed\".into();\n        set_checks(&mut failed, failed_level, false);\n        for (retested, pass_level) in levels.into_iter().enumerate() {\n            for at in [1, 2, 3] {\n                let mut passed = run(&big, at, 35., None);\n                passed.id = \"passed\".into();\n                set_checks(&mut passed, pass_level, true);\n                let resolved = at > failed.at && retested >= required;\n                for rows in [\n                    vec![passed.clone(), failed.clone()],\n                    vec![failed.clone(), passed.clone()],\n                ] {\n                    let picked = winner(rows);"
             }
           },
           {
-            "text": "A pass with an unresolved failure displays “More to check”. For a tied or earlier timestamp, check the computer clock. Otherwise review the longer retest and its cost before starting it.",
+            "text": "For a shorter chat test, “More to check” leads to the earlier miss. A successful test for one job cannot settle an earlier chat failure. The result names both. A tie in time keeps the failure. Check the clock before repeating the test.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 68,
-              "code": "  const unresolved = previousFailure?.checkLevel && verdict &&\n    (verdict.grade === 'cooking' || verdict.grade === 'simmering') ? previousFailure : undefined\n  const clockConflict = unresolved && unresolved.at >= r.at\n  const negative = verdict?.grade === 'cooked'"
+              "line": 76,
+              "code": "  const earlier = previousFailure?.checkLevel\n  const chatMiss = task && earlier && isChat(earlier) ? tests[earlier].title : undefined\n  const missedLevel = passed && earlier && !chatMiss ? earlier : undefined\n  const clockConflict = missedLevel && previousFailure && previousFailure.at >= r.at\n  const retest = missedLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)"
             }
           },
           {
             "text": "This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 85,
-              "code": "          ? (clockConflict\n            ? 'A failed test has the same or a later date. Check the computer clock before retesting.'\n            : `This test passed, but the earlier ${tests[unresolved.checkLevel!].title} test failed. Repeat it to check the missed answers.`)\n          : esc(explanation(r))}\u003c/p>\n        ${unresolved ? `\u003cbutton class=\"link\" data-action=\"record\" data-id=\"${esc(unresolved.id)}\">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}\u003c/button>` : ''}"
+              "line": 96,
+              "code": "          ? (clockConflict\n            ? 'A failed test has the same or a later date. Check the computer clock before retesting.'\n            : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)\n          : esc(explanation(r))}\u003c/p>\n        ${previousFailure && (chatMiss || missedLevel) ? `\u003cbutton class=\"link\" data-action=\"record\" data-id=\"${esc(previousFailure.id)}\">${chatMiss ? 'See the chat result' : clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}\u003c/button>` : ''}"
             }
           }
         ]
@@ -1486,8 +1550,8 @@ const book = {
       "what": "This synthetic Deep result opens the two misses, “Follow instructions” and “Extract JSON”, and offers “Check alternatives”.",
       "snippet": {
         "file": "desktop/src/results.ts",
-        "line": 27,
-        "code": "  const missed = r.checks.filter(c => !c.passed)\n  if (missed.length) {\n    const list = new Intl.ListFormat('en').format(missed.map(c => `“${c.name}”`))\n    return `${count}. Missed ${list}.`"
+        "line": 31,
+        "code": "  const missed = r.checks.filter(c => !c.passed)\n  if (missed.length) {\n    const list = new Intl.ListFormat('en').format(missed.map(c => `“${question(c.name)}”`))\n    return `${count}. Missed ${list}.`"
       },
       "why": "A named failure gives you a reason to choose another setup. A writing rate alone cannot answer this question.",
       "note": "Separate recording · 2026-12-15 UTC. Qwen3.5 9B Q4_K_M on an RTX 3060 wrote 52.4 tokens/s, about 10 seconds for 500 tokens after startup. This older test measured speed only. It has no verdict.",
@@ -1498,7 +1562,7 @@ const book = {
             "text": "The browser test supplies the Deep result. Its assertions cover both failed names, three skips and the action.",
             "snippet": {
               "file": "desktop/spec/checks.spec.mjs",
-              "line": 49,
+              "line": 46,
               "code": "  await page.evaluate(run=>{window.stage={stage:'complete',run}},checked('cooked','deep'))\n  await page.getByRole('heading',{name:'Cooked'}).waitFor()\n  await page.getByText(/3 more checks were skipped/).waitFor()\n  assert.match(await page.locator('.reason').innerText(),/1 passed, 2 failed, 3 skipped.*Follow instructions.*Extract JSON/)\n  assert.deepEqual(await page.locator('.checks b').allInnerTexts(),['Passed','Failed','Failed'])\n  assert.equal(await page.locator('.checks img').count(),0)\n  assert.equal(await page.locator('.checks details[open]').count(),2)\n  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'reset')"
             }
           },
@@ -1628,7 +1692,7 @@ const book = {
       "why": "Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 315,
+        "line": 355,
         "code": "    const snapshot = home\n    try {\n      const machine = await api.sample()\n      if (view === 'home' && home === snapshot && !root.hasAttribute('aria-busy') && !sheet.open) {\n        if (machine.unavailable) throw new Error('Sensor paused')\n        const changed = revisedBlock(snapshot, machine)\n        if (changed) {\n          // Withdraw an outdated offer without switching to a different file.\n          const focus = root.querySelector('.decision')?.contains(document.activeElement)\n          home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}\n          show('home', recommendation(home), false, true)\n          panel = instrumentPanel()\n          announce.textContent = root.querySelector('.reason')!.textContent\n          if (focus) root.querySelector\u003cHTMLElement>('.decision .primary')?.focus({preventScroll:true})\n        }\n        panel?.pause(false)\n        panel?.readings(machine,snapshot.setup)"
       },
       "note": "Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now."
@@ -1694,7 +1758,7 @@ const book = {
       "why": "Each file contributes exactly one validated SHA-256 digest. The two lists must match in order and length. Checking a single joined string could mistake a damaged file list for a complete model.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 629,
+        "line": 638,
         "code": "    cat.models\n        .iter()\n        .find(|v| v.files.iter().map(|p| &p.sha256).eq(&hashes))\n        .context(\"File set is unknown or incomplete.\")"
       },
       "note": "Use “gauge import” with the old results folder to bring in compatible tests. Use “gauge link” with the weights folder to find model files."
@@ -1735,7 +1799,7 @@ const book = {
       "what": "An earlier report may have a correct first file but a different set of parts. Check that import matches the entire ordered set.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 1158,
+        "line": 1167,
         "code": "        let mut wrong: Value = serde_json::from_str(json).unwrap();\n        wrong[\"meta\"][\"sha256\"] = Value::String(\"f\".repeat(64));\n        assert!(legacy(wrong, &cat).is_err());"
       },
       "edit": "Insert these lines immediately before the existing assignment to the wrong hash. The original report has one part.",
@@ -1779,7 +1843,7 @@ const book = {
       "what": "Explore starts with the index on disk. It clears a hand-picked layer count so every file gets its own automatic fit check.",
       "snippet": {
         "file": "native/src/plan/explore.rs",
-        "line": 137,
+        "line": 154,
         "code": "    choices.layers = None;\n    choices.selected = None;\n    choices.repair_engine = false;\n    choices.validate_context()?;\n    crate::library::recover(root, None);\n    let db = History::open(root)?;\n    let source = match refresh {\n        Some(cancel) => index::refresh(root, cancel)?,\n        None => index::current(&db)?,\n    };\n    let catalog = source.reviewed.catalog;\n    let library = Library::scan(root, &db.links()?, &catalog);\n    let machine = gauge_sensors::preflight(root);"
       },
       "note": "The CLI path is gauge explore. The desktop sends the same request through the browse command.",
@@ -1792,11 +1856,11 @@ const book = {
     {
       "id": "plan",
       "title": "Keep evidence attached to its file",
-      "what": "The list uses the same fit checks as Home. All files puts local copies first, including failed trials. A measured writing speed alone earns no chat verdict.",
+      "what": "The list uses the same fit checks as Home. All files puts local copies first, including failed trials. The chat verdict and the test for a specific job come from separate sets of questions.",
       "snippet": {
         "file": "native/src/plan/explore.rs",
-        "line": 100,
-        "code": "    let (recent, mut answers) = evidence::read_with_checks(\n        source,\n        machine,\n        &plans,\n        choices.required_checks(),\n        |id, run, verdict| {\n            attempts.entry(id.into()).or_default().record(run, verdict);\n        },\n    )?;\n    let archive = evidence::Archive::new(&recent, machine);\n    let mut ranked =\n        candidates(machine, catalog, choices, plans, &archive, &answers).collect::\u003cVec\u003c_>>();\n    ranked.sort_by(|a, b| b.compare(a, &choices.priority));\n    Ok(ranked\n        .into_iter()\n        .map(|c| {\n            let mut entry = Entry {\n                ruled_out: c.ruled_out(),\n                answer: answers.remove(&c.setup.model.id),\n                setup: c.setup,"
+        "line": 127,
+        "code": "            let (answer, focused) = if choices.level.is_chat() {\n                (decision, None)\n            } else {\n                (chat.remove(id), decision)\n            };\n            let mut entry = Entry {\n                ruled_out: c.ruled_out(),\n                answer,\n                focused,\n                setup: c.setup,"
       },
       "note": "An answer check belongs to a specific runtime, device, quantization, placement, conversation limit and ordered list of hashes.",
       "why": "A different set of bytes can change the generated answer. A score for one file cannot stand in for another file."
@@ -1804,13 +1868,13 @@ const book = {
     {
       "id": "screen",
       "title": "Separate the question from the grade",
-      "what": "For you filters by fit and evidence for the selected task. Passing the tool check can qualify a file for that one task even when it failed another question.",
+      "what": "For you checks fit and the job you chose. A single chat question gives a clue only until this file has a separate test for that job. A focused pass needs all three answers and usable speed.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 108,
-        "code": "export function success(row: Entry, job: string, level: Level) {\n  const name = purpose(job).check\n  const a = answerFor(row,name)\n  if (!a?.verdict || a.verdict.grade === 'ungraded') return false\n  if (name) return a.checks.some(c => c.name === name && c.passed)\n  return !row.ruledOut && ['simmering','cooking'].includes(a.verdict.grade) &&\n    a.verdict.expected >= tests[level].count\n}"
+        "line": 127,
+        "code": "export function success(row: Entry, job: string, level: Level) {\n  const {check,level:task} = purpose(job)\n  if (!isChat(level) && level !== task) return false\n  const a = trialFor(row,task ?? level)\n  if (!a?.checkLevel || !a.verdict || a.verdict.grade === 'ungraded') return false\n  if (check && isChat(a.checkLevel)) return a.checks.some(c => c.name === check && c.passed)\n  if (row.ruledOut || !['simmering','cooking'].includes(a.verdict.grade)) return false\n  if (!task) return a.verdict.expected >= tests[level].count\n  const count = tests[task].count\n  return a.verdict.expected === count && a.verdict.passed === count &&\n    a.checks.length === count && a.checks.every(c=>c.passed)\n}"
       },
-      "note": "The full grade stays on the file. Top sorts passing writing tests by speed with the same app categories open. Code repairs use a different comparison.",
+      "note": "As soon as a focused test exists for this job, Top drops the single-question clues. It compares writing speed for passing trials with the same app categories open. Coding uses separate evidence.",
       "why": "A valid tool request proves neither that the tool was executed nor that the model can edit a repository.",
       "deeper": {
         "label": "Why a question and a chat grade can have different dates",
@@ -1819,16 +1883,24 @@ const book = {
             "text": "Suppose a Deep test misses the document question. A later Quick test can pass JSON but it never asks the document question. Explore can show the new JSON pass. The Deep miss still counts against chat.",
             "snippet": {
               "file": "native/src/plan/explore.rs",
-              "line": 55,
+              "line": 59,
               "code": "    fn record(&mut self, r: &Run, verdict: Verdict) {\n        // An early stop says nothing about the unasked questions. On a\n        // clock tie a miss wins for that question, regardless of chat grade.\n        let mut saved = None;\n        for check in &r.checks {\n            let failed = !check.passed;\n            if self\n                .0\n                .get(&check.name)\n                .is_none_or(|(miss, old)| (r.at, failed, &r.id) > (old.at, *miss, &old.id))\n            {\n                let trial = saved.get_or_insert_with(|| {"
             }
           },
           {
-            "text": "The desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.",
+            "text": "For that earlier clue the desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
-              "line": 99,
-              "code": "export function answerFor(row: Entry, check?: string): Run | null {\n  if (!check) return row.answer\n  const id = row.taskRunIds?.[check]\n  const trial = id === undefined ? row.answer :\n    row.setup.last?.id === id ? row.setup.last : row.taskRuns?.find(r => r.id === id)\n  return trial?.verdict && trial.verdict.grade !== 'ungraded' &&\n    trial.checks.some(c => c.name === check) ? trial : null\n}"
+              "line": 100,
+              "code": "export function answerFor(row: Entry, check?: string): Run | null {\n  if (!check) return row.answer?.checkLevel && isChat(row.answer.checkLevel) ? row.answer : null\n  const id = row.taskRunIds?.[check]\n  const trial = id === undefined ? row.answer :\n    row.setup.last?.id === id ? row.setup.last : row.taskRuns?.find(r => r.id === id)\n  return trial?.checkLevel && isChat(trial.checkLevel) && trial.verdict && trial.verdict.grade !== 'ungraded' &&\n    trial.checks.some(c => c.name === check) ? trial : null\n}"
+            }
+          },
+          {
+            "text": "This branch selects the full test for a job whenever the file has one. An unrelated or later chat result cannot replace it.",
+            "snippet": {
+              "file": "desktop/src/explore-data.ts",
+              "line": 111,
+              "code": "export function trialFor(row: Entry, level: Level): Run | null {\n  if (isChat(level)) return answerFor(row)\n  return row.focused?.checkLevel === level ? row.focused : answerFor(row,purpose(level).check)\n}"
             }
           }
         ]
@@ -1881,11 +1953,11 @@ const book = {
     {
       "id": "guard",
       "title": "Return one file to Home",
-      "what": "Choosing a file sends the requested test depth back to Home. A failed Deep test prompts a Deep retest. The model is still unloaded.",
+      "what": "A file choice takes the current job back to Home. Within Chat, a missed Deep question prompts a Deep retest. The model is still unloaded.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 117,
-        "code": "export function reviewLevel(data: Index, row: Entry): Level {\n  const level = data.choices.level\n  const prior = row.answer\n  if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&\n      tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel\n  return level\n}"
+        "line": 140,
+        "code": "export function reviewLevel(data: Index, row: Entry): Level {\n  const level = data.choices.level\n  if (!isChat(level)) return level\n  const prior = answerFor(row)\n  if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&\n      tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel\n  return level\n}"
       },
       "note": "Review the new estimate before accepting the test. A changed fingerprint withdraws the action.",
       "why": "A Quick pass can leave a failed Deep question untested. Home offers the deeper test again.",
@@ -1904,8 +1976,8 @@ const book = {
             "text": "Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 103,
-              "code": "    if (reviewed && (reviewed.quant !== h.setup.model.quant ||\n      reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      return show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))\n    }\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
+              "line": 142,
+              "code": "    if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
             }
           }
         ]
@@ -1956,7 +2028,7 @@ const book = {
       "what": "Outliers sit apart from normal comparisons. Start with basic bounds. For a group of at least five other matching measurements, compare the speed with the median.",
       "snippet": {
         "file": "native/src/rigs.rs",
-        "line": 133,
+        "line": 134,
         "code": "        let mut rates: Vec\u003c_> = self\n            .reports\n            .iter()\n            .map(|r| &r.report)\n            .filter(|&r| r != report && r.same_setup(report))\n            .map(|r| u64::from(r.decode_milli))\n            .collect();\n        if rates.len() \u003c 5 {\n            return None;\n        }\n        rates.sort_unstable();\n        let n = rates.len();\n        let twice_median = rates[n / 2] + rates[(n - 1) / 2];\n        let twice_speed = 2 * u64::from(report.decode_milli);\n        (twice_speed > twice_median * 4 || twice_speed * 4 \u003c twice_median)\n            .then_some(Flag::OutsidePeers)\n    }"
       },
       "note": "A rate under a quarter or over four times the median deserves another look. Reports count trials, so they may come from one person.",
@@ -1968,8 +2040,8 @@ const book = {
       "what": "Preview my result sends a test identifier to Rust. It reads the checked result and its separate recording, including older trials that still matter on Home.",
       "snippet": {
         "file": "native/src/rigs.rs",
-        "line": 202,
-        "code": "pub fn preview(root: &Path, id: &str) -> Result\u003cPreview> {\n    ensure!(\n        id.starts_with(\"local-\") && id.len() \u003c= 64,\n        \"Choose a completed local chat test.\"\n    );\n    let db = History::open(root)?;\n    let catalog = db.catalog()?;\n    let run = db.by_id(id)?.context(\"Could not read this saved test.\")?;\n    let trace = db\n        .trace(id)?\n        .context(\"The saved test has no machine recording.\")?;\n    let report = Report::from_run(&run, &trace, &catalog)?;\n    let (archive, _) = store::current(&db, &catalog)?;\n    let review = archive.review(report);\n    // The CLI emits a JSON Value. Use the same field order in the desktop preview.\n    let payload = serde_json::to_string_pretty(&serde_json::to_value(&review.report)?)? + \"\\n\";\n    ensure!(payload.len() \u003c= MAX_REPORT, \"Report size limit exceeded.\");"
+        "line": 208,
+        "code": "pub fn preview(root: &Path, id: &str) -> Result\u003cPreview> {\n    ensure!(\n        id.starts_with(\"local-\") && id.len() \u003c= 64,\n        \"Choose a completed local test with answer checks.\"\n    );\n    let db = History::open(root)?;\n    let catalog = db.catalog()?;\n    let run = db.by_id(id)?.context(\"Could not read this saved test.\")?;\n    let trace = db\n        .trace(id)?\n        .context(\"The saved test has no machine recording.\")?;\n    let report = Report::from_run(&run, &trace, &catalog)?;\n    let (archive, _) = store::current(&db, &catalog)?;\n    let review = archive.review(report);\n    // The CLI emits a JSON Value. Use the same field order in the desktop preview.\n    let payload = serde_json::to_string_pretty(&serde_json::to_value(&review.report)?)? + \"\\n\";\n    ensure!(payload.len() \u003c= MAX_REPORT, \"Report size limit exceeded.\");"
       },
       "note": "The local command gauge rig --preview ID produces the same JSON. The identifier is only used for lookup.",
       "why": "Using the text on screen would lose the exact file and could round the measurements twice.",
@@ -2009,7 +2081,7 @@ const book = {
       "what": "Copy report writes the exact preview to the clipboard. The GitHub button opens a blank form. Posting there exposes the report and your GitHub account.",
       "snippet": {
         "file": "desktop/src/rigs.ts",
-        "line": 190,
+        "line": 193,
         "code": "      await navigator.clipboard.writeText(payload)\n      note.textContent = 'Copied. Nothing has been submitted.'\n    } catch {\n      if (field.closest('dialog[open]')) {\n        field.focus()\n        field.select()\n        note.textContent = 'Clipboard access is off. Use your keyboard to copy the selected report.'\n      }\n    } finally { button.disabled = false }\n  })\n}"
       },
       "note": "A maintainer can check consistency and duplicates with gauge rig --check FILE, built from the current catalog. A reviewed change to the repository makes the result available to others.",
@@ -2059,7 +2131,7 @@ const book = {
       "what": "Compare the ordered file hashes, CPU, GPU, driver when reported, runtime build, memory capacity, conversation limit, prompt length, cache, layer placement and checks. Reject overlapping trials.",
       "snippet": {
         "file": "native/src/conditions.rs",
-        "line": 348,
+        "line": 350,
         "code": "        let eligible = |other: &Run| {\n            let fewer_first = nested(&anchor.apps, &other.apps);\n            if !(fewer_first || nested(&other.apps, &anchor.apps)) || !matches(anchor, other) {\n                return None;\n            }\n            let b = recording(db, other, now).ok()?;\n            if a.ram_total != b.ram_total\n                || a.vram_total != b.vram_total\n                || a.unified != b.unified\n                || !(separate(anchor, &a, &b) || separate(other, &b, &a))\n            {\n                return None;\n            }\n            Some((fewer_first, Reading::from_recording(other, &b)))\n        };\n        // A repeat is a request to measure against one particular test.\n        // A closer result must never silently change that comparison.\n        let candidate = if let Some(id) = &anchor.repeat_of {\n            db.by_id(id)?\n                .filter(|r| r.at \u003c anchor.at && anchor.at - r.at \u003c= WEEK)\n                .as_ref()\n                .and_then(eligible)\n        } else {\n            db.nearest(anchor, WEEK, now, eligible)?\n        };"
       },
       "note": "Browser plus music can be compared with browser alone. Swapping music for voice chat changes two things at once. A partial scan during the writing sample also prevents a match.",
@@ -2071,7 +2143,7 @@ const book = {
             "text": "The complete sample checks and the separate recording provide further safeguards after the summary fields match.",
             "snippet": {
               "file": "native/src/conditions.rs",
-              "line": 223,
+              "line": 225,
               "code": "fn matches(a: &Run, b: &Run) -> bool {\n    a.identity == b.identity\n        && a.method == b.method\n        && a.build == b.build\n        && a.quant == b.quant\n        && a.cpu == b.cpu\n        && a.gpu == b.gpu\n        && a.backend == b.backend\n        && a.threads == b.threads\n        && a.layers == b.layers\n        && a.cpu_experts == b.cpu_experts\n        && a.cache == b.cache\n        && a.context == b.context\n        && a.prompt == b.prompt\n        && a.depth == b.depth\n        && a.output == b.output\n        && a.repeats == b.repeats\n        && a.check_level == b.check_level\n        && a.environment == b.environment"
             }
           }
@@ -2160,7 +2232,7 @@ const book = {
       "what": "Open Test history, select a result and choose Kitchen ticket under Measured setup. A coding comparison also offers a ticket for each pair.",
       "snippet": {
         "file": "native/src/ticket.rs",
-        "line": 80,
+        "line": 81,
         "code": "pub fn preview(root: &Path, source: Source) -> Result\u003cTicket> {\n    let db = History::open(root)?;\n    match source {\n        Source::Run { id } => {\n            ensure!(!id.is_empty() && id.len() \u003c= 280, \"Invalid test ID.\");\n            let run = db.by_id(&id)?.context(\"Could not read this saved test.\")?;\n            writing(&run, &db.catalog()?)\n        }\n        Source::Coding { id, row } => {\n            let report = db.study(&id)?.context(\"Could not read this saved study.\")?;\n            coding(&report, row, &db.catalog()?)\n        }\n    }"
       },
       "note": "The desktop submits a saved test ID or the ID of a local coding study and the original row number. The first row on screen might be the fourth row in storage.",
@@ -2172,7 +2244,7 @@ const book = {
       "what": "The ordered file fingerprints identify a reviewed name and precision. If a file exists only in a newer index, the ticket uses a short public fingerprint.",
       "snippet": {
         "file": "native/src/ticket.rs",
-        "line": 101,
+        "line": 102,
         "code": "fn labels(identity: &str, current: &Catalog) -> Result\u003c(String, Option\u003cString>)> {\n    let matches = |model: &Variant| model.identity() == identity;\n    if let Some(file) = Catalog::bundled()?.models.into_iter().find(matches) {\n        return Ok((file.title, Some(file.quant)));\n    }\n    // Only a public, validated digest may stand in for an unreviewed title.\n    let title = match current.models.iter().find(|m| matches(m)) {\n        Some(file) => {\n            let label = if file.files.len() == 1 {\n                \"File\"\n            } else {\n                \"Shard 1\"\n            };\n            format!(\"{label} {}\", &file.files[0].sha256[..12])\n        }\n        None => \"Unlisted model\".into(),\n    };"
       },
       "note": "A completely unknown file becomes “Unlisted model”. A device outside the list of known names loses detail, even when its local label looks harmless.",
@@ -2184,7 +2256,7 @@ const book = {
             "text": "Older tools put the hashes in different fields. Check each entry before comparing the ordered lists. One string with a dot between two hashes cannot stand for two files.",
             "snippet": {
               "file": "native/src/history.rs",
-              "line": 589,
+              "line": 598,
               "code": "    let shards = meta.get(\"shardSha256\");\n    let manifest = meta[\"source\"].get(\"files\");\n    let mut hashes = Vec::new();\n    for (list, plain) in [\n        (meta.get(\"files\"), false),\n        (shards, true),\n        (manifest, false),\n    ] {\n        let Some(list) = list else { continue };\n        let parts = list\n            .as_array()\n            .filter(|a| (1..=128).contains(&a.len()))\n            .context(\"Invalid file list.\")?\n            .iter()\n            .map(|p| hash(if plain { p } else { &p[\"sha256\"] }))\n            .collect::\u003cResult\u003cVec\u003c_>>>()?;"
             }
           }
@@ -2194,11 +2266,11 @@ const book = {
     {
       "id": "verdict",
       "title": "Preserve what this test proved",
-      "what": "A chat ticket grades that one run again. Imported speed measurements carry the number of prior tokens and repetitions. Speed alone cannot earn a passing grade.",
+      "what": "Chat and single-job tickets grade the requested run again and name its questions. Imported speed measurements carry the number of prior tokens and repetitions. Speed alone cannot earn a passing grade.",
       "snippet": {
         "file": "native/src/ticket.rs",
-        "line": 139,
-        "code": "    let v = verdict::chat(run);\n    let missed = run\n        .check_level\n        .filter(|&level| checks::valid_sequence(level, &run.checks))\n        .into_iter()\n        .flat_map(checks::names)\n        .zip(&run.checks)\n        .filter_map(|(name, check)| (!check.passed).then_some(name))\n        .collect();\n    Ok(Ticket {"
+        "line": 140,
+        "code": "    let v = verdict::assess(run);\n    let missed = run\n        .check_level\n        .filter(|&level| checks::valid_sequence(level, &run.checks))\n        .into_iter()\n        .flat_map(checks::names)\n        .zip(&run.checks)\n        .filter_map(|(name, check)| (!check.passed).then_some(name))\n        .collect();\n    Ok(Ticket {"
       },
       "note": "A ticket describes one observation. Home can still favor a different setup if an earlier, deeper test found a failure that this observation didn’t cover.",
       "why": "One question can pass on the second attempt. For coding the ticket counts both attempts solved and repairs solved in every round.",
@@ -2209,7 +2281,7 @@ const book = {
             "text": "A recorded coding block includes both clients. Its peak temperature cannot be credited to either one. Use the time per attempt including misses, with no invented token rate.",
             "snippet": {
               "file": "native/src/ticket.rs",
-              "line": 237,
+              "line": 240,
               "code": "        // Each recorded temperature peak spans both clients.\n        temperature: None,\n        client: Some(client),\n        median_ms: Some(row.median_ms),\n        sample: None,\n        repairs: Some(Repairs {\n            reliable: row.reliable,\n            tasks: study.tasks.len(),\n            rounds: study.rounds,"
             }
           }
@@ -2269,7 +2341,7 @@ const book = {
       "what": "Open “Inspect memory”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 305,
+        "line": 345,
         "code": "  if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {\n    const current = inspector\n    try {\n      const machine = await api.sample()\n      if (current === inspector) current.sample(machine)"
       },
       "note": "Only the Live view asks for periodic updates. A simulated profile never reads your PC through this branch.",
@@ -2281,7 +2353,7 @@ const book = {
             "text": "Inside Inspect memory, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 194,
+              "line": 232,
               "code": "  if (view !== 'machine' || sheet.open || !event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'd') return\n  event.preventDefault()\n  if (event.repeat) return\n  if (tuner) tuning.querySelector\u003cHTMLButtonElement>('[data-close]')!.click()\n  else motionPanel()"
             }
           },
@@ -2302,7 +2374,7 @@ const book = {
       "what": "For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 523,
+        "line": 547,
         "code": "    let placed = layout.map_or_else(\n        || weights * u64::from(layers) / u64::from(max),\n        |cost| cost.bytes(layers),\n    );\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + kv + 512 * MIB)\n    } else if machine.unified {\n        (0, weights + kv + gpu_overhead)\n    } else {\n        (placed + kv + gpu_overhead, weights - placed + 384 * MIB)"
       },
       "note": "Reviewed CUDA files use tensor sizes. When that information is missing the planner divides the file evenly. Both methods leave space for cache and working buffers. A shared-memory computer has one pool.",
@@ -2343,7 +2415,7 @@ const book = {
       "what": "A step toward the GPU increases its share of the weights. The slider gives the two vessels opposite pushes. A fast drag produces a larger push.",
       "snippet": {
         "file": "desktop/src/machine.ts",
-        "line": 171,
+        "line": 178,
         "code": "    const impulse = drag && max ? (n-this.current)/max : 0\n    this.current = n\n    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse)\n    this.ram.read({...ram, sensor:null}, -impulse)"
       },
       "note": "The signed change drives the motion. The planner supplies the amounts. A preview deliberately omits live heat and fan inputs.",
@@ -2472,7 +2544,7 @@ const book = {
       "what": "Run X-ray appears in Setup details for an installed model and a compatible runtime when the computer is available. The standalone Windows CPU server has no library for inspecting operations.",
       "snippet": {
         "file": "desktop/src/panels.ts",
-        "line": 72,
+        "line": 73,
         "code": "    ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `\u003ch3>Inside a forward pass\u003c/h3>\n      \u003cp>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.\u003c/p>\n      \u003cbutton class=\"link\" data-action=\"xray\">Run X-ray ${icon('next')}\u003c/button>` : ''}"
       },
       "note": "Replay reads saved measurements. X-ray runs a separate calculation that needs memory again.",

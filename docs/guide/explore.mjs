@@ -13,20 +13,21 @@ export function comparisonPath(excerpt) {
     },
     {
       id:'plan', title:'Keep evidence attached to its file',
-      what:'The list uses the same fit checks as Home. All files puts local copies first, including failed trials. A measured writing speed alone earns no chat verdict.',
-      snippet:excerpt('native/src/plan/explore.rs','let (recent, mut answers)','setup: c.setup,'),
+      what:'The list uses the same fit checks as Home. All files puts local copies first, including failed trials. The chat verdict and the test for a specific job come from separate sets of questions.',
+      snippet:excerpt('native/src/plan/explore.rs','let (answer, focused)','setup: c.setup,'),
       note:'An answer check belongs to a specific runtime, device, quantization, placement, conversation limit and ordered list of hashes.',
       why:'A different set of bytes can change the generated answer. A score for one file cannot stand in for another file.'
     },
     {
       id:'screen', title:'Separate the question from the grade',
-      what:'For you filters by fit and evidence for the selected task. Passing the tool check can qualify a file for that one task even when it failed another question.',
-      snippet:excerpt(ranking,'export function success(',8),
-      note:'The full grade stays on the file. Top sorts passing writing tests by speed with the same app categories open. Code repairs use a different comparison.',
+      what:'For you checks fit and the job you chose. A single chat question gives a clue only until this file has a separate test for that job. A focused pass needs all three answers and usable speed.',
+      snippet:excerpt(ranking,'export function success(',12),
+      note:'As soon as a focused test exists for this job, Top drops the single-question clues. It compares writing speed for passing trials with the same app categories open. Coding uses separate evidence.',
       why:'A valid tool request proves neither that the tool was executed nor that the model can edit a repository.',
       deeper:{label:'Why a question and a chat grade can have different dates',sections:[
         {text:'Suppose a Deep test misses the document question. A later Quick test can pass JSON but it never asks the document question. Explore can show the new JSON pass. The Deep miss still counts against chat.', snippet:excerpt('native/src/plan/explore.rs','fn record(&mut self, r: &Run','let trial = saved.get_or_insert_with')},
-        {text:'The desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.',snippet:excerpt(ranking,'export function answerFor(',8)}
+        {text:'For that earlier clue the desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.',snippet:excerpt(ranking,'export function answerFor(',8)},
+        {text:'This branch selects the full test for a job whenever the file has one. An unrelated or later chat result cannot replace it.', snippet:excerpt(ranking,'export function trialFor(',4)}
       ]},
       link:['#coding/0','How a file and coding tool are paired']
     },
@@ -54,13 +55,13 @@ export function comparisonPath(excerpt) {
     },
     {
       id:'guard', title:'Return one file to Home',
-      what:'Choosing a file sends the requested test depth back to Home. A failed Deep test prompts a Deep retest. The model is still unloaded.',
-      snippet:excerpt(ranking,'export function reviewLevel(',7),
+      what:'A file choice takes the current job back to Home. Within Chat, a missed Deep question prompts a Deep retest. The model is still unloaded.',
+      snippet:excerpt(ranking,'export function reviewLevel(',8),
       note:'Review the new estimate before accepting the test. A changed fingerprint withdraws the action.',
       why:'A Quick pass can leave a failed Deep question untested. Home offers the deeper test again.',
       deeper:{label:'Two checks at the boundary',sections:[
         {text:'A source link must be in the validated local index. The only separate destination is a fixed blank GitHub submission form.',snippet:excerpt(guard, 'pub(crate) async fn open_source(',15)},
-        {text:'Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.',snippet:excerpt('desktop/src/app.ts','if (reviewed &&','showOffer(h,')}
+        {text:'Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.',snippet:excerpt('desktop/src/app.ts','if (expected && !matchesFile','showOffer(h,')}
       ]}
     }
   ]

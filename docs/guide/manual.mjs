@@ -43,7 +43,7 @@ export function manual(excerpt, example) {
     },
     {
       id: 'plan', label: 'Planner', title: 'Which setup goes first?',
-      what: 'The desktop and CLI use one Rust planner. Auto chooses among chat models. Selecting a file limits the choice to that file.',
+      what: 'The desktop and CLI use one Rust planner. Auto starts with chat. Pick a job to ask a different question of the same pool of models. A selection limits the choice to that file.',
       why: 'The planner estimates space for weights, context and working buffers, then leaves room for other apps. Changing the context changes the budget.',
       reject: 'Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.',
       snippet: excerpt(plan, 'let machine = gauge_sensors::preflight(root)', 6),
@@ -64,7 +64,11 @@ export function manual(excerpt, example) {
             snippet: excerpt(evidence, 'let matching = runs.iter()', 'let rate = exact')
           },
           {
-            text: 'The first estimate allows time for file checks, startup, writing and answer checks. Deep adds time for reading a long prompt. Downloads take extra time. To use a previous duration, check for a complete graded test at this level with matching settings, app groups and device information.',
+            text: 'A pass on three arithmetic problems changes the arithmetic pick. It can’t clear a failure on three chat questions. The planner returns both when a failed chat test still matters.',
+            snippet: excerpt(evidence, 'let (selected, chat) = if level.is_chat()', '        chat,')
+          },
+          {
+            text: 'The first estimate allows time for file checks, startup, writing and answer checks. Deep budgets one longer prompt. Record lookup budgets three. Downloads take extra time. To use a previous duration, check for a complete graded test at this level with matching settings, app groups and device information.',
             snippet: excerpt('desktop/src/prediction.ts', 'const bytes = s.model.files.reduce', 'const seconds =')
           }
         ]
@@ -84,6 +88,10 @@ export function manual(excerpt, example) {
           {
             text: 'A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.',
             snippet: excerpt('desktop/src/views.ts', 'const main = modelConflict ?', 'data-action="${main[0]}')
+          },
+          {
+            text: 'Selecting a job requests a new offer. Returning to Chat restores your last chat depth. A successful tool test opens the harness directory because built-in chat can only answer in text.',
+            snippet: excerpt(app, 'function rememberLevel(', "saved && isChat(saved)")
           },
           {
             text: 'The click handler reads data-action. This branch passes the action to start as a job.',
@@ -170,7 +178,7 @@ export function manual(excerpt, example) {
   const stamp = new Date(example.trace.startedAt).toISOString().slice(0,10)
   const test = [
     {...screen,
-      what: 'On first launch, Home defaults to Quick. It remembers the last level you chose. Choose Deep and click “Test this model” for the installed file.',
+      what: 'Home starts with Quick chat and remembers your choice. For this trace, select Chat. Choose Deep and click “Test this model” for the installed file.',
       note: 'This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.'
     },
     command,
@@ -214,7 +222,8 @@ export function manual(excerpt, example) {
       note: 'A stop during testing discards that incomplete measurement. Saving an already completed result is a short, non-interruptible step. An automatic chat interruption leaves text in the window to copy.',
       deeper: {label:'What happens to a draft?', sections:[
         {text:'An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.',snippet:excerpt(app,'const field = form.querySelector(\'textarea\')!', 'form.prepend(label)')},
-        {text:'When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.',snippet:excerpt(app,"case 'cancel': {",'await poll(turn, job)')}
+        {text:'When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.',snippet:excerpt(app,"case 'cancel': {",'await poll(turn, job)')},
+        {text:'If a request to launch is still in transit, the first stop can reach an idle worker. Ask it to stop immediately, then confirm again after the launch request settles. Only then check the actual worker status.',snippet:excerpt(app,'async function stopWorker(', '  await api.stop()')}
       ]}
     },
     {
@@ -326,9 +335,12 @@ export function manual(excerpt, example) {
       why: 'Each level repeats the earlier questions in order. The same suite makes a retest comparable. Public questions can be memorized.',
       snippet: excerpt(checks, 'const SUITE:', '];'),
       note: 'The last column limits output tokens. Temperature is zero, the seed is 123 and prompt caching is off. Previous answers never feed the next prompt.',
-      deeper: {label: 'Inspect the first two prompts and their limits', sections: [
+      deeper: {label: 'Compare the chat test with a test for one job', sections: [
         {text: 'The first prompt includes a previous turn. The second asks for just two words.', snippet: excerpt(checks, 'Task::Chat => json!', 'Bread, Tea, Rice, Water')},
-        {text: 'Every request gets the same sampling settings and its own output limit.', snippet: excerpt(checks, 'body["temperature"]', 'body["max_tokens"]')}
+        {text: 'Every request gets the same sampling settings and its own output limit.', snippet: excerpt(checks, 'body["temperature"]', 'body["max_tokens"]')},
+        {text: 'For a single job, the first question comes from chat. Two more target the same skill. Arithmetic checks integer answers in JSON. You can pick it even if the chat test stopped before asking about numbers.', snippet: excerpt(checks, 'fn suite(self)', 'Self::Recall => &focused::RECALL')},
+        {text: 'Tools asks for an item, a lookup and a direct answer. The last question tests restraint. No lookup actually runs. In the table, SUITE[3] refers to the fourth chat question because Rust counts from zero.', snippet: excerpt('native/src/checks/focused.rs', 'pub(super) const TOOLS', '];')},
+        {text: 'Record lookup creates three lists. These are bounded examples, never a claim that the model can use an entire book. The grader records the actual prompt length and row count for each one.', snippet: excerpt(checks, 'fn record_count(', '    }')}
       ]}
     },
     {
@@ -338,14 +350,15 @@ export function manual(excerpt, example) {
       snippet: excerpt(grade, 'Task::Extract => {', 'grade_json(&reply.text, packing_note)'),
       note: 'This synthetic test passes the shelf question and misses instructions and JSON. It provides outcomes only.',
       deeper: {label: 'Check the exact rules', sections: [
-        {text: 'A reply cut off at the limit fails. Ordinary text answers can have whitespace around them.', snippet: excerpt(grade,'if reply.finish == "length"', 'text == "tea/water"')},
+        {text: 'A reply cut off at the limit fails, even if the beginning looks right.', snippet: excerpt(grade,'if reply.finish == "length"', 3)},
+        {text: 'A plain answer can have whitespace around it. The order and slash still have to match.', snippet: excerpt(grade,'let text = reply.text.trim()', 'Task::Instructions => Err(')},
         {text: 'Typed fields reject extra or duplicate keys and wrong types. The parser also requires an object, excluding arrays.', snippet: excerpt(grade, 'fn object<T:', 'serde_json::from_str(text)')},
         {text: 'The stock tool is only a declaration. The grader checks the name, shape and arguments without executing the call.', snippet: excerpt(grade,'let fields: Stock', '"Requested the right item')}
       ]}
     },
     {
       id: 'verdict', title: 'Count the missed answers',
-      what: 'Gauge attempts at least the three Quick questions. Once it has three answers, two or more misses stop further checks. This Deep test stops at three.',
+      what: 'Chat starts with all three Quick questions. Once the worker has three answers, two or more misses stop further checks. A test for one job always asks its three questions. This Deep test stops at three.',
       why: 'Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.',
       snippet: excerpt(checks, 'fn stop_early(', 3),
       deeper: {label: 'Watch the worker apply the rule', sections: [
@@ -361,10 +374,10 @@ export function manual(excerpt, example) {
       why: decision.why,
       note: 'Check time is separate from writing speed. No other run can supply a missing check or first-token time.',
       deeper: {label: 'Follow the Rust verdict rules', sections: [
-        {text: 'Run.grade calls the chat grader. Speed-only history has no stored verdict.', snippet: excerpt(history, 'pub(crate) fn grade(&mut self)', '.then(|| crate::verdict::chat(self))')},
+        {text: 'Run.grade checks the questions for the selected test. Speed-only history has no stored verdict.', snippet: excerpt(history, 'pub(crate) fn grade(&mut self)', '.then(|| crate::verdict::assess(self))')},
         {text: decision.note, snippet: decision.snippet},
         {text: 'A pass needs every named check in order and one complete 128-token sample. The grader uses unrounded rates and milliseconds.', snippet: excerpt(verdict, 'pub(crate) const OUTPUT:', 'const FIRST_MS:')},
-        {text: 'Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking. Other complete passes earn Simmering, including fast ones with no first-token time.', snippet: excerpt(verdict, '} else if !complete_sample(run)', 'None => (Simmering, FirstUnknown)')}
+        {text: 'The same speed limits apply to the common writing sample for chat and single jobs. Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking. Other complete passes earn Simmering, including fast ones with no first-token time.', snippet: excerpt(verdict, '} else if !complete_sample(run)', 'None => (Simmering, FirstUnknown)')}
       ]},
       link: ['#concepts/retests', 'Try a shorter retest']
     },
@@ -382,18 +395,18 @@ export function manual(excerpt, example) {
     { ...archive, note: 'A failed database operation stops the test from claiming a saved result.' },
     {
       id: 'screen', title: 'Cross back into the desktop',
-      what: 'The window polls Rust for progress. This failed test returns its own checks. For Cooking or Simmering, Rust also returns any unresolved answer failure for this setup.',
+      what: 'The window polls Rust for progress. This failed test returns its own checks. If all the answers pass, Rust checks for an unresolved failure on the same setup, even when writing was too slow.',
       why: 'A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.',
       snippet: excerpt(app, "if (!state.run) return fail(", "show('result', result(last,"),
       note: 'The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The time on each run marks the end of writing, before the answer checks.',
       deeper: {label: 'How Home keeps an unresolved failure', sections: [
-        {text: 'Rust saves this run first. Only the two positive grades trigger another search before the result appears.', snippet: excerpt(session, 'let earlier = if run.verdict', 'Ok(Outcome::Measured(')},
+        {text: 'Rust saves this run first. If the grader recognized the test and all answers passed, the desktop and CLI receive any earlier failure that still matters.', snippet: excerpt(session, 'fn previous_failure(', '.map(Box::new))')},
         {text: 'Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.', snippet: excerpt(evidence, 'fn same_setup(', 'r.quant == s.model.quant')},
         {text: 'The planner reads answer checks even beyond the latest 500 results. It keeps the latest graded attempt at each level, then starts at Deep. Only a strictly newer complete pass at the same level or deeper clears a miss. When you select Deep, a newer Quick pass cannot replace a valid Deep pass. If both clear your requested level, the newer pass wins.', snippet: excerpt(evidence, 'fn decisive(self, required: u32)', 20)},
         {text: 'A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.', snippet: excerpt(plan, 'pub(crate) fn unresolved_failure(', 12)},
         {text: 'The synthetic retest uses a first output at 150 ms. The failed test misses just its last check.', snippet: excerpt('native/src/plan/tests.rs', 'trial.first_ms = Some(150)', 'trial.checks.last_mut()')},
         {text: 'The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.', snippet: excerpt('native/src/plan/tests.rs', 'let levels = [Level::Quick', 'let picked = winner(rows)')},
-        {text: 'A pass with an unresolved failure displays “More to check”. For a tied or earlier timestamp, check the computer clock. Otherwise review the longer retest and its cost before starting it.', snippet: excerpt(results, 'const unresolved =', 'const negative =')},
+        {text: 'For a shorter chat test, “More to check” leads to the earlier miss. A successful test for one job cannot settle an earlier chat failure. The result names both. A tie in time keeps the failure. Check the clock before repeating the test.', snippet: excerpt(results, 'const earlier = previousFailure', 'const retest =')},
         {text: 'This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.', snippet: excerpt(results, '? (clockConflict', 'See the earlier failure')}
       ]}
     },

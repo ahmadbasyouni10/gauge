@@ -237,7 +237,8 @@ async function inspect(width, height, thorough) {
   await visit('system/2')
   await check('plan',true)
   await page.locator('.method summary').click()
-  assert.equal(await page.locator('.method pre').count(),4)
+  assert.equal(await page.locator('.method pre').count(),5)
+  assert.match(await page.locator('.method').innerText(),/decisions\(focused, level\).*decisions\(answers, Level::Quick\)/s)
   await check('ranking',thorough)
 
   if (thorough) {
@@ -313,7 +314,7 @@ async function inspect(width, height, thorough) {
           }
           if (flow==='test' && index===21) {
             assert.match(await panel.innerText(),/at > failed.at && retested >= required.*More to check/s)
-            assert.match(await panel.innerText(),/unresolved\.at >= r\.at.*computer clock/s)
+            assert.match(await panel.innerText(),/previousFailure\.at >= r\.at.*computer clock/s)
           }
           if (flow==='edit' && index===2) {
             assert.match(await panel.innerText(),/device_budget\(b, kv, s\.reserve_gpu\).*host\.saturating_add.*observed\.max\(workspace\)/s)

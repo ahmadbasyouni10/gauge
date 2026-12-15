@@ -22,8 +22,8 @@ export function ticketPath(excerpt) {
     },
     {
       id:'verdict', title:'Preserve what this test proved',
-      what:'A chat ticket grades that one run again. Imported speed measurements carry the number of prior tokens and repetitions. Speed alone cannot earn a passing grade.',
-      snippet:excerpt(data,'let v = verdict::chat(run)',10),
+      what:'Chat and single-job tickets grade the requested run again and name its questions. Imported speed measurements carry the number of prior tokens and repetitions. Speed alone cannot earn a passing grade.',
+      snippet:excerpt(data,'let v = verdict::assess(run)',10),
       note:'A ticket describes one observation. Home can still favor a different setup if an earlier, deeper test found a failure that this observation didn’t cover.',
       why:'One question can pass on the second attempt. For coding the ticket counts both attempts solved and repairs solved in every round.',
       deeper:{label:'Why can temperature be missing?',sections:[
