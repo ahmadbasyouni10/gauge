@@ -1,6 +1,8 @@
 use super::*;
 use std::{cell::RefCell, collections::HashSet};
 
+mod jobs;
+
 const FOLDERS: &str = r#"{"count":17,"labeled":false,"color":"green"}"#;
 const STOCK: &str = r#"{"shelf":27,"item":"pencils"}"#;
 const CARDS: &str = r#"{"loose":5,"packs":10}"#;
