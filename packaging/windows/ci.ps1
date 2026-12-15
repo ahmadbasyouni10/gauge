@@ -30,4 +30,4 @@ if (-not $hasWebView) {
 }
 
 & "$PSScriptRoot\test-installer.ps1" -Installer $package.FullName -DesktopExe $exe -Launch `
-    -DownloadTest:($env:GAUGE_CPU_TEST -eq 'true')
+    -DownloadTest:($env:GAUGE_CPU_TEST -in @('1', 'true'))

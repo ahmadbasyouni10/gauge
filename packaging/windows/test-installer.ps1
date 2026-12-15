@@ -22,6 +22,13 @@ $app = Join-Path $dest 'gauge-desktop.exe'
 $record = Join-Path $dest 'gauge-install.ini'
 $uninstaller = Join-Path $dest 'Uninstall.exe'
 $fixture = Join-Path $dest 'saved-result.json'
+$cpu = Join-Path $dest 'cpu'
+$server = Join-Path $cpu 'llama-server.exe'
+$cpuPins = [ordered]@{
+    'cpu\llama-server.exe' = $env:GAUGE_CPU_SHA256
+    'llama-LICENSE.txt'    = $env:GAUGE_CPU_LICENSE_SHA256
+    'llama-NOTICES.txt'    = $env:GAUGE_CPU_NOTICES_SHA256
+}
 $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.gauge.local'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Gauge.lnk'
 
@@ -46,6 +53,42 @@ function Assert-GaugePayload([string]$Expected, [string]$Installed) {
     }
 }
 
+function Assert-GaugeCpuPayload {
+    $recordText = Get-Content -LiteralPath $record -Raw
+    if (-not $env:GAUGE_CPU_SHA256) {
+        if ($recordText -match '(?m)^cpu(?:=1|_sha256=)' -or (Test-Path -LiteralPath $cpu) -or
+            (Test-Path -LiteralPath (Join-Path $dest 'llama-LICENSE.txt')) -or
+            (Test-Path -LiteralPath (Join-Path $dest 'llama-NOTICES.txt'))) {
+            throw 'Found an unexpected CPU bundle.'
+        }
+        return
+    }
+    if ($recordText -cnotmatch '(?m)^cpu=1\r?$' -or
+        $recordText -cnotmatch '(?m)^cpu_sha256=([0-9a-f]{64})\r?$' -or $Matches[1] -cne $env:GAUGE_CPU_SHA256) {
+        throw 'Installed CPU record does not match the compile-time pin.'
+    }
+    $files = @(Get-ChildItem -LiteralPath $cpu -Force)
+    if ($files.Count -ne 1 -or $files[0].Name -cne 'llama-server.exe') {
+        throw 'The installed CPU directory must contain only llama-server.exe.'
+    }
+    foreach ($relative in $cpuPins.Keys) {
+        $installed = Join-Path $dest $relative
+        $item = Get-Item -LiteralPath $installed -Force
+        if ($item.Name -cne [IO.Path]::GetFileName($relative) -or $item.PSIsContainer -or
+            ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Invalid installed CPU file at $relative." }
+        Assert-GaugePayload (Join-Path $source $relative) $installed
+        $hash = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -cne $cpuPins[$relative]) { throw "Installed SHA-256 mismatch for $relative." }
+    }
+}
+
+function Assert-GaugeRejectedUpdate([int]$Expected) {
+    $old = Get-ChildItem -LiteralPath $dest -File -Force -Recurse | Get-FileHash
+    Invoke-GaugeSetupTest $Installer $arguments $Expected
+    $restored = Get-ChildItem -LiteralPath $dest -File -Force -Recurse | Get-FileHash
+    if (Compare-Object $old $restored -Property Path,Hash) { throw 'Rejected update changed installed files.' }
+}
+
 $before = Get-GaugeRegistrationState
 if (Test-Path -LiteralPath $dest) { throw 'The isolated test directory already exists.' }
 if (Test-Path -LiteralPath "$Installer.sha256") {
@@ -67,18 +110,46 @@ try { Invoke-GaugeSetupTest $Installer $arguments 14 } finally { $handle.Dispose
 Invoke-GaugeSetupTest $Installer $arguments
 if ($PreviousInstaller) { Invoke-GaugeSetupTest $PreviousInstaller $arguments 16 }
 Assert-GaugePayload $DesktopExe $app
+Assert-GaugeCpuPayload
 $metadata = Get-Content -LiteralPath $record -Raw
-if ($metadata -match '(?m)^loader=1\r?$') {
+$collision = if ($metadata -match '(?m)^loader=1\r?$') {
     Assert-GaugePayload (Join-Path $source 'WebView2Loader.dll') (Join-Path $dest 'WebView2Loader.dll')
-    # Simulate a loader collision. A failed activation must restore all prior files.
+    'loader'
+} elseif ($env:GAUGE_CPU_SHA256 -and $metadata -match '(?m)^cli=1\r?$') {
+    'cli'
+}
+if ($collision) {
+    # Both files activate after the CPU bundle. Force a collision and check
+    # that rollback also restores all three CPU files.
     $originalRecord = [IO.File]::ReadAllBytes($record)
+    $notice = Join-Path $dest 'llama-NOTICES.txt'
+    $originalNotice = $null
+    if ($env:GAUGE_CPU_SHA256) { $originalNotice = [IO.File]::ReadAllBytes($notice) }
     try {
-        [IO.File]::WriteAllText($record, $metadata.Replace('loader=1', 'loader=0'), [Text.Encoding]::ASCII)
-        $old = Get-ChildItem -LiteralPath $dest -File -Force | Get-FileHash
-        Invoke-GaugeSetupTest $Installer $arguments 18
-        $restored = Get-ChildItem -LiteralPath $dest -File -Force | Get-FileHash
-        if (Compare-Object $old $restored -Property Path,Hash) { throw 'Rollback failed to restore the old files.' }
-    } finally { [IO.File]::WriteAllBytes($record, $originalRecord) }
+        if ($originalNotice) { [IO.File]::WriteAllText($notice, 'previous notice fixture') }
+        [IO.File]::WriteAllText($record, $metadata.Replace("$collision=1", "$collision=0"), [Text.Encoding]::ASCII)
+        Assert-GaugeRejectedUpdate 18
+    } finally {
+        [IO.File]::WriteAllBytes($record, $originalRecord)
+        if ($originalNotice) { [IO.File]::WriteAllBytes($notice, $originalNotice) }
+    }
+}
+if ($env:GAUGE_CPU_SHA256) {
+    $handle = [IO.File]::Open($server, 'Open', 'Read', 'Read')
+    try { Assert-GaugeRejectedUpdate 14 } finally { $handle.Dispose() }
+
+    # Simulate an older install with no claim to the server or notices. Both
+    # collisions must be harmless. Remove only our verified test payload.
+    $legacy = $metadata -replace '(?m)^cpu(?:_sha256)?=.*\r?\n?', ''
+    [IO.File]::WriteAllText($record, $legacy, [Text.Encoding]::ASCII)
+    Assert-GaugeRejectedUpdate 15
+    Remove-Item -LiteralPath $server
+    [IO.Directory]::Delete($cpu)
+    Assert-GaugeRejectedUpdate 15
+    Remove-Item -LiteralPath (Join-Path $dest 'llama-LICENSE.txt'), (Join-Path $dest 'llama-NOTICES.txt')
+    Invoke-GaugeSetupTest $Installer $arguments
+    Assert-GaugeCpuPayload
+    Assert-GaugePayload $DesktopExe $app
 }
 if (-not $CliExe -and (Test-Path -LiteralPath (Join-Path $source 'gauge.exe'))) {
     $CliExe = Join-Path $source 'gauge.exe'
@@ -108,7 +179,23 @@ if ($remaining.Count -ne 1 -or $remaining[0].FullName -ne $fixture -or [IO.File]
     throw 'Expected only the untouched result fixture after uninstall.'
 }
 Invoke-GaugeSetupTest $Installer $arguments 15
-if ($before -ne (Get-GaugeRegistrationState)) { throw 'Isolated uninstall changed user registration.' }
 Remove-Item -LiteralPath $fixture
-Remove-Item -LiteralPath $dest
+if ($env:GAUGE_CPU_SHA256) {
+    # Also exercise an occupied runtime directory. The update must stop,
+    # while uninstall may remove its server but must leave the other file.
+    Invoke-GaugeSetupTest $Installer $arguments
+    $foreign = Join-Path $cpu 'unrelated.txt'
+    [IO.File]::WriteAllText($foreign, 'preserve this file')
+    Assert-GaugeRejectedUpdate 15
+    Invoke-GaugeSetupTest $uninstaller '/S'
+    $remaining = @(Get-ChildItem -LiteralPath $dest -Recurse -Force)
+    if ($remaining.Count -ne 2 -or $remaining.FullName -notcontains $cpu -or
+        $remaining.FullName -notcontains $foreign -or [IO.File]::ReadAllText($foreign) -ne 'preserve this file') {
+        throw 'Expected only the unrelated CPU directory fixture after uninstall.'
+    }
+    Remove-Item -LiteralPath $foreign
+    [IO.Directory]::Delete($cpu)
+}
+if ($before -ne (Get-GaugeRegistrationState)) { throw 'Isolated uninstall changed user registration.' }
+[IO.Directory]::Delete($dest)
 Write-Output 'Isolated installation, locked update, replacement and uninstall checks passed.'
