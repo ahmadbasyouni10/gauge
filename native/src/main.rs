@@ -451,6 +451,7 @@ fn run_session(
 }
 
 fn main() -> Result<()> {
+    gauge_local::plan::check_cpu_package_if_requested();
     gauge_local::xray::worker_if_requested();
     let cli = Cli::parse();
     if let Some(path) = &cli.output {

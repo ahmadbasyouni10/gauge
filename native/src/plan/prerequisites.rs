@@ -98,7 +98,7 @@ fn cache_strings(data: &[u8]) -> Option<&[u8]> {
 #[derive(Default)]
 pub(super) struct Windows {
     pub(super) bundled: Option<Result<super::Runtime, anyhow::Error>>,
-    missing_vc: bool,
+    pub(super) missing_vc: bool,
     missing_vulkan: bool,
     missing_cuda: bool,
 }

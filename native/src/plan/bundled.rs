@@ -12,9 +12,16 @@ const PIN: Option<&str> = None;
 
 const SERVER: &str = "llama-server.exe";
 
+fn use_standalone(built_in: bool, missing_vc: bool, requested: bool) -> bool {
+    built_in && (missing_vc || requested)
+}
+
 pub(super) fn preferred(missing_vc: bool) -> bool {
-    PIN.is_some()
-        && (missing_vc || std::env::var_os("GAUGE_USE_BUNDLED_CPU").is_some_and(|v| v == "1"))
+    use_standalone(
+        PIN.is_some(),
+        missing_vc,
+        std::env::var_os("GAUGE_USE_BUNDLED_CPU").is_some_and(|v| v == "1"),
+    )
 }
 
 fn identity(pin: &str) -> Result<String> {
@@ -99,9 +106,36 @@ pub(crate) fn validate(s: &Setup, dir: &Path, cancel: &AtomicBool) -> Result<()>
     verify(dir, pin, cancel)
 }
 
+/// Check the installed executable against this program's embedded pin.
+/// This path creates no profile, starts no server and loads no model.
+pub fn check_cpu_package_if_requested() {
+    if std::env::args_os()
+        .nth(1)
+        .is_none_or(|v| v != "--check-cpu-package")
+    {
+        return;
+    }
+    let matches = PIN.zip(folder().ok()).is_some_and(|(pin, dir)| {
+        identity(pin).is_ok() && verify(&dir, pin, &AtomicBool::new(false)).is_ok()
+    });
+    std::process::exit(if matches { 0 } else { 19 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_uses_the_included_server_only_when_a_dll_is_missing() {
+        assert!(!use_standalone(false, true, true));
+        assert!(!use_standalone(true, false, false));
+        for absent in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
+            let no_dll =
+                super::super::prerequisites::Windows::probe("x86_64", |name| name != absent);
+            assert!(use_standalone(true, no_dll.missing_vc, false));
+        }
+        assert!(use_standalone(true, false, true));
+    }
 
     #[test]
     fn layout_is_only_a_quote_check_and_cannot_authorize_altered_bytes() {

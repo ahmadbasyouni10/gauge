@@ -1,7 +1,7 @@
 // Run the installed GUI before the installed CLI, using a fresh profile and a narrow search path.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -32,14 +32,14 @@ if (windows) {
   env.PATH = '/usr/bin:/bin'
 }
 
-function launch(file, arg, timeout) {
+function launch(file, arg, timeout, expected = 0) {
   const child = spawnSync(file, [arg], {
     cwd: profile, env, timeout, killSignal: 'SIGKILL',
     stdio: ['ignore', file === cli ? 'pipe' : 'ignore', 'inherit'],
     encoding: 'utf8',
   })
   if (child.error) throw child.error
-  assert.equal(child.status, 0, arg + ' failed, status ' + child.status + ', signal ' + child.signal)
+  assert.equal(child.status, expected, arg + ' failed, status ' + child.status + ', signal ' + child.signal)
   return child.stdout
 }
 
@@ -92,6 +92,27 @@ if (trial) {
   assert.equal(h.setup.blocked, null, 'Fresh install returned a blocked setup')
   assert(h.fits > 0, 'No available model on this computer')
 }
+if (windows && !trial && process.env.GAUGE_CPU_SHA256) {
+  // Check the actual installed payload with both compiled pins. A passing
+  // hash in the installer record alone could mask a stale desktop build.
+  delete env.GAUGE_CPU_SHA256
+  for (const file of [app,cli]) launch(file,'--check-cpu-package',30_000)
+  if (process.env.RUNNER_ENVIRONMENT === 'github-hosted') {
+    // Only modify a disposable test fixture. Never tamper with the install.
+    const fixture = mkdtempSync(join(profile,'pin-check-'))
+    const bins = ['gauge-desktop.exe','gauge.exe'].map(name => {
+      const target = join(fixture, name)
+      copyFileSync(join(dirname(app),name),target)
+      return target
+    })
+    for (const bin of bins) launch(bin,'--check-cpu-package',30_000,19)
+    const dir = join(fixture,'cpu')
+    mkdirSync(dir)
+    writeFileSync(join(dir,'llama-server.exe'),'invalid test file',{flag:'wx'})
+    for (const bin of bins) launch(bin,'--check-cpu-package',30_000,19)
+  }
+}
+
 const step = automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result' : 'first recommendation'
 const message = 'Installed ' + process.platform + ' ' + process.arch + ' · ' + step + ', launch through exit in ' + elapsed + ' ms'
 console.log(message)

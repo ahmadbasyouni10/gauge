@@ -18,6 +18,7 @@ mod evidence;
 mod prerequisites;
 mod projection;
 mod simulation;
+pub use bundled::check_cpu_package_if_requested;
 pub use prerequisites::linux_package;
 pub use projection::Projection;
 pub use simulation::simulate;

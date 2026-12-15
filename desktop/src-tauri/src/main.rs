@@ -296,6 +296,7 @@ fn rendered(
 }
 
 fn main() {
+    gauge_local::plan::check_cpu_package_if_requested();
     gauge_local::xray::worker_if_requested();
     let smoke = match std::env::args().nth(1).as_deref() {
         Some("--smoke") => Smoke::Home,
