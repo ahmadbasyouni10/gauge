@@ -315,9 +315,79 @@ test('opening a game releases chat without losing a draft or launching a replace
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
   assert.match(await page.locator('#messages').innerText(),/meetings overlapped/)
   await capture('game-chat-stopped')
+  await page.evaluate(()=>{
+    const invoke=window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke=async(name,args)=>{
+      if(name==='home') await new Promise(resolve=>{ window.finishHome=resolve })
+      return invoke(name,args)
+    }
+  })
   await exit.press('Enter')
+  await page.waitForFunction(()=>!!window.finishHome)
+  assert.equal(await page.locator('#messages,textarea').count(),0)
+  await page.evaluate(()=>window.finishHome())
   await action('test').waitFor()
 })
+
+test('Stop clears the chat before a game shutdown or a stalled acknowledgement', async t=>{
+  const {page,action,close}=await open(browser)
+  t.after(close)
+  await action('chat').click()
+  const field=page.getByRole('textbox',{name:'Message'})
+  await field.fill('Note to erase')
+  await page.keyboard.press('Enter')
+  await page.locator('#messages > :last-child').filter({hasText:'Note to erase'}).waitFor()
+  await field.fill('Private draft')
+  await page.evaluate(()=>{
+    const invoke=window.__TAURI__.core.invoke
+    window.stage={stage:'stopping',interruption:'game'}
+    window.__TAURI__.core.invoke=async(name,args)=>{
+      if(name!=='stop') return invoke(name,args)
+      await new Promise(resolve=>{ window.releaseStop=resolve })
+      window.stage={stage:'failed',interruption:'game',error:'Gauge stopped local chat.'}
+    }
+  })
+  await page.getByText(/Game detected/).waitFor()
+  await action('cancel').click()
+  await page.waitForFunction(()=>!!window.releaseStop)
+  assert.equal(await page.locator('#messages,textarea').count(),0)
+  await page.evaluate(()=>window.releaseStop())
+  await page.getByRole('heading',{name:'Game detected'}).waitFor()
+  assert.equal(await page.locator('#messages,textarea').count(),0)
+  assert.doesNotMatch(await page.locator('main').innerText(),/Note to erase|Private draft/)
+})
+
+for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n```text\n* **raw** <img src=x>']) {
+  test('an interrupted reply preserves only text the model wrote · '+(part.slice(0,12) || 'no text'), async t=>{
+    const {page,action,close,capture}=await open(browser)
+    t.after(close)
+    await action('chat').click()
+    const field=page.getByRole('textbox',{name:'Message'})
+    await field.fill('What color is the sky?')
+    await page.evaluate(part=>{
+      const invoke=window.__TAURI__.core.invoke
+      window.__TAURI__.core.invoke=async(name,args)=>{
+        if(name!=='send') return invoke(name,args)
+        window.stage={stage:'reply',output:part,replyId:args.replyId}
+      }
+    },part)
+    await page.keyboard.press('Enter')
+    const line=page.locator('#messages [aria-hidden]')
+    await line.filter({hasText:part.startsWith('*')?'At noon':'Reading…'}).waitFor()
+    await page.evaluate(()=>{window.stage={stage:'failed',error:'The local model stopped.'}})
+    await page.getByRole('button',{name:'New chat'}).waitFor()
+    const log=page.locator('#messages')
+    assert.equal(await log.getByRole('group').count(),part?2:1)
+    assert.equal(await log.getByText('Reading…',{exact:true}).count(),Number(part==='Reading…'))
+    assert.equal(await log.getByText('The reply was interrupted.').count(),Number(!!part))
+    if (part.startsWith('*')) {
+      assert.equal(await log.locator('strong').innerText(),'At noon')
+      assert.equal(await log.locator('pre').innerText(),'* **raw** <img src=x>')
+      assert.equal(await log.locator('img').count(),0)
+      await capture('chat-interrupted')
+    }
+  })
+}
 
 test('a game stopping an active writing sample never shows a result or a download retry', async t=>{
   const {page,action,capture,close} = await open(browser)

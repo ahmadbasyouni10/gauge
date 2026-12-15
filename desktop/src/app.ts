@@ -91,7 +91,9 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
 
 async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'quant'>) {
   const turn = ++epoch
-  if (inspector || explorer) show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
+  if (inspector || explorer || view === 'chat' || view === 'ended') {
+    show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
+  }
   root.setAttribute('aria-busy', 'true')
   if (sheet.open) sheet.close()
   for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence')) el.disabled = true
@@ -474,7 +476,15 @@ function endChat(error: string | null, game: boolean) {
   active = undefined
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
-  log.lastElementChild?.removeAttribute('aria-hidden')
+  const last = log.lastElementChild
+  if (last?.hasAttribute('data-pending')) last.remove()
+  else if (last?.hasAttribute('aria-hidden')) {
+    last.removeAttribute('aria-hidden')
+    const note = document.createElement('p')
+    note.className = 'note'
+    note.textContent = 'The reply was interrupted.'
+    log.append(note)
+  }
   const status = root.querySelector<HTMLElement>('.chat-status')!
   status.hidden = false
   status.textContent = error || 'The local model stopped.'
@@ -533,7 +543,12 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     } else if (value) answer(line, value)
     else line.textContent = 'The model returned no text.'
     log.lastElementChild!.replaceWith(line)
-  } else log.lastElementChild!.textContent = value || 'Reading…'
+  } else {
+    const partial = log.lastElementChild!
+    partial.toggleAttribute('data-pending', !value)
+    if (value) answer(partial, value)
+    else partial.textContent = 'Reading…'
+  }
   if (done && truncated) {
     const note = document.createElement('p')
     note.className = 'note'
@@ -558,6 +573,7 @@ root.addEventListener('submit', async event => {
   user.textContent = message
   const partial = messageLine(home!.setup.model.title)
   partial.setAttribute('aria-hidden','true')
+  partial.setAttribute('data-pending','')
   log.append(user, partial)
   log.scrollTop = log.scrollHeight
   field.value = ''
@@ -812,6 +828,12 @@ document.addEventListener('click', async event => {
       const job = active || 'test'
       const turn = ++epoch
       button.setAttribute('disabled', '')
+      // An explicit stop clears private text before the worker acknowledges it,
+      // even if automatic shutdown won the race on the other side of the bridge.
+      if (view === 'chat' && home) {
+        displayed = 'stopping'
+        show('test', working(home, {...initial, stage:'stopping'}))
+      }
       try {
         await api.stop()
         await poll(turn, job)

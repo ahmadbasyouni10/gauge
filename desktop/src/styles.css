@@ -220,8 +220,9 @@ summary { padding-block: 12px }
 #compose .note { flex-basis: 100% }
 #compose:has(textarea:focus) { outline: 2px solid var(--accent); outline-offset: 2px }
 #compose textarea:focus-visible { outline: none }
-#messages pre { background: var(--frame); border-radius: var(--small); padding: 12px; overflow: auto; white-space: pre-wrap }
-#messages code { font: var(--mono); background: var(--frame); padding: 4px }
+#messages pre, #messages code { font: var(--mono); font-size: 14px; background: var(--frame) }
+#messages pre { border-radius: var(--small); padding: 12px; overflow: auto; white-space: pre-wrap }
+#messages code { padding-inline: 4px }
 #compose .primary { padding: 0; width: 48px; flex-shrink: 0 }
 #compose textarea { flex: 1; min-width: 0; resize: none }
 @media (max-width: 1050px) {
