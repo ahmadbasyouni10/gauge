@@ -112,16 +112,24 @@ function waiting(root: HTMLElement, cancel: () => void, stopping = false) {
   button.onclick = () => { stop(); cancel() }
   if (stopping) stop()
   else button.focus()
-  return () => {
-    status.textContent = 'Couldn’t confirm the stop. Try again or close Gauge.'
-    button.disabled = false
+  let confirmed = stopping
+  return {
+    confirm() {
+      if (!confirmed) stop()
+      confirmed = true
+    },
+    failed() {
+      if (confirmed) return
+      status.textContent = 'Couldn’t confirm the stop. Try again or close Gauge.'
+      button.disabled = false
+    },
   }
 }
 
 // Reconnect after the window reloaded or a reply was interrupted. No
 // client text is available through the status channel.
 export function reconnect(root: HTMLElement, status: EditStatus, done: () => void) {
-  const failed = waiting(root, () => void api.stopEdit(status.editId).catch(failed), status.stopping)
+  const controls = waiting(root, () => void api.stopEdit(status.editId).catch(controls.failed), status.stopping)
   const current = root.firstElementChild
   const poll = async () => {
     if (current !== root.firstElementChild) return
@@ -130,7 +138,10 @@ export function reconnect(root: HTMLElement, status: EditStatus, done: () => voi
       if (current !== root.firstElementChild) return
       if (!state) { done(); return }
       if (state.editId !== status.editId) { reconnect(root, state, done); return }
-    } catch { failed() }
+      if (state.stopping) controls.confirm()
+    } catch {
+      // A missed poll cannot undo a confirmed stop. Keep checking the same ID.
+    }
     window.setTimeout(poll, 500)
   }
   void poll()
@@ -167,9 +178,9 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
     const target = {study:c.report.study.id, pair, allowMapped:allow?.checked ?? false}
     let cancelled = false
     let id: string | undefined
-    const failed = waiting(root, () => {
+    const controls = waiting(root, () => {
       cancelled = true
-      if (id) void api.stopEdit(id).catch(failed)
+      if (id) void api.stopEdit(id).catch(controls.failed)
     })
     const retry = (message: string) => editor(root,c,done,snippet,message)
     try {
