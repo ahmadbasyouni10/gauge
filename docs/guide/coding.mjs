@@ -57,6 +57,7 @@ export function codingPaths(excerpt) {
       note: '“gauge studies” lists reports. Imported JSON has no local receipt. The guide’s public summaries never enter the app.',
       why: 'Matching file names cannot establish where a study ran. Even the local receipt can detect only some inconsistencies.',
       deeper: {label: 'When Home shows Coding', sections: [
+        {text: 'A recognized game can cancel the study, including file checks and client setup. Only a complete run gets a local receipt. Checking GPU utilization here would also detect the model itself.', snippet: excerpt(compare, 'let (study, stamp) = self.guarded', 'save(folder, "conditions.json"')},
         {text: 'The worker pairs the report digest with actual settings and observed blocks.', snippet: excerpt(compare, 'self.recipe.confirm(', 'protocol: adapter.protocol.clone()')},
         {text: 'Gauge skips unrelated studies and different machines. A driver change can leave the comparison readable while withdrawing the pick.', snippet: excerpt(compare, 'let advice = crate::coding_advice::advise', 'let mut mapped')},
         {text: 'A controlled study needs the complete five-task suite and its exact fingerprints. The transfer pilot stays separate.', snippet: excerpt(advice, 'fn controlled(', '|| !settings(')}
