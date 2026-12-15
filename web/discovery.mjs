@@ -1,5 +1,6 @@
 import { searchHub, inspectHub, compareVariants, contextCeiling, fromLocal } from './planner.mjs'
 import { readHeader } from './gguf-header.mjs'
+import { planTrials } from './tournament.mjs'
 
 const fmt = (x, n = 2) => x.toLocaleString('en-US', { maximumFractionDigits: n })
 const gib = (n) => fmt(n) + ' GiB'
@@ -47,6 +48,29 @@ function item(name, description) {
 }
 const statusLabels = { review: 'Review', excluded: 'Excluded' }
 const statusTitle = (r) => statusLabels[r.status] ?? r.placement
+
+export function variantSummary(rows) {
+  if (!rows.length) return 'No variants match the filters.'
+  const candidates = rows.filter((row) => row.status === 'candidate').length
+  const review = rows.filter((row) => row.status === 'review').length
+  const excluded = rows.length - candidates - review
+  return [
+    candidates + ' of ' + rows.length + ' within estimated budget',
+    review && review + ' for review',
+    excluded && excluded + ' excluded',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+export function inspectionFailures(errors) {
+  const groups = new Map()
+  for (const { id, message } of errors) {
+    if (!groups.has(message)) groups.set(message, [])
+    groups.get(message).push(id)
+  }
+  return [...groups].map(([message, ids]) => ids.join(', ') + ' · ' + message).join(' / ')
+}
 
 function fileLink(source, file) {
   const path = file.path.split('/').map(encodeURIComponent).join('/')
@@ -125,7 +149,7 @@ function details(row, context) {
     }
     detail.append(node('p', notes.join(' ')))
   } else if (v.bytes) detail.append(node('p', bytes(v.bytes) + ' on disk. Runtime memory is unknown.'))
-  if (s.warning) detail.append(node('p', s.warning))
+  if (s.warning && !row.reason.includes(s.warning)) detail.append(node('p', s.warning))
   if (s.tableHint) detail.append(node('p', s.tableHint))
   if (!s.local) {
     const refs = node('p', null, 'wrap')
@@ -164,6 +188,7 @@ function save(rows, settings) {
       })),
       status: r.status,
       reasons: r.reason,
+      warning: s.warning,
       placement: r.status === 'candidate' ? r.placement : null,
       estimatedGiB: r.estimate,
       cache: r.cache,
@@ -204,9 +229,9 @@ export function mountDiscovery(root, initial = null) {
  <label>Quantization<select data-quant></select></label>
  <label>Workload hints<select data-hint><option value="">Any model</option><option value="match">Keyword matches only</option></select></label>
  </div>
- <div class="wrap between"><b data-summary></b><button type="button" data-save>Export filtered JSON</button></div>
+ <div class="wrap between"><b data-summary></b><div class="wrap"><label>Trial limit<select data-limit><option>1</option><option selected>3</option><option>5</option></select></label><button type="button" data-save>Export filtered JSON</button></div></div>
  <p data-budget></p>
- <div data-trial hidden style="border-left:3px solid var(--blue);padding:12px 16px;margin:14px 0;background:var(--faint)"></div>
+ <div data-trial hidden class="trial-plan"></div>
  <div data-rows></div>
  <div class="wrap" data-nav></div>
  </div>`
@@ -280,10 +305,7 @@ export function mountDiscovery(root, initial = null) {
         (!quant.value || quant.value === r.variant.quant) &&
         (!hint.value || r.signals),
     )
-    const matches = rows.filter((r) => r.status === 'candidate').length
-    summary.textContent = rows.length
-      ? matches + ' of ' + rows.length + ' within estimated budget'
-      : 'No variants match the filters.'
+    summary.textContent = variantSummary(rows)
     const first = ranked[0]
     note.textContent = first
       ? (first.gpu ? gib(first.gpu) + ' GPU + ' : '') +
@@ -293,19 +315,37 @@ export function mountDiscovery(root, initial = null) {
         ' tokens. Expand a row for sources and limits.'
       : ''
     if (page * pageSize >= rows.length) page = 0
-    if (matches && page === 0) {
-      const top = rows[0]
-      const trialName = top.variant.name
+    if (page === 0 && rows.some((row) => row.status === 'candidate')) {
+      const plan = planTrials(rows, {
+        limit: Number($('[data-limit]').value),
+        downloadGB: options.downloadGB,
+      })
       const guidance = {
         code: 'Check a real bug fix with tests before comparing generation speed.',
         agent: 'Measure tool calls, tests passed and total time in the same harness.',
         math: 'Compare exact answers and total time, including reasoning tokens.',
         chat: 'Measure first-token delay and time to finish a typical reply.',
       }
-      trial.hidden = false
+      trial.hidden = !plan.picks.length
       trial.replaceChildren(
-        node('b', 'First trial · ' + trialName),
+        node('h3', 'Test plan · ' + plan.picks.length + ' of ' + plan.eligible + ' candidates'),
+        node(
+          'small',
+          fmt(plan.downloadGB) +
+            ' GB to download across all trials. Inspect the files below before downloading.',
+        ),
+        ...plan.picks.map(({ row, reason }, i) => {
+          const item = node('div')
+          item.append(node('b', i + 1 + '. ' + row.variant.name), node('span', reason))
+          return item
+        }),
         node('p', guidance[budget.workload ?? 'code']),
+        button('Export test plan', () =>
+          save(
+            plan.picks.map((p) => p.row),
+            { ...options, trialLimit: Number($('[data-limit]').value) },
+          ),
+        ),
       )
     }
     download.hidden = !rows.length
@@ -326,7 +366,7 @@ export function mountDiscovery(root, initial = null) {
       nav.append(back, node('small', page + 1 + ' / ' + pages), next)
     }
   }
-  function add(items, skipped = 0) {
+  function add(items, skipped = 0, errors = []) {
     const batch = new Map(items.map((s) => [(s.local ? 'local:' : 'hub:') + s.id, s]))
     if (new Set([...sources.keys(), ...batch.keys()]).size > 12)
       throw Error('Compare up to 12 sources. Remove one first.')
@@ -336,14 +376,10 @@ export function mountDiscovery(root, initial = null) {
     hint.value = ''
     page = 0
     render()
-    notify(
-      skipped
-        ? skipped +
-            (skipped === 1
-              ? ' auxiliary or unsupported file skipped.'
-              : ' auxiliary or unsupported files skipped.')
-        : '',
-    )
+    const skipNote = skipped
+      ? skipped + ' auxiliary or unsupported ' + (skipped === 1 ? 'file' : 'files') + ' skipped.'
+      : ''
+    notify([skipNote, inspectionFailures(errors)].filter(Boolean).join(' '))
   }
   function displayResults(matches) {
     results.replaceChildren()
@@ -425,7 +461,7 @@ export function mountDiscovery(root, initial = null) {
       ({ sources, skipped }) => add(sources, skipped),
     )
   }
-  for (const control of [filter, quant, hint])
+  for (const control of [filter, quant, hint, $('[data-limit]')])
     control.onchange = () => {
       page = 0
       render()
@@ -438,6 +474,33 @@ export function mountDiscovery(root, initial = null) {
   update(initial)
   return {
     update,
+    inspectSet: (ids) =>
+      load(
+        'Reading public metadata…',
+        async (signal) => {
+          const found = [],
+            errors = []
+          for (const id of ids.slice(0, 5)) {
+            signal.throwIfAborted()
+            try {
+              found.push(await inspectHub(id, signal))
+            } catch (e) {
+              if (signal.aborted) throw e
+              errors.push({ id, message: e.message })
+            }
+          }
+          return { found, errors }
+        },
+        ({ found, errors }) => {
+          if (found.length)
+            add(
+              found,
+              found.reduce((n, s) => n + (s.skipped || 0), 0),
+              errors,
+            )
+          else notify(inspectionFailures(errors))
+        },
+      ),
     inspectLocal: (fetcher) =>
       load('Reading model metadata…', fetcher, ({ sources, skipped }) => add(sources, skipped)),
     dispose: () => lastRequest?.abort(),

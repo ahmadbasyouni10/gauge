@@ -151,8 +151,23 @@ const caption = (s) =>
     : null
 const integer = (x) => Number.isSafeInteger(x) && x > 0
 
-// Request only public metadata, never the model payload or executable repository code.
 async function request(url, signal, limit = 4 * 1024 * 1024) {
+  try {
+    return await readMetadata(url, signal, limit)
+  } catch (error) {
+    if (signal?.aborted) throw error
+    if (error.name === 'TimeoutError') throw Error('Hub request timed out. Try again.')
+    if (error instanceof SyntaxError) throw Error('Hugging Face returned invalid metadata.')
+    if (error instanceof TypeError)
+      throw Error(
+        'The browser could not read Hugging Face metadata. Check your connection or browser restrictions, or open a local GGUF.',
+      )
+    throw error
+  }
+}
+
+// Request only public metadata, never the model payload or executable repository code.
+async function readMetadata(url, signal, limit) {
   const timeout = AbortSignal.timeout(15000)
   const response = await fetch(url, {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -161,6 +176,10 @@ async function request(url, signal, limit = 4 * 1024 * 1024) {
     referrerPolicy: 'no-referrer',
   })
   if (!response.ok) {
+    if (response.status === 401 || response.status === 403)
+      throw Error(
+        'Anonymous access denied (HTTP ' + response.status + '). Check access or open a local GGUF.',
+      )
     if (response.status === 429)
       throw Error('Hugging Face rate limit reached. Wait a few minutes and try again.')
     throw Error('Hugging Face returned HTTP ' + response.status + '. Check the public model ID.')
@@ -324,6 +343,8 @@ export async function inspectHub(id, signal) {
       'Separate n-gram tables are listed. Follow the publisher’s mapping and inspect the assembled local shards together.'
   }
   const base = targetBase(m)
+  if (!base)
+    source.warning = 'The repository does not identify a single base model. Inspect a local GGUF.'
   if (base && variants.some((v) => !v.error)) {
     try {
       const { data, commit } = await request(
@@ -332,17 +353,24 @@ export async function inspectHub(id, signal) {
         512 * 1024,
       )
       const config = data?.text_config ?? data
-      if (
-        revision(commit) &&
-        normalizeArch(arch) &&
-        normalizeArch(config?.model_type) === normalizeArch(arch)
-      ) {
+      const type = caption(config?.model_type)
+      if (!revision(commit)) source.warning = 'The base configuration revision could not be verified.'
+      else if (!normalizeArch(arch) || !normalizeArch(type))
+        source.warning = 'Missing architecture in the GGUF metadata or base configuration.'
+      else if (normalizeArch(type) !== normalizeArch(arch))
+        source.warning =
+          'Architecture labels differ. GGUF reports ' +
+          arch +
+          ' and the base configuration reports ' +
+          type +
+          '.'
+      else {
         source.config = config
         source.configUrl = hub + '/' + base + '/blob/' + commit + '/config.json'
-      } else source.warning = 'The base config could not be matched to this architecture.'
+      }
     } catch (e) {
       if (signal?.aborted) throw e
-      source.warning = 'Base config unavailable. Check access or try a local GGUF.'
+      source.warning = 'Base configuration unavailable. ' + e.message
     }
   }
   return source
@@ -467,6 +495,12 @@ export function compareVariants(
   const rows = sources.flatMap((source) => {
     const cfg = source.config
     const cache = cacheShape(cfg, context)
+    const type = caption(cfg?.model_type) || caption(source.architecture)
+    const cacheIssue =
+      source.warning ||
+      (type && !architectures.has(normalizeArch(type))
+        ? 'Gauge cannot estimate the cache for ' + type + ' yet.'
+        : 'Cache layout unknown. Check the model configuration.')
     const limits = [source.maxContext, cfg?.max_position_embeddings].filter(integer)
     const maxContext = limits.length ? Math.min(...limits) : null
     const experts = cfg?.num_experts ?? cfg?.num_local_experts
@@ -491,7 +525,7 @@ export function compareVariants(
       if (!source.local && download != null && download > downloadGB)
         blocked.push('Above download limit.')
       if (maxContext && context > maxContext) blocked.push('Above published context.')
-      if (!cache) review.push('Cache layout unknown.')
+      if (!cache) review.push(cacheIssue)
       if (!maxContext) review.push('Context limit unknown.')
       if (source.gated) review.push('Publisher approval may be required.')
       if (
