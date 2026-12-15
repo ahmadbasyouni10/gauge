@@ -4,10 +4,14 @@ const categories = {
   models: 'Models',
   harnesses: 'Coding agents',
   runtimes: 'Runtimes',
+  tools: 'On this computer',
   saved: 'Saved',
 }
 const descriptions = {
-  models: 'Public GGUF text models on Hugging Face. Inspect files to see which variants fit.',
+  models:
+    'Select up to five Hugging Face repositories to compare their GGUF files. No weights are downloaded.',
+  tools:
+    'Command names found in the local server environment. A match cannot verify the publisher, version or model support.',
   harnesses:
     'GitHub projects that mention coding agents. Review their permissions and local model support.',
   runtimes:
@@ -26,7 +30,8 @@ const bookmark = (on) =>
   `<svg class="i" viewBox="0 0 24 24" stroke="currentColor" fill="${on ? 'currentColor' : 'none'}" aria-hidden="true"><path stroke-linejoin="round" d="M6 3H18V21L12 16L6 21Z"/></svg>`
 
 export function catalog(root, { api, snapshot, launch, esc, icon, compare }) {
-  let kind = 'models',
+  const section = location.hash.split('/')[1]
+  let kind = Object.hasOwn(categories, section) ? section : 'models',
     saved = [],
     rows = [],
     sequence = 0,
@@ -91,7 +96,8 @@ export function catalog(root, { api, snapshot, launch, esc, icon, compare }) {
     const ids = modelIds()
     btn.hidden = !ids.length
     btn.textContent = 'Compare models (' + ids.length + ')'
-    $('[data-check]').hidden = !!snapshot || !selected.size
+    $('[data-check]').hidden = kind !== 'saved' || !!snapshot || !selected.size
+    $('.catalog-meta').classList.toggle('has-selection', !!selected.size)
   }
   function draw(items) {
     rows = items
@@ -123,7 +129,7 @@ export function catalog(root, { api, snapshot, launch, esc, icon, compare }) {
                 .join(' · ')
             : r.description
           return `<article class="catalog-entry">
-       ${personal ? `<input type="checkbox" data-pick="${i}" ${selected.has(keyFor(r)) ? 'checked' : ''} aria-label="Select ${esc(r.id)}">` : `<span class="rank">${String(i + 1).padStart(2, '0')}</span>`}
+       ${personal || model ? `<input type="checkbox" data-pick="${i}" ${selected.has(keyFor(r)) ? 'checked' : ''} aria-label="Select ${esc(r.id)}">` : `<span class="rank">${String(i + 1).padStart(2, '0')}</span>`}
        <div><a class="repo" href="${esc(r.url)}" target="_blank" rel="noreferrer"><span>${esc(owner)} / </span>${esc(name)} ${icon('arrow-up-right')}</a>
        ${change ? `<strong>${esc(change)}</strong>` : ''}
        <small>${esc(meta || (r.updated ? r.description : categories[r.kind] + ' · Saved link'))}</small></div>
@@ -135,6 +141,45 @@ export function catalog(root, { api, snapshot, launch, esc, icon, compare }) {
         .join('') ||
       (personal ? '<p>Save a repository from a category or paste a public link above.</p>' : '')
   }
+  async function tools(ticket) {
+    draw([])
+    if (snapshot) {
+      info.innerHTML = 'Use the local server to check commands. ' + launch
+      return
+    }
+    info.textContent = 'Checking local command names…'
+    try {
+      const items = await api('tools', {})
+      if (ticket !== sequence) return
+      info.textContent =
+        items.filter((t) => t.found).length +
+        ' of ' +
+        items.length +
+        ' commands found · No programs started'
+      list.innerHTML =
+        ['harnesses', 'runtimes']
+          .map(
+            (group) => `<section class="tool-list"><h3>${categories[group]}</h3>
+      <p>${group === 'harnesses' ? 'An agent manages tools, file edits and prompts.' : 'A runtime loads the weights and generates tokens.'}</p>
+      ${items
+        .filter((t) => t.kind === group)
+        .map(
+          (
+            t,
+          ) => `<div><a class="repo" href="https://github.com/${esc(t.id)}" target="_blank" rel="noreferrer">${esc(t.title)} ${icon('arrow-up-right')}</a>
+        <code>${esc(t.command)}</code><span class="${t.found ? 'found' : ''}">${t.found ? 'Found · ' + esc(t.origin) : 'Not found'}</span></div>`,
+        )
+        .join('')}</section>`,
+          )
+          .join('') +
+        `<p>Checks common commands in LocalAI and the server’s PATH. Separate WSL distributions, isolated environments and desktop-only installs may be invisible.</p><div class="wrap"><button data-rescan>Scan again</button><a class="btn" href="#coding">Example coding comparison ${icon('arrow-right')}</a></div>`
+      $('[data-rescan]').onclick = refresh
+    } catch (e) {
+      if (ticket !== sequence) return
+      info.textContent = 'Command list unavailable'
+      message(e.message)
+    }
+  }
   async function refresh() {
     search?.abort()
     const ticket = ++sequence
@@ -144,9 +189,10 @@ export function catalog(root, { api, snapshot, launch, esc, icon, compare }) {
     const personal = kind === 'saved'
     $('[data-files]').hidden = !personal
     $('[data-intro]').textContent = descriptions[kind]
-    form.hidden = personal || !!snapshot
+    form.hidden = personal || kind === 'tools' || !!snapshot
     term.placeholder = kind === 'models' ? 'Search GGUF models' : 'Search GitHub projects'
     if (personal) return draw(saved)
+    if (kind === 'tools') return tools(ticket)
     const query = term.value.trim(),
       sort = order.value
     const key = query ? null : pageKey(kind, sort)
@@ -210,6 +256,7 @@ export function catalog(root, { api, snapshot, launch, esc, icon, compare }) {
   }
   function switchTo(next) {
     kind = next
+    if (!snapshot) history.replaceState(null, '', next === 'models' ? '#discover' : '#discover/' + next)
     term.value = ''
     refresh()
   }
@@ -279,12 +326,13 @@ export function catalog(root, { api, snapshot, launch, esc, icon, compare }) {
     const button = e.target.closest('button')
     if (!button) return
     if (button.hasAttribute('data-view')) return compare([rows[button.dataset.view].id])
+    if (!button.hasAttribute('data-mark')) return
     const row = rows[button.dataset.mark]
     if (!row) return
     try {
       const keep = saved.filter((r) => keyFor(r) !== keyFor(row))
       store(keep.length === saved.length ? mergeLibrary(saved, [row]) : keep)
-      selected.delete(keyFor(row))
+      if (kind === 'saved') selected.delete(keyFor(row))
       checks.delete(keyFor(row))
       draw(kind === 'saved' ? saved : rows)
       list.querySelector('[data-mark="' + button.dataset.mark + '"]')?.focus({ preventScroll: true })

@@ -11,6 +11,61 @@
 .catalog-meta {
   padding: 10px 0 14px;
 }
+.catalog-meta.has-selection {
+  position: sticky;
+  top: 0;
+  background: white;
+  box-shadow: 0 1px 0 var(--line);
+  z-index: 2;
+}
+.tool-list {
+  border-top: 1px solid var(--line);
+  padding: 20px 0;
+}
+.tool-list div {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+.tool-list span {
+  color: var(--muted);
+  text-align: right;
+}
+.tool-list span.found {
+  color: #117458;
+}
+.tool-list a {
+  font-weight: 600;
+}
+.tool-list a:hover {
+  color: var(--blue);
+}
+.tool-list .i {
+  vertical-align: middle;
+  width: 14px;
+}
+.tool-list p,
+.tool-list ~ p {
+  margin: 4px 0 12px;
+}
+.trial-plan b small {
+  margin: 2px 0 0;
+  font-weight: 400;
+}
+@media (max-width: 540px) {
+  .tool-list div {
+    grid-template-columns: 1fr auto;
+  }
+  .tool-list code {
+    grid-row: 2;
+    font-size: 12px;
+  }
+  .catalog-meta.has-selection small {
+    display: none;
+  }
+}
 .catalog [data-intro] {
   margin: 14px 0;
 }

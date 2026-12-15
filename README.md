@@ -21,7 +21,7 @@ node server/app.mjs
 Open [Gauge on this computer](http://127.0.0.1:4317/). On Windows, `Gauge.cmd` starts the server and opens the browser.
 
 1. [Home](http://127.0.0.1:4317/#home) shows hardware readings and a shortlist. Keep everyday applications open to measure the memory actually available. Missing readings need a manual estimate or a hardware snapshot.
-2. [Discover](http://127.0.0.1:4317/#discover) searches Hugging Face for GGUF models and GitHub for coding agents and inference software. Save links from elsewhere, select up to five and check for updates. Results are leads. Gauge never installs a discovered repository.
+2. [Discover](http://127.0.0.1:4317/#discover) searches Hugging Face for GGUF models and GitHub for coding agents and inference software. Compare up to five repositories or save links to check for updates. [On this computer](http://127.0.0.1:4317/#discover/tools) checks for common local commands without starting them.
 3. In [Models](http://127.0.0.1:4317/#models), inspect saved models or open your local GGUF files. Include every shard. Set a total download budget and export a [test plan](docs/selection.md) with one, three or five trial slots. Unknown memory layouts stay under review. Check runtime support and licensing before downloading.
 4. Use [Benchmarks](http://127.0.0.1:4317/#benchmarks) to measure prompt processing and generation. Begin with a short run, then increase the context depth to simulate a longer conversation.
 5. Compare measurements in [Results](http://127.0.0.1:4317/#history). Keep runtime settings, context and desktop load consistent. Use the [coding tasks](coding/README.md) to check whether faster responses solve your problem.

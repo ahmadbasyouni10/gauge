@@ -5,7 +5,7 @@ The goal is to decide what to test next. A new repository can appear in search w
 ## A five-minute comparison
 
 1. Open **Home** with your everyday apps running. Choose Coding or Agents and a realistic context. Leave enough room for an editor, browser and tests.
-2. In **Discover**, save two model repositories. For links from a post, copy the public GitHub or Hugging Face repository URL into **Save a link**. Gauge drops the path after the repository name, credentials are rejected and query parameters are discarded. A saved identifier alone is unverified.
+2. In **Discover**, check two model rows and choose **Compare models**, or save them for later. For links from a post, copy the public GitHub or Hugging Face repository URL into **Save a link**. Gauge drops the path after the repository name, rejects embedded credentials and discards query parameters. A saved identifier alone is unverified.
 3. Open **Saved**, select the models and choose **Compare models**. The planner inspects current public metadata. Open **Memory settings** to adjust the total download cap. Files already on disk cost zero if you include them through the local file picker.
 4. **Export test plan** saves a shortlist with filenames, sources, revisions, hashes where available, settings and reasons. Inspect the model card and runtime compatibility before downloading. Gauge does not download, install or benchmark the file for you from this view.
 5. Compare speed at a fixed context, then run tasks with known answers. Keep one baseline. Change one variable at a time. Repeat close results in reverse order. A short trial can eliminate a poor candidate. It rarely proves a universal winner.
@@ -15,10 +15,11 @@ The goal is to decide what to test next. A new repository can appear in search w
 | List | Source | What the row means |
 | --- | --- | --- |
 | Home starters | Versioned examples in the [planner](../web/planner.mjs) | A starting point that works without the network |
-| Models | [Hugging Face Hub API](https://huggingface.co/docs/hub/en/api) | Public ungated text generation repositories tagged GGUF |
+| Models | [Hugging Face Hub API](https://huggingface.co/docs/hub/en/api) | Public ungated GGUF repositories with a text-capable task tag, including multimodal models. Fit estimates cover text inference only. |
 | Coding agents and runtimes | [GitHub repository search](https://docs.github.com/en/rest/search/search#search-repositories) | Keyword matches from public repositories. A plugin or tutorial can match too |
 | Saved | Local browser storage | Up to 100 links that can be exported or imported as JSON |
 | Installed files | [Directory scan](../server/inventory.mjs) or your file selection | A file can be present without being compatible or executable |
+| On this computer | [Local command check](../server/tools.mjs) | Looks for five known tools in LocalAI and the server's PATH without launching them or returning paths. Separate WSL distributions, virtual environments and slow or inaccessible mounts may be missed. |
 
 Each discovery request considers up to 30 results before filtering. Search terms narrow the provider query. **Active** uses the Hub trending score or ranks GitHub repositories pushed in the last week by stars. Neither stars nor download counts enter the memory estimate. Other hubs, private projects, package registries and social bookmarks are outside this index.
 
