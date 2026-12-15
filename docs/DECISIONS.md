@@ -110,3 +110,15 @@ Show one failure in enough detail to check it. In the calendar exercise both mod
 The [follow-up](research/paired-results.md) used the same ordered file fingerprints and task digests for both pairs of tools. The 9B with OpenCode fixed the calendar twice that day. The follow-up added a third model, set placement per model and limited the server’s working memory. We cannot attribute the reversal to a single change. Show the two dates and the altered conditions in the main text. Never combine their scores.
 
 Keep only the reviewed totals in the executable. A [regression check](../desktop/spec/repair-study.spec.mjs) rebuilds them from the public records and inspects the saved edits as text. There is no network dependency, runtime interpreter, execution of past submissions or new local history row.
+
+## Keep the last good copy and the last real answer
+
+A file with the wrong digest still belongs to its owner. Prefer the newest explicitly chosen folder over automatically discovered copies. Resolve all model parts and check any complete files before spending bandwidth on missing ones. If the original engine is unusable, show the cost of one separate installation before asking the person to try again. Keep the original in place. A second failed verification stops there. A test that needs more disk than its accepted quote must ask again, even if enough space is available.
+
+The remaining space on disk can be smaller than the transfer limit. A server may reject a resume request. Preserve the higher transfer ceiling, account for the bytes already on disk and leave room for a restart. A layout check can estimate cost. Only a complete digest check can authorize execution.
+
+A newly opened game is a reason to release the model. High GPU usage during a run can come from the model itself. Keep the two signals distinct. A [separate observation](research/recovery.md) stops the running chat or test on a positive game reading. In an interrupted chat, keep the draft and partial reply for ten minutes unless explicitly cleared. Never focus a destructive action while someone may still be typing. Full and partial answers share the same text-only renderer, even inside an unfinished code block.
+
+A new answer to one question can disagree with a deeper chat verdict. Store and show the date of the latest attempt at that question. Preserve the broader failure until an adequate retest. Skipped questions have no measurement. All three opening questions can fail before the first early stop.
+
+**Removed** the second runtime lookup path, redundant acquisition entry points, contradictory speed labels, the active-looking Send button during shutdown and hard-coded miss counts. No in-place repairs, automatic retries, third installation or background restart.

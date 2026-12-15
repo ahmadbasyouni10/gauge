@@ -125,3 +125,12 @@ Open Explore → Benchmarks → The Burnt Pile. See why one faster writer failed
 **Removed** the second section selector on the narrow study page, a truncated search prompt and the implied explanation for every loss. Kept the article inside Benchmarks. No separate destination, combined score or local leaderboard entry.
 
 Next, address interruptions after a worker starts, remaining disk space on retry, recovery from a bad copy and which result to use when a person asks about one answer.
+
+## Recovery without replacing user files · 15 December 2026 UTC
+
+- [Installed Ubuntu trial and screenshot](research/recovery.md). Interrupted a real CPU writing test in an isolated desktop with a synthetic game process. No grade or lock survived. The uninterrupted repeat wrote 35.5 tokens/s. Interrupting chat kept the real partial reply and the unsent draft. The server exited in 0.49 s in that run. The signal came from inside the test namespace.
+- A damaged engine led to a separate 23 MiB maximum offer for the engine alone. A cached archive completed the offline repair. Qwen3.5 2B wrote 34.6 tokens/s and missed one check. The original 63 files were unchanged. The next recommendation found the repair with zero download bytes. Reopened the offer with `8bb051a` and confirmed its earlier failure was visible before spending anything.
+- A separate review caught a focus hazard and a crowded repair notice. Removed the restart action on a game signal and the false Send affordance during shutdown. Gave a preserved draft its own focus and kept Enter from discarding it. Checked wrapping at 320 px, cost rounding, arrow and Enter navigation, nested lists and a cut-off code block with inert markup. An older speed reading no longer implies changed settings when the engine is unknown.
+- Dropped redundant engine lookup methods. The [offline guide](../Inside-Will-It-Cook.html#test/1) follows the costs and the interrupted worker. An independent replay found an incorrect hard-coded count when all three opening answers failed. Both the local and shared views now count the actual misses.
+
+Next, let a person reach a specific question even when the chat test stops early. Keep that evidence separate from the overall chat recommendation.

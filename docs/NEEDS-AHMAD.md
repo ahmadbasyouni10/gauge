@@ -22,6 +22,8 @@ Windows Application Control refused some unsigned development builds on the test
 
 On 15 December at 12:50 UTC, Windows Code Integrity events 3077 and 3033 blocked the unsigned [comparison installer](https://github.com/ahmadbasyouni10/gauge/actions/runs/49541290713) here after digest verification. That same package launched in hosted Windows CI. A successful download and matching hash do not guarantee the local signing policy will accept it. The [separate Windows timing study](research/apps.md#windows-with-a-browser-open) used a previously installed CLI.
 
+At 13:55 UTC on the same day, Windows Application Control also refused the separate [offline installer](https://github.com/ahmadbasyouni10/gauge/actions/runs/49551841998) on this PC. Both the GitHub archive digest and the installer checksum matched. Hosted Windows installed and launched it. I left the file and policy alone.
+
 ## A retail Windows check
 
 To verify first use on retail Windows, we still need access to a fresh standard-user PC or VM with no developer tools installed. This PC runs Windows Home and already has developer tools. [Windows Sandbox](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/) isn’t supported on Home. [Hosted Windows runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) have administrator privileges. A restricted executable search path tests a useful failure mode but cannot establish the experience of that retail user. No Windows feature, account or system policy was changed.
