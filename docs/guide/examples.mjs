@@ -1,4 +1,52 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+
+// The pin covers the reviewed, public export. It cannot verify that the
+// private run happened. Nothing from a private working directory is read.
+const sha = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+export function pairedStudy(read, catalog) {
+  const file = 'docs/research/paired-summary.json'
+  const data = JSON.parse(read(file))
+  assert.equal(sha(data), '5ce672211fcf2abe0d63e8c49a4110063a4b23fe321b118e1cc3a327891729c7',
+    'Review the public coding record, its privacy and the worked examples before updating them')
+  const { models, tasks, results } = data
+  for (const model of models) {
+    const pinned = catalog.models.find(m => m.id === model.id)
+    assert.deepEqual(model.sha256, pinned.files.map(part => part.sha256))
+    for (const key of ['title','quant','revision']) assert.equal(model[key], pinned[key])
+  }
+  for (const task of tasks) {
+    // Reproduce the ordered task fingerprint in coding/pack.mjs without
+    // importing the client runner or executing any fixture or submission.
+    const dir = 'coding/tasks/' + task.id + '/'
+    const spec = JSON.parse(read(dir + 'task.json'))
+    const inputs = Object.fromEntries([...spec.editable, 'public.mjs']
+      .map(name => [name, read(dir + 'fixture/' + name)]))
+    const hidden = read(dir + 'hidden.mjs')
+    assert.equal(task.sha256, sha([spec, inputs, hidden]), 'Review the changed task ' + task.id)
+    assert.equal(inputs['public.mjs'].match(/^test\(/gm).length, task.public)
+    assert.equal(hidden.match(/^test\(/gm).length, task.heldOut)
+  }
+  assert.deepEqual(data.attemptFields, ['submission','publicPassed','heldOutPassed','wallMs'])
+  assert.deepEqual(tasks.map(t => t.id), ['intervals','lru','pages','pool','csv'])
+  assert.equal(results.length, 6)
+  for (const model of models) for (const client of ['opencode','aider']) {
+    const matches = results.filter(r => r.model === model.id && r.client === client)
+    assert.equal(matches.length, 1)
+    for (const task of tasks) {
+      const attempts = matches[0].attempts[task.id]
+      assert.equal(attempts.length, 2)
+      for (const [state, visible, hidden, ms] of attempts) {
+        assert(['changed','unchanged','tokenLimit'].includes(state))
+        assert(Number.isInteger(visible) && visible >= 0 && visible <= task.public)
+        assert(Number.isInteger(hidden) && hidden >= 0 && hidden <= task.heldOut)
+        assert(Number.isSafeInteger(ms) && ms > 0)
+        if (state === 'tokenLimit') assert.equal(visible + hidden, 0)
+      }
+    }
+  }
+  return {file, ...data}
+}
 
 // This fixture is an archived Home response. Keep local run IDs and the rest
 // of the host inventory out of the reader. Never match a trial by title.

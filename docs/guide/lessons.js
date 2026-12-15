@@ -21,8 +21,8 @@ function slider(id, name, min, max, value, step = 1) {
     <input id="${id}" type="range" min="${min}" max="${max}" value="${value}" step="${step}">
   </div>`
 }
-function select(id, name, labels) {
-  return `<label>${name}<select id="${id}">${labels.map((label,i) => `<option value="${i}">${esc(label)}</option>`).join('')}</select></label>`
+function select(id, name, labels, initial = 0) {
+  return `<label>${name}<select id="${id}">${labels.map((label,i) => `<option value="${i}"${initial === i ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>`
 }
 
 const lessons = [
@@ -128,7 +128,7 @@ const lessons = [
     controls: replayControls(example.trace),
     render: ({clock}) => replayExample(clock),
     takeaway: `The loader reported ${num(example.trace.deviceMib,2)} MiB of device buffers and ${num(example.trace.hostMib,2)} MiB on the host. GPU memory also includes the cache, workspace and other apps. Loader events cannot measure disk or PCIe bandwidth.`,
-    refs: '<a href="#test/0">Trace this test in code</a> · '+link(example.file,'Recording')+' · '+link('docs/research/trace.md','Recording format')+'<br>'+setupNote+' · '+esc(example.build),
+    refs: '<a href="#test/0">Trace today’s chat test</a> · '+link(example.file,'Speed-only recording')+' · '+link('docs/research/trace.md','Recording format')+'<br>'+setupNote+' · '+esc(example.build),
   },
   {
     id: 'xray', label: 'X-ray', title: 'What changes in a forward pass?',
@@ -158,10 +158,11 @@ const lessons = [
     takeaway: 'Divide each length by its own rate and add the seconds. This assumes constant rates and separate phases. Time to the first visible answer also depends on loading, queuing and the client. This microbenchmark does not measure that latency.',
     refs: link(timing.file,'Saved speed study') + ' · ' + date(timing.pairs[0].read.at) + ' UTC · ' + link(llamaDocs('llama-bench'),'llama-bench methodology'),
   },
+  ...evidenceLessons(book.paired, book.questions),
   {
-    id: 'harnesses', label: 'Harnesses', title: 'A fast model can fail every repair',
-    intro: 'A coding harness chooses the prompt, tools and edit format. It places the model inside a loop that reads files, requests changes and returns a patch. Test that whole combination.',
-    source: 'Measured coding study · RTX 3060 · JavaScript',
+    id: 'harnesses', label: 'Earlier patches', title: 'Why copying the outer array can still fail',
+    intro: 'Inspect a timeline repair from the earlier two-model study. Both harnesses had to merge ranges without changing the input. Open the patch below the counts.',
+    source: 'Older study · '+date(study.outcomes[0].at)+' UTC · RTX 3060',
     controls: select('model','Model',study.models.map(m=>m.title)) + select('client','Harness',study.clients.map(c=>c.title)),
     render({ model, client }) {
       const m = study.models[model], c = study.clients[client]
@@ -179,8 +180,8 @@ const lessons = [
         <p>${stops ? stops + ' attempts exhausted the budget. ' : ''}${ungraded ? ungraded + ' finished without a grade. ' : ''}${stops || ungraded ? 'Both conditions count as unsolved.' : 'Every attempt finished within budget and received a grade.'}</p>
         ${patchEvidence(runs.find(a=>a.example))}`
     },
-    takeaway: 'The two rounds repeated the same five tasks. Neither client could run a repair loop with test feedback. This small study identifies failures under that policy. It cannot rank unrelated tasks or predict performance on your repository.',
-    refs: link(study.file,'Saved coding study') + ' · ' + date(study.outcomes[0].at) + ' UTC · ' + link('coding/README.md','Held-out grading method'),
+    takeaway: 'Keep these 40 attempts separate. The later study added a model, changed placement requests and capped server memory. These changes prevent attributing the difference to one cause.',
+    refs: '<a href="#concepts/repairs">Compare the later study</a> · ' + link(study.file,'Earlier coding study') + ' · ' + link('coding/tasks/README.md','Held-out grading method'),
   },
 ]
 

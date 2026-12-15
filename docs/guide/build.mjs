@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { manual } from './manual.mjs'
-import { graph, recording } from './examples.mjs'
+import { graph, recording, pairedStudy } from './examples.mjs'
 
 const here = import.meta.dirname
 const root = resolve(here, '../..')
@@ -106,10 +106,12 @@ function study() {
 }
 
 const example = recording(read, variants[0])
+const questions = Array.from(read('native/src/checks.rs').matchAll(/\(Task::\w+, "([^"]+)", \d+\),/g), m => m[1])
+assert.equal(questions.length, 6, 'Review the retest example against the new chat suite')
 const book = { ...manual(excerpt, example), example, graph: graph(asset, example, variants[0]),
-  catalogFile, asOf: catalog.asOf, variants,
-  moe: model('q4-35'), timing: timing(), study: study() }
-const code = ['drawing.js', 'figures.js', 'lessons.js', 'reader.js'].map(asset).join('\n')
+  catalogFile, asOf: catalog.asOf, variants, questions,
+  moe: model('q4-35'), timing: timing(), study: study(), paired: pairedStudy(read, catalog) }
+const code = ['drawing.js', 'figures.js', 'evidence.js', 'lessons.js', 'reader.js'].map(asset).join('\n')
 const script = `"use strict"\nconst book = ${JSON.stringify(book, null, 2).replaceAll('<','\\u003c')}\n${code}`
 const font = readFileSync(join(source, 'web/inter.woff2')).toString('base64')
 const content = { script, hash: digest(script), style: asset('style.css'), font,

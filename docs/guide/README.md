@@ -1,11 +1,19 @@
 # Inside Gauge
 
-Open [the offline reader](../../Inside-Will-It-Cook.html) directly. The diagram links to nine parts of the desktop loop. Pick **Trace a test** or **Trace a reading** for the code in execution order. The left and right arrow keys step through a walkthrough when its detail panel has focus.
+Open [the offline reader](../../Inside-Will-It-Cook.html) directly. Select a part of the map, **Trace a test** or **Trace a reading**. With the detail panel focused, use the left and right arrow keys to step through the code. Open the step count to jump to a particular stage. Escape closes the list.
 
-The three links under the diagram use a recorded Qwen3.5 9B Q4_K_M setup on an RTX 3060.
+## Follow a decision
+
+- [Test this model](../../Inside-Will-It-Cook.html#test/0) follows a synthetic Deep chat test from the click to the verdict. The [desktop fixture](../../desktop/spec/checks.spec.mjs) misses two answers and skips three checks. [Retests](../../Inside-Will-It-Cook.html#concepts/retests) uses separate [planner fixtures](../../native/src/plan/tests.rs). Change the levels and timestamp order to see when a failure clears.
+- [Coding study](../../Inside-Will-It-Cook.html#coding/0) follows a controlled CLI comparison through grading, the local receipt and the assisted choice. In [Harnesses](../../Inside-Will-It-Cook.html#concepts/repairs), switch clients on the 35B and compare the paging checks. The [15 December export](../research/paired-summary.json) holds all 60 attempts. [Earlier patches](../../Inside-Will-It-Cook.html#concepts/harnesses) uses the separate [13 December study](../../web/coding-sample.mjs).
+- [Snippet](../../Inside-Will-It-Cook.html#edit/0) follows a single optional, ungraded edit. Inspect the reservation, the temporary workspace and a stop that races the reply. The reader itself starts no processes.
+
+## Inspect the machine
+
+The links below the map use Qwen3.5 9B Q4_K_M on an RTX 3060.
 
 - [Split layers](../../Inside-Will-It-Cook.html#concepts/offload) plots measured speeds as filled points. An outline means an estimate between two compatible GPU trials. Select a point or use the slider. Follow [the machinery](../../Inside-Will-It-Cook.html#machine/0) from placement through conservation of volume to the renderer.
-- [Replay](../../Inside-Will-It-Cook.html#concepts/replay) scrubs the saved writing test. It uses the client arrival times and sample offsets in [recorded-splits.json](../../desktop/spec/recorded-splits.json). The [comparison protocol](../research/overhead-protocol.md) defines a separate test of the desktop’s effect on writing speed.
+- [Replay](../../Inside-Will-It-Cook.html#concepts/replay) scrubs a speed-only recording. It uses the client arrival times and sample offsets in [recorded-splits.json](../../desktop/spec/recorded-splits.json). This trial has no answer checks or verdict. The [comparison protocol](../research/overhead-protocol.md) measures the desktop’s effect on writing speed separately.
 - [X-ray](../../Inside-Will-It-Cook.html#concepts/xray) compares four outputs from a separate, untimed graph. [The excerpt](xray.json) preserves the original graph’s SHA-256, file timestamp, setup, total and omitted counts, and the paired shapes at four zero-based indices. It contains no tensor values. The full local capture is excluded. Follow [the native worker](../../Inside-Will-It-Cook.html#xray/0) to see how Gauge gathers the graph.
 
 The page contains its own typeface, drawings, source excerpts and worked examples. It needs no server, inference process or network. A file link opens the corresponding file when the page is next to the checkout. External reading links require a connection.
@@ -19,14 +27,16 @@ node docs/guide/build.mjs
 node docs/guide/build.mjs --check
 ```
 
-- Edit [manual.mjs](manual.mjs) and [instrument.mjs](instrument.mjs) when code paths or design decisions change. Each excerpt names a repository file, a unique anchor, a length or end marker and an optional offset. Prefer a short end marker when a block may grow. Missing or ambiguous anchors stop the build. For repeated calls like `api.sample()`, anchor the surrounding Home or Inspector branch. Put new test stages in the order the native worker executes them.
-- [build.mjs](build.mjs) embeds actual source lines. [examples.mjs](examples.mjs) checks the public split and replay example against the file digest, settings, byte estimates and event order. Replacing a capture requires reviewing the prose, sample times and examples. Preserve the original graph digest if you regenerate the shape excerpt.
-- The prefill calculator uses a separate llama-bench run. The coding lesson counts attempted repairs, including exhausted budgets, from the original two-round study. None of the examples enters the user’s local history.
-- [reader.js](reader.js) handles navigation. [drawing.js](drawing.js) projects the diagram. [lessons.js](lessons.js) defines the teaching calculations and [figures.js](figures.js) renders the machine examples. Label toy examples, measurements and estimates separately.
+- Edit [manual.mjs](manual.mjs), [instrument.mjs](instrument.mjs) or [coding.mjs](coding.mjs) when the paths change. Each excerpt names a file, unique anchor, length or end marker and optional offset. Missing or ambiguous anchors stop the build. Keep the steps in execution order and check links to numbered steps.
+- [build.mjs](build.mjs) embeds actual source lines. [examples.mjs](examples.mjs) checks the recording against the file digest, settings, byte estimates and event order. Preserve the original graph digest when replacing the shape excerpt.
+- The coding example pins the reviewed public record and checks the model files and five ordered task fingerprints. Review the data before updating its digest. Run `node --test test/paired-summary.test.mjs` to verify the arithmetic. These checks cannot authenticate a private run or regrade an edit.
+- [reader.js](reader.js) handles navigation and [drawing.js](drawing.js) projects the map. [lessons.js](lessons.js), [evidence.js](evidence.js) and [figures.js](figures.js) render the experiments. Label toy examples, measurements and estimates separately. None enters local history.
 - Inspect the generated diff. The check catches a changed excerpt, moved line, asset or example. It cannot tell whether prose still explains new behavior. Review that before committing.
 
 ## Check the interface
 
-With the desktop development dependencies installed, run `node docs/guide/preview.mjs`. The script uses the desktop Playwright installation and Edge on Windows or Playwright Chromium elsewhere. Set `GAUGE_BROWSER` for a different installed Chromium channel. It opens a local file with networking and GPU acceleration disabled, visits the diagram and walkthroughs, uses the lesson controls and checks the archived outcomes. Screenshots go to the ignored `.review/` folder.
+Run `node docs/guide/preview.mjs` with desktop Playwright installed. Set `GAUGE_PLAYWRIGHT` to use an existing installation elsewhere. The script opens the local file offline with GPU acceleration disabled. It defaults to Edge on Windows and Playwright Chromium elsewhere. Set `GAUGE_BROWSER` for another installed Chromium channel.
+
+The checks cover keyboard navigation, source links, excerpts, all 27 retest combinations and every archived coding attempt. Screenshots go to the ignored `.review/` folder.
 
 Check the first screen, every changed step, the example shown after opening a patch and the first-edit instructions on a narrow window. Verify the command still works from a fresh checkout. No local benchmark needs to run to browse this document.

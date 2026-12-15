@@ -29,9 +29,10 @@ function title(name, copy, actions = '') {
 function pager(group, index, size, end) {
   const previous = index === 0 ? '#system' : `#${group}/${index-1}`
   const next = index === size-1 ? end : [`#${group}/${index+1}`, group === 'review' ? 'Next edit' : 'Next']
+  const count = `<span class="muted">${index+1} of ${size}</span>`
   return `<div class="pager">
     <a class="btn ghost" href="${previous}">${svg('back')}${index === 0 ? 'Map' : 'Back'}</a>
-    <span class="muted">${index+1} of ${size}</span>
+    ${group === 'review' ? count : `<button type="button" aria-label="Jump to step, ${index+1} of ${size}" id="jump" aria-expanded="false" aria-controls="steps">${count}</button>`}
     <a class="btn primary" href="${next[0]}">${next[1]}${svg('next')}</a>
   </div>`
 }
@@ -43,11 +44,13 @@ function deeper({ label, sections }) {
 }
 
 const walkthroughs = {
-  test: ['Test walkthrough', 'Follow one click from the desktop to the saved result.', '#concepts/replay', 'Replay'],
+  test: ['Test walkthrough', 'Follow a Deep chat test from click to verdict. Synthetic example.', '#concepts/retests', 'Retest'],
   sensor: ['Sensor walkthrough', 'Follow a temperature from the NVIDIA driver to the display.', '#machine/0', 'Slider'],
   machine: ['Memory slider', 'See how moving a layer changes the liquid.', '#concepts/offload', 'Try a split'],
   xray: ['X-ray', 'Follow a forward pass through the untimed worker.', '#concepts/xray', 'Shapes'],
-  cli: ['Command line', 'Start from a terminal and follow the shared Rust code.', '#system', 'Finish']
+  cli: ['Command line', 'Start from a terminal and follow the shared Rust code.', '#system', 'Finish'],
+  coding: ['Coding study', 'Follow five repairs from the CLI to a measured pick.', '#concepts/repairs','Results'],
+  edit: ['JavaScript snippet', 'Follow a pasted function through the optional coding client.', '#concepts/repairs','Results']
 }
 
 function map(group, index) {
@@ -66,15 +69,15 @@ function map(group, index) {
     ? pager(group, index, pages.length, [end,verb])
     : `<div class="actions">
         <a class="btn back-to-map ghost" href="#system">Map</a>
-        <a class="btn" href="${index < pages.length-1 ? '#system/'+(index+1) : '#concepts/timing'}">
-        ${index < pages.length-1 ? 'Next · ' + pages[index+1].label : 'Try the timing calculator'}${svg('next')}</a>
+        <a class="btn" href="${index < pages.length-1 ? '#system/'+(index+1) : '#concepts/retests'}">
+        ${index < pages.length-1 ? 'Next · ' + pages[index+1].label : 'Compare retests'}${svg('next')}</a>
       </div>`
   return title(walking ? caption : 'Inside Gauge', walking ? description
-    : 'Pick a part to see how Gauge chooses and tests a model.',
+    : 'Choose a part to see how Gauge tests a local model.',
     `<div class="actions">${choices}</div>`) + `
     <div class="layout">
       <div class="map">
-        <div class="map-head"><span class="label">System map</span><span class="muted">${walking ? '← → Step through' : '<a href="#cli/0">Command line</a>'}</span></div>
+        <div class="map-head"><span class="label">System map</span><span class="muted">${walking ? '← → Step through' : '<a href="#cli/0" aria-label="Command line">CLI</a><a href="#coding/0">Coding study</a><a href="#edit/0">Snippet</a>'}</span></div>
         <div class="net" role="group" aria-label="System map">${parts}</div>
         <div class="legend">
           <a href="#concepts/offload">Split layers ${svg('next')}</a>
@@ -83,7 +86,7 @@ function map(group, index) {
         </div>
       </div>
       <article class="stage ${walking ? 'walkthrough' : ''}" id="reading" tabindex="-1" aria-labelledby="detail">
-        ${walking ? progress : `<div class="kicker">Part · ${step(index)} / ${String(pages.length).padStart(2,'0')}</div>`}
+        ${walking ? progress + `<ol id="steps" hidden>${pages.map((p,i)=>`<li><a href="#${group}/${i}" ${index===i ? 'aria-current="step"' : ''}><span>${step(i)}</span>${esc(p.title)}</a></li>`).join('')}</ol>` : `<div class="kicker">Part · ${step(index)} / ${String(pages.length).padStart(2,'0')}</div>`}
         <h2 id="detail">${esc(page.title)}</h2>
         <p class="lead">${esc(page.what)}</p>
         ${snippet(page.snippet)}
@@ -120,7 +123,7 @@ function review(index) {
         <h3>Check the change</h3>
         <pre class="inspect command">${page.check.split(' ').map(s => `<span>${esc(s)}</span>`).join(' ')}</pre>
         <p>${esc(page.expect)}</p>
-        <p class="muted">If the edit changes a quoted line, rebuild this page with <code>node docs/guide/build.mjs</code>. Verify it with <code>node docs/guide/build.mjs --check</code>.</p>
+        <p class="muted">If the edit changes a quoted line, rebuild this page with <code>node docs/guide/build.mjs</code>. Verify it with <code>node docs/guide/build.mjs <span class="unit">--check</span></code>.</p>
         ${pager('review', index, book.edits.length, ['#system','Back to map'])}
       </article>
     </div>`
@@ -141,6 +144,16 @@ function render(initial = false) {
     const kind = Object.hasOwn(walkthroughs,group) ? group : 'system'
     content.innerHTML = map(kind, valid(book[kind]))
   }
+  const jump = document.getElementById('jump')
+  if (jump) {
+    const steps = document.getElementById('steps')
+    jump.onclick = () => {
+      steps.hidden = !steps.hidden
+      jump.setAttribute('aria-expanded',String(!steps.hidden))
+      if (!steps.hidden) steps.querySelector('[aria-current]').focus()
+      else jump.focus()
+    }
+  }
   if (initial && !value) return
   const target = value ? document.getElementById('reading') : content
   target.focus({ preventScroll: true })
@@ -150,6 +163,10 @@ function render(initial = false) {
 window.addEventListener('hashchange', () => render())
 document.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return
+  if (event.key === 'Escape' && content.querySelector('#steps:not([hidden])')) {
+    document.getElementById('jump').click()
+    return
+  }
   if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
   const walk = event.target.closest('.walkthrough')
   if (!walk) return
