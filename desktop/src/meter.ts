@@ -23,34 +23,51 @@ export function warmth(sensor: Reading['sensor']): number {
   return clamp(1 - (limit - sensor.temperature)/Math.min(limit/2, 40)) ** .78
 }
 
-// The gradient fallback uses the very same heights and upper clip as WebGL.
-function flat(ctx: CanvasRenderingContext2D, heights: Float64Array, heat: number, base: number) {
+function waterline(ctx: CanvasRenderingContext2D, heights: Float64Array) {
   const {width: w, height: h} = ctx.canvas
-  ctx.clearRect(0, 0, w, h)
   const dx = w/heights.length
+  let high = 0
   ctx.beginPath()
   ctx.moveTo(0, h*(1-heights[0]!))
-  for (let i = 0; i < heights.length; i++) ctx.lineTo((i+.5)*dx, h*(1-heights[i]!))
+  for (let i = 0; i < heights.length; i++) {
+    high = Math.max(high, heights[i]!)
+    ctx.lineTo((i+.5)*dx, h*(1-heights[i]!))
+  }
   ctx.lineTo(w, h*(1-heights[heights.length-1]!))
+  return high
+}
+
+// The gradient fallback uses the very same heights and upper clip as WebGL.
+function flat(ctx: CanvasRenderingContext2D, heights: Float64Array, heat: number, base?: Float64Array) {
+  const {width: w, height: h} = ctx.canvas
+  ctx.clearRect(0, 0, w, h)
+  const high = waterline(ctx, heights)
   ctx.strokeStyle = '#ffce87'
   ctx.lineWidth = Math.max(2, h/100)
   ctx.stroke()
   ctx.lineTo(w,h)
   ctx.lineTo(0,h)
   ctx.closePath()
-  const fill = ctx.createLinearGradient(0,h*(1-Math.max(...heights)),0,h)
+  const fill = ctx.createLinearGradient(0,h*(1-high),0,h)
   fill.addColorStop(0, `rgba(255, ${173 - heat*90}, 68, .82)`)
   fill.addColorStop(.28, `rgba(249, ${126 - heat*67}, 29, .58)`)
   fill.addColorStop(1, `rgba(${184 + heat*71}, 70, 10, .47)`)
   ctx.fillStyle = fill
   ctx.fill()
-  if (base >= 0) {
+  if (base) {
     ctx.save()
     ctx.clip()
+    waterline(ctx, base)
+    if (base !== heights) {
+      ctx.strokeStyle = 'rgba(255, 206, 135, .68)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+    }
+    ctx.lineTo(w,h)
+    ctx.lineTo(0,h)
+    ctx.closePath()
     ctx.fillStyle = 'rgba(20, 22, 23, .32)'
-    ctx.fillRect(0, h*(1-base), w, h)
-    ctx.fillStyle = 'rgba(255, 206, 135, .68)'
-    ctx.fillRect(0, h*(1-base), w, 1)
+    ctx.fill()
     ctx.restore()
   }
 }
@@ -105,7 +122,6 @@ export class Meter {
   private canvas: HTMLCanvasElement
   private readonly spray: CanvasRenderingContext2D | null
   private readonly vessel: Vessel
-  private readonly existing: Vessel
   private readonly motion = matchMedia('(prefers-reduced-motion: reduce)')
   private readonly observer: ResizeObserver
   private renderer?: ReturnType<typeof copper>
@@ -113,7 +129,7 @@ export class Meter {
   private fan = 0
   private angle = 0
   private heat = 0
-  private base = -1
+  private base = 0
   private bubbles: Bubble[] = []
   private emission = 0
   private drawnSpray = false
@@ -132,7 +148,6 @@ export class Meter {
     // paths stalled the slider for >130 ms. The vessel itself stays on WebGL.
     this.spray = element.querySelector<HTMLCanvasElement>('.spray')!.getContext('2d', {willReadFrequently:true})
     this.vessel = new Vessel({...bevel(shape), ...tuning, reduced: this.motion.matches})
-    this.existing = new Vessel({...bevel(shape), reduced: true})
     this.observer = new ResizeObserver(this.resize)
     this.observer.observe(this.chamber)
     this.motion.addEventListener('change', this.accessibility)
@@ -211,23 +226,22 @@ export class Meter {
     this.element.dataset.warm = String(this.heat > .4)
     this.element.dataset.fan = String(sensor?.fan ?? '')
     this.chamber.setAttribute('visibility', fraction === null ? 'hidden' : 'visible')
-    if (fraction === null || total == null) {
+    if (fraction === null || total == null || used == null) {
       this.valid = false
       this.vessel.reset(0)
       this.animate()
       return
     }
-    this.base = -1
-    const final = fraction + (add || 0)/total
-    if (add) {
-      this.existing.reset(fraction)
-      this.base = this.existing.levels[36]!
-    }
-    // Leave existing allocations untouched even if the reserve is already gone.
-    const available = reading.free ?? total - used!
-    this.vessel.tune({budget: add ? Math.max(fraction, fraction + (available-reserve)/total) : 1})
-    if (!this.valid || this.paused) this.vessel.reset(final)
-    else this.vessel.set(final, impulse ?? Math.sign(final-this.vessel.fill)*Math.min(.12, Math.abs(final-this.vessel.fill)))
+    this.base = add === undefined ? 0 : fraction
+    // Reserve only unoccupied space. Sum whole byte counts before dividing
+    // so a model that fits exactly never launches a roundoff spill.
+    const room = total - used
+    const available = reading.free != null && reading.free >= 0 ? Math.min(room, reading.free) : room
+    const budget = add === undefined ? 1 : (used + Math.max(0, available - reserve))/total
+    const final = (used + (add ?? 0))/total
+    const delta = final - this.vessel.fill
+    if (!this.valid || this.paused) this.vessel.reset(final, budget)
+    else this.vessel.set(final, impulse ?? Math.max(-.12, Math.min(.12, delta)), budget)
     this.valid = true
     this.paint(0)
     this.animate()
@@ -262,8 +276,9 @@ export class Meter {
   private paint(dt: number, changed = true) {
     if (!this.valid || this.disposed) return
     if (changed) {
-      if (this.renderer) this.renderer.draw(this.vessel.levels, this.heat, this.base, this.angle)
-      else if (this.plain) flat(this.plain, this.vessel.levels, this.heat, this.base)
+      const base = this.vessel.baseline(this.base)
+      if (this.renderer) this.renderer.draw(this.vessel.levels, this.heat, base, this.angle)
+      else if (this.plain) flat(this.plain, this.vessel.levels, this.heat, base)
     }
     if (!this.spray) return
     const ctx = this.spray

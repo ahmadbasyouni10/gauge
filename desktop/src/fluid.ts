@@ -48,6 +48,7 @@ export class Vessel {
   private readonly floor: Float64Array
   private readonly roof: Float64Array
   private readonly rest: Float64Array
+  private readonly seam: Float64Array
   private readonly pressure: Float64Array
   private readonly flow: Float64Array
   private readonly drive: Float64Array
@@ -66,6 +67,7 @@ export class Vessel {
     const n = Number.isFinite(cells) ? clamp(Math.round(cells), 8, 144) : 72
     this.levels = new Float64Array(n)
     this.rest = new Float64Array(n)
+    this.seam = new Float64Array(n)
     this.floor = new Float64Array(n)
     this.roof = new Float64Array(n)
     this.pressure = new Float64Array(n)
@@ -107,7 +109,8 @@ export class Vessel {
     if (this.reduced || old !== this.budget) this.reset(this.request)
   }
 
-  reset(fill: number) {
+  reset(fill: number, budget = this.budget) {
+    if (Number.isFinite(budget)) this.budget = clamp(budget, 0, 1)
     if (Number.isFinite(fill)) this.request = Math.max(0, fill)
     this.project(this.rest, Math.min(this.request, this.budget))
     this.settle()
@@ -116,17 +119,18 @@ export class Vessel {
     this.seed = 1
   }
 
-  /** A signed slider delta may drive the impulse independently of the new byte count. */
-  set(fill: number, impulse = fill - this.request) {
+  /** Change the reserve and byte count in one drag event, preserving motion across CPU-only. */
+  set(fill: number, impulse = fill - this.request, budget = this.budget) {
     if (!Number.isFinite(fill)) return
     fill = Math.max(0, fill)
-    if (fill === this.request && !impulse) return
-    if (this.reduced) return this.reset(fill)
+    if (fill === this.request && budget === this.budget && !impulse) return
+    if (this.reduced) return this.reset(fill, budget)
     const previous = this.overflow
-    const changed = this.request !== fill
+    const retained = Math.min(this.request, this.budget)
+    if (Number.isFinite(budget)) this.budget = clamp(budget, 0, 1)
     this.request = fill
     const volume = Math.min(fill, this.budget)
-    if (changed) {
+    if (volume !== retained) {
       this.project(this.rest, volume)
       if (this.moving && volume > 0 && volume < 1) this.project(this.levels, volume)
       else this.settle()
@@ -159,10 +163,30 @@ export class Vessel {
     this.moving = true
   }
 
+  /** Boundary of the existing allocation, in the same coordinates as levels.
+   * Both layers follow the wave in proportion to their retained volumes. A
+   * bevel can squeeze one layer out of a column, so redistribute that area
+   * under the moving surface. The returned storage is reused on each draw.
+   */
+  baseline(fraction: number) {
+    const {seam, levels, rest} = this
+    const volume = Math.min(this.request, this.budget)
+    if (!(fraction > 0)) return undefined
+    if (fraction >= volume) return levels
+    const share = fraction/volume
+    if (this.capacity === levels.length) {
+      for (let i = 0; i < levels.length; i++) seam[i] = share*levels[i]!
+    } else {
+      for (let i = 0; i < levels.length; i++) seam[i] = share*(levels[i]! - rest[i]!)
+      this.project(seam, fraction, levels)
+    }
+    return seam
+  }
+
   // Solve for the common vertical shift after clipping against the bevels.
-  private project(surface: Float64Array, fraction: number) {
+  private project(surface: Float64Array, fraction: number, ceiling = this.roof) {
     if (fraction === 0) return surface.set(this.floor)
-    if (fraction === 1) return surface.set(this.roof)
+    if (fraction === 1) return surface.set(ceiling)
     if (surface === this.rest) {
       surface.fill(fraction)
       if (this.capacity === surface.length) return
@@ -173,13 +197,13 @@ export class Vessel {
       const shift = (low+high)/2
       let area = 0
       for (let i = 0; i < surface.length; i++) {
-        area += clamp(surface[i]! + shift, this.floor[i]!, this.roof[i]!) - this.floor[i]!
+        area += clamp(surface[i]! + shift, this.floor[i]!, ceiling[i]!) - this.floor[i]!
       }
       if (area < target) low = shift
       else high = shift
     }
     for (let i = 0; i < surface.length; i++) {
-      surface[i] = clamp(surface[i]! + high, this.floor[i]!, this.roof[i]!)
+      surface[i] = clamp(surface[i]! + high, this.floor[i]!, ceiling[i]!)
     }
   }
 

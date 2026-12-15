@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Vessel, defaults, ranges } from '../dist/fluid.js'
+import { bevel as profile } from '../dist/chassis.js'
+import { Meter } from '../dist/meter.js'
+import { capacity, memory } from '../dist/split.js'
 
 const bevel = {
   floor: x => Math.max(0, (x*554-515)/254),
@@ -21,6 +25,148 @@ function checkVolume(v, shape = {}) {
   }
   close(used/capacity, Math.min(v.fill, shape.budget ?? 1))
 }
+
+// Capture both boundaries at the renderer input, with no GPU or frame clock.
+function preview(shape) {
+  const meter = Object.assign(Object.create(Meter.prototype), {
+    vessel: new Vessel(shape), element: {dataset:{}}, chamber: {setAttribute() {}},
+    rotor: [], bubbles: [], animate() {},
+    renderer: {draw(surface, heat, seam) {
+      let area = 0, existing = 0, model = 0
+      for (let i = 0; i < surface.length; i++) {
+        const x = (i+.5)/surface.length
+        const floor = shape.floor?.(x) ?? 0
+        const roof = shape.roof?.(x) ?? 1
+        const lower = seam?.[i] ?? floor
+        assert(floor <= lower && lower <= surface[i] && surface[i] <= roof)
+        area += roof - floor
+        existing += lower - floor
+        model += surface[i] - lower
+      }
+      close(existing/area, meter.expected.fraction)
+      close(model/area, meter.expected.addition)
+    }},
+  })
+  return {
+    meter,
+    read(data, impulse) {
+      meter.expected = capacity(data)
+      meter.update({...data, sensor:null}, impulse)
+    },
+    step(frames) {
+      for (let i = 0; i < frames; i++) {
+        meter.vessel.step(1/60)
+        meter.paint(0)
+      }
+    },
+  }
+}
+
+test('the recorded split preserves both bands through a sweep, keyboard jumps and reversals', () => {
+  const h = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
+  const ram = preview(profile('dimm')), gpu = preview(profile('card'))
+  const points = h.projection.points
+  const max = points.length-1
+  let last = 0
+  function move(to, frames) {
+    const data = memory(h,points[to])
+    const delta = (to-last)/max
+    ram.read(data.ram, -delta)
+    gpu.read(data.gpu, delta)
+    ram.step(frames)
+    gpu.step(frames)
+    last = to
+  }
+  move(0,0)
+  for (let i = 1; i <= max; i++) move(i,1)
+  // Three frames after the drag, a fixed seam showed 5.27 GiB for 0.375 GiB.
+  move(max,3)
+  assert(Math.abs(tilt(ram.meter.vessel)) > .2)
+  move(max,240)
+  move(1,21)
+  move(0,4)
+  move(max,18)
+  move(3,2)
+  move(max,240)
+  for (const {meter} of [ram,gpu]) assert(!meter.vessel.active)
+})
+
+test('a depleted reserve keeps its baseline and a reversal keeps the falling spray', () => {
+  const {meter,read,step} = preview(profile('card'))
+  const v = meter.vessel
+  const GiB = 2**30
+  const data = {total:12*GiB,used:11.5*GiB,free:.5*GiB,add:0,reserve:0}
+  read(data,0)
+  read({...data,add:6*GiB,reserve:.75*GiB},1)
+  close(v.overflow,.5)
+  step(20)
+  const drop = v.drops[0]
+  assert(drop && drop.age > 0)
+  const crest = v.levels.slice()
+  read(data,-1)
+  assert.deepEqual(v.levels,crest)
+  assert.equal(v.drops[0],drop)
+  close(v.overflow,0)
+  step(2)
+  assert(drop.age > .35)
+  // A missing sensor interrupts the motion. Recovery and reduced motion stay still.
+  read({...data,used:null},0)
+  assert(!v.active)
+  read({...data,add:GiB},1)
+  assert(!v.active)
+  v.tune({reduced:true})
+  read({...data,add:2*GiB},1)
+  assert(!v.active)
+  close(v.overflow,1.5/12)
+})
+
+test('reserve, unreported bytes and overlapping counters agree with the allocation bar', () => {
+  const {meter,read,step} = preview(profile('chip'))
+  const data = {total:1000,used:730,free:250,reserve:80}
+  read({...data,add:0},0)
+  read({...data,add:170},.3)
+  assert.equal(meter.vessel.drops.length,0)
+  read({...data,add:171},.01)
+  assert(meter.vessel.drops.length > 0)
+  step(8)
+  read({...data,free:330,add:250},.5)
+  step(240)
+  assert(!meter.vessel.active)
+})
+
+test('the 2D fallback draws the full moving boundary and clears it for a live reading', () => {
+  const {meter,read,step} = preview(profile('dimm'))
+  const data = {total:1000,used:448,free:552}
+  read({...data,add:240},0)
+  read({...data,add:10},-.8)
+  step(14)
+  const paths = []
+  meter.renderer = undefined
+  meter.plain = {
+    canvas:{width:720,height:300},
+    beginPath() { paths.push([]) },
+    moveTo(x,y) { paths.at(-1).push([x,y]) },
+    lineTo(x,y) { this.moveTo(x,y) },
+    createLinearGradient() { return {addColorStop() {}} },
+    clearRect() {}, stroke() {}, closePath() {}, fill() {}, save() {}, clip() {}, restore() {},
+  }
+  meter.paint(0)
+  function area(path) {
+    let sum = 0
+    for (let i = 1; i < path.length; i++) {
+      const [x0,y0] = path[i-1], [x1,y1] = path[i]
+      sum += (x1-x0)*(300-(y0+y1)/2)
+    }
+    return sum/(720*300)
+  }
+  assert.equal(paths.length,2)
+  close(area(paths[0]),.458)
+  close(area(paths[1]),.448)
+  paths.length = 0
+  read(data,0)
+  assert.equal(paths.length,1)
+  close(area(paths[0]),.448)
+})
 
 test('each frame conserves volume through repeated transfers, bevels, empty and full', () => {
   for (const shape of [{}, bevel, {...bevel, budget: .73}]) {
