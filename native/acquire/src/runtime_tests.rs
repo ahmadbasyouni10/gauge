@@ -38,7 +38,7 @@ fn fixture(dir: &Path) -> Result<()> {
 }
 
 #[track_caller]
-fn assert_conflict(result: Result<(RuntimePlan, Option<PathBuf>)>) {
+fn assert_conflict<T: std::fmt::Debug>(result: Result<T>) {
     let error = result.unwrap_err();
     assert!(error.is::<RuntimeConflict>(), "{error:#}");
 }
@@ -88,6 +88,12 @@ fn planning_and_pre_cancel_make_no_changes() -> Result<()> {
         validate_runtime(&root, "cpu").unwrap_err().to_string()
     );
     assert!(active.is::<std::io::Error>());
+    let (spare, local, alternate) = resolve_engine(&root, "cpu", &[], true)?;
+    assert!(alternate && !spare.installed && local.is_none());
+    assert_eq!(spare.storage_bytes, plan.storage_bytes);
+    assert_eq!(spare.bytes, plan.bytes);
+    let stopped = ensure_engine(&root, "cpu", true, &AtomicBool::new(true), &|_, _| panic!());
+    assert_eq!(stopped.unwrap_err().to_string(), "Cancelled.");
     assert!(!root.exists());
     Ok(())
 }
@@ -112,6 +118,19 @@ fn pinned_cache_only_reduces_space_for_the_matching_release() -> Result<()> {
     assert_eq!(plan.bytes, bundle.bytes());
     fs::write(cache.join(pin.name), b"conflict")?;
     assert_eq!(runtime_plan(root, "cpu")?.storage_bytes, fresh);
+    assert_conflict(resolve_engine(root, "cpu", &[], false));
+    let (repair, local, alternate) = resolve_engine(root, "cpu", &[], true)?;
+    assert!(alternate && !repair.installed && local.is_none());
+    assert_eq!(repair.storage_bytes, fresh);
+    assert!(!root.join("repair").exists());
+    let spare = root.join("repair/runtimes/.downloads");
+    fs::create_dir_all(&spare)?;
+    fs::write(spare.join(&partial), b"xy")?;
+    let (retry, _, _) = resolve_engine(root, "cpu", &[], true)?;
+    assert_eq!(retry.storage_bytes, fresh - 2);
+    assert_eq!(retry.bytes, bundle.bytes());
+    assert_eq!(fs::read(spare.join(&partial))?, b"xy");
+    assert!(!root.join("repair/runtimes/.install.lock").exists());
     assert_eq!(fs::read(cache.join(&partial))?, b"abc");
     Ok(())
 }
@@ -144,11 +163,44 @@ fn two_archives_keep_the_expansion_allowance_and_count_each_prefix_once() -> Res
     fs::write(cache.join("one.zip"), b"abc")?;
     fs::write(part(0), b"a")?;
     fs::write(part(1), b"de")?;
-    assert_eq!(bundle.storage_bytes(root), 101);
+    let store = Store::new(root, false);
+    assert_eq!(store.storage_bytes(&bundle), 101);
     fs::write(part(1), b"def")?;
-    assert_eq!(bundle.storage_bytes(root), 100);
+    assert_eq!(store.storage_bytes(&bundle), 100);
     fs::write(part(1), b"oversized")?;
-    assert_eq!(bundle.storage_bytes(root), 103);
+    assert_eq!(store.storage_bytes(&bundle), 103);
+    assert_conflict(plan_engine(root, &bundle, &[], false));
+    assert_conflict(install(
+        root,
+        &bundle,
+        false,
+        &AtomicBool::new(false),
+        &|_, _| panic!(),
+    ));
+    assert_eq!(fs::read(part(1))?, b"oversized");
+
+    // The first file needs a transfer. Even a same-size edit to the second
+    // archive must stop the worker before creating a lock or a partial file.
+    let spare = root.join("repair/runtimes/.downloads");
+    fs::create_dir_all(&spare)?;
+    let first = spare.join(part(0).file_name().unwrap());
+    fs::write(&first, b"a")?;
+    fs::write(spare.join("two.zip"), b"xyz")?;
+    let (plan, _, _) = plan_engine(root, &bundle, &[], true)?;
+    assert_eq!(plan.storage_bytes, 102);
+    assert_conflict(install(
+        root,
+        &bundle,
+        true,
+        &AtomicBool::new(false),
+        &|done, _| {
+            assert!(matches!(done, 0 | 3), "Started the first archive");
+        },
+    ));
+    assert_eq!(fs::read(first)?, b"a");
+    assert_eq!(fs::read(spare.join("two.zip"))?, b"xyz");
+    assert_eq!(fs::read_dir(&spare)?.count(), 2);
+    assert!(!root.join("repair/runtimes/.install.lock").exists());
     Ok(())
 }
 
@@ -246,6 +298,104 @@ fn a_redirected_managed_parent_is_neither_an_installation_nor_an_external_copy()
 
 #[cfg(unix)]
 #[test]
+fn a_repair_cannot_cross_a_link_or_be_rediscovered_through_a_library_alias() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let id = runtime_id("cpu")?;
+    for component in [
+        "",
+        "repair",
+        "repair/runtimes",
+        "repair/runtimes/.downloads",
+        "repair/runtimes/.install.lock",
+        &format!("repair/runtimes/{id}"),
+    ] {
+        let app = tempdir()?;
+        let outside = tempdir()?;
+        let root = app.path().join("profile");
+        let link = if component.is_empty() {
+            root.clone()
+        } else {
+            root.join(component)
+        };
+        fs::create_dir_all(link.parent().unwrap())?;
+        symlink(outside.path(), &link)?;
+        assert_conflict(resolve_engine(&root, "cpu", &[], true));
+        assert_conflict(ensure_engine(
+            &root,
+            "cpu",
+            true,
+            &AtomicBool::new(false),
+            &|_, _| panic!(),
+        ));
+        assert_eq!(fs::read_link(&link)?, outside.path());
+        assert_eq!(fs::read_dir(outside.path())?.count(), 0);
+        assert!(
+            root.join("repair/runtimes/.install.lock").is_symlink()
+                || !root.join("repair/runtimes/.install.lock").exists()
+        );
+    }
+
+    let app = tempdir()?;
+    let root = app.path();
+    let dir = root.join("repair/runtimes").join(FIXTURE.id);
+    fixture(&dir)?;
+    // A model alongside the engine passes the external policy only.
+    fs::write(dir.join("model.gguf"), b"fixture")?;
+    inspect(&FIXTURE, &dir, true, None)?;
+    symlink(root.join("repair/runtimes"), root.join("linked"))?;
+    let locations = [dir, root.join("linked").join(FIXTURE.id)];
+    let (plan, path, alternate) = plan_engine(root, &FIXTURE, &locations, false)?;
+    assert!(!alternate && !plan.installed && path.is_none());
+    assert_conflict(plan_engine(root, &FIXTURE, &locations, true));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_parent_redirected_during_verification_cannot_be_returned_for_launch() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let app = tempdir()?;
+    let root = app.path();
+    let repair = root.join("repair");
+    let moved = root.join("kept");
+    fixture(&repair.join("runtimes").join(FIXTURE.id))?;
+    let result = install(root, &FIXTURE, true, &AtomicBool::new(false), &|_, _| {
+        fs::rename(&repair, &moved).unwrap();
+        symlink(&moved, &repair).unwrap();
+    });
+    assert_conflict(result);
+    assert_eq!(fs::read_dir(moved.join("runtimes"))?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_spare_never_writes_to_a_shared_lock_or_resumable_file() -> Result<()> {
+    let pin = &select(OS, ARCH, "cpu")?.archives[0];
+    let part = format!(".downloads/.gauge-{}.part", pin.sha256);
+    for name in [".install.lock", &part] {
+        let app = tempdir()?;
+        let root = app.path();
+        let original = root.join("original");
+        let spare = root.join("repair/runtimes");
+        fs::create_dir_all(spare.join(".downloads"))?;
+        fs::write(&original, [])?;
+        fs::hard_link(&original, spare.join(name))?;
+        assert_conflict(resolve_engine(root, "cpu", &[], true));
+        assert_conflict(ensure_engine(
+            root,
+            "cpu",
+            true,
+            &AtomicBool::new(false),
+            &|_, _| panic!(),
+        ));
+        assert_eq!(original.metadata()?.len(), 0);
+        assert!(!root.join("runtimes").exists());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn a_dangling_destination_is_occupied() -> Result<()> {
     let app = tempdir()?;
     let root = app.path();
@@ -303,6 +453,79 @@ fn copying_instead_of_preserving_a_library_alias_needs_repair() -> Result<()> {
 }
 
 #[test]
+fn an_offline_repair_wins_over_a_same_size_bad_installation_on_restart() -> Result<()> {
+    use flate2::{Compression, write::GzEncoder};
+    use std::sync::OnceLock;
+
+    // Build a tiny, inert archive locally. The independently pinned layout
+    // and contents still have to match after publication.
+    let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    let server = format!("llama-server{EXE_SUFFIX}");
+    for (name, bytes) in [("ggml.dll", b"abc"), (server.as_str(), b"def")] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_mode(0o700);
+        tar.append_data(&mut header, format!("llama-b13171/{name}"), &bytes[..])?;
+    }
+    let bytes = tar.into_inner()?.finish()?;
+    static HASH: OnceLock<String> = OnceLock::new();
+    static PIN: OnceLock<Pin> = OnceLock::new();
+    let pin = PIN.get_or_init(|| Pin {
+        name: "fixture.tar.gz",
+        bytes: bytes.len() as u64,
+        sha256: HASH.get_or_init(|| format!("{:x}", Sha256::digest(&bytes))),
+    });
+    let bundle = Bundle {
+        archives: std::slice::from_ref(pin),
+        ..FIXTURE
+    };
+    let app = tempdir()?;
+    let root = app.path();
+    let primary = root.join("runtimes").join(bundle.id);
+    let external = root.join("LocalAI");
+    let locations = std::slice::from_ref(&external);
+    fixture(&primary)?;
+    fixture(&external)?;
+    fs::write(primary.join("ggml.dll"), b"xyz")?;
+    let cancel = AtomicBool::new(false);
+    assert_conflict(install(root, &bundle, false, &cancel, &|_, _| panic!()));
+    let (cold, path, alternate) = plan_engine(root, &bundle, locations, true)?;
+    assert!(alternate && !cold.installed && path.is_none());
+    assert_eq!(cold.storage_bytes, pin.bytes + bundle.expanded);
+    assert!(!root.join("repair").exists());
+
+    let spare = root.join("repair/runtimes");
+    let cache = spare.join(".downloads");
+    fs::create_dir_all(&cache)?;
+    let part = cache.join(format!(".gauge-{}.part", pin.sha256));
+    fs::write(&part, &bytes)?;
+    let (resume, _, _) = plan_engine(root, &bundle, locations, true)?;
+    assert_eq!(resume.storage_bytes, bundle.expanded);
+    assert_eq!(resume.bytes, pin.bytes);
+    assert_eq!(fs::read(&part)?, bytes);
+    assert!(!cache.join(pin.name).exists());
+
+    let last = Cell::new(0);
+    let repaired = install(root, &bundle, true, &cancel, &|done, total| {
+        assert!(done >= last.get() && done <= total);
+        last.set(done);
+    })?;
+    assert_eq!(last.get(), pin.bytes);
+    assert_eq!(repaired, spare.join(bundle.id));
+    assert_eq!(fs::read(primary.join("ggml.dll"))?, b"xyz");
+    for fresh in [false, true] {
+        let (plan, path, alternate) = plan_engine(root, &bundle, locations, fresh)?;
+        assert!(alternate && plan.installed && plan.storage_bytes == 0);
+        assert_eq!(path.as_ref(), Some(&repaired));
+    }
+    assert_eq!(install(root, &bundle, true, &cancel, &|_, _| {})?, repaired);
+    fs::write(repaired.join("ggml.dll"), b"xyz")?;
+    assert_conflict(install(root, &bundle, true, &cancel, &|_, _| panic!()));
+    assert_eq!(fs::read(repaired.join("ggml.dll"))?, b"xyz");
+    Ok(())
+}
+
+#[test]
 fn unmanaged_runtime_never_gets_replaced() -> Result<()> {
     let temp = tempdir()?;
     let root = temp.path();
@@ -311,6 +534,10 @@ fn unmanaged_runtime_never_gets_replaced() -> Result<()> {
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("mine"), b"preserve")?;
     assert_conflict(resolve_runtime(root, "cpu", &[]));
+    assert_conflict(resolve_engine(root, "cpu", &[], false));
+    let (repair, local, alternate) = resolve_engine(root, "cpu", &[], true)?;
+    assert!(alternate && !repair.installed && local.is_none());
+    assert!(!root.join("repair").exists());
     assert!(
         !resolve_runtime(root, "unknown", &[])
             .unwrap_err()
@@ -319,6 +546,21 @@ fn unmanaged_runtime_never_gets_replaced() -> Result<()> {
     assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
     assert_eq!(fs::read(dir.join("mine"))?, b"preserve");
     assert!(!root.join("runtimes/.downloads").exists());
+    assert!(!root.join("runtimes/.install.lock").exists());
+    let spare = root.join("repair/runtimes").join(&repair.id);
+    fs::create_dir_all(&spare)?;
+    fs::write(spare.join("other"), b"also keep")?;
+    assert_conflict(resolve_engine(root, "cpu", &[], true));
+    assert_conflict(ensure_engine(
+        root,
+        "cpu",
+        true,
+        &AtomicBool::new(false),
+        &|_, _| panic!(),
+    ));
+    assert_eq!(fs::read(spare.join("other"))?, b"also keep");
+    assert_eq!(fs::read_dir(root.join("repair/runtimes"))?.count(), 1);
+    assert!(!root.join("repair/repair").exists());
     Ok(())
 }
 
