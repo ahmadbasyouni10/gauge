@@ -174,6 +174,11 @@ impl History {
     }
 
     pub fn store(&self, run: &Run) -> Result<bool> {
+        self.store_observed(run, None)
+    }
+
+    /// Only a live server may supply placement independently of a replay.
+    pub(crate) fn store_observed(&self, run: &Run, loader: Option<u32>) -> Result<bool> {
         ensure!(run.valid(), "This test has no complete measurements.");
         if let Some(trace) = &run.trace {
             ensure!(trace.valid_for(run.output), "Invalid replay measurements.");
@@ -184,7 +189,8 @@ impl History {
         // An empty object in storage means the sensors were checked. Only
         // older recordings omit this key and need a replay lookup on list.
         summary.memory_change = trace.as_ref().map(Trace::memory_change);
-        summary.reported_layers = trace.as_ref().and_then(Trace::reported_layers);
+        summary.reported_layers =
+            loader.or_else(|| trace.as_ref().and_then(Trace::reported_layers));
         summary.verdict = None;
         let encoded = serde_json::to_string(&summary)?;
         ensure!(
@@ -253,14 +259,13 @@ impl History {
                 r.has_trace = row.get(2)?;
                 if !r.has_trace {
                     r.memory_change = None;
-                    r.reported_layers = None;
                 } else if r.memory_change.is_none() && remaining > 0 {
                     // Best effort, newest first. A damaged replay must never
                     // hide the original measurement or rewrite an old row.
                     remaining -= 1;
                     if let Ok(Some(trace)) = self.trace(&r.id) {
                         r.memory_change = Some(trace.memory_change());
-                        r.reported_layers = trace.reported_layers();
+                        r.reported_layers = r.reported_layers.or_else(|| trace.reported_layers());
                     }
                 }
                 r.memory_change = r.memory_change.and_then(MemoryChange::measured);
@@ -481,6 +486,39 @@ mod tests {
         assert_eq!(listed.verdict.unwrap().passed, 2);
         assert_eq!(listed.check_ms, Some(300));
         assert_eq!(listed.check_level, Some(Level::Quick));
+    }
+
+    #[test]
+    fn losing_an_optional_recording_cannot_upgrade_a_conflicting_split() {
+        use crate::{
+            checks::{self, Level},
+            verdict::Reason,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        run.layers = 32;
+        run.check_level = Some(Level::Quick);
+        run.checks = checks::names(Level::Quick)
+            .map(|name| Check {
+                name: name.into(),
+                passed: true,
+                detail: "Fixture".into(),
+            })
+            .collect();
+        assert!(db.store_observed(&run, Some(33)).unwrap());
+        db.0.execute("DELETE FROM traces WHERE measurement_id=?1", [&run.id])
+            .unwrap();
+        run.id.push_str("-arrivals-missing");
+        run.trace = None;
+        assert!(db.store_observed(&run, Some(33)).unwrap());
+        let saved = db.list().unwrap();
+        assert_eq!(saved.len(), 2);
+        for item in saved {
+            assert!(!item.has_trace);
+            assert_eq!(item.reported_layers, Some(33));
+            assert_eq!(item.verdict.unwrap().reason, Reason::Placement);
+        }
     }
 
     #[test]

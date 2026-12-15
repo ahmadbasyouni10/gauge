@@ -65,7 +65,14 @@ test('a short run or a changed placement cannot become a time estimate', () => {
   const sample = h.history.find(r=>r.id === h.projection.points[n].measurement)
   assert.equal(sampleWarning(sample),null)
   assert.equal(memoryObservation(sample),null)
+  assert.match(estimate({...h.setup,last:sample}).short,/Allow/,'a speed-only trial has no answer checks')
+  // Add a synthetic complete suite to the in-memory copy. The recorded
+  // measurement cannot estimate a chat test without a matching level.
+  sample.checkLevel = 'quick'
+  sample.checks = ['Chat follow-up','Follow instructions','Extract JSON']
+    .map(name=>({name,passed:true,detail:'Fixture'}))
   assert.match(estimate({...h.setup,last:sample}).short,/About/)
+  assert.match(estimate({...h.setup,last:sample},'deep').short,/Allow/)
   sample.output = 2
   assert.match(sampleWarning(sample),/shorter/)
   assert.match(estimate({...h.setup,last:sample}).short,/Allow/)

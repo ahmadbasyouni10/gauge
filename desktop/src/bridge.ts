@@ -17,6 +17,7 @@ export interface Status {
          'check' | 'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
   fraction: number | null
   output: string
+  truncated?: boolean
   run: Run | null
   error: string | null
 }
@@ -40,7 +41,7 @@ export const api = {
   start: (h: Home, job: Job) => call<void>('start', { offer: {
     choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,
     identity: h.setup.model.files.map(file => file.sha256).join('.'),
-    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,
+    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
   }}),
   folder: (source: 'models' | 'results') => call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source }),

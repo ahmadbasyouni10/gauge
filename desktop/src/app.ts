@@ -362,7 +362,7 @@ async function poll(turn: number, job: Job) {
         return
       case 'ready':
         if (view !== 'chat') show('chat', chat(home))
-        else reply(state.output, true)
+        else reply(state.output, true, state.truncated)
         root.querySelector('textarea')?.focus()
         return
       case 'reply': reply(state.output, false); break
@@ -386,11 +386,17 @@ async function poll(turn: number, job: Job) {
 }
 
 let displayed = ''
-function reply(value: string, done: boolean) {
+function reply(value: string, done: boolean, truncated = false) {
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
   if (done && value) answer(log.lastElementChild!, value)
   else log.lastElementChild!.textContent = value || (done ? 'The model returned no text.' : 'Reading…')
+  if (done && truncated) {
+    const note = document.createElement('p')
+    note.className = 'note'
+    note.textContent = 'The reply reached its limit. Ask the model to continue.'
+    log.append(note)
+  }
   if (follow) log.scrollTop = log.scrollHeight
   root.querySelector<HTMLButtonElement>('#compose button')!.disabled = !done
 }

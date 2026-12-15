@@ -12,6 +12,7 @@ use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    cell::Cell,
     fs::{File, OpenOptions},
     path::{Path, PathBuf},
     sync::{
@@ -40,6 +41,7 @@ pub struct Offer {
     backend: String,
     gpu: Option<String>,
     layers: u32,
+    threads: u32,
     runtime: String,
     model_bytes: u64,
     runtime_bytes: u64,
@@ -59,6 +61,7 @@ impl Offer {
             backend: s.backend.clone(),
             gpu: s.gpu.clone(),
             layers: s.layers,
+            threads: s.threads,
             runtime: s.runtime_id.clone(),
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
@@ -87,6 +90,7 @@ impl Offer {
                 && s.backend == self.backend
                 && s.gpu == self.gpu
                 && s.layers == self.layers
+                && s.threads == self.threads
                 && s.runtime_id == self.runtime
                 && s.model_bytes <= self.model_bytes
                 && s.runtime_bytes <= self.runtime_bytes,
@@ -147,6 +151,7 @@ pub struct Status {
     pub job: Option<Job>,
     pub fraction: Option<f64>,
     pub output: String,
+    pub truncated: bool,
     pub run: Option<Run>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graph: Option<Arc<gauge_xray::Trace>>,
@@ -252,6 +257,7 @@ impl Controller {
                 state.stage = Stage::Stopping;
                 state.fraction = None;
                 state.output.clear();
+                state.truncated = false;
             }
         }
     }
@@ -413,9 +419,13 @@ fn execute(
         gauge_runner::start
     };
     let start = Instant::now();
+    let reported = Cell::new(None);
     let mut server = launch_server(&launch, &p.cancelled, &|event| {
         if let Some(record) = &recorder {
             record.event(&event);
+        }
+        if let Event::Placement { gpu_layers, .. } = event {
+            reported.set(Some(gpu_layers));
         }
         if let Event::Load(f) = event {
             p.stage(Stage::Load, Some(f))
@@ -427,6 +437,8 @@ fn execute(
         return Ok(Outcome::Closed);
     }
     let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;
+    // Placement is still evidence when an optional recording is missing.
+    run.reported_layers = reported.get().or(run.reported_layers);
     // End the speed trace before asking the correctness questions. No
     // generated answer or tool argument enters the replay or database.
     if !offer.speed_only {
@@ -456,7 +468,10 @@ fn execute(
     }
     run.id = format!("local-{}-{}", run.at, &run.identity[..12]);
     let db = History::open(root)?;
-    ensure!(db.store(&run)?, "This result is already saved.");
+    ensure!(
+        db.store_observed(&run, reported.get())?,
+        "This result is already saved."
+    );
     Ok(Outcome::Measured(Box::new(run)))
 }
 
@@ -586,6 +601,7 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
                 }
             },
         )?;
+        p.lock().truncated = response.finish == "length";
         messages.push(json!({"role":"assistant","content":response.text}));
         idle = Instant::now();
         p.stage(Stage::Ready, None);
@@ -634,6 +650,9 @@ mod tests {
         h.setup.gpu = Some("Other device".into());
         assert!(terms.check(&h).is_err());
         h.setup.gpu = terms.gpu.clone();
+        h.setup.threads += 1;
+        assert!(terms.check(&h).is_err());
+        h.setup.threads = terms.threads;
         assert!(terms.check(&h).is_ok());
         h.setup.model.files[0].sha256.clear();
         assert!(terms.check(&h).is_err());
