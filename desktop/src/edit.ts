@@ -26,7 +26,7 @@ function form(c: Comparison): string {
       <label for="instruction">What should change? <span id="request-count"></span></label>
       <textarea id="instruction" spellcheck="false" autocorrect="off" rows="2" required aria-describedby="request-count"></textarea>
       ${c.mapped ? `<label class="check"><input type="checkbox" id="allow" required>
-        <span>Allow loading parts from disk as needed. This may slow other apps.</span></label>` : ''}
+        <span>Load parts of the model from disk as needed. Other apps may slow down.</span></label>` : ''}
       <div class="actions">
         <button class="primary" type="submit">Suggest a change</button>
         <span class="note">Up to 3 min after loading · No download</span>

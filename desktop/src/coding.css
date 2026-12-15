@@ -43,6 +43,8 @@ div.pair-line .client { color: inherit; font-weight: 440 }
 .repairs p:last-child { padding-bottom: 16px }
 .attempt { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 4px }
 .repairs b { justify-self: end }
+.repairs .loss { color: var(--fault) }
+.return time { white-space: nowrap }
 @media (max-width: 1050px) {
   .pair-line { gap: 12px }
   .attempt-marks:has(i:nth-child(3)), .coding:has(.attempt-marks i:nth-child(3)) .mark-key { display: none }
@@ -68,6 +70,8 @@ div.pair-line .client { color: inherit; font-weight: 440 }
 }
 @media (max-width: 480px) {
   .return span { font-size: 12px }
+  .return .stamp-dot { display: none }
+  .return time { display: block }
   #top:has([data-action="coding"]) [data-action="history"] { width: 44px }
   #top:has([data-action="coding"]) [data-action="history"] span { display: none }
   .pair-line { gap: 0 8px; grid-template-columns: minmax(0,1fr) 56px 48px 16px }

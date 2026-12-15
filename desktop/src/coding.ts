@@ -82,7 +82,7 @@ export function coding(c: Comparison): string {
   return `<section class="coding">
     <div class="return">
       <button class="link" data-action="home">${icon('back')}Home</button>
-      <span>Measured here · ${time(study.at)}</span>
+      <span>Measured here<span class="stamp-dot"> · </span><time>${time(study.at)}</time></span>
     </div>
     <div class="pick">
       <div>
@@ -105,7 +105,7 @@ export function coding(c: Comparison): string {
 
 function detail(task: Repair, attempt: Attempt): string {
   const graded = attempt.status === 'complete'
-  return `<div class="attempt"><span>Try ${attempt.round} · ${outcome(attempt)}</span><span>${duration(attempt.wallMs)}</span></div>
+  return `<div class="attempt"><span>Try ${attempt.round} · <span${attempt.solved ? '' : ' class="loss"'}>${outcome(attempt)}</span></span><span>${duration(attempt.wallMs)}</span></div>
     ${graded ? `<p>${attempt.publicPassed}/${task.publicTotal} visible checks · ${attempt.hiddenPassed}/${task.hiddenTotal} hidden</p>` : ''}
     <p>${time(attempt.at)} · ${attempt.calls} ${attempt.calls === 1 ? 'call' : 'calls'} · ${number(attempt.output)} output tokens</p>`
 }
@@ -117,7 +117,7 @@ export function attempts(c: Comparison, index: number) {
   const checks = study.tasks.map(t => {
     const runs = row.outcomes.filter(o => o.taskId === t.id)
     const n = runs.filter(o => o.solved).length
-    return `<details>
+    return `<details${n < runs.length ? ' class="missed"' : ''}>
       <summary><span>${esc(t.title)}</span><b>${n}/${runs.length}</b>${icon('down')}</summary>
       ${runs.map(o => detail(t,o)).join('')}
       </details>`
