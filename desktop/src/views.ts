@@ -19,7 +19,6 @@ function preferences(h: Home): string {
   const c = h.choices
   return `<div class="preferences">
     <div><h2>What matters most?</h2>
-    ${c.selected ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
     <p id="priority-note">${({
       balanced: 'Favors models that already run well on this computer.',
       speed: 'Prefers measured speed, then smaller files.',
@@ -32,6 +31,7 @@ function preferences(h: Home): string {
       ).join('')}
     </div>
     <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Leave extra room for other apps</span></label>
+    ${c.selected ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
   </div>`
 }
 
@@ -104,7 +104,7 @@ export function recommendation(h: Home): string {
     : ''
   return `<section class="hero">
     <article class="decision">
-      <p class="kicker">${title}${!exhausted && repeated ? ` · ${esc(s.model.quant)}` : ''}</p>
+      <p class="kicker">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
       <h1>${exhausted ? 'Don’t bother' : esc(s.model.title)}</h1>
       <p class="reason">${esc(explanation)}</p>
       <div class="test">

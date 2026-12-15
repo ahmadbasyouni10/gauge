@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CLQ1auDHo4sa1zZEwfG8weVfL9aZyiWmCfWEc8qBaMQ='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+cVJ0Yie3QpXDrq/II8je6MfPClJ19GhhEIVUYX/Y98='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -598,7 +598,7 @@ const book = {
             "snippet": {
               "file": "desktop/src/views.ts",
               "line": 100,
-              "code": "  const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']\n  const retest = deeper\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && repeated ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+              "code": "  const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']\n  const retest = deeper\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
             }
           },
           {
@@ -758,7 +758,7 @@ const book = {
             "snippet": {
               "file": "desktop/src/views.ts",
               "line": 100,
-              "code": "  const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']\n  const retest = deeper\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && repeated ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+              "code": "  const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']\n  const retest = deeper\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
             }
           },
           {
@@ -2216,7 +2216,7 @@ const book = {
       "what": "The example asks to keep zero, false and empty strings. Use non-sensitive text. Allow 4,096 bytes for source and 600 bytes for the request.",
       "snippet": {
         "file": "desktop/src/edit.ts",
-        "line": 224,
+        "line": 228,
         "code": "      id = await api.reserveEdit()\n      if (cancelled) {\n        await api.stopEdit(id)\n        return retry('Cancelled before sending the code.')\n      }\n      watch(root,id,controls)\n      const reply = await api.suggest(id,target,snippet)\n      if (cancelled) return retry('Edit cancelled. The reply was discarded.')"
       },
       "note": "A mapped setup also needs permission to load pages from disk. Cancel before the ID arrives and the desktop releases the reservation without sending the snippet.",
@@ -2359,7 +2359,7 @@ const book = {
             "text": "After a reload the window asks for status. It follows a replacement ID, or returns Home once no work remains. The original caller still waits for the actual suggestion.",
             "snippet": {
               "file": "desktop/src/edit.ts",
-              "line": 161,
+              "line": 165,
               "code": "      const state = await api.editStatus()\n      if (current !== root.firstElementChild) return\n      if (!state) { done?.(id); return }\n      if (state.editId !== id) {\n        if (done) reconnect(root, state, done)\n        return\n      }\n      controls.update(state)"
             }
           },
@@ -2380,7 +2380,7 @@ const book = {
       "what": "Gauge marks removed and inserted lines and displays the result as ungraded text. Copy suggestion copies the entire replacement. Discard returns to Coding.",
       "snippet": {
         "file": "desktop/src/edit.ts",
-        "line": 51,
+        "line": 55,
         "code": "    const line = document.createElement(mark)\n    line.textContent = lines.map(s => prefix + s).join('\\n') + '\\n'\n    result.append(line)\n  }\n  add(left.slice(0,start), 'span', '  ')\n  add(left.slice(start,left.length-end), 'del', '− ')\n  add(right.slice(start,right.length-end), 'ins', '+ ')"
       },
       "note": "For the example, check that [0, false, \"\", null, undefined] becomes [0, false, \"\"]. Run your own checks before keeping an edit.",

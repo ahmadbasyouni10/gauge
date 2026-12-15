@@ -11,9 +11,13 @@ const example: Snippet = {
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
 
+function pairLabel(row: Pairing) {
+  return `${esc(row.title)} ${esc(row.quant)} · ${esc(row.client.title)}`
+}
+
 function heading(row: Pairing) {
   return `<button class="link" data-action="coding">${icon('back')}Coding</button>
-    <p class="kicker">${esc(row.title)} ${esc(row.quant)} · ${esc(row.client.title)}</p>`
+    <p class="kicker">${pairLabel(row)}</p>`
 }
 
 function form(c: Comparison): string {
@@ -105,9 +109,9 @@ const steps = {
   editing: ['Preparing a change','The coding tool has up to three minutes to work on a temporary copy.'],
 } as const
 
-function waiting(root: HTMLElement, cancel: () => void, stopping = false) {
+function waiting(root: HTMLElement, cancel: () => void, stopping = false, row?: Pairing) {
   root.innerHTML = `<section class="focus">
-    <p class="kicker">Local coding tool</p>
+    <p class="kicker">${row ? pairLabel(row) : 'Local coding tool'}</p>
     <h1 class="stage">${steps.checking[0]}</h1>
     <p class="reason edit-step" role="status">${steps.checking[1]}</p>
     <button class="secondary" type="button">Cancel edit</button></section>`
@@ -218,7 +222,7 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
     const controls = waiting(root, () => {
       cancelled = true
       if (id) void api.stopEdit(id).then(controls.confirm, controls.failed)
-    })
+    },false,row)
     const retry = (message: string) => editor(root,c,done,snippet,{message,cancelled})
     try {
       id = await api.reserveEdit()

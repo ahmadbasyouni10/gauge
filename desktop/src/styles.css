@@ -125,6 +125,7 @@ nav { gap: 24px }
 .preferences { display: grid; gap: 8px; justify-items: start }
 .preferences p { margin-top: 4px }
 .preferences h2 { font-size: 16px; letter-spacing: -.02em }
+.sheet-head small { display: inline-block; color: var(--soft); font: var(--mono); letter-spacing: normal }
 .segments { display: flex; align-items: center; max-width: 100%; border: 1px solid var(--line); border-radius: var(--medium); padding: 4px; gap: 4px }
 .segments button { color: var(--soft); padding: 0 16px; font-size: 13px }
 .segments button[aria-pressed="true"] { color: var(--ink); background: var(--raised) }

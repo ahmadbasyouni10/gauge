@@ -4,9 +4,9 @@ import { icon } from './icons.js'
 import { blocked, device, duration, esc, number, rate, size, time, writing } from './format.js'
 import type { Home, Level, Run } from './types.js'
 
-export function sheet(title: string, body: string) {
+export function sheet(title: string, body: string, format?: string) {
   const dialog = document.querySelector<HTMLDialogElement>('#sheet')!
-  dialog.innerHTML = `<div class="sheet-head"><h2 id="heading" tabindex="-1">${esc(title)}</h2>
+  dialog.innerHTML = `<div class="sheet-head"><h2 id="heading" tabindex="-1">${esc(title)}${format ? ` <small>${esc(format)}</small>` : ''}</h2>
     <button class="icon-only" data-action="close" aria-label="Close">${icon('close')}</button></div>
     <div class="sheet-body">${body}</div>`
   if (!dialog.open) dialog.showModal()
@@ -124,5 +124,5 @@ export function record(r: Run, comparison?: Home, canReview = false) {
       ['Expert layers on CPU', r.cpuExperts === null ? 'Not recorded' : String(r.cpuExperts)],
       ['Threads', String(r.threads)], ['Cache', r.cache], ['Conversation limit', r.context ? number(r.context) : 'Not recorded'],
     ])}
-    <details><summary>SHA-256 by file</summary><p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`)
+    <details><summary>SHA-256 by file</summary><p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`,r.quant)
 }

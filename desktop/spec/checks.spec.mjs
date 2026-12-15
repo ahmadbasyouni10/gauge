@@ -485,6 +485,7 @@ test('a different unproven file is a next test and history can recover a known f
   await capture('next-chat-test')
   await page.getByRole('button',{name:'Review past tests'}).click()
   await page.locator('.history button').first().click()
+  assert.equal(await page.locator('.sheet-head small').textContent(),known.quant)
   await capture('review-record')
   await page.evaluate(setup => { window.data.setup = setup }, saved)
   await action('review').click()
@@ -497,6 +498,7 @@ test('a different unproven file is a next test and history can recover a known f
   assert.equal(commands.filter(c=>c.name==='start').length,0)
   assert.equal(await action('chat').count(),1)
   assert.match(await page.locator('.evidence').innerText(),/Cooked/)
+  assert.ok((await page.locator('.decision .kicker').textContent()).includes(known.quant))
   await capture('review-return')
 })
 

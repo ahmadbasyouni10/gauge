@@ -320,6 +320,7 @@ const proposal = (text, status='complete') => ({pair,suggestion:{text,status,cal
 
 test('edit progress follows the real reservation and a stop overrides late phases', async t => {
   const {page,submit,cancel,capture,reply} = await editor(t)
+  const pairing = await page.locator('.editor .kicker').textContent()
   await submit.click()
   await page.getByRole('heading',{name:'Checking the setup'}).waitFor()
   await page.evaluate(()=>{window.pendingEdit={editId:'edit-stage',phase:'verifying',stopping:false}})
@@ -330,6 +331,7 @@ test('edit progress follows the real reservation and a stop overrides late phase
   ]) {
     await page.evaluate(value=>{window.pendingEdit.phase=value},phase)
     await page.getByRole('heading',{name}).waitFor()
+    assert.equal(await page.locator('.focus .kicker').textContent(),pairing)
     positions.push((await cancel.boundingBox()).y)
     assert.equal(await cancel.evaluate(b=>b===document.activeElement),true)
     await capture('coding-'+phase)
