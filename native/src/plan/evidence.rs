@@ -1,9 +1,103 @@
 //! Compare fit before correctness, then apply the requested preference.
 //! A speed measurement cannot override a known failure.
-use super::{Machine, Priority, Run, Setup, adapter};
-use std::{cmp::Ordering, collections::HashMap};
+use super::{History, Machine, Priority, Run, Setup, adapter};
+use crate::verdict::{
+    Grade, MIN_RATE, OUTPUT, Reason, WRITING, chat, complete_sample, placement_matches,
+};
+use anyhow::Result;
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, HashMap},
+};
 
-const WRITING: &str = "llama-server · writing v1";
+/// Simulations and study quotes supply rows directly. Only a saved history
+/// can have checks beyond the visible page.
+pub(crate) trait Source {
+    fn page(self, older: impl FnMut(Run)) -> Result<Vec<Run>>;
+}
+
+impl Source for &History {
+    fn page(self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
+        self.for_plan(older)
+    }
+}
+
+impl Source for Vec<Run> {
+    fn page(self, _: impl FnMut(Run)) -> Result<Vec<Run>> {
+        Ok(self)
+    }
+}
+
+pub(super) fn read(
+    source: impl Source,
+    machine: &Machine,
+    plans: &[Setup],
+    required: u32,
+) -> Result<(Vec<Run>, HashMap<String, Run>)> {
+    let setups: HashMap<_, _> = plans.iter().map(|s| (s.model.identity(), s)).collect();
+    let mut answers = HashMap::<_, Answers>::new();
+    let mut inspect = |r: &Run| {
+        if !r.checks.is_empty()
+            && let Some(s) = setups.get(&r.identity)
+            && r.on(machine)
+            && same_setup(r, s)
+        {
+            answers.entry(&s.model.id).or_default().record(r);
+        }
+    };
+    let recent = source.page(|r| inspect(&r))?;
+    recent.iter().for_each(inspect);
+    let decisive = answers
+        .into_iter()
+        .filter_map(|(id, trials)| trials.decisive(required).map(|r| (id.clone(), r)))
+        .collect();
+    Ok((recent, decisive))
+}
+
+// At each depth only its latest graded attempt can still matter. A later
+// pass that covers this attempt also covers every earlier one at this depth.
+#[derive(Default)]
+struct Answers(BTreeMap<u32, (bool, Run)>);
+
+impl Answers {
+    fn record(&mut self, r: &Run) {
+        let v = chat(r);
+        if v.grade == Grade::Ungraded {
+            return;
+        }
+        let failed = v.reason == Reason::Failed;
+        if self
+            .0
+            .get(&v.expected)
+            .is_none_or(|(was_failed, old)| (r.at, failed, &r.id) > (old.at, *was_failed, &old.id))
+        {
+            let mut proof = r.clone();
+            proof.verdict = Some(v);
+            self.0.insert(v.expected, (failed, proof));
+        }
+    }
+
+    fn decisive(self, required: u32) -> Option<Run> {
+        let mut latest_pass_at = None;
+        let mut preferred = None;
+        for (count, (failed, run)) in self.0.into_iter().rev() {
+            if failed {
+                // Only a strictly newer pass at this depth or deeper clears it.
+                if latest_pass_at.is_none_or(|at| at <= run.at) {
+                    return Some(run);
+                }
+            } else if latest_pass_at.is_none_or(|at| at < run.at) {
+                latest_pass_at = Some(run.at);
+                // A newer, shorter pass can clear shallower failures without
+                // replacing the best evidence for the requested questions.
+                if preferred.is_none() || count >= required {
+                    preferred = Some(run);
+                }
+            }
+        }
+        preferred
+    }
+}
 
 pub(super) struct Archive<'a>(HashMap<&'a str, Vec<&'a Run>>);
 
@@ -29,41 +123,40 @@ impl<'a> Archive<'a> {
             .into_iter()
             .flatten()
             .copied()
-            .filter(move |r| r.apps == apps && r.output == 128 && same_setup(r, setup))
+            .filter(move |r| r.apps == apps && complete_sample(r) && same_setup(r, setup))
     }
 
-    pub(super) fn for_setup(&self, s: &mut Setup, apps: &[String]) -> Evidence {
-        let Some(runs) = self.0.get(s.model.identity().as_str()) else {
-            return Evidence::default();
-        };
-        // A speed-only run must not erase a previous failure on the same setup.
+    pub(super) fn for_setup(
+        &self,
+        s: &mut Setup,
+        apps: &[String],
+        proof: Option<&Run>,
+        required: u32,
+    ) -> Evidence {
+        let runs = self
+            .0
+            .get(s.model.identity().as_str())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
         let exact = self.matches(s, apps).max_by_key(|r| r.at);
         let rate = exact.map_or(0.0, |r| r.decode);
         let last = exact
+            .or_else(|| matching.filter(|r| complete_sample(r)).max_by_key(|r| r.at))
+            .or(proof)
             .or_else(|| {
-                matching
-                    .clone()
-                    .filter(|r| r.output == 128)
-                    .max_by_key(|r| r.at)
+                runs.iter()
+                    .copied()
+                    .max_by_key(|r| (r.output == OUTPUT, r.at))
             })
-            .or_else(|| runs.iter().copied().max_by_key(|r| (r.output == 128, r.at)))
             .cloned();
-        let checks = match matching
-            .filter(|r| !r.checks.is_empty())
-            .max_by_key(|r| r.at)
-        {
+        let checks = match proof.and_then(|r| r.verdict) {
+            Some(v) if v.reason == Reason::Failed => Checks::Failed,
+            Some(v) => Checks::Passed(v.expected.min(required)),
             None => Checks::Unknown,
-            Some(run) => {
-                s.check_run_id = Some(run.id.clone());
-                s.failed_checks = run.checks.iter().any(|c| !c.passed);
-                if s.failed_checks {
-                    Checks::Failed
-                } else {
-                    Checks::Passed
-                }
-            }
         };
+        s.failed_checks = checks == Checks::Failed;
+        s.check_run_id = proof.map(|r| r.id.clone());
         s.last = last;
         Evidence { checks, rate }
     }
@@ -71,7 +164,7 @@ impl<'a> Archive<'a> {
 
 fn same_setup(r: &Run, s: &Setup) -> bool {
     r.method == WRITING
-        && r.reported_layers.is_none_or(|n| n == s.layers)
+        && placement_matches(r)
         && r.backend == s.backend
         && r.build == s.runtime_id
         && r.gpu
@@ -85,18 +178,27 @@ fn same_setup(r: &Run, s: &Setup) -> bool {
         && r.quant == s.model.quant
 }
 
-#[derive(Default, PartialOrd, Ord, PartialEq, Eq)]
+#[derive(PartialOrd, Ord, PartialEq, Eq)]
 enum Checks {
     Failed,
-    #[default]
     Unknown,
-    Passed,
+    // Extra questions confer no advantage once both setups cover the choice.
+    Passed(u32),
 }
 
-#[derive(Default)]
 pub(super) struct Evidence {
     checks: Checks,
     rate: f64,
+}
+
+impl Evidence {
+    fn too_slow(&self) -> bool {
+        self.rate > 0.0 && self.rate < MIN_RATE
+    }
+
+    fn viable(&self) -> bool {
+        self.checks != Checks::Failed && !self.too_slow()
+    }
 }
 
 pub(super) struct Candidate {
@@ -132,6 +234,10 @@ impl Candidate {
         }
     }
 
+    pub(super) fn ruled_out(&self) -> bool {
+        self.setup.blocked.is_none() && !self.evidence.viable()
+    }
+
     pub(super) fn compare(&self, other: &Self, priority: &Priority) -> Ordering {
         let a = &self.setup;
         let b = &other.setup;
@@ -141,6 +247,7 @@ impl Candidate {
         a.blocked
             .is_none()
             .cmp(&b.blocked.is_none())
+            .then_with(|| self.evidence.viable().cmp(&other.evidence.viable()))
             .then_with(|| self.evidence.checks.cmp(&other.evidence.checks))
             .then(self.loading_room.cmp(&other.loading_room))
             .then_with(|| match priority {
@@ -174,8 +281,8 @@ impl Candidate {
             .then(
                 a.last
                     .as_ref()
-                    .is_some_and(|r| r.output == 128)
-                    .cmp(&b.last.as_ref().is_some_and(|r| r.output == 128)),
+                    .is_some_and(|r| r.output == OUTPUT)
+                    .cmp(&b.last.as_ref().is_some_and(|r| r.output == OUTPUT)),
             )
             .then(self.room.cmp(&other.room))
             .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))

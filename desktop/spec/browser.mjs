@@ -50,6 +50,7 @@ export async function open(browser, options = {}) {
           return structuredClone({...home, choices: args.choices})
         }
         case 'rendered': return args.completed ? null : options.smoke ?? null
+        case 'edit_status': return window.pendingEdit ?? null
         case 'sample': return structuredClone(home.machine)
         case 'simulate': {
           if (!options.simulated) throw new Error('No simulation fixture')
@@ -69,7 +70,7 @@ export async function open(browser, options = {}) {
         case 'status':
           if (window.disconnected) throw new Error('Transport stopped')
           return structuredClone(window.stage)
-        case 'send': window.stage = {stage: 'ready', output: args.text}; return
+        case 'send': window.stage = {stage: 'ready', output: args.text, replyId: args.replyId}; return
         case 'choose_folder': return {added:0, duplicates:1, skipped:0}
         default: throw new Error('Unexpected command ' + name)
       }
@@ -78,6 +79,10 @@ export async function open(browser, options = {}) {
   await page.goto('http://gauge.local/')
   if (options.smoke === 'display') await page.locator('.inspector[data-live=true]').waitFor()
   else if (options.smoke === 'trial') await page.locator('[data-action=cancel]').waitFor()
+  else if (options.smoke === 'defaultTrial') {
+    // The automatic trial can leave Home before the test can observe it.
+    await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'||(c.name==='rendered'&&c.args.completed)))
+  }
   else if (!options.hold && !options.error && !options.initial) await page.locator('.decision').waitFor()
   await page.evaluate(() => document.fonts.ready)
   const action = name => page.locator(`[data-action="${name}"]`).first()

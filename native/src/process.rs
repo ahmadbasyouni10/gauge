@@ -16,13 +16,17 @@ pub fn listen() -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn interruption() -> &'static AtomicBool {
+    &INTERRUPTED
+}
+
 pub fn check_cancel() -> Result<()> {
     ensure!(!INTERRUPTED.load(Ordering::Relaxed), "cancelled");
     Ok(())
 }
 
 // Drain after the limit too. A child blocked on a full pipe cannot exit normally.
-fn collect(mut stdout: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
+pub(crate) fn collect(mut stdout: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     stdout
         .by_ref()

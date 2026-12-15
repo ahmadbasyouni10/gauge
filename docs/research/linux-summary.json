@@ -1,0 +1,228 @@
+{
+  "dateUtc": "2026-12-15",
+  "gauge": {
+    "revision": "4d2c145e3d102ba5d25c30d63cd7e01c434b4129",
+    "linuxExeSha256": "3add73dd788ea5a9b73fdf78eae5773fe356bf243e9d520409c52425333f0a21",
+    "recipeSha256": "7c3a3bb875c00057c0b9640200a1a48944f4d992c6e36db743340ca3b09bd642",
+    "protocolSha256": "cb80208cf2e7a687e859a186a0dc3d119a46ab9f1590a6ff500455101a1528d7",
+    "bootstrapSha256": "c44597d32f17c0d845555c2aa25a30d346dcf0d6aff1b0430aca4b55cbc7717c"
+  },
+  "hardware": {
+    "environment": "Ubuntu 26.04.1 LTS x86_64 under WSL2",
+    "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+    "usableRamBytes": 16301027328,
+    "gpu": "NVIDIA GeForce RTX 3060",
+    "vramBytes": 12884901888,
+    "driver": "621.24",
+    "guestApps": []
+  },
+  "runtime": {
+    "build": "b13171-linux-cuda",
+    "cuda": "12.8",
+    "llamaArchiveSha256": "cf3216ad10c759152cefae78fd99ed06c3463a0fbe0ca90d03acf237cf666742",
+    "cudaRuntimeArchiveSha256": "ae71fc04fd352174d58f64280ffec8fef0b082e78abab54cf32b711581878699",
+    "device": "CUDA0",
+    "threads": 8,
+    "context": 16384,
+    "cache": "q8_0",
+    "slots": 1,
+    "reasoning": false,
+    "flashAttention": true,
+    "workingSetMiB": null
+  },
+  "clients": {
+    "opencode": "1.19.6",
+    "aider": "0.86.2",
+    "node": "24.24.0",
+    "python": "3.12.16"
+  },
+  "policy": {
+    "rounds": 2,
+    "temperature": 0,
+    "seed": 42,
+    "maxCalls": 8,
+    "maxGeneratedTokens": 2048,
+    "maxSeconds": 180
+  },
+  "models": [
+    {
+      "id": "q35-9",
+      "title": "Qwen3.5 9B",
+      "quant": "Q4_K_M",
+      "gpuLayers": 33,
+      "cpuExpertLayers": 0,
+      "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "sha256": [
+        "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+      ]
+    },
+    {
+      "id": "q35-4",
+      "title": "Qwen3.5 4B",
+      "quant": "Q4_K_M",
+      "gpuLayers": 33,
+      "cpuExpertLayers": 0,
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "sha256": [
+        "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+      ]
+    },
+    {
+      "id": "q35-9-q5_k_m",
+      "title": "Qwen3.5 9B",
+      "quant": "Q5_K_M",
+      "gpuLayers": 33,
+      "cpuExpertLayers": 0,
+      "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "sha256": [
+        "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c"
+      ]
+    },
+    {
+      "id": "gemma4-e4",
+      "title": "Gemma 4 E4B",
+      "quant": "Q4_K_M",
+      "gpuLayers": 43,
+      "cpuExpertLayers": 0,
+      "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+      "sha256": [
+        "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "intervals",
+      "public": 3,
+      "heldOut": 5,
+      "sha256": "26751afaa64178b264018c32c79bb50a84a4cb25672b394d6c495790a8bdc486"
+    },
+    {
+      "id": "lru",
+      "public": 3,
+      "heldOut": 6,
+      "sha256": "97aa9ea6d3005557ec7380740436965b0487b5bf089d52f8781348acabad88bd"
+    },
+    {
+      "id": "pages",
+      "public": 3,
+      "heldOut": 7,
+      "sha256": "7a9bdd3640385d9c89376c6bcba6c91bda0c936911a553b354e676b111e1688a"
+    },
+    {
+      "id": "pool",
+      "public": 3,
+      "heldOut": 6,
+      "sha256": "25722e4088519258a970f3ee4aac880972de77cdb3ddcc474d7a3d80973eef48"
+    },
+    {
+      "id": "csv",
+      "public": 3,
+      "heldOut": 6,
+      "sha256": "2a7a673a4a72f54c90ec5233688f4706a10550c3ca3be23c85aa450014cd44da"
+    }
+  ],
+  "observations": {
+    "samples": 1199,
+    "missed": 0,
+    "minAvailableRamBytes": 13628989440,
+    "peakDeviceVramBytes": 7850643456,
+    "peakTemperatureC": 70
+  },
+  "attemptFields": [
+    "submission",
+    "publicPassed",
+    "heldOutPassed",
+    "wallMs"
+  ],
+  "results": [
+    {
+      "model": "q35-9",
+      "client": "opencode",
+      "attempts": {
+        "intervals": [["changed", 3, 5, 12324], ["changed", 3, 5, 12189]],
+        "lru": [["changed", 3, 5, 37557], ["changed", 3, 5, 37522]],
+        "pages": [["changed", 3, 3, 40596], ["changed", 3, 3, 40692]],
+        "pool": [["budget", null, null, 44459], ["budget", null, null, 44526]],
+        "csv": [["budget", null, null, 43598], ["budget", null, null, 43543]]
+      }
+    },
+    {
+      "model": "q35-9",
+      "client": "aider",
+      "attempts": {
+        "intervals": [["changed", 3, 3, 8598], ["changed", 3, 3, 8454]],
+        "lru": [["changed", 2, 2, 11108], ["changed", 2, 2, 11180]],
+        "pages": [["changed", 2, 5, 16042], ["changed", 2, 5, 15263]],
+        "pool": [["changed", 3, 4, 15022], ["changed", 3, 4, 13613]],
+        "csv": [["changed", 1, 3, 40248], ["changed", 1, 3, 40398]]
+      }
+    },
+    {
+      "model": "q35-4",
+      "client": "opencode",
+      "attempts": {
+        "intervals": [["changed", 3, 4, 7919], ["changed", 3, 4, 8121]],
+        "lru": [["changed", 1, 0, 10015], ["changed", 1, 0, 10077]],
+        "pages": [["changed", 2, 4, 9809], ["changed", 2, 4, 9612]],
+        "pool": [["changed", 2, 2, 21300], ["changed", 2, 2, 21321]],
+        "csv": [["changed", 0, 2, 24819], ["changed", 0, 2, 24951]]
+      }
+    },
+    {
+      "model": "q35-4",
+      "client": "aider",
+      "attempts": {
+        "intervals": [["changed", 0, 1, 5173], ["changed", 0, 1, 5639]],
+        "lru": [["changed", 1, 5, 10980], ["changed", 1, 5, 11178]],
+        "pages": [["changed", 2, 5, 10931], ["changed", 2, 4, 7024]],
+        "pool": [["changed", 0, 0, 7246], ["changed", 0, 0, 7185]],
+        "csv": [["changed", 1, 1, 10809], ["changed", 1, 1, 10369]]
+      }
+    },
+    {
+      "model": "q35-9-q5_k_m",
+      "client": "opencode",
+      "attempts": {
+        "intervals": [["changed", 3, 4, 13102], ["changed", 3, 4, 12799]],
+        "lru": [["changed", 2, 2, 21729], ["changed", 2, 2, 21867]],
+        "pages": [["changed", 3, 6, 26083], ["changed", 3, 6, 26330]],
+        "pool": [["budget", null, null, 48946], ["budget", null, null, 48987]],
+        "csv": [["budget", null, null, 48469], ["budget", null, null, 48432]]
+      }
+    },
+    {
+      "model": "q35-9-q5_k_m",
+      "client": "aider",
+      "attempts": {
+        "intervals": [["changed", 3, 3, 7936], ["changed", 3, 3, 7919]],
+        "lru": [["changed", 3, 5, 12862], ["changed", 3, 5, 12840]],
+        "pages": [["changed", 2, 5, 17897], ["changed", 2, 5, 17947]],
+        "pool": [["truncated", null, null, 46648], ["truncated", null, null, 46870]],
+        "csv": [["truncated", null, null, 47072], ["truncated", null, null, 46721]]
+      }
+    },
+    {
+      "model": "gemma4-e4",
+      "client": "opencode",
+      "attempts": {
+        "intervals": [["changed", 3, 2, 8164], ["changed", 3, 2, 8179]],
+        "lru": [["syntaxError", null, null, 10594], ["syntaxError", null, null, 10644]],
+        "pages": [["unchanged", 1, 2, 3161], ["unchanged", 1, 2, 3024]],
+        "pool": [["changed", 3, 4, 9904], ["changed", 3, 4, 10000]],
+        "csv": [["changed", 2, 3, 13415], ["changed", 2, 3, 13287]]
+      }
+    },
+    {
+      "model": "gemma4-e4",
+      "client": "aider",
+      "attempts": {
+        "intervals": [["changed", 3, 5, 13051], ["changed", 3, 5, 12058]],
+        "lru": [["changed", 3, 6, 11513], ["changed", 3, 6, 11513]],
+        "pages": [["changed", 3, 6, 10206], ["changed", 3, 6, 10206]],
+        "pool": [["changed", 2, 2, 8598], ["changed", 2, 2, 8524]],
+        "csv": [["budget", null, null, 33584], ["budget", null, null, 33217]]
+      }
+    }
+  ]
+}

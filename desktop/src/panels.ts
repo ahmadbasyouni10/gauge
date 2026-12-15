@@ -1,11 +1,12 @@
-import { changes, estimate, memoryObservation, sampleWarning } from './prediction.js'
+import { checkList, grades, totals } from './results.js'
+import { changes, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { blocked, device, duration, esc, number, size, time, writing } from './format.js'
-import type { Home, Run } from './types.js'
+import { blocked, device, duration, esc, number, rate, size, time, writing } from './format.js'
+import type { Home, Level, Run } from './types.js'
 
-export function sheet(title: string, body: string) {
+export function sheet(title: string, body: string, format?: string) {
   const dialog = document.querySelector<HTMLDialogElement>('#sheet')!
-  dialog.innerHTML = `<div class="sheet-head"><h2 id="heading" tabindex="-1">${esc(title)}</h2>
+  dialog.innerHTML = `<div class="sheet-head"><h2 id="heading" tabindex="-1">${esc(title)}${format ? ` <small>${esc(format)}</small>` : ''}</h2>
     <button class="icon-only" data-action="close" aria-label="Close">${icon('close')}</button></div>
     <div class="sheet-body">${body}</div>`
   if (!dialog.open) dialog.showModal()
@@ -14,6 +15,24 @@ export function sheet(title: string, body: string) {
 }
 export function rows(entries: [string, string][]) {
   return `<dl>${entries.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`
+}
+
+export function levels(h: Home) {
+  const transfer = h.setup.modelBytes + h.setup.runtimeBytes > 0
+  const list = Object.keys(tests) as Level[]
+  sheet('Choose a test', `<p>Each test times a short reply, then checks the answers below. Choosing one updates the estimate on Home.</p>
+    <div class="levels">${list.map(level => {
+      const t = tests[level]
+      const selected = level === h.choices.level
+      return `<button class="depth" data-action="level" data-value="${level}" aria-pressed="${selected}">
+        <strong>${t.title} · ${t.count} checks${selected ? icon('check') : ''}</strong><span>${estimate(h.setup,level).short}</span>
+        <span>${t.detail}</span>
+      </button>`
+    }).join('')}</div>
+    <p>Times are estimates${transfer ? ' after download' : ''}. Testing stops early after two misses once the first three answers are in.</p>
+    <details><summary>How the time is estimated</summary>
+      ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level).basis)}</p>`).join('')}
+    </details>`)
 }
 
 export function details(h: Home) {
@@ -30,12 +49,12 @@ export function details(h: Home) {
     <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
     ${rows([
       ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
-      ['Runtime', 'llama.cpp · ' + s.runtimeId], ['Chat', 'Built into Gauge'],
+      ['Runtime', s.bundledCpu ? 'llama.cpp · Included CPU engine' : 'llama.cpp · ' + s.runtimeId], ['Chat', 'Built into Gauge'],
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
     ])}
-    <h3>Time to test</h3><p>${esc(estimate(s).short)}${transfer ? ' after the download' : ''}</p>
-    <details><summary>How we estimated this</summary><p>${esc(estimate(s).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
+    <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level).short)}${transfer ? ' after the download' : ''}</p>
+    <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Space to run</h3><p>Estimated from file size and conversation length. ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
@@ -44,7 +63,8 @@ export function details(h: Home) {
       ['Free disk needed', size(s.diskNeeded)], ['Download', transfer ? size(transfer) : 'None'],
     ])}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
-    ${s.installed && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
+    ${s.bundledCpu && s.runtimeId ? `<details><summary>CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
+    ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
       <p>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>
@@ -61,32 +81,41 @@ export function details(h: Home) {
 export function history(h: Home) {
   const results = h.history.length ? `<p>Completed tests saved here. Open a row to check its hardware, file, settings and date.</p>
     <div class="history">${h.history.map(r => `<button data-action="record" data-id="${esc(r.id)}">
-      <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${number(r.depth)} prior tokens</small></span>
-      <strong>${number(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`
+      <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${r.verdict && r.checkLevel ? grades[r.verdict.grade]+` · ${tests[r.checkLevel].title}` : number(r.depth)+` prior tokens`}</small></span>
+      <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`
     : '<h3>Nothing on the stove.</h3><p>Your first completed test will appear here. Results stay on this computer.</p>'
   sheet('Test history', `<button class="link" data-action="results">Import earlier Gauge results ${icon('next')}</button>
     <p role="status" class="folder-status"></p>${results}`)
 }
 
-export function record(r: Run, comparison?: Home) {
+export function record(r: Run, comparison?: Home, canReview = false) {
   const compare = comparison ? changes(comparison.setup, r) : []
   const observed = memoryObservation(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     </div>
+    ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">Choose this file on Home ${icon('next')}</button>
+      <p>Gauge will check the fit and download size again before you decide.</p>` : ''}
     ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
     <p>Measured ${time(r.at)} with ${esc(r.method)}. ${sampleWarning(r) ?? `At that speed, writing 500 tokens would take about ${writing(r)}, after loading and reading the prompt.`}</p>
+    <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
+    ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${totals(r)}${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
+    ${checkList(r)}
+    ${r.checkLevel ? `<details><summary>How the verdict works</summary>
+      <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
+      <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
+      <p>The test uses temperature 0, seed 123 and no prompt reuse. Chat uses temperature 0.3, reuses the conversation and writes up to 768 tokens per reply.</p>
+      <p>These are small chat tasks. They don’t measure coding skill. A token is a piece of text, sometimes part of a word.</p>
+      </details>` : ''}
+    <h3>Timing</h3>
     ${rows([
-      ['Writing', number(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
+      ['Writing', rate(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
-      ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU temperature at finish' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
+      ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU after writing' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
     ])}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
-    <h3>Correctness</h3>
-    ${r.checks.length ? rows(r.checks.map(c => [c.name, c.passed ? 'Passed' : 'Failed · ' + c.detail]))
-       : '<p>This test only measured speed. It tells you how quickly the model writes. Answer quality is unknown.</p>'}
     <h3>Measured setup</h3>
     ${rows([
       ['Processor', r.cpu], ['Graphics', r.gpu || 'CPU only'], ['Runtime', r.backend + ' · ' + r.build],
@@ -95,5 +124,5 @@ export function record(r: Run, comparison?: Home) {
       ['Expert layers on CPU', r.cpuExperts === null ? 'Not recorded' : String(r.cpuExperts)],
       ['Threads', String(r.threads)], ['Cache', r.cache], ['Conversation limit', r.context ? number(r.context) : 'Not recorded'],
     ])}
-    <details><summary>SHA-256 by file</summary><p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`)
+    <details><summary>SHA-256 by file</summary><p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`,r.quant)
 }

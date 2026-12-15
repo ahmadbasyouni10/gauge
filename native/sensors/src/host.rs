@@ -167,6 +167,9 @@ pub(super) fn apps() -> Vec<String> {
 // Only these constants may leave the process scan. Don't query paths,
 // command lines, window titles, environment variables, users or documents.
 fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> Vec<String> {
+    // Preserve that a second engine is present. The study controller owns
+    // one server, so deduplicating every engine would hide outside load.
+    let mut engine_seen = false;
     names
         .filter_map(|name| {
             let lower = name.as_ref().to_ascii_lowercase();
@@ -200,7 +203,11 @@ fn classes<S: AsRef<str>>(names: impl Iterator<Item = S>) -> Vec<String> {
                 | "ollama_llama_server"
                 | "lm studio"
                 | "lm-studio"
-                | "koboldcpp" => Some("inference"),
+                | "koboldcpp" => Some(if std::mem::replace(&mut engine_seen, true) {
+                    "another inference app"
+                } else {
+                    "inference"
+                }),
                 _ => None,
             }
         })
@@ -221,6 +228,21 @@ pub(super) fn busy(apps: &[String], gpus: &[Gpu]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_engine_is_visible_without_process_identifiers() {
+        let classes = classes(
+            [
+                "llama-server",
+                "ollama.exe",
+                "llama-server",
+                "chrome",
+                "CHROME",
+            ]
+            .into_iter(),
+        );
+        assert_eq!(classes, ["another inference app", "browser", "inference"]);
+    }
 
     #[test]
     fn classifies_games_but_never_exposes_unrecognized_names() {

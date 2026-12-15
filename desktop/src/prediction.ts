@@ -1,5 +1,5 @@
 import { findGpu, gib, memorySize, number, time } from './format.js'
-import type { Home, Machine, Run, Setup } from './types.js'
+import type { Home, Level, Machine, Run, Setup } from './types.js'
 
 // The planner owns the budget. A later sample can withdraw this exact offer
 // when the promised space is gone. Only a fresh plan can make another offer.
@@ -14,6 +14,7 @@ export function revisedBlock(h: Home, m: Machine): string | null {
     if (!adapter || (s.gpuNeeded && adapter.free == null)) return 'gpuUnknown'
     if (s.gpuNeeded + s.reserveGpu > (adapter.free ?? 0)) return 'gpu'
   }
+  if (h.machine.apps.length !== m.apps.length || h.machine.apps.some(app => !m.apps.includes(app))) return 'apps'
   if (m.diskAvailable == null) return s.modelBytes || s.runtimeBytes ? 'diskUnknown' : null
   if (s.diskNeeded > m.diskAvailable) return 'disk'
   return null
@@ -45,28 +46,41 @@ export function memoryObservation(r: Run): string | null {
 
 export function changes(s: Setup, r: Run): string[] {
   const differences: string[] = []
+  if (r.identity !== s.model.files.map(f => f.sha256).join('.')) differences.push('model file')
+  if (r.quant !== s.model.quant) differences.push('quantization')
   if (r.build !== s.runtimeId) differences.push('runtime')
   if (r.method !== 'llama-server · writing v1') differences.push('test method')
   if (r.cache !== s.cache) differences.push('cache format')
   if (r.context !== s.context) differences.push(r.context === null ? 'unknown conversation limit' : 'conversation limit')
   if (r.threads !== s.threads) differences.push('processor threads')
-  if (Math.min(r.layers, s.model.layers + 1) !== s.layers || r.cpuExperts !== s.cpuExperts) differences.push('layer split')
+  const requested = r.method === 'llama-bench' ? Math.min(r.layers, s.model.layers + 1) : r.layers
+  if (requested !== s.layers || r.cpuExperts !== s.cpuExperts) differences.push('layer split')
   if (r.gpu !== (s.gpu || '') || r.backend !== s.backend) differences.push('device')
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) differences.push('actual GPU placement')
   if (r.depth !== 0) differences.push('prior tokens')
   return differences
 }
 
-export function estimate(s: Setup): { short: string, basis: string } {
+export const tests = {
+  quick: {title: 'Quick', count: 3, tokens: 96, detail: 'Follow a conversation, obey instructions and return structured data.'},
+  standard: {title: 'Standard', count: 5, tokens: 224, detail: 'Also check a calculation and a request to use a tool. No tool runs.'},
+  deep: {title: 'Deep', count: 6, tokens: 256, detail: 'Add a longer document. The model must find two exact records in order.'},
+} as const
+
+export function estimate(s: Setup, level: Level = 'quick'): {short: string, basis: string} {
   const prior = s.last
-  if (prior?.elapsedMs && !sampleWarning(prior) && !changes(s, prior).length) {
+  const test = tests[level]
+  if (prior?.elapsedMs && prior.checkLevel === level && prior.checks.length === test.count &&
+      !sampleWarning(prior) && !changes(s, prior).length) {
     return {short: `About ${Math.max(1, Math.round(prior.elapsedMs/1000))} s`,
-      basis: `The same test took ${number(prior.elapsedMs/1000)} seconds on this computer on ${time(prior.at, true)}. That includes file checks, model startup and generation.`}
+      basis: `On ${time(prior.at, true)} this test took ${number(prior.elapsedMs/1000)} seconds here, including file checks, startup and all ${test.count} questions. Other apps can affect the time.`}
   }
   const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)
   const rate = s.gpu && s.layers > s.model.layers ? 15 : 3
   const setup = 15
-  const seconds = Math.ceil(bytes / gib / 0.25 + 128 / rate + setup)
+  const tokens = 128 + test.tokens
+  const prompt = level === 'deep' ? Math.min(16_384, s.context) : 0
+  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5))
   return {short: `Allow ${Math.ceil(seconds / 60)} min`,
-    basis: `Rough planning estimate before a timed test. Assumes 0.25 GiB/s to check and load the file, ${setup} seconds for startup and 128 tokens at ${rate} tokens/s. Your hardware may take longer.`}
+    basis: `Rough estimate assuming 0.25 GiB/s to read the file, ${setup} seconds for startup and up to ${tokens} output tokens at ${rate} tokens/s.${prompt ? ' Includes time to read up to '+number(prompt)+' extra tokens at '+number(rate*5)+' tokens/s.' : ''} It can take longer.`}
 }

@@ -11,6 +11,7 @@ mod stream;
 use anyhow::{Result, anyhow, ensure};
 use http::Endpoint;
 use launch::Diagnostics;
+pub use launch::select_device;
 use process::{Deadline, Owned};
 use serde_json::Value;
 use std::{
@@ -89,6 +90,7 @@ pub struct Server {
     child: Owned,
     endpoint: Endpoint,
     diagnostics: Diagnostics,
+    device: String,
 }
 
 // A monitor failure or callback panic must wake the worker before the
@@ -118,7 +120,7 @@ fn nonce() -> Result<String> {
 }
 
 pub fn start(spec: &Launch, cancel: &AtomicBool, progress: &dyn Fn(Event)) -> Result<Server> {
-    launch_server(spec, cancel, progress, false)
+    launch_server(spec, cancel, progress, false, None, None)
 }
 
 /// Request the loader's offload report for an instrumented writing test.
@@ -128,7 +130,21 @@ pub fn start_with_placement(
     cancel: &AtomicBool,
     progress: &dyn Fn(Event),
 ) -> Result<Server> {
-    launch_server(spec, cancel, progress, true)
+    launch_server(spec, cancel, progress, true, None, None)
+}
+
+/// Optional per-process Windows working set limit, in bytes. Applied before
+/// the first instruction. This does not limit commit size or device memory.
+/// Check study conditions on the caller thread throughout startup. An error
+/// stops the owned server before returning to the caller.
+pub fn start_study(
+    spec: &Launch,
+    cancel: &AtomicBool,
+    resident: Option<usize>,
+    progress: &dyn Fn(Event),
+    watch: &dyn Fn() -> Result<()>,
+) -> Result<Server> {
+    launch_server(spec, cancel, progress, true, resident, Some(watch))
 }
 
 fn launch_server(
@@ -136,21 +152,53 @@ fn launch_server(
     cancel: &AtomicBool,
     progress: &dyn Fn(Event),
     placement: bool,
+    resident: Option<usize>,
+    watch: Option<&dyn Fn() -> Result<()>>,
 ) -> Result<Server> {
     check_cancel(cancel)?;
     let key = nonce()?;
     let alias = format!("gauge-{}", nonce()?);
-    let mut cmd = launch::command(spec, cancel, &key, &alias, placement)?;
+    let (mut cmd, device) = launch::command(spec, cancel, &key, &alias, placement)?;
     check_cancel(cancel)?;
-    let mut child = Owned::launch(&mut cmd)?;
+    let child = Owned::server(&mut cmd, resident)?;
+    await_ready(child, device, key, alias, cancel, progress, watch)
+}
+
+fn await_ready(
+    mut child: Owned,
+    device: String,
+    key: String,
+    alias: String,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(Event),
+    watch: Option<&dyn Fn() -> Result<()>>,
+) -> Result<Server> {
     let diagnostics = Diagnostics::attach(&mut child)?;
-    let port = diagnostics.wait_for_port(&mut child, cancel, progress)?;
+    // A runtime may load silently before announcing a port or while the
+    // readiness stream is blocked. Keep a single cadence across both waits.
+    let mut next = Instant::now();
+    let mut check = || {
+        check_cancel(cancel)?;
+        if let Some(watch) = watch
+            && Instant::now() >= next
+        {
+            watch()?;
+            next = Instant::now() + Duration::from_millis(500);
+            check_cancel(cancel)?;
+        }
+        Ok(())
+    };
+    let port = diagnostics.wait_for_port(&mut child, &mut check, progress)?;
     let mut server = Server {
         child,
+        device,
         endpoint: Endpoint { port, key, alias },
         diagnostics,
     };
-    server.exchange(cancel, progress, 600, |endpoint, send| endpoint.ready(send))?;
+    let seconds = if cfg!(test) { 5 } else { 600 };
+    server.exchange(check, progress, seconds, |endpoint, send| {
+        endpoint.ready(send)
+    })?;
     Ok(server)
 }
 
@@ -165,9 +213,31 @@ impl Server {
     ) -> Result<Response> {
         check_cancel(cancel)?;
         let payload = self.endpoint.payload(request)?;
-        self.exchange(cancel, progress, 900, move |endpoint, send| {
-            endpoint.chat(payload, send)
-        })
+        self.exchange(
+            || check_cancel(cancel),
+            progress,
+            900,
+            move |endpoint, send| endpoint.chat(payload, send),
+        )
+    }
+
+    pub fn device(&self) -> &str {
+        &self.device
+    }
+
+    /// Only the local CLI can start this operator-supplied adapter. The
+    /// desktop never accepts a command or hands connection data to the UI.
+    pub fn study_adapter(
+        &self,
+        cmd: &mut std::process::Command,
+        mut request: Value,
+    ) -> Result<Owned> {
+        request["connection"] = serde_json::json!({
+            "port": self.endpoint.port,
+            "alias": self.endpoint.alias,
+            "key": self.endpoint.key,
+        });
+        Owned::with_input(cmd, &serde_json::to_vec(&request)?)
     }
 
     pub fn alive(&mut self) -> bool {
@@ -179,12 +249,12 @@ impl Server {
     // read. The bounded channel keeps slow callbacks from buffering a reply.
     fn exchange<T: Send>(
         &mut self,
-        cancel: &AtomicBool,
+        mut check: impl FnMut() -> Result<()>,
         progress: &dyn Fn(Event),
         seconds: u64,
         work: impl FnOnce(&Endpoint, &dyn Fn(Event)) -> Result<T> + Send,
     ) -> Result<T> {
-        check_cancel(cancel)?;
+        check()?;
         ensure!(self.alive(), "The local runtime has stopped.");
         let endpoint = &self.endpoint;
         let child = &mut self.child;
@@ -202,7 +272,7 @@ impl Server {
                 })
             })?;
             loop {
-                check_cancel(cancel)?;
+                check()?;
                 deadline.check()?;
                 diagnostics.poll(progress)?;
                 ensure!(
@@ -218,7 +288,7 @@ impl Server {
             let response = worker
                 .join()
                 .map_err(|_| anyhow!("Local request interrupted."))??;
-            check_cancel(cancel)?;
+            check()?;
             deadline.check()?;
             active.completed = true;
             Ok(response)

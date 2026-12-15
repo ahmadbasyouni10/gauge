@@ -12,6 +12,7 @@ use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    cell::Cell,
     fs::{File, OpenOptions},
     path::{Path, PathBuf},
     sync::{
@@ -35,15 +36,20 @@ pub enum Job {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Offer {
     choices: Choices,
+    apps: Vec<String>,
     model: String,
     identity: String,
     backend: String,
     gpu: Option<String>,
     layers: u32,
+    threads: u32,
     runtime: String,
     model_bytes: u64,
     runtime_bytes: u64,
     job: Job,
+    // Only the native timing harness can omit the user-facing checks.
+    #[serde(skip)]
+    speed_only: bool,
 }
 
 impl Offer {
@@ -51,16 +57,24 @@ impl Offer {
         let s = &h.setup;
         Self {
             choices: h.choices.clone(),
+            apps: h.machine.apps.clone(),
             model: s.model.id.clone(),
             identity: s.model.identity(),
             backend: s.backend.clone(),
             gpu: s.gpu.clone(),
             layers: s.layers,
+            threads: s.threads,
             runtime: s.runtime_id.clone(),
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
             job,
+            speed_only: false,
         }
+    }
+
+    pub fn speed_only(mut self) -> Self {
+        self.speed_only = true;
+        self
     }
 
     pub fn installed_test(&self, id: &str) -> bool {
@@ -70,7 +84,40 @@ impl Offer {
             && self.runtime_bytes == 0
     }
 
-    fn check(&self, h: &Home) -> Result<()> {
+    /// Bound the opt-in installed-app test before the worker sees the quote.
+    pub fn first_cpu_trial(&self) -> bool {
+        self.job == Job::Test
+            && self.choices == Choices::default()
+            && self.backend == "cpu"
+            && self.layers == 0
+            && self.gpu.is_none()
+            && (1..=6_000_000_000).contains(&self.model_bytes)
+            && self.runtime_bytes == 0
+            && self.runtime.starts_with("b13171-win-static-")
+    }
+
+    // The sensor returns distinct categories. Order alone cannot change the
+    // workload, but a new category can invalidate the speed comparison.
+    fn check_activity(&self, machine: &gauge_sensors::Machine) -> Result<()> {
+        ensure!(
+            !machine.unavailable,
+            "Gauge couldn’t check current activity. Check the setup again."
+        );
+        ensure!(
+            !machine.busy,
+            "A game or heavy graphics workload is running. Try again when it finishes."
+        );
+        ensure!(
+            self.apps.len() == machine.apps.len()
+                && machine.apps.iter().all(|app| self.apps.contains(app)),
+            "Open apps changed. Check the recommendation again."
+        );
+        Ok(())
+    }
+
+    /// Reject the initial quote before asking for transfer permission.
+    /// The worker checks it again with fresh resources before doing any work.
+    pub fn check(&self, h: &Home) -> Result<()> {
         let s = &h.setup;
         ensure!(
             s.model.id == self.model
@@ -78,18 +125,22 @@ impl Offer {
                 && s.backend == self.backend
                 && s.gpu == self.gpu
                 && s.layers == self.layers
+                && s.threads == self.threads
                 && s.runtime_id == self.runtime
                 && s.model_bytes <= self.model_bytes
                 && s.runtime_bytes <= self.runtime_bytes,
             "The available setup changed. Check the revised recommendation before starting."
         );
+        self.check_activity(&h.machine)?;
+        if let Some(block) = s.blocked.as_deref() {
+            if let Some(package) = plan::linux_package(block) {
+                bail!("Missing {block}. On Ubuntu, install {package} and check again.");
+            }
+            bail!("This setup is unavailable ({block}). Check the recommendation again.");
+        }
         ensure!(
-            !h.machine.busy,
-            "A game or heavy graphics workload is running. Try again when it finishes."
-        );
-        ensure!(
-            s.blocked.is_none(),
-            "Available memory or disk space changed. Check the recommendation again."
+            self.job != Job::Xray || !s.bundled_cpu,
+            "This CPU engine does not expose a forward-pass trace."
         );
         if self.job != Job::Test {
             ensure!(
@@ -113,6 +164,7 @@ pub enum Stage {
     Load,
     Prompt,
     Generate,
+    Check,
     Saving,
     Complete,
     Ready,
@@ -137,14 +189,19 @@ pub struct Status {
     pub job: Option<Job>,
     pub fraction: Option<f64>,
     pub output: String,
+    pub reply_id: Option<u32>,
+    pub truncated: bool,
+    pub retry_download: bool,
     pub run: Option<Run>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_failure: Option<Box<Run>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graph: Option<Arc<gauge_xray::Trace>>,
     pub error: Option<String>,
 }
 
 enum Outcome {
-    Measured(Box<Run>),
+    Measured(Box<Run>, Option<Box<Run>>),
     Graph(Arc<gauge_xray::Trace>),
     Closed,
 }
@@ -182,9 +239,10 @@ impl Progress {
         s.fraction = None;
         s.output.clear();
         match result {
-            Ok(Outcome::Measured(run)) => {
+            Ok(Outcome::Measured(run, earlier)) => {
                 s.stage = Stage::Complete;
                 s.run = Some(*run);
+                s.previous_failure = earlier;
             }
             _ if self.stopped() => s.stage = Stage::Cancelled,
             Ok(Outcome::Graph(graph)) => {
@@ -194,6 +252,8 @@ impl Progress {
             Ok(Outcome::Closed) => s.stage = Stage::Idle,
             Err(e) => {
                 s.stage = Stage::Failed;
+                s.retry_download =
+                    s.job == Some(Job::Test) && e.is::<gauge_acquire::TransferError>();
                 s.error = Some(e.to_string());
             }
         }
@@ -242,6 +302,7 @@ impl Controller {
                 state.stage = Stage::Stopping;
                 state.fraction = None;
                 state.output.clear();
+                state.truncated = false;
             }
         }
     }
@@ -253,7 +314,7 @@ impl Controller {
             .unwrap_or_default()
     }
 
-    pub fn send(&self, text: String) -> Result<()> {
+    pub fn send(&self, text: String, reply_id: u32) -> Result<()> {
         ensure!(
             !text.trim().is_empty() && text.chars().count() <= 4000,
             "Use a message of 1 to 4,000 characters."
@@ -265,11 +326,19 @@ impl Controller {
             state.stage == Stage::Ready,
             "Wait for the current reply to finish."
         );
+        ensure!(
+            reply_id > state.reply_id.unwrap_or_default(),
+            "This message has already been handled."
+        );
         t.messages
             .try_send(text)
             .map_err(|_| anyhow::anyhow!("Local chat has stopped."))?;
+        // The worker writes tokens under the same lock. A status read can
+        // never attribute text left over from an earlier turn to this one.
         state.stage = Stage::Reply;
         state.output.clear();
+        state.truncated = false;
+        state.reply_id = Some(reply_id);
         Ok(())
     }
 }
@@ -293,7 +362,15 @@ pub fn lease(root: &Path) -> Result<File> {
     Ok(lock)
 }
 
-fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
+pub(crate) fn installed_launch(lib: &Library, s: &Setup, cancel: &AtomicBool) -> Result<Launch> {
+    ensure!(
+        s.installed && s.model_bytes == 0 && s.runtime_bytes == 0,
+        "Install the verified model and runtime first."
+    );
+    files(lib, s, &Progress::default(), cancel)
+}
+
+fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<Launch> {
     p.check()?;
     p.stage(Stage::Runtime, None);
     let dir = if s.runtime_bytes == 0 {
@@ -301,11 +378,17 @@ fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
             .local_runtime
             .clone()
             .unwrap_or_else(|| lib.root.join("runtimes").join(&s.runtime_id));
-        validate_runtime(&path, &s.backend)
-            .context("The local runtime failed verification. Check the original installation.")?;
+        if s.bundled_cpu {
+            plan::bundled::validate(s, &path, cancel)
+                .context("The CPU engine failed verification. Reinstall Gauge before retrying.")?;
+        } else {
+            validate_runtime(&path, &s.backend).context(
+                "The local runtime failed verification. Check the original installation.",
+            )?;
+        }
         path
     } else {
-        ensure_runtime(&lib.root, &s.backend, &p.cancelled, &|done, total| {
+        ensure_runtime(&lib.root, &s.backend, cancel, &|done, total| {
             p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
         })?
     };
@@ -317,7 +400,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
         let progress = |done| Some((before + done) as f64 / total as f64);
         if s.installed {
             p.stage(Stage::Verify, progress(0));
-            let actual = hash_file(path, &p.cancelled, &|done, _| {
+            let actual = hash_file(path, cancel, &|done, _| {
                 p.stage(Stage::Verify, progress(done))
             })
             .context("Cannot read the model. Check that its folder is still available.")?;
@@ -332,7 +415,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
                 bytes: part.bytes,
                 sha256: part.sha256.clone(),
             };
-            ensure_file(&asset, path, &p.cancelled, &|done, _| {
+            ensure_file(&asset, path, cancel, &|done, _| {
                 if done == part.bytes {
                     p.stage(Stage::Verify, None)
                 } else {
@@ -369,14 +452,11 @@ fn execute(
     choices.selected = Some(offer.model.clone());
     let (h, library) = plan::build(root, &choices)?;
     offer.check(&h)?;
-    let launch = files(&library, &h.setup, p)?;
+    let launch = files(&library, &h.setup, p, &p.cancelled)?;
     p.check()?;
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
-    ensure!(
-        !m.busy,
-        "Graphics became busy while preparing the model. Try again when the other app finishes."
-    );
+    offer.check_activity(&m)?;
     let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));
     ensure!(
         check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,
@@ -395,9 +475,13 @@ fn execute(
         gauge_runner::start
     };
     let start = Instant::now();
+    let reported = Cell::new(None);
     let mut server = launch_server(&launch, &p.cancelled, &|event| {
         if let Some(record) = &recorder {
             record.event(&event);
+        }
+        if let Event::Placement { gpu_layers, .. } = event {
+            reported.set(Some(gpu_layers));
         }
         if let Event::Load(f) = event {
             p.stage(Stage::Load, Some(f))
@@ -409,6 +493,29 @@ fn execute(
         return Ok(Outcome::Closed);
     }
     let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;
+    // Placement is still evidence when an optional recording is missing.
+    run.reported_layers = reported.get().or(run.reported_layers);
+    // End the speed trace before asking the correctness questions. No
+    // generated answer or tool argument enters the replay or database.
+    if !offer.speed_only {
+        let level = choices.level;
+        let started = Instant::now();
+        run.checks = crate::checks::run(
+            &mut server,
+            level,
+            h.setup.context,
+            &p.cancelled,
+            &|done, total| {
+                p.stage(Stage::Check, Some(done as f64 / total as f64));
+            },
+        )
+        .context(
+            "The answer checks stopped before a score could be saved. Check the runtime and retry.",
+        )?;
+        run.check_ms = Some(started.elapsed().as_millis() as u64);
+        run.check_level = Some(level);
+        run.grade();
+    }
     drop(server);
     p.stage(Stage::Saving, None);
     p.check()?;
@@ -417,8 +524,23 @@ fn execute(
     }
     run.id = format!("local-{}-{}", run.at, &run.identity[..12]);
     let db = History::open(root)?;
-    ensure!(db.store(&run)?, "This result is already saved.");
-    Ok(Outcome::Measured(Box::new(run)))
+    ensure!(
+        db.store_observed(&run, reported.get())?,
+        "This result is already saved."
+    );
+    // Home may predate a CLI run. A shorter pass cannot repair a deeper
+    // failure, and a clock change can put a fresh pass before a saved miss.
+    let earlier = if run.verdict.is_some_and(|v| {
+        use crate::verdict::Grade;
+        matches!(v.grade, Grade::Cooking | Grade::Simmering)
+    }) {
+        plan::unresolved_failure(&db, &h)
+            .context("Saved this test but could not check it against earlier runs. Reopen Home.")?
+            .map(Box::new)
+    } else {
+        None
+    };
+    Ok(Outcome::Measured(Box::new(run), earlier))
 }
 
 const WRITING_PROMPT: &str = "Write a 300-word introduction to how a bicycle turns. Cover steering, leaning and tire grip. Write in complete sentences and begin directly with the explanation.";
@@ -441,7 +563,7 @@ fn measure(
     let answer = server.stream(
         json!({
             "messages": [{"role":"user", "content":WRITING_PROMPT}],
-            "temperature":0, "seed":123, "max_tokens":128, "cache_prompt":false,
+            "temperature":0, "seed":123, "max_tokens":crate::verdict::OUTPUT, "cache_prompt":false,
             "timings_per_token": recorder.is_some()
         }),
         &p.cancelled,
@@ -475,7 +597,7 @@ fn measure(
         identity: s.model.identity(),
         title: s.model.title.clone(),
         quant: s.model.quant.clone(),
-        method: "llama-server · writing v1".into(),
+        method: crate::verdict::WRITING.into(),
         build: s.runtime_id.clone(),
         cpu: machine.cpu,
         gpu,
@@ -501,6 +623,9 @@ fn measure(
         temperature,
         apps: machine.apps,
         checks: Vec::new(),
+        check_level: None,
+        check_ms: None,
+        verdict: None,
         has_trace: trace.is_some(),
         memory_change: trace.as_ref().and_then(|t| t.memory_change().measured()),
         reported_layers: trace.as_ref().and_then(|t| t.reported_layers()),
@@ -544,6 +669,7 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
                 }
             },
         )?;
+        p.lock().truncated = response.finish == "length";
         messages.push(json!({"role":"assistant","content":response.text}));
         idle = Instant::now();
         p.stage(Stage::Ready, None);
@@ -553,6 +679,23 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_failed_transfer_can_offer_a_same_quote_retry() {
+        let p = Progress::default();
+        p.lock().job = Some(Job::Test);
+        p.finish(Err(anyhow::anyhow!(gauge_acquire::TransferError::TimedOut)));
+        assert!(p.lock().retry_download);
+        p.finish(Err(anyhow::anyhow!(
+            "Download interrupted. Retry to resume."
+        )));
+        assert!(!p.lock().retry_download);
+        p.lock().job = Some(Job::Chat);
+        p.finish(Err(anyhow::anyhow!(
+            gauge_acquire::TransferError::Interrupted
+        )));
+        assert!(!p.lock().retry_download);
+    }
 
     #[test]
     fn a_cancelled_callback_cannot_publish_a_completed_graph() {
@@ -570,9 +713,47 @@ mod tests {
     fn fixture() -> Home {
         let temp = tempfile::tempdir().unwrap();
         let mut home = plan::build(temp.path(), &Choices::default()).unwrap().0;
+        home.machine.unavailable = false;
         home.machine.busy = false;
         home.setup.blocked = None;
         home
+    }
+
+    #[test]
+    fn every_job_checks_the_quoted_apps_before_transfer_and_again_before_loading() {
+        let mut h = fixture();
+        h.setup.installed = true;
+        h.setup.model_bytes = 0;
+        h.setup.runtime_bytes = 0;
+        h.setup.bundled_cpu = false;
+        let apps = vec!["browser".to_owned(), "voice chat".to_owned()];
+        h.machine.apps = apps.clone();
+        for offer in [
+            Offer::from_home(&h, Job::Test),
+            Offer::from_home(&h, Job::Test).speed_only(),
+            Offer::from_home(&h, Job::Chat),
+            Offer::from_home(&h, Job::Xray),
+        ] {
+            h.machine.apps = apps.clone();
+            h.machine.apps.reverse();
+            offer.check(&h).unwrap();
+            for changed in [
+                vec!["browser"],
+                vec!["browser", "rendering"],
+                vec!["browser", "voice chat", "rendering"],
+            ] {
+                h.machine.apps = changed.into_iter().map(str::to_owned).collect();
+                let error = offer.check(&h).unwrap_err().to_string();
+                assert!(error.contains("Open apps changed"));
+                let after = offer.check_activity(&h.machine).unwrap_err().to_string();
+                assert_eq!(after, error);
+            }
+        }
+        h.machine.apps.clear();
+        let quiet = Offer::from_home(&h, Job::Test);
+        quiet.check(&h).unwrap();
+        h.machine.unavailable = true;
+        assert!(quiet.check_activity(&h.machine).is_err());
     }
 
     #[test]
@@ -592,9 +773,61 @@ mod tests {
         h.setup.gpu = Some("Other device".into());
         assert!(terms.check(&h).is_err());
         h.setup.gpu = terms.gpu.clone();
+        h.setup.threads += 1;
+        assert!(terms.check(&h).is_err());
+        h.setup.threads = terms.threads;
         assert!(terms.check(&h).is_ok());
         h.setup.model.files[0].sha256.clear();
         assert!(terms.check(&h).is_err());
+    }
+
+    #[test]
+    fn missing_linux_dependency_names_the_package_before_any_transfer() {
+        let mut h = fixture();
+        h.setup.blocked = Some("libgomp.so.1".into());
+        h.setup.model_bytes = h.setup.model.bytes();
+        let message = Offer::from_home(&h, Job::Test)
+            .check(&h)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("libgomp.so.1") && message.contains("libgomp1"));
+    }
+
+    #[test]
+    fn first_launch_test_needs_a_fresh_bounded_default_cpu_quote() {
+        let h = fixture();
+        let mut offer = Offer::from_home(&h, Job::Test);
+        offer.backend = "cpu".into();
+        offer.gpu = None;
+        offer.runtime_bytes = 0;
+        offer.runtime = format!("b13171-win-static-{}", "a".repeat(64));
+        offer.layers = 0;
+        offer.model_bytes = 6_000_000_001;
+        assert!(!offer.first_cpu_trial());
+        offer.model_bytes = 0;
+        assert!(!offer.first_cpu_trial());
+        offer.model_bytes = 6_000_000_000;
+        assert!(offer.first_cpu_trial());
+        offer.choices.selected = Some(offer.model.clone());
+        assert!(!offer.first_cpu_trial());
+        offer.choices.selected = None;
+        offer.runtime_bytes = 1;
+        assert!(!offer.first_cpu_trial());
+    }
+
+    #[test]
+    fn a_single_executable_cannot_authorize_a_trace_or_swap_runtimes() {
+        let mut h = fixture();
+        h.setup.installed = true;
+        h.setup.model_bytes = 0;
+        h.setup.runtime_bytes = 0;
+        h.setup.bundled_cpu = true;
+        h.setup.runtime_id = "fixture-cpu".into();
+        let quote = Offer::from_home(&h, Job::Test);
+        quote.check(&h).unwrap();
+        assert!(Offer::from_home(&h, Job::Xray).check(&h).is_err());
+        h.setup.runtime_id = "different".into();
+        assert!(quote.check(&h).is_err());
     }
 
     #[test]
@@ -622,6 +855,40 @@ mod tests {
     }
 
     #[test]
+    fn only_an_accepted_turn_can_claim_the_reply() {
+        let progress = Arc::new(Progress::default());
+        let (messages, inbox) = mpsc::sync_channel(1);
+        let controller = Controller(Mutex::new(Some(Task {
+            progress: progress.clone(),
+            messages,
+        })));
+        progress.stage(Stage::Ready, None);
+        controller.send("first".into(), 2).unwrap();
+        assert_eq!(inbox.try_recv().unwrap(), "first");
+        assert_eq!(controller.status().reply_id, Some(2));
+        assert!(controller.send("busy".into(), 3).is_err());
+        progress.lock().output = "previous".into();
+        progress.lock().truncated = true;
+        progress.stage(Stage::Ready, None);
+        assert!(controller.send("duplicate".into(), 2).is_err());
+        assert!(controller.send("late".into(), 1).is_err());
+        assert!(controller.send(" ".into(), 4).is_err());
+        assert_eq!(controller.status().reply_id, Some(2));
+        assert_eq!(controller.status().output, "previous");
+        controller.send("second".into(), 5).unwrap();
+        assert_eq!(inbox.try_recv().unwrap(), "second");
+        let status = controller.status();
+        assert_eq!(status.reply_id, Some(5));
+        assert_eq!(status.stage, Stage::Reply);
+        assert!(!status.truncated);
+        assert!(status.output.is_empty());
+        drop(inbox);
+        progress.stage(Stage::Ready, None);
+        assert!(controller.send("disconnected".into(), 6).is_err());
+        assert_eq!(controller.status().reply_id, Some(5));
+    }
+
+    #[test]
     fn cancellation_cannot_turn_into_a_result_or_accept_a_new_message() {
         let controller = Controller::default();
         let progress = Arc::new(Progress::default());
@@ -631,7 +898,7 @@ mod tests {
             progress: progress.clone(),
             messages,
         });
-        assert!(controller.send("hello".to_string()).is_err());
+        assert!(controller.send("hello".to_string(), 1).is_err());
         controller.stop();
         progress.stage(Stage::Load, Some(1.));
         assert_eq!(controller.status().stage, Stage::Stopping);
@@ -642,11 +909,15 @@ mod tests {
 
     #[test]
     fn unknown_instructions_never_reach_the_worker() {
-        let raw = json!({
-            "choices": {}, "model":"q35-9","identity":"x","gpu":null, "backend":"cpu",
-            "layers":0, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "job":"test",
-            "path":"not allowed"
+        let mut raw = json!({
+            "choices": {}, "apps":[], "model":"q35-9","identity":"x","gpu":null, "backend":"cpu",
+            "layers":0, "threads":4, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "job":"test"
         });
+        assert!(serde_json::from_value::<Offer>(raw.clone()).is_ok());
+        let mut extra = raw.clone();
+        extra["path"] = json!("not allowed");
+        assert!(serde_json::from_value::<Offer>(extra).is_err());
+        raw.as_object_mut().unwrap().remove("apps");
         assert!(serde_json::from_value::<Offer>(raw).is_err());
         assert!(serde_json::from_value::<Choices>(json!({"url":"https://example.org"})).is_err());
     }

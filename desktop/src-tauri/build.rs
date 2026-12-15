@@ -10,6 +10,10 @@ fn main() {
         "choose_folder",
         "replay",
         "simulate",
+        "reserve_edit",
+        "suggest",
+        "stop_edit",
+        "edit_status",
     ];
     let manifest = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))

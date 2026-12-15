@@ -18,4 +18,4 @@ Neither [will-it-cook](https://github.com/ahmadbasyouni10/will-it-cook) nor the 
 
 Signing the Windows executable and notarizing a Mac build require your signing identity or certificates. No certificate, account or paid service has been obtained. Keep unsigned preview builds labeled and distribute their hashes.
 
-Windows Application Control refused unsigned GUI installer probes on the development machine. A successful minimal console probe gives no assurance about a customer build. Keep the policy intact. An approved signing identity is required for trustworthy public distribution.
+Windows Application Control refused some unsigned development builds on the test PC. The [hosted Windows MSVC package](https://github.com/ahmadbasyouni10/gauge/actions/runs/49501660264) installed in a fresh isolated directory, opened, completed an in-app download and test, and returned a coding suggestion here without changing system policy. A different unsigned binary or PC may be refused. Please keep the protections enabled.

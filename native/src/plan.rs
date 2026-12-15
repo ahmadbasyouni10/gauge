@@ -13,10 +13,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) mod bundled;
 mod evidence;
 mod prerequisites;
 mod projection;
 mod simulation;
+pub use bundled::check_cpu_package_if_requested;
+pub use prerequisites::linux_package;
 pub use projection::Projection;
 pub use simulation::simulate;
 #[cfg(test)]
@@ -39,6 +42,7 @@ pub enum Priority {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Choices {
     pub priority: Priority,
+    pub level: crate::checks::Level,
     pub reserve: bool,
     pub context: u32,
     pub selected: Option<String>,
@@ -49,6 +53,7 @@ impl Default for Choices {
     fn default() -> Self {
         Self {
             priority: Priority::Balanced,
+            level: crate::checks::Level::Quick,
             reserve: false,
             context: 4096,
             selected: None,
@@ -58,6 +63,10 @@ impl Default for Choices {
 }
 
 impl Choices {
+    fn required_checks(&self) -> u32 {
+        crate::checks::expected(self.level) as u32
+    }
+
     fn validate(&self, cat: &Catalog) -> Result<()> {
         ensure!(
             [2048, 4096, 8192, 16384, 32768].contains(&self.context),
@@ -94,6 +103,7 @@ pub struct Setup {
     pub model_bytes: u64,
     pub runtime_bytes: u64,
     pub runtime_id: String,
+    pub bundled_cpu: bool,
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
@@ -120,10 +130,17 @@ pub struct Home {
     pub setup: Setup,
     pub indexed: usize,
     pub fits: usize,
+    /// Auto found fits, but every one failed an answer or was measured too slow.
+    pub no_good_chat: bool,
+    pub ruled_out_chat: usize,
+    /// Saved result ID to catalog ID. A title alone never identifies a file.
+    pub reviewable: HashMap<String, String>,
     pub measured: usize,
     pub catalog_date: String,
     pub history: Vec<Run>,
     pub projection: Projection,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coding: Option<crate::compare::Comparison>,
 }
 
 pub(crate) fn reading<'a>(machine: &'a Machine, name: &str, backend: &str) -> Option<&'a Gpu> {
@@ -204,22 +221,42 @@ pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
     let db = History::open(root)?;
     let catalog = Catalog::bundled()?;
     let lib = Library::scan(root, &db.links()?, &catalog);
-    let history = db.list()?;
-    let home = choose(machine, &catalog, &lib, history, choices)?;
+    let home = choose(machine, &catalog, &lib, &db, choices)?;
     Ok((home, lib))
 }
 
-fn choose(
+/// Only a user-facing recommendation reads coding studies. Internal
+/// preflight and slider queries need no reports or secondary file lookups.
+pub fn recommend(root: &Path, choices: &Choices, clients: bool) -> Result<Home> {
+    let (mut h, lib) = build(root, choices)?;
+    h.coding = crate::compare::latest(root, &h.machine, &lib, clients)?;
+    Ok(h)
+}
+
+pub(crate) fn choose(
     machine: Machine,
     cat: &Catalog,
     lib: &Library,
-    history: Vec<Run>,
+    history: impl evidence::Source,
     choices: &Choices,
 ) -> Result<Home> {
-    let mut runtimes = HashMap::new();
-    let needs = prerequisites::Windows::inspect(&machine);
-    let mut plans = Vec::with_capacity(cat.models.len());
     choices.validate(cat)?;
+    let windows = prerequisites::Windows::inspect(&machine);
+    let linux = prerequisites::linux(&machine);
+    let plans = proposals(&machine, cat, lib, choices, &windows, linux);
+    select(machine, cat, history, choices, plans)
+}
+
+fn proposals(
+    machine: &Machine,
+    cat: &Catalog,
+    lib: &Library,
+    choices: &Choices,
+    windows: &prerequisites::Windows,
+    linux: Option<&'static str>,
+) -> Vec<Setup> {
+    let mut runtimes = HashMap::new();
+    let mut plans = Vec::with_capacity(cat.models.len());
     for model in &cat.models {
         let manual = if choices.layers == Some(0) || choices.selected.as_deref() == Some(&model.id)
         {
@@ -227,30 +264,44 @@ fn choose(
         } else {
             None
         };
-        let mut setup = placement(&machine, model, choices, manual);
+        let manual = manual.or(windows.bundled.as_ref().map(|_| 0));
+        let mut setup = placement(machine, model, choices, manual);
+        setup.bundled_cpu = windows.bundled.is_some() && setup.backend == "cpu";
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
-        let runtime = runtimes
-            .entry(setup.backend.clone())
-            .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok());
-        let issue = needs.missing(&setup, &machine);
+        let runtime = if setup.bundled_cpu {
+            windows.bundled.as_ref().and_then(|r| r.as_ref().ok())
+        } else {
+            runtimes
+                .entry(setup.backend.clone())
+                .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok())
+                .as_ref()
+        };
         if let Some(runtime) = runtime {
             setup.runtime_bytes = runtime.transfer;
             setup.runtime_id.clone_from(&runtime.id);
             setup.local_runtime.clone_from(&runtime.local);
             setup.disk_needed = setup.model_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
-            if let Some(reason) = issue {
+            if let Some(name) = linux {
+                // Explicit mapped-expert runs can override memory limits.
+                // They still need the same system libraries.
+                setup.blocked = Some(name.into());
+            } else if let Some(reason) = windows.missing(&setup, machine) {
                 setup.blocked.get_or_insert_with(|| reason.into());
             }
         } else {
-            setup
-                .blocked
-                .get_or_insert_with(|| "runtimeUnavailable".into());
+            setup.blocked.get_or_insert_with(|| {
+                if setup.bundled_cpu {
+                    "cpuPackage".into()
+                } else {
+                    "runtimeUnavailable".into()
+                }
+            });
         }
         plans.push(setup);
     }
-    select(machine, cat, history, choices, plans)
+    plans
 }
 
 fn check_disk(s: &mut Setup, available: Option<u64>) {
@@ -268,7 +319,7 @@ fn check_disk(s: &mut Setup, available: Option<u64>) {
 fn select(
     machine: Machine,
     cat: &Catalog,
-    history: Vec<Run>,
+    history: impl evidence::Source,
     choices: &Choices,
     plans: Vec<Setup>,
 ) -> Result<Home> {
@@ -279,16 +330,24 @@ fn select(
             .and_modify(|b: &mut u64| *b = (*b).min(m.bytes()))
             .or_insert(m.bytes());
     }
+    let required = choices.required_checks();
+    let (mut history, mut proofs) = evidence::read(history, &machine, &plans, required)?;
     let evidence = evidence::Archive::new(&history, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
+    let mut ruled_out_chat = 0;
     let candidates = plans.into_iter().map(|mut s| {
-        let record = evidence.for_setup(&mut s, &machine.apps);
+        let proof = proofs.get(&s.model.id);
+        let record = evidence.for_setup(&mut s, &machine.apps, proof, required);
         measured += usize::from(s.last.is_some());
         let compact = compact[&s.model.source] == s.model.bytes();
-        evidence::Candidate::new(s, record, compact, &machine)
+        let candidate = evidence::Candidate::new(s, record, compact, &machine);
+        if candidate.setup.model.family == "chat" && candidate.ruled_out() {
+            ruled_out_chat += 1;
+        }
+        candidate
     });
-    let setup = candidates
+    let best = candidates
         .filter(|c| {
             choices
                 .selected
@@ -298,19 +357,52 @@ fn select(
                 })
         })
         .max_by(|a, b| a.compare(b, &choices.priority))
-        .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?
-        .setup;
+        .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?;
+    let no_good_chat = choices.selected.is_none() && !machine.busy && best.ruled_out();
+    let setup = best.setup;
+    let projection = Projection::new(&machine, cat, choices, &setup, &evidence);
+    // Keep the history page bounded and every decision inspectable by ID.
+    if let Some(proof) = proofs.remove(&setup.model.id)
+        && !history.iter().any(|r| r.id == proof.id)
+    {
+        history.push(proof);
+    }
+    let variants: HashMap<_, _> = cat.models.iter().map(|m| (m.identity(), m)).collect();
+    let reviewable = history
+        .iter()
+        .filter_map(|r| {
+            let model = variants.get(&r.identity)?;
+            (r.quant == model.quant).then(|| (r.id.clone(), model.id.clone()))
+        })
+        .collect();
     Ok(Home {
-        projection: Projection::new(&machine, cat, choices, &setup.model, &evidence),
+        coding: None,
+        ruled_out_chat,
+        reviewable,
+        projection,
         machine,
         setup,
         choices: choices.clone(),
         indexed: cat.models.len(),
         fits,
+        no_good_chat,
         measured,
         catalog_date: cat.as_of.clone(),
         history,
     })
+}
+
+pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result<Option<Run>> {
+    let (_, mut answers) = evidence::read(
+        db,
+        &h.machine,
+        std::slice::from_ref(&h.setup),
+        h.choices.required_checks(),
+    )?;
+    Ok(answers.remove(&h.setup.model.id).filter(|r| {
+        r.verdict
+            .is_some_and(|v| v.reason == crate::verdict::Reason::Failed)
+    }))
 }
 
 pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32>) -> Setup {
@@ -397,6 +489,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         model_bytes: weights,
         runtime_bytes: 0,
         runtime_id: String::new(),
+        bundled_cpu: false,
         disk_needed: 0,
         gpu_needed,
         ram_needed,

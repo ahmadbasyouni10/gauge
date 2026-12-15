@@ -44,20 +44,42 @@ export function number(n: number): string {
   return n.toLocaleString('en-US', {maximumFractionDigits: 1})
 }
 
+// Don't round a slow sample up to a passing threshold.
+export function rate(n: number): string {
+  for (const limit of [3, 15]) {
+    if (n < limit && n >= limit - 0.05) return `under ${limit}`
+  }
+  return n > 0 && n < 0.05 ? 'under 0.1' : number(n)
+}
+
 export function duration(ms: number | null): string {
-  return ms === null ? 'Not recorded' : ms < 1000 ? `${ms} ms` : `${number(ms/1000)} s`
+  if (ms === null) return 'Not recorded'
+  if (ms < 1000 || (ms > 2000 && ms < 2050)) return `${number(ms)} ms`
+  return `${number(ms/1000)} s`
 }
 export function writing(run: Run): string {
   const s = 500 / run.decode
   return s < 90 ? `${Math.max(1, Math.round(s))} seconds` : `${number(s / 60)} minutes`
 }
+
+function missingLibrary(name: string, ubuntu: string): string {
+  return `Gauge couldn’t find ${name}. On Ubuntu, install ${ubuntu} and check again.`
+}
+
 export function blocked(home: Home): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
   switch (s.blocked) {
+    case 'libgomp.so.1': return missingLibrary(s.blocked, 'libgomp1')
+    case 'libstdc++.so.6': return missingLibrary(s.blocked, 'libstdc++6')
+    case 'libgcc_s.so.1': return missingLibrary(s.blocked, 'libgcc-s1')
+    case 'libssl.so.3':
+    case 'libcrypto.so.3': return missingLibrary(s.blocked, 'libssl3 or libssl3t64')
+    case 'cpuPackage': return 'The included CPU engine is missing or damaged. Reinstall Gauge before testing.'
     case 'vcRuntime': return 'Install the Microsoft Visual C++ v14 x64 Redistributable, then check again. No files have been downloaded.'
     case 'vulkanDriver': return 'The Vulkan driver is missing. Update the graphics driver or use your processor.'
     case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
+    case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
     case 'runtimeUnavailable': return 'No verified version of llama.cpp is available for this system.'
     case 'gpu': return `This needs about ${size(s.gpuNeeded + s.reserveGpu)} of graphics memory with room for the display. ${size(gpu?.free ?? null)} is free. Close other apps and check again.`
     case 'memory': return `This needs about ${size(s.ramNeeded + s.reserveRam)} including spare memory. ${size(m.ramAvailable)} is free. Close other apps and check again.`
@@ -74,6 +96,7 @@ export function blocked(home: Home): string | null {
 export function reason(home: Home): string {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
+  if (s.bundledCpu) return `It should fit in about ${size(s.ramNeeded)} of system memory. Gauge can run it on your processor with the engine included in the app.`
   if (m.unified) return `It should fit in shared memory, leaving about ${size((m.ramAvailable ?? 0) - s.ramNeeded)} for your other apps.`
   if (!gpu || !s.layers) return `It can use your processor with about ${size(s.ramNeeded)} of memory. No dedicated graphics card required.`
   if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of the model. Sharing the work with your processor will slow replies.`

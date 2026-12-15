@@ -3,7 +3,7 @@
 use super::*;
 use serde_json::json;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     env, fs,
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
@@ -83,6 +83,10 @@ fn child() {
         thread::sleep(2 * LIMIT);
         return;
     }
+    if mode == "stalled_port" {
+        thread::sleep(LIMIT);
+        return;
+    }
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let addr = listener.local_addr().unwrap();
     if mode == "orphan" {
@@ -138,23 +142,60 @@ fn child() {
 }
 
 fn start_fixture(mode: &str, cancel: &AtomicBool, progress: &dyn Fn(Event)) -> Result<Server> {
-    let mut child = Owned::launch(&mut fixture(mode))?;
-    let diagnostics = Diagnostics::attach(&mut child)?;
-    let port = diagnostics.wait_for_port(&mut child, cancel, progress)?;
+    let server = await_ready(
+        Owned::launch(&mut fixture(mode))?,
+        "none".into(),
+        "fixture-key".into(),
+        "fixture".into(),
+        cancel,
+        progress,
+        None,
+    )?;
     #[cfg(any(windows, target_os = "linux"))]
-    assert_eq!(port::listener(child.child.id()), Some(port));
-    let endpoint = Endpoint {
-        port,
-        key: "fixture-key".into(),
-        alias: "fixture".into(),
-    };
-    let mut server = Server {
-        child,
-        endpoint,
-        diagnostics,
-    };
-    server.exchange(cancel, progress, 5, |endpoint, send| endpoint.ready(send))?;
+    assert_eq!(
+        port::listener(server.child.child.id()),
+        Some(server.endpoint.port)
+    );
     Ok(server)
+}
+
+#[test]
+fn study_guard_stops_and_reaps_a_silent_loader_before_and_after_port_discovery() {
+    for mode in ["stalled_port", "stalled_load"] {
+        let mut child = Owned::launch(fixture(mode).stdout(Stdio::piped())).unwrap();
+        let mut output = child.child.stdout.take().unwrap();
+        let loading = Cell::new(false);
+        let previous = Cell::new(None);
+        let start = Instant::now();
+        let error = await_ready(
+            child,
+            "none".into(),
+            "fixture-key".into(),
+            "fixture".into(),
+            &AtomicBool::new(false),
+            &|event| {
+                assert_eq!(event, Event::Load(0.35));
+                loading.set(true);
+            },
+            Some(&|| {
+                let now = Instant::now();
+                if let Some(last) = previous.replace(Some(now)) {
+                    assert!(now.duration_since(last) >= Duration::from_millis(500));
+                    if mode == "stalled_port" || loading.get() {
+                        return Err(anyhow!("low memory"));
+                    }
+                }
+                Ok(())
+            }),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error.to_string(), "low memory");
+        assert_eq!(loading.get(), mode == "stalled_load");
+        // The fixture holds stdout open for five seconds unless stopped.
+        std::io::copy(&mut output, &mut std::io::sink()).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
 }
 
 fn body() -> Value {

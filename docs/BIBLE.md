@@ -49,3 +49,29 @@ The projected liquid height integrates to the predicted amount, except for exces
 One displayed file authorizes one launch with exactly the displayed costs and settings. When memory or load changes, withdraw the offer and ask for a fresh check. Never silently switch to another download. Inspect memory takes a new reading for the same file, then holds the baseline steady during a drag. Preserve explicit placement across Live and preview. A new selection disables old actions until the quote resolves. Navigation away wins over a delayed reply. Test both orders of a race.
 
 A discontinuity in data is also a discontinuity in the drawing. Clear a missing sensor, break graphs across failed readings, reset heat effects on seek, label the temperature at finish separately from replay samples. Test actual pixels after a reversal. Compare the slowest frames alongside the typical frame interval.
+
+## Reading a result
+
+The result has one decision on the left and its checks on the right. Stick to the existing grids, 64 px headline, 20 px explanation, 16 px test names and 14 px detail. Use tabular numbers on a stable baseline. Use a 1 px rule to separate outcomes. Pair every icon with words. Use the fault ink only for a failed check or a broken setup. A passed check needs no color. At small sizes, put the decision first, then the evidence. Keep the primary action in reach.
+
+A speed-only sample has no verdict. Chat checks and code repairs have different rules. Explain a failure by name. Give the check time separately from the writing sample. If a later run tests fewer things, preserve any failure it did not cover. The word “Cooking” never appears on a recommendation when the same setup has an unresolved deeper failure.
+
+An observed coding result can choose a pairing only for the computer and driver on the receipt. Put the actual client, model and task count together. Preserve the losses. Never use a task result to estimate a person's success rate on their own repository. Prefer a short annotated comparison to a sorting control. Show no experimental control for an engine the app cannot start.
+
+## Comparing coding tools
+
+Keep the same Home header. A completed local study adds a quiet Coding action. In the comparison, use the 48 px title for the model and client, a 20 px explanation and one 48 px action. Below it compare rows on a common baseline. In each 52 px or taller row, five groups of 4 px marks correspond to the actual repairs and attempts. Filled marks mean solved, outlined marks mean missed. Keep the numeric alternative visible and the task names in the drill-down. At narrow sizes keep solved counts and the model/client together. Details, file digests and less common limits stay in the sheet. The fixed-source and suggested code use the same 14 px monospace scale. Use normal text and additional marks for differences. Never execute a suggestion in the window or silently change a file.
+
+## Interrupted work
+
+A lost connection and a confirmed stop are different states. Preserve the chat layout on a lost reading. Keep the transcript and draft available to copy when a worker fails. An explicit stop or the idle deadline clears them. Reuse the 14 px status line and the same 48 px action in the composer. Show a specific cause in words. During saving, remove Cancel once the write can no longer be interrupted. If every fitting automatic chat option has a measured reason against it, explain that and lead to the evidence.
+
+When one model comes in several sizes or precisions, keep its file type with the decision, the row and the repair. Use the existing 12 px caption for the quantization, including narrow windows. It must remain readable without color, hover or a trip to another page.
+
+Check a visible control in the region where the user will find it. If a live announcement repeats its text, check the words separately. When a screen can disappear on its own, wait for the durable outcome. A screenshot of a blocked button cannot certify an install.
+
+## After an unsuccessful test
+
+Show the next file as a candidate to test. An estimate can’t overturn a failed answer. Say when earlier choices fell short. Put the reason in the existing 20 px explanation and the link to the tested alternatives on the existing evidence line. Avoid a second primary button or a repeated download prompt. A saved result can take the user back to Home with the same ordered file hashes, current Auto placement and a fresh cost check. It never initiates a transfer. If the file no longer matches, keep the record readable and make no offer for it.
+
+When preparing a code change, reuse the test stage headline and one stable, two-line explanation. Use the worker’s actual stage and no invented percentage. Once the change arrives distinguish client time from the wait including setup. Show a single Cancel action until the worker confirms the stop.

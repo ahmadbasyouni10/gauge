@@ -1,7 +1,7 @@
 // Run the installed GUI before the installed CLI, using a fresh profile and a narrow search path.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -9,6 +9,9 @@ const [installed, mode = '--smoke'] = process.argv.slice(2)
 assert(installed && ['--smoke', '--smoke-test'].includes(mode), 'Expected an installed app path and smoke mode')
 const windows = process.platform === 'win32'
 const trial = mode === '--smoke-test'
+const automatic = trial && process.env.GAUGE_DEFAULT_TEST === 'true'
+const bundled = trial && process.env.GAUGE_CPU_SHA256
+if (automatic) assert(bundled, 'The first-choice test requires the packaged CPU engine')
 assert(!trial || windows, 'The optional CPU download test is scoped to Windows')
 const app = resolve(installed)
 const cli = join(dirname(app), windows ? 'gauge.exe' : 'gauge')
@@ -20,24 +23,29 @@ for (const key of Object.keys(env)) {
 if (windows) {
   env.PATH = process.env.SystemRoot + '\\System32;' + process.env.SystemRoot
   env.WEBVIEW2_USER_DATA_FOLDER = join(profile, 'WebView2')
+  if (bundled) {
+    assert.match(bundled, /^[a-f0-9]{64}$/)
+    env.GAUGE_USE_BUNDLED_CPU = '1'
+    delete env.GAUGE_CPU_SHA256
+  }
 } else {
   env.PATH = '/usr/bin:/bin'
 }
 
-function launch(file, arg, timeout) {
+function launch(file, arg, timeout, expected = 0) {
   const child = spawnSync(file, [arg], {
     cwd: profile, env, timeout, killSignal: 'SIGKILL',
     stdio: ['ignore', file === cli ? 'pipe' : 'ignore', 'inherit'],
     encoding: 'utf8',
   })
   if (child.error) throw child.error
-  assert.equal(child.status, 0, arg + ' failed, status ' + child.status + ', signal ' + child.signal)
+  assert.equal(child.status, expected, arg + ' failed, status ' + child.status + ', signal ' + child.signal)
   return child.stdout
 }
 
 const limit = trial ? 720_000 : 60_000
 const start = performance.now()
-launch(app, mode, limit)
+launch(app, automatic ? '--smoke-default' : mode, limit)
 const elapsed = Math.ceil(performance.now() - start)
 assert(elapsed <= limit, 'Installed app exceeded its startup budget')
 assert(statSync(join(profile, 'gauge.sqlite3')).size >= 512, 'GUI did not initialize SQLite')
@@ -46,19 +54,66 @@ const runs = JSON.parse(launch(cli, 'history', 30_000))
 assert.equal(runs.length, trial ? 1 : 0, 'Unexpected number of measurements in the fresh profile')
 if (trial) {
   const catalog = JSON.parse(readFileSync(new URL('../native/data/models.json', import.meta.url), 'utf8'))
-  const model = catalog.models.find(m => m.id === 'q25-05')
   const [run] = runs
+  const model = catalog.models.find(m => automatic
+    ? m.files.map(f => f.sha256).join('.') === run.identity : m.id === 'q25-05')
+  assert(model, 'The trial did not use the expected catalog file')
+  if (bundled) assert.equal(run.build, 'b13171-win-static-' + bundled)
+  if (automatic) {
+    let bytes = 0
+    for (const file of model.files) {
+      assert.equal(statSync(join(profile,'models',model.id,file.name)).size,file.bytes)
+      bytes += file.bytes
+    }
+    assert(bytes > 0 && bytes <= 6_000_000_000)
+    console.log('First CPU choice · ' + model.title + ' ' + model.quant + ' · ' + bytes + ' bytes')
+  }
   assert.match(run.id, /^local-/)
   assert.equal(run.identity, model.files.map(f => f.sha256).join('.'))
   assert.equal(run.quant, model.quant)
   assert.equal(run.backend, 'cpu')
   assert.equal(run.layers, 0)
-  assert(run.prompt > 0 && run.output > 1 && run.prefill > 0 && run.decode > 0)
+  assert(run.prompt > 0 && run.output === 128 && run.prefill > 0 && run.decode > 0)
+  assert.equal(run.checkLevel, 'quick')
+  assert(run.checkMs > 0)
+  assert.deepEqual(run.checks.map(check => check.name), ['Chat follow-up', 'Follow instructions', 'Extract JSON'])
+  assert(run.checks.every(check => typeof check.passed === 'boolean' && check.detail.length > 0))
+  const passed = run.checks.filter(check => check.passed).length
+  assert.equal(run.verdict.passed, passed)
+  assert.equal(run.verdict.expected, 3)
+  const expected = passed < 3 || run.decode < 3 ? 'cooked'
+    : run.decode >= 15 && run.firstMs != null && run.firstMs <= 2000 ? 'cooking' : 'simmering'
+  assert.equal(run.verdict.grade, expected)
+  if (passed < 3) assert.equal(run.verdict.reason, 'failed')
 } else {
   const h = JSON.parse(launch(cli, 'recommend', 30_000))
   assert(h.setup.model.id && h.indexed > 0 && h.machine.at > 0, 'CLI returned no recommendation')
+  assert.equal(h.machine.busy, false, 'Busy machines cannot accept the offer')
+  assert.equal(h.setup.blocked, null, 'Fresh install returned a blocked setup')
+  assert(h.fits > 0, 'No available model on this computer')
 }
-const step = trial ? 'CPU test and saved result' : 'first recommendation'
+if (windows && !trial && process.env.GAUGE_CPU_SHA256) {
+  // Check the actual installed payload with both compiled pins. A passing
+  // hash in the installer record alone could mask a stale desktop build.
+  delete env.GAUGE_CPU_SHA256
+  for (const file of [app,cli]) launch(file,'--check-cpu-package',30_000)
+  if (process.env.RUNNER_ENVIRONMENT === 'github-hosted') {
+    // Only modify a disposable test fixture. Never tamper with the install.
+    const fixture = mkdtempSync(join(profile,'pin-check-'))
+    const bins = ['gauge-desktop.exe','gauge.exe'].map(name => {
+      const target = join(fixture, name)
+      copyFileSync(join(dirname(app),name),target)
+      return target
+    })
+    for (const bin of bins) launch(bin,'--check-cpu-package',30_000,19)
+    const dir = join(fixture,'cpu')
+    mkdirSync(dir)
+    writeFileSync(join(dir,'llama-server.exe'),'invalid test file',{flag:'wx'})
+    for (const bin of bins) launch(bin,'--check-cpu-package',30_000,19)
+  }
+}
+
+const step = automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result' : 'first recommendation'
 const message = 'Installed ' + process.platform + ' ' + process.arch + ' · ' + step + ', launch through exit in ' + elapsed + ' ms'
 console.log(message)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n')

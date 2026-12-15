@@ -93,6 +93,46 @@ struct Call {
     id: String,
     name: String,
     args: String,
+    typed: bool,
+    malformed: bool,
+}
+
+impl Call {
+    fn append(&mut self, tool: &Value) -> Result<()> {
+        let fields = tool.as_object().context(BAD_EVENT)?;
+        self.malformed |= fields
+            .keys()
+            .any(|k| !matches!(k.as_str(), "index" | "id" | "type" | "function"));
+        let function = &tool["function"];
+        if !function.is_null() {
+            self.malformed |= function.as_object().is_none_or(|f| {
+                f.keys()
+                    .any(|k| !matches!(k.as_str(), "name" | "arguments"))
+            });
+        }
+        ensure!(
+            tool["type"].is_null() || tool["type"] == "function",
+            "{BAD_EVENT}"
+        );
+        self.typed |= tool["type"] == "function";
+
+        // b13171 can resend the same ID with a longer name as it parses.
+        // Names without a repeated header and argument strings are fragments.
+        let id = part(&tool["id"])?;
+        let name = part(&function["name"])?;
+        if !id.is_empty() {
+            if self.id.is_empty() {
+                self.id.push_str(id);
+            } else if self.id != id {
+                self.malformed = true;
+            } else if name.starts_with(&self.name) {
+                self.name.clear();
+            }
+        }
+        self.name.push_str(name);
+        self.args.push_str(part(&function["arguments"])?);
+        Ok(())
+    }
 }
 
 fn part(v: &Value) -> Result<&str> {
@@ -200,14 +240,7 @@ pub(super) fn completion(
             for tool in tools {
                 let index = count(&tool["index"])?;
                 ensure!(index < 128, "Too many tool calls in the reply.");
-                ensure!(
-                    tool["type"].is_null() || tool["type"] == "function",
-                    "{BAD_EVENT}"
-                );
-                let call = calls.entry(index).or_default();
-                call.id.push_str(part(&tool["id"])?);
-                call.name.push_str(part(&tool["function"]["name"])?);
-                call.args.push_str(part(&tool["function"]["arguments"])?);
+                calls.entry(index).or_default().append(tool)?;
             }
             if !choice["finish_reason"].is_null() {
                 let reason = part(&choice["finish_reason"])?;
@@ -239,7 +272,12 @@ pub(super) fn completion(
         output > 0 && (output == 1 || decode > 0.0) && (prompt == 0 || prefill > 0.0),
         "The runtime reported inconsistent timings."
     );
-    let tools = calls.into_values().map(|c| {
+    let tools = calls.into_iter().enumerate().map(|(position, (index, c))| {
+        // Retain a failed attempt for the grader. Dropping it could turn a
+        // malformed call into a valid direct answer or a single valid call.
+        if c.malformed || !c.typed || index as usize != position {
+            return Value::Null;
+        }
         json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args}})
     }).collect();
     Ok(Response {
@@ -299,7 +337,7 @@ mod tests {
             json!({"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"wea"}}]}),
         );
         body += &delta(
-            json!({"tool_calls":[{"index":1,"id":"b","function":{"name":"read","arguments":"{}"}}]}),
+            json!({"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"read","arguments":"{}"}}]}),
         );
         body += &delta(
             json!({"tool_calls":[{"index":0,"function":{"name":"ther","arguments":"{\"t\":"}}]}),
@@ -332,6 +370,54 @@ mod tests {
             events.into_inner(),
             [Event::Thinking("plan".into()), Event::Token("کافی".into())]
         );
+    }
+
+    #[test]
+    fn streamed_tool_checks_keep_the_actual_call_shape() {
+        let tools = |fragments: &[Value]| {
+            let mut body = String::new();
+            for fragment in fragments {
+                body += &delta(json!({"tool_calls":[fragment]}));
+            }
+            body += &frame(json!({"choices":[{"finish_reason":"tool_calls","delta":{}}]}));
+            body += &frame(json!({"choices":[], "timings":timings()}));
+            body += "data: [DONE]\n\n";
+            completion(body.as_bytes(), Instant::now(), false, &|_| panic!())
+                .unwrap()
+                .tools
+        };
+        let header = json!({"index":0,"type":"function","id":"a","function":{"name":"check"}});
+        let name = json!({"index":0,"type":"function","id":"a","function":{"name":"check_stock"}});
+        let first = json!({"index":0,"function":{"arguments":"{\"item\":\"pencils\","}});
+        let last = json!({"index":0,"function":{"arguments":"\"shelf\":27}"}});
+        let expected = json!([{"id":"a","type":"function","function":{
+            "name":"check_stock","arguments":r#"{"item":"pencils","shelf":27}"#
+        }}]);
+        let mut valid = [header, name, first, last];
+        assert_eq!(tools(&valid), expected);
+        valid[1] = json!({"index":0,"function":{"name":"_stock"}});
+        assert_eq!(tools(&valid), expected);
+
+        // The check rejects [null]. An empty array would hide a tool attempt.
+        for (i, key, value) in [
+            (0, "extra", json!(null)),
+            (1, "id", json!("other")),
+            (2, "internal", json!("private")),
+        ] {
+            let mut bad = valid.clone();
+            bad[i][key] = value;
+            assert_eq!(tools(&bad), json!([null]));
+        }
+        let mut extra = valid.clone();
+        extra[2]["function"]["extra"] = Value::Null;
+        assert_eq!(tools(&extra), json!([null]));
+        let mut untyped = valid.clone();
+        untyped[0].as_object_mut().unwrap().remove("type");
+        assert_eq!(tools(&untyped), json!([null]));
+        for fragment in &mut valid {
+            fragment["index"] = json!(1);
+        }
+        assert_eq!(tools(&valid), json!([null]));
     }
 
     #[test]

@@ -17,6 +17,17 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const MAX_TRACE_BYTES: usize = 1024 * 1024;
 const LEGACY_REPLAY_LIMIT: usize = 8;
+const RECENT: usize = 500;
+
+// The partial index also covers profiles from before answer checks. Guard
+// JSON access so opening a profile with a damaged row never needs a repair.
+fn has_checks() -> String {
+    format!(
+        "CASE WHEN octet_length(payload) > {MAX_SUMMARY_BYTES} THEN 0
+              WHEN json_valid(payload) THEN json_array_length(payload, '$.checks') > 0
+              ELSE 0 END"
+    )
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +61,13 @@ pub struct Run {
     pub apps: Vec<String>,
     #[serde(default)]
     pub checks: Vec<Check>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_level: Option<crate::checks::Level>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_ms: Option<u64>,
+    /// Derived from this row on read. Stored grades are not evidence.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<crate::verdict::Verdict>,
     #[serde(default)]
     pub has_trace: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,6 +106,11 @@ impl Run {
         self.identity == v.identity()
     }
 
+    pub(crate) fn grade(&mut self) {
+        self.verdict = (self.check_level.is_some() || !self.checks.is_empty())
+            .then(|| crate::verdict::chat(self));
+    }
+
     fn valid(&self) -> bool {
         self.at > 0
             && !self.id.is_empty()
@@ -104,6 +127,7 @@ impl Run {
 }
 
 pub struct History(Connection);
+pub mod studies;
 
 #[derive(Serialize, Debug, Default)]
 pub struct Imported {
@@ -128,8 +152,18 @@ impl History {
                 measurement_id TEXT PRIMARY KEY REFERENCES measurements(id) ON DELETE CASCADE,
                 payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS links (folder TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+            CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS studies (
+                id TEXT PRIMARY KEY, recorded_at INTEGER NOT NULL,
+                local INTEGER NOT NULL CHECK(local IN (0,1)), tasks INTEGER NOT NULL,
+                attempts INTEGER NOT NULL, checksum TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS studies_newest ON studies(recorded_at DESC);",
         )?;
+        db.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS answer_checks ON measurements(recorded_at DESC, id DESC)
+             WHERE {}",
+            has_checks()
+        ))?;
         Ok(Self(db))
     }
 
@@ -156,6 +190,11 @@ impl History {
     }
 
     pub fn store(&self, run: &Run) -> Result<bool> {
+        self.store_observed(run, None)
+    }
+
+    /// Only a live server may supply placement independently of a replay.
+    pub(crate) fn store_observed(&self, run: &Run, loader: Option<u32>) -> Result<bool> {
         ensure!(run.valid(), "This test has no complete measurements.");
         if let Some(trace) = &run.trace {
             ensure!(trace.valid_for(run.output), "Invalid replay measurements.");
@@ -166,7 +205,9 @@ impl History {
         // An empty object in storage means the sensors were checked. Only
         // older recordings omit this key and need a replay lookup on list.
         summary.memory_change = trace.as_ref().map(Trace::memory_change);
-        summary.reported_layers = trace.as_ref().and_then(Trace::reported_layers);
+        summary.reported_layers =
+            loader.or_else(|| trace.as_ref().and_then(Trace::reported_layers));
+        summary.verdict = None;
         let encoded = serde_json::to_string(&summary)?;
         ensure!(
             encoded.len() <= MAX_SUMMARY_BYTES,
@@ -216,39 +257,85 @@ impl History {
     }
 
     pub fn list(&self) -> Result<Vec<Run>> {
-        let mut stmt = self.0.prepare(
-            "SELECT CASE WHEN octet_length(payload) <= ?1 THEN payload END, id,
-                    EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id)
-             FROM measurements ORDER BY recorded_at DESC, id DESC LIMIT 500",
-        )?;
-        let mut items = stmt.query([MAX_SUMMARY_BYTES as i64])?;
         let mut remaining = LEGACY_REPLAY_LIMIT;
+        self.recent(&mut remaining)
+    }
+
+    fn recent(&self, remaining: &mut usize) -> Result<Vec<Run>> {
         let mut out = Vec::new();
+        self.summaries(
+            &format!("ORDER BY recorded_at DESC, id DESC LIMIT {RECENT}"),
+            remaining,
+            |run| out.push(run),
+        )?;
+        Ok(out)
+    }
+
+    /// The visible page and any older checks must describe a single snapshot.
+    /// Use the database boundary even if a damaged summary was skipped.
+    pub(crate) fn for_plan(&self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
+        let tx = self.0.unchecked_transaction()?;
+        let mut remaining = LEGACY_REPLAY_LIMIT;
+        let recent = self.recent(&mut remaining)?;
+        self.summaries(
+            &format!(
+                "WHERE {} AND (recorded_at, id) < (
+                    SELECT recorded_at, id FROM measurements
+                    ORDER BY recorded_at DESC, id DESC LIMIT 1 OFFSET {})
+                 ORDER BY recorded_at DESC, id DESC",
+                has_checks(),
+                RECENT - 1,
+            ),
+            &mut remaining,
+            older,
+        )?;
+        tx.commit()?;
+        Ok(recent)
+    }
+
+    fn summaries(
+        &self,
+        scope: &str,
+        remaining: &mut usize,
+        mut accept: impl FnMut(Run),
+    ) -> Result<()> {
+        let mut stmt = self.0.prepare(&format!(
+            "SELECT CASE WHEN octet_length(payload) <= ?1 THEN payload END, id,
+                    recorded_at, identity,
+                    EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id)
+             FROM measurements {scope}",
+        ))?;
+        let mut items = stmt.query([MAX_SUMMARY_BYTES as i64])?;
         while let Some(row) = items.next()? {
             if let Ok(data) = row.get_ref(0)?.as_str()
                 && let Ok(mut r) = serde_json::from_str::<Run>(data)
                 && r.valid()
                 && row.get_ref(1)?.as_str().is_ok_and(|id| id == r.id)
+                && row
+                    .get_ref(2)?
+                    .as_i64()
+                    .is_ok_and(|at| u64::try_from(at) == Ok(r.at))
+                && row.get_ref(3)?.as_str().is_ok_and(|id| id == r.identity)
             {
                 r.trace = None;
-                r.has_trace = row.get(2)?;
+                r.has_trace = row.get(4)?;
                 if !r.has_trace {
                     r.memory_change = None;
-                    r.reported_layers = None;
-                } else if r.memory_change.is_none() && remaining > 0 {
+                } else if r.memory_change.is_none() && *remaining > 0 {
                     // Best effort, newest first. A damaged replay must never
                     // hide the original measurement or rewrite an old row.
-                    remaining -= 1;
+                    *remaining -= 1;
                     if let Ok(Some(trace)) = self.trace(&r.id) {
                         r.memory_change = Some(trace.memory_change());
-                        r.reported_layers = trace.reported_layers();
+                        r.reported_layers = r.reported_layers.or_else(|| trace.reported_layers());
                     }
                 }
                 r.memory_change = r.memory_change.and_then(MemoryChange::measured);
-                out.push(r)
+                r.grade();
+                accept(r)
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     pub fn import(&mut self, folder: &Path, cat: &Catalog) -> Result<Imported> {
@@ -403,6 +490,9 @@ fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
             temperature: None,
             apps: vec![],
             checks: vec![],
+            check_level: None,
+            check_ms: None,
+            verdict: None,
             has_trace: false,
             memory_change: None,
             reported_layers: None,
@@ -424,6 +514,118 @@ mod tests {
         let mut data: Value =
             serde_json::from_str(include_str!("../../desktop/spec/recorded-splits.json")).unwrap();
         serde_json::from_value(data["setup"]["last"].take()).unwrap()
+    }
+
+    #[test]
+    fn opening_an_old_profile_skips_damaged_checks_even_at_a_tied_page_boundary() {
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        run.id = "a".into();
+        run.trace = None;
+        run.checks.push(Check {
+            name: "Chat follow-up".into(),
+            detail: String::new(),
+            passed: false,
+        });
+        db.store(&run).unwrap();
+        db.0.execute_batch(
+            "DROP INDEX answer_checks;
+             INSERT INTO measurements VALUES ('broken', 1, 'damaged', '{');
+             INSERT INTO measurements SELECT 'wrong-id', recorded_at, identity, payload
+                 FROM measurements WHERE id='a';
+             INSERT INTO measurements SELECT 'wrong-file', recorded_at, 'another',
+                 json_set(payload, '$.id', 'wrong-file') FROM measurements WHERE id='a';
+             INSERT INTO measurements SELECT 'wrong-date', recorded_at-1, identity,
+                 json_set(payload, '$.id', 'wrong-date') FROM measurements WHERE id='a';
+             WITH RECURSIVE copies(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM copies WHERE i<500)
+             INSERT INTO measurements
+             SELECT 'z-'||i, recorded_at, identity, json_set(payload, '$.id', 'z-'||i)
+             FROM copies, measurements WHERE id='a';
+             UPDATE measurements SET payload='{' WHERE id='z-1';",
+        )
+        .unwrap();
+        db.0.execute(
+            "INSERT INTO measurements SELECT 'oversize', recorded_at, identity,
+                 json_set(payload, '$.id', 'oversize') || ?1 FROM measurements WHERE id='a'",
+            [" ".repeat(MAX_SUMMARY_BYTES)],
+        )
+        .unwrap();
+        drop(db);
+        let db = History::open(root.path()).unwrap();
+        let mut older = Vec::new();
+        let recent = db.for_plan(|r| older.push(r.id)).unwrap();
+        assert_eq!(recent.len(), RECENT - 1);
+        assert_eq!(older, ["a"]);
+        assert_eq!(db.list().unwrap().len(), recent.len());
+        assert!(!db.store(&run).unwrap());
+    }
+
+    #[test]
+    fn reload_regrades_answers_and_ignores_any_saved_grade() {
+        use crate::{
+            checks::{self, Level},
+            verdict::Grade,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        run.check_level = Some(Level::Quick);
+        run.check_ms = Some(300);
+        run.checks = checks::names(Level::Quick)
+            .map(|name| Check {
+                name: name.into(),
+                passed: true,
+                detail: "Fixture".into(),
+            })
+            .collect();
+        run.grade();
+        assert_eq!(run.verdict.unwrap().grade, Grade::Cooking);
+        run.checks[1].passed = false;
+        assert!(db.store(&run).unwrap());
+        db.0.execute(
+            "UPDATE measurements SET payload=json_set(payload,'$.verdict',json(?1))",
+            [serde_json::to_string(&run.verdict).unwrap()],
+        )
+        .unwrap();
+        let listed = db.list().unwrap().pop().unwrap();
+        assert_eq!(listed.verdict.unwrap().grade, Grade::Cooked);
+        assert_eq!(listed.verdict.unwrap().passed, 2);
+        assert_eq!(listed.check_ms, Some(300));
+        assert_eq!(listed.check_level, Some(Level::Quick));
+    }
+
+    #[test]
+    fn losing_an_optional_recording_cannot_upgrade_a_conflicting_split() {
+        use crate::{
+            checks::{self, Level},
+            verdict::Reason,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let mut run = recorded();
+        run.layers = 32;
+        run.check_level = Some(Level::Quick);
+        run.checks = checks::names(Level::Quick)
+            .map(|name| Check {
+                name: name.into(),
+                passed: true,
+                detail: "Fixture".into(),
+            })
+            .collect();
+        assert!(db.store_observed(&run, Some(33)).unwrap());
+        db.0.execute("DELETE FROM traces WHERE measurement_id=?1", [&run.id])
+            .unwrap();
+        run.id.push_str("-arrivals-missing");
+        run.trace = None;
+        assert!(db.store_observed(&run, Some(33)).unwrap());
+        let saved = db.list().unwrap();
+        assert_eq!(saved.len(), 2);
+        for item in saved {
+            assert!(!item.has_trace);
+            assert_eq!(item.reported_layers, Some(33));
+            assert_eq!(item.verdict.unwrap().reason, Reason::Placement);
+        }
     }
 
     #[test]

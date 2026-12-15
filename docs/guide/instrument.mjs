@@ -111,8 +111,8 @@ export function instrumentPaths(excerpt) {
   const xray = [
     {
       id: 'screen', title: 'Open a fresh forward pass',
-      what: 'In Setup details, Run X-ray becomes available with the model and runtime installed and no blocking condition. It loads the model again for a short calculation.',
-      snippet: excerpt('desktop/src/panels.ts', 's.installed && !s.runtimeBytes', 'data-action="xray"'),
+      what: 'Run X-ray appears in Setup details for an installed model and a compatible runtime when the computer is available. The standalone Windows CPU server has no library for inspecting operations.',
+      snippet: excerpt('desktop/src/panels.ts', 's.installed && !s.bundledCpu && !s.runtimeBytes', 'data-action="xray"'),
       note: 'Replay reads saved measurements. X-ray runs a separate calculation that needs memory again.',
       why: 'Inspecting each operation can change execution speed. Keeping it separate protects the writing measurement.'
     },

@@ -13,6 +13,7 @@ use std::{path::PathBuf, time::Duration};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+mod coding;
 mod display;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,6 +21,7 @@ enum Smoke {
     Off,
     Home,
     Trial,
+    DefaultTrial,
     Measure,
     Display,
 }
@@ -27,6 +29,7 @@ enum Smoke {
 struct Desktop {
     profile: Result<PathBuf, String>,
     worker: Controller,
+    access: coding::Access,
     smoke: Smoke,
     measurement: Option<Measurement>,
 }
@@ -107,10 +110,9 @@ async fn home(app: State<'_, Desktop>, choices: Choices) -> Result<Home, String>
     } else {
         choices
     };
+    let clients = app.access.enabled();
     tauri::async_runtime::spawn_blocking(move || {
-        plan::build(&dir, &choices)
-            .map(|(home, _)| home)
-            .map_err(|e| e.to_string())
+        plan::recommend(&dir, &choices, clients).map_err(|e| e.to_string())
     })
     .await
     .map_err(|_| "The hardware check was interrupted.".to_string())?
@@ -182,9 +184,19 @@ fn start(app: State<'_, Desktop>, offer: Offer) -> Result<(), String> {
     {
         return Err("The study needs a verified local model and runtime.".into());
     }
-    app.worker
-        .start(app.profile.clone()?, offer)
-        .map_err(|e| e.to_string())
+    if app.smoke == Smoke::DefaultTrial && !offer.first_cpu_trial() {
+        return Err("This is not a fresh default CPU quote within the transfer limit.".into());
+    }
+    let offer = if app.smoke == Smoke::Measure {
+        offer.speed_only()
+    } else {
+        offer
+    };
+    app.access.start(|| {
+        app.worker
+            .start(app.profile.clone()?, offer)
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command]
@@ -198,8 +210,8 @@ fn stop(app: State<'_, Desktop>) {
 }
 
 #[tauri::command]
-fn send(app: State<'_, Desktop>, text: String) -> Result<(), String> {
-    app.worker.send(text).map_err(|e| e.to_string())
+fn send(app: State<'_, Desktop>, text: String, reply_id: u32) -> Result<(), String> {
+    app.worker.send(text, reply_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -226,7 +238,7 @@ fn rendered(
                 Some("display") => 17,
                 _ => 2,
             };
-            if app.smoke == Smoke::Trial
+            if matches!(app.smoke, Smoke::Trial | Smoke::DefaultTrial)
                 && let Ok(root) = &app.profile
             {
                 use std::io::Write;
@@ -247,6 +259,7 @@ fn rendered(
         }
         Smoke::Home => handle.exit(0),
         Smoke::Trial | Smoke::Measure if !completed => return Some("trial"),
+        Smoke::DefaultTrial if !completed => return Some("defaultTrial"),
         Smoke::Display if !completed => return Some("display"),
         Smoke::Display => {
             let saved = app
@@ -262,12 +275,20 @@ fn rendered(
                 .and_then(|m| m.write(&app.worker.status().run?));
             handle.exit(if saved.is_some() { 0 } else { 7 })
         }
-        Smoke::Trial => {
-            let ok = app
-                .worker
-                .status()
-                .run
-                .is_some_and(|r| r.backend == "cpu" && r.decode > 0.);
+        Smoke::Trial | Smoke::DefaultTrial => {
+            let ok = app.worker.status().run.is_some_and(|r| {
+                use gauge_local::{checks::Level, verdict};
+                let grade = verdict::chat(&r);
+                r.backend == "cpu"
+                    && r.layers == 0
+                    && r.decode > 0.
+                    && r.check_level == Some(Level::Quick)
+                    && r.check_ms.is_some_and(|ms| ms > 0)
+                    && r.checks.len() == 3
+                    && grade.expected == 3
+                    && grade.grade != verdict::Grade::Ungraded
+                    && r.verdict == Some(grade)
+            });
             handle.exit(if ok { 0 } else { 5 });
         }
     }
@@ -275,6 +296,7 @@ fn rendered(
 }
 
 fn main() {
+    gauge_local::plan::check_cpu_package_if_requested();
     gauge_local::xray::worker_if_requested();
     let smoke = match std::env::args().nth(1).as_deref() {
         Some("--smoke") => Smoke::Home,
@@ -283,7 +305,13 @@ fn main() {
         Some("--smoke-test") if std::env::var_os("GAUGE_HOME").is_some_and(|s| !s.is_empty()) => {
             Smoke::Trial
         }
-        Some("--smoke-test") => std::process::exit(6),
+        Some("--smoke-default")
+            if std::env::var_os("GAUGE_HOME").is_some_and(|s| !s.is_empty())
+                && std::env::var_os("GAUGE_USE_BUNDLED_CPU").is_some_and(|v| v == "1") =>
+        {
+            Smoke::DefaultTrial
+        }
+        Some("--smoke-test" | "--smoke-default") => std::process::exit(6),
         _ => Smoke::Off,
     };
     let measurement = matches!(smoke, Smoke::Measure | Smoke::Display)
@@ -291,6 +319,7 @@ fn main() {
     let state = Desktop {
         profile: app_dir().map_err(|e| e.to_string()),
         worker: Controller::default(),
+        access: coding::Access::from_launch(),
         measurement,
         smoke,
     };
@@ -306,6 +335,10 @@ fn main() {
             send,
             rendered,
             choose_folder,
+            coding::reserve_edit,
+            coding::suggest,
+            coding::stop_edit,
+            coding::edit_status,
             replay,
             simulate
         ])
@@ -314,7 +347,7 @@ fn main() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(
-                        if matches!(smoke, Smoke::Trial | Smoke::Measure) {
+                        if matches!(smoke, Smoke::Trial | Smoke::DefaultTrial | Smoke::Measure) {
                             700
                         } else {
                             59
@@ -331,6 +364,7 @@ fn main() {
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
             ) {
                 let state = window.state::<Desktop>();
+                state.access.close();
                 state.worker.stop();
                 if state.smoke != Smoke::Off
                     && let tauri::WindowEvent::CloseRequested { api, .. } = event

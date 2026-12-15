@@ -1,4 +1,4 @@
-import { findGpu, inGiB, memorySize, number, time } from './format.js'
+import { findGpu, inGiB, memorySize, rate, time } from './format.js'
 import { sampleWarning } from './prediction.js'
 import type { Reading } from './meter.js'
 import type { Adapter, Home, Point, Run } from './types.js'
@@ -57,13 +57,13 @@ export function rateAt(h: Home, n: number): Rate | undefined {
     return run && !sampleWarning(run) && run.layers === i && run.decode > 0 && Number.isFinite(run.decode) ? run : undefined
   }
   const at = (run: Run) => {
-    const summary = `${number(run.decode)} tokens/s · ${run.layers} GPU layers requested · ${time(run.at)}`
+    const summary = `${rate(run.decode)} tokens/s · ${run.layers} GPU layers requested · ${time(run.at)}`
     const previous = h.projection.points[run.layers]?.previous?.map(id => byId.get(id))
       .filter((x): x is Run => !!x && !sampleWarning(x) && x.decode > 0) || []
     if (!previous.length) return summary
     const rates = [run.decode,...previous.map(r => r.decode)]
     const from = Math.min(...previous.map(r => r.at))
-    return `Latest test · ${summary}. ${rates.length} matching runs since ${time(from)} ranged from ${number(Math.min(...rates))} to ${number(Math.max(...rates))} tokens/s`
+    return `Latest test · ${summary}. ${rates.length} matching runs since ${time(from)} ranged from ${rate(Math.min(...rates))} to ${rate(Math.max(...rates))} tokens/s`
   }
   const exact = read(n)
   if (exact) return {speed: exact.decode, measured:true, basis:at(exact), when:exact.at}

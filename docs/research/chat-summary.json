@@ -1,0 +1,150 @@
+{
+  "dateUtc": "2026-12-15",
+  "environment": "Ubuntu 26.04.1 LTS under WSL2",
+  "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "vramBytes": 12884901888,
+  "build": "b13171-linux-cuda",
+  "threads": 8,
+  "context": 4096,
+  "cache": "f16",
+  "cpuExperts": 0,
+  "method": "llama-server · writing v1",
+  "depth": 0,
+  "output": 128,
+  "repeats": 1,
+  "checkLevel": "deep",
+  "checks": [
+    "Chat follow-up",
+    "Follow instructions",
+    "Extract JSON",
+    "Call a tool",
+    "Calculate totals",
+    "Find two records"
+  ],
+  "files": [
+    {
+      "title": "Qwen3.5 4B",
+      "quant": "Q4_K_M",
+      "filename": "Qwen3.5-4B-Q4_K_M.gguf",
+      "bytes": 2740937888,
+      "modelSha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "requestedLayers": 33,
+      "reportedLayers": 33,
+      "promptTokens": 45,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T08:09:58.833Z",
+          "inputSha256": "033fca289ebf93ecb78361bb481fc30ef68bec2f786a3b259693e9f38e7c1af4",
+          "tokensPerSecond": 89.12887403563612,
+          "firstMs": 121,
+          "checkMs": 1582,
+          "outcomes": ["pass", "wordsOrFormat", "pass", "pass", "wrongCount", null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 3, "expected": 6}
+        }
+      ]
+    },
+    {
+      "title": "Qwen3.5 9B",
+      "quant": "Q4_K_M",
+      "filename": "Qwen3.5-9B-Q4_K_M.gguf",
+      "bytes": 5680522464,
+      "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+      "requestedLayers": 33,
+      "reportedLayers": 33,
+      "promptTokens": 45,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T07:55:59.752Z",
+          "inputSha256": "ffe1eb6c1650cf009828929a696096b0ade32011620535adfc46e1bc12762b02",
+          "tokensPerSecond": 54.91357597639149,
+          "firstMs": 177,
+          "checkMs": 2393,
+          "outcomes": ["pass", "wordsOrFormat", "pass", "pass", "wrongCount", null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 3, "expected": 6}
+        },
+        {
+          "atUtc": "2026-12-15T08:06:38.481Z",
+          "inputSha256": "a71faef8b11c7588397854300cbcd5ee85978f5387a6ffed85bb271d9f5806f8",
+          "tokensPerSecond": 54.69274520114225,
+          "firstMs": 175,
+          "checkMs": 2455,
+          "outcomes": ["pass", "wordsOrFormat", "pass", "pass", "wrongCount", null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 3, "expected": 6}
+        }
+      ]
+    },
+    {
+      "title": "Qwen3.5 9B",
+      "quant": "Q5_K_M",
+      "filename": "Qwen3.5-9B-Q5_K_M.gguf",
+      "bytes": 6577841376,
+      "modelSha256": "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c",
+      "requestedLayers": 33,
+      "reportedLayers": 33,
+      "promptTokens": 45,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T08:14:10.117Z",
+          "inputSha256": "d5c1b31ef7b84ea1709861f7e7f0d5a4c335a18cc9a7a9bb403e9b326f330c62",
+          "tokensPerSecond": 48.680565031868525,
+          "firstMs": 162,
+          "checkMs": 2654,
+          "outcomes": ["pass", "wordsOrFormat", "pass", "pass", "wrongCount", null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 3, "expected": 6}
+        }
+      ]
+    },
+    {
+      "title": "Qwen2.5 Coder 7B",
+      "quant": "Q4_K_M",
+      "filename": "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
+      "bytes": 4683074336,
+      "modelSha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+      "requestedLayers": 29,
+      "reportedLayers": 29,
+      "promptTokens": 62,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T08:00:21.277Z",
+          "inputSha256": "77ebe48e0a4bbf134793d0af46983ba1ba84008a8d8d9631a833736b26265318",
+          "tokensPerSecond": 62.812082077091695,
+          "firstMs": 95,
+          "checkMs": 1277,
+          "outcomes": ["pass", "pass", "invalidObject", "toolCallCount", null, null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 2, "expected": 6}
+        },
+        {
+          "atUtc": "2026-12-15T08:07:34.884Z",
+          "inputSha256": "d6609b36f26c04d2fe9f94ec9775805d294b88f409429514750c9a0c5d845f18",
+          "tokensPerSecond": 63.20461324002276,
+          "firstMs": 67,
+          "checkMs": 1265,
+          "outcomes": ["pass", "pass", "invalidObject", "toolCallCount", null, null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 2, "expected": 6}
+        }
+      ]
+    },
+    {
+      "title": "Gemma 4 E4B",
+      "quant": "Q4_K_M",
+      "filename": "gemma-4-E4B-it-Q4_K_M.gguf",
+      "bytes": 4977171584,
+      "modelSha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+      "requestedLayers": 43,
+      "reportedLayers": 43,
+      "promptTokens": 43,
+      "runs": [
+        {
+          "atUtc": "2026-12-15T08:18:01.884Z",
+          "inputSha256": "f5267087173fd27302ac5259f84ef56f9ce5f3437a48587fd0985087e3a762e5",
+          "tokensPerSecond": 74.06888989980287,
+          "firstMs": 334,
+          "checkMs": 1399,
+          "outcomes": ["pass", "pass", "invalidObject", "pass", "invalidObject", null],
+          "verdict": {"grade": "cooked", "reason": "failed", "passed": 3, "expected": 6}
+        }
+      ]
+    }
+  ]
+}

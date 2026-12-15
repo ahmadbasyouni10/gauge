@@ -6,6 +6,46 @@ let browser
 before(async () => { browser = await launch() })
 after(async () => { await browser?.close() })
 
+test('the included CPU engine has no download or X-ray action',async t => {
+  const data = fixture()
+  Object.assign(data.setup,{bundledCpu:true,backend:'cpu',gpu:null,layers:0,installed:true,
+    runtimeId:'b13171-win-static-'+'a'.repeat(64),runtimeBytes:0,modelBytes:0,gpuNeeded:0,
+    ramNeeded:6*1024**3,loadingRam:undefined, last:null})
+  data.machine.gpus = []
+  data.history = []
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  await action('test').waitFor()
+  assert.match(await page.locator('.decision .reason').innerText(),/engine included/)
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded/)
+  await capture('included-cpu')
+  await action('setup').click()
+  assert.equal(await action('xray').count(),0)
+  await page.getByText('CPU engine fingerprint').click()
+  const engine = page.locator('details').filter({has:page.getByText('CPU engine fingerprint')})
+  assert.equal(await engine.locator('.hash').innerText(),data.setup.runtimeId)
+  await page.setViewportSize({width:320,height:760})
+  await capture('included-cpu-proof')
+  assert(await page.getByRole('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await page.keyboard.press('Escape')
+  await action('test').click()
+  await action('cancel').waitFor()
+  const {offer} = await page.evaluate(()=>window.commands.find(c=>c.name==='start').args)
+  assert.equal(offer.runtime, data.setup.runtimeId)
+  assert.equal(offer.runtimeBytes, 0)
+})
+
+test('a damaged included engine cannot start a download',async t=>{
+  const data = fixture()
+  data.setup.bundledCpu = true
+  data.setup.blocked = 'cpuPackage'
+  const {page,action,close} = await open(browser,{data})
+  t.after(close)
+  assert.equal(await action('test').count(),0)
+  assert.match(await page.locator('.reason').innerText(),/Reinstall Gauge/)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
 test('one answer from local readings before questions, with the right prior evidence', async () => {
   const {page, action, capture, close} = await open(browser, {hold:true})
   await page.getByRole('status').filter({hasText:'Checking available memory'}).waitFor()
@@ -97,6 +137,7 @@ test('fresh profile gets a transfer quote without starting a download', async ()
   const offer = await page.evaluate(() => window.commands.find(c=>c.name==='start').args.offer)
   assert.equal(offer.modelBytes, data.setup.modelBytes)
   assert.equal(offer.layers, data.setup.layers)
+  assert.equal(offer.threads, data.setup.threads)
   assert.equal(offer.backend,'cuda')
   assert.equal(offer.model, data.setup.model.id)
   assert(!('url' in offer) && !('path' in offer))
@@ -104,7 +145,10 @@ test('fresh profile gets a transfer quote without starting a download', async ()
 })
 
 test('a cancelled or failed transfer never becomes measured', async () => {
-  const {page, action, capture, close} = await open(browser)
+  const data = fixture()
+  data.setup.installed = false
+  data.setup.modelBytes = data.setup.model.files[0].bytes
+  const {page, action, capture, close} = await open(browser,{data})
   await action('test').click()
   await page.locator('progress[value]').waitFor()
   await capture('verifying')
@@ -114,12 +158,20 @@ test('a cancelled or failed transfer never becomes measured', async () => {
   await action('home').click()
   await action('test').click()
   await action('cancel').waitFor()
-  await page.evaluate(() => { window.stage = {stage:'failed', error:'Download interrupted. Retry to resume.'} })
+  await page.evaluate(() => { window.stage = {stage:'failed', retryDownload:true, error:'Download interrupted. Retry to resume.'} })
   await page.getByText(/Download interrupted/).waitFor()
   await capture('interrupted')
   assert.equal(await action('chat').count(), 0)
   const count = await page.evaluate(() => window.commands.filter(c => c.name === 'stop').length)
   assert.equal(count,1)
+  await page.getByRole('button',{name:'Retry download'}).click()
+  await page.locator('progress[value]').waitFor()
+  const offers = await page.evaluate(() => window.commands.filter(c=>c.name==='start').map(c=>c.args.offer))
+  assert.equal(offers.length,3)
+  assert.deepEqual(offers[2],offers[1])
+  await page.evaluate(()=>{window.stage = {stage:'failed',error:'Check free space.'}})
+  await page.getByText('Check free space.').waitFor()
+  assert.equal(await page.getByRole('button',{name:'Retry download'}).count(),0)
   await close()
 })
 
@@ -173,6 +225,25 @@ test('missing sensors, low storage, busy desktop and incomplete records stay exp
   assert.match(await page.locator('.evidence').innerText(),/different settings/)
   assert.equal(await action('chat').count(),0)
   await capture('partial')
+  await close()
+})
+
+test('a missing Linux library names the Ubuntu package before offering a download', async () => {
+  const data = fixture()
+  data.machine.platform = 'linux'
+  data.setup.blocked = 'libgomp.so.1'
+  data.setup.installed = false
+  data.setup.modelBytes = data.setup.model.files[0].bytes
+  const {page, action, capture, close} = await open(browser, {data})
+  assert.match(await page.locator('.reason').innerText(), /libgomp\.so\.1.*Ubuntu.*libgomp1/)
+  assert.equal(await action('test').count(), 0)
+  assert.equal(await action('chat').count(), 0)
+  await capture('linux-openmp')
+  await page.evaluate(() => { window.data.setup.blocked = null })
+  await action('refresh').click()
+  await action('test').waitFor()
+  assert.equal(await action('test').innerText(), 'Download & test')
+  assert.equal(await page.evaluate(() => window.commands.some(c => c.name === 'start')), false)
   await close()
 })
 

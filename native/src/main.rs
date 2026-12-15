@@ -27,6 +27,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Compare installed models with isolated coding clients on Linux or Windows with WSL.
+    Compare(gauge_local::compare::Options),
+    /// Ask the measured coding setup for a single ungraded change. No files are edited.
+    Edit(gauge_local::compare::edit::Options),
+    /// List coding studies, open one, or import a report as unverified evidence.
+    Studies {
+        #[arg(long, conflicts_with = "import")]
+        id: Option<String>,
+        #[arg(long)]
+        import: Option<PathBuf>,
+    },
     /// Choose a model from available memory, installed weights and local evidence.
     Recommend {
         #[arg(long)]
@@ -43,6 +54,12 @@ enum Command {
         /// Permit the model and runtime downloads quoted by recommend.
         #[arg(long)]
         download: bool,
+        /// Check chat, instructions and structured answers. Deeper levels add tools, math and retrieval.
+        #[arg(long, value_enum)]
+        level: Option<gauge_local::checks::Level>,
+        /// Measure the writing workload alone. No quality verdict.
+        #[arg(long, conflicts_with = "level")]
+        speed_only: bool,
         /// Override automatic placement for a selected model. Zero means processor only.
         #[arg(long, requires = "model")]
         layers: Option<u32>,
@@ -195,6 +212,24 @@ impl Workload {
 
 fn execute(command: Command) -> Result<Value> {
     match command {
+        Command::Compare(options) => gauge_local::compare::compare(options),
+        Command::Edit(options) => gauge_local::compare::edit::run(options),
+        Command::Studies { id, import } => {
+            let root = gauge_local::library::app_dir()?;
+            let db = gauge_local::history::History::open(&root)?;
+            if let Some(file) = import {
+                return Ok(serde_json::to_value(db.import_study(
+                    &file,
+                    &gauge_local::catalog::Catalog::bundled()?,
+                )?)?);
+            }
+            if let Some(id) = id {
+                return Ok(serde_json::to_value(
+                    db.study(&id)?.context("No study with this ID.")?,
+                )?);
+            }
+            Ok(serde_json::to_value(db.studies()?)?)
+        }
         Command::Recommend {
             model,
             layers,
@@ -207,12 +242,14 @@ fn execute(command: Command) -> Result<Value> {
                 context,
                 ..Default::default()
             };
-            let (home, _) = gauge_local::plan::build(&root, &opts)?;
+            let home = gauge_local::plan::recommend(&root, &opts, false)?;
             Ok(serde_json::to_value(home)?)
         }
         Command::Test {
             model,
             download,
+            level,
+            speed_only,
             layers,
             context,
         } => run_session(
@@ -221,6 +258,7 @@ fn execute(command: Command) -> Result<Value> {
             context,
             download,
             gauge_local::session::Job::Test,
+            (!speed_only).then(|| level.unwrap_or_default()),
         ),
         Command::Xray {
             model,
@@ -232,6 +270,7 @@ fn execute(command: Command) -> Result<Value> {
             context,
             false,
             gauge_local::session::Job::Xray,
+            None,
         ),
         Command::Replay { id } => {
             let root = gauge_local::library::app_dir()?;
@@ -348,23 +387,34 @@ fn run_session(
     context: u32,
     download: bool,
     job: gauge_local::session::Job,
+    level: Option<gauge_local::checks::Level>,
 ) -> Result<Value> {
     use gauge_local::session::{Controller, Offer, Stage};
     let root = gauge_local::library::app_dir()?;
     let opts = gauge_local::plan::Choices {
+        level: level.unwrap_or_default(),
         selected: model,
         layers,
         context,
         ..Default::default()
     };
     let (home, _) = gauge_local::plan::build(&root, &opts)?;
+    let offer = Offer::from_home(&home, job);
+    offer.check(&home)?;
     let bytes = home.setup.model_bytes + home.setup.runtime_bytes;
     ensure!(
         bytes == 0 || download,
         "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use 'gauge test --download'."
     );
     let controller = Controller::default();
-    controller.start(root, Offer::from_home(&home, job))?;
+    controller.start(
+        root,
+        if level.is_none() {
+            offer.speed_only()
+        } else {
+            offer
+        },
+    )?;
     let mut phase = Stage::Idle;
     loop {
         if process::check_cancel().is_err() {
@@ -401,6 +451,7 @@ fn run_session(
 }
 
 fn main() -> Result<()> {
+    gauge_local::plan::check_cpu_package_if_requested();
     gauge_local::xray::worker_if_requested();
     let cli = Cli::parse();
     if let Some(path) = &cli.output {

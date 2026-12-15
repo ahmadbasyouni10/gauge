@@ -1,5 +1,5 @@
 import { api } from './bridge.js'
-import { device, esc, number, size, time } from './format.js'
+import { device, esc, rate, size, time } from './format.js'
 import { icon } from './icons.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
 import { memoryObservation } from './prediction.js'
@@ -181,7 +181,7 @@ export class Inspector {
     const speed = rateAt(h,n)
     const result = this.host.querySelector<HTMLElement>('#speed')!
     result.textContent = p.blocked ? (p.blocked === 'memoryUnknown' ? 'Memory unknown' : 'Over budget') :
-      speed ? `${number(speed.speed)} tokens/s` : 'Speed unknown'
+      speed ? `${rate(speed.speed)} tokens/s` : 'Speed unknown'
     result.dataset.fault = String(!!p.blocked)
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
     const fit = h.projection.points.some(point => !point.blocked)

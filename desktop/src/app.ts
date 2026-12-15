@@ -1,3 +1,5 @@
+import { attempts, coding, method } from './coding.js'
+import { editor, reconnect } from './edit.js'
 import { Xray, xrayView } from './xray.js'
 import { api } from './bridge.js'
 import type { Job, Status } from './bridge.js'
@@ -7,10 +9,11 @@ import { Tuner, tuningPanel } from './tuning.js'
 import { Playback, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
-import { revisedBlock } from './prediction.js'
-import { details, history, record } from './panels.js'
-import type { Choices, Home, Priority, Run } from './types.js'
-import { chat, disconnected, header, notice, recommendation, result, working } from './views.js'
+import { revisedBlock, tests } from './prediction.js'
+import { result } from './results.js'
+import { details, history, levels, record } from './panels.js'
+import type { Choices, Home, Level, Priority, Run } from './types.js'
+import { chat, disconnected, header, interrupted, notice, progress, recommendation, working } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -27,21 +30,27 @@ let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
-let view: 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
+let previousFailure: Run | undefined
+let clearConversation: number | undefined
+let view: 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
 let light = localStorage.getItem('theme') === 'light'
+const savedLevel = localStorage.getItem('level')
 const choices: Choices = {
+  level: savedLevel && Object.hasOwn(tests,savedLevel) ? savedLevel as Level : 'quick',
   priority: (['balanced', 'speed', 'quality', 'quiet'].find(v => v === localStorage.getItem('priority')) || 'balanced') as Priority,
   reserve: localStorage.getItem('reserve') === 'true', context: 4096, selected: null, layers: null,
 }
 
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  top.innerHTML = header(light, !home || view === 'test' || view === 'chat' || view === 'unknown' || !!inspector?.profile)
+  top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'ended' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
+    view === 'home' && !!home?.coding)
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
+  window.clearTimeout(clearConversation)
   panel?.dispose()
   panel = undefined
   graph?.dispose()
@@ -66,7 +75,7 @@ function fail(error: unknown, retry = false) {
   show('message', notice(retry ? 'Could not check this computer' : 'Could not finish', String(error), retry))
 }
 
-async function refresh(restoreFocus?: string) {
+async function refresh(restoreFocus?: string, reviewed?: Run) {
   const turn = ++epoch
   if (inspector) show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   root.setAttribute('aria-busy', 'true')
@@ -75,6 +84,11 @@ async function refresh(restoreFocus?: string) {
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
+    if (reviewed && (reviewed.quant !== h.setup.model.quant ||
+      reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {
+      choices.selected = choices.layers = null
+      return show('message', notice('File changed','The catalog no longer has the same file. Your saved test is still in history.'))
+    }
     if (sheet.open) sheet.close()
     home = h
     show('home', recommendation(h), !restoreFocus && turn !== 1, !!restoreFocus)
@@ -85,9 +99,12 @@ async function refresh(restoreFocus?: string) {
       requestAnimationFrame(() => requestAnimationFrame(() => {
         document.documentElement.dataset.ready = ''
         const title = root.querySelector('h1')
-        const action = root.querySelector<HTMLButtonElement>('.primary')
-        const visible = title?.textContent === h.setup.model.title && !!action?.getBoundingClientRect().height
-        void api.rendered(visible).then(mode => {
+        const test = root.querySelector<HTMLButtonElement>('.decision [data-action="test"]:enabled')
+        const rect = test?.getBoundingClientRect()
+        const visible = !h.machine.busy && !h.setup.blocked && h.fits > 0 &&
+          title?.textContent === h.setup.model.title && !!rect && rect.width > 0 && rect.height > 0 &&
+          rect.bottom <= innerHeight && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth
+        void api.rendered(visible,false,h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : undefined).then(mode => {
           if (turn !== epoch) return
           if (mode === 'display') {
             void import('./display.js').then(m => m.measureDisplay(root))
@@ -95,9 +112,12 @@ async function refresh(restoreFocus?: string) {
               .catch(() => api.rendered(false, true, 'display'))
             return
           }
-          if (mode !== 'trial') return
+          if (mode !== 'trial' && mode !== 'defaultTrial') return
           smokeTrial = true
-          if (action?.dataset.action === 'test' && ((h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes))) action.click()
+          const authorized = mode === 'defaultTrial'
+            ? !h.choices.selected && h.setup.bundledCpu && h.setup.modelBytes > 0 && h.setup.modelBytes <= 6_000_000_000
+            : (h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes)
+          if (visible && test && authorized) test.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
       }))
@@ -213,9 +233,22 @@ function recover() {
   show('unknown',disconnected())
 }
 
+// An edit holds a separate reservation. An idle chat worker alone cannot
+// prove that it is safe to leave recovery and offer a new test.
+async function reconnectEdit(turn: number): Promise<boolean> {
+  const running = await api.editStatus()
+  if (turn !== epoch) return true
+  if (!running) return false
+  ++epoch
+  show('edit', '')
+  reconnect(root, running, () => void refresh())
+  return true
+}
+
 async function boot() {
   if (!window.__TAURI__) return refresh()
   try {
+    if (await reconnectEdit(epoch)) return
     const status = await api.status()
     if (!terminal(status)) {
       active = status.job ?? undefined
@@ -228,6 +261,7 @@ async function boot() {
 async function checkSession() {
   const turn = epoch
   try {
+    if (await reconnectEdit(turn)) return
     const st = await api.status()
     if (turn !== epoch) return
     if (st.stage === 'failed') return fail(st.error || 'The worker stopped.')
@@ -243,6 +277,11 @@ async function checkSession() {
 }
 
 async function monitor() {
+  try { await sampleCurrentView() }
+  finally { window.setTimeout(monitor, 2000) }
+}
+
+async function sampleCurrentView() {
   if (view === 'unknown') await checkSession()
   if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {
     const current = inspector
@@ -280,15 +319,15 @@ async function monitor() {
       }
     }
   }
-  if (view === 'chat') {
+  if (view === 'chat' && !root.querySelector('#compose button:disabled')) {
     const turn = epoch
     try {
       const st = await api.status()
       if (turn === epoch && st.stage === 'idle') await refresh()
-      if (turn === epoch && st.stage === 'failed') fail(st.error || 'Local chat ended.')
-    } catch { if (turn === epoch) recover() }
+      if (turn === epoch && st.stage === 'failed') endChat(st.error)
+      if (turn === epoch && view === 'chat') chatConnection(true)
+    } catch { if (turn === epoch && view === 'chat') chatConnection(false) }
   }
-  window.setTimeout(monitor, 2000)
 }
 
 const initial: Status = {stage: 'preflight', fraction: null, output: '', run: null, error: null}
@@ -321,7 +360,12 @@ async function poll(turn: number, job: Job) {
     const state = await api.status()
     if (turn !== epoch) return
     switch (state.stage) {
-      case 'failed': return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
+      case 'failed':
+        if (view === 'chat') return endChat(state.error)
+        if (job === 'test' && state.retryDownload && state.error && !smokeTrial) {
+          return show('message', interrupted(home, state.error))
+        }
+        return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
       case 'idle': case 'cancelled':
         if (job === 'chat') return refresh()
         if (job === 'xray') return show('message', notice('X-ray cancelled','The model has stopped. No graph was saved.'))
@@ -335,45 +379,133 @@ async function poll(turn: number, job: Job) {
         }
         if (!state.run) return fail('The test finished without a measurement.')
         last = state.run
+        previousFailure = state.previousFailure
+        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {
+          home.history.unshift(previousFailure)
+        }
         home.history.unshift(last)
         home.setup.last = last
-        show('result', result(last))
+        show('result', result(last,previousFailure))
         if (smokeTrial) requestAnimationFrame(() => {
           const visible = !!root.querySelector<HTMLButtonElement>('[data-action="chat"]')?.offsetHeight
           void api.rendered(visible, true, 'result')
         })
         return
       case 'ready':
-        if (view !== 'chat') show('chat', chat(home))
-        else reply(state.output, true)
-        root.querySelector('textarea')?.focus()
+        if (view !== 'chat') {
+          show('chat', chat(home))
+          root.querySelector('textarea')?.focus()
+        } else {
+          chatConnection(true)
+          if (state.replyId === turn) reply(state.output, true, state.truncated)
+          else reply('Couldn’t confirm delivery. Gauge didn’t resend your message.', true, false, 'notice')
+        }
         return
-      case 'reply': reply(state.output, false); break
+      case 'reply':
+        if (state.replyId === turn && view === 'chat') reply(state.output, false)
+        break
       default: {
         const focus = document.activeElement?.matches('[data-action="cancel"]')
-        if (state.stage !== displayed || view === 'chat') {
+        if (view === 'chat') {
+          displayed = state.stage
+          show('test', working(home, state, false))
+        } else if (state.stage !== displayed) {
           displayed = state.stage
           root.innerHTML = working(home, state, job === 'xray')
           announce.textContent = root.querySelector('h1')?.textContent || ''
           if (focus) root.querySelector<HTMLElement>('[data-action="cancel"]')?.focus()
         } else if (state.fraction !== null) {
           root.querySelector('progress')!.value = state.fraction
-          root.querySelector('.reason')!.textContent = `${Math.floor(100 * state.fraction)}% complete`
+          root.querySelector('.reason')!.textContent = progress(home,state)
         }
       }
     }
     window.setTimeout(() => void poll(turn, job), state.stage === 'reply' ? 70 : 240)
   } catch {
-    if (turn === epoch) recover()
+    if (turn !== epoch) return
+    if (view !== 'chat') return recover()
+    chatConnection(false)
+    window.setTimeout(() => void poll(turn, job), 1000)
   }
 }
 
-let displayed = ''
-function reply(value: string, done: boolean) {
+function chatConnection(connected: boolean) {
+  const status = root.querySelector<HTMLElement>('.chat-status')!
+  if (status.hidden === connected) return
+  status.hidden = connected
+  status.textContent = connected ? '' : 'Lost contact with the model. Reconnecting…'
+  const form = root.querySelector<HTMLFormElement>('#compose')!
+  form.inert = !connected
+}
+
+function endChat(error: string | null) {
+  const turn = ++epoch
+  view = 'ended'
+  active = undefined
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
-  if (done && value) answer(log.lastElementChild!, value)
-  else log.lastElementChild!.textContent = value || (done ? 'The model returned no text.' : 'Reading…')
+  log.lastElementChild?.removeAttribute('aria-hidden')
+  const status = root.querySelector<HTMLElement>('.chat-status')!
+  status.hidden = false
+  status.textContent = error || 'The local model stopped.'
+  const bar = root.querySelector<HTMLElement>('.chat-bar')!
+  bar.querySelector('p')!.textContent = 'Model stopped · Messages clear in 10 minutes.'
+  const close = bar.querySelector('button')!
+  close.textContent = 'Clear & close'
+  close.dataset.action = 'home'
+  close.disabled = false
+  const form = root.querySelector<HTMLFormElement>('#compose')!
+  form.inert = false
+  const field = form.querySelector('textarea')!
+  field.hidden = !field.value
+  field.readOnly = true
+  field.setAttribute('aria-label','Unsent draft')
+  if (field.value) {
+    const label = document.createElement('span')
+    label.className = 'note'
+    label.textContent = 'Unsent draft · Copy it before starting over.'
+    form.prepend(label)
+  }
+  const start = form.querySelector('button')!
+  start.type = 'button'
+  start.removeAttribute('aria-label')
+  start.dataset.action = 'chat'
+  start.textContent = 'New chat'
+  start.disabled = false
+  if (follow) log.scrollTop = log.scrollHeight
+  start.focus()
+  clearConversation = window.setTimeout(() => {
+    if (turn === epoch && view === 'ended') void refresh()
+  }, 600_000)
+}
+
+let displayed = ''
+function messageLine(speaker: string) {
+  const line = document.createElement('p')
+  line.setAttribute('role','group')
+  line.setAttribute('aria-label',speaker)
+  return line
+}
+
+function reply(value: string, done: boolean, truncated = false, kind: 'answer' | 'notice' = 'answer') {
+  const log = root.querySelector<HTMLElement>('#messages')!
+  const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
+  if (done) {
+    // Announce the completed answer once, without reading every partial prefix.
+    const line = messageLine(kind === 'notice' ? 'Gauge' : home!.setup.model.title)
+    if (kind === 'notice') {
+      line.className = 'delivery'
+      line.textContent = value
+    } else if (value) answer(line, value)
+    else line.textContent = 'The model returned no text.'
+    log.lastElementChild!.replaceWith(line)
+  } else log.lastElementChild!.textContent = value || 'Reading…'
+  if (done && truncated) {
+    const note = document.createElement('p')
+    note.className = 'note'
+    note.textContent = 'The reply reached its limit. Ask the model to continue.'
+    log.append(note)
+  }
   if (follow) log.scrollTop = log.scrollHeight
   root.querySelector<HTMLButtonElement>('#compose button')!.disabled = !done
 }
@@ -387,23 +519,23 @@ root.addEventListener('submit', async event => {
   send.disabled = true
   const log = root.querySelector<HTMLElement>('#messages')!
   log.querySelector('.waiting')?.remove()
-  const user = document.createElement('p')
+  const user = messageLine('You')
   user.className = 'mine'
   user.textContent = message
-  log.append(user, document.createElement('p'))
+  const partial = messageLine(home!.setup.model.title)
+  partial.setAttribute('aria-hidden','true')
+  log.append(user, partial)
   log.scrollTop = log.scrollHeight
   field.value = ''
   const turn = ++epoch
-  try {
-    await api.send(message)
-    if (turn === epoch) await poll(turn, 'chat')
-  } catch (e) {
-    if (turn === epoch) reply(String(e), true)
-  }
+  // Either a rejected message or a lost acknowledgement can reject this
+  // promise. Only the matching worker reply can prove delivery.
+  try { await api.send(message, turn) } catch { /* Check the turn below. */ }
+  if (turn === epoch) await poll(turn, 'chat')
 })
 
 root.addEventListener('keydown', e => {
-  if (e.target instanceof HTMLTextAreaElement && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (view === 'chat' && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     e.target.form?.requestSubmit()
   }
@@ -458,15 +590,41 @@ document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
-  if (root.hasAttribute('aria-busy') && ['setup','history','record','xray'].includes(action ?? '')) return
+  if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit'].includes(action ?? '')) return
   switch (action) {
+    case 'coding': {
+      if (!home?.coding || (view !== 'home' && view !== 'edit')) break
+      const turn = ++epoch
+      show('loading','<p class="waiting" role="status">Checking the measured setup…</p>')
+      try {
+        const h = await api.home(choices)
+        if (turn !== epoch) break
+        home = h
+        if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
+        show('coding',coding(h.coding))
+      } catch (e) { if (turn === epoch) fail(e,true) }
+      break
+    }
+    case 'method':
+      if (view === 'coding' && home?.coding) method(home.coding)
+      break
+    case 'attempts':
+      if (view === 'coding' && home?.coding) attempts(home.coding,Number(value))
+      break
+    case 'edit':
+      if (view === 'coding' && home?.coding && !sheet.open) {
+        ++epoch
+        show('edit','')
+        editor(root,home.coding,() => void refresh())
+      }
+      break
     case 'replay': {
       const run = button.dataset.id ? home?.history.find(r => r.id === button.dataset.id) : last
       if (run) await replay(run)
       break
     }
     case 'result':
-      if (last) show('result',result(last))
+      if (last) show('result',result(last,previousFailure))
       break
     case 'machine':
       if (home && view === 'home' && !root.hasAttribute('aria-busy')) await openInspector(home)
@@ -484,10 +642,41 @@ document.addEventListener('click', async event => {
     case 'close': sheet.close(); break
     case 'history': if (home) history(home); break
     case 'setup': if (home) showDetails(home); break
+    case 'levels':
+      if (view === 'home' && home && !root.hasAttribute('aria-busy')) levels(home)
+      break
+    case 'retest':
+      if (!home || (view !== 'result' && view !== 'home') || !value || !Object.hasOwn(tests,value)) break
+      choices.selected = home.setup.model.id
+      choices.layers = home.setup.layers
+      choices.level = value as Level
+      localStorage.setItem('level',value)
+      await refresh()
+      break
+    case 'level':
+      if (!sheet.open || view !== 'home' || !value || !Object.hasOwn(tests,value)) break
+      choices.level = value as Level
+      localStorage.setItem('level',value)
+      await refresh('[data-action="levels"]')
+      break
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
       const run = id === undefined ? last : home?.history.find(r => r.id === id)
-      if (run) record(run, run.identity === home?.setup.last?.identity ? home : undefined)
+      if (run && home) {
+        const canReview = !!home.reviewable && Object.hasOwn(home.reviewable,run.id)
+        record(run, run.identity === home.setup.last?.identity ? home : undefined, canReview)
+      }
+      break
+    }
+    case 'review': {
+      if (!sheet.open || !home?.reviewable || !id || !Object.hasOwn(home.reviewable,id) || root.hasAttribute('aria-busy')) break
+      const run = home.history.find(r => r.id === id)
+      const model = home.reviewable[id]
+      if (!run || !model) break
+      choices.selected = model
+      choices.layers = null
+      if (run.checkLevel) choices.level = run.checkLevel
+      await refresh(undefined,run)
       break
     }
     case 'priority':

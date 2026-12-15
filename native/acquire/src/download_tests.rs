@@ -71,7 +71,7 @@ fn interruption_then_resume_and_verified_offline_reuse() -> Result<()> {
     let short = download(&artifact, &dest, &cancel, &progress, |offset| {
         Ok(stream(offset, b"ab"))
     });
-    assert!(short.is_err());
+    assert!(short.unwrap_err().is::<crate::TransferError>());
     assert!(!dest.exists());
     assert_eq!(fs::read(&part)?, b"ab");
     download(&artifact, &dest, &cancel, &progress, |offset| {

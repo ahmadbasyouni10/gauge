@@ -22,10 +22,54 @@ test('ordinary Home leaves the display probe unloaded', async () => {
   await close()
 })
 
+test('a model title and Check again are insufficient evidence of an actionable offer', async t => {
+  for (const kind of ['busy','disk','runtimeUnavailable','noFit']) {
+    const denied = structuredClone(data)
+    if (kind === 'busy') denied.machine.busy = true
+    else if (kind === 'noFit') denied.fits = 0
+    else denied.setup.blocked = kind
+    const {page,close} = await open(browser,{data:denied})
+    t.after(close)
+    await page.waitForFunction(()=>window.commands.some(c=>c.name==='rendered'))
+    const ready = await page.evaluate(()=>window.commands.find(c=>c.name==='rendered').args.ready)
+    assert.equal(ready,false,kind)
+    assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  }
+})
+
+test('the fresh CPU trial clicks the indicated file and declines an excessive offer', async t => {
+  for (const modelBytes of [5_681_000_000, 6_000_000_001, 0]) {
+    const fresh = structuredClone(data)
+    fresh.history = []
+    fresh.machine.apps = ['browser','voice chat']
+    Object.assign(fresh.setup, {bundledCpu:true, backend:'cpu', gpu:null, layers:0, runtimeBytes:0,
+      installed:modelBytes===0, modelBytes, last:null, runtimeId:'b13171-win-static-'+'1'.repeat(64)})
+    const {page, close} = await open(browser, {smoke:'defaultTrial', data:fresh})
+    t.after(close)
+    const steps = await page.evaluate(()=>window.commands.filter(c=>c.name==='start'))
+    if (modelBytes===0 || modelBytes>6_000_000_000) {
+      assert.equal(steps.length,0)
+      assert.equal(await page.evaluate(()=>window.commands.find(c=>c.name==='rendered' && c.args.completed).args.ready),false)
+    } else {
+      await page.locator('[data-action=cancel]').waitFor()
+      assert.equal(steps.length,1)
+      const {offer} = steps[0].args
+      assert.deepEqual(offer.apps, fresh.machine.apps)
+      assert.equal(offer.model, fresh.setup.model.id)
+      assert.equal(offer.modelBytes, modelBytes)
+      assert.equal(offer.choices.selected,null)
+      assert.equal(offer.choices.layers,null)
+      assert.equal(offer.choices.level,'quick')
+    }
+  }
+})
+
 test('the existing trial route still presses Test once', async () => {
   const {page, close} = await open(browser, {smoke: 'trial', data})
-  assert.deepEqual(await page.evaluate(() =>
-    window.commands.filter(c => c.name === 'start').map(c => c.args.offer.job)), ['test'])
+  const offers = await page.evaluate(() =>
+    window.commands.filter(c => c.name === 'start').map(c => c.args.offer))
+  assert.deepEqual(offers.map(offer => offer.job), ['test'])
+  assert.deepEqual(offers[0].apps, data.machine.apps)
   await close()
 })
 

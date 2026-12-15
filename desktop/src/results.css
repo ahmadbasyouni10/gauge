@@ -1,0 +1,73 @@
+.test-cost {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px;
+  color: var(--muted); font-size: 14px;
+}
+.test-cost .link { gap: 4px; color: var(--ink); margin-block: -8px }
+.test-cost .link .icon { color: var(--muted) }
+.test-cost .link:hover, .test-cost .link:hover .icon { color: var(--accent) }
+.levels { margin-block: 24px; border-block: 1px solid var(--line) }
+.depth {
+  display: grid; width: 100%; grid-template-columns: 1fr auto; gap: 8px 12px;
+  padding: 20px 12px; border-radius: 0; text-align: left; overflow-wrap: anywhere;
+}
+.depth + .depth { border-top: 1px solid var(--line) }
+.depth[aria-pressed=true] { background: var(--surface) }
+.depth[aria-pressed=true] strong, .depth .icon { color: var(--accent) }
+.depth:hover { background: var(--raised) }
+.depth strong { font-size: 16px; display: flex; gap: 8px; align-items: center }
+.depth span { color: var(--soft); font-weight: 440 }
+.depth span:last-of-type { grid-column: 1/-1 }
+.depth .icon { width: 16px; height: 16px }
+
+.result { padding: 32px 0 64px }
+.result-body {
+  display: grid; grid-template-columns: minmax(0,.93fr) minmax(0,1.07fr);
+  gap: var(--gap); padding-block: clamp(48px, 12vh, 128px) 32px; align-items: start;
+}
+.result .reason { max-width: 36ch }
+.result .note { margin-top: 16px }
+.result .actions { margin-top: 32px }
+.pace {
+  display: flex; flex-wrap: wrap; gap: 16px 48px;
+  padding: 0 0 20px; border-bottom: 1px solid var(--line);
+}
+.pace span, .checks-label span { color: var(--soft); font-size: 14px }
+.pace strong { display: block; font-size: 26px; letter-spacing: -.04em; margin-top: 4px }
+.result .link .icon { width: 16px }
+.checks-label {
+  margin-top: 40px; display: flex; gap: 16px; align-items: baseline; justify-content: space-between;
+}
+.checks-label h2 { font-size: 16px }
+.checks { margin-top: 12px }
+.checks details { margin: 0; border-top: 1px solid var(--line) }
+.checks details:last-child { border-bottom: 1px solid var(--line) }
+.checks summary {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px;
+  color: var(--ink); text-align: left; padding-block: 12px; min-height: 52px;
+}
+.checks summary::-webkit-details-marker { display: none }
+.checks b, .checks summary > .icon { color: var(--soft); font-weight: 440 }
+.checks b { display: flex; align-items: center; gap: 8px }
+.checks .icon { width: 16px; height: 16px }
+.checks summary:hover > .icon { color: var(--accent) }
+.checks .missed b { color: var(--fault) }
+.checks details[open] summary > .icon { transform: rotate(180deg) }
+.checks details p { margin: 0; padding-bottom: 16px; font-size: 14px }
+@media (max-width: 1050px) {
+  .test-cost { row-gap: 8px }
+  .pace { column-gap: 24px }
+}
+@media (max-width: 800px) {
+  .result { max-width: 560px; padding-top: 16px; margin: auto }
+  .result-body { grid-template-columns: minmax(0,1fr); padding: 32px 0 0; gap: 48px }
+  .checks-label { margin-top: 24px }
+}
+@media (max-width: 480px) {
+  .test-cost { gap: 4px 12px }
+  .test-cost span:first-child { width: 100% }
+  .test-cost .link { margin-block: 0 }
+  .depth { grid-template-columns: minmax(0,1fr) auto; gap: 4px }
+  .depth span { grid-column: 1/-1 }
+  .depth span:last-of-type { margin-top: 4px }
+  .pace strong { font-size: 20px }
+}

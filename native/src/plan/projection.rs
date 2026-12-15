@@ -1,6 +1,6 @@
 //! The slider previews the same memory limits the runner will enforce.
 //! Picking a point doesn't authorize a download. Re-quote before launching.
-use super::{Catalog, Choices, Machine, Variant, adapter, evidence::Archive, placement};
+use super::{Catalog, Choices, Machine, Setup, adapter, evidence::Archive, placement};
 use serde::Serialize;
 
 #[derive(Serialize, Debug)]
@@ -39,16 +39,22 @@ impl Projection {
         m: &Machine,
         cat: &Catalog,
         c: &Choices,
-        file: &Variant,
+        setup: &Setup,
         evidence: &Archive<'_>,
     ) -> Self {
-        let device = adapter(m);
+        let file = &setup.model;
+        let device = if setup.bundled_cpu { None } else { adapter(m) };
         let max = device.map_or(0, |_| file.layers + 1);
         let points = (0..=max)
             .map(|layers| {
                 let mut s = placement(m, file, c, Some(layers));
                 let mut runs = Vec::new();
-                if let Ok(id) = gauge_acquire::runtime_id(&s.backend) {
+                let runtime = if setup.bundled_cpu {
+                    Some(setup.runtime_id.as_str())
+                } else {
+                    gauge_acquire::runtime_id(&s.backend).ok()
+                };
+                if let Some(id) = runtime {
                     s.runtime_id = id.into();
                     runs.extend(evidence.matches(&s, &m.apps));
                     runs.sort_by_key(|r| r.at);
@@ -79,7 +85,7 @@ impl Projection {
         Self {
             gpu: device.map(|g| g.name.clone()),
             backend: device.map(|g| g.backend.clone()),
-            auto: placement(m, file, c, None).layers,
+            auto: placement(m, file, c, None).layers.min(max),
             points,
             files,
         }

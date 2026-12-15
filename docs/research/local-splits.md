@@ -23,7 +23,7 @@ These trials probe a few anchor points. They are not a ranking. Full GPU placeme
 | 05:33:02 | 4 | 10.014 | 484 | 50 |
 | 05:33:12 | 33 | 53.167 | 91 | 63 |
 
-Use `gauge recommend --model q35-9` first. Check the model, backend, costs and busy state. With an installed file and runtime, `gauge test --model q35-9 --layers 16 --output split-16.json` repeats the midpoint. Change the output filename for every trial. Zero layers needs the CPU runtime.
+Use `gauge recommend --model q35-9` first. Check the model, backend, costs and busy state. With an installed file and runtime, `gauge test --speed-only --model q35-9 --layers 16 --output split-16.json` repeats the midpoint. Change the output filename for every trial. Zero layers needs the CPU runtime.
 
 ## How to read the slider
 

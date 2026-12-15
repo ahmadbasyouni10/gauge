@@ -1,5 +1,9 @@
 //! Synthetic snapshots only. No driver calls, downloads or model launches.
 use super::*;
+use crate::{
+    checks::{self, Level},
+    history::Check,
+};
 use serde_json::json;
 
 fn machine(ram: u64, available: u64) -> Machine {
@@ -52,22 +56,46 @@ fn auto(m: &Machine, id: &str) -> Setup {
 }
 
 fn run(s: &Setup, at: u64, speed: f64, verdict: Option<bool>) -> Run {
-    serde_json::from_value(json!({
+    let mut trial: Run = serde_json::from_value(json!({
         "id":format!("test-{at}"), "at":at,
         "identity":s.model.identity(), "title":s.model.title, "quant":s.model.quant,
         "method":"llama-server · writing v1", "build":s.runtime_id,
         "cpu":"Fixture CPU", "gpu":s.gpu.clone().unwrap_or_default(), "backend":s.backend,
         "threads":s.threads, "layers":s.layers, "cpuExperts":s.cpu_experts,
         "cache":s.cache, "context":s.context, "depth":0, "prompt":45, "output":128,
-        "repeats":1, "prefill":100., "decode":speed, "apps":[],
-        "checks": verdict.into_iter().map(|passed|json!({
-            "name":"fixture", "passed":passed, "detail":""
-        })).collect::<Vec<_>>()
+        "repeats":1, "prefill":100., "decode":speed, "apps":[]
     }))
-    .unwrap()
+    .unwrap();
+    if let Some(passed) = verdict {
+        set_checks(&mut trial, Level::Quick, passed);
+    }
+    trial
 }
 
-fn pick(m: Machine, setups: Vec<Setup>, history: Vec<Run>, p: Priority) -> Home {
+fn set_checks(trial: &mut Run, level: Level, passed: bool) {
+    trial.first_ms = Some(150);
+    trial.check_level = Some(level);
+    trial.checks = checks::names(level)
+        .map(|name| Check {
+            name: name.into(),
+            passed: true,
+            detail: String::new(),
+        })
+        .collect();
+    trial.checks.last_mut().unwrap().passed = passed;
+}
+
+fn pick(m: Machine, setups: Vec<Setup>, history: impl evidence::Source, p: Priority) -> Home {
+    pick_level(m, setups, history, p, Level::Quick)
+}
+
+fn pick_level(
+    m: Machine,
+    setups: Vec<Setup>,
+    history: impl evidence::Source,
+    priority: Priority,
+    level: Level,
+) -> Home {
     let cat = Catalog {
         as_of: "2026-01-01T00:00:00Z".into(),
         models: setups.iter().map(|s| s.model.clone()).collect(),
@@ -77,7 +105,8 @@ fn pick(m: Machine, setups: Vec<Setup>, history: Vec<Run>, p: Priority) -> Home 
         &cat,
         history,
         &Choices {
-            priority: p,
+            priority,
+            level,
             ..Choices::default()
         },
         setups,
@@ -220,7 +249,9 @@ fn manual_zero_means_processor_only_even_with_a_known_gpu() {
         layers: Some(0),
         ..Choices::default()
     };
-    let s = choose(desktop(), &cat, &lib, vec![], &opts).unwrap().setup;
+    let m = desktop();
+    let plans = proposals(&m, &cat, &lib, &opts, &Default::default(), None);
+    let s = select(m, &cat, vec![], &opts, plans).unwrap().setup;
     let cpu = runtime_plan(dir.path(), "cpu").unwrap();
     assert_eq!(s.gpu, None);
     assert_eq!(s.backend, "cpu");
@@ -234,6 +265,104 @@ fn manual_zero_means_processor_only_even_with_a_known_gpu() {
     invalid = opts;
     invalid.selected = None;
     assert!(choose(desktop(), &cat, &lib, vec![], &invalid).is_err());
+}
+
+#[test]
+fn missing_linux_libraries_take_priority_over_memory_on_cpu_and_cuda() {
+    let dir = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let lib = Library::from_dirs(dir.path(), vec![], &[], &cat);
+    for (layers, backend) in [(Some(0), "cpu"), (None, "cuda")] {
+        let opts = Choices {
+            selected: Some("q35-9".into()),
+            layers,
+            ..Choices::default()
+        };
+        let mut m = desktop();
+        for free in [17 * GIB, 0] {
+            m.ram_available = Some(free);
+            let plans = proposals(
+                &m,
+                &cat,
+                &lib,
+                &opts,
+                &Default::default(),
+                Some("libgomp.so.1"),
+            );
+            let h = select(m.clone(), &cat, vec![], &opts, plans).unwrap();
+            assert_eq!(h.setup.backend, backend);
+            assert_eq!(h.fits, 0);
+            if backend == "cuda" && cfg!(target_os = "macos") {
+                assert!(h.setup.runtime_id.is_empty());
+            } else {
+                assert!(!h.setup.runtime_id.is_empty());
+                assert_eq!(h.setup.blocked.as_deref(), Some("libgomp.so.1"));
+            }
+        }
+    }
+}
+
+#[test]
+fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let lib = Library::from_dirs(dir.path(), vec![], &[], &cat);
+    let mut pc = desktop();
+    pc.platform = "windows".into();
+    let mut win = prerequisites::Windows::probe("x86_64", |_| false);
+    let options = Choices {
+        selected: Some("q35-9".into()),
+        ..Choices::default()
+    };
+    let quoted = |windows: &prerequisites::Windows, c: &Choices, history: Vec<Run>| {
+        let plans = proposals(&pc, &cat, &lib, c, windows, None);
+        select(pc.clone(), &cat, history, c, plans).unwrap()
+    };
+    let original = auto(&pc, "q35-9");
+    assert!(original.layers > 0);
+    let mut official = placement(&pc, &original.model, &options, Some(0));
+    official.runtime_id = gauge_acquire::runtime_id("cpu").unwrap().into();
+    let prior = vec![
+        run(&original, 1, 65., Some(true)),
+        run(&official, 2, 5., Some(true)),
+    ];
+    win.bundled = Some(Ok(Runtime {
+        id: "static-fixture".into(),
+        transfer: 0,
+        space: 0,
+        local: Some(dir.path().join("cpu")),
+    }));
+    let h = quoted(&win, &options, prior);
+    let s = h.setup;
+    assert_eq!(s.backend, "cpu");
+    assert!(s.bundled_cpu && s.gpu.is_none() && s.blocked.is_none());
+    assert_eq!(s.layers, 0);
+    assert_eq!(s.runtime_bytes, 0);
+    assert_eq!(s.runtime_id, "static-fixture");
+    assert!(s.check_run_id.is_none());
+    assert_eq!(h.projection.auto, 0);
+    assert!(h.projection.gpu.is_none());
+    assert_eq!(h.projection.points.len(), 1);
+    assert!(h.projection.points[0].measurement.is_none());
+    let observed = vec![run(&s, 3, 4., Some(true))];
+    let h = quoted(&win, &options, observed);
+    assert_eq!(
+        h.projection.points[0].measurement.as_deref(),
+        Some("test-3")
+    );
+    assert_eq!(h.setup.check_run_id.as_deref(), Some("test-3"));
+    let explicit = Choices {
+        layers: Some(2),
+        ..options.clone()
+    };
+    let gpu = quoted(&win, &explicit, vec![]).setup;
+    assert!(!gpu.bundled_cpu);
+    assert_eq!(gpu.layers, 2);
+    assert!(gpu.blocked.is_some());
+    win.bundled = Some(Err(anyhow::anyhow!("absent")));
+    let broken = quoted(&win, &options, vec![]);
+    assert_eq!(broken.fits, 0);
+    assert_eq!(broken.setup.blocked.as_deref(), Some("cpuPackage"));
 }
 
 #[test]
@@ -340,6 +469,30 @@ fn one_prior_measurement_does_not_transfer_to_another_file_or_machine() {
 }
 
 #[test]
+fn completion_rechecks_the_database_even_if_home_predates_a_cli_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let s = auto(&m, "q35-9");
+    let home = pick(m, vec![s.clone()], &db, Priority::Balanced);
+    assert!(!home.setup.failed_checks);
+    let mut missed = run(&s, 10, 50., None);
+    set_checks(&mut missed, Level::Deep, false);
+    db.store(&missed).unwrap();
+    db.store(&run(&s, 11, 51., Some(true))).unwrap();
+    let mut clock_rollback = run(&s, 9, 50., None);
+    set_checks(&mut clock_rollback, Level::Deep, true);
+    db.store(&clock_rollback).unwrap();
+    let failure = unresolved_failure(&db, &home).unwrap().unwrap();
+    assert_eq!(failure.id, "test-10");
+    assert_eq!(failure.check_level, Some(Level::Deep));
+    let mut fixed = run(&s, 12, 51., None);
+    set_checks(&mut fixed, Level::Deep, true);
+    db.store(&fixed).unwrap();
+    assert!(unresolved_failure(&db, &home).unwrap().is_none());
+}
+
+#[test]
 fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
     let m = desktop();
     let mut big = auto(&m, "q35-9");
@@ -365,6 +518,387 @@ fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
     assert_eq!(h.setup.model.id, "q35-9");
     assert!(!h.setup.failed_checks);
     assert_eq!(h.setup.check_run_id.as_deref(), Some("test-3"));
+}
+
+#[test]
+fn switching_levels_reuses_the_latest_pass_covering_the_requested_checks() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let mut deep = run(&file, 1, 30., None);
+    set_checks(&mut deep, Level::Deep, true);
+    let mut standard = run(&file, 3, 35., None);
+    set_checks(&mut standard, Level::Standard, true);
+    let quick = run(&file, 4, 40., Some(true));
+    let choose =
+        |level, rows| pick_level(m.clone(), vec![file.clone()], rows, Priority::Speed, level).setup;
+    let rows = vec![deep.clone(), standard.clone(), quick];
+    for (level, id) in [
+        (Level::Quick, "test-4"),
+        (Level::Standard, "test-3"),
+        (Level::Deep, "test-1"),
+    ] {
+        for order in [rows.clone(), rows.iter().rev().cloned().collect()] {
+            let setup = choose(level, order);
+            assert_eq!(setup.check_run_id.as_deref(), Some(id));
+            assert_eq!(setup.last.unwrap().id, "test-4");
+        }
+    }
+
+    // Standard can resolve a newer Quick failure while Deep stays visible.
+    let mut rows = vec![deep, run(&file, 2, 40., Some(false))];
+    let failed = choose(Level::Deep, rows.clone());
+    assert!(failed.failed_checks);
+    assert_eq!(failed.check_run_id.as_deref(), Some("test-2"));
+    rows.push(standard);
+    let resolved = choose(Level::Deep, rows);
+    assert!(!resolved.failed_checks);
+    assert_eq!(resolved.check_run_id.as_deref(), Some("test-1"));
+}
+
+#[test]
+fn speed_breaks_ties_only_after_covering_the_requested_checks() {
+    let m = desktop();
+    let fast = auto(&m, "q35-4");
+    let thorough = auto(&m, "q35-9");
+    let quick = run(&fast, 2, 100., Some(true));
+    let mut deep = run(&thorough, 1, 30., None);
+    set_checks(&mut deep, Level::Deep, true);
+    let choose = |level, trial| {
+        pick_level(
+            m.clone(),
+            vec![fast.clone(), thorough.clone()],
+            vec![quick.clone(), trial],
+            Priority::Speed,
+            level,
+        )
+        .setup
+        .model
+        .id
+    };
+    assert_eq!(choose(Level::Deep, deep.clone()), "q35-9");
+    assert_eq!(choose(Level::Standard, deep.clone()), "q35-9");
+    assert_eq!(choose(Level::Quick, deep.clone()), "q35-4");
+    let mut standard = deep.clone();
+    set_checks(&mut standard, Level::Standard, true);
+    assert_eq!(choose(Level::Deep, standard), "q35-9");
+    deep.decode = 2.9;
+    assert_eq!(choose(Level::Deep, deep), "q35-4");
+}
+
+#[test]
+fn a_deep_failure_survives_faster_shallower_and_incomplete_retests() {
+    let m = desktop();
+    let big = auto(&m, "q35-9");
+    let small = auto(&m, "q35-4");
+    let mut deep = run(&big, 1, 75., None);
+    set_checks(&mut deep, Level::Deep, false);
+    let mut standard = run(&big, 2, 80., None);
+    set_checks(&mut standard, Level::Standard, true);
+    let mut partial = run(&big, 4, 100., None);
+    set_checks(&mut partial, Level::Deep, true);
+    partial.verdict = Some(crate::verdict::chat(&partial));
+    partial.checks.pop(); // The stored grade no longer describes these checks.
+    let mut short = run(&big, 5, 110., None);
+    set_checks(&mut short, Level::Deep, true);
+    short.output = 127;
+    let mut misplaced = run(&big, 6, 120., None);
+    set_checks(&mut misplaced, Level::Deep, true);
+    misplaced.reported_layers = Some(0);
+    let mut trials = vec![
+        partial,
+        run(&big, 3, 90., Some(true)),
+        short,
+        misplaced,
+        deep,
+        run(&big, 7, 125., None),
+        standard,
+    ];
+    for p in [
+        Priority::Balanced,
+        Priority::Speed,
+        Priority::Quiet,
+        Priority::Quality,
+    ] {
+        let home = pick(
+            m.clone(),
+            vec![big.clone(), small.clone()],
+            trials.clone(),
+            p,
+        );
+        assert_eq!(home.setup.model.id, "q35-4");
+    }
+    let home = pick(
+        m.clone(),
+        vec![big.clone()],
+        trials.clone(),
+        Priority::Speed,
+    );
+    assert_eq!(home.setup.last.unwrap().id, "test-7");
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+    assert!(home.setup.failed_checks);
+
+    let mut resolved = run(&big, 8, 20., None);
+    set_checks(&mut resolved, Level::Deep, true);
+    trials.push(resolved);
+    let home = pick(m, vec![big, small], trials, Priority::Balanced);
+    assert_eq!(home.setup.model.id, "q35-9");
+    assert!(!home.setup.failed_checks);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-8"));
+}
+
+#[test]
+fn the_deepest_open_failure_names_the_retest_even_after_a_newer_failure() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let pick_one = |rows| pick(m.clone(), vec![file.clone()], rows, Priority::Balanced).setup;
+    let mut older = run(&file, 1, 50., None);
+    set_checks(&mut older, Level::Deep, false);
+    let mut deeper = run(&file, 2, 49., None);
+    set_checks(&mut deeper, Level::Deep, false);
+    let mut tied = deeper.clone();
+    tied.id.push_str("-second");
+    let mut rows = vec![older, tied, deeper, run(&file, 3, 51., Some(false))];
+    for quick_pass in [None, Some(run(&file, 4, 48., Some(true)))] {
+        rows.extend(quick_pass);
+        for order in [rows.clone(), rows.iter().rev().cloned().collect()] {
+            let s = pick_one(order);
+            assert!(s.failed_checks);
+            assert_eq!(s.check_run_id.as_deref(), Some("test-2-second"));
+        }
+    }
+}
+
+#[test]
+fn a_quick_pass_at_the_history_boundary_cannot_erase_a_deep_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let other = auto(&m, "q35-4");
+    let mut deep = run(&file, 1, 50., None);
+    set_checks(&mut deep, Level::Deep, false);
+    deep.apps.push("browser".into());
+    db.store(&deep).unwrap();
+    for at in 2..=500 {
+        db.store(&run(&other, at, 20., None)).unwrap();
+    }
+    db.store(&run(&file, 501, 52., Some(true))).unwrap();
+    drop(db);
+    let db = History::open(root.path()).unwrap();
+    let recent = db.list().unwrap();
+    assert_eq!(recent.len(), 500);
+    assert!(!recent.iter().any(|r| r.id == deep.id));
+    let home = pick(m.clone(), vec![file.clone()], &db, Priority::Balanced);
+    assert!(home.setup.failed_checks);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+    assert_eq!(home.setup.last.unwrap().id, "test-501");
+    assert_eq!(home.history.len(), 501);
+    assert_eq!(home.history.last().unwrap().id, deep.id);
+    let auto = pick(m.clone(), vec![file.clone(), other], &db, Priority::Speed);
+    assert_eq!(auto.setup.model.id, "q35-4");
+    assert_eq!(auto.history.len(), 500);
+
+    let mut complete = run(&file, 502, 40., None);
+    set_checks(&mut complete, Level::Deep, true);
+    db.store(&complete).unwrap();
+    let home = pick(m, vec![file], &db, Priority::Balanced);
+    assert!(!home.setup.failed_checks);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-502"));
+    assert_eq!(home.history.len(), 500);
+}
+
+#[test]
+fn only_a_complete_matching_retest_can_supersede_an_archived_check() {
+    use crate::verdict::{Reason, chat};
+    use rusqlite::Connection;
+
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let mut trial = run(&file, 1, 50., None);
+    set_checks(&mut trial, Level::Deep, false);
+    db.store(&trial).unwrap();
+    let mut retest = run(&file, 2, 51., None);
+    set_checks(&mut retest, Level::Deep, true);
+    db.store_observed(&retest, Some(0)).unwrap(); // Wrong placement, no replay.
+    retest.at = 3;
+    retest.id = "test-3".into();
+    retest.context = Some(8192);
+    db.store(&retest).unwrap();
+
+    // An old summary lacks optional fields and carries a stale passing grade.
+    // A thousand complete Deep passes with different settings can't clear it.
+    let sql = Connection::open(root.path().join("gauge.sqlite3")).unwrap();
+    sql.execute(
+        "UPDATE measurements SET payload=json_set(
+             json_remove(payload, '$.hasTrace', '$.elapsedMs'), '$.verdict', json(?1))
+         WHERE id='test-1'",
+        [serde_json::to_string(&chat(&retest)).unwrap()],
+    )
+    .unwrap();
+    sql.execute_batch(
+        "WITH RECURSIVE times(t) AS (VALUES(4) UNION ALL SELECT t+1 FROM times WHERE t<1004)
+         INSERT INTO measurements
+         SELECT 'test-'||t, t, identity, json_set(payload, '$.id', 'test-'||t, '$.at', t)
+         FROM times, measurements WHERE id='test-3';",
+    )
+    .unwrap();
+    drop(sql);
+    drop(db);
+    let db = History::open(root.path()).unwrap();
+    let home = pick(m.clone(), vec![file.clone()], &db, Priority::Balanced);
+    assert!(home.setup.failed_checks);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+    assert_eq!(home.history.len(), 501);
+    let decisive = home.history.last().unwrap();
+    assert_eq!(decisive.id, trial.id);
+    assert_eq!(decisive.verdict.unwrap().reason, Reason::Failed);
+    assert!(!decisive.has_trace && decisive.trace.is_none());
+    assert_eq!(home.setup.last.unwrap().id, trial.id);
+
+    retest.context = Some(file.context);
+    retest.id = "test-1005".into();
+    retest.at = 1005;
+    retest.checks.pop();
+    db.store(&retest).unwrap();
+    let home = pick(m, vec![file], &db, Priority::Balanced);
+    assert_eq!(home.setup.last.unwrap().id, retest.id);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+    assert!(home.setup.failed_checks);
+}
+
+#[test]
+fn a_pass_clears_only_earlier_failures_covered_by_that_suite() {
+    let m = desktop();
+    let big = auto(&m, "q35-9");
+    let winner = |trials| pick(m.clone(), vec![big.clone()], trials, Priority::Balanced).setup;
+    let levels = [Level::Quick, Level::Standard, Level::Deep];
+    for (required, failed_level) in levels.into_iter().enumerate() {
+        let mut failed = run(&big, 2, 99., None);
+        failed.id = "failed".into();
+        set_checks(&mut failed, failed_level, false);
+        for (retested, pass_level) in levels.into_iter().enumerate() {
+            for at in [1, 2, 3] {
+                let mut passed = run(&big, at, 35., None);
+                passed.id = "passed".into();
+                set_checks(&mut passed, pass_level, true);
+                let resolved = at > failed.at && retested >= required;
+                for rows in [
+                    vec![passed.clone(), failed.clone()],
+                    vec![failed.clone(), passed.clone()],
+                ] {
+                    let picked = winner(rows);
+                    assert_eq!(picked.failed_checks, !resolved);
+                    assert_eq!(
+                        picked.check_run_id.as_deref(),
+                        Some(if resolved { "passed" } else { "failed" })
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn changed_foreground_apps_preserve_answer_failures_but_cannot_supply_speed() {
+    let m = desktop();
+    let big = auto(&m, "q35-9");
+    let small = auto(&m, "q35-4");
+    let mut older = run(&big, 1, 50., Some(false));
+    older.apps.push("browser".into());
+    let mut repeated = run(&big, 4, 500., Some(true));
+    repeated.repeats = 2;
+    let exact = run(&big, 3, 12., None);
+    let h = pick(
+        m.clone(),
+        vec![big.clone()],
+        vec![exact, older, repeated],
+        Priority::Balanced,
+    );
+    assert!(h.setup.failed_checks);
+    assert_eq!(h.setup.check_run_id.as_deref(), Some("test-1"));
+    assert_eq!(h.setup.last.unwrap().id, "test-3");
+    let mut faster = run(&big, 4, 90., None);
+    faster.apps.push("browser".into());
+    let matching = run(&small, 5, 15., None);
+    let h = pick(m, vec![big, small], vec![faster, matching], Priority::Speed);
+    assert_eq!(h.setup.model.id, "q35-4");
+}
+
+#[test]
+fn checking_alternatives_does_not_recommend_the_same_cooked_setup() {
+    let m = desktop();
+    let mut large = auto(&m, "q35-9");
+    large.installed = true;
+    let small = auto(&m, "q35-4");
+    let slow = run(&large, 1, 2.999, Some(true));
+    let miss = run(&small, 2, 40., Some(false));
+    for priority in [
+        Priority::Balanced,
+        Priority::Quiet,
+        Priority::Quality,
+        Priority::Speed,
+    ] {
+        let select = |m: Machine, runs| {
+            pick(
+                m,
+                vec![large.clone(), small.clone()],
+                runs,
+                priority.clone(),
+            )
+        };
+        let h = select(m.clone(), vec![slow.clone()]);
+        assert_eq!(h.setup.model.id, "q35-4");
+        assert!(!h.no_good_chat);
+        assert_eq!(h.ruled_out_chat, 1);
+        let h = select(m.clone(), vec![slow.clone(), miss.clone()]);
+        assert_eq!(h.ruled_out_chat, 2);
+        assert_eq!(h.setup.model.id, "q35-9");
+        assert!(h.no_good_chat);
+        let mut fewer = m.clone();
+        fewer.apps.push("browser".into());
+        let h = select(fewer, vec![slow.clone(), miss.clone()]);
+        assert!(!h.no_good_chat, "different apps need a new speed sample");
+    }
+    let mut blocked = small.clone();
+    blocked.blocked = Some("memory".into());
+    let h = pick(m.clone(), vec![blocked], vec![], Priority::Balanced);
+    assert!(!h.no_good_chat, "no fit is not a failed trial");
+    let h = pick(
+        m.clone(),
+        vec![small.clone()],
+        vec![miss.clone()],
+        Priority::Balanced,
+    );
+    assert!(h.no_good_chat);
+    let opts = Choices {
+        selected: Some(small.model.id.clone()),
+        ..Default::default()
+    };
+    let h = select(m, &catalog(), vec![miss], &opts, vec![small]).unwrap();
+    assert!(
+        !h.no_good_chat,
+        "a manual pick says nothing about the other candidates"
+    );
+}
+
+#[test]
+fn a_pass_below_three_tokens_per_second_yields_to_a_usable_pass() {
+    let m = desktop();
+    let mut large = auto(&m, "q35-9");
+    large.installed = true;
+    let small = auto(&m, "q35-4");
+    let slow = run(&large, 1, 2.999, Some(true));
+    let faster = run(&small, 2, 3., Some(true));
+    let home = pick(
+        m,
+        vec![large, small],
+        vec![slow, faster],
+        Priority::Balanced,
+    );
+    assert_eq!(home.setup.model.id, "q35-4");
+    assert!(!home.setup.failed_checks);
 }
 
 #[test]
@@ -454,6 +988,29 @@ fn previous_settings_are_visible_without_reusing_their_checks() {
         assert!(h.setup.check_run_id.is_none());
         assert!(!h.setup.failed_checks);
     }
+}
+
+#[test]
+fn only_exact_catalog_files_can_be_reviewed_again() {
+    let machine = desktop();
+    let file = auto(&machine, "q35-9");
+    let original = run(&file, 1, 30., Some(false));
+    let mut renamed = run(&file, 2, 31., None);
+    renamed.title = "Earlier display name".into();
+    let mut other_quant = run(&file, 3, 32., None);
+    other_quant.quant = "Q8_0".into();
+    let mut other_file = run(&file, 4, 33., None);
+    other_file.identity = "a".repeat(64);
+    let result = pick(
+        machine,
+        vec![file],
+        vec![original, renamed, other_quant, other_file],
+        Priority::Balanced,
+    );
+    assert_eq!(result.reviewable.len(), 2);
+    assert_eq!(result.reviewable["test-1"], "q35-9");
+    assert_eq!(result.reviewable["test-2"], "q35-9");
+    assert_eq!(result.ruled_out_chat, 1);
 }
 
 #[test]

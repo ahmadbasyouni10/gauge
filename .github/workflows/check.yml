@@ -9,7 +9,11 @@ on:
       windows_cpu_test:
         type: boolean
         default: false
-        description: Run a Windows CPU trial using the installed app (404 MiB download)
+        description: Test the installed CPU engine with a small model (380 MiB)
+      windows_default_test:
+        type: boolean
+        default: false
+        description: Test the first CPU recommendation instead (up to 6 GB)
 
 permissions:
   contents: read
@@ -90,6 +94,29 @@ jobs:
           cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --all -- --check
           cargo clippy --locked --manifest-path native/Cargo.toml --workspace --all-targets -- -D warnings
           cargo clippy --locked --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Check out the CPU engine at llama.cpp b13171
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 88405c1afe4557e6e90e078650d94d61a3a568aa
+          path: build/llama
+          persist-credentials: false
+      - name: Build and pin the standalone Windows CPU server
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./packaging/windows/build-cpu.ps1 -Source build/llama -Destination $env:GAUGE_BIN
+          $files = @{
+            GAUGE_CPU_SHA256         = 'cpu/llama-server.exe'
+            GAUGE_CPU_LICENSE_SHA256 = 'llama-LICENSE.txt'
+            GAUGE_CPU_NOTICES_SHA256 = 'llama-NOTICES.txt'
+          }
+          foreach ($file in $files.GetEnumerator()) {
+            $path = Join-Path $env:GAUGE_BIN $file.Value
+            $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value "$($file.Key)=$digest"
+          }
       - name: Build the release CLI and desktop
         shell: bash
         env:
@@ -98,13 +125,15 @@ jobs:
         run: |
           cargo build --locked --release --target "$TARGET" --manifest-path native/Cargo.toml --bin gauge
           cargo build --locked --release --target "$TARGET" --manifest-path desktop/src-tauri/Cargo.toml
+          cargo test --locked --release --target "$TARGET" --manifest-path desktop/src-tauri/Cargo.toml
       - name: Install and launch the Debian package
         if: runner.os == 'Linux'
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+          WEBKIT_FORCE_SANDBOX: '1'
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
         run: |
-          bash packaging/linux/package.sh "$GAUGE_BIN" "$GAUGE_DIST"
+          (umask 077 && bash packaging/linux/package.sh "$GAUGE_BIN" "$GAUGE_DIST")
           sudo apt-get install -y --no-install-recommends "$GAUGE_DIST"/*.deb
           dpkg --verify gauge-desktop
           cmp "$GAUGE_BIN/gauge-desktop" /usr/bin/gauge-desktop
@@ -120,14 +149,29 @@ jobs:
           ditto -x -k "$GAUGE_DIST"/*.zip "$dest"
           codesign --verify --deep --strict "$dest/Gauge.app"
           node packaging/smoke.mjs "$dest/Gauge.app/Contents/MacOS/gauge-desktop"
+      - name: Check out the previous Windows installer format
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 4b45c881ebd7da3920b53329e2470ca10e0b3943
+          path: build/previous
+          sparse-checkout: |
+            packaging/windows
+            desktop/src-tauri/icons
+          persist-credentials: false
       - name: Install, launch, upgrade and uninstall the Windows package
         if: runner.os == 'Windows'
         env:
-          GAUGE_CPU_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_cpu_test }}
+          GAUGE_CPU_TEST: ${{ github.event_name == 'workflow_dispatch' && (inputs.windows_cpu_test || inputs.windows_default_test) }}
+          GAUGE_DEFAULT_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_default_test }}
         run: ./packaging/windows/ci.ps1
       - name: Include the license notices
         shell: bash
-        run: cp LICENSE web/Inter-LICENSE.txt build/distribution/
+        run: |
+          cp LICENSE web/Inter-LICENSE.txt build/distribution/
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp "$GAUGE_BIN"/llama-{LICENSE,NOTICES}.txt build/distribution/
+          fi
       - name: Save the checked package and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

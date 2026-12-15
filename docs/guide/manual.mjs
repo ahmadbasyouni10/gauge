@@ -1,4 +1,5 @@
 import { instrumentPaths } from './instrument.mjs'
+import { codingPaths } from './coding.mjs'
 
 // Name one unambiguous source line and either the last marker or the number of lines.
 export function manual(excerpt, example) {
@@ -9,6 +10,10 @@ export function manual(excerpt, example) {
   const session = 'native/src/session.rs'
   const shell = 'desktop/src-tauri/src/main.rs'
   const history = 'native/src/history.rs'
+  const checks = 'native/src/checks.rs'
+  const grade = 'native/src/checks/grade.rs'
+  const verdict = 'native/src/verdict.rs'
+  const results = 'desktop/src/results.ts'
   const sensors = 'native/sensors/src/lib.rs'
   const instrument = 'desktop/src/instrument.ts'
   const record = 'native/src/trace.rs'
@@ -34,32 +39,33 @@ export function manual(excerpt, example) {
     },
     {
       id: 'plan', label: 'Planner', title: 'Which setup goes first?',
-      what: 'One Rust function gathers the snapshot, local files and earlier measurements. The desktop and the command line share this decision.',
+      what: 'The desktop and CLI use one Rust planner. Auto chooses among chat models. Selecting a file limits the choice to that file.',
       why: 'The planner estimates space for weights, context and working buffers, then leaves room for other apps. Changing the context changes the budget.',
       reject: 'Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.',
       snippet: excerpt(plan, 'let machine = gauge_sensors::preflight(root)', 6),
-      note: 'The choose function returns a proposal. Only a completed test can supply a new measurement.',
+      note: 'The choose function returns a proposal. Checking memory or changing preferences never starts a test.',
       deeper: {
         label: 'How one model wins the recommendation',
         sections: [
           {
-            text: 'First compare whether the setups can run. Then put passed checks ahead of unknowns, and unknowns ahead of failures. A fast result cannot make a failed check disappear.',
+            text: 'Check fit first. Prefer a setup without a failed answer or a matching speed below 3 tokens/s. Then favor passed answers over unknown ones. On Windows, room to load the file into system memory breaks the next tie.',
             snippet: excerpt(evidence, '        a.blocked', 'Priority::Balanced =>')
           },
           {
-            text: 'Balanced breaks ties by preferring local files, then comparable speed evidence, then full placement on the selected device. Each comparison only matters if every previous one tied.',
+            text: 'Balanced then favors a local file, comparable speed evidence and full placement, in that order. If still tied, it checks for a past 128-token sample and memory headroom before comparing model types and file sizes.',
             snippet: excerpt(evidence, '        a.installed', 'self.bytes.cmp(&other.bytes)')
           },
           {
-            text: 'An old rate can be useful to see on Home. Ranking by speed requires a matching setup and the same detected app categories. A different runtime, cache or context can change the rate.',
-            snippet: excerpt(evidence, 'let matching = runs.iter()', '.map_or(0.0')
+            text: 'One run can supply the latest speed and another the decisive answer failure. Only speed comparisons require matching foreground apps. Both require the same file and setup.',
+            snippet: excerpt(evidence, 'let matching = runs.iter()', 'let rate = exact')
           },
           {
-            text: 'The first test duration is an allowance. It uses assumptions about disk speed, startup and token generation before a matching elapsed time exists. It excludes download time.',
+            text: 'The first estimate allows time for file checks, startup, writing and answer checks. Deep adds time for reading a long prompt. Downloads take extra time. A matching run that attempted every question can supply the duration instead.',
             snippet: excerpt('desktop/src/prediction.ts', 'const bytes = s.model.files.reduce', 'const seconds =')
           }
         ]
-      }
+      },
+      link: ['#concepts/retests', 'Can a Quick pass clear a Deep failure?']
     },
     {
       id: 'screen', label: 'Desktop', title: 'Click “Test this model”',
@@ -72,8 +78,8 @@ export function manual(excerpt, example) {
         label: 'From the button to the event handler',
         sections: [
           {
-            text: 'If the files are here, the action says Test this model. A download changes the wording. A blocking condition offers a fresh check.',
-            snippet: excerpt('desktop/src/views.ts', 'data-action="${error ?', 1)
+            text: 'A missing file changes the action to Download & test. A matching successful test can put Open chat first. If all the matching chat options have failed or are too slow, Review tests takes you to the evidence. A blocking condition offers a fresh check.',
+            snippet: excerpt('desktop/src/views.ts', 'const main = error ?', 'data-action="${main[0]}')
           },
           {
             text: 'The click handler reads data-action. This branch passes the action to start as a job.',
@@ -92,7 +98,7 @@ export function manual(excerpt, example) {
       why: 'The native side can check the offer against current conditions. The user may have opened a game since the recommendation.',
       reject: 'Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.',
       snippet: excerpt(bridge, 'start: (h: Home', '}}),'),
-      note: 'A test times writing. Chat keeps a model available for a conversation. X-ray records a separate, untimed calculation.'
+      note: 'A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation.'
     },
     {
       id: 'files', label: 'Verification', title: 'Read every byte back',
@@ -104,7 +110,7 @@ export function manual(excerpt, example) {
     },
     {
       id: 'runtime', label: 'llama.cpp', title: 'Read, then write',
-      what: 'The runtime is the program that computes with the weights. It processes the prompt and generates an answer a token at a time.',
+      what: 'The runtime computes with the weights. It reads the prompt, then writes an answer a token at a time.',
       why: 'The prompt and the reply stress different parts of the machine. A single tokens-per-second number would hide which phase took the time.',
       reject: 'Reporting how quickly the model read the question as its writing speed would wildly understate the wait.',
       snippet: excerpt('native/runner/src/stream.rs', 'let prompt = count(&t[', 4),
@@ -113,10 +119,10 @@ export function manual(excerpt, example) {
     },
     {
       id: 'archive', label: 'History', title: 'Save the evidence locally',
-      what: 'Gauge writes the measurement to SQLite. A row preserves the file identity, hardware, runtime, settings and what was actually measured.',
-      why: 'The primary key makes repeat imports safe. A previous speed measurement can remain useful even when it had no answer checks.',
+      what: 'SQLite keeps the setup, timing and individual checks. The recording lives in a separate table. Rust recomputes the verdict when it reads the row.',
+      why: 'Recomputing from the checks keeps an old label from overriding missing evidence. A repeated import cannot insert the same ID twice.',
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
-      snippet: excerpt(history, 'let mut summary = run.clone()', ')? == 1;'),
+      snippet: excerpt(history, 'let mut summary = run.clone()', 'let encoded ='),
       note: 'Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.',
       deeper: {
         label: 'What gets saved and what memory changed',
@@ -141,22 +147,23 @@ export function manual(excerpt, example) {
       }
     },
     {
-      id: 'verdict', label: 'Result', title: 'How long will a reply take?',
-      what: 'The result turns measured writing speed into the time for a 500-token reply. Startup and reading the prompt take additional time.',
-      why: 'The measurement answers a speed question. A correctness check has to grade the output before anyone can make a claim about answer quality.',
-      reject: 'A combined score can reward fast invalid code. The coding study in Concepts shows exactly how this can go wrong.',
-      snippet: excerpt('desktop/src/format.ts', 'export function writing(', 4),
-      note: 'The estimate divides output length by the recorded rate. It assumes speed stays roughly constant over the reply.'
+      id: 'verdict', label: 'Verdict', title: 'Did the answers pass?',
+      what: 'A chat verdict needs evidence from a single trial. One wrong answer means Cooked. Passing every check lets writing speed and the first reply decide.',
+      why: 'A fast model can return invalid JSON. A correct answer can take too long. Each problem calls for a different fix.',
+      reject: 'A single average could hide both problems. A speed test alone gets no verdict.',
+      snippet: excerpt(verdict, 'let (grade, reason) = if', '(Cooked, Failed)'),
+      note: 'A different writing method, prior context or conflicting layer report disqualifies the run before the answers are considered.',
+      link: ['#test/17', 'Follow the grading rules']
     },
   ]
 
-  const [hardware, , , screen, command, , runtime, archive, result] = system
+  const [hardware, , , screen, command, , runtime, archive, decision] = system
   const measured = example.points.at(-1).rate
   const stamp = new Date(example.trace.startedAt).toISOString().slice(0,10)
   const test = [
     {...screen,
-      what: 'Follow a recorded writing test of Qwen3.5 9B Q4_K_M on an RTX 3060. This page runs no model.',
-      note: 'Recorded ' + stamp + ' UTC. The click selects the test job. The turn counter prevents a delayed response from replacing a newer view.'
+      what: 'On first launch, Home defaults to Quick. It remembers the last level you chose. Choose Deep and click “Test this model” for the installed file.',
+      note: 'This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.'
     },
     command,
     {
@@ -164,7 +171,7 @@ export function manual(excerpt, example) {
       what: 'Tauri exposes a short list of native commands to the webview. The start command receives the offer as a Rust structure.',
       why: 'The application decides where its data lives. The message can name a catalog entry but cannot pick an arbitrary executable.',
       snippet: excerpt(shell, 'fn start(app:', '.start(app.profile.clone()?, offer)'),
-      note: 'The extra guard applies to the installed-app overhead study. A normal user test continues directly to the worker.',
+      note: 'Only the desktop timing study skips the answer checks. DefaultTrial is an installer test with a download limit. A normal click uses neither mode.',
       deeper: {
         label: 'Why Cancel still works',
         sections: [{
@@ -192,7 +199,11 @@ export function manual(excerpt, example) {
       what: 'The runtime is a release of llama.cpp for a particular operating system, processor architecture and compute backend. The model is data.',
       why: 'The release check covers the expected set of files and their contents. A familiar executable name is insufficient.',
       snippet: excerpt('native/acquire/src/runtime.rs', 'let mut contents = Sha256::new()', 9),
-      note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.'
+      note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.',
+      deeper: {label: 'What if Windows lacks the Visual C++ runtime?', sections: [
+        {text: 'Windows x64 builds can carry a CPU server compiled from the same source revision. That executable has its own identity. The app presents this choice before a download. It will never silently move an accepted GPU test onto the CPU.', snippet: excerpt('native/src/plan/bundled.rs', 'pub(super) fn runtime()', 10)},
+        {text: 'The installer carries an exact file in a dedicated folder. Gauge checks this file against a SHA-256 compiled into the program. The engine needs no separate Visual C++ installation.', snippet: excerpt('native/src/plan/bundled.rs','let pin = PIN.context(', 'verify(dir, pin, cancel)')}
+      ]}
     },
     {
       id: 'files', title: 'Verify the local copy',
@@ -245,7 +256,7 @@ export function manual(excerpt, example) {
       what: 'The speed probe asks the model to explain how a bicycle turns. It caps the reply and requests a fresh prompt evaluation.',
       why: 'Holding the prompt and generation settings fixed makes a repeat easier to interpret. Different tokenizers may still break the text into different pieces.',
       snippet: excerpt(session, 'let answer = server.stream(', 6),
-      note: 'The message uses an OpenAI-compatible format. It goes to llama.cpp on this PC. The recorded request had ' + example.trace.prompt + ' input tokens and produced ' + example.trace.tokenMs.length + ' output tokens.'
+      note: 'The message goes to local llama.cpp. Gauge needs one 128-token reply with no prior tokens for a passing chat test.'
     },
     {
       id: 'runtime', title: 'Match arrivals to the recording',
@@ -258,34 +269,117 @@ export function manual(excerpt, example) {
         snippet: excerpt('native/runner/src/stream.rs', 'times.tokens = times.tokens.take()', 1)
       }]}
     },
-    {...runtime,
-      title: 'Read the final rates',
-      what: `The runtime reported ${example.trace.prefill.toFixed(1)} tokens/s while reading the prompt and ${measured.toFixed(1)} tokens/s while writing. The client separately timed the first output at ${example.trace.firstMs} ms.`,
-      note: 'The client times the first nonempty output from the start of the request. Subtracting two separately rounded offsets in a replay can differ by a millisecond.'
+    {
+      id: 'runtime',
+      title: 'End the writing sample',
+      what: 'The server reports reading and writing rates. Gauge times the first output from the request. Even reasoning text can end that wait.',
+      snippet: runtime.snippet,
+      why: runtime.why,
+      note: 'The recording ends here. The model stays loaded for the answer checks.',
+      deeper: {label: 'Where replay ends', sections: [{
+        text: 'The final sample uses whole-machine counters. Finishing the recording consumes the arrival times before the first answer check.',
+        snippet: excerpt(session, 'let after = gauge_sensors::sample(root)', '.and_then(|(r, times)|')
+      }]}
+    },
+    {
+      id: 'runtime', title: 'Start a separate clock for checks',
+      what: 'Rust sends fresh prompts to the same server. The desktop shows “Checking answers” and a count.',
+      why: 'A fluent paragraph about bicycles says little about following an instruction or returning valid JSON.',
+      snippet: excerpt(session, 'let level = choices.level;', '        )'),
+      note: 'A wrong answer counts as a miss. A broken stream or cancellation ends the job without a partial score.',
+      deeper: {label: 'See both sides of the progress update', sections: [
+        {text: 'The worker reports attempted checks out of the original total.', snippet: excerpt(checks, 'progress(done, total)', 'break;')},
+        {text: 'The window turns the fraction back into a count for the selected level.', snippet: excerpt('desktop/src/views.ts', 'export function progress(', "if (job.stage === 'check')")}
+      ]}
+    },
+    {
+      id: 'runtime', title: 'Ask up to six questions',
+      what: 'Quick asks the first three. Standard adds a tool call and a calculation. Deep also asks for two codes from a long register.',
+      why: 'Each level repeats the earlier questions in order. The same suite makes a retest comparable. Public questions can be memorized.',
+      snippet: excerpt(checks, 'const SUITE:', '];'),
+      note: 'The last column limits output tokens. Temperature is zero, the seed is 123 and prompt caching is off. Previous answers never feed the next prompt.',
+      deeper: {label: 'Inspect the first two prompts and their limits', sections: [
+        {text: 'The first prompt includes a previous turn. The second asks for just two words.', snippet: excerpt(checks, 'Task::Chat => json!', 'Bread, Tea, Rice, Water')},
+        {text: 'Every request gets the same sampling settings and its own output limit.', snippet: excerpt(checks, 'body["temperature"]', 'body["max_tokens"]')}
+      ]}
+    },
+    {
+      id: 'verdict', title: 'Check the answer locally',
+      what: 'The first two answers must be “oak” and “tea/water”. The third describes 17 green folders without labels. All three JSON fields must match.',
+      why: 'A small rule can identify a specific miss. Asking a second model to judge would add another source of uncertainty.',
+      snippet: excerpt(grade, 'Task::Extract => {', 'grade_json(&reply.text, packing_note)'),
+      note: 'This synthetic test passes the shelf question and misses instructions and JSON. It provides outcomes only.',
+      deeper: {label: 'Check the exact rules', sections: [
+        {text: 'A reply cut off at the limit fails. Ordinary text answers can have whitespace around them.', snippet: excerpt(grade,'if reply.finish == "length"', 'text == "tea/water"')},
+        {text: 'Typed fields reject extra or duplicate keys and wrong types. The parser also requires an object, excluding arrays.', snippet: excerpt(grade, 'fn object<T:', 'serde_json::from_str(text)')},
+        {text: 'The stock tool is only a declaration. The grader checks the name, shape and arguments without executing the call.', snippet: excerpt(grade,'let fields: Stock', '"Requested the right item')}
+      ]}
+    },
+    {
+      id: 'verdict', title: 'Stop after two misses',
+      what: 'Gauge attempts at least the three Quick questions. After that, a second miss stops further checks. This Deep test stops at three.',
+      why: 'Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.',
+      snippet: excerpt(checks, 'fn stop_early(', 3),
+      deeper: {label: 'Watch the worker apply the rule', sections: [
+        {text: 'The worker counts misses as they arrive. It records completed questions without adding empty attempts.', snippet: excerpt(checks, 'failures += usize::from(!passed)', '        }')},
+        {text: 'On reload, reject a damaged record if the worker would have stopped earlier or the questions came back in the wrong order.', snippet: excerpt(checks, 'pub(crate) fn valid_sequence(', '    checks.len() == total')}
+      ]},
+      note: 'One passed, two failed, three skipped. Each stored check contains its name, outcome and explanation. The reply stays out of history.'
+    },
+    {
+      id: 'verdict', title: 'Grade this run',
+      what: 'The synthetic Deep test earns Cooked. A wrong answer still counts when the worker deliberately stops early.',
+      snippet: excerpt(session, 'run.check_ms = Some(', 'run.grade();'),
+      why: decision.why,
+      note: 'Check time is separate from writing speed. No other run can supply a missing check or first-token time.',
+      deeper: {label: 'Follow the Rust verdict rules', sections: [
+        {text: 'Run.grade calls the chat grader. Speed-only history has no stored verdict.', snippet: excerpt(history, 'pub(crate) fn grade(&mut self)', '.then(|| crate::verdict::chat(self))')},
+        {text: decision.note, snippet: decision.snippet},
+        {text: 'A pass needs every named check in order and one complete 128-token sample. The grader uses unrounded rates and milliseconds.', snippet: excerpt(verdict, 'pub(crate) const OUTPUT:', 'const FIRST_MS:')},
+        {text: 'Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking. Other complete passes earn Simmering, including fast ones with no first-token time.', snippet: excerpt(verdict, '} else if !complete_sample(run)', 'None => (Simmering, FirstUnknown)')}
+      ]},
+      link: ['#concepts/retests', 'Try a shorter retest']
     },
     {
       id: 'archive', title: 'Release the model before saving',
-      what: 'When the measurement succeeds, the test drops the server and marks the saving stage. It stores the completed record under an ID tied to the timestamp and file fingerprint.',
-      why: 'The model need not occupy graphics memory while someone reads a result. Starting a chat is a separate action.',
-      snippet: excerpt(session, 'let mut run = measure(', 'db.store(&run)'),
-      note: 'An error or cancellation before saving returns through the cleanup path. Incomplete timings cannot become a completed result.'
+      what: 'The worker drops the server, checks for cancellation and writes a record. The ID uses the time and a prefix of the file fingerprint.',
+      why: 'The model need not occupy memory while you read. Opening chat starts a separate session.',
+      snippet: excerpt(session, 'drop(server);', 'db.store_observed(&run, reported.get())'),
+      note: 'A cancellation before Saving prevents the write. Once saving starts, a late stop cannot erase the result.',
+      deeper: {label: 'See the cutoff for Cancel', sections: [{
+        text: 'The controller flags a running job for cancellation. It leaves completed jobs and in-progress writes alone.',
+        snippet: excerpt(session, 'if !state.stage.done()', 'state.output.clear()')
+      }]}
     },
     { ...archive, note: 'A failed database operation stops the test from claiming a saved result.' },
     {
       id: 'screen', title: 'Cross back into the desktop',
-      what: 'The interface asks the native side for progress. A complete test must carry a measurement before the desktop renders a result.',
-      why: 'A cancellation and a crash both need their own path. Neither constitutes a slow but successful run.',
-      snippet: excerpt(app, "if (!state.run) return fail(", "show('result', result(last))"),
-      note: 'The screen updates its in-memory history and passes the saved run to the result renderer.'
+      what: 'The window polls Rust for progress. This failed test returns its own checks. For Cooking or Simmering, Rust also returns any unresolved answer failure for this setup.',
+      why: 'A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.',
+      snippet: excerpt(app, "if (!state.run) return fail(", "show('result', result(last,"),
+      note: 'The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The time on each run marks the end of writing, before the answer checks.',
+      deeper: {label: 'How Home keeps an unresolved failure', sections: [
+        {text: 'Rust saves this run first. Only the two positive grades trigger another search before the result appears.', snippet: excerpt(session, 'let earlier = if run.verdict', 'Ok(Outcome::Measured(')},
+        {text: 'Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.', snippet: excerpt(evidence, 'fn same_setup(', 'r.quant == s.model.quant')},
+        {text: 'The planner reads answer checks even beyond the latest 500 results. It keeps the latest graded attempt at each level, then starts at Deep. Only a strictly newer complete pass at the same level or deeper clears a miss. When you select Deep, a newer Quick pass cannot replace a valid Deep pass. If both clear your requested level, the newer pass wins.', snippet: excerpt(evidence, 'fn decisive(self, required: u32)', 20)},
+        {text: 'A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.', snippet: excerpt(plan, 'pub(crate) fn unresolved_failure(', 12)},
+        {text: 'The synthetic retest uses a first output at 150 ms. The failed test misses just its last check.', snippet: excerpt('native/src/plan/tests.rs', 'trial.first_ms = Some(150)', 'trial.checks.last_mut()')},
+        {text: 'The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.', snippet: excerpt('native/src/plan/tests.rs', 'let levels = [Level::Quick', 'let picked = winner(rows)')},
+        {text: 'A pass with an unresolved failure displays “More to check”. For a tied or earlier timestamp, check the computer clock. Otherwise review the longer retest and its cost before starting it.', snippet: excerpt(results, 'const unresolved =', 'const negative =')},
+        {text: 'This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.', snippet: excerpt(results, '? (clockConflict', 'See the earlier failure')}
+      ]}
     },
-    result,
     {
-      id: 'verdict', title: 'What did the test prove?',
-      what: `This run wrote ${measured.toFixed(1)} tokens/s. That projects to about ${Math.round(500/measured)} seconds for 500 tokens after startup. The test never graded the answer.`,
-      why: '“Use this model” starts a separate local chat. Keeping the server loaded after a speed probe would tie up memory while you read.',
-      snippet: excerpt('desktop/src/views.ts', 'export function result(', 6),
-      note: 'Replay the recording to inspect the timing. For a coding decision, the harness lesson compares patches against hidden tests.',
-      link: ['#concepts/harnesses', 'Compare the actual patches']
+      id: 'verdict', title: 'Cooked · Two answers failed',
+      what: 'This synthetic Deep result opens the two misses, “Follow instructions” and “Extract JSON”, and offers “Check alternatives”.',
+      snippet: excerpt(results, 'const missed = r.checks.filter', 'return `${count}. Missed'),
+      why: 'A named failure gives you a reason to choose another setup. A writing rate alone cannot answer this question.',
+      note: `Separate recording · ${stamp} UTC. Qwen3.5 9B Q4_K_M on an RTX 3060 wrote ${measured.toFixed(1)} tokens/s, about ${Math.round(500/measured)} seconds for 500 tokens after startup. This older test measured speed only. It has no verdict.`,
+      deeper: {label: 'Check the example against the desktop test', sections: [
+        {text: 'The browser test supplies the Deep result. Its assertions cover both failed names, three skips and the action.', snippet: excerpt('desktop/spec/checks.spec.mjs', "checked('cooked','deep'))", 'getAttribute(\'data-action\')')},
+        {text: 'For the separate recording, the desktop divides the reply length by the measured rate. This assumes a steady pace.', snippet: excerpt('desktop/src/format.ts', 'export function writing(', 4)}
+      ]},
+      link: ['#concepts/trials', 'Inspect Deep trials on Windows and Linux']
     }
   ]
 
@@ -376,9 +470,9 @@ export function manual(excerpt, example) {
     },
     {
       id: 'guard', title: 'Start the same worker',
-      what: 'The “gauge test” command runs a real benchmark. By default it stops when a model or runtime download would be needed.',
+      what: '“gauge test” runs Quick. Choose --level standard or --level deep for more checks. Use --speed-only for a writing trial without a verdict.',
       why: 'The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.',
-      snippet: excerpt('native/src/main.rs', 'let bytes = home.setup.model_bytes', 7),
+      snippet: excerpt('native/src/main.rs', 'let offer = Offer::from_home', 'controller.start('),
       note: 'Review the setup before adding --download. This flag allows a download for the current plan. It does not preserve a previous quote across shell commands.'
     },
     {
@@ -393,12 +487,12 @@ export function manual(excerpt, example) {
   const edits = [
     {
       label: 'CLI help', title: 'Say what a recommendation costs',
-      what: 'Try this edit first. The desktop and CLI both call the Rust planner. Make it clear in the command-line help that a recommendation does not download weights.',
+      what: 'Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.',
       snippet: excerpt('native/src/main.rs', /^\s+Recommend \{$/, 5, -1),
       edit: 'Replace the documentation line above Recommend with this line.',
       patch: '    /// Suggest a setup from memory and local tests without downloading model files.',
       check: 'cargo run --manifest-path native/Cargo.toml -- --help',
-      expect: 'Look for the new sentence beside recommend. The subcommand name, options and JSON output should stay unchanged.'
+      expect: 'Look for the new sentence beside recommend. Leave the options and JSON output unchanged. Cargo may download build dependencies on the first run.'
     },
     {
       label: 'Missing sensor', title: 'Keep a real zero',
@@ -434,8 +528,8 @@ export function manual(excerpt, example) {
       edit: 'Replace only the message for this case. Leave the condition intact.',
       patch: "    case 'memoryUnknown': return 'Gauge could not read free memory. Check available RAM in your system monitor, then choose Check again.'",
       check: 'pnpm --dir desktop run check',
-      expect: 'The TypeScript check should pass with the desktop dependencies installed. Trigger the missing-memory case and confirm the text fits in a narrow window.'
+      expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
     }
   ]
-  return { system, test, sensor, cli, edits, ...instrumentPaths(excerpt) }
+  return { system, test, sensor, cli, edits, ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
 }

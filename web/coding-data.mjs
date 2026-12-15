@@ -31,6 +31,24 @@ const positive = (n) => Number.isSafeInteger(n) && n > 0
 const count = (n) => Number.isSafeInteger(n) && n >= 0
 const duration = (n) => Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER
 const limitText = (s, max = 500) => typeof s === 'string' && s.length > 0 && s.length <= max
+
+// A timed-out request consumed a slot but never returned final usage.
+// It appears separately so every entry in calls still has real counters.
+export function validInterruption({ status, calls, wallMs, interruptedMs }, policy) {
+  const deadline = policy.seconds * 1000
+  return (
+    status === 'timeout' &&
+    count(wallMs) &&
+    wallMs >= deadline &&
+    wallMs <= deadline + 60000 &&
+    positive(interruptedMs) &&
+    interruptedMs <= wallMs &&
+    calls.length < policy.calls &&
+    sum(calls, 'output') < policy.tokens &&
+    sum(calls, 'ms') + interruptedMs <= wallMs + Math.ceil((calls.length + 1) / 2)
+  )
+}
+
 export function validateTrials(report) {
   const check = (ok, msg) => {
     if (!ok) throw Error(msg || 'Incomplete Gauge coding report.')
@@ -126,6 +144,13 @@ export function validateTrials(report) {
           call.tools.every((t) => limitText(t, 80)),
       )
     if (row.calls.length) check(row.calls[0].cached === 0, 'First prompt was not cold.')
+    if (row.interruptedMs !== undefined || !row.calls.length)
+      check(
+        validInterruption(row, policy) &&
+          !Object.keys(row.edits).length &&
+          [...row.public, ...row.hidden].every((v) => v === null),
+        'Invalid interrupted request.',
+      )
     if (row.reviewAt != null || report.reviewPrompt != null) {
       check(limitText(report.reviewPrompt, 2000), 'Missing review instructions.')
       if (row.client === 'review') {
@@ -238,6 +263,7 @@ export function workload(row) {
     row.attempts.length > 0 &&
     row.attempts.every(
       (a) =>
+        a.interruptedMs === undefined &&
         a.calls.length &&
         a.calls.every((c) => duration(c.readMs) && duration(c.writeMs)) &&
         sum(a.calls, 'readMs') + sum(a.calls, 'writeMs') <= a.wallMs,
@@ -251,6 +277,6 @@ export function workload(row) {
     fresh: input - cached,
     timed: timed ? { read, write, other: Math.max(0, row.wall - read - write) } : null,
     perSolve: row.solved ? row.wall / row.solved : null,
-    limits: row.attempts.filter((r) => r.status === 'budget' || r.status === 'timeout').length,
+    limits: row.attempts.filter((r) => ['budget', 'truncated', 'timeout'].includes(r.status)).length,
   }
 }

@@ -1,3 +1,4 @@
+import type { EditStatus, Proposal, Snippet, Target } from './coding-types.js'
 import type { GraphTrace } from './xray.js'
 import type { measureDisplay } from './display.js'
 import type { Choices, Home, Machine, Run, Trace } from './types.js'
@@ -13,10 +14,14 @@ export interface Status {
   job?: Job | null
   graph?: GraphTrace
   stage: 'idle' | 'preflight' | 'runtime' | 'file' | 'verify' | 'load' | 'prompt' | 'generate' |
-         'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
+         'check' | 'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
   fraction: number | null
   output: string
+  replyId?: number | null
+  truncated?: boolean
+  retryDownload?: boolean
   run: Run | null
+  previousFailure?: Run
   error: string | null
 }
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -27,18 +32,23 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 export const api = {
   home: (choices: Choices) => call<Home>('home', { choices }),
   rendered: (ready: boolean, completed = false, reason?: string, display?: Awaited<ReturnType<typeof measureDisplay>>) =>
-    call<'trial' | 'display' | null>('rendered', { ready, completed, reason, display }),
+    call<'trial' | 'defaultTrial' | 'display' | null>('rendered', { ready, completed, reason, display }),
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
   replay: (id: string) => call<Trace | null>('replay', { id }),
+  reserveEdit: () => call<string>('reserve_edit'),
+  editStatus: () => call<EditStatus | null>('edit_status'),
+  stopEdit: (editId: string) => call<void>('stop_edit', {editId}),
+  suggest: (editId: string, target: Target, snippet: Snippet) =>
+    call<Proposal>('suggest', {editId, target, snippet}),
   sample: () => call<Machine>('sample'),
   start: (h: Home, job: Job) => call<void>('start', { offer: {
-    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,
+    choices: h.choices, apps: h.machine.apps, model: h.setup.model.id, backend: h.setup.backend,
     identity: h.setup.model.files.map(file => file.sha256).join('.'),
-    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,
+    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
   }}),
   folder: (source: 'models' | 'results') => call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source }),
   status: () => call<Status>('status'),
   stop: () => call<void>('stop'),
-  send: (text: string) => call<void>('send', { text }),
+  send: (text: string, replyId: number) => call<void>('send', { text, replyId }),
 }

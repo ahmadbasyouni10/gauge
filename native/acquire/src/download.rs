@@ -220,7 +220,7 @@ fn download(
             check_cancel(cancel)?;
             let read = body.read(&mut buf);
             check_cancel(cancel)?;
-            let n = read.map_err(|_| anyhow::anyhow!("Download interrupted. Retry to resume."))?;
+            let n = read.map_err(|_| crate::TransferError::Interrupted)?;
             if n == 0 {
                 break;
             }
@@ -233,7 +233,7 @@ fn download(
             done += n as u64;
             progress(done, total);
         }
-        ensure!(done == total, "Download interrupted. Retry to resume.");
+        ensure!(done == total, crate::TransferError::Interrupted);
     }
 
     // Verify the bytes on disk, including any prefix from a previous process.
@@ -241,7 +241,7 @@ fn download(
     let actual = hash(&mut file, cancel, &|_, _| {})?;
     if format!("{actual:x}") != digest {
         file.set_len(0)?;
-        bail!("SHA-256 mismatch. Retry to download a fresh copy.");
+        bail!(crate::TransferError::Corrupt);
     }
     check_cancel(cancel)?;
     let mut verified = tempfile::TempPath::try_from_path(part)?;

@@ -81,7 +81,7 @@ nav a[aria-current]::after { content: ""; position: absolute; bottom: -1px; left
 .method summary span,.experiment summary { text-decoration: underline; text-underline-offset: 4px }
 .experiment details[open] summary { margin-bottom: 4px }
 .experiment details pre { background: var(--bar); margin-block: 12px; border-radius: 6px }
-.map-head span:last-child { text-align: right }
+.map-head span:last-child { display: flex; gap: 16px; text-align: right }
 .net { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 24px 0; margin: 16px 0 }
 .node { border: 0; background: none; color: var(--second); position: relative; padding: 8px 0; min-height: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; font-weight: 550; font-size: var(--body); text-decoration: none; border-radius: 6px }
 .node .part { width: min(100%,112px); height: auto; aspect-ratio: 112/76; stroke-width: 1.4; position: relative; color: var(--quiet) }
@@ -126,6 +126,16 @@ code { color: var(--ink); background: var(--raised); border-radius: 4px; padding
 .walkthrough .pager { margin: 0; justify-content: space-between; background: var(--paper); position: sticky; top: 0; z-index: 1; padding-block: 4px }
 .walkthrough .pager .btn { min-width: 100px }
 .walkthrough .pager .btn:first-child { justify-content: flex-start; padding-inline: 8px }
+#jump { background: none; border: none; padding-inline: 8px; margin-inline: auto; white-space: nowrap }
+#jump .muted { color: var(--second) }
+#jump::after { content: ""; width: 6px; height: 6px; border: solid var(--accent); border-width: 0 1px 1px 0; transform: translateY(-2px) rotate(45deg) }
+#jump[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg) }
+#jump:hover, #steps a:hover { background: var(--raised) }
+#steps { padding: 0; list-style: none; margin: 0; max-height: 52vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px }
+#steps a { display: flex; align-items: baseline; gap: 12px; padding: 12px; min-height: 44px; color: var(--second); text-decoration: none; outline-offset: -2px }
+#steps a span { font: 440 var(--caption)/1.5 var(--mono) }
+#steps a[aria-current] { color: var(--accent) }
+.walkthrough .pager .btn:last-child { margin-left: 0 }
 .walkthrough .kicker + h2 { margin-top: -4px }
 .pager { display: flex; align-items: center; gap: 8px; margin-top: 4px }
 .pager .btn:last-child { margin-left: auto }
@@ -151,6 +161,36 @@ code { color: var(--ink); background: var(--raised); border-radius: 4px; padding
 .experiment input[type="text"] { width: 100%; border: 1px solid var(--quiet); background: var(--bar); border-radius: 6px; padding: 8px 12px; font: 440 var(--body) var(--mono) }
 .experiment select { max-width: 70%; font-size: var(--body); font-weight: 440; padding-inline: 8px }
 .experiment select option { color: var(--ink); background: var(--panel) }
+.attempts { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--small); text-align: left; overflow-wrap: anywhere }
+.attempts caption { font-size: var(--small); text-align: left; color: var(--second); padding-top: 8px }
+.attempts th { font-weight: 550 }
+.attempts th,.attempts td { padding: 8px 4px; vertical-align: top; border-bottom: 1px solid var(--rule) }
+.attempts td { color: var(--second) }
+.attempts td > div { display: grid }
+.attempts td strong { font-weight: 550 }
+.attempts .fault { color: var(--fault) }
+.unit { white-space: nowrap }
+.attempts th:first-child { padding-left: 0 }
+.attempts th:last-child,.attempts td:last-child { padding-right: 0 }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.experiment .choices { display: contents }
+:is([data-lesson="repairs"],[data-lesson="trials"]) details p { margin-top: 12px }
+:is([data-lesson="repairs"],[data-lesson="trials"]) .experiment label { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; min-width: 0 }
+:is([data-lesson="repairs"],[data-lesson="trials"]) .experiment select { max-width: 100%; width: 100% }
+@media (min-width: 1024px), (min-width: 740px) and (max-width: 900px) {
+  :is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="retests"]) .experiment { gap: 12px 16px }
+  [data-lesson="repairs"] .experiment { grid-template-columns: 1fr 1.5fr .8fr }
+  [data-lesson="trials"] .experiment { grid-template-columns: 1fr 1.5fr }
+  [data-lesson="retests"] .experiment { grid-template-columns: 1fr 1fr 1.5fr }
+  :is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="retests"]) :is(.experiment>.label,#result) { grid-column: 1 / -1 }
+  [data-lesson="retests"] .experiment label { display: grid; gap: 4px }
+  [data-lesson="retests"] .experiment select { max-width: 100%; width: 100% }
+  .attempts th,.attempts td { padding-block: 12px }
+  .attempts th:first-child { width: 28% }
+  .attempts td > div { grid-template-columns: 1.2fr 1fr .75fr; gap: 4px; align-items: baseline }
+  .attempts td > div > span:last-child { text-align: right }
+  .attempts :is(th,td):nth-child(2) { padding-right: 16px }
+}
 .experiment .range { margin-bottom: -8px }
 #result { display: grid; gap: 12px; border-top: 1px solid var(--rule); padding-top: 16px }
 .metric { display: grid; gap: 4px; font-size: var(--section); font-weight: 620; letter-spacing: -.04em; line-height: 1.15; color: var(--ink) }
@@ -278,6 +318,11 @@ footer pre { padding: 0; max-width: 80ch }
   .btn { padding-inline: 8px; font-size: var(--small) }
   .node { font-size: var(--caption) }
   .legend svg { display: none }
+  .map-head span:last-child { gap: 12px }
+  .map-head .label { letter-spacing: .02em }
+  .walkthrough .pager { gap: 4px }
+  #jump { padding-inline: 4px }
+  .attempts { font-size: var(--caption) }
   .lesson[data-lesson="xray"] .metric { font-size: 1.25rem }
   [data-lesson="offload"] .metric span { min-height: 4.5em }
 }

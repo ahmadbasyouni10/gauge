@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string]$DesktopExe,
     [Parameter(Mandatory)][ValidateSet('GNU', 'MSVC')][string]$Toolchain,
     [string]$CliExe,
-    [ValidatePattern('^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$')][string]$Version = '0.2.0',
+    [ValidatePattern('^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$')][string]$Version = '0.3.0',
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist'),
     [string]$CacheDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'gauge-windows-tools'),
     [switch]$FetchTools,
@@ -79,6 +79,47 @@ function Assert-GaugeExecutable([string]$Path, [switch]$Gui) {
     } finally { $image.Dispose() }
 }
 
+function Add-GaugeCpuPayload([string]$From, [string]$To) {
+    # A build without the bundled runtime is valid. A partial or stale bundle is not.
+    $pins = [ordered]@{
+        'cpu\llama-server.exe' = $env:GAUGE_CPU_SHA256
+        'llama-LICENSE.txt'    = $env:GAUGE_CPU_LICENSE_SHA256
+        'llama-NOTICES.txt'    = $env:GAUGE_CPU_NOTICES_SHA256
+    }
+    $cpu = Join-Path $From 'cpu'
+    if (-not ($pins.Values -join '') -and -not (Test-Path -LiteralPath $cpu) -and
+        -not (Test-Path -LiteralPath (Join-Path $From 'llama-LICENSE.txt')) -and
+        -not (Test-Path -LiteralPath (Join-Path $From 'llama-NOTICES.txt'))) { return }
+    foreach ($pin in $pins.Values) {
+        if ($pin -cnotmatch '\A[0-9a-f]{64}\z') { throw 'Missing or invalid SHA-256 for the CPU bundle.' }
+    }
+    # The pinned upstream MIT license, encoded as UTF-8 with LF line endings.
+    if ($env:GAUGE_CPU_LICENSE_SHA256 -ne '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d') {
+        throw 'Review the changed llama.cpp license before packaging it.'
+    }
+    $directory = Get-Item -LiteralPath $cpu -Force
+    if (-not $directory.PSIsContainer -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The CPU payload must be a regular directory.'
+    }
+    $files = @(Get-ChildItem -LiteralPath $cpu -Force)
+    if ($files.Count -ne 1 -or $files[0].Name -cne 'llama-server.exe') {
+        throw 'The CPU directory must contain only llama-server.exe.'
+    }
+    foreach ($relative in $pins.Keys) {
+        $item = Get-Item -LiteralPath (Join-Path $From $relative) -Force
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -eq 0) {
+            throw "Expected a regular, nonempty file for $relative."
+        }
+        $staged = Join-Path $To $item.Name
+        Copy-Item -LiteralPath $item.FullName -Destination $staged
+        if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash -ne $pins[$relative]) {
+            throw "Unexpected SHA-256 for $relative."
+        }
+    }
+    Assert-GaugeExecutable (Join-Path $To 'llama-server.exe')
+    return "/DCPU_SHA256=$env:GAUGE_CPU_SHA256"
+}
+
 if ($env:OS -ne 'Windows_NT') { throw 'Run this packaging step on a Windows host.' }
 if (($Version.Split('.') | ForEach-Object { [int]$_ } | Measure-Object -Maximum).Maximum -gt 65535) {
     throw 'Windows file version components cannot exceed 65535.'
@@ -101,6 +142,7 @@ try {
     $gui = Join-Path $stage 'gauge-desktop.exe'
     Copy-Item -LiteralPath $DesktopExe -Destination $gui
     Assert-GaugeExecutable $gui -Gui
+    $definitions += @(Add-GaugeCpuPayload $source $stage)
     if ($CliExe) {
         $cli = Join-Path $stage 'gauge.exe'
         Copy-Item -LiteralPath $CliExe -Destination $cli
