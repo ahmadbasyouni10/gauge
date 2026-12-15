@@ -336,7 +336,7 @@ export function manual(excerpt, example) {
       id: 'archive', title: 'Release the model before saving',
       what: 'The worker drops the server, checks for cancellation and writes a record. The ID uses the time and a prefix of the file fingerprint.',
       why: 'The model need not occupy memory while you read. Opening chat starts a separate session.',
-      snippet: excerpt(session, 'drop(server);', 'db.store(&run)'),
+      snippet: excerpt(session, 'drop(server);', 'db.store_observed(&run, reported.get())'),
       note: 'A cancellation before Saving prevents the write. Once saving starts, a late stop cannot erase the result.',
       deeper: {label: 'See the cutoff for Cancel', sections: [{
         text: 'The controller flags a running job for cancellation. It leaves completed jobs and in-progress writes alone.',
@@ -352,7 +352,7 @@ export function manual(excerpt, example) {
       note: 'A new run has its own verdict. The screen may also need to explain unresolved evidence.',
       deeper: {label: 'How Home keeps an older failure', sections: [
         {text: 'Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.', snippet: excerpt(evidence, 'fn same_setup(', 'r.quant == s.model.quant')},
-        {text: 'This planner test compares all three levels and three possible timestamp orders. A pass must be newer and at least as deep. Even a very slow test can prove the answers were right.', snippet: excerpt('native/src/plan/tests.rs', 'let levels = [Level::Quick', 'let resolved = at > failed.at')},
+        {text: 'The planner reads older answer checks even after they fall off the 500 most recent results. It keeps the latest attempt at each depth, then starts at Deep. Only a newer pass at the same depth or deeper clears a miss.', snippet: excerpt(evidence, 'fn decisive(self)', 14)},
         {text: 'A positive shorter retest with an unresolved longer failure displays “More to check”. Open “See the earlier failure” and repeat the longer test.', snippet: excerpt(results, 'const unresolved =', 'const negative =')}
       ]}
     },
@@ -459,7 +459,7 @@ export function manual(excerpt, example) {
       id: 'guard', title: 'Start the same worker',
       what: '“gauge test” runs Quick. Choose --level standard or --level deep for more checks. Use --speed-only for a writing trial without a verdict.',
       why: 'The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.',
-      snippet: excerpt('native/src/main.rs', 'let bytes = home.setup.model_bytes', 'let offer = Offer::from_home'),
+      snippet: excerpt('native/src/main.rs', 'let offer = Offer::from_home', 'controller.start('),
       note: 'Review the setup before adding --download. This flag allows a download for the current plan. It does not preserve a previous quote across shell commands.'
     },
     {
