@@ -91,7 +91,8 @@ export function machineView(h: Home, live: boolean, profile = '') {
     </div>
     <details class="method"><summary>How this estimate works</summary>
       <p id="memory-observed" hidden></p>
-      <p>${profile ? 'Simulated' : time(m.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. Model needs include the weights, space for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can also leave file pages in system memory.</p>
+      <p>${profile ? 'Simulated' : time(m.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. The combined amount includes both current use and the full estimate, even when it spills over the limit.</p>
+      <p>Model needs include the weights, space for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can also leave file pages in system memory.</p>
       <p>Usable memory excludes the reserve target and any bytes the driver leaves unreported. The stripes on the bar show how much of the reserve fits. The dashed line marks the usable limit. Each number is rounded separately.</p>
       <p id="reserve-detail" hidden></p>
       ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} model layers and one output layer. Stripes mark placements you can’t use. Dots mark a missing reading. ${esc(placementNote(h.setup))}</p>` : ''}

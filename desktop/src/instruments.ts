@@ -88,7 +88,8 @@ export class Part {
     else {
       const used = document.createElement('span')
       used.textContent = c.amount
-      this.amount.replaceChildren(used, preview ? data.add === 0 ? ' GiB in use' : ' GiB combined' : ' / ' + c.total)
+      const label = data.add === 0 ? ' GiB in use' : c.deficit ? ' GiB needed' : ' GiB combined'
+      this.amount.replaceChildren(used, preview ? label : ' / ' + c.total)
     }
     const free = data.free != null ? memorySize(data.free)+' free' : 'Free space unknown'
     this.available.textContent = unavailable && data.free != null ? free+' at check'
