@@ -70,6 +70,7 @@ struct Study<'a> {
     allow_mapped: bool,
     working_set_mib: Option<u32>,
     cancel: &'a std::sync::atomic::AtomicBool,
+    on_phase: &'a dyn Fn(edit::Phase),
 }
 
 fn save(dir: &Path, name: &str, data: &impl serde::Serialize) -> Result<()> {
@@ -207,6 +208,7 @@ impl Study<'_> {
         let (h, lib) = self.recipe.settings(self.root, pick)?;
         self.admit(&h)?;
         same_backend(initial, &h)?;
+        (self.on_phase)(edit::Phase::Verifying);
         let spec = verify(&h, &lib, self.cancel)?;
         let (fresh, _) = self.recipe.settings(self.root, pick)?;
         self.admit(&fresh)?;
@@ -244,6 +246,7 @@ impl Study<'_> {
                 .borrow_mut()
                 .observe_loading(&initial.machine, &read(), &h.setup)
         };
+        (self.on_phase)(edit::Phase::Loading);
         let mut server = start_study(&spec, self.cancel, resident, &progress, &loading)?;
         record.startup_ms = start.elapsed().as_millis() as u64;
         ensure!(
@@ -275,6 +278,7 @@ impl Study<'_> {
         let mut watch = || record.observe(&initial.machine, &read(), &h.setup);
         watch()?;
         let attempts = self.recipe.tasks.len() * self.recipe.clients.len();
+        (self.on_phase)(edit::Phase::Editing);
         let response = adapter.invoke(
             Some(&mut server),
             request,
@@ -381,6 +385,7 @@ pub fn compare(options: Options) -> Result<Value> {
         allow_mapped: options.allow_mapped,
         working_set_mib: options.working_set_mib,
         cancel: process::interruption(),
+        on_phase: &|_| {},
     };
     if !options.execute {
         return study.preview();

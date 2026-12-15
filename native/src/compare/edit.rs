@@ -101,6 +101,16 @@ impl Suggestion {
     }
 }
 
+/// Work boundaries only. No snippet, client output or machine details.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    Checking,
+    Verifying,
+    Loading,
+    Editing,
+}
+
 /// Paths chosen outside the webview, never serialized, never saved. A source
 /// update after the user opens the app requires relaunching with those tools.
 pub struct Clients(Adapter);
@@ -120,7 +130,9 @@ impl Clients {
         target: &Target,
         snippet: &Snippet,
         cancel: &AtomicBool,
+        on_phase: impl Fn(Phase),
     ) -> Result<Proposal> {
+        on_phase(Phase::Checking);
         snippet.validate()?;
         ensure!(!cancel.load(Ordering::Relaxed), "Cancelled.");
         let _lease = session::lease(root)?;
@@ -161,6 +173,7 @@ impl Clients {
             allow_mapped: target.allow_mapped,
             working_set_mib: receipt.working_set_mib,
             cancel,
+            on_phase: &on_phase,
         };
         let request = json!({"action":"edit","client":row.client.id,"context":recipe.context,
             "source":snippet.source,"instruction":snippet.instruction});
@@ -213,7 +226,7 @@ pub fn run(options: Options) -> Result<Value> {
     } else {
         Snippet::read(std::io::stdin().lock())?
     };
-    let proposal = clients.suggest(&root, &target, &snippet, process::interruption())?;
+    let proposal = clients.suggest(&root, &target, &snippet, process::interruption(), |_| {})?;
     Ok(json!({"graded":false,"pair":proposal.pair,"suggestion":proposal.suggestion}))
 }
 

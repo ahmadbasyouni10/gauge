@@ -1,7 +1,7 @@
 //! Clients are an opt-in for this invocation only. A normal installation
 //! never uses Node, WSL or an executable chosen through the webview.
 use crate::Desktop;
-use gauge_local::compare::edit::{Clients, Proposal, Snippet, Target};
+use gauge_local::compare::edit::{Clients, Phase as EditPhase, Proposal, Snippet, Target};
 use gauge_local::session::Controller;
 use std::{
     path::Path,
@@ -15,10 +15,10 @@ use tauri::State;
 
 const RESERVATION: Duration = Duration::from_secs(30);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Access {
     clients: Option<Arc<Clients>>,
-    edits: Mutex<Edits>,
+    edits: Arc<Mutex<Edits>>,
 }
 
 #[derive(Default)]
@@ -32,8 +32,13 @@ enum Phase {
     #[default]
     Idle,
     Reserved(Instant),
-    Running(Weak<AtomicBool>),
+    Running(ActiveEdit),
     Closed,
+}
+
+struct ActiveEdit {
+    cancel: Weak<AtomicBool>,
+    phase: EditPhase,
 }
 
 #[derive(serde::Serialize)]
@@ -41,6 +46,7 @@ enum Phase {
 pub(super) struct EditStatus {
     edit_id: String,
     stopping: bool,
+    phase: EditPhase,
 }
 
 impl Edits {
@@ -53,8 +59,8 @@ impl Edits {
     fn stop(&mut self) {
         match &self.phase {
             Phase::Reserved(_) => self.phase = Phase::Idle,
-            Phase::Running(cancel) => {
-                if let Some(cancel) = cancel.upgrade() {
+            Phase::Running(edit) => {
+                if let Some(cancel) = edit.cancel.upgrade() {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }
@@ -92,7 +98,7 @@ impl Access {
         // deadline. A detached worker keeps its own strong reference.
         let abandoned = match &edits.phase {
             Phase::Reserved(until) => Instant::now() >= *until,
-            Phase::Running(cancel) => cancel.strong_count() == 0,
+            Phase::Running(edit) => edit.cancel.strong_count() == 0,
             _ => false,
         };
         if abandoned {
@@ -133,8 +139,22 @@ impl Access {
             return Err("This edit is no longer pending.".into());
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        edits.phase = Phase::Running(Arc::downgrade(&cancel));
+        edits.phase = Phase::Running(ActiveEdit {
+            cancel: Arc::downgrade(&cancel),
+            phase: EditPhase::Checking,
+        });
         Ok(cancel)
+    }
+
+    fn report(&self, id: &str, phase: EditPhase) {
+        let mut edits = self.lock();
+        if edits.id() == id
+            && let Phase::Running(edit) = &mut edits.phase
+            && let Some(flag) = edit.cancel.upgrade()
+            && !flag.load(Ordering::Relaxed)
+        {
+            edit.phase = phase;
+        }
     }
 
     fn finish(&self, id: &str, cancel: &AtomicBool) -> Result<(), String> {
@@ -159,14 +179,15 @@ impl Access {
 
     fn status(&self) -> Option<EditStatus> {
         let edits = self.lock();
-        let stopping = match &edits.phase {
-            Phase::Reserved(_) => false,
-            Phase::Running(cancel) => cancel.upgrade()?.load(Ordering::Relaxed),
+        let (stopping, phase) = match &edits.phase {
+            Phase::Reserved(_) => (false, EditPhase::Checking),
+            Phase::Running(edit) => (edit.cancel.upgrade()?.load(Ordering::Relaxed), edit.phase),
             _ => return None,
         };
         Some(EditStatus {
             edit_id: edits.id(),
             stopping,
+            phase,
         })
     }
 
@@ -205,18 +226,21 @@ pub(super) async fn suggest(
 ) -> Result<Proposal, String> {
     let cancel = app.access.begin(&edit_id)?;
     let root = app.profile.clone()?;
-    let clients = app
-        .access
-        .clients
-        .clone()
-        .ok_or("Open Gauge with trusted local coding tools.")?;
     if target.pair.is_none() {
         return Err("Select a measured setup.".into());
     }
+    let access = app.access.clone();
+    let worker_id = edit_id.clone();
     let worker = cancel.clone();
     let reply = tauri::async_runtime::spawn_blocking(move || {
+        let clients = access
+            .clients
+            .as_deref()
+            .ok_or("Open Gauge with trusted local coding tools.")?;
         clients
-            .suggest(&root, &target, &snippet, &worker)
+            .suggest(&root, &target, &snippet, &worker, |phase| {
+                access.report(&worker_id, phase)
+            })
             .map_err(|e| e.to_string())
     })
     .await;
@@ -248,7 +272,7 @@ mod tests {
         let first = access.reserve(&worker).unwrap();
         assert_eq!(
             json!(access.status()),
-            json!({"editId": first, "stopping": false})
+            json!({"editId": first, "stopping": false, "phase": "checking"})
         );
         assert!(access.reserve(&worker).is_err());
         assert!(access.start(|| panic!("reserved")).is_err());
@@ -265,6 +289,29 @@ mod tests {
     }
 
     #[test]
+    fn worker_reports_only_the_current_edit_phase() {
+        let access = Access::default();
+        let id = access.reserve(&Controller::default()).unwrap();
+        let cancel = access.begin(&id).unwrap();
+        let worker = access.clone();
+        for (phase, label) in [
+            (EditPhase::Checking, "checking"),
+            (EditPhase::Verifying, "verifying"),
+            (EditPhase::Loading, "loading"),
+            (EditPhase::Editing, "editing"),
+        ] {
+            worker.report(&id, phase);
+            assert_eq!(
+                json!(access.status()),
+                json!({"editId": id, "stopping": false, "phase": label})
+            );
+        }
+        access.finish(&id, &cancel).unwrap();
+        worker.report(&id, EditPhase::Loading);
+        assert!(access.status().is_none());
+    }
+
+    #[test]
     fn stop_during_work_holds_the_slot_and_discards_the_reply() {
         let access = Access::default();
         let worker = Controller::default();
@@ -272,12 +319,14 @@ mod tests {
         let cancel = access.begin(&id).unwrap();
         assert!(access.begin(&id).is_err());
         assert!(!access.status().unwrap().stopping);
+        access.report(&id, EditPhase::Verifying);
         access.stop(&id);
+        access.report(&id, EditPhase::Loading);
         access.stop(&id);
         assert!(cancel.load(Ordering::Relaxed));
         assert_eq!(
             json!(access.status()),
-            json!({"editId": id, "stopping": true})
+            json!({"editId": id, "stopping": true, "phase": "verifying"})
         );
         assert!(access.reserve(&worker).is_err());
         assert!(access.start(|| panic!("still stopping")).is_err());
@@ -287,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn late_stop_and_reply_cannot_affect_the_next_edit() {
+    fn late_progress_stop_and_reply_cannot_affect_the_next_edit() {
         let access = Access::default();
         let worker = Controller::default();
         let first = access.reserve(&worker).unwrap();
@@ -295,10 +344,14 @@ mod tests {
         access.finish(&first, &old).unwrap();
         let next = access.reserve(&worker).unwrap();
         let cancel = access.begin(&next).unwrap();
+        access.report(&first, EditPhase::Editing);
         access.stop(&first);
         assert!(access.finish(&first, &old).is_err());
         assert!(!cancel.load(Ordering::Relaxed));
-        assert_eq!(access.status().unwrap().edit_id, next);
+        assert_eq!(
+            json!(access.status()),
+            json!({"editId": next, "stopping": false, "phase": "checking"})
+        );
         access.finish(&next, &cancel).unwrap();
     }
 
