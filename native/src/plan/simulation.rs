@@ -22,6 +22,7 @@ fn device(vendor: &str, name: &str, backend: &str, total: u64, free: u64) -> Gpu
 
 fn fixture(profile: &str) -> Result<Machine> {
     let mut m = Machine {
+        unavailable: false,
         at: 1_797_292_800_000, // Fixture revision, 2026-12-15 UTC.
         platform: "linux".into(),
         arch: "x86_64".into(),

@@ -127,15 +127,15 @@ test('developer profiles never call sample, start or the regular planner',async(
   await page.keyboard.press('Control+Shift+d')
   const panel = page.locator('#tuning')
   await panel.locator('select').selectOption('hot')
-  await page.locator('[data-simulated=true]').waitFor()
+  await page.locator('[data-simulated=true][data-live=true]').waitFor()
   await shot('simulation')
   await page.evaluate(()=>window.commands.length=0)
-  await page.locator('[data-mode=live]').click()
-  await page.locator('[data-live=true]').waitFor()
-  await page.waitForTimeout(2150)
   await page.locator('[data-mode=preview]').click()
   await page.locator('[data-live=false]').waitFor()
   assert.equal(await page.locator('#apply').count(),0)
+  await page.locator('[data-mode=live]').click()
+  await page.locator('[data-live=true]').waitFor()
+  await page.waitForTimeout(2150)
   assert.deepEqual(await page.evaluate(()=>window.commands.map(c=>c.name)),['simulate','simulate'])
   await panel.locator('[data-close]').click()
   await page.locator('#apply').waitFor()
@@ -178,9 +178,12 @@ test('a recording opens from history without running the model and never jumps v
     for (const name of ['load','read','write']) {
       await page.locator('[data-phase="'+name+'"].link').click()
       if (name==='load') await page.locator('[data-step="1"]').click()
-      const position = (await page.locator('#video').boundingBox()).y
+      if (name==='write') assert.match(await page.locator('#phase').textContent(), /1 token$/)
+      const position = await page.evaluate(()=>Object.fromEntries(
+        ['#video','#system','#heat','#load','.sample-note','.method summary'].map(key=>
+          [key,document.querySelector(key).getBoundingClientRect().top+scrollY])))
       start ??= position
-      assert.equal(position,start,'Anchored at width '+width)
+      assert.deepEqual(position,start,'Anchored at width '+width)
       if (width===1220 || width===380) await shot('replay-'+name+'-'+width)
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     }

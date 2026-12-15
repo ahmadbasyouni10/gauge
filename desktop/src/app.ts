@@ -121,7 +121,7 @@ function motionPanel() {
       const spec = {...home.choices, selected:home.setup.model.id, layers:null}
       const data = profile ? await api.simulate(profile,spec) : await api.home(home.choices)
       if (turn !== epoch || !tuner || inspector !== current) return
-      inspect(data, current.live, '', profile)
+      inspect(data, profile === 'hot' || current.live, '', profile)
     } catch {
       if (turn === epoch && tuner) {
         tuning.querySelector('select')!.value = current.profile

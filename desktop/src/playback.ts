@@ -154,6 +154,9 @@ export class Playback {
   }
 
   private seek(ms: number) {
+    this.gpu?.meter.pause(true)
+    this.ram.meter.pause(true)
+    this.stamp = -1
     this.draw(ms)
     this.setPlaying(false)
   }
@@ -185,13 +188,14 @@ export class Playback {
     this.range.value = String(Math.floor(ms))
     this.clock.textContent = sec(ms)
     if (this.stamp !== f.sample) {
+      const impulse = this.playing && f.sample > this.stamp ? undefined : 0
       this.stamp = f.sample
       const s = t.samples[f.sample]
       const sensor = s ? {...s,thermalLimit:t.thermalLimit} : null
-      this.gpu?.read({total:t.vramTotal,used:s?.vramUsed ?? null,free:s?.vramFree,sensor},0)
+      this.gpu?.read({total:t.vramTotal,used:s?.vramUsed ?? null,free:s?.vramFree,sensor},impulse)
       this.ram.read({total:t.ramTotal,free:s?.ramAvailable,
         used:s?.ramAvailable == null || !t.ramTotal ? null : t.ramTotal-s.ramAvailable,
-        sensor:t.unified ? sensor : null},0)
+        sensor:t.unified ? sensor : null},impulse)
       this.signal.plot(this.run.gpu ? t.samples.slice(0,f.sample+1).map(row => ({...row,thermalLimit:t.thermalLimit})) : [])
       this.host.querySelector('.sample-note')!.textContent = s ? `Memory sample at ${sec(s.ms)}` : 'No reading yet'
     }
@@ -203,7 +207,7 @@ export class Playback {
     }
     this.confirmed.textContent = f.placement ? `${f.placement.gpuLayers} / ${f.placement.totalLayers} layers on GPU` :
       this.run.gpu ? 'Placement unconfirmed' : 'Processor only'
-    const unit = t.tokenMs?.length ? 'tokens' : 'chunks'
+    const unit = (t.tokenMs?.length ? 'token' : 'chunk') + (f.count === 1 ? '' : 's')
     if (f.phase === 'load') {
       this.phase.textContent = f.fraction === null ? 'Loading' : 'Loading · '+progress(f.fraction)
       const pct = 100*(f.fraction ?? 0)
