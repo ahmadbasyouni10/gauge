@@ -356,6 +356,72 @@ test('three JSON answers outweigh one chat answer without changing chat or mixin
   assert.deepEqual(await calls('start'),[])
 })
 
+test('Explore ranks a separate writing sample and keeps the original answers and dates',async t=>{
+  const data = indexFixture()
+  const chat = answer(data,'q35-9',true,63)
+  chat.at = Date.parse('2025-08-09T16:00:00Z')
+  const json = extraction(data,'q35-9',2)
+  json.elapsedMs = 98_000
+  Object.assign(json.verdict,{grade:'cooked',reason:'verySlow'})
+  entry(data,'q35-9').setup.timing = 'responsive'
+  extraction(data,'q35-4',37)
+  const later = answer(data,'q35-2',false,2.5)
+  later.elapsedMs = 86_000
+  Object.assign(later.verdict,{grade:'cooked',reason:'verySlow'})
+  later.at = chat.at
+  extraction(data,'q35-2',97)
+  entry(data,'q35-2').setup.timing = 'tooSlow'
+  const {page,button,dialog,capture,calls} = await visit(t,data)
+  const ids = () => page.locator('.catalog-row').evaluateAll(rows=>rows.map(r=>r.dataset.id))
+  await button('view','personal').click()
+  await page.getByLabel('Task').selectOption('json')
+  assert.deepEqual((await ids()).sort(),['q35-4','q35-9'])
+  await button('view','top').click()
+  assert.deepEqual(await ids(),['q35-9','q35-4'])
+  const row = button('model','q35-9')
+  assert.match(await row.innerText(),/63 tokens\/s · 9 Aug 2025\s+3 of 3 passed · 7 Aug 2025/)
+  assert.doesNotMatch(await row.innerText(),/Cooking|Cooked/)
+  assert.match(await page.locator('.catalog-why').innerText(),/separate tests/)
+  await capture('explore-speed-and-answers')
+  await row.press('Enter')
+  const body = await dialog.innerText()
+  assert.match(body,/Cooked · JSON extraction · 7 Aug 2025[\s\S]*3 of 3 passed[\s\S]*2 tokens\/s/)
+  assert.match(body,/Cooked · Deep chat · 9 Aug 2025[\s\S]*Find two records/)
+  assert.match(body,/Latest matching speed · 63 tokens\/s\s+Deep chat test · 9 Aug 2025 · 12:00\. This clears the 3 tokens\/s minimum/)
+  assert.match(body,/Already downloaded · About 98 s/)
+  await capture('explore-speed-and-answers-file')
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({width:320,height:640})
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await capture('explore-speed-and-answers-narrow')
+  await button('view','all').click()
+  const slow = button('model','q35-2')
+  assert.match(await slow.innerText(),/Too slow\s+2\.5 tokens\/s[\s\S]*3 of 3 passed/)
+  await slow.click()
+  assert.match(await dialog.innerText(),/2\.5 tokens\/s\s+Deep chat test[\s\S]*Below the 3 tokens\/s minimum[\s\S]*Review test on Home/)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('explore-speed-limit-narrow')
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('a passing chat clue under the writing minimum explains an empty task list',async t=>{
+  const data = indexFixture()
+  const chat = answer(data,'q35-9',true,2.5)
+  const row = entry(data,'q35-9')
+  row.setup.timing = 'tooSlow'
+  assert(chat.checks.find(c=>c.name==='Extract JSON').passed)
+  const {page,button,dialog} = await visit(t,data)
+  await page.getByLabel('Task').selectOption('json')
+  for (const view of ['personal','top']) {
+    await button('view',view).click()
+    assert.equal(await page.locator('.catalog-row').count(),0)
+    assert.match(await page.locator('.catalog-empty').innerText(),/under 3 tokens\/s/)
+  }
+  await button('all').click()
+  await button('model','q35-9').click()
+  assert.match(await dialog.innerText(),/Latest matching speed · 2\.5 tokens\/s[\s\S]*Extract JSON passed[\s\S]*Find two records[\s\S]*Review test on Home/)
+})
+
 test('an early stop offers the missing task directly and returns to the selected file on Home',async t=>{
   const data = indexFixture()
   const deep = answer(data,'q35-9',true)
