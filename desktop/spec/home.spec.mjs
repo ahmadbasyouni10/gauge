@@ -177,6 +177,25 @@ test('missing sensors, low storage, busy desktop and incomplete records stay exp
   await close()
 })
 
+test('a missing Linux library names the Ubuntu package before offering a download', async () => {
+  const data = fixture()
+  data.machine.platform = 'linux'
+  data.setup.blocked = 'libgomp.so.1'
+  data.setup.installed = false
+  data.setup.modelBytes = data.setup.model.files[0].bytes
+  const {page, action, capture, close} = await open(browser, {data})
+  assert.match(await page.locator('.reason').innerText(), /libgomp\.so\.1.*Ubuntu.*libgomp1/)
+  assert.equal(await action('test').count(), 0)
+  assert.equal(await action('chat').count(), 0)
+  await capture('linux-openmp')
+  await page.evaluate(() => { window.data.setup.blocked = null })
+  await action('refresh').click()
+  await action('test').waitFor()
+  assert.equal(await action('test').innerText(), 'Download & test')
+  assert.equal(await page.evaluate(() => window.commands.some(c => c.name === 'start')), false)
+  await close()
+})
+
 test('initial discovery errors offer recovery and never imply lack of memory', async () => {
   const {page, action, capture, close} = await open(browser, {error:'Cannot open saved tests.'})
   await action('refresh').waitFor()

@@ -17,6 +17,7 @@ mod evidence;
 mod prerequisites;
 mod projection;
 mod simulation;
+pub use prerequisites::linux_package;
 pub use projection::Projection;
 pub use simulation::simulate;
 #[cfg(test)]
@@ -228,10 +229,23 @@ pub(crate) fn choose(
     history: Vec<Run>,
     choices: &Choices,
 ) -> Result<Home> {
-    let mut runtimes = HashMap::new();
-    let needs = prerequisites::Windows::inspect(&machine);
-    let mut plans = Vec::with_capacity(cat.models.len());
     choices.validate(cat)?;
+    let windows = prerequisites::Windows::inspect(&machine);
+    let linux = prerequisites::linux(&machine);
+    let plans = proposals(&machine, cat, lib, choices, &windows, linux);
+    select(machine, cat, history, choices, plans)
+}
+
+fn proposals(
+    machine: &Machine,
+    cat: &Catalog,
+    lib: &Library,
+    choices: &Choices,
+    windows: &prerequisites::Windows,
+    linux: Option<&'static str>,
+) -> Vec<Setup> {
+    let mut runtimes = HashMap::new();
+    let mut plans = Vec::with_capacity(cat.models.len());
     for model in &cat.models {
         let manual = if choices.layers == Some(0) || choices.selected.as_deref() == Some(&model.id)
         {
@@ -239,20 +253,23 @@ pub(crate) fn choose(
         } else {
             None
         };
-        let mut setup = placement(&machine, model, choices, manual);
+        let mut setup = placement(machine, model, choices, manual);
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
         let runtime = runtimes
             .entry(setup.backend.clone())
             .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok());
-        let issue = needs.missing(&setup, &machine);
         if let Some(runtime) = runtime {
             setup.runtime_bytes = runtime.transfer;
             setup.runtime_id.clone_from(&runtime.id);
             setup.local_runtime.clone_from(&runtime.local);
             setup.disk_needed = setup.model_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
-            if let Some(reason) = issue {
+            if let Some(name) = linux {
+                // Explicit mapped-expert runs can override memory limits.
+                // They still need the same system libraries.
+                setup.blocked = Some(name.into());
+            } else if let Some(reason) = windows.missing(&setup, machine) {
                 setup.blocked.get_or_insert_with(|| reason.into());
             }
         } else {
@@ -262,7 +279,7 @@ pub(crate) fn choose(
         }
         plans.push(setup);
     }
-    select(machine, cat, history, choices, plans)
+    plans
 }
 
 fn check_disk(s: &mut Setup, available: Option<u64>) {

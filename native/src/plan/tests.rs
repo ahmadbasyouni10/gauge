@@ -238,7 +238,9 @@ fn manual_zero_means_processor_only_even_with_a_known_gpu() {
         layers: Some(0),
         ..Choices::default()
     };
-    let s = choose(desktop(), &cat, &lib, vec![], &opts).unwrap().setup;
+    let m = desktop();
+    let plans = proposals(&m, &cat, &lib, &opts, &Default::default(), None);
+    let s = select(m, &cat, vec![], &opts, plans).unwrap().setup;
     let cpu = runtime_plan(dir.path(), "cpu").unwrap();
     assert_eq!(s.gpu, None);
     assert_eq!(s.backend, "cpu");
@@ -252,6 +254,41 @@ fn manual_zero_means_processor_only_even_with_a_known_gpu() {
     invalid = opts;
     invalid.selected = None;
     assert!(choose(desktop(), &cat, &lib, vec![], &invalid).is_err());
+}
+
+#[test]
+fn missing_linux_libraries_take_priority_over_memory_on_cpu_and_cuda() {
+    let dir = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let lib = Library::from_dirs(dir.path(), vec![], &[], &cat);
+    for (layers, backend) in [(Some(0), "cpu"), (None, "cuda")] {
+        let opts = Choices {
+            selected: Some("q35-9".into()),
+            layers,
+            ..Choices::default()
+        };
+        let mut m = desktop();
+        for free in [17 * GIB, 0] {
+            m.ram_available = Some(free);
+            let plans = proposals(
+                &m,
+                &cat,
+                &lib,
+                &opts,
+                &Default::default(),
+                Some("libgomp.so.1"),
+            );
+            let h = select(m.clone(), &cat, vec![], &opts, plans).unwrap();
+            assert_eq!(h.setup.backend, backend);
+            assert_eq!(h.fits, 0);
+            if backend == "cuda" && cfg!(target_os = "macos") {
+                assert!(h.setup.runtime_id.is_empty());
+            } else {
+                assert!(!h.setup.runtime_id.is_empty());
+                assert_eq!(h.setup.blocked.as_deref(), Some("libgomp.so.1"));
+            }
+        }
+    }
 }
 
 #[test]

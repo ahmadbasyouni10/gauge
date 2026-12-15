@@ -51,10 +51,20 @@ export function writing(run: Run): string {
   const s = 500 / run.decode
   return s < 90 ? `${Math.max(1, Math.round(s))} seconds` : `${number(s / 60)} minutes`
 }
+
+function missingLibrary(name: string, ubuntu: string): string {
+  return `Gauge couldn’t find ${name}. On Ubuntu, install ${ubuntu} and check again.`
+}
+
 export function blocked(home: Home): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
   switch (s.blocked) {
+    case 'libgomp.so.1': return missingLibrary(s.blocked, 'libgomp1')
+    case 'libstdc++.so.6': return missingLibrary(s.blocked, 'libstdc++6')
+    case 'libgcc_s.so.1': return missingLibrary(s.blocked, 'libgcc-s1')
+    case 'libssl.so.3':
+    case 'libcrypto.so.3': return missingLibrary(s.blocked, 'libssl3 or libssl3t64')
     case 'vcRuntime': return 'Install the Microsoft Visual C++ v14 x64 Redistributable, then check again. No files have been downloaded.'
     case 'vulkanDriver': return 'The Vulkan driver is missing. Update the graphics driver or use your processor.'
     case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
