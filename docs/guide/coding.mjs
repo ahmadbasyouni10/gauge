@@ -43,8 +43,12 @@ export function codingPaths(excerpt) {
       deeper: {label: 'What the grader can establish', sections: [
         {text: 'The fixture and visible checks enter the client sandbox. The grader gets the submitted files in a separate directory.', snippet: excerpt('coding/isolate.sh', 'if [[ $mode = grade ]]', 'sandbox+=(--ro-bind "$1/fixture"')},
         {text: 'The runner supplies both suites after submission. Candidate JavaScript executes alongside the checks, so a passing record still merits review.', snippet: excerpt(runner, "await writeFile(join(gradeDir, 'public.mjs')", 'const { log, ...score } = grade(')},
-        {text: 'Sorting the input in place fails here. In the separate Linux study, OpenCode passed this case with Qwen3.5 9B Q4_K_M and missed it with Q5_K_M.', snippet: excerpt('coding/tasks/intervals/hidden.mjs', 'frozen input works even when unsorted', 4)}
-      ]}
+        {text: 'A calendar can supply a read-only list. Sorting it in place fails here. In the separate Linux study, OpenCode passed this case with Qwen3.5 9B Q4_K_M and missed it with Q5_K_M.', snippet: excerpt('coding/tasks/intervals/hidden.mjs', 'frozen input works even when unsorted', 4)},
+        {text: 'Open Explore → Benchmarks → The Burnt Pile. In the 13 December Windows study, the 9B with OpenCode kept the in-place sort twice. The 35B sorted a copy. These checks read the saved edits as text and verify the actual outcomes.', snippet: excerpt('desktop/spec/repair-study.spec.mjs', 'for (const attempt of attempts)', 'assert.deepEqual(attempt.hidden')},
+        {text: 'For each pairing, divide the tokens from every call by their total writing time in seconds. Include the misses. A fast model can write much more code, take longer overall and still fail. Reading files and running tools cost extra time.', snippet: excerpt('desktop/src/burnt-pile.ts', 'rate(1000 * row.tokens', 2)},
+        {text: 'The 9B passed this calendar twice in a second study on 15 December with changed settings. Only the first study supplied token timings. No study on this page counts as a measurement of the computer reading it.', snippet: excerpt('desktop/spec/repair-study.spec.mjs', 'the calendar result changed', 6)}
+      ]},
+      link: ['#concepts/harnesses','Compare the original calendar edits']
     },
     {
       id: 'archive', title: 'Tie a study to this computer',

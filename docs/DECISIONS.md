@@ -98,3 +98,15 @@ The default partner is the closest eligible measurement within a week, picked wi
 Resolve a result by ID. Recheck the ordered file fingerprints against the shipped catalog before printing the name. A reviewed device family is safe to print. Raw operating system names, report headings and filenames can contain personal information. The [projection](../native/src/ticket.rs) and [save command](../desktop/src-tauri/src/print.rs) serve different purposes. The former chooses evidence. The latter accepts bounded opaque pixels, asks the user for a destination and publishes a completed PNG only if the name is free. A separate public report still requires preview and a deliberate action in Rigs.
 
 **Cuts.** No automatic upload, social copy, barcode, serial number, raw screenshot, global export tab or generic filesystem permission. Kept one master drawing after comparing the visibly aliased scaled canvas with two alternative reduction filters. The static image reduced the same pixels cleanly. The PNG encoder and temporary-file library were already in the desktop lockfile.
+
+## One failed setup is enough for a page
+
+The Burnt Pile belongs in Explore → Benchmarks. A first-time visitor can study an error before they own any model files. Putting it in Test history would make the project’s old work look like the visitor’s own tests. A sortable wall of failures would invite comparisons across unrelated jobs.
+
+The [original record](../web/coding-sample.mjs) stores the response tokens and writing milliseconds for all 102 model calls. Sum both quantities within each model and client. Divide total tokens by total writing seconds. This counts unsuccessful work and gives a long response its actual weight. Never compare that rate with the time to finish a repair. The displayed solves also require a changed file and every check. Two tries at five problems make ten attempts per pair.
+
+Show one failure in enough detail to check it. In the calendar exercise both models with OpenCode passed all three visible checks twice. Only the smaller model kept the in-place sort. The [frozen input](../coding/tasks/intervals/hidden.mjs) caught it both times. The report records which check failed. It does not contain a stack trace or an observed return value for that input.
+
+The [follow-up](research/paired-results.md) used the same ordered file fingerprints and task digests for both pairs of tools. The 9B with OpenCode fixed the calendar twice that day. The follow-up added a third model, set placement per model and limited the server’s working memory. We cannot attribute the reversal to a single change. Show the two dates and the altered conditions in the main text. Never combine their scores.
+
+Keep only the reviewed totals in the executable. A [regression check](../desktop/spec/repair-study.spec.mjs) rebuilds them from the public records and inspects the saved edits as text. There is no network dependency, runtime interpreter, execution of past submissions or new local history row.

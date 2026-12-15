@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hj0A3eqTDs8v1WyQ9UYJK2EY5vzHL9hfrmMzPHWvWag='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-t2VHZPQdvJQH0dCED+Ej1oKnBQLgGwJ0DwMfi4FC4yI='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -2600,15 +2600,43 @@ const book = {
             }
           },
           {
-            "text": "Sorting the input in place fails here. In the separate Linux study, OpenCode passed this case with Qwen3.5 9B Q4_K_M and missed it with Q5_K_M.",
+            "text": "A calendar can supply a read-only list. Sorting it in place fails here. In the separate Linux study, OpenCode passed this case with Qwen3.5 9B Q4_K_M and missed it with Q5_K_M.",
             "snippet": {
               "file": "coding/tasks/intervals/hidden.mjs",
               "line": 18,
               "code": "test('frozen input works even when unsorted', () => {\n  const source = Object.freeze([[11, 13], [3, 5], [4, 7]].map(Object.freeze))\n  assert.deepEqual(mergeBusy(source), [[3, 7], [11, 13]])\n})"
             }
+          },
+          {
+            "text": "Open Explore → Benchmarks → The Burnt Pile. In the 13 December Windows study, the 9B with OpenCode kept the in-place sort twice. The 35B sorted a copy. These checks read the saved edits as text and verify the actual outcomes.",
+            "snippet": {
+              "file": "desktop/spec/repair-study.spec.mjs",
+              "line": 69,
+              "code": "    for (const attempt of attempts) {\n      assert.equal(attempt.status, 'complete')\n      assert.ok(attempt.edits['ranges.mjs'].includes(small ? 'ranges.sort(' : '[...ranges].sort('))\n      assert.deepEqual(attempt.public, [true, true, true])\n      assert.deepEqual(attempt.hidden, [true, true, true, !small, true])"
+            }
+          },
+          {
+            "text": "For each pairing, divide the tokens from every call by their total writing time in seconds. Include the misses. A fast model can write much more code, take longer overall and still fail. Reading files and running tools cost extra time.",
+            "snippet": {
+              "file": "desktop/src/burnt-pile.ts",
+              "line": 23,
+              "code": "    \u003ctd>${rate(1000 * row.tokens / row.writingMs)}\u003cspan class=\"reading-unit\"> tokens/s\u003c/span>\u003c/td>\n    \u003ctd>${row.solved} of ${row.attempts}\u003c/td>"
+            }
+          },
+          {
+            "text": "The 9B passed this calendar twice in a second study on 15 December with changed settings. Only the first study supplied token timings. No study on this page counts as a measurement of the computer reading it.",
+            "snippet": {
+              "file": "desktop/spec/repair-study.spec.mjs",
+              "line": 54,
+              "code": "test('the calendar result changed in the second study', () => {\n  const pair = later.results.find(r => r.model==='q35-9' && r.client==='opencode')\n  assert.deepEqual(pair.attempts.intervals.map(a => a.slice(0,3)), [\n    ['changed',3,5], ['changed',3,5],\n  ])\n})"
+            }
           }
         ]
-      }
+      },
+      "link": [
+        "#concepts/harnesses",
+        "Compare the original calendar edits"
+      ]
     },
     {
       "id": "archive",
