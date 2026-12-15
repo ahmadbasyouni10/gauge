@@ -1,35 +1,56 @@
-# From a coding study to a project
+# Choose a coding tool and review one repair
 
-15 December 2026 · Reviewed Gauge `09ba6fb` and upstream documentation. No client or model launched.
+**For a small, supervised JavaScript repair on the study PC, try Qwen4 35B A3B IQ3_XXS with OpenCode first.** For an explanation or a test idea, use Gauge’s built-in chat. Keep a person in charge of the final change.
 
-## What you can do today
+## Why the client mattered
 
-Gauge cannot open your project with the measured client. The [study server](../../native/src/compare.rs) stops after each block. The [runner](../../coding/runner.mjs) rejects user files on private study connections. The [old suggestion experiment](../../coding/suggest.mjs) uses two fixed ports without authentication and saves inputs, edits and logs.
+The [15 December 2026 comparison](paired-results.md) used one RTX 3060, three model files, two clients and five problems. Each pair tried every problem twice. The same 35B file produced different results with different tools.
 
-For a small repair without a terminal, use [local chat](../../desktop/src/views.ts) where the desktop build runs.
+| Tool | How it worked | Measured result with the 35B file |
+| --- | --- | --- |
+| OpenCode 1.19.6 | The Build agent could read, search and edit files in steps. | 3/5 repairs solved twice, 6/10 attempts passed. Median 27.8 s. |
+| Aider 0.86.2 | The client asked for whole replacement files within the same output budget. | 2/5 repairs solved twice, 4/10 attempts passed. Median 16.2 s. |
+| Built-in chat | You paste text and get a reply. There are no file tools. | Outside the comparison. No repair score. |
 
-1. Compare **Setup details → File identifiers** with the study. If any hash differs, Home is offering another file.
-2. For an installed setup, choose **Open chat**, or **Test this model → Use this model**. Review any download offer first.
-3. Type one function without credentials or private paths. Try “This drops zero. Show a replacement in a code block and a test that catches the bug.” The message limit is 4,000 characters.
-4. Review the change in your editor before saving. Choose **Stop & free memory**.
+Aider finished sooner. One hidden pagination check separated the clients. OpenCode passed it twice and Aider missed it twice. Both solved interval merging and cache expiry in both rounds.
 
-[Chat](../../native/src/session.rs) has no file tools. It uses temperature 0.3 and up to 768 output tokens per reply. Neither coding client participates. The study score does not transfer.
+Queue cancellation and streamed CSV defeated both tools in both rounds. Those four misses took OpenCode 131.9 seconds. Each of its CSV attempts passed all three visible checks and only three of six hidden checks.
 
-With the [Gauge CLI](../../native/src/main.rs), `gauge studies` lists saved studies. Replace `ID` in `gauge studies --id ID` with a listed local ID. Compare `study.rows[].identity` in file order. The `local.sha256` digest covers the report.
+Every pair earned **Cooked for unattended work**. A single failed attempt is enough. Five repeated problems cannot tell you how often a tool will fix your repository. Keep the [earlier study](audit.md) and the [separate review of saved drafts](../../coding/review.mjs) out of this comparison.
 
-## What the measured clients need
+## Find the losses on your computer
 
-[Gauge’s client](../../coding/client.mjs) gives each tool an OpenAI-compatible `/v1` address inside its own [network namespace](https://github.com/containers/bubblewrap#sandboxing). The literal `local` is a dummy key. The host adapter authenticates to the [loopback server](../../native/runner/src/launch.rs). Neither tool needs your credentials or project configuration.
+1. Open **Home → Coding** in the native desktop app. Gauge looks through the 20 most recent local studies for the newest controlled comparison on matching hardware. A normal launch can review it without Node or either client. If Coding is absent, [check the saved studies or run a comparison](../../coding/README.md).
+2. Compare **Solved twice** (or **Every round**) with **Passes**. The first counts distinct problems solved every round. The second counts successful attempts. Median time includes failures, retries and tools. Loading and grading take extra time.
+3. Select a model and client, then expand a repair. Compare the outcome and visible and hidden check counts for each completed submission. Find **Time spent on misses** below the repair list. In the recorded study, **Sync a paginated change feed** shows 7/7 hidden checks for OpenCode and 6/7 for Aider on both 35B attempts. **Model file SHA-256** identifies each shard.
+4. Open **How it was tested**, or **Review the comparison** if there is no pick. Check the date, workload, runtime and limits. The [selection rule](../../native/src/coding_advice.rs) compares repeated solves first and total solves second. Shorter total time can break a tie only when the same kinds of apps are open. A remaining tie, zero solves across the study or an unverified GPU driver leaves no pick.
 
-- **OpenCode 1.19.6** uses the [llama.cpp provider format](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/web/src/content/docs/providers.mdx#llamacpp) with `@ai-sdk/openai-compatible`, `options.baseURL` and the same `local/<id>` for `model` and `small_model`. Build gets eight steps with read, glob, grep and edit. Sharing and updates are off. [`--pure`](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/web/src/content/docs/cli.mdx#global-flags) disables external plugins. [Project settings](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/web/src/content/docs/config.mdx#precedence-order) can still override `OPENCODE_CONFIG`. [V2 changes the configuration](https://opencode.ai/docs/migrate-v1/).
-- **Aider 0.86.2** gets [`OPENAI_API_BASE` and `OPENAI_API_KEY`](https://aider.chat/docs/llms/openai-compat.html) only in its child environment. It uses `--model openai/<id> --edit-format whole --map-tokens 0`, `--message` and `--read public.mjs`. [Whole-file output](https://aider.chat/docs/more/edit-formats.html) must fit the budget. Git, automatic lint and tests, shell suggestions, streaming, analytics and update checks are off. A normal launch can load [home and project credentials](https://aider.chat/docs/config/dotenv.html).
+A qualifying [native study](../../native/src/compare.rs) needs a local receipt, at least two distinct files, both clients, the five pinned repairs and at least two rounds. The recorded setup and attempts must pass validation. A [JSON import](coding-format.md), the public example, a transfer pilot, a partial run, a review of saved drafts or a chat test can never authorize an edit. Selecting any row shows its evidence. Only the recommended pair can run a repair.
 
-## Proposed handoff
+## Try one repair
 
-Offer **Suggest a change** for one non-sensitive JavaScript function pasted from the user’s editor. Show the model and client, then a plain-text diff to review or discard. Never mount the project, apply edits, execute code or retain source logs.
+Use only public or disposable text. Leave the project in your editor. This optional workflow needs Linux or Windows with WSL2 and the [isolated tools and launch commands](../../coding/INSTALL.md). Start `gauge-desktop --with-clients` followed by **exactly two absolute paths**, first to trusted host Node 24 and then to the matching release’s `coding/adapter.mjs`. That permission lasts for this launch only.
 
-- Require a local receipt. Take the inference lock. Recheck file hashes, runtime, client, placement, memory and current load. Keep [imports](coding-format.md) view-only. Build arguments from trusted presets, never from reports.
-- Keep the private bridge and [isolated workspace](../../coding/isolate.sh). Use a fixed filename and prefix requests with “Suggest a repair.” Aider [processes `--message`](https://github.com/Aider-AI/aider/blob/v0.86.2/aider/main.py#L1040-L1054) through its [input parser](https://github.com/Aider-AI/aider/blob/v0.86.2/aider/coders/base_coder.py#L809-L860). A leading [`/` or `!` starts a command](https://github.com/Aider-AI/aider/blob/v0.86.2/aider/commands.py#L235-L236). Add [`--no-detect-urls`](https://aider.chat/docs/config/options.html).
-- Match the [main study](coding-protocol.md) with 16,384 tokens of context, Q8_0 cache, eight threads, reasoning off, temperature zero and seed 42. Limit each suggestion to eight calls, 2,048 output tokens and 180 seconds. The new prompt has no public or hidden tests. Label it **Ungraded**.
+1. Choose **Home → Coding → Try one repair**. Check the model and client at the top. If you see **Review the repairs**, check the launch arguments, available files and any message about load or memory. Stop any existing local session first.
+2. Keep the built-in example or enter one JavaScript function and an instruction. The limits are 4,096 and 600 UTF-8 bytes respectively. The example asks to remove only `null` and `undefined`. For a mapped setup, read the disk-loading warning before accepting it. Other apps can slow down.
+3. Choose **Suggest a change**. Gauge rechecks the pick, file hashes, runtime, device, placement and available resources under the profile lock. The client gets up to eight calls, 2,048 output tokens and 180 seconds after loading. Use **Cancel edit** to stop. An unchanged file, extra file or exhausted budget gives you no suggestion.
+4. On **Review the change**, read the removed and added lines. The result is **Ungraded**. For the example, `[0, false, "", null, undefined]` should become `[0, false, ""]`. **Copy suggestion** copies the entire replacement. **Discard** returns to Coding. Review the change and run your own tests before keeping it.
 
-Gauge’s [Ubuntu amd64 tools](../../coding/INSTALL.md) require Linux or Windows with WSL2. With host Node 24 and `GAUGE_TOOLS` set, run `node coding/study.mjs --check` from a trusted Gauge checkout to check installed versions and tokenizers offline. Offer chat separately on macOS or if tools or isolation are unavailable. Never install tools or switch clients silently.
+The [edit runner](../../coding/runner.mjs) pipes the text into one temporary `snippet.mjs` in an [isolated workspace](../../coding/isolate.sh). It mounts no project or task directory. Gauge does not run the pasted code, apply a patch, save a study log for the edit or add it to a score. A terminal transcript, a redirected reply or the clipboard can retain text you put there.
+
+The [fixed-response check](../../coding/check-edit.mjs) exercised both isolated clients with scripted replies. It measures no model. Windows Code Integrity blocked verification of the revised native edit flow on the study PC. Treat these as instructions for the implementation, without a verified end-to-end Windows edit.
+
+## Ask for an explanation in chat
+
+On Home, check **Setup details → File identifiers** if you want the same weights. Choose **Open chat** for an available setup, or review the test offer and use the chat action on the result. Try “Why does `values.filter(Boolean)` lose zero? Show a test that catches it.” Choose **Stop & free memory** when finished.
+
+[Local chat](../../native/src/session.rs) accepts up to 4,000 characters per message and uses temperature 0.3 with up to 768 output tokens per reply. Neither coding client participates. Its [answer checks](checks.md) measure different tasks.
+
+## How the isolated clients connect
+
+[Gauge’s client wrapper](../../coding/client.mjs) gives each tool an OpenAI-compatible endpoint inside its own [network namespace](https://github.com/containers/bubblewrap#sandboxing). The host adapter authenticates to Gauge’s [loopback server](../../native/runner/src/launch.rs). You supply no provider credentials. Use the pinned tools from a trusted checkout. A normal standalone client can read different settings.
+
+- OpenCode uses the [llama.cpp provider format](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/web/src/content/docs/providers.mdx#llamacpp) with `@ai-sdk/openai-compatible`. Gauge sets the same model for both roles, limits Build to eight steps, disables sharing and updates, and passes [`--pure`](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/web/src/content/docs/cli.mdx#global-flags). For pasted code, the wrapper restricts reads and edits to the snippet and turns off the language server and formatter. See [project configuration precedence](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/web/src/content/docs/config.mdx#precedence-order) and [version 2 migration](https://opencode.ai/docs/migrate-v1/).
+- Aider uses [OpenAI-compatible settings](https://aider.chat/docs/llms/openai-compat.html), [whole-file edits](https://aider.chat/docs/more/edit-formats.html) and no repository map, Git, automatic lint or tests. Study attempts get the visible tests read-only. For pasted code the wrapper uses a temporary message file, prefixes the request with “Suggest a repair.” and passes [`--no-detect-urls`](https://aider.chat/docs/config/options.html). See [message handling](https://github.com/Aider-AI/aider/blob/v0.86.2/aider/main.py#L1040-L1054), the [input parser](https://github.com/Aider-AI/aider/blob/v0.86.2/aider/coders/base_coder.py#L809-L860), [command prefixes](https://github.com/Aider-AI/aider/blob/v0.86.2/aider/commands.py#L235-L236) and [standalone settings](https://aider.chat/docs/config/dotenv.html).
+
+See the [study protocol](coding-protocol.md), [CLI commands](../../native/src/main.rs) and [desktop controls](../../desktop/src/views.ts). The [old suggestion experiment](../../coding/suggest.mjs) saves inputs and logs separately. Keep private work out of it.

@@ -1,77 +1,115 @@
-# Gauge native
+# Gauge CLI
 
-A command-line companion to the [Gauge dashboard](../README.md). Discover the local runtime, inspect a GGUF header, measure prompt processing and generation or audit timing JSON. The executable can run without Node, a browser or a network connection. Inference still needs a separate trusted installation of [llama.cpp](https://github.com/ggml-org/llama.cpp/releases).
+The native CLI shares [Gauge’s](../README.md) desktop model catalog, verified llama.cpp runtime, local profile and test history. Start with `gauge recommend`. A normal chat test needs no Node installation or separate server. Coding comparisons and suggestions use [optional isolated clients](../coding/INSTALL.md).
 
-## First five minutes
+Use the executable for your host OS. The [Windows package](../packaging/windows/README.md) can include `gauge.exe` beside `gauge-desktop.exe`. The [Linux package](../packaging/linux/package.sh) installs `gauge` and `gauge-desktop`. On macOS the [app bundle](../packaging/macos/package.sh) places both in `Contents/MacOS`. Replace `gauge` below with the executable path if needed. Running a Linux binary under WSL measures the VM. Use the Windows CLI to measure the Windows host.
 
-Commands below start in `native/`. Build with current stable [Rust](https://www.rust-lang.org/tools/install) using `cargo build --release --locked`. On Windows the executable is `target\release\gauge.exe`. On Linux and macOS use `./target/release/gauge`. In the examples, replace `gauge` with your executable path. Use an OS-native llama.cpp release matching the CPU architecture and accelerator. On Windows, [Microsoft documents the Rust build tools](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup).
+Commands below start in the repository root when using its examples. Successful commands return JSON on standard output. Use `--output NAME.json` for a new file. Gauge refuses to overwrite an existing file. Progress goes to standard error. Run `gauge --help` or `gauge test --help` for the installed build.
 
-Use a build for the operating system that runs Gauge. WSL probes its own VM. A Windows llama-bench.exe does not satisfy a Linux runtime lookup.
-
-1. Run `gauge check --input ../Baseline.json`. This recalculates rates and variation from the recorded nanoseconds. It requires no GPU or model. Check that the empty-context row reads about 261 ms and writes in 2.34 s.
-2. Run `gauge doctor --runtime-dir ../../LocalAI`. The runtime booleans indicate file discovery only. Omit the directory to search absolute PATH entries. Pass an explicit path like `--nvidia-smi /usr/bin/nvidia-smi` to read NVIDIA counters. This executes just the named monitoring utility. Without it, GPU data is unknown. AMD, Intel and Apple accelerators are not treated as NVIDIA devices.
-3. Add `--model /models/model.gguf` to inspect the file. Use shard 00001 for conventionally named splits. This opens the first 24 bytes of each expected shard. It checks the [GGUF](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) magic, version, bounds on tensor counts and presence of siblings. A pass cannot guarantee complete tensor data, runtime support or memory fit.
-4. Preview a run with `gauge plan --model /models/model.gguf --depths 0,4096 --gpu-layers 0`. Planning never launches llama.cpp. The array of flags deliberately excludes the model path.
-5. When ready to benchmark, stop local inference servers and keep other activity stable. Choose the desktop profile yourself. The CLI does not identify or close your apps.
+## Choose and test a chat setup
 
 ```sh
-gauge run --runtime-dir /opt/llama/bin --model /models/model.gguf --profile desktop --depths 0,4096 --repeats 3 --threads 4 --gpu-layers 0 --output trial.json
+gauge recommend
+gauge recommend --model q35-9
 ```
 
-Open **Results → Import JSON** in Gauge. To make a standalone HTML report without a running server, run `node ../server/report.mjs trial.json trial.html` from this folder with Node 24. The browser sees model filenames, timings and hardware details. Other source paths and raw command lines are omitted. Review filenames and hardware names before publishing a result.
+Read `setup.model.id`, `setup.model.quant`, `setup.blocked`, `setup.modelBytes`, `setup.runtimeBytes` and `setup.diskNeeded`. The two transfer fields count missing bytes. A blocked setup needs attention before testing. The second command is an example of selecting one [catalog ID](data/models.json). Substitute the ID you want throughout.
 
-## Compare a different setup
+- To reuse weights in an existing folder, run `gauge link FOLDER`, then request a fresh recommendation. [Discovery](src/library.rs) recognizes specific file sets. Gauge verifies the ordered file hashes before loading.
+- To set placement, use the same `--model`, `--layers` and `--context` on the recommendation and test. Omit layers for Auto or set `--layers 0` for CPU only. Context defaults to 4,096 tokens. Supported sizes double from 2,048 through 32,768.
+- Run `gauge test --model q35-9` if the setup is already installed. To accept a required transfer, review the quote and run `gauge test --model q35-9 --download`. This can download both weights and the [pinned runtime](acquire/README.md). Each invocation checks current conditions. Specify the model to keep your choice across invocations.
 
-Use the same model file, build, task, CPU thread count, background load, repeat count, KV format and depth list. Change one option, repeat, then reverse the order. Check a new model's headroom at depth zero before expanding the sweep. An illustrative split-model plan from this workspace is
+[The worker](src/session.rs) holds the profile lock, verifies files, rechecks memory and load, and starts its own local server. It measures a writing sample of up to 128 generated tokens, runs the requested checks, unloads the model and saves the completed measurement. Ctrl+C requests cancellation. Stop any open chat before another workload.
+
+| Test option | What runs after the writing sample |
+| --- | --- |
+| `--level quick` (default) | Chat follow-up, instruction following and JSON extraction |
+| `--level standard` | Quick plus a tool request and arithmetic |
+| `--level deep` | Standard plus retrieval of two records |
+| `--speed-only` | No answer checks or quality verdict. Cannot be combined with `--level`. |
+
+Read `decode` in tokens/s, `firstMs` for the first token and `loadMs` for server startup. On a checked run, inspect `checks`, `checkLevel`, `checkMs` and `verdict`. The [answer checks](../docs/research/checks.md) can stop early after two or more Quick failures. A faster sample or a shallower pass cannot clear a deeper unresolved failure on the same setup. See [chat verdict thresholds](../docs/research/verdict.md).
+
+## Inspect a saved measurement
 
 ```sh
-gauge plan --model ../../LocalAI/qwen4/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --depths 0 --gpu-layers 99 --cpu-experts 29 --cache q8_0
+gauge history
+gauge replay ID
+gauge xray --model q35-9 --output graph.json
+```
+
+- `history` lists up to 500 recent completed measurements. Replace `ID` with a measurement ID whose `hasTrace` is true. `replay` returns its [recording](../docs/research/trace.md) without loading weights.
+- [X-ray](../docs/research/xray-view.md) starts a **new, untimed** run on installed files. It records graph operations while reading a prompt and generating a token. Keep the model, layers and context consistent when comparing graphs. This creates no speed result.
+- `gauge import FOLDER` reads supported legacy speed results into the profile. It reports added, skipped and duplicate rows. Unknown or incomplete model identities are skipped. The source files stay untouched. Coding reports have a separate importer.
+
+The profile uses `gauge.sqlite3` under the local Gauge data directory. If you override `GAUGE_HOME`, give the CLI and desktop the same absolute host directory. Treat saved data and exported reports as private until you have reviewed them.
+
+## Compare coding clients
+
+```sh
+gauge compare --recipe coding/compare.example.json
+gauge studies
+gauge studies --id ID
+```
+
+The first command previews the work and admission checks without loading models. The [three-file recipe](../coding/compare.example.json) plans 60 attempts. It requires installed weights and runtime. Execution requires Linux or Windows with WSL2, [verified clients and a trusted host adapter](../coding/INSTALL.md). Review every preview problem before adding `--execute`, `--node`, `--adapter` and a fresh `--results` directory. Follow the [comparison commands](../coding/README.md#run-the-reviewed-recipe) for your platform.
+
+Use a coding study ID from `gauge studies` for `--id`. A qualifying native comparison can add `coding` to `gauge recommend` and **Coding** to desktop Home. Check `coding.report.study.id`, `coding.advice.pick` and `coding.blocked`. Pick zero means the first row. Null means no recommendation. `gauge studies --import coding.json` can add [unverified evidence](../docs/research/coding-format.md) for inspection. It cannot create a local receipt, recommend a setup or authorize an edit.
+
+To ask the measured pair for one **ungraded** suggestion, follow [the CLI example](../coding/README.md#request-a-suggestion-from-the-cli). `gauge edit --study ID --node NODE --adapter ADAPTER --example` uses a public JavaScript function. Replace the two tool placeholders with trusted host executable and script paths. For the desktop, [opt in on each launch](../coding/INSTALL.md#4-choose-what-to-run). Gauge never applies the suggestion to a project. [Review the failures](../docs/research/coding-use.md) before relying on the pair.
+
+## Benchmark a GGUF with your own llama.cpp build
+
+These lower-level commands use your chosen files and a trusted [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) build. Here `--model` takes a **file path**. For a conventional split model select shard 00001. Replace `RUNTIME` with a directory containing the host’s `llama-bench` and `MODEL.gguf` with the actual file.
+
+```sh
+gauge check --input Baseline.json
+gauge doctor --runtime-dir RUNTIME --model MODEL.gguf
+gauge plan --model MODEL.gguf --depths 0,4096 --gpu-layers 0
+```
+
+1. `check` recalculates benchmark rates and variation from the [recorded samples](../Baseline.json) without a model or GPU.
+2. `doctor` reports runtime file discovery. Omit `--runtime-dir` to search absolute PATH entries. Only an explicit `--nvidia-smi` path to a trusted utility enables its NVIDIA probe. Its [header check](src/model.rs) reads the first 24 bytes per [GGUF](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) shard. Complete tensor data and fit still need verification.
+3. `plan` previews the requested flags without starting llama.cpp. When ready, run the benchmark under stable load. The profile label here describes conditions you chose.
+
+```sh
+gauge run --runtime-dir RUNTIME --model MODEL.gguf --profile desktop --depths 0,4096 --repeats 3 --threads 4 --gpu-layers 0 --output trial.json
 ```
 
 | Argument | Meaning |
 | --- | --- |
-| `--gpu-layers 0` | Conservative start. Requests zero weight layers on the GPU. A GPU-enabled build can still initialize its backend or allocate buffers. |
-| `--cpu-experts N` | Keep expert tensors for the first N mixture-of-experts layers on the CPU. Check the architecture supports this option. |
-| `--cache f16`, `--cache q8_0` | KV formats, independent of weight quantization. Q8_0 requests flash attention. |
+| `--gpu-layers 0` | Request zero weight layers on the GPU. A GPU-enabled build can still initialize its backend. |
+| `--cpu-experts N` | Keep expert tensors for the first N mixture-of-experts layers on CPU. |
+| `--cache f16`, `--cache q8_0` | KV formats independent of weight quantization. Q8_0 requests flash attention. |
 | `--depths 0,4096,8192,16384` | Extra prior tokens before the timed phase. Include zero once. Up to 64 distinct depths. |
 | `--repeats N` | One to 100 trials per phase. One trial cannot measure dispersion. |
-| `--profile quiet`, `desktop`, `busy` | Label chosen by the person running the experiment. |
-| `--timeout 900` | Seconds allowed for the benchmark child, excluding hashing. A timeout or Ctrl+C requests termination of the child. |
+| `--profile quiet`, `desktop`, `busy` | Required label for these measurements. |
+| `--timeout 900` | Default limit in seconds for the benchmark child, excluding hashing. |
 
-The runner hashes all model shards with SHA-256, captures the memory snapshot, then calls the trusted executable directly with separate arguments. Hashing may warm the file cache. This measures prompt processing and token generation, excluding model load and tool execution. Never modify or swap model files during a measurement. Run one benchmark at a time. Timings can differ across CPU placement, thermal state and competing work.
+`run` hashes all model shards with SHA-256 before launching the executable. Hashing may warm the file cache. Keep the files unchanged. Prompt processing and generation speed exclude model load and tool use. The output is a benchmark report. To inspect it in the older browser dashboard, use **Results → Import JSON**, or create a standalone copy with Node 24 using `node server/report.mjs trial.json trial.html`. Review file names and hardware details before sharing.
 
-## Bring measurements from another machine
+## Check an external benchmark
 
 ```sh
 gauge doctor --output before.json
-llama-bench -m /models/model.gguf -p 512 -n 128 -d 0,4096 -r 3 -o json > raw.json
+llama-bench -m MODEL.gguf -p 512 -n 128 -d 0,4096 -r 3 -o json > raw.json
 gauge check --input raw.json
 gauge ingest --input raw.json --snapshot before.json --profile desktop --output result.json
 ```
 
-Only use the **pre-run** snapshot from the machine that collected the data. The CLI cannot prove its provenance. If that snapshot is missing, use `check` alone. Imports do not manufacture hashes or reconstruct command lines from memory. The runner's own reports carry first-shard and full per-shard hashes. Both modes preserve the core engine settings, depth, timestamps and individual samples. Keep the raw [llama-bench output](https://github.com/ggml-org/llama.cpp/blob/master/tools/llama-bench/README.md) for additional fields.
+Use only the **pre-run** snapshot from the same computer. The CLI cannot prove its provenance. If missing, use `check` alone. `ingest` pairs the snapshot with [raw llama-bench output](https://github.com/ggml-org/llama.cpp/blob/master/tools/llama-bench/README.md) without inferring file hashes or command lines. It writes a report and does not register a local test.
 
-Gauge v1 expects separate 512-token reading and 128-token writing rows, depth zero plus any requested depths, at most 128 rows and a 2 MB UTF-8 JSON cap. The reader rejects duplicate phases, missing pairs, mixed core configurations, bad sample counts, nonpositive timings, mismatched rates and inconsistent sample standard deviations. Summary durations use mean nanoseconds. Speed retained divides the writing rate at each depth by the empty-context writing rate. Results do not predict coding quality.
+The [benchmark reader](src/report.rs) expects separate 512-token reading and 128-token writing rows, depth zero plus requested depths, at most 128 rows and a 2 MB UTF-8 JSON cap. It rejects duplicate phases, missing pairs, mixed core configurations, bad sample counts, nonpositive timings, mismatched rates and inconsistent sample standard deviations. These results cannot establish coding quality.
 
 ## Development
 
+From `native/`, build with stable [Rust](https://www.rust-lang.org/tools/install). See [Microsoft’s Rust build tools](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup) on Windows. The release executable is `target/release/gauge` or `target\release\gauge.exe`.
+
 ```sh
+cargo build --release --locked
 cargo fmt --all -- --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-The tests include real measured rows from `../Baseline.json`, tampered rows and temporary GGUF headers. Unix tests exercise a stub executable, failure paths, quoting and timeout handling. No weights or GPU are required for tests. Read `src/main.rs` for flag generation, `machine.rs` for platform counters, `model.rs` for file inspection, `process.rs` for bounded subprocess handling and `report.rs` for the schema and timing audit.
-
-Run `node verify.mjs PATH_TO_GAUGE` for a round trip into the dashboard's actual JavaScript validator. This synthetic interoperability check uses the baseline timings, a fresh snapshot and deliberately altered source paths. It writes only a temporary fixture.
-
-## Platform evidence
-
-| Target | Verification | Still to test |
-| --- | --- | --- |
-| Windows x86-64 GNU | Windows execution of the cross-built release, hardware discovery, model header checks, a live CUDA 9B benchmark and report conversion | MSVC build |
-| Linux x86-64 GNU | Unit tests and command-line process tests in Ubuntu on WSL 2 | Separate bare-metal Linux installation |
-| Linux x86-64 musl | Static build, WSL 2 smoke tests | Other Linux distributions |
-| macOS Apple Silicon | Rust target type check only | Native linking, execution and Metal telemetry |
-
-These checks cover the native CLI. The dashboard's existing live hardware controls still rely on its Windows backend. This CLI delegates inference to llama.cpp. It does not implement CUDA kernels, install drivers, download weights, inspect personal files or start a server.
+See [command definitions](src/main.rs), [selection](src/plan.rs), [saved records](src/history.rs) and [study validation](src/coding_advice.rs). `node verify.mjs PATH_TO_GAUGE` exercises the older dashboard validator using the baseline and a temporary fixture. [Progress notes](../docs/PROGRESS.md), [packaging checks](../docs/research/ci.md) and the [measured coding study](../docs/research/paired-results.md) describe the builds and platforms checked. The fixed-response adapter check provides no live edit measurement.
