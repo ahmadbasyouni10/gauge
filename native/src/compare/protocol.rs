@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, fs, io::Read, path::Path};
 const SCRIPTS: &[&str] = &[
     "coding/adapter.mjs",
     "coding/runner.mjs",
+    "coding/bootstrap.py",
     "coding/pack.mjs",
     "coding/study.mjs",
     "coding/client.mjs",
