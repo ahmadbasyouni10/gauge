@@ -1,0 +1,231 @@
+import { device, esc, number, time } from './format.js'
+import { icon } from './icons.js'
+import { Part, parts, Signal, telemetry } from './instruments.js'
+import type { Run, Trace } from './types.js'
+
+export function arrivals(t: Trace) { return t.tokenMs?.length ? t.tokenMs : t.deltaMs }
+
+// Upper bound avoids skipping simultaneous arrivals or replaying a later sensor value.
+export function elapsed<T>(records: T[], ms: number, clock: (v: T) => number): number {
+  let a = 0, b = records.length
+  while (a < b) {
+    const middle = (a+b) >>> 1
+    if (clock(records[middle]!) <= ms) a = middle + 1
+    else b = middle
+  }
+  return a
+}
+
+export function frame(t: Trace, ms: number) {
+  const count = elapsed(arrivals(t), ms, n => n)
+  const loading = elapsed(t.load, ms, p => p.ms)
+  return {
+    count,
+    sample: elapsed(t.samples, ms, s => s.ms)-1,
+    fraction: loading ? t.load[loading-1]!.fraction : null,
+    phase: ms < t.promptMs ? 'load' : count ? 'write' : 'read',
+    placement: t.placement && t.placement.ms <= ms ? t.placement : null,
+  }
+}
+
+const sec = (ms: number) => (ms/1000).toFixed(2) + ' s'
+const progress = (pct: number) => Math.floor(100*pct) + '%'
+const phases = ['load','read','write'] as const
+
+function origin(r: Run, t: Trace) {
+  const unit = t.tokenMs?.length ? 'token' : 'chunk'
+  const buffers = t.modelBuffers
+  return `<details class="method">
+    <summary>What was measured</summary>
+    <p>Recorded ${time(t.startedAt)} on ${esc(r.build)}. This replay starts just before loading. It excludes downloads and file checks. Playback never loads the model.</p>
+    <p>The liquid holds each memory reading until the next sample. Other apps also use memory. ${(t.fanTarget ?? r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Where available, fan movement is relative to a reported maximum speed.'}</p>
+    <p>The blocks illustrate a loading path. They advance when the runtime reports progress. They cannot tell us which bytes came from a disk cache or crossed PCIe. ${buffers ? `The runtime reported ${number(buffers.hostMib)} MiB of model buffers on the host and ${number(buffers.deviceMib)} MiB on the device. Buffer size can differ from resident memory.` : ''}</p>
+    <p>${t.placement ? 'The layer count comes from the loader.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested expert weights from ${r.cpuExperts} layers on the processor. The layer count alone cannot confirm individual expert placement.` : ''}</p>
+    <p>Reading includes the wait for the first response. Each mark is a ${unit} arriving at the local client. Closely spaced arrivals can overlap. ${unit === 'chunk' ? 'The runtime did not provide a complete token sequence. One chunk may contain several tokens.' : 'Tokens are pieces of text, sometimes only part of a word.'}</p>
+  </details>`
+}
+
+export function replayView(r: Run, t: Trace, fromResult: boolean) {
+  const gpu = r.gpu ? device(r.gpu) : undefined
+  const jump = [0,t.promptMs,arrivals(t)[0]]
+  const first = arrivals(t)[0] ?? t.doneMs
+  return `<section class="inspector playback">
+    <div class="toolbar"><div>
+      <button class="link" data-action="${fromResult ? 'result' : 'home'}">${icon('back')}${fromResult ? 'Result' : 'Home'}</button>
+      <h1>${esc(r.title)} <small>Replay</small></h1>
+    </div><span class="note">Recorded ${time(t.startedAt)}</span></div>
+    <div class="sequence">
+      <div class="track-controls">
+        <button type="button" id="play" class="primary"></button>
+        <div class="times"><output id="clock"></output><small> / ${sec(t.doneMs)}</small></div>
+      </div>
+      <div class="jumps" role="group" aria-label="Jump to a phase"><span>Jump to</span>${phases.map((p,i) => `<button class="link" data-phase="${p}" data-ms="${jump[i] ?? 0}" ${jump[i] === undefined ? 'disabled' : ''}>${['Load','Read','Write'][i]}</button>`).join('')}</div>
+      <div class="track">
+        <div class="film" style="--load:${100*t.promptMs/t.doneMs}%;--read:${100*first/t.doneMs}%">
+          <div class="pulses" aria-hidden="true">${arrivals(t).map(ms => `<i style="left:${100*ms/t.doneMs}%"></i>`).join('')}</div>
+          <input type="range" aria-label="Replay time" id="playhead" min="0" max="${t.doneMs}" value="0" step="1">
+        </div>
+      </div>
+      <div class="stepper">
+        <button class="icon-only" data-step="-1" aria-label="Previous event">${icon('rewind')}</button>
+        <button class="icon-only" data-step="1" aria-label="Next event">${icon('step')}</button>
+        <select id="pace" aria-label="Playback speed">${[.1,.25,.5,1,2].map(s => `<option value="${s}" ${s === 1 ? 'selected' : ''}>${s}×</option>`).join('')}</select>
+      </div>
+    </div>
+    <div class="readout">
+      <h2 id="phase"></h2>
+      <div id="route">
+        <div class="bus">
+          <span>Storage</span><i></i><span>${t.unified ? 'Shared memory' : 'RAM'}</span>
+          ${gpu && !t.unified ? '<i></i><span>GPU</span>' : ''}
+          <small>Illustration</small>
+        </div>
+        <div class="batch" style="--tokens:${Math.max(0,Math.min(r.prompt,48))}">${r.prompt} input tokens<i></i></div>
+        <div class="stream">One mark per ${t.tokenMs?.length ? 'token' : 'chunk'} · marks can overlap</div>
+      </div>
+      <span id="confirmed"></span>
+    </div>
+    ${parts(gpu,device(r.cpu),t.unified)}
+    ${telemetry(t.fanTarget ?? r.backend === 'cuda')}
+    <p class="sample-note"></p>
+    ${origin(r,t)}
+  </section>`
+}
+
+export class Playback {
+  private gpu?: Part
+  private ram: Part
+  private signal: Signal
+  private stamp = -1
+  private current = 0
+  private playing = false
+  private animation = 0
+  private before = 0
+  private range: HTMLInputElement
+  private play: HTMLButtonElement
+  private clock: HTMLElement
+  private pace: HTMLSelectElement
+  private phase: HTMLElement
+  private confirmed: HTMLElement
+  private route: HTMLElement
+  private pulses: NodeListOf<HTMLElement>
+  private steps: number[]
+  private lastCount = 0
+  private lastPhase = ''
+  private controller = new AbortController()
+  private reduced = matchMedia('(prefers-reduced-motion: reduce)')
+
+  constructor(private host: HTMLElement, private run: Run, private t: Trace) {
+    const options = {signal: this.controller.signal}
+    const video = host.querySelector<HTMLElement>('#video')
+    if (video) this.gpu = new Part(video)
+    this.ram = new Part(host.querySelector<HTMLElement>('#system')!)
+    this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!)
+    this.play = host.querySelector('#play')!
+    this.range = host.querySelector('#playhead')!
+    this.pace = host.querySelector('#pace')!
+    this.clock = host.querySelector('#clock')!
+    this.phase = host.querySelector('#phase')!
+    this.route = host.querySelector('#route')!
+    this.confirmed = host.querySelector('#confirmed')!
+    this.pulses = host.querySelectorAll('.pulses i')
+    this.steps = [...new Set([0,...t.samples.map(s => s.ms),...t.load.map(p => p.ms),
+      t.placement?.ms ?? 0,t.promptMs,...arrivals(t),t.doneMs])].sort((a,b) => a-b)
+    this.play.addEventListener('click', () => {
+      if (!this.playing && this.current >= t.doneMs) this.draw(0)
+      this.setPlaying(!this.playing)
+    }, options)
+    this.range.addEventListener('input', () => this.seek(this.range.valueAsNumber), options)
+    for (const button of host.querySelectorAll<HTMLButtonElement>('[data-phase]')) {
+      button.addEventListener('click', () => this.seek(Number(button.dataset.ms)), options)
+    }
+    for (const button of host.querySelectorAll<HTMLButtonElement>('[data-step]')) {
+      button.addEventListener('click', () => {
+        const forward = button.dataset.step === '1'
+        const index = elapsed(this.steps,this.current-(forward ? 0 : 1),n => n)
+        this.seek(this.steps[forward ? index : index-1] ?? (forward ? t.doneMs : 0))
+      }, options)
+    }
+    const pause = () => this.setPlaying(false)
+    this.reduced.addEventListener('change',pause,options)
+    document.addEventListener('visibilitychange',pause,options)
+    this.draw(0)
+    this.setPlaying(!this.reduced.matches)
+  }
+
+  private seek(ms: number) {
+    this.draw(ms)
+    this.setPlaying(false)
+  }
+
+  private setPlaying(next: boolean) {
+    this.playing = next
+    this.before = 0
+    this.gpu?.meter.pause(!next)
+    this.ram.meter.pause(!next)
+    const end = this.current >= this.t.doneMs
+    this.play.innerHTML = next ? icon('pause')+'Pause' : icon('play')+(end ? 'Replay' : 'Play')
+    cancelAnimationFrame(this.animation)
+    if (next) this.animation = requestAnimationFrame(this.tick)
+  }
+
+  private tick = (now: number) => {
+    if (!this.playing) return
+    const dt = this.before ? now-this.before : 0
+    this.before = now
+    this.draw(Math.min(this.t.doneMs, this.current+dt*Number(this.pace.value)))
+    if (this.current >= this.t.doneMs) this.setPlaying(false)
+    else this.animation = requestAnimationFrame(this.tick)
+  }
+
+  private draw(ms: number) {
+    const t = this.t
+    this.current = ms
+    const f = frame(t,ms)
+    this.range.value = String(Math.floor(ms))
+    this.clock.textContent = sec(ms)
+    if (this.stamp !== f.sample) {
+      this.stamp = f.sample
+      const s = t.samples[f.sample]
+      const sensor = s ? {...s,thermalLimit:t.thermalLimit} : null
+      this.gpu?.read({total:t.vramTotal,used:s?.vramUsed ?? null,free:s?.vramFree,sensor},0)
+      this.ram.read({total:t.ramTotal,free:s?.ramAvailable,
+        used:s?.ramAvailable == null || !t.ramTotal ? null : t.ramTotal-s.ramAvailable,
+        sensor:t.unified ? sensor : null},0)
+      this.signal.plot(this.run.gpu ? t.samples.slice(0,f.sample+1).map(row => ({...row,thermalLimit:t.thermalLimit})) : [])
+      this.host.querySelector('.sample-note')!.textContent = s ? `Memory sample at ${sec(s.ms)}` : 'No reading yet'
+    }
+    if (f.phase !== this.lastPhase) {
+      this.lastPhase = f.phase
+      for (const button of this.host.querySelectorAll('button[data-phase]')) {
+        button.setAttribute('aria-pressed',String(button.getAttribute('data-phase') === f.phase))
+      }
+    }
+    this.confirmed.textContent = f.placement ? `${f.placement.gpuLayers} / ${f.placement.totalLayers} layers on GPU` :
+      this.run.gpu ? 'Placement unconfirmed' : 'Processor only'
+    const unit = t.tokenMs?.length ? 'tokens' : 'chunks'
+    if (f.phase === 'load') {
+      this.phase.textContent = f.fraction === null ? 'Loading' : 'Loading · '+progress(f.fraction)
+      const pct = 100*(f.fraction ?? 0)
+      const pair = this.run.gpu && !t.unified
+      this.route.style.setProperty('--from', Math.min(100,pct*(pair ? 2 : 1))+'%')
+      this.route.style.setProperty('--to', Math.max(0,2*pct-100)+'%')
+    } else if (f.phase === 'read') {
+      this.phase.textContent = 'Reading the prompt'
+    } else {
+      this.phase.textContent = `${ms >= t.doneMs ? 'Wrote' : 'Writing'} · ${f.count} ${unit}`
+    }
+    if (this.route.dataset.phase !== f.phase) this.route.dataset.phase = f.phase
+    const lo = Math.min(f.count,this.lastCount), hi = Math.max(f.count,this.lastCount)
+    for (let i = lo; i < hi; i++) this.pulses[i]!.classList.toggle('arrived',i<f.count)
+    this.lastCount = f.count
+    this.range.setAttribute('aria-valuetext',`${sec(ms)}. ${this.phase.textContent}`)
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.animation)
+    this.controller.abort()
+    this.gpu?.meter.dispose()
+    this.ram.meter.dispose()
+  }
+}

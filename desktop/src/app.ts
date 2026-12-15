@@ -1,21 +1,31 @@
+import { Xray, xrayView } from './xray.js'
 import { api } from './bridge.js'
 import type { Job, Status } from './bridge.js'
 import { answer } from './message.js'
+import { defaults, type Tuning } from './fluid.js'
+import { Tuner, tuningPanel } from './tuning.js'
+import { Playback, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
 import { details, history, record } from './panels.js'
 import type { Choices, Home, Priority, Run } from './types.js'
-import { chat, header, notice, recommendation, result, working } from './views.js'
+import { chat, disconnected, header, notice, recommendation, result, working } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
 const announce = document.querySelector<HTMLElement>('#announce')!
+const tuning = document.querySelector<HTMLElement>('#tuning')!
+let tuner: Tuner | undefined
+let settings: Tuning = {...defaults}
 const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
+let graph: Xray | undefined
+let active: Job | undefined
+let playback: Playback | undefined
 let inspector: Inspector | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
 let last: Run | null = null
-let view: 'loading' | 'home' | 'machine' | 'test' | 'result' | 'chat' | 'message' = 'loading'
+let view: 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
 let light = localStorage.getItem('theme') === 'light'
@@ -26,14 +36,20 @@ const choices: Choices = {
 
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  top.innerHTML = header(light, !home || view === 'test' || view === 'chat')
+  top.innerHTML = header(light, !home || view === 'test' || view === 'chat' || view === 'unknown' || !!inspector?.profile)
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
   panel?.dispose()
   panel = undefined
+  graph?.dispose()
+  graph = undefined
+  playback?.dispose()
+  playback = undefined
   inspector?.dispose()
   inspector = undefined
+  if (page !== 'machine' && tuner) closePanel()
+  if (page !== 'test' && page !== 'chat' && page !== 'unknown') active = undefined
   view = page
   tools()
   root.innerHTML = content
@@ -82,19 +98,126 @@ async function refresh(restoreFocus?: string) {
   }
 }
 
-function inspect(h: Home, live = false, focus = '') {
+function closePanel() {
+  tuner?.dispose()
+  tuner = undefined
+  tuning.hidden = true
+  tuning.replaceChildren()
+}
+
+function motionPanel() {
+  if (!inspector) return
+  closePanel()
+  tuning.innerHTML = tuningPanel(settings, inspector.profile)
+  tuning.hidden = false
+  tuner = new Tuner(tuning, next => {
+    settings = next
+    inspector?.tune(settings)
+  }, async profile => {
+    const current = inspector
+    if (!current || !home) return
+    const turn = ++epoch
+    try {
+      const spec = {...home.choices, selected:home.setup.model.id, layers:null}
+      const data = profile ? await api.simulate(profile,spec) : await api.home(home.choices)
+      if (turn !== epoch || !tuner || inspector !== current) return
+      inspect(data, current.live, '', profile)
+    } catch {
+      if (turn === epoch && tuner) {
+        tuning.querySelector('select')!.value = current.profile
+        tuning.querySelector('[role="status"]')!.textContent = 'Could not load this profile.'
+      }
+    }
+  }, () => {
+    closePanel()
+    if (inspector?.profile && home) inspect(home)
+    else root.querySelector<HTMLElement>('#layers, [data-mode][aria-pressed="true"]')?.focus({preventScroll:true})
+  })
+  tuning.querySelector('select')!.focus({preventScroll:true})
+  tuning.scrollIntoView({block:'nearest'})
+}
+
+document.addEventListener('keydown', event => {
+  if (view !== 'machine' || sheet.open || !event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'd') return
+  event.preventDefault()
+  if (event.repeat) return
+  if (tuner) tuning.querySelector<HTMLButtonElement>('[data-close]')!.click()
+  else motionPanel()
+})
+
+function inspect(h: Home, live = false, focus = '', profile = '') {
   ++epoch
-  show('machine', machineView(h, live))
-  inspector = new Inspector(root,h,live,inspect,n => {
+  show('machine', machineView(h, live, profile))
+  inspector = new Inspector(root,h,live,(next,mode,selector) => inspect(next,mode,selector,profile),n => {
+    if (profile) return
     choices.selected = h.setup.model.id
     choices.layers = n
     void refresh()
-  })
+  },settings,profile)
+  if (profile) tools()
+  if (tuner) motionPanel()
   if (focus) root.querySelector<HTMLElement>(focus)?.focus({preventScroll: true})
 }
 
+async function replay(run: Run) {
+  const turn = ++epoch
+  const fromResult = view === 'result'
+  if (sheet.open) sheet.close()
+  show('replay', '<p class="waiting" role="status">Reading the saved test…</p>')
+  try {
+    const trace = run.trace || await api.replay(run.id)
+    if (turn !== epoch) return
+    if (!trace?.doneMs || !trace.samples.length) {
+      show('message',notice('No recording', 'The original measurement is still in Test history.'))
+      return
+    }
+    show('replay', replayView(run,trace,fromResult))
+    playback = new Playback(root,run,trace)
+  } catch {
+    if (turn === epoch) show('message',notice('Could not read this recording', 'Your original measurement is still in Test history.'))
+  }
+}
+
+const terminal = (s: Status) => ['idle','complete','failed','cancelled'].includes(s.stage)
+
+function recover() {
+  epoch++
+  if (smokeTrial) void api.rendered(false,true,'test')
+  show('unknown',disconnected())
+}
+
+async function boot() {
+  if (!window.__TAURI__) return refresh()
+  try {
+    const status = await api.status()
+    if (!terminal(status)) {
+      active = status.job ?? undefined
+      return recover()
+    }
+  } catch { return recover() }
+  await refresh()
+}
+
+async function checkSession() {
+  const turn = epoch
+  try {
+    const st = await api.status()
+    if (turn !== epoch) return
+    if (st.stage === 'failed') return fail(st.error || 'The worker stopped.')
+    if (terminal(st)) return refresh()
+    const job = st.job ?? active
+    const message = root.querySelector<HTMLElement>('[role="status"]')
+    if (message) message.textContent = job === 'chat' ? 'Local chat is still using memory. Stop it before starting another session.' :
+      job === 'xray' ? 'The untimed X-ray is still running.' : 'A test is still running. Completed tests will appear in Test history.'
+  } catch {
+    const message = root.querySelector<HTMLElement>('[role="status"]')
+    if (turn === epoch && message) message.textContent = 'Still trying to reach the worker. You can close the app to stop the local session.'
+  }
+}
+
 async function monitor() {
-  if (inspector?.live && !document.hidden && !sheet.open) {
+  if (view === 'unknown') await checkSession()
+  if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {
     const current = inspector
     try {
       const machine = await api.sample()
@@ -107,10 +230,17 @@ async function monitor() {
     const snapshot = home
     try {
       const machine = await api.sample()
-      if (view === 'home' && home === snapshot) panel?.readings(machine, snapshot.setup)
+      if (view === 'home' && home === snapshot) {
+        if (machine.unavailable) throw new Error('Sensor paused')
+        panel?.pause(false)
+        panel?.readings(machine,snapshot.setup)
+      }
     } catch {
       const stamp = document.querySelector('#sample')
-      if (stamp) stamp.textContent = 'Sensor paused'
+      if (stamp && view === 'home' && home === snapshot) {
+        stamp.textContent = 'Sensor paused'
+        panel?.pause(true)
+      }
     }
   }
   if (view === 'chat') {
@@ -119,7 +249,7 @@ async function monitor() {
       const st = await api.status()
       if (turn === epoch && st.stage === 'idle') await refresh()
       if (turn === epoch && st.stage === 'failed') fail(st.error || 'Local chat ended.')
-    } catch { /* A send or stop still reports a command error. */ }
+    } catch { if (turn === epoch) recover() }
   }
   window.setTimeout(monitor, 2000)
 }
@@ -128,13 +258,22 @@ const initial: Status = {stage: 'preflight', fraction: null, output: '', run: nu
 async function start(job: Job) {
   if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return
   const turn = ++epoch
+  active = job
   displayed = initial.stage
-  show('test', working(home, initial))
+  if (sheet.open) sheet.close()
+  show('test', working(home, initial, job === 'xray'))
   try {
     await api.start(home, job)
     if (turn === epoch) await poll(turn, job)
   } catch (e) {
-    if (turn === epoch) fail(e)
+    if (turn !== epoch) return
+    try {
+      const state = await api.status()
+      if (turn === epoch) {
+        if (terminal(state)) fail(e)
+        else recover()
+      }
+    } catch { if (turn === epoch) recover() }
   }
 }
 
@@ -147,8 +286,15 @@ async function poll(turn: number, job: Job) {
       case 'failed': return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
       case 'idle': case 'cancelled':
         if (job === 'chat') return refresh()
+        if (job === 'xray') return show('message', notice('X-ray cancelled','The model has stopped. No graph was saved.'))
         return show('message', notice('Test cancelled', 'No result was counted. Verified files stay on disk for next time.'))
       case 'complete':
+        if (job === 'xray') {
+          if (!state.graph) return fail('The runtime did not return an operation graph.')
+          show('xray',xrayView(home,state.graph))
+          graph = new Xray(root,home,state.graph)
+          return
+        }
         if (!state.run) return fail('The test finished without a measurement.')
         last = state.run
         home.history.unshift(last)
@@ -169,7 +315,7 @@ async function poll(turn: number, job: Job) {
         const focus = document.activeElement?.matches('[data-action="cancel"]')
         if (state.stage !== displayed || view === 'chat') {
           displayed = state.stage
-          root.innerHTML = working(home, state)
+          root.innerHTML = working(home, state, job === 'xray')
           announce.textContent = root.querySelector('h1')?.textContent || ''
           if (focus) root.querySelector<HTMLElement>('[data-action="cancel"]')?.focus()
         } else if (state.fraction !== null) {
@@ -179,8 +325,8 @@ async function poll(turn: number, job: Job) {
       }
     }
     window.setTimeout(() => void poll(turn, job), state.stage === 'reply' ? 70 : 240)
-  } catch (error) {
-    if (turn === epoch) fail(error)
+  } catch {
+    if (turn === epoch) recover()
   }
 }
 
@@ -268,6 +414,14 @@ document.addEventListener('click', async event => {
   if (!button) return
   const { action, value, index } = button.dataset
   switch (action) {
+    case 'replay': {
+      const run = button.dataset.id ? home?.history.find(r => r.id === button.dataset.id) : last
+      if (run) await replay(run)
+      break
+    }
+    case 'result':
+      if (last) show('result',result(last))
+      break
     case 'machine':
       if (home && view === 'home') inspect(home)
       break
@@ -303,20 +457,27 @@ document.addEventListener('click', async event => {
       await refresh('[data-action="reserve"]')
       break
     case 'home': case 'refresh': await refresh(); break
-    case 'test': case 'chat': await start(action); break
+    case 'test': case 'chat': case 'xray': await start(action); break
+    case 'end-session':
+      if (view !== 'unknown') break
+      button.setAttribute('disabled','')
+      try { await api.stop() } catch { /* Retry below. */ }
+      button.removeAttribute('disabled')
+      if (view === 'unknown') await checkSession()
+      break
     case 'cancel': {
-      const job = view === 'chat' ? 'chat' : 'test'
+      const job = active || 'test'
       const turn = ++epoch
       button.setAttribute('disabled', '')
       try {
         await api.stop()
         await poll(turn, job)
-      } catch (e) { fail(e) }
+      } catch { if (turn === epoch) recover() }
       break
     }
   }
 })
 
 tools()
-void refresh()
+void boot()
 void monitor()

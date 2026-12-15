@@ -76,8 +76,8 @@ export function recommendation(h: Home): string {
   </section>`
 }
 
-export function working(h: Home, job: Status): string {
-  const stage = ({
+export function working(h: Home, job: Status, xray = false): string {
+  const stage = xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
     file: 'Downloading the model', verify: 'Checking file integrity', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', saving: 'Saving the result',
@@ -85,7 +85,7 @@ export function working(h: Home, job: Status): string {
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
   const timed = job.stage === 'prompt' || job.stage === 'generate'
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)}</p><h1 class="stage">${stage}</h1>
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)}${xray ? ' · Untimed X-ray' : ''}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
     <p class="reason">${timed ? 'Graphics pause during timing to keep the measurement clean.' :
     job.fraction === null ? 'This can take a moment.' : `${Math.floor(100*job.fraction)}% complete`}</p>
@@ -98,8 +98,16 @@ export function result(r: Run): string {
     <p class="reason">About ${writing(r)} to write 500 tokens after startup. This speed test did not check the answers.</p>
     <p class="note">The model has been unloaded. Your result is saved.</p>
     <div class="actions"><button class="primary" data-action="chat">Use this model</button>
+    ${r.hasTrace ? '<button class="link" data-action="replay">Replay test</button>' : ''}
     <button class="link" data-action="record">Test details ${icon('next')}</button>
     <button class="link" data-action="home">Home</button></div></section>`
+}
+
+export function disconnected() {
+  return `<section class="focus"><h1 class="stage">Checking the active session</h1>
+    <p class="reason" role="status">The window lost contact with the worker. The model may still be using memory.</p>
+    <button class="primary" data-action="end-session">Stop &amp; free memory</button>
+    <p class="note">Gauge will check again until the worker stops.</p></section>`
 }
 
 export function notice(title: string, message: string, retry = false) {

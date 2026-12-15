@@ -41,6 +41,9 @@ export function details(h: Home) {
       [h.machine.unified ? 'Shared memory' : 'System memory', size(s.ramNeeded)],
       ['Free disk needed', size(s.diskNeeded)], ['Download', transfer ? size(transfer) : 'None'],
     ])}
+    ${s.installed && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
+      <p>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
+      <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>
     <p>Choose a folder with GGUF files. Gauge remembers folders that match the catalog and checks each file before running it.</p>
     <button class="link" data-action="models">Choose model folder ${icon('next')}</button>
@@ -66,6 +69,7 @@ export function record(r: Run, comparison?: Home) {
   const compare = comparison ? changes(comparison.setup, r) : []
   sheet(r.title, `<button class="back link" data-action="history">${icon('back')} All tests</button>
     ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
+    ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     <p>Measured ${time(r.at)} with ${esc(r.method)}. At that speed, writing 500 tokens would take about ${writing(r)}, after loading and reading the prompt.</p>
     ${rows([
       ['Writing', number(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],

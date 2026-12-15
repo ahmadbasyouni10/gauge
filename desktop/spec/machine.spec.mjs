@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict'
+import { test, before, after } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { launch, open } from './browser.mjs'
+import { capacity, rateAt } from '../dist/split.js'
+import { frame } from '../dist/playback.js'
+import { warmth } from '../dist/meter.js'
+
+const capture = () => JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
+let browser
+before(async () => { browser = await launch() })
+after(async () => { await browser?.close() })
+
+test('a memory budget preserves unreported bytes, the reserve and unknowns', () => {
+  const data = {used:100,total:1000,free:850,add:400,reserve:80}
+  const c = capacity(data)
+  assert.equal(c.fraction,.1)
+  assert.equal(c.addition,.4)
+  assert.equal(c.reserve,.08)
+  assert.equal(c.gap,.05)
+  assert.equal(c.residual,50)
+  assert.equal(c.deficit,0)
+  assert.equal(capacity({...data,add:771}).deficit,1)
+  assert.equal(capacity({...data,free:null}).detail,'Free space unknown')
+  assert.equal(capacity({...data,used:null}),undefined)
+  assert.equal(warmth({temperature:null,thermalLimit:95}),0)
+  assert.equal(warmth({temperature:76,thermalLimit:null}) < 1,true)
+  assert.equal(warmth({temperature:94,thermalLimit:95}) > .9,true)
+})
+
+test('measured rates, estimates and gaps stay distinct', () => {
+  const h = capture()
+  assert.equal(rateAt(h,33).speed,h.setup.last.decode)
+  assert.equal(rateAt(h,33).measured,true)
+  assert.equal(rateAt(h,12).measured,true)
+  const lo = rateAt(h,12).speed, hi = rateAt(h,16).speed
+  const middle = rateAt(h,14)
+  assert.equal(middle.measured,false)
+  assert.equal(middle.speed,1/(.5/lo+.5/hi))
+  assert.match(middle.basis,/two tests/)
+  const p = h.projection.points
+  p[1].measurement = null
+  assert.equal(rateAt(h,1),undefined, 'no interpolation across a change of runtime')
+  p[33].measurement = null
+  assert.equal(rateAt(h,33),undefined,'no extrapolation')
+  p[14].blocked = 'gpu'
+  assert.equal(rateAt(h,14),undefined,'no speed promises beyond a budget')
+})
+
+test('seek never reads a future sample or presents chunks as tokens', () => {
+  const r = capture().setup.last
+  const t = r.trace
+  assert.equal(t.tokenMs.length,r.output)
+  assert.equal(frame(t,0).sample,0)
+  assert.equal(frame(t,t.promptMs-1).phase,'load')
+  assert.equal(frame(t,t.promptMs).phase,'read')
+  assert.equal(frame(t,t.tokenMs[0]).phase,'write')
+  assert.equal(frame(t,t.placement.ms-1).placement,null)
+  assert.equal(frame(t,t.placement.ms).placement.gpuLayers,33)
+  for (const [i,s] of t.samples.entries()) {
+    assert.equal(frame(t,s.ms).sample,i)
+    if (i) assert.equal(frame(t,s.ms-1).sample,i-1)
+  }
+  assert.equal(frame(t,t.doneMs).count,r.output)
+  const chunks = {...t, tokenMs:undefined, deltaMs:[3600,3600,3800]}
+  assert.equal(frame(chunks,3600).count,2)
+  assert.equal(frame(chunks,3599).count,0)
+})
+
+test('the slider maps left to RAM, right to graphics and applying never starts a job', async () => {
+  const {page,action,capture:shot,close} = await open(browser,{data:capture()})
+  await page.getByRole('button',{name:'Inspect memory'}).click()
+  assert.ok((await page.locator('#system').boundingBox()).x < (await page.locator('#video').boundingBox()).x)
+  const slider = page.locator('#layers')
+  await shot('preview')
+  for (const [width,height] of [[1220,820],[940,720],[610,540],[380,820],[320,640]]) {
+    await page.setViewportSize({width,height})
+    await slider.focus()
+    const first = await slider.boundingBox()
+    await slider.press('Home')
+    assert.equal(await page.locator('output').textContent(),'Processor only')
+    await slider.press('End')
+    assert.match(await page.locator('output').textContent(),/33 of 33/)
+    const next = await slider.boundingBox()
+    assert.equal(first.y,next.y)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    if (width === 380) await shot('preview-narrow')
+  }
+  await slider.press('ArrowLeft')
+  await slider.press('ArrowLeft')
+  await slider.press('ArrowLeft')
+  assert.match(await page.locator('#speed-note').textContent(),/Estimated/)
+  await page.locator('#apply').click()
+  await action('test').waitFor()
+  const sent = await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices)
+  assert.equal(sent.layers,30)
+  assert.equal(sent.selected,'q35-9')
+  assert.ok(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+  await action('reset').click()
+  await close()
+})
+
+test('an oversized split spills without becoming an offer or a launch',async()=>{
+  const h = capture()
+  // Deliberately reduce the fixture budget. These states never become evidence.
+  h.machine.gpus[0].free = 2*1024**3
+  const p = h.projection.points.at(-1)
+  p.blocked = 'gpu'
+  const {page,capture:shot,close} = await open(browser,{data:h})
+  await page.locator('button[data-action="machine"]').click()
+  assert.equal(await page.locator('#video').getAttribute('data-over'),'true')
+  assert.match(await page.locator('#video .available').innerText(),/over budget/)
+  assert.equal(await page.locator('#apply').isDisabled(),true)
+  assert.equal(await page.locator('#speed').innerText(),'Over budget')
+  await shot('preview-over')
+  await close()
+})
+
+test('developer profiles never call sample, start or the regular planner',async()=>{
+  const h = capture()
+  const simulated = structuredClone(h)
+  simulated.setup.runtimeId = 'simulation'
+  simulated.history = []
+  simulated.setup.last = null
+  const {page,capture:shot,close} = await open(browser,{data:h,simulated})
+  await page.locator('button[data-action="machine"]').click()
+  await page.keyboard.press('Control+Shift+d')
+  const panel = page.locator('#tuning')
+  await panel.locator('select').selectOption('hot')
+  await page.locator('[data-simulated=true]').waitFor()
+  await shot('simulation')
+  await page.evaluate(()=>window.commands.length=0)
+  await page.locator('[data-mode=live]').click()
+  await page.locator('[data-live=true]').waitFor()
+  await page.waitForTimeout(2150)
+  await page.locator('[data-mode=preview]').click()
+  await page.locator('[data-live=false]').waitFor()
+  assert.equal(await page.locator('#apply').count(),0)
+  assert.deepEqual(await page.evaluate(()=>window.commands.map(c=>c.name)),['simulate','simulate'])
+  await panel.locator('[data-close]').click()
+  await page.locator('#apply').waitFor()
+  await close()
+})
+
+test('a reload can stop a surviving chat even without the original window state',async()=>{
+  const {page,action,capture:shot,close} = await open(browser,{initial:{stage:'ready',job:'chat'}})
+  await action('end-session').waitFor()
+  await shot('reconnected')
+  await action('end-session').click()
+  await action('test').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>c.name==='stop').length),1)
+  await close()
+})
+
+test('loss of the status channel does not send a running test back to Home',async()=>{
+  const {page,action,close} = await open(browser)
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(()=>{window.disconnected = true})
+  await action('end-session').waitFor()
+  assert.equal(await action('test').count(),0)
+  await page.evaluate(()=>{window.disconnected = false})
+  await action('end-session').click()
+  await action('test').waitFor()
+  await close()
+})
+
+test('a recording opens from history without running the model and never jumps vertically',async()=>{
+  const {page,action,capture:shot,close} = await open(browser,{data:capture()})
+  await action('record').click()
+  await action('replay').click()
+  const play = page.locator('#play'), rail = page.locator('#playhead')
+  await rail.waitFor()
+  assert.equal(await play.innerText(),'Play')
+  for (const [width,height] of [[1220,820],[940,720],[380,820],[320,640]]) {
+    await page.setViewportSize({width,height})
+    let start
+    for (const name of ['load','read','write']) {
+      await page.locator('[data-phase="'+name+'"].link').click()
+      if (name==='load') await page.locator('[data-step="1"]').click()
+      const position = (await page.locator('#video').boundingBox()).y
+      start ??= position
+      assert.equal(position,start,'Anchored at width '+width)
+      if (width===1220 || width===380) await shot('replay-'+name+'-'+width)
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    }
+    await rail.press('End')
+    assert.equal(await play.innerText(),'Replay')
+    assert.equal(await page.locator('.arrived').count(),128)
+    await rail.press('ArrowLeft')
+    assert.equal(await play.innerText(),'Play')
+  }
+  await page.locator('[data-step="-1"]').click()
+  await action('home').click()
+  assert.ok(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+  await close()
+})
+
+test('an unreadable replay leaves the measurement intact',async()=>{
+  const {page,action,capture:shot,close} = await open(browser,{data:capture(),traceError:true})
+  await action('record').click()
+  await action('replay').click()
+  await page.getByText('Could not read this recording').waitFor()
+  await shot('replay-error')
+  await action('home').click()
+  await action('record').waitFor()
+  await close()
+})
