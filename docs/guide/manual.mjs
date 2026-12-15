@@ -307,7 +307,7 @@ export function manual(excerpt, example) {
       id: 'verdict', title: 'Check the answer locally',
       what: 'The first two answers must be “oak” and “tea/water”. The third describes 17 green folders without labels. All three JSON fields must match.',
       why: 'A small rule can identify a specific miss. Asking a second model to judge would add another source of uncertainty.',
-      snippet: excerpt(grade, 'Task::Extract => {', '        }'),
+      snippet: excerpt(grade, 'Task::Extract => {', 'grade_json(&reply.text, packing_note)'),
       note: 'This synthetic test passes the shelf question and misses instructions and JSON. It provides outcomes only.',
       deeper: {label: 'Check the exact rules', sections: [
         {text: 'A reply cut off at the limit fails. Ordinary text answers can have whitespace around them.', snippet: excerpt(grade,'if reply.finish == "length"', 'text == "tea/water"')},

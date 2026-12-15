@@ -173,8 +173,15 @@ fn word_hints_use_only_complete_pairs_from_the_list() {
         assert!(reason.contains(hint) && reason.contains("tea/water"));
         assert!(!reason.contains(text));
     }
-    for text in ["tea/rice/PRIVATE", "tea/water\nPRIVATE", "PRIVATE water/tea"] {
-        assert_eq!(miss(text), "The second and fourth words should read “tea/water”.");
+    for text in [
+        "tea/rice/PRIVATE",
+        "tea/water\nPRIVATE",
+        "PRIVATE water/tea",
+    ] {
+        assert_eq!(
+            miss(text),
+            "The second and fourth words should read “tea/water”."
+        );
     }
 }
 
@@ -183,7 +190,10 @@ fn totals_identify_the_wrong_count_without_copying_values() {
     let miss = |text: &str| grade::answer(Task::Math, &reply(text), 4096).unwrap_err();
     for (text, hint) in [
         (r#"{"packs":98765,"loose":5}"#, "The pack count was wrong"),
-        (r#"{"packs":10,"loose":98765}"#, "The loose card count was wrong"),
+        (
+            r#"{"packs":10,"loose":98765}"#,
+            "The loose card count was wrong",
+        ),
         (r#"{"packs":98765,"loose":98765}"#, "Both counts were wrong"),
     ] {
         let reason = miss(text);
@@ -202,7 +212,10 @@ fn only_complete_typed_objects_earn_a_code_block_explanation() {
     }
     let miss = |text: &str| grade::answer(Task::Math, &reply(text), 4096).unwrap_err();
     let wrong = "~~~\n{\"packs\":98765,\"loose\":5}\n~~~";
-    assert_eq!(miss(wrong), "The values did not match. The JSON was also inside a code block.");
+    assert_eq!(
+        miss(wrong),
+        "The values did not match. The JSON was also inside a code block."
+    );
     for text in [
         format!("```json\n{CARDS}\n```\nPRIVATE"),
         format!("```json\n{CARDS} {CARDS}\n```"),
@@ -210,7 +223,10 @@ fn only_complete_typed_objects_earn_a_code_block_explanation() {
         "```json\n{\"packs\":98765,\"packs\":10,\"loose\":5}\n```".into(),
         "```json\n{\"packs\":\"10\",\"loose\":5}\n```".into(),
     ] {
-        assert_eq!(miss(&text), "Expected a single JSON object with no other text.");
+        assert_eq!(
+            miss(&text),
+            "Expected a single JSON object with no other text."
+        );
     }
 }
 
@@ -218,7 +234,10 @@ fn only_complete_typed_objects_earn_a_code_block_explanation() {
 fn a_message_in_place_of_a_tool_call_requires_text_and_an_empty_call_list() {
     let miss = |r: &Response| grade::answer(Task::Tool, r, 4096).unwrap_err();
     let mut response = reply("<tools>PRIVATE</tools>");
-    assert_eq!(miss(&response), "It returned a message instead of calling the stock tool.");
+    assert_eq!(
+        miss(&response),
+        "It returned a message instead of calling the stock tool."
+    );
     response.tools = Value::Null;
     assert_eq!(miss(&response), "Expected exactly one tool call.");
     assert_eq!(miss(&reply(" \n")), "Expected exactly one tool call.");

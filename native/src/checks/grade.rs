@@ -136,7 +136,9 @@ fn totals(fields: Cards) -> Grade {
     match (fields.packs == cards / 8, fields.loose == cards % 8) {
         (true, true) => Ok("Counted the full packs and leftover cards correctly."),
         (false, true) => Err("The pack count was wrong. Expected 10 full packs and 5 loose cards."),
-        (true, false) => Err("The loose card count was wrong. Expected 10 full packs and 5 loose cards."),
+        (true, false) => {
+            Err("The loose card count was wrong. Expected 10 full packs and 5 loose cards.")
+        }
         (false, false) => Err(
             "Both counts were wrong. The 85 undamaged cards make 10 packs of 8 with 5 left over.",
         ),
