@@ -195,6 +195,10 @@ test('a focused pass and a failed chat test remain separate on Home',async t=>{
   await page.getByText('Retest · 3 checks').waitFor()
   assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight))
   await capture('job-conflict')
+  for (const width of [960,1080,1280]) {
+    await page.setViewportSize({width,height:820})
+    assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight),String(width))
+  }
   await page.getByRole('button',{name:'Missed a Quick chat check'}).click()
   await page.getByText('Quick answer checks').waitFor()
 })

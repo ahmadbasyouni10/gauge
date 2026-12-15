@@ -85,6 +85,7 @@ main:focus, h2:focus { outline: none }
 .icon-only { width: 44px }
 .icon { display: block; height: 20px; width: 20px; flex-shrink: 0 }
 .link .icon { width: 16px; height: 16px }
+#announce { top: 0 }
 .skip, .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 .skip:focus { z-index: 2; left: 8px; top: 8px; height: auto; width: auto; padding: 8px; background: var(--canvas); color: var(--accent); clip-path: none }
 .frame { max-width: 1280px; margin: auto; padding-inline: var(--gutter) }
@@ -95,7 +96,7 @@ header { background: var(--frame); border-bottom: 1px solid var(--line) }
 .brand svg { width: 28px; height: 28px; color: var(--accent) }
 nav { gap: 24px }
 .hero, .support { display: grid; grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); column-gap: var(--gap); align-items: center }
-.hero { min-height: clamp(420px, calc(100vh - 344px), 680px); padding-block: 32px }
+.hero { min-height: clamp(420px, calc(100vh - 344px), 680px); padding-block: 24px }
 .kicker { font: var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--accent); margin-bottom: 16px }
 .reason { font-size: 20px; margin-top: 24px; max-width: 40ch; letter-spacing: -.02em }
 .test { margin-top: 36px }

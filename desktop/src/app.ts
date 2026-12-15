@@ -108,7 +108,7 @@ function focusAfterOffer(fallback: string): string {
   const el = document.activeElement
   if (!(el instanceof HTMLElement) || !(root.contains(el) || top.contains(el))) return fallback
   if (el.id === 'task') return '#task'
-  if (!el.dataset.action) return fallback
+  if (!el.dataset.action || el.matches(':disabled')) return fallback
   return ['action','value','id'].map(key => {
     const value = el.dataset[key]
     return value === undefined ? '' : `[data-${key}="${CSS.escape(value)}"]`
@@ -128,6 +128,7 @@ async function refresh(restoreFocus?: string, reviewed?: FileKey) {
   // A retry or an overlapping preference change still means this exact file.
   selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
   const expected = selectedFile
+  const origin = document.activeElement
   if (inspector || explorer || view === 'chat' || view === 'ended') {
     show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   }
@@ -138,7 +139,7 @@ async function refresh(restoreFocus?: string, reviewed?: FileKey) {
     const h = await api.home(choices)
     if (epoch !== turn) return
     if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()
-    const focus = restoreFocus && focusAfterOffer(restoreFocus)
+    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
     if (turn === 1) {
       await document.fonts.ready
@@ -174,9 +175,10 @@ async function refresh(restoreFocus?: string, reviewed?: FileKey) {
         })
       }))
     }
-    if (focus) {
+    if (focus && restoreFocus) {
       const target = top.querySelector<HTMLElement>(focus) ?? root.querySelector<HTMLElement>(focus)
-      target?.focus({preventScroll:true})
+        ?? root.querySelector<HTMLElement>(restoreFocus) ?? root
+      target.focus({preventScroll:true})
       announce.textContent = `Recommendation updated. ${h.setup.model.title}. ${testName(h.choices.level)}.`
     }
   } catch (e) {

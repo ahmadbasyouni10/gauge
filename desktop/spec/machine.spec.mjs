@@ -151,7 +151,7 @@ for (const phase of ['open','switch','apply']) {
     const {page,action,capture:shot,close} = await open(browser,{data:capture()})
     t.after(close)
     if (phase!=='open') {
-      await action('machine').press('Enter')
+      await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
       await page.locator('#layers').waitFor()
     }
     await page.evaluate(()=>{
@@ -168,7 +168,7 @@ for (const phase of ['open','switch','apply']) {
       assert(await page.locator('#apply').isDisabled())
       assert(await page.locator('#layers').isDisabled())
     } else {
-      if(phase==='open') await action('machine').press('Enter')
+      if(phase==='open') await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
       else {
         await page.locator('#layers').press('End')
         await page.locator('#apply').press('Enter')

@@ -75,7 +75,7 @@ function evidence(h: Home, next: boolean): string {
   const earlier = h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
   const label = !h.setup.runtimeId
     ? r.checkLevel ? `Earlier ${testName(r.checkLevel)}` : 'Earlier speed test'
-    : changed ? 'Same file, different settings'
+    : changed ? (r.checkLevel ? `${testName(r.checkLevel)} · Same file, different settings` : 'Same file, different settings')
     : r.checkLevel ? `${earlier}${testName(r.checkLevel)}` : 'Last speed test'
   const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
   const conditions = !changed && apps && h.machine.appsKnown && r.environment?.status === 'stable' ? ' · Different apps open' : ''
