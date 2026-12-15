@@ -39,6 +39,7 @@ export function capacity(v: Reading) {
       v.add === undefined ? `${memorySize(left)} free` : `${memorySize(room-add)} spare`,
     fraction: used/total, addition: Math.min(allowed-kept,add)/total, reserve: kept/total,
     gap: accounted/total, residual, deficit,
+    reserveShortfall: room === null ? null : reserve - kept,
   }
 }
 

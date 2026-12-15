@@ -1,6 +1,6 @@
 import { assembly, type Shape } from './chassis.js'
 import type { Tuning } from './fluid.js'
-import { esc, gib, memorySize, number, time } from './format.js'
+import { esc, gib, inGiB, memorySize, number, time } from './format.js'
 import { Meter, type Reading, warmth } from './meter.js'
 import { capacity } from './split.js'
 
@@ -24,7 +24,7 @@ export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
       <dl class="breakdown">
         <div><dt>In use</dt><dd></dd></div>
         <div><dt>Model needs</dt><dd></dd></div>
-        <div title="Included in the free amount"><dt>Reserved</dt><dd></dd></div>
+        <div><dt>Reserve</dt><dd></dd></div>
         <div title="The driver reports some memory as neither free nor in use"><dt>Unreported</dt><dd></dd></div>
       </dl>
       <p class="explain" hidden></p>
@@ -35,6 +35,24 @@ export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
     ${part('system',unified && gpu ? gpu : cpu,unified ? 'Shared memory' : 'System memory',twin ? 'dimm' : 'chip')}
     ${twin ? part('video',gpu,'Graphics memory','card') : ''}
   </div>`
+}
+
+function reserveReading(el: HTMLElement, target: number, short: number | null | undefined) {
+  const goal = memorySize(target)
+  const bytes = target.toLocaleString('en-US') + ' bytes'
+  if (!short) {
+    el.textContent = goal + ' target'
+    el.title = bytes
+    el.removeAttribute('aria-label')
+    return
+  }
+  const kept = target - short
+  const fits = inGiB(kept)
+  // A one-byte shortage can round to the same value as the target.
+  const shown = fits === inGiB(target) ? '<' + fits : fits
+  el.textContent = shown + ' of ' + goal
+  el.title = `The stripes show what fits. ${kept.toLocaleString('en-US')} of ${bytes}.`
+  el.setAttribute('aria-label', `Target ${goal}. Short by ${memorySize(short).replace('<','under ')}.`)
 }
 
 export class Part {
@@ -82,6 +100,7 @@ export class Part {
     this.stats.forEach((el,i) => {
       const x = bytes[i]
       el.parentElement!.hidden = i === 3 && !residual
+      if (i === 2 && x != null) return reserveReading(el,x,c?.reserveShortfall)
       el.textContent = x == null ? 'Unknown' : i === 3 && x < 0 ? 'Overlap' : memorySize(x)
       el.title = x == null ? '' : x.toLocaleString('en-US') + ' bytes'
     })
