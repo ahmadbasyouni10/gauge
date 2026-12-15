@@ -12,9 +12,14 @@ downloads a file or executes a tool call.
   probe must fail. A private event stream must then name the expected model
   alias. Requests cannot be proxied or redirected. Text messages, schemas
   and tool descriptions stay in memory. Do not log returned model output.
-- Zero GPU layers disables offload. Other runs match the named device against
-  `--list-devices` and refuse ambiguous matches. Windows starts the process
-  suspended, attaches a job that kills its children on close, then resumes it.
+- Before downloading or copying weights, Gauge checks the pinned engine with
+  `--offline --list-devices`. CPU mode needs a successful exit. GPU mode also
+  needs one device matching the selected name and backend. This check cannot
+  prove a model will load. After transfer, Gauge verifies the engine files again.
+- Zero GPU layers disables offload. GPU launches resolve the device again
+  because the engine may renumber devices during a transfer.
+- Windows starts the process suspended, attaches a job that kills its
+  children on close, then resumes it.
   On Unix, the parent holds a pipe to a guard in a separate process group.
   Closing that pipe also stops the group after a crash.
 - Load samples are the runtime's text-model progress, which can differ from
@@ -31,6 +36,8 @@ downloads a file or executes a tool call.
 
 Run `cargo test --manifest-path native/runner/Cargo.toml` from the repo root.
 The fixtures use local sockets and owned subprocesses. No model is required.
+On Unix, `cargo test --manifest-path native/Cargo.toml --lib session::device_tests`
+exercises the pre-transfer checks with a disposable executable.
 
 For the optional offline smoke test, first check system load, then set
 `GAUGE_CPU_RUNTIME` to a verified CPU release folder, `GAUGE_CPU_MODEL`

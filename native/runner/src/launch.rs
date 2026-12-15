@@ -56,6 +56,18 @@ fn is_device(id: &str, family: &str) -> bool {
     })
 }
 
+/// Only a graphics-specific failure can justify reviewing a CPU alternative.
+#[derive(Debug)]
+pub struct GraphicsUnavailable(pub &'static str);
+
+impl std::fmt::Display for GraphicsUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for GraphicsUnavailable {}
+
 fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&'a str> {
     let family = match backend {
         "cuda" => "CUDA",
@@ -69,12 +81,15 @@ fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&
             return None;
         }
         let (name, memory) = detail.rsplit_once(" (")?;
-        if !memory.ends_with(" MiB free)") {
-            return None;
-        }
+        let (total, free) = memory.strip_suffix(" MiB free)")?.split_once(" MiB, ")?;
+        total.parse::<u64>().ok()?;
+        free.parse::<u64>().ok()?;
         if let Some(wanted) = gpu {
             // Mesa Vulkan descriptions sometimes append the driver.
-            let base = name.split_once(" (RADV ").map_or(name, |(base, _)| base);
+            let base = name
+                .split_once(" (RADV ")
+                .filter(|_| backend == "vulkan" && name.ends_with(')'))
+                .map_or(name, |(base, _)| base);
             if !name.eq_ignore_ascii_case(wanted.trim())
                 && !base.eq_ignore_ascii_case(wanted.trim())
             {
@@ -83,23 +98,36 @@ fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&
         }
         Some(id)
     });
-    let id = candidates
-        .next()
-        .context("The runtime could not find the selected GPU. Try CPU mode.")?;
+    let id = candidates.next().context(GraphicsUnavailable(
+        "The engine couldn’t find the selected GPU.",
+    ))?;
     ensure!(
         candidates.next().is_none(),
-        "More than one GPU matches this selection. Try CPU mode."
+        GraphicsUnavailable("The engine found more than one matching GPU.")
     );
     Ok(id)
 }
 
-/// Probe the verified runtime and resolve the unique device by name.
+/// Resolve again at launch. During a long transfer, the runtime can renumber
+/// devices independently of the operating system's adapter indices.
 pub fn select_device(spec: &Launch, cancel: &AtomicBool) -> Result<String> {
     if spec.layers == 0 {
         return Ok("none".into());
     }
     ensure!(spec.backend != "cpu", "CPU mode needs zero GPU layers.");
-    let mut cmd = executable(&spec.dir)?;
+    probe_device(&spec.dir, &spec.backend, spec.gpu.as_deref(), cancel)
+}
+
+/// Run the verified executable offline, without a model, listener or key.
+/// CPU mode requires a working process but no visible graphics device.
+pub fn probe_device(
+    dir: &Path,
+    backend: &str,
+    gpu: Option<&str>,
+    cancel: &AtomicBool,
+) -> Result<String> {
+    check_cancel(cancel)?;
+    let mut cmd = executable(dir)?;
     cmd.args(["--offline", "--list-devices"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -108,7 +136,7 @@ pub fn select_device(spec: &Launch, cancel: &AtomicBool) -> Result<String> {
         .child
         .stdout
         .take()
-        .context("Missing GPU probe output.")?;
+        .context("Missing engine check output.")?;
     let read = thread::Builder::new().spawn(move || {
         let mut bytes = Vec::new();
         out.take(65537).read_to_end(&mut bytes)?;
@@ -119,17 +147,27 @@ pub fn select_device(spec: &Launch, cancel: &AtomicBool) -> Result<String> {
         check_cancel(cancel)?;
         deadline.check()?;
         if let Some(status) = probe.child.try_wait()? {
-            ensure!(status.success(), "The runtime could not check local GPUs.");
+            ensure!(
+                status.success(),
+                "The engine stopped during the device check. Check its system requirements."
+            );
             break;
         }
         thread::sleep(TICK);
     }
+    // A child of the probe could still hold stdout open. Release its job or
+    // process group before joining the reader.
+    drop(probe);
     let bytes = read
         .join()
-        .map_err(|_| anyhow::anyhow!("The GPU probe was interrupted."))??;
-    ensure!(bytes.len() <= 65536, "Unexpected GPU probe output.");
-    let devices = String::from_utf8_lossy(&bytes);
-    Ok(device_id(&devices, &spec.backend, spec.gpu.as_deref())?.to_owned())
+        .map_err(|_| anyhow::anyhow!("The engine check was interrupted."))??;
+    check_cancel(cancel)?;
+    ensure!(bytes.len() <= 65536, "Unexpected engine check output.");
+    let devices = std::str::from_utf8(&bytes).context("Unreadable engine check output.")?;
+    if backend == "cpu" {
+        return Ok("none".into());
+    }
+    Ok(device_id(devices, backend, gpu)?.to_owned())
 }
 
 pub(super) fn command(
@@ -421,7 +459,18 @@ mod tests {
         assert!(device_id(rows, "cuda", Some("NVIDIA RTX 409")).is_err());
         assert!(device_id("CUDA: GPU (12 MiB, 8 MiB free)", "cuda", None).is_err());
         let twins = format!("{rows}CUDA2: NVIDIA RTX 4090 (24576 MiB, 500 MiB free)\n");
-        assert!(device_id(&twins, "cuda", Some("NVIDIA RTX 4090")).is_err());
+        assert!(
+            device_id(&twins, "cuda", Some("NVIDIA RTX 4090"))
+                .unwrap_err()
+                .is::<GraphicsUnavailable>()
+        );
+        for bad in [
+            "CUDA0: GPU (unknown MiB free)",
+            "CUDA0: GPU (RADV Other) (12 MiB, 8 MiB free)",
+            "Vulkan0: GPU (12 MiB, 8 MiB free)",
+        ] {
+            assert!(device_id(bad, "cuda", Some("GPU")).is_err());
+        }
     }
 
     #[test]

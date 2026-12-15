@@ -11,7 +11,7 @@ use gauge_acquire::{
     Artifact, RuntimeConflict, check_file_in, ensure_engine, ensure_file_in,
     validate_runtime_cancellable,
 };
-use gauge_runner::{Event, Launch, Server};
+use gauge_runner::{Event, GraphicsUnavailable, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -28,6 +28,8 @@ use std::{
 };
 
 mod activity;
+#[cfg(all(test, unix))]
+mod device_tests;
 pub(crate) use activity::guard_coding;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -191,11 +193,22 @@ impl Offer {
         );
         self.check_machine(&h.machine)?;
         if let Some(block) = s.blocked.as_deref() {
-            if block == "modelCopy" {
-                return Err(crate::library::ModelMismatch.into());
-            }
-            if block == "runtimeCopy" {
-                return Err(RuntimeConflict.into());
+            match (s.backend.as_str(), block) {
+                (_, "modelCopy") => bail!(crate::library::ModelMismatch),
+                (_, "runtimeCopy") => bail!(RuntimeConflict),
+                ("cuda", "cudaDriver") => {
+                    bail!(GraphicsUnavailable("The NVIDIA driver is missing."))
+                }
+                ("vulkan", "vulkanDriver") => {
+                    bail!(GraphicsUnavailable("The Vulkan driver is missing."))
+                }
+                ("cuda", "libcuda.so.1") => bail!(GraphicsUnavailable(
+                    "Missing libcuda.so.1. Check the NVIDIA driver on the host computer."
+                )),
+                ("vulkan", "libvulkan.so.1") => bail!(GraphicsUnavailable(
+                    "Missing libvulkan.so.1. On Ubuntu, install libvulkan1 and check again."
+                )),
+                _ => {}
             }
             if let Some(package) = plan::linux_package(block) {
                 bail!("Missing {block}. On Ubuntu, install {package} and check again.");
@@ -223,6 +236,7 @@ pub enum Stage {
     Idle,
     Preflight,
     Runtime,
+    Device,
     File,
     Verify,
     Load,
@@ -252,6 +266,7 @@ pub enum Interruption {
     Game,
     ModelCopy,
     RuntimeCopy,
+    Graphics,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -397,6 +412,8 @@ impl Progress {
                     s.interruption = Some(Interruption::ModelCopy);
                 } else if e.is::<RuntimeConflict>() {
                     s.interruption = Some(Interruption::RuntimeCopy);
+                } else if e.is::<GraphicsUnavailable>() {
+                    s.interruption = Some(Interruption::Graphics);
                 }
                 s.retry_download =
                     s.job == Some(Job::Test) && e.is::<gauge_acquire::TransferError>();
@@ -535,6 +552,21 @@ pub(crate) fn installed_launch(
     files(lib, s, &Progress::default(), cancel)
 }
 
+fn verify_engine(path: &Path, s: &Setup, cancel: &AtomicBool) -> Result<()> {
+    if s.bundled_cpu {
+        plan::bundled::validate(s, path, cancel)
+            .context("The CPU engine failed verification. Reinstall Gauge before retrying.")
+    } else {
+        validate_runtime_cancellable(path, &s.backend, cancel)
+            .context(RuntimeConflict)
+            .context(if s.alternate_engine {
+                "The second copy failed verification. Check the engine files before testing."
+            } else {
+                "The engine failed verification. Review a separate copy before testing."
+            })
+    }
+}
+
 fn engine(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PathBuf> {
     p.check()?;
     p.stage(Stage::Runtime, None);
@@ -543,18 +575,7 @@ fn engine(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result
             .local_runtime
             .clone()
             .unwrap_or_else(|| lib.root.join("runtimes").join(&s.runtime_id));
-        if s.bundled_cpu {
-            plan::bundled::validate(s, &path, cancel)
-                .context("The CPU engine failed verification. Reinstall Gauge before retrying.")?;
-        } else {
-            validate_runtime_cancellable(&path, &s.backend, cancel)
-                .context(RuntimeConflict)
-                .context(if s.alternate_engine {
-                    "The second copy failed verification. Check the engine files before testing."
-                } else {
-                    "The engine failed verification. Review a separate copy before testing."
-                })?;
-        }
+        verify_engine(&path, s, cancel)?;
         Ok(path)
     } else {
         ensure_engine(
@@ -583,18 +604,55 @@ fn model_error(error: anyhow::Error) -> anyhow::Error {
 }
 
 fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PreparedLaunch> {
+    prepare(lib, s, p, cancel, || engine(lib, s, p, cancel))
+}
+
+fn prepare(
+    lib: &Library,
+    s: &Setup,
+    p: &Progress,
+    cancel: &AtomicBool,
+    resolve: impl FnOnce() -> Result<PathBuf>,
+) -> Result<PreparedLaunch> {
     p.check()?;
     ensure!(
         s.installed == lib.installed(&s.model)
             && s.local_copy_bytes == lib.local_copy_bytes(&s.model),
         "The local model changed. Check the setup again."
     );
-    let (model, dir) = if s.installed {
+    let transfer = !s.installed || s.local_copy_bytes > 0;
+    let checked_engine = || -> Result<PathBuf> {
+        let dir = resolve()?;
+        if transfer {
+            p.stage(Stage::Device, None);
+            gauge_runner::probe_device(&dir, &s.backend, s.gpu.as_deref(), cancel)?;
+            p.check()?;
+        }
+        Ok(dir)
+    };
+    let local = || {
         p.stage(Stage::Verify, Some(0.0));
-        let model = lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
+        lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
             p.stage(Stage::Verify, Some(done as f64 / total as f64))
-        })?;
-        (model, engine(lib, s, p, cancel)?)
+        })
+    };
+    let (model, dir) = if s.local_copy_bytes > 0 {
+        // A bad split cache must not cost an engine download either. The
+        // staged files still get their own hashes after the device check.
+        if s.runtime_bytes > 0 {
+            p.stage(Stage::Verify, None);
+            for (part, path) in s.model.files.iter().zip(lib.paths(&s.model)) {
+                let hash = gauge_acquire::hash_file(&path, cancel, &|_, _| {})
+                    .context("Cannot read the cached model. Check the model folder.")?;
+                ensure!(hash == part.sha256, crate::library::ModelMismatch);
+            }
+        }
+        let dir = checked_engine()?;
+        (local()?, dir)
+    } else if s.installed {
+        // No weights to move. Reject a corrupt file before spending anything
+        // on an engine. The launch still resolves the selected GPU.
+        (local()?, checked_engine()?)
     } else {
         let paths = lib.paths(&s.model);
         let mut verified = VerifiedParts::default();
@@ -621,7 +679,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
                 missing.push((asset, path));
             }
         }
-        let dir = engine(lib, s, p, cancel)?;
+        let dir = checked_engine()?;
         for (asset, path) in missing {
             p.check()?;
             let progress = |done| Some((before + done) as f64 / total as f64);
@@ -639,6 +697,12 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
         }
         (verified.finish(&paths, cancel)?, dir)
     };
+    if transfer {
+        // The engine could have changed during the transfer. Recheck the
+        // same directory without fetching anything or switching releases.
+        p.stage(Stage::Runtime, None);
+        verify_engine(&dir, s, cancel)?;
+    }
     let spec = Launch {
         dir,
         model: model.first.clone(),
@@ -1023,6 +1087,30 @@ mod tests {
             .context(crate::library::ModelMismatch)));
         assert_eq!(p.lock().interruption, Some(Interruption::ModelCopy));
         assert!(!p.lock().retry_download);
+    }
+
+    #[test]
+    fn only_graphics_dependencies_offer_the_processor() -> Result<()> {
+        for (profile, block, graphics) in [
+            ("offline", "cudaDriver", true),
+            ("amd", "vulkanDriver", true),
+            ("offline", "libcuda.so.1", true),
+            ("amd", "libvulkan.so.1", true),
+            ("offline", "libgomp.so.1", false),
+            ("offline", "vcRuntime", false),
+            ("offline", "disk", false),
+            ("offline", "memory", false),
+            ("cpu", "libcuda.so.1", false),
+        ] {
+            let mut home = plan::simulate(profile, &Choices::default())?;
+            let offer = Offer::from_home(&home, Job::Test);
+            home.setup.blocked = Some(block.into());
+            assert_eq!(
+                offer.check(&home).unwrap_err().is::<GraphicsUnavailable>(),
+                graphics
+            );
+        }
+        Ok(())
     }
 
     #[test]
