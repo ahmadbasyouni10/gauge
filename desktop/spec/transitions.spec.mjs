@@ -2,25 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import {readFileSync} from 'node:fs'
-import {open} from './browser.mjs'
+import {holdNextReply, open} from './browser.mjs'
 import {revisedBlock} from '../dist/prediction.js'
 
 const fixture = () => JSON.parse(readFileSync(new URL('recorded-splits.json', import.meta.url), 'utf8'))
-async function holdNextQuote(page) {
-  await page.evaluate(() => {
-    const bridge = window.__TAURI__.core
-    const invoke = bridge.invoke
-    bridge.invoke = async (name, args) => {
-      if (name === 'home') {
-        bridge.invoke = invoke
-        const result = await invoke(name, args)
-        await new Promise(resolve => { window.continueQuote = resolve })
-        return result
-      }
-      return invoke(name, args)
-    }
-  })
-}
 
 test('a changed budget can withdraw an offer but cannot grant a new one', () => {
   const h = fixture()
@@ -97,9 +82,9 @@ test('a pending priority change cannot open details or launch the older setup', 
   const ui = await open(browser,{data:fixture()})
   const {page,action,capture} = ui
   t.after(ui.close)
-  await holdNextQuote(page)
+  const quote = await holdNextReply(page,'home')
   await page.locator('[data-value=quiet]').click()
-  await page.waitForFunction(()=>window.continueQuote !== undefined)
+  await quote.wait()
   assert.ok(await action('setup').isDisabled())
   assert.ok(await action('test').isDisabled())
   assert.equal(await page.locator('main').getAttribute('aria-busy'),'true')
@@ -108,7 +93,7 @@ test('a pending priority change cannot open details or launch the older setup', 
   await capture('preference-pending-fixture')
   await action('setup').dispatchEvent('click')
   assert.equal(await page.locator('dialog[open]').count(),0)
-  await page.evaluate(()=>window.continueQuote())
+  await quote.release()
   await page.locator('[data-value=quiet][aria-pressed=true]').waitFor()
   await recordXray(ui,true)
   const launches = await page.evaluate(()=>window.commands.filter(c=>c.name==='start'))
@@ -145,9 +130,9 @@ test('a missing X-ray pass returns to Home without opening a partial graph', asy
 test('a pending file request cannot apply an old file or supersede a return Home',async()=>{
   const {page,action,capture,close} = await open(browser,{data:fixture()})
   await page.locator('button[data-action=machine]').click()
-  await holdNextQuote(page)
+  const quote = await holdNextReply(page,'home')
   await page.locator('#preview-file').selectOption('q25-05')
-  await page.waitForFunction(()=>window.continueQuote !== undefined)
+  await quote.wait()
   await capture('checking-preview')
   for (const selector of ['#auto','#apply']) {
     assert.equal(await page.locator(selector).isDisabled(),true)
@@ -156,7 +141,7 @@ test('a pending file request cannot apply an old file or supersede a return Home
   assert.equal(await page.locator('#apply').isDisabled(),true)
   await action('home').click()
   await page.locator('.decision').waitFor()
-  await page.evaluate(()=>window.continueQuote())
+  await quote.release()
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
   assert.ok(await page.locator('.decision').isVisible())
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)

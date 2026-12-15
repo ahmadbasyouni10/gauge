@@ -34,6 +34,31 @@ export const launch = () => chromium.launch({
   args: process.env.GAUGE_HARDWARE_RENDER ? [] : ['--disable-gpu'],
 })
 
+// Run the normal fixture command and hold only its reply. Other calls, including
+// a second request for the same command, stay free to overtake it.
+export async function holdNextReply(page, command) {
+  const gate = await page.evaluateHandle(command => {
+    const bridge = window.__TAURI__.core
+    const invoke = bridge.invoke
+    const pending = {}
+    bridge.invoke = async (name, args) => {
+      if (name !== command) return invoke(name, args)
+      bridge.invoke = invoke
+      const result = await invoke(name, args)
+      return new Promise((resolve, reject) => {
+        pending.release = (value = result) => resolve(value)
+        pending.fail = reason => reject(new Error(reason))
+      })
+    }
+    return pending
+  }, command)
+  return {
+    wait: () => page.waitForFunction(pending => !!pending.release, gate),
+    release: value => gate.evaluate((pending, value) => pending.release(value), value),
+    fail: reason => gate.evaluate((pending, reason) => pending.fail(reason), reason),
+  }
+}
+
 export async function open(browser, options = {}) {
   const home = options.data || fixture()
   const page = await browser.newPage({
