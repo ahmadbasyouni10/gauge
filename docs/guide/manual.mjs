@@ -219,8 +219,12 @@ export function manual(excerpt, example) {
             snippet: excerpt('tools/overhead/protocol.mjs', 'export const orders =', 'export const schedule')
           },
           {
-            text: 'Each block compares relative writing speed. Resample whole blocks 20,000 times within each order. The entire 95% interval must fall strictly inside −1% to +1% to meet the target. A boundary touch or overlap is inconclusive. This is the decision rule. A single trace cannot prove the result.',
+            text: 'Each block compares relative writing speed. Resample whole blocks 20,000 times within each order. The entire 95% interval must fall strictly inside −1% to +1% to meet the target. A boundary touch or overlap is inconclusive. A single trace cannot prove the result.',
             snippet: excerpt('tools/overhead/report.mjs', 'const epsilon =', "'inconclusive'")
+          },
+          {
+            text: 'In the Windows study on 15 December 2026, the RTX 3060 wrote 52.40 tokens/s for A and 52.16 for B. The desktop cost about 0.47%. The interval stayed within one percent on that build. Other PCs, models and releases need their own measurements.',
+            snippet: excerpt('docs/research/overhead-3060.json','"geometricTokensPerSecond":', '"verdict":')
           }
         ]
       }

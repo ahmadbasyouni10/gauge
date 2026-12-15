@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9OK2q7DwImxnkrnFRwrnkpsv5DTd2OWJLUUF7cKj+yg='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-K0krBmXZMlFzC2OiVtEiiSMIHvkmxCtQ6A2fuKpkhkk='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -537,7 +537,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 258,
+        "line": 265,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "The turn counter ties the response to this click. An older response must not replace a newer screen.",
@@ -556,7 +556,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 460,
+              "line": 467,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -580,7 +580,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 32,
+        "line": 34,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
       },
       "note": "A test times writing. Chat keeps a model available for a conversation. X-ray records a separate, untimed calculation."
@@ -645,7 +645,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 168,
+              "line": 175,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -669,7 +669,7 @@ const book = {
       "reject": "A combined score can reward fast invalid code. The coding study in Concepts shows exactly how this can go wrong.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 39,
+        "line": 47,
         "code": "export function writing(run: Run): string {\n  const s = 500 / run.decode\n  return s \u003c 90 ? `${Math.max(1, Math.round(s))} seconds` : `${number(s / 60)} minutes`\n}"
       },
       "note": "The estimate divides output length by the recorded rate. It assumes speed stays roughly constant over the reply."
@@ -685,7 +685,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 258,
+        "line": 265,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "Recorded 2026-12-15 UTC. The click selects the test job. The turn counter prevents a delayed response from replacing a newer view.",
@@ -704,7 +704,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 460,
+              "line": 467,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -728,7 +728,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 32,
+        "line": 34,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
       },
       "note": "A test times writing. Chat keeps a model available for a conversation. X-ray records a separate, untimed calculation."
@@ -740,8 +740,8 @@ const book = {
       "why": "The application decides where its data lives. The message can name a catalog entry but cannot pick an arbitrary executable.",
       "snippet": {
         "file": "desktop/src-tauri/src/main.rs",
-        "line": 171,
-        "code": "fn start(app: State\u003c'_, Desktop>, offer: Offer) -> Result\u003c(), String> {\n    if let Some(m) = &app.measurement\n        && !offer.installed_test(&m.model)\n    {\n        return Err(\"The study needs a verified local model and runtime.\".into());\n    }\n    app.worker\n        .start(app.profile.clone()?, offer)"
+        "line": 179,
+        "code": "fn start(app: State\u003c'_, Desktop>, offer: Offer) -> Result\u003c(), String> {\n    if let Some(m) = &app.measurement\n        && m.model.as_ref().is_none_or(|id| !offer.installed_test(id))\n    {\n        return Err(\"The study needs a verified local model and runtime.\".into());\n    }\n    app.worker\n        .start(app.profile.clone()?, offer)"
       },
       "note": "The extra guard applies to the installed-app overhead study. A normal user test continues directly to the worker.",
       "deeper": {
@@ -854,11 +854,19 @@ const book = {
             }
           },
           {
-            "text": "Each block compares relative writing speed. Resample whole blocks 20,000 times within each order. The entire 95% interval must fall strictly inside −1% to +1% to meet the target. A boundary touch or overlap is inconclusive. This is the decision rule. A single trace cannot prove the result.",
+            "text": "Each block compares relative writing speed. Resample whole blocks 20,000 times within each order. The entire 95% interval must fall strictly inside −1% to +1% to meet the target. A boundary touch or overlap is inconclusive. A single trace cannot prove the result.",
             "snippet": {
               "file": "tools/overhead/report.mjs",
               "line": 42,
               "code": "  const epsilon = 1e-10\n  const verdict = low > -1+epsilon && high \u003c 1-epsilon ? 'equivalent'\n    : high \u003c -1-epsilon || low > 1+epsilon ? 'outside margin' : 'inconclusive'"
+            }
+          },
+          {
+            "text": "In the Windows study on 15 December 2026, the RTX 3060 wrote 52.40 tokens/s for A and 52.16 for B. The desktop cost about 0.47%. The interval stayed within one percent on that build. Other PCs, models and releases need their own measurements.",
+            "snippet": {
+              "file": "docs/research/overhead-3060.json",
+              "line": 47,
+              "code": "  \"geometricTokensPerSecond\": {\n    \"cli\": 52.39983978013221,\n    \"desktop\": 52.15590861018759\n  },\n  \"desktopChangePercent\": -0.46551892327936706,\n  \"pairedBootstrap95Percent\": [\n    -0.7022414391391953,\n    -0.2449139535087846\n  ],\n  \"marginPercent\": [\n    -1,\n    1\n  ],\n  \"verdict\": \"equivalent\","
             }
           }
         ]
@@ -971,7 +979,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 168,
+              "line": 175,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -993,7 +1001,7 @@ const book = {
       "why": "A cancellation and a crash both need their own path. Neither constitutes a slow but successful run.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 298,
+        "line": 305,
         "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        last = state.run\n        home.history.unshift(last)\n        home.setup.last = last\n        show('result', result(last))"
       },
       "note": "The screen updates its in-memory history and passes the saved run to the result renderer."
@@ -1007,7 +1015,7 @@ const book = {
       "reject": "A combined score can reward fast invalid code. The coding study in Concepts shows exactly how this can go wrong.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 39,
+        "line": 47,
         "code": "export function writing(run: Run): string {\n  const s = 500 / run.decode\n  return s \u003c 90 ? `${Math.max(1, Math.round(s))} seconds` : `${number(s / 60)} minutes`\n}"
       },
       "note": "The estimate divides output length by the recorded rate. It assumes speed stays roughly constant over the reply."
@@ -1068,7 +1076,7 @@ const book = {
             "text": "The animation follows the request and caps the drawing at full speed. The number preserves the reported percentage. Zero means a zero request. Missing fan data leaves the rotor still.",
             "snippet": {
               "file": "desktop/src/meter.ts",
-              "line": 156,
+              "line": 198,
               "code": "    this.fan = sensor?.fan == null || !this.rotor.length ? 0 : clamp(sensor.fan/100)\n    this.element.dataset.warm = String(this.heat > .4)\n    this.element.dataset.fan = String(sensor?.fan ?? '')"
             }
           }
@@ -1094,7 +1102,7 @@ const book = {
       "why": "A driver may respond slowly. The worker keeps that wait away from rendering and input handling.",
       "snippet": {
         "file": "desktop/src-tauri/src/main.rs",
-        "line": 112,
+        "line": 120,
         "code": "async fn sample(app: State\u003c'_, Desktop>) -> Result\u003cMachine, String> {\n    let dir = app.profile.clone()?;\n    tauri::async_runtime::spawn_blocking(move || sensors::sample(&dir))\n        .await\n        .map_err(|_| \"Sensor unavailable.\".to_string())\n}"
       },
       "note": "The JavaScript side gets serializable fields. It has no need for a driver handle."
@@ -1139,7 +1147,7 @@ const book = {
       "why": "Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 230,
+        "line": 237,
         "code": "    const snapshot = home\n    try {\n      const machine = await api.sample()\n      if (view === 'home' && home === snapshot) {\n        if (machine.unavailable) throw new Error('Sensor paused')\n        panel?.pause(false)\n        panel?.readings(machine,snapshot.setup)"
       },
       "note": "Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now."
@@ -1164,7 +1172,7 @@ const book = {
       "snippet": {
         "file": "desktop/src/meter.ts",
         "line": 19,
-        "code": "export function warmth(sensor: Reading['sensor']): number {\n  if (sensor?.temperature == null) return 0\n  const limit = sensor.thermalLimit\n  if (!limit) return .5*clamp((sensor.temperature - 55)/35)\n  return clamp(1 - (limit - sensor.temperature)/Math.min(limit/2, 40))"
+        "code": "export function warmth(sensor: Reading['sensor']): number {\n  if (sensor?.temperature == null) return 0\n  const limit = sensor.thermalLimit\n  if (!limit) return .5*clamp((sensor.temperature - 55)/35)\n  return clamp(1 - (limit - sensor.temperature)/Math.min(limit/2, 40)) ** .78"
       },
       "note": "Bubbles illustrate heat. A hot reading alone cannot establish that a GPU reduced its clocks.",
       "link": [
@@ -1274,7 +1282,7 @@ const book = {
       "what": "Make the blocked state actionable without promising that a retry will fix a driver problem.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 53,
+        "line": 61,
         "code": "    case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'"
       },
       "edit": "Replace only the message for this case. Leave the condition intact.",
@@ -1290,7 +1298,7 @@ const book = {
       "what": "Open “Inspect memory”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 220,
+        "line": 227,
         "code": "  if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {\n    const current = inspector\n    try {\n      const machine = await api.sample()\n      if (current === inspector) current.sample(machine)"
       },
       "note": "Only the Live view asks for periodic updates. A simulated profile never reads your PC through this branch.",
@@ -1302,7 +1310,7 @@ const book = {
             "text": "Inside Inspect memory, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 141,
+              "line": 148,
               "code": "  if (view !== 'machine' || sheet.open || !event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'd') return\n  event.preventDefault()\n  if (event.repeat) return\n  if (tuner) tuning.querySelector\u003cHTMLButtonElement>('[data-close]')!.click()\n  else motionPanel()"
             }
           },
@@ -1356,7 +1364,7 @@ const book = {
       "what": "A step toward the GPU increases its share of the weights. The slider gives the two vessels opposite pushes. A fast drag produces a larger push.",
       "snippet": {
         "file": "desktop/src/machine.ts",
-        "line": 139,
+        "line": 156,
         "code": "    const impulse = drag && max ? (n-this.current)/max : 0\n    this.current = n\n    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse)\n    this.ram.read({...ram, sensor:null}, -impulse)"
       },
       "note": "The signed change drives the motion. The planner supplies the amounts. A preview deliberately omits live heat and fan inputs.",
@@ -1368,7 +1376,7 @@ const book = {
       "what": "Imagine 72 narrow columns of liquid. The sides slope at the corners. Half the height there holds less liquid than half the height in the middle.",
       "snippet": {
         "file": "desktop/src/fluid.ts",
-        "line": 156,
+        "line": 170,
         "code": "    const target = fraction * this.capacity\n    let low = -1, high = 1\n    for (let j = 0; j \u003c 54; j++) {\n      const shift = (low+high)/2\n      let area = 0\n      for (let i = 0; i \u003c surface.length; i++) {\n        area += clamp(surface[i]! + shift, this.floor[i]!, this.roof[i]!) - this.floor[i]!\n      }\n      if (area \u003c target) low = shift\n      else high = shift"
       },
       "note": "The solver tries a common vertical shift and clips every column to the vessel. It keeps halving the search interval until the sum matches the target within floating-point precision.",
@@ -1380,8 +1388,8 @@ const book = {
       "what": "Gravity pulls high spots down. Surface tension smooths sharp bends. Pressure differences move liquid between neighboring columns, and damping removes energy as it settles.",
       "snippet": {
         "file": "desktop/src/fluid.ts",
-        "line": 209,
-        "code": "      const flux = drag*(flow[i]! + scale*(pressure[i]! - pressure[i+1]!)/mass)\n      const toLeft = Math.min(roof[i]! - levels[i]!, levels[i+1]! - floor[i+1]!)\n      const toRight = Math.min(levels[i]! - floor[i]!, roof[i+1]! - levels[i+1]!)\n      const outgoing = clamp(scale*flux, -.5*toLeft, .5*toRight)\n      flow[i] = outgoing/scale\n      peak = Math.max(peak, Math.abs(flow[i]!))\n      levels[i] = levels[i]! + (incoming - outgoing)\n      incoming = outgoing\n    }\n    levels[flow.length] = levels[flow.length]! + incoming"
+        "line": 227,
+        "code": "      const flux = drag*(previous + viscosity*shear + scale*(pressure[i]! - pressure[i+1]!)/mass)\n      const toLeft = Math.min(roof[i]! - levels[i]!, levels[i+1]! - floor[i+1]!)\n      const toRight = Math.min(levels[i]! - floor[i]!, roof[i+1]! - levels[i+1]!)\n      const outgoing = clamp(scale*flux, -.5*toLeft, .5*toRight)\n      flow[i] = outgoing/scale\n      peak = Math.max(peak, Math.abs(flow[i]!))\n      levels[i] = levels[i]! + (incoming - outgoing)\n      incoming = outgoing\n    }\n    levels[flow.length] = levels[flow.length]! + incoming"
       },
       "note": "The outgoing amount from one column becomes the next column’s incoming amount. Summing over all columns cancels every transfer. Only a new target changes the total.",
       "why": "A looping wave would keep moving on a motionless machine. The solver carries velocity across frames and comes to rest.",
@@ -1392,7 +1400,7 @@ const book = {
             "text": "The same slider movement produces less acceleration with more mass. A second movement can reinforce the first or reverse it.",
             "snippet": {
               "file": "desktop/src/fluid.ts",
-              "line": 134,
+              "line": 138,
               "code": "    const kick = clamp(impulse, -1, 1) * this.tuning.momentum / this.tuning.mass\n    if (!kick) return\n    let peak = 0\n    for (let i = 0; i \u003c this.flow.length; i++) {\n      const weight = this.drive[kick > 0 ? i : this.flow.length-1-i]!\n      this.flow[i] = this.flow[i]! + kick*weight\n      peak = Math.max(peak, Math.abs(this.flow[i]!))"
             }
           },
@@ -1400,7 +1408,7 @@ const book = {
             "text": "The center height relative to its two neighbors measures curvature. The solver uses it to apply surface tension.",
             "snippet": {
               "file": "desktop/src/fluid.ts",
-              "line": 200,
+              "line": 214,
               "code": "      pressure[i] = gravity*levels[i]! + tension*(2*middle - left - right)"
             }
           },
@@ -1408,7 +1416,7 @@ const book = {
             "text": "Elapsed time drives fixed ticks. More substeps keep a stiff surface stable. Damping applies to every substep, so the response does not depend on a particular monitor refresh rate.",
             "snippet": {
               "file": "desktop/src/fluid.ts",
-              "line": 179,
+              "line": 193,
               "code": "    const parts = Math.ceil(n * Math.sqrt((gravity+4*capillary)/mass) / (.75*ticks))\n    const dt = 1/(parts*ticks)\n    const drag = Math.exp(-damping*dt)\n    while (this.active && this.elapsed >= 1-1e-9) {\n      this.elapsed--\n      for (let j = 0; j \u003c parts && this.moving; j++) {\n        this.advance(dt*n, gravity, capillary, mass, drag)"
             }
           }
@@ -1421,8 +1429,8 @@ const book = {
       "what": "The existing allocation stays in the vessel. A model can fill the remaining free space up to a reserve for other apps. An increase beyond the budget can send drops over the edge.",
       "snippet": {
         "file": "desktop/src/meter.ts",
-        "line": 174,
-        "code": "    const available = reading.free ?? total - used!\n    this.vessel.tune({budget: add ? Math.max(fraction, fraction + (available-reserve)/total) : 1})\n    if (!this.valid) this.vessel.reset(final)\n    else this.vessel.set(final, impulse ?? Math.sign(final-this.vessel.fill)*Math.min(.12, Math.abs(final-this.vessel.fill)))"
+        "line": 216,
+        "code": "    const available = reading.free ?? total - used!\n    this.vessel.tune({budget: add ? Math.max(fraction, fraction + (available-reserve)/total) : 1})\n    if (!this.valid || this.paused) this.vessel.reset(final)\n    else this.vessel.set(final, impulse ?? Math.sign(final-this.vessel.fill)*Math.min(.12, Math.abs(final-this.vessel.fill)))"
       },
       "note": "The number tells you the predicted shortfall. The drops are an illustration. Nothing has been loaded or spilled into a page file.",
       "why": "A fit check must leave room for the desktop. Reaching the physical maximum is already too late.",
@@ -1433,7 +1441,7 @@ const book = {
             "text": "The solver clamps the requested volume to the budget. Only an increase in overflow can trigger a spill.",
             "snippet": {
               "file": "desktop/src/fluid.ts",
-              "line": 124,
+              "line": 128,
               "code": "    const volume = Math.min(fill, this.budget)\n    if (changed) {\n      this.project(this.rest, volume)\n      if (this.moving && volume > 0 && volume \u003c 1) this.project(this.levels, volume)\n      else this.settle()\n    }\n    if (!this.overflow) this.spray = 0\n    if (!Number.isFinite(impulse) || impulse === 0) return\n    if (this.overflow > previous) this.spill(this.overflow - previous, previous === 0, impulse)"
             }
           }
@@ -1458,7 +1466,7 @@ const book = {
             "text": "Both renderers receive the same solved levels.",
             "snippet": {
               "file": "desktop/src/meter.ts",
-              "line": 212,
+              "line": 254,
               "code": "      if (this.renderer) this.renderer.draw(this.vessel.levels, this.heat, this.base, this.angle)\n      else if (this.plain) flat(this.plain, this.vessel.levels, this.heat, this.base)"
             }
           },
@@ -1466,7 +1474,7 @@ const book = {
             "text": "A lost WebGL context leaves a canvas that cannot switch to 2D. Replace only the canvas and keep the simulation.",
             "snippet": {
               "file": "desktop/src/meter.ts",
-              "line": 124,
+              "line": 166,
               "code": "    const next = this.canvas.cloneNode() as HTMLCanvasElement\n    this.canvas.replaceWith(next)\n    this.canvas = next\n    this.canvas.dataset.renderer = '2d'\n    this.plain = this.canvas.getContext('2d')"
             }
           }
