@@ -72,7 +72,9 @@ function origin(r: Run, t: Trace) {
     <p>The liquid holds each memory reading until the next sample. Other apps also use memory. Each number is rounded separately, so the parts can differ slightly from the total.</p>
     <p>${(t.fanTarget || r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Where available, fan movement is relative to a reported maximum speed.'}</p>
     ${thermal ? `<p>${thermal} Brief slowdowns can fall between samples.</p>` : ''}
-    ${r.gpu && !energyReading(r,t) ? '<p>This recording has no verified pair of GPU energy readings around the reply. A power reading in watts alone can’t tell us how much energy it used.</p>' : ''}
+    ${!r.gpu || energyReading(r,t) ? '' : t.energy ?
+      '<p>GPU energy was recorded. A rate needs a full writing sample and a verified GPU setup.</p>' :
+      '<p>This recording has no verified pair of GPU energy readings around the reply. A power reading in watts alone can’t tell us how much energy it used.</p>'}
     <p>The blocks show overall loading progress. They cannot tell us which bytes came from a disk cache or crossed PCIe. ${buffers ? `The runtime reported ${number(buffers.hostMib)} MiB of model buffers on the host and ${number(buffers.deviceMib)} MiB on the device. Buffer size can differ from resident memory.` : ''}</p>
     <p>${t.placement ? 'The layer count comes from the loader.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested expert weights from ${r.cpuExperts} layers on the processor. The layer count alone cannot confirm individual expert placement.` : ''}</p>
     <p>Reading includes the wait for the first response. Each mark is a ${unit} arriving at the local client. Closely spaced arrivals can overlap. ${unit === 'chunk' ? 'The runtime did not provide a complete token sequence. One chunk may contain several tokens.' : 'Tokens are pieces of text, sometimes only part of a word.'}</p>
@@ -96,12 +98,13 @@ export function replayView(r: Run, t: Trace, fromResult: boolean) {
   return `<section class="inspector playback">
     <div class="toolbar"><div>
       <button class="link" data-action="${fromResult ? 'result' : 'home'}">${icon('back')}${fromResult ? 'Result' : 'Home'}</button>
-      <h1>${esc(r.title)} <small>Replay</small></h1>
+      <h1>${esc(r.title)} <small>${esc(r.quant)} · Replay</small></h1>
     </div><span class="note">Recorded · ${time(t.startedAt)}</span></div>
     <div class="sequence">
       <div class="track-controls">
         <button type="button" id="play" class="primary"></button>
-        <div class="times"><output id="clock"></output><small> / ${sec(t.doneMs)}</small></div>
+        <div class="times"><span id="clock"></span><small> / ${sec(t.doneMs)}</small></div>
+        <span class="sr" role="status" aria-atomic="true"></span>
       </div>
       <div class="jumps" role="group" aria-label="Jump to a phase"><span>Jump to</span>${phases.map((p,i) => `<button class="link" data-phase="${p}" data-ms="${jump[i] ?? 0}" ${jump[i] === undefined ? 'disabled' : ''}>${['Load','Read','Write'][i]}</button>`).join('')}</div>
       <div class="track">
@@ -149,6 +152,7 @@ export class Playback {
   private range: HTMLInputElement
   private play: HTMLButtonElement
   private clock: HTMLElement
+  private announcement: HTMLElement
   private pace: HTMLSelectElement
   private phase: HTMLElement
   private confirmed: HTMLElement
@@ -170,6 +174,7 @@ export class Playback {
     this.range = host.querySelector('#playhead')!
     this.pace = host.querySelector('#pace')!
     this.clock = host.querySelector('#clock')!
+    this.announcement = host.querySelector('.track-controls [role="status"]')!
     this.phase = host.querySelector('#phase')!
     this.route = host.querySelector('#route')!
     this.confirmed = host.querySelector('#confirmed')!
@@ -179,8 +184,9 @@ export class Playback {
     this.play.addEventListener('click', () => {
       if (!this.playing && this.current >= t.doneMs) this.draw(0)
       this.setPlaying(!this.playing)
+      if (!this.playing) this.announce()
     }, options)
-    this.range.addEventListener('input', () => this.seek(this.range.valueAsNumber), options)
+    this.range.addEventListener('input', () => this.seek(this.range.valueAsNumber,false), options)
     for (const button of host.querySelectorAll<HTMLButtonElement>('[data-phase]')) {
       button.addEventListener('click', () => this.seek(Number(button.dataset.ms)), options)
     }
@@ -198,12 +204,17 @@ export class Playback {
     this.setPlaying(!this.reduced.matches)
   }
 
-  private seek(ms: number) {
+  private announce() {
+    this.announcement.textContent = this.range.getAttribute('aria-valuetext')
+  }
+
+  private seek(ms: number, announce = true) {
     this.gpu?.meter.pause(true)
     this.ram.meter.pause(true)
     this.stamp = -1
     this.draw(ms)
     this.setPlaying(false)
+    if (announce) this.announce()
   }
 
   private setPlaying(next: boolean) {
@@ -222,8 +233,10 @@ export class Playback {
     const dt = this.before ? now-this.before : 0
     this.before = now
     this.draw(Math.min(this.t.doneMs, this.current+dt*Number(this.pace.value)))
-    if (this.current >= this.t.doneMs) this.setPlaying(false)
-    else this.animation = requestAnimationFrame(this.tick)
+    if (this.current >= this.t.doneMs) {
+      this.setPlaying(false)
+      this.announce()
+    } else this.animation = requestAnimationFrame(this.tick)
   }
 
   private draw(ms: number) {

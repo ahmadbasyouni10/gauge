@@ -48,9 +48,8 @@ function reserveReading(el: HTMLElement, target: number, short: number | null | 
   }
   const kept = target - short
   const fits = inGiB(kept)
-  // A one-byte shortage can round to the same value as the target.
-  const shown = fits === inGiB(target) ? '<' + fits : fits
-  el.textContent = shown + ' of ' + goal
+  // Two equal rounded values would hide a small shortfall.
+  el.textContent = fits === inGiB(target) ? memorySize(short) + ' short' : fits + ' of ' + goal
   el.title = `The stripes show what fits. ${kept.toLocaleString('en-US')} of ${bytes}.`
   el.setAttribute('aria-label', `Target ${goal}. Short by ${memorySize(short).replace('<','under ')}.`)
 }
@@ -101,6 +100,7 @@ export class Part {
       const x = bytes[i]
       el.parentElement!.hidden = i === 3 && !residual
       if (i === 2 && x != null) return reserveReading(el,x,c?.reserveShortfall)
+      if (i === 2) el.removeAttribute('aria-label')
       el.textContent = x == null ? 'Unknown' : i === 3 && x < 0 ? 'Overlap' : memorySize(x)
       el.title = x == null ? '' : x.toLocaleString('en-US') + ' bytes'
     })

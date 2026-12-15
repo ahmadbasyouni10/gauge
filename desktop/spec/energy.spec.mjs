@@ -22,6 +22,8 @@ test('normalize a measured counter change with the actual sample and verified pl
     assert.equal(energyReading({...r,...patch},r.trace),undefined)
   for (const patch of [{finishedMs:undefined},{energy:undefined},{placement:null},{unified:true}])
     assert.equal(energyReading(r,{...r.trace,...patch}),undefined)
+  assert.match(replayView({...r,output:40},r.trace,false),/GPU energy was recorded/)
+  assert.match(replayView(r,{...r.trace,energy:undefined},false),/no verified pair/)
 })
 
 test('missing samples stay out of the slowdown claim', () => {
@@ -45,6 +47,41 @@ function history(r) {
   h.setup.last = r
   return h
 }
+
+test('phase jumps and pauses announce the playhead without speaking each frame', async t => {
+  const r = recordings.trials[1]
+  const {page,action,close} = await open(browser,{data:history(r)})
+  t.after(close)
+  await action('record').click()
+  await action('replay').click()
+  const rail = page.locator('#playhead')
+  await rail.waitFor()
+  assert.match(await page.locator('.playback h1').innerText(),/Q4_K_M/)
+  assert.equal(await page.locator('.track-controls output').count(),0)
+  const status = page.locator('.track-controls [role=status]')
+  await status.evaluate(el=>{
+    window.spoken = []
+    new MutationObserver(()=>window.spoken.push(el.textContent)).observe(el,{childList:true})
+  })
+  const spoken = () => page.evaluate(()=>window.spoken)
+  const play = page.locator('#play')
+  await play.click()
+  await page.waitForFunction(()=>document.getElementById('playhead').valueAsNumber > 150)
+  assert.deepEqual(await spoken(),[])
+  await play.click()
+  assert.deepEqual(await spoken(),[await rail.getAttribute('aria-valuetext')])
+  await rail.press('Home')
+  assert.equal((await spoken()).length,1)
+  await page.locator('[data-phase=read]').click()
+  assert.match((await spoken())[1],/Reading the prompt/)
+  await page.locator('[data-step="1"]').click()
+  assert.equal((await spoken()).length,3)
+  await rail.press('End')
+  await rail.press('ArrowLeft')
+  await play.click()
+  await page.waitForFunction(()=>window.spoken.length===4)
+  assert.match((await spoken())[3],/Wrote · 128 tokens/)
+})
 
 test('the recording stops writing before the final sample and keeps energy off the time axis', async t => {
   const r = recordings.trials[1]

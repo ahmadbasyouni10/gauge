@@ -8,7 +8,13 @@ import { frame } from '../dist/playback.js'
 import { estimate, memoryObservation, sampleWarning, loadWarning } from '../dist/prediction.js'
 import { warmth } from '../dist/meter.js'
 
-const capture = () => JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
+const capture = () => {
+  const h = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
+  // Rebuild the current summary from the original loader event.
+  const r = h.setup.last
+  h.history.find(t => t.id === r.id).reportedLayers = r.trace.placement.gpuLayers
+  return h
+}
 test('a memory budget preserves unreported bytes, the reserve and unknowns', () => {
   const data = {used:100,total:1000,free:850,add:400,reserve:80}
   const c = capacity(data)
@@ -106,6 +112,9 @@ test('a short run or a changed placement cannot become a time estimate', () => {
   assert.match(predict().short,/Allow/)
   assert.equal(rateAt(h,n),undefined)
   sample.output = 128
+  delete sample.reportedLayers
+  assert.match(sampleWarning(sample),/couldn’t verify how much/)
+  assert.equal(rateAt(h,n),undefined)
   sample.reportedLayers = 8
   assert.match(sampleWarning(sample),/placed 8 layers/)
   assert.equal(rateAt(h,n),undefined)
@@ -288,7 +297,8 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
   assert.equal(await video.textContent(),'0.3 of 0.8\u00a0GiB')
   assert.match(await video.getAttribute('title'),/268,435,456 of 805,306,368 bytes/)
   assert.match(await video.getAttribute('aria-label'),/Target 0\.8\sGiB\. Short by 0\.5\sGiB/)
-  assert.equal(await reserve('system').textContent(),'<2.0 of 2.0\u00a0GiB')
+  assert.equal(await reserve('system').textContent(),'<0.1\u00a0GiB short')
+  assert.match(await reserve('system').getAttribute('title'),/2,147,483,647 of 2,147,483,648 bytes/)
   assert.match(await reserve('system').getAttribute('aria-label'),/Short by under 0\.1\sGiB/)
   assert.equal(await page.locator('#video .allocation i').nth(1).evaluate(el=>el.style.width),'0%')
   for (const width of [1220,940,610,380,320]) {

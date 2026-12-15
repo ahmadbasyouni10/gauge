@@ -52,7 +52,7 @@ function slider(h: Home) {
       <div class="marks" aria-hidden="true">${marks(points,auto)}</div>
       <input type="range" id="layers" min="0" max="${max}" step="1" value="${h.setup.layers}" aria-describedby="split-help">
     </div>
-    <div class="ends"><span>Processor</span><output for="layers"></output><span>GPU</span></div>
+    <div class="ends"><span>Processor</span><output for="layers" aria-live="off"></output><span>GPU</span></div>
     <p class="sr" id="split-help">Move right to put more layers on the GPU. Moving the slider does not run a test.</p>
   </div>`
 }
@@ -205,7 +205,7 @@ export class Inspector {
     const observed = this.host.querySelector<HTMLElement>('#memory-observed')!
     observed.hidden = !actual
     observed.textContent = actual || ''
-    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. Model needs include the weights, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Loading may also keep file pages in system memory. Usable memory excludes the striped reserve and any bytes the driver leaves unreported. The dashed line marks that limit when the setup needs more. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. ${placementNote(h.setup)} ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
+    this.host.querySelector('#method')!.textContent = `${this.profile ? 'Simulated' : time(h.machine.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. Model needs include the weights, space for ${h.setup.context.toLocaleString('en-US')} tokens and runtime buffers. Loading may also keep file pages in system memory. Usable memory excludes the reserve target and any bytes the driver leaves unreported. The striped bar shows how much of the reserve fits. The dashed line marks that limit when the setup needs more. ${max && !h.machine.unified ? `The slider counts ${f.layers} model layers and one output layer. Stripes mark an overrun. Dots mark a missing reading. ${placementNote(h.setup)} ` : ''}${f.experts ? 'All experts are included. The actual working set can be smaller.' : ''}`
     this.host.querySelector('#speed-method')!.textContent = speed?.basis ?? 'Speed needs a matching test or two nearby tests of this file, engine, settings and desktop load.'
   }
 
