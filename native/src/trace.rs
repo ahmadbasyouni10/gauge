@@ -87,6 +87,10 @@ pub struct Sample {
     pub thermal_slowdown: Option<bool>,
     #[serde(skip)]
     counter: Option<Counter>,
+    /// Live evidence for the saved environment. Replay keeps the gap in GPU
+    /// readings without storing device identifiers or dropping a valid RAM poll.
+    #[serde(skip)]
+    pub(crate) device_unverified: bool,
     /// Machine-wide activity hint. This can include the trial itself.
     pub busy: bool,
     /// Whether the same categories were visible. No process names enter a recording.
@@ -234,10 +238,14 @@ impl Trace {
 #[derive(Clone)]
 struct Target {
     origin: Option<Gpu>,
+    unified: bool,
 }
 
 impl Target {
     fn gpu<'a>(&self, m: &'a Machine) -> Option<&'a Gpu> {
+        if self.unified != m.unified {
+            return None;
+        }
         crate::plan::same_device(m, self.origin.as_ref()?)
     }
 
@@ -255,6 +263,7 @@ impl Target {
             watts: card.and_then(|g| g.watts),
             thermal_slowdown: card.and_then(energy::thermal_slowdown),
             counter: dedicated.and_then(Counter::read),
+            device_unverified: self.origin.is_some() && card.is_none() && !m.unavailable,
             busy: m.busy,
             observation: None,
             unavailable: m.unavailable,
@@ -362,6 +371,7 @@ impl Recorder {
                 .filter(|_| launch.layers > 0)
                 .and_then(|name| crate::plan::reading(before, name, &launch.backend))
                 .cloned(),
+            unified: before.unified,
         };
         let root = root.to_path_buf();
         let sensor = target.clone();
@@ -503,6 +513,7 @@ mod tests {
     fn target() -> Target {
         Target {
             origin: Some(fixture().gpus.remove(1)),
+            unified: false,
         }
     }
 
@@ -516,7 +527,7 @@ mod tests {
         assert_eq!(target().read(&m, 2).temperature, Some(39.0));
         m.unavailable = true;
         let s = target().read(&m, 3);
-        assert!(s.unavailable && s.temperature.is_none());
+        assert!(s.unavailable && !s.device_unverified && s.temperature.is_none());
     }
 
     #[test]
@@ -532,8 +543,67 @@ mod tests {
             change(&mut m.gpus[1]);
             let s = target().read(&m, 3);
             assert!(s.temperature.is_none() && s.vram_used.is_none() && s.watts.is_none());
-            assert!(s.ram_available.is_some());
+            assert!(s.device_unverified && s.ram_available.is_some() && !s.unavailable);
         }
+    }
+
+    #[test]
+    fn returning_to_the_original_driver_cannot_restore_comparable_timing() {
+        use crate::conditions::{Environment, Status};
+
+        let mut before = fixture();
+        before.apps.clear();
+        before.apps_known = true;
+        before.gpus[1].driver = Some("original".into());
+        let mut setup = crate::plan::simulate("offline", &Default::default())
+            .unwrap()
+            .setup;
+        setup.gpu = Some(before.gpus[1].name.clone());
+        setup.backend = before.gpus[1].backend.clone();
+        let card = Target {
+            origin: Some(before.gpus[1].clone()),
+            unified: before.unified,
+        };
+        let poll = |m: &Machine, ms| {
+            let mut s = card.read(m, ms);
+            s.observation = Some(Observation::read(m, &before.apps, ms != 0));
+            s
+        };
+        let mut after = before.clone();
+        after.apps.push("inference".into());
+        after.gpus[1].used = Some(1100);
+        after.gpus[1].free = Some(800);
+        let mut loaded = after.clone();
+        loaded.ram_available = Some(512);
+        loaded.gpus[1].driver = Some("replacement".into());
+        loaded.gpus[1].used = Some(1800);
+        loaded.gpus[1].free = Some(200);
+        let mut t: Trace = serde_json::from_value(json!({
+            "startedAt":before.at,"promptMs":15,"doneMs":30,"unified":false,"load":[],
+            "ramTotal":4096,"vramTotal":2048,"samples":[],"deltaMs":[26,29]
+        }))
+        .unwrap();
+        t.samples = vec![poll(&before, 0), poll(&loaded, 10), poll(&after, 30)];
+        assert!(t.valid());
+        assert_eq!(t.samples[1].observation, Some(Observation::Running));
+        assert_eq!(t.memory_change().ram_bytes, Some(1536));
+        assert_eq!(t.memory_change().vram_bytes, Some(140));
+        let env = Environment::capture(&before, &setup, Some(&t));
+        let saved = serde_json::to_value(env).unwrap();
+        assert_eq!(saved["status"], "device");
+        let restored: Environment = serde_json::from_value(saved).unwrap();
+        assert!(!restored.matches(&before, &setup));
+        let sample = serde_json::to_value(&t.samples[1]).unwrap();
+        assert!(sample.get("deviceUnverified").is_none());
+
+        // Missing counters alone do not change the adapter's identity.
+        loaded.gpus[1].driver.clone_from(&before.gpus[1].driver);
+        loaded.gpus[1].used = None;
+        loaded.gpus[1].temperature = None;
+        t.samples[1] = poll(&loaded, 10);
+        let stable = Environment::capture(&before, &setup, Some(&t));
+        assert_eq!(stable.status, Status::Stable);
+        assert!(stable.matches(&before, &setup));
     }
 
     #[test]
@@ -587,14 +657,22 @@ mod tests {
             (Some(1024), Some(960))
         );
         m.unified = true;
-        assert!(card.read(&m, 1).vram_used.is_none());
+        let changed = card.read(&m, 1);
+        assert!(changed.vram_used.is_none() && changed.device_unverified);
+        m.unified = false;
         m.gpus.push(m.gpus[1].clone());
-        assert!(card.read(&m, 2).temperature.is_none());
+        let ambiguous = card.read(&m, 2);
+        assert!(ambiguous.temperature.is_none() && ambiguous.device_unverified);
         m.gpus.truncate(1);
         m.ram_available = None;
         let missing = card.read(&m, 3);
         assert!(missing.fan.is_none() && missing.ram_available.is_none());
-        assert!(missing.temperature.is_none());
+        assert!(missing.temperature.is_none() && missing.device_unverified);
+        let cpu = Target {
+            origin: None,
+            unified: false,
+        };
+        assert!(!cpu.read(&m, 3).device_unverified);
     }
 
     #[test]

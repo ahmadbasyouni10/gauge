@@ -117,6 +117,7 @@ mod tests {
         .unwrap();
         let target = Target {
             origin: Some(m.gpus[0].clone()),
+            unified: m.unified,
         };
         for (reading, mj) in t.samples.iter_mut().zip([50000, 125000, 180000, 220000]) {
             m.gpus[0].total_energy_mj = Some(mj);
