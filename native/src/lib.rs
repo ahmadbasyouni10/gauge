@@ -4,5 +4,6 @@ pub mod history;
 pub mod library;
 pub mod machine;
 pub mod model;
+pub mod plan;
 pub mod process;
 pub mod report;

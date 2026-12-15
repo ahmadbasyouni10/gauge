@@ -9,13 +9,11 @@ name = "gauge"
 path = "src/main.rs"
 
 [dependencies]
+gauge-acquire = { path = "acquire" }
 gauge-sensors = { path = "sensors" }
 rusqlite = { version = "0.38", features = ["bundled"] }
-ureq = { version = "3.6", default-features = false }
-tempfile = "3.27"
 time = { version = "0.3", features = ["parsing","formatting"] }
 dirs = "6"
-getrandom = "0.4"
 anyhow = "1"
 clap = { version = "4.5", features = ["derive", "wrap_help"] }
 ctrlc = "3.4"
@@ -24,11 +22,8 @@ serde_json = "1"
 sha2 = "0.10"
 sysinfo = {version = "0.37", default-features = false, features = ["system"]}
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation","Win32_System_JobObjects","Win32_System_Threading","Win32_Security"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2"
+[dev-dependencies]
+tempfile = "3.27"
 
 [profile.release]
 strip = "symbols"

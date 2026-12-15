@@ -27,6 +27,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Choose a model from available memory, installed weights and local evidence.
+    Recommend {
+        #[arg(long)]
+        model: Option<String>,
+    },
     /// Read older local result folders without changing their contents.
     Import { path: PathBuf },
     /// Reuse an existing folder of local model files.
@@ -162,6 +167,15 @@ impl Workload {
 
 fn execute(command: Command) -> Result<Value> {
     match command {
+        Command::Recommend { model } => {
+            let root = gauge_local::library::app_dir()?;
+            let opts = gauge_local::plan::Choices {
+                selected: model,
+                ..Default::default()
+            };
+            let (home, _) = gauge_local::plan::build(&root, &opts)?;
+            Ok(serde_json::to_value(home)?)
+        }
         Command::Import { path } => {
             let root = gauge_local::library::app_dir()?;
             let mut db = gauge_local::history::History::open(&root)?;
