@@ -107,18 +107,43 @@ impl Recipe {
         })
     }
 
-    pub fn settings(&self, root: &Path, pick: &Pick) -> Result<(Home, Library)> {
-        let c = Choices {
+    fn choices(&self, pick: &Pick) -> Choices {
+        Choices {
             context: self.context,
             selected: Some(pick.id.clone()),
             layers: Some(pick.gpu_layers),
             ..Choices::default()
-        };
-        let (mut h, lib) = plan::build(root, &c)?;
+        }
+    }
+
+    fn apply(&self, h: &mut Home, pick: &Pick) {
         h.setup.cpu_experts = pick.cpu_experts;
         h.setup.threads = self.threads;
         h.setup.cache = "q8_0".into();
+    }
+
+    pub fn settings(&self, root: &Path, pick: &Pick) -> Result<(Home, Library)> {
+        let (mut h, lib) = plan::build(root, &self.choices(pick))?;
+        self.apply(&mut h, pick);
         Ok((h, lib))
+    }
+
+    pub fn quote(
+        &self,
+        machine: &Machine,
+        catalog: &Catalog,
+        library: &Library,
+        pick: &Pick,
+    ) -> Result<Home> {
+        let mut h = plan::choose(
+            machine.clone(),
+            catalog,
+            library,
+            Vec::new(),
+            &self.choices(pick),
+        )?;
+        self.apply(&mut h, pick);
+        Ok(h)
     }
 
     /// The final report must account for this controller's exact sessions.

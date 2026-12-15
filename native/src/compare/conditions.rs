@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use gauge_sensors::Machine;
 use serde::{Deserialize, Serialize};
 
-/// Only the study CLI can opt in to memory-mapped experts that exceed the
+/// A study or an explicitly approved edit can use mapped experts above the
 /// conservative fully resident estimate. This says nothing about speed.
 pub(super) fn mapped(h: &Home) -> bool {
     let s = &h.setup;
@@ -13,7 +13,7 @@ pub(super) fn mapped(h: &Home) -> bool {
         && matches!(s.blocked.as_deref(), Some("gpu" | "memory"))
 }
 
-pub(super) fn admit(h: &Home, allow_mapped: bool) -> Result<()> {
+pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) -> Result<()> {
     let s = &h.setup;
     let m = &h.machine;
     ensure!(
@@ -38,6 +38,15 @@ pub(super) fn admit(h: &Home, allow_mapped: bool) -> Result<()> {
         m.disk_available.is_some_and(|n| n >= 128 * MIB),
         "Leave at least 128 MiB on the profile drive."
     );
+    if let Some(cap) = working_set_mib {
+        let required = (u64::from(cap) + 2048) * MIB;
+        ensure!(
+            m.ram_available
+                .is_some_and(|free| free <= m.ram_total && free >= required),
+            "Free at least {:.1} GiB of system memory for the server and 2 GiB of headroom.",
+            required as f64 / (1024 * MIB) as f64
+        );
+    }
     if let Some(reason) = s.blocked.as_deref() {
         ensure!(
             mapped(h) && allow_mapped,

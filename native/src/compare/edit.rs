@@ -1,6 +1,6 @@
 //! A single, ungraded suggestion. The operator supplies trusted tools at
 //! launch. An imported report or a webview cannot supply executable paths.
-use super::{Adapter, Catalog, History, Pick, Recipe, Study, admit, process, session};
+use super::{Adapter, Catalog, History, Study, measured::Measured, process, session};
 use crate::coding_advice;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -145,33 +145,16 @@ impl Clients {
                 "The suggested pairing changed. Check the comparison again."
             );
         }
-        let pick = Pick {
-            id: row.model_id.clone(),
-            gpu_layers: row.layers,
-            cpu_experts: row.cpu_experts,
+        let measured = Measured {
+            report: &report,
+            receipt,
+            row,
         };
-        let recipe = Recipe {
-            context: report.study.context,
-            threads: receipt.threads,
-            models: vec![pick],
-            rounds: 1,
-            tasks: vec![],
-            clients: vec![row.client.id.clone()],
-        };
+        let recipe = measured.recipe();
         let pick = &recipe.models[0];
         let (h, _) = recipe.settings(root, pick)?;
-        let s = &h.setup;
-        ensure!(
-            s.model.identity() == row.identity
-                && s.runtime_id == receipt.build
-                && s.backend == receipt.backend
-                && s.gpu == receipt.gpu
-                && s.cache == report.study.cache
-                && s.layers == row.layers,
-            "The measured runtime or model is no longer available."
-        );
-        admit(&h, target.allow_mapped)?;
         let session = Study {
+            measured: Some(measured),
             recipe: &recipe,
             catalog: &catalog,
             root,

@@ -216,12 +216,12 @@ pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
 /// Only a user-facing recommendation reads coding studies. Internal
 /// preflight and slider queries need no reports or secondary file lookups.
 pub fn recommend(root: &Path, choices: &Choices, clients: bool) -> Result<Home> {
-    let (mut h, _) = build(root, choices)?;
-    h.coding = crate::compare::latest(root, &h.machine, clients)?;
+    let (mut h, lib) = build(root, choices)?;
+    h.coding = crate::compare::latest(root, &h.machine, &lib, clients)?;
     Ok(h)
 }
 
-fn choose(
+pub(crate) fn choose(
     machine: Machine,
     cat: &Catalog,
     lib: &Library,
