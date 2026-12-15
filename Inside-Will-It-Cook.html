@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qFilZBEAfQXrMnx5KSCPm2pfeC3F060NOOSR/9qop08='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vwuTErcNw1t51IrklFhgIkHGGc3QYHiHpf0fGYOKkxw='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · A local AI field guide</title>
   <style>
@@ -431,14 +431,14 @@ const book = {
       "label": "Library",
       "title": "Is the file already here?",
       "what": "The catalog names exact versions of model files. Gauge looks in linked folders and common model caches for a local copy.",
-      "why": "A GGUF is a file of learned numbers and metadata. Size is a quick first check. Only a matching hash confirms the bytes.",
+      "why": "A GGUF file stores learned weights and metadata. Size is a quick first check. Only a matching hash confirms the bytes.",
       "reject": "Trusting a model name would mix different quantizations. Searching the entire drive would touch unrelated folders.",
       "snippet": {
         "file": "native/src/library.rs",
         "line": 109,
         "code": "                    if let Some(file) = [\n                        path.clone(),\n                        dir.join(&first.sha256),\n                        dir.join(format!(\"sha256-{}\", first.sha256)),\n                    ]\n                    .into_iter()\n                    .find(|p| exact_file(p, first.bytes))"
       },
-      "note": "A cache may use the file name, the digest, or a digest with a prefix. Split models have to account for every piece."
+      "note": "For models stored elsewhere, open Setup details and choose a model folder. All pieces of a split model need to be present."
     },
     {
       "id": "plan",
@@ -449,7 +449,7 @@ const book = {
       "reject": "Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 136,
+        "line": 166,
         "code": "    let machine = gauge_sensors::sample(root);\n    let db = History::open(root)?;\n    let catalog = Catalog::bundled()?;\n    let lib = Library::scan(root, &db.links()?, &catalog);\n    let history = db.list()?;\n    let home = choose(machine, &catalog, &lib, history, choices)?;"
       },
       "note": "The choose function returns a proposal. Only a completed test can supply a new measurement."
@@ -472,7 +472,7 @@ const book = {
       "id": "guard",
       "label": "Command",
       "title": "What did the user agree to?",
-      "what": "A typed message carries the file choice, device, runtime, settings and download sizes across the desktop boundary.",
+      "what": "A typed message carries the exact file fingerprints, device, runtime, settings and download sizes from TypeScript to Rust.",
       "why": "The native side can check the offer against current conditions. The user may have opened a game since the recommendation.",
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
@@ -522,7 +522,7 @@ const book = {
         "line": 143,
         "code": "    pub fn store(&self, run: &Run) -> Result\u003cbool> {\n        ensure!(run.valid(), \"This test has no complete measurements.\");\n        let encoded = serde_json::to_string(run)?;\n        Ok(self.0.execute(\n            \"INSERT OR IGNORE INTO measurements VALUES (?1,?2,?3,?4)\",\n            params![run.id, i64::try_from(run.at)?, run.identity, encoded],\n        )? == 1)"
       },
-      "note": "Old JSON reports are read separately. An unknown digest or a missing shard prevents a legacy row from acquiring a false identity."
+      "note": "Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history."
     },
     {
       "id": "verdict",
@@ -558,7 +558,7 @@ const book = {
       "id": "guard",
       "label": "Command",
       "title": "What did the user agree to?",
-      "what": "A typed message carries the file choice, device, runtime, settings and download sizes across the desktop boundary.",
+      "what": "A typed message carries the exact file fingerprints, device, runtime, settings and download sizes from TypeScript to Rust.",
       "why": "The native side can check the offer against current conditions. The user may have opened a game since the recommendation.",
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
@@ -611,7 +611,7 @@ const book = {
       "why": "The release check covers the expected set of files and their contents. A familiar executable name is insufficient.",
       "snippet": {
         "file": "native/acquire/src/runtime.rs",
-        "line": 169,
+        "line": 177,
         "code": "        let mut contents = Sha256::new();\n        for path in files {\n            check_cancel(cancel)?;\n            contents.update(hash(&mut File::open(path)?, cancel, &|_, _| {})?);\n        }\n        ensure!(\n            format!(\"{:x}\", contents.finalize()) == bundle.files,\n            \"Runtime SHA-256 mismatch.\"\n        );"
       },
       "note": "Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle."
@@ -704,7 +704,7 @@ const book = {
         "line": 143,
         "code": "    pub fn store(&self, run: &Run) -> Result\u003cbool> {\n        ensure!(run.valid(), \"This test has no complete measurements.\");\n        let encoded = serde_json::to_string(run)?;\n        Ok(self.0.execute(\n            \"INSERT OR IGNORE INTO measurements VALUES (?1,?2,?3,?4)\",\n            params![run.id, i64::try_from(run.at)?, run.identity, encoded],\n        )? == 1)"
       },
-      "note": "Old JSON reports are read separately. An unknown digest or a missing shard prevents a legacy row from acquiring a false identity."
+      "note": "A failed database operation stops the test from claiming a saved result."
     },
     {
       "id": "screen",
@@ -843,6 +843,18 @@ const book = {
         "code": "            let bytes = home.setup.model_bytes + home.setup.runtime_bytes;\n            ensure!(\n                bytes == 0 || download,\n                \"This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use --download.\"\n            );\n            let controller = Controller::default();\n            controller.start(root, Offer::from_home(&home, Job::Test))?;"
       },
       "note": "Review the setup before adding --download. This flag allows a download for the current plan. It does not preserve a previous quote across shell commands."
+    },
+    {
+      "id": "archive",
+      "title": "Where did the 9B test go?",
+      "what": "The old dashboard looked for runs beside its own checkout. A second copy on the same PC could see the model and still miss its measurements.",
+      "why": "Every part of the original model must match the catalog in order. Skipping an unknown file set is safer than assigning another model’s timing.",
+      "snippet": {
+        "file": "native/src/history.rs",
+        "line": 253,
+        "code": "    let identity = hashes.join(\".\");\n    let model = cat\n        .models\n        .iter()\n        .find(|v| v.identity() == identity)\n        .context(\"File set is unknown or incomplete.\")?;"
+      },
+      "note": "Use “gauge import” with the old results folder to bring in compatible tests. Use “gauge link” with the weights folder to find model files."
     }
   ],
   "edits": [

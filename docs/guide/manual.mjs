@@ -1,4 +1,4 @@
-// Each excerpt names one unambiguous source line and its displayed line count.
+// Name one unambiguous source line and either the last marker or the number of lines.
 export function manual(excerpt) {
   const app = 'desktop/src/app.ts'
   const bridge = 'desktop/src/bridge.ts'
@@ -21,10 +21,10 @@ export function manual(excerpt) {
     {
       id: 'library', label: 'Library', title: 'Is the file already here?',
       what: 'The catalog names exact versions of model files. Gauge looks in linked folders and common model caches for a local copy.',
-      why: 'A GGUF is a file of learned numbers and metadata. Size is a quick first check. Only a matching hash confirms the bytes.',
+      why: 'A GGUF file stores learned weights and metadata. Size is a quick first check. Only a matching hash confirms the bytes.',
       reject: 'Trusting a model name would mix different quantizations. Searching the entire drive would touch unrelated folders.',
       snippet: excerpt('native/src/library.rs', 'if let Some(file) = [', 7),
-      note: 'A cache may use the file name, the digest, or a digest with a prefix. Split models have to account for every piece.'
+      note: 'For models stored elsewhere, open Setup details and choose a model folder. All pieces of a split model need to be present.'
     },
     {
       id: 'plan', label: 'Planner', title: 'Which setup goes first?',
@@ -39,15 +39,15 @@ export function manual(excerpt) {
       what: 'The desktop switches to a progress view and sends the displayed setup to the native app. This guide steps through the code without running a model.',
       why: 'TypeScript handles the interaction. Tauri hosts it in the system webview, so a user can start without a terminal or a separate web server.',
       reject: 'A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.',
-      snippet: excerpt(app, 'async function start(job:', 8),
+      snippet: excerpt(app, 'async function start(job:', 'await poll(turn, job)'),
       note: 'The turn counter ties the response to this click. An older response must not replace a newer screen.'
     },
     {
       id: 'guard', label: 'Command', title: 'What did the user agree to?',
-      what: 'A typed message carries the file choice, device, runtime, settings and download sizes across the desktop boundary.',
+      what: 'A typed message carries the exact file fingerprints, device, runtime, settings and download sizes from TypeScript to Rust.',
       why: 'The native side can check the offer against current conditions. The user may have opened a game since the recommendation.',
       reject: 'Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.',
-      snippet: excerpt(bridge, 'start: (h: Home', 6),
+      snippet: excerpt(bridge, 'start: (h: Home', '}}),'),
       note: 'The offer includes a job. A test measures output. Chat is a separate request to keep a model available.'
     },
     {
@@ -72,7 +72,7 @@ export function manual(excerpt) {
       why: 'The primary key makes repeat imports safe. A previous speed measurement can remain useful even when it had no answer checks.',
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
       snippet: excerpt(history, 'pub fn store(&self, run:', 7),
-      note: 'Old JSON reports are read separately. An unknown digest or a missing shard prevents a legacy row from acquiring a false identity.'
+      note: 'Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.'
     },
     {
       id: 'verdict', label: 'Result', title: 'How long will a reply take?',
@@ -105,7 +105,7 @@ export function manual(excerpt) {
       id: 'plan', title: 'Did anything change?',
       what: 'The new plan must agree on file, compute backend, device, layer count and runtime. A smaller download is fine. A larger one requires a new decision.',
       why: 'An app can occupy GPU memory or a model can disappear between the recommendation and the click. A silent settings change would invalidate the comparison.',
-      snippet: excerpt(session, 's.model.id == self.model', 8),
+      snippet: excerpt(session, 's.model.id == self.model', 's.runtime_bytes <= self.runtime_bytes'),
       note: 'The following checks also reject a busy machine or insufficient space.'
     },
     {
@@ -142,10 +142,10 @@ export function manual(excerpt) {
       id: 'archive', title: 'Release the model before saving',
       what: 'When the measurement succeeds, the test drops the server and marks the saving stage. It stores the completed record under an ID tied to the timestamp and file fingerprint.',
       why: 'The model need not occupy graphics memory while someone reads a result. Starting a chat is a separate action.',
-      snippet: excerpt(session, 'let mut run = measure(', 10),
+      snippet: excerpt(session, 'let mut run = measure(', 'db.store(&run)'),
       note: 'An error or cancellation before saving returns through the cleanup path. Incomplete timings cannot become a completed result.'
     },
-    archive,
+    { ...archive, note: 'A failed database operation stops the test from claiming a saved result.' },
     {
       id: 'screen', title: 'Cross back into the desktop',
       what: 'The interface asks the native side for progress. A complete test must carry a measurement before the desktop renders a result.',
@@ -222,6 +222,13 @@ export function manual(excerpt) {
       why: 'The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.',
       snippet: excerpt('native/src/main.rs', 'let bytes = home.setup.model_bytes', 7),
       note: 'Review the setup before adding --download. This flag allows a download for the current plan. It does not preserve a previous quote across shell commands.'
+    },
+    {
+      id: 'archive', title: 'Where did the 9B test go?',
+      what: 'The old dashboard looked for runs beside its own checkout. A second copy on the same PC could see the model and still miss its measurements.',
+      why: 'Every part of the original model must match the catalog in order. Skipping an unknown file set is safer than assigning another model’s timing.',
+      snippet: excerpt(history, 'let identity = hashes.join', '.context('),
+      note: 'Use “gauge import” with the old results folder to bring in compatible tests. Use “gauge link” with the weights folder to find model files.'
     }
   ]
 

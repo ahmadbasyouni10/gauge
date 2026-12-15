@@ -13,7 +13,7 @@ node docs/guide/build.mjs
 node docs/guide/build.mjs --check
 ```
 
-- Edit [manual.mjs](manual.mjs) when code paths or design decisions change. Each excerpt names a repository file, a unique anchor, a line count and an optional offset. Missing or ambiguous anchors stop the build. Put new test stages in the order the native worker executes them.
+- Edit [manual.mjs](manual.mjs) when code paths or design decisions change. Each excerpt names a repository file, a unique anchor, a length or end marker and an optional offset. Prefer a short end marker when a block may grow. Missing or ambiguous anchors stop the build. Put new test stages in the order the native worker executes them.
 - [build.mjs](build.mjs) reads measured examples directly from the repository and embeds the actual lines. The speed example is a separate llama-bench run. The coding example counts attempted repairs, including exhausted budgets, from the original two-round study. Neither enters the user's local history.
 - [reader.js](reader.js) handles navigation. [drawing.js](drawing.js) projects the diagram. [lessons.js](lessons.js) defines the teaching calculations. Label toy examples, measured observations and estimates separately.
 - Inspect the generated diff. The check catches a changed excerpt, moved line, asset or example. It cannot tell whether prose still explains new behavior. Review that before committing.

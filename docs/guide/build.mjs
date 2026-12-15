@@ -15,13 +15,17 @@ const digest = text => createHash('sha256').update(text).digest('base64')
 
 // Ambiguous excerpts fail the build. A line moved by rustfmt is still the same
 // example, but a second occurrence requires an editor to choose the right one.
-function excerpt(file, anchor, length, offset = 0) {
+function excerpt(file, anchor, extent, offset = 0) {
   const lines = read(file).split('\n')
   const matches = line => typeof anchor === 'string' ? line.includes(anchor) : anchor.test(line)
   const hits = lines.flatMap((line, i) => matches(line) ? [i] : [])
   assert.equal(hits.length, 1, `${file} needs one occurrence of “${anchor}”, found ${hits.length}`)
   const start = hits[0] + offset
   assert(start >= 0, `Anchor is too near the start of ${file}`)
+  const length = typeof extent === 'number'
+    ? extent
+    : lines.slice(start, start+20).findIndex(line => line.includes(extent)) + 1
+  assert(length > 0, `Missing end marker “${extent}” near ${file}:${start + 1}`)
   const snippet = lines.slice(start, start + length)
   assert.equal(snippet.length, length, `Incomplete excerpt in ${file}`)
   return { file, line: start + 1, code: snippet.join('\n') }
