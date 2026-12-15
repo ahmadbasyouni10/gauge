@@ -1138,7 +1138,7 @@ fn an_occupied_runtime_folder_cannot_authorize_a_replacement_download() {
     std::fs::write(conflicting.join("other"), b"leave it alone").unwrap();
     let lib = Library::from_dirs(dir.path(), vec![], &[], &cat);
     let h = choose(machine(32, 24), &cat, &lib, vec![], &Choices::default()).unwrap();
-    assert_eq!(h.setup.blocked.as_deref(), Some("runtimeUnavailable"));
+    assert_eq!(h.setup.blocked.as_deref(), Some("runtimeCopy"));
     assert_eq!(h.fits, 0);
     assert_eq!(
         std::fs::read(conflicting.join("other")).unwrap(),

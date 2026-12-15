@@ -7,7 +7,7 @@ use crate::{
     trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
-use gauge_acquire::{Artifact, ensure_file_in, ensure_runtime, validate_runtime};
+use gauge_acquire::{Artifact, ensure_file_in, ensure_runtime, validate_runtime_cancellable};
 use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -463,7 +463,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
             plan::bundled::validate(s, &path, cancel)
                 .context("The CPU engine failed verification. Reinstall Gauge before retrying.")?;
         } else {
-            validate_runtime(&path, &s.backend).context(
+            validate_runtime_cancellable(&path, &s.backend, cancel).context(
                 "The local runtime failed verification. Check the original installation.",
             )?;
         }

@@ -278,15 +278,20 @@ fn proposals(
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
         setup.local_copy_bytes = lib.local_copy_bytes(model);
-        let runtime = if setup.bundled_cpu {
-            windows.bundled.as_ref().and_then(|r| r.as_ref().ok())
+        let runtime = if let Some(package) = windows.bundled.as_ref().filter(|_| setup.bundled_cpu) {
+            package.as_ref().map_err(|_| "cpuPackage")
         } else {
             runtimes
                 .entry(setup.backend.clone())
-                .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok())
+                .or_insert_with(|| Runtime::resolve(lib, &setup.backend))
                 .as_ref()
+                .map_err(|e| if e.is::<gauge_acquire::RuntimeConflict>() {
+                    "runtimeCopy"
+                } else {
+                    "runtimeUnavailable"
+                })
         };
-        if let Some(runtime) = runtime {
+        if let Ok(runtime) = runtime {
             setup.runtime_bytes = runtime.transfer;
             setup.runtime_id.clone_from(&runtime.id);
             setup.local_runtime.clone_from(&runtime.local);
@@ -313,14 +318,8 @@ fn proposals(
             } else if let Some(reason) = windows.missing(&setup, machine) {
                 setup.blocked.get_or_insert_with(|| reason.into());
             }
-        } else {
-            setup.blocked.get_or_insert_with(|| {
-                if setup.bundled_cpu {
-                    "cpuPackage".into()
-                } else {
-                    "runtimeUnavailable".into()
-                }
-            });
+        } else if let Err(reason) = runtime {
+            setup.blocked.get_or_insert_with(|| reason.into());
         }
         plans.push(setup);
     }
