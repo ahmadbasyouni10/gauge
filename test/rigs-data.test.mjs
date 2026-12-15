@@ -52,7 +52,9 @@ test('each project report is one published Windows trial with skipped checks omi
   const project = rigs.reports.filter((entry) => entry.source === 'project')
   assert.equal(study.files.length, 5)
   assert.equal(project.length, study.files.length)
-  if (project.length === rigs.reports.length) assert.equal(rigs.asOf, study.dateUtc)
+  // A later review may remove the last community report.
+  assert.ok(rigs.asOf >= study.dateUtc)
+  assert.ok(rigs.asOf <= new Date().toISOString().slice(0, 10))
   for (const f of study.files) {
     const model = models.find((m) => m.files.length === 1 && m.files[0].sha256 === f.modelSha256)
     assert.ok(model, f.modelSha256)

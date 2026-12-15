@@ -206,11 +206,7 @@ pub fn preview(root: &Path, id: &str) -> Result<Preview> {
     );
     let db = History::open(root)?;
     let catalog = db.catalog()?;
-    let run = db
-        .list()?
-        .into_iter()
-        .find(|r| r.id == id)
-        .context("This test is no longer in recent history.")?;
+    let run = db.by_id(id)?.context("Could not read this saved test.")?;
     let trace = db
         .trace(id)?
         .context("The saved test has no machine recording.")?;

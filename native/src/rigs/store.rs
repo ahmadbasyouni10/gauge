@@ -15,44 +15,60 @@ struct Stored {
     archive: Archive,
 }
 
-fn trusted(next: &Archive, prior: &Archive, bundled: &Archive, catalog: &Catalog) -> bool {
-    let Ok(day) = next.validate(catalog) else {
-        return false;
-    };
-    next.as_of >= prior.as_of
-        && day <= OffsetDateTime::now_utc().date()
-        && next
-            .reports
-            .iter()
-            .filter(|r| r.source == Source::Project)
-            .all(|candidate| {
-                bundled
-                    .reports
-                    .iter()
-                    .any(|seed| seed.source == Source::Project && seed.report == candidate.report)
-            })
-}
-
-pub(super) fn current(db: &History, catalog: &Catalog) -> Result<(Archive, Option<String>)> {
-    let bundled = Archive::bundled()?;
-    if let Some(payload) = db.read_index(CACHE)?
-        && let Ok(saved) = parse::<Stored>(&payload, LIMIT + 128)
-        && digest(&saved.revision, 40)
-        && trusted(&saved.archive, &bundled, &bundled, catalog)
-    {
-        return Ok((saved.archive, Some(saved.revision)));
-    }
-    Ok((bundled, None))
-}
-
-pub(crate) fn browse(db: &History, catalog: &Catalog, machine: &Machine) -> Result<Results> {
-    let (mut archive, revision) = current(db, catalog)?;
-    // A newer reviewed index can retire a file in our bundled copy.
+fn active(archive: &mut Archive, catalog: &Catalog) {
     archive.reports.retain(|r| {
         catalog
             .get(&r.report.model)
             .is_ok_and(|m| m.identity() == r.report.identity)
     });
+}
+
+// Each project report still in the index must occur exactly once in its
+// original role. Uniqueness across *both* sources is checked by validate.
+fn trusted(next: &Archive, bundled: &Archive, catalog: &Catalog) -> bool {
+    let Ok(day) = next.validate(catalog) else {
+        return false;
+    };
+    let project = |r: &&super::Row| r.source == Source::Project;
+    next.as_of >= bundled.as_of
+        && day <= OffsetDateTime::now_utc().date()
+        && next.reports.iter().filter(project).count()
+            == bundled.reports.iter().filter(project).count()
+        && bundled.reports.iter().filter(project).all(|seed| {
+            next.reports
+                .iter()
+                .any(|row| row.source == Source::Project && row.report == seed.report)
+        })
+}
+
+fn seeds(catalog: &Catalog) -> Result<Archive> {
+    let mut bundled = Archive::bundled()?;
+    active(&mut bundled, catalog);
+    Ok(bundled)
+}
+
+// Keep the review date even while a clock correction makes a copy too
+// new to display. Retired files are hidden without erasing other reports.
+fn stored(db: &History) -> Result<Option<Stored>> {
+    Ok(db
+        .read_index(CACHE)?
+        .and_then(|payload| parse::<Stored>(&payload, LIMIT + 128).ok())
+        .filter(|s| digest(&s.revision, 40) && super::utc_day(&s.archive.as_of).is_ok()))
+}
+
+pub(super) fn current(db: &History, catalog: &Catalog) -> Result<(Archive, Option<String>)> {
+    let bundled = seeds(catalog)?;
+    if let Some(mut saved) = stored(db)? {
+        active(&mut saved.archive, catalog);
+        if trusted(&saved.archive, &bundled, catalog) {
+            return Ok((saved.archive, Some(saved.revision)));
+        }
+    }
+    Ok((bundled, None))
+}
+
+pub(crate) fn browse(db: &History, catalog: &Catalog, machine: &Machine) -> Result<Results> {
+    let (archive, revision) = current(db, catalog)?;
     Ok(archive.compare(machine, revision))
 }
 
@@ -64,8 +80,12 @@ pub(crate) fn update(
     revision: &str,
     get: impl FnOnce(&str, u64) -> Result<String>,
 ) -> Result<Option<String>> {
-    let (previous, old_revision) = current(db, catalog)?;
-    if old_revision.as_deref() == Some(revision) {
+    let previous = stored(db)?;
+    let bundled = seeds(catalog)?;
+    if let Some(saved) = &previous
+        && saved.revision == revision
+        && trusted(&saved.archive, &bundled, catalog)
+    {
         return Ok(None);
     }
     let Ok(input) = get("rigs", LIMIT as u64) else {
@@ -74,7 +94,9 @@ pub(crate) fn update(
     let Ok(archive) = parse::<Archive>(&input, LIMIT) else {
         return Ok(None);
     };
-    if !trusted(&archive, &previous, &Archive::bundled()?, catalog) {
+    if previous.is_some_and(|s| s.archive.as_of > archive.as_of)
+        || !trusted(&archive, &bundled, catalog)
+    {
         return Ok(None);
     }
     Ok(Some(serde_json::to_string(&Stored {

@@ -29,10 +29,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Check a proposed public report or preview one recent local result. No upload.
+    /// Check a proposed public report or preview one local result. No upload.
     Rig {
         #[arg(long, required_unless_present = "check", conflicts_with = "check")]
         preview: Option<String>,
+        /// Review against the catalog and reports bundled in this build.
         #[arg(long, value_name = "JSON")]
         check: Option<PathBuf>,
     },

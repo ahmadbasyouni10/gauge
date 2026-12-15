@@ -43,6 +43,16 @@ fn only_the_exact_public_subset_survives_a_saved_preview() -> Result<()> {
     assert_eq!(review.flag, None);
     assert_eq!(db.list()?.len(), 1);
     assert!(preview(root.path(), "../other").is_err());
+    assert!(db.by_id("' OR 1=1").unwrap().is_none());
+    let mut newer = run.clone();
+    newer.trace = None;
+    for i in 1..=500 {
+        newer.id = format!("newer-{i}");
+        newer.at += 1;
+        db.store(&newer)?;
+    }
+    assert!(!db.list()?.iter().any(|r| r.id == run.id));
+    assert_eq!(preview(root.path(), &run.id)?.payload, result.payload);
     Ok(())
 }
 
@@ -68,8 +78,10 @@ fn reject_unknown_keys_and_impossible_or_unreviewed_measurements() -> Result<()>
             json!({"family":"GeForce RTX 3060","pool":"graphics","memoryGiB":12,"sn":"private"}),
         ),
         ("day", json!("2099-01-01")),
+        ("day", json!("2026-12-14")),
         ("day", json!("2026-02-30")),
         ("threads", json!(0)),
+        ("threads", json!(13)),
         ("output", json!(127)),
         ("layers", json!(0)),
         ("cache", json!("secret")),
@@ -87,6 +99,13 @@ fn reject_unknown_keys_and_impossible_or_unreviewed_measurements() -> Result<()>
         changed[key] = value;
         assert!(check_submission(&changed.to_string()).is_err(), "{key}");
     }
+    let mut cpu = source.clone();
+    cpu["hardware"] = json!({"family":"CPU","pool":"shared","memoryGiB":32});
+    cpu["layers"] = json!(0);
+    cpu["build"] = json!("b13171-win-static");
+    assert!(check_submission(&cpu.to_string()).is_err());
+    cpu["build"] = json!("b13171-macos-metal-arm64");
+    assert!(check_submission(&cpu.to_string()).is_ok());
     Ok(())
 }
 
@@ -95,14 +114,17 @@ fn invalid_or_legacy_summaries_cannot_claim_a_checked_result() {
     let catalog = Catalog::bundled().unwrap();
     let mut good = local();
     let trace = good.trace.take().unwrap();
-    for change in 0..6 {
+    for change in 0..8 {
         let mut run = good.clone();
+        let mut trace = trace.clone();
         match change {
             0 => run.checks.clear(),
             1 => run.reported_layers = Some(3),
             2 => run.method = "llama-bench".into(),
             3 => run.id = "import-1".into(),
             4 => run.cache = "secret".into(),
+            5 => run.first_ms = Some(20_000),
+            6 => trace.started_at = 123,
             _ => run.quant = "unexpected".into(),
         };
         assert!(Report::from_run(&run, &trace, &catalog).is_err());
@@ -151,20 +173,41 @@ fn reject_a_spoofed_source_and_keep_the_last_reviewed_reports() -> Result<()> {
             Ok(serde_json::to_string(a)?)
         })
     };
-    a.reports[0].report.decode_milli += 10;
+    let mut community = a.reports[1].clone();
+    a.reports[1].source = Source::Community;
     assert!(update(&a, &rev)?.is_none());
-    a.reports[0].source = Source::Community;
+    a.reports[1].source = Source::Project;
+    community.report.decode_milli += 10;
+    a.reports.push(community);
+    assert!(update(&a, &rev)?.is_none());
+    a.reports.last_mut().unwrap().source = Source::Community;
     let saved = update(&a, &rev)?.unwrap();
     db.write_index(CACHE, &saved, || Ok(()))?;
     assert_eq!(
-        store::current(&db, &catalog)?.0.reports[0].source,
+        store::current(&db, &catalog)?
+            .0
+            .reports
+            .last()
+            .unwrap()
+            .source,
         Source::Community
     );
+    let mut retired = Catalog::bundled()?;
+    retired.models.retain(|m| m.id != a.reports[0].report.model);
+    let (active, kept) = store::current(&db, &retired)?;
+    assert_eq!(kept.as_ref(), Some(&rev));
+    assert_eq!(active.reports.len(), a.reports.len() - 1);
+    assert_eq!(active.reports.last().unwrap().source, Source::Community);
     let next = "b".repeat(40);
     a.reports.push(a.reports[0].clone());
     assert!(update(&a, &next)?.is_none());
     assert!(store::update(&db, &catalog, &next, |_, _| anyhow::bail!("offline"))?.is_none());
     assert_eq!(store::current(&db, &catalog)?.1, Some(rev));
+    let mut ahead: Value = serde_json::from_str(&saved)?;
+    ahead["archive"]["asOf"] = json!("2099-01-03");
+    db.write_index(CACHE, &ahead.to_string(), || Ok(()))?;
+    assert!(store::current(&db, &catalog)?.1.is_none());
+    assert!(update(&Archive::bundled()?, &next)?.is_none());
     db.write_index(CACHE, "broken", || Ok(()))?;
     assert!(store::current(&db, &catalog)?.1.is_none());
     Ok(())

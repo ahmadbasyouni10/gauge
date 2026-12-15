@@ -54,6 +54,7 @@ fn cancelling_while_another_writer_holds_sqlite_preserves_the_previous_copy() ->
     let stop = AtomicBool::new(false);
     update(&db, &stop, |url, _| file(url))?;
     let saved = db.read_index(CACHE)?.unwrap();
+    let rigs = db.read_index(crate::rigs::CACHE)?.unwrap();
     let writer = rusqlite::Connection::open(dir.path().join("gauge.sqlite3"))?;
     writer.execute_batch("BEGIN IMMEDIATE")?;
     thread::scope(|scope| -> Result<()> {
@@ -65,7 +66,7 @@ fn cancelling_while_another_writer_holds_sqlite_preserves_the_previous_copy() ->
                 if url == MAIN {
                     return Ok(head(2));
                 }
-                if url.ends_with("activity.json") {
+                if url.ends_with("rigs.json") {
                     last_get.send(())?;
                 }
                 file(url)
@@ -83,6 +84,10 @@ fn cancelling_while_another_writer_holds_sqlite_preserves_the_previous_copy() ->
         Ok(())
     })?;
     assert_eq!(History::open(dir.path())?.read_index(CACHE)?, Some(saved));
+    assert_eq!(
+        History::open(dir.path())?.read_index(crate::rigs::CACHE)?,
+        Some(rigs)
+    );
     Ok(())
 }
 

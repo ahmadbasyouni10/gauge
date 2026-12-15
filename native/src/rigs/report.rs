@@ -65,8 +65,9 @@ impl Report {
     }
 
     pub(super) fn validate(&self, catalog: &Catalog, through: Date) -> Result<()> {
+        // The checked writing suite first shipped on this UTC day.
         ensure!(
-            self.schema == 1 && utc_day(&self.day)? <= through,
+            self.schema == 1 && self.day.as_str() >= "2026-12-15" && utc_day(&self.day)? <= through,
             "Check the report version and date."
         );
         let model = catalog.get(&self.model)?;
@@ -76,6 +77,10 @@ impl Report {
         );
         let backend = self.backend()?;
         hardware::validate(&self.hardware, backend)?;
+        ensure!(
+            (self.hardware.pool == "shared") == (self.build == "b13171-macos-metal-arm64"),
+            "The memory pool does not match the engine."
+        );
         plan::Choices {
             context: self.context,
             ..Default::default()
@@ -86,7 +91,7 @@ impl Report {
                 && (self.layers == 0) == (backend == "cpu")
                 && self.cpu_experts == 0
                 && self.cache == "f16"
-                && (1..=512).contains(&self.threads),
+                && (1..=12).contains(&self.threads),
             "Unsupported placement, cache or thread count."
         );
         ensure!(
@@ -129,6 +134,17 @@ impl Report {
             "Choose a complete, locally recorded chat test."
         );
         let layers = u32::try_from(run.layers)?;
+        // The two monotonic offsets are floored separately. Allow a single
+        // millisecond for that, and ten seconds for wall-clock sampling.
+        let first = trace.delta_ms[0] - trace.prompt_ms;
+        ensure!(
+            run.first_ms.is_none_or(|n| n.abs_diff(first) <= 1)
+                && trace
+                    .started_at
+                    .checked_add(trace.done_ms)
+                    .is_some_and(|at| at.abs_diff(run.at) <= 10_000),
+            "The saved measurements and playback times disagree."
+        );
         ensure!(
             run.reported_layers.is_none_or(|n| n == layers)
                 && trace.reported_layers().is_none_or(|n| n == layers)
