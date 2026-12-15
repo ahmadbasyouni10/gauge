@@ -27,6 +27,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Compare installed models with isolated coding clients on Linux or Windows with WSL.
+    Compare(gauge_local::compare::Options),
     /// Choose a model from available memory, installed weights and local evidence.
     Recommend {
         #[arg(long)]
@@ -195,6 +197,7 @@ impl Workload {
 
 fn execute(command: Command) -> Result<Value> {
     match command {
+        Command::Compare(options) => gauge_local::compare::compare(options),
         Command::Recommend {
             model,
             layers,

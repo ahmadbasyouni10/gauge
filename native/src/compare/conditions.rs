@@ -1,0 +1,172 @@
+use crate::plan::{self, Home, MIB, Setup};
+use anyhow::{Result, ensure};
+use gauge_sensors::Machine;
+use serde::{Deserialize, Serialize};
+
+/// Only the study CLI can opt in to memory-mapped experts that exceed the
+/// conservative fully resident estimate. This says nothing about speed.
+pub(super) fn mapped(h: &Home) -> bool {
+    let s = &h.setup;
+    s.model.experts > 0
+        && s.cpu_experts > 0
+        && s.layers > 0
+        && matches!(s.blocked.as_deref(), Some("gpu" | "memory"))
+}
+
+pub(super) fn admit(h: &Home, allow_mapped: bool) -> Result<()> {
+    let s = &h.setup;
+    let m = &h.machine;
+    ensure!(
+        !m.unavailable && !m.busy,
+        "A game, high graphics use or a missing reading prevents a fair comparison."
+    );
+    ensure!(
+        !m.apps
+            .iter()
+            .any(|v| matches!(v.as_str(), "inference" | "streaming" | "rendering")),
+        "Another inference, streaming or rendering app is open. Wait for it to finish."
+    );
+    ensure!(
+        s.threads <= m.threads,
+        "The requested thread count exceeds this host."
+    );
+    ensure!(
+        s.installed && !s.runtime_id.is_empty() && s.model_bytes + s.runtime_bytes == 0,
+        "Install this model and the pinned runtime before testing."
+    );
+    ensure!(
+        m.disk_available.is_some_and(|n| n >= 128 * MIB),
+        "Leave at least 128 MiB on the profile drive."
+    );
+    if let Some(reason) = s.blocked.as_deref() {
+        ensure!(
+            mapped(h) && allow_mapped,
+            "This placement exceeds the normal admission limits ({reason})."
+        );
+        let free = s
+            .gpu
+            .as_deref()
+            .and_then(|name| plan::reading(m, name, &s.backend))
+            .and_then(|g| g.free);
+        let workspace = u64::from(s.context) * s.model.kv_bytes + 768 * MIB + s.reserve_gpu;
+        ensure!(
+            !m.unified
+                && free.is_some_and(|n| n > workspace)
+                && m.ram_available
+                    .is_some_and(|n| n > s.reserve_ram + 512 * MIB && n <= m.ram_total),
+            "Insufficient known memory for the engine workspace."
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn match_host(first: &Machine, m: &Machine, setup: &Setup) -> Result<()> {
+    ensure!(
+        !m.unavailable
+            && first.cpu == m.cpu
+            && first.ram_total == m.ram_total
+            && first.unified == m.unified
+            && first.threads == m.threads
+            && first.apps == m.apps,
+        "The computer or foreground app categories changed. Discard this comparison."
+    );
+    if let Some(name) = &setup.gpu {
+        let device = plan::reading(m, name, &setup.backend);
+        let initial = plan::reading(first, name, &setup.backend);
+        ensure!(
+            device.is_some()
+                && initial.is_some()
+                && device.map(|g| (g.total, &g.driver)) == initial.map(|g| (g.total, &g.driver)),
+            "The selected GPU or driver changed. Discard this comparison."
+        );
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Block {
+    pub id: String,
+    pub round: u32,
+    pub started_at: u64,
+    pub ended_at: u64,
+    pub startup_ms: u64,
+    pub layers: Option<u32>,
+    pub total_layers: Option<u32>,
+    pub host_buffer_mib: Option<f64>,
+    pub gpu_buffer_mib: Option<f64>,
+    pub samples: u32,
+    pub missed: u32,
+    pub start_ram_available: u64,
+    pub min_ram_available: u64,
+    pub start_vram_used: Option<u64>,
+    pub peak_vram_used: Option<u64>,
+    pub max_temperature: Option<f64>,
+}
+
+impl Block {
+    pub fn new(m: &Machine, s: &Setup, round: u32) -> Result<Self> {
+        let ram = m
+            .ram_available
+            .ok_or_else(|| anyhow::anyhow!("No system memory reading."))?;
+        let gpu = s
+            .gpu
+            .as_deref()
+            .and_then(|name| plan::reading(m, name, &s.backend));
+        let vram = gpu.and_then(|g| g.used);
+        Ok(Self {
+            id: s.model.id.clone(),
+            round,
+            started_at: m.at,
+            ended_at: m.at,
+            startup_ms: 0,
+            layers: None,
+            total_layers: None,
+            host_buffer_mib: None,
+            gpu_buffer_mib: None,
+            samples: 1,
+            missed: 0,
+            start_ram_available: ram,
+            min_ram_available: ram,
+            start_vram_used: vram,
+            peak_vram_used: vram,
+            max_temperature: gpu.and_then(|g| g.temperature),
+        })
+    }
+
+    pub fn observe(&mut self, first: &Machine, m: &Machine, s: &Setup) -> Result<()> {
+        if m.unavailable {
+            self.missed += 1;
+            ensure!(
+                self.missed < 3,
+                "Too many missing sensor readings during the coding study."
+            );
+            return Ok(());
+        }
+        // This block owns one live llama-server. That coarse category is
+        // expected while running and must be absent between blocks.
+        let mut desktop = m.clone();
+        desktop.apps.retain(|app| app != "inference");
+        match_host(first, &desktop, s)?;
+        ensure!(m.at >= self.ended_at, "The system clock changed.");
+        self.ended_at = m.at;
+        self.samples += 1;
+        if let Some(ram) = m.ram_available {
+            self.min_ram_available = self.min_ram_available.min(ram);
+            ensure!(ram > 256 * MIB, "System memory is nearly exhausted.");
+        }
+        if let Some(g) = s
+            .gpu
+            .as_deref()
+            .and_then(|name| plan::reading(m, name, &s.backend))
+        {
+            if let Some(used) = g.used {
+                self.peak_vram_used = Some(self.peak_vram_used.unwrap_or(0).max(used))
+            }
+            if let Some(temp) = g.temperature {
+                self.max_temperature = Some(self.max_temperature.map_or(temp, |n| n.max(temp)));
+            }
+        }
+        Ok(())
+    }
+}

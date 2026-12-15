@@ -1,0 +1,12 @@
+{
+  "rounds": 2,
+  "context": 16384,
+  "threads": 8,
+  "tasks": ["intervals", "lru", "pages", "pool", "csv"],
+  "clients": ["opencode", "aider"],
+  "models": [
+    {"id":"q35-9", "gpuLayers":33},
+    {"id":"q25-coder", "gpuLayers":29},
+    {"id":"q4-35", "gpuLayers":42, "cpuExperts":29}
+  ]
+}
