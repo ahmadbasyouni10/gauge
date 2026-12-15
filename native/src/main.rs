@@ -49,6 +49,17 @@ enum Command {
         #[arg(long, default_value_t = 4096)]
         context: u32,
     },
+    /// Record an untimed prefill and decode graph from an already tested installation.
+    Xray {
+        #[arg(long)]
+        model: String,
+        #[arg(long)]
+        layers: Option<u32>,
+        #[arg(long, default_value_t = 4096)]
+        context: u32,
+    },
+    /// Fetch one measurement's timeline without loading the model.
+    Replay { id: String },
     /// Read older local result folders without changing their contents.
     Import { path: PathBuf },
     /// Reuse an existing folder of local model files.
@@ -204,41 +215,31 @@ fn execute(command: Command) -> Result<Value> {
             download,
             layers,
             context,
-        } => {
-            use gauge_local::session::{Controller, Job, Offer, Stage};
+        } => run_session(
+            model,
+            layers,
+            context,
+            download,
+            gauge_local::session::Job::Test,
+        ),
+        Command::Xray {
+            model,
+            layers,
+            context,
+        } => run_session(
+            Some(model),
+            layers,
+            context,
+            false,
+            gauge_local::session::Job::Xray,
+        ),
+        Command::Replay { id } => {
             let root = gauge_local::library::app_dir()?;
-            let opts = gauge_local::plan::Choices {
-                selected: model,
-                layers,
-                context,
-                ..Default::default()
-            };
-            let (home, _) = gauge_local::plan::build(&root, &opts)?;
-            let bytes = home.setup.model_bytes + home.setup.runtime_bytes;
-            ensure!(
-                bytes == 0 || download,
-                "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use --download."
-            );
-            let controller = Controller::default();
-            controller.start(root, Offer::from_home(&home, Job::Test))?;
-            let mut phase = Stage::Idle;
-            loop {
-                if process::check_cancel().is_err() {
-                    controller.stop()
-                }
-                let state = controller.status();
-                if state.stage != phase {
-                    phase = state.stage;
-                    eprintln!("{phase:?}");
-                }
-                if phase.done() {
-                    let record = state
-                        .run
-                        .context(state.error.unwrap_or_else(|| "Cancelled.".into()))?;
-                    break Ok(serde_json::to_value(record)?);
-                }
-                std::thread::sleep(std::time::Duration::from_millis(80));
-            }
+            let db = gauge_local::history::History::open(&root)?;
+            Ok(serde_json::to_value(
+                db.trace(&id)?
+                    .context("No replay recorded for this result.")?,
+            )?)
         }
         Command::Import { path } => {
             let root = gauge_local::library::app_dir()?;
@@ -341,7 +342,56 @@ fn execute(command: Command) -> Result<Value> {
     }
 }
 
+fn run_session(
+    model: Option<String>,
+    layers: Option<u32>,
+    context: u32,
+    download: bool,
+    job: gauge_local::session::Job,
+) -> Result<Value> {
+    use gauge_local::session::{Controller, Offer, Stage};
+    let root = gauge_local::library::app_dir()?;
+    let opts = gauge_local::plan::Choices {
+        selected: model,
+        layers,
+        context,
+        ..Default::default()
+    };
+    let (home, _) = gauge_local::plan::build(&root, &opts)?;
+    let bytes = home.setup.model_bytes + home.setup.runtime_bytes;
+    ensure!(
+        bytes == 0 || download,
+        "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use 'gauge test --download'."
+    );
+    let controller = Controller::default();
+    controller.start(root, Offer::from_home(&home, job))?;
+    let mut phase = Stage::Idle;
+    loop {
+        if process::check_cancel().is_err() {
+            controller.stop()
+        }
+        let state = controller.status();
+        if state.stage != phase {
+            phase = state.stage;
+            eprintln!("{phase:?}");
+        }
+        if phase.done() {
+            if phase == Stage::Complete
+                && let Some(graph) = state.graph
+            {
+                return Ok(serde_json::to_value(graph)?);
+            }
+            let record = state
+                .run
+                .context(state.error.unwrap_or_else(|| "Cancelled.".into()))?;
+            return Ok(serde_json::to_value(record)?);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+}
+
 fn main() -> Result<()> {
+    gauge_local::xray::worker_if_requested();
     let cli = Cli::parse();
     if let Some(path) = &cli.output {
         ensure!(!path.try_exists()?, "choose a new --output filename");

@@ -10,3 +10,4 @@ pub mod report;
 pub mod session;
 pub mod trace;
 pub use gauge_sensors as sensors;
+pub use gauge_xray as xray;

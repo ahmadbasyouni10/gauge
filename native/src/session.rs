@@ -28,6 +28,7 @@ use std::{
 pub enum Job {
     Test,
     Chat,
+    Xray,
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +63,13 @@ impl Offer {
         }
     }
 
+    pub fn installed_test(&self, id: &str) -> bool {
+        self.job == Job::Test
+            && self.model == id
+            && self.model_bytes == 0
+            && self.runtime_bytes == 0
+    }
+
     fn check(&self, h: &Home) -> Result<()> {
         let s = &h.setup;
         ensure!(
@@ -83,10 +91,10 @@ impl Offer {
             s.blocked.is_none(),
             "Available memory or disk space changed. Check the recommendation again."
         );
-        if self.job == Job::Chat {
+        if self.job != Job::Test {
             ensure!(
                 s.installed && s.runtime_bytes == 0,
-                "The model or runtime moved. Test it again before chatting."
+                "The model or runtime moved. Test it again before continuing."
             );
         }
         Ok(())
@@ -129,6 +137,8 @@ pub struct Status {
     pub fraction: Option<f64>,
     pub output: String,
     pub run: Option<Run>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graph: Option<Arc<gauge_xray::Trace>>,
     pub error: Option<String>,
 }
 
@@ -170,6 +180,7 @@ impl Progress {
                 s.run = Some(run);
             }
             _ if self.stopped() => s.stage = Stage::Cancelled,
+            Ok(None) if s.graph.is_some() => s.stage = Stage::Complete,
             Ok(None) => s.stage = Stage::Idle,
             Err(e) => {
                 s.stage = Stage::Failed;
@@ -274,10 +285,14 @@ pub fn lease(root: &Path) -> Result<File> {
 fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
     p.check()?;
     p.stage(Stage::Runtime, None);
-    let dir = if let Some(path) = &s.local_runtime {
-        validate_runtime(path, &s.backend)
+    let dir = if s.runtime_bytes == 0 {
+        let path = s
+            .local_runtime
+            .clone()
+            .unwrap_or_else(|| lib.root.join("runtimes").join(&s.runtime_id));
+        validate_runtime(&path, &s.backend)
             .context("The local runtime failed verification. Check the original installation.")?;
-        path.clone()
+        path
     } else {
         ensure_runtime(&lib.root, &s.backend, &p.cancelled, &|done, total| {
             p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
@@ -357,6 +372,12 @@ fn execute(
         "Available memory changed. Check the recommendation again."
     );
     p.stage(Stage::Load, None);
+    if offer.job == Job::Xray {
+        let graph = gauge_xray::trace(&launch, &p.cancelled)?;
+        p.check()?;
+        p.lock().graph = Some(Arc::new(graph));
+        return Ok(None);
+    }
     let recorder = Recorder::start(offer.job, sampled_at, root, &m, &launch);
     let start = Instant::now();
     let mut server = gauge_runner::start(&launch, &p.cancelled, &|event| {
