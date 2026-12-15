@@ -2,6 +2,8 @@ import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { history } from './history.mjs'
+import { discoverFeed } from './feeds.mjs'
+import { checkRevisions } from './revisions.mjs'
 import { installedModel } from './installed.mjs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -65,7 +67,9 @@ async function ask({ question, sources }) {
   return { answer: (await result.json()).choices[0].message.content }
 }
 
-async function action(path, data) {
+async function action(path, data, signal) {
+  if (path === '/api/discover') return discoverFeed(data, { signal })
+  if (path === '/api/revisions') return checkRevisions(data)
   if (path === '/api/inspect') {
     if (busy || task.state === 'running')
       throw Error('Finish the active operation before inspecting files.')
@@ -132,7 +136,11 @@ createServer(async (req, res) => {
       body += piece
       if (body.length > 24000) return send(413, { error: 'Request too large' })
     }
-    send(200, await action(path, JSON.parse(body)))
+    const controller = new AbortController()
+    res.once('close', () => {
+      if (!res.writableEnded) controller.abort()
+    })
+    send(200, await action(path, JSON.parse(body), controller.signal))
   } catch (error) {
     send(error.code === 'ENOENT' ? 404 : 400, { error: error.message })
   }
