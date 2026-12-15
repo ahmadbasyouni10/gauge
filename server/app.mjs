@@ -4,13 +4,13 @@ import { readFile } from 'node:fs/promises'
 import { history } from './history.mjs'
 import { discoverFeed } from './feeds.mjs'
 import { checkRevisions } from './revisions.mjs'
+import { toolInventory } from './tools.mjs'
 import { installedModel } from './installed.mjs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { status, startChat, stopChat, runBench, cancelBench, getProgress } from './runtime.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const origin = 'http://127.0.0.1:4317'
 const token = randomBytes(32).toString('hex')
 const types = {
   html: 'text/html',
@@ -68,6 +68,7 @@ async function ask({ question, sources }) {
 }
 
 async function action(path, data, signal) {
+  if (path === '/api/tools') return toolInventory()
   if (path === '/api/discover') return discoverFeed(data, { signal })
   if (path === '/api/revisions') return checkRevisions(data)
   if (path === '/api/inspect') {
@@ -102,7 +103,12 @@ async function action(path, data, signal) {
   }
 }
 
-createServer(async (req, res) => {
+export function dashboard() {
+  return createServer(handle)
+}
+
+async function handle(req, res) {
+  const origin = 'http://127.0.0.1:' + req.socket.localPort
   const send = (code, body, type = 'application/json') => {
     res.writeHead(code, {
       'Content-Type': type,
@@ -144,4 +150,8 @@ createServer(async (req, res) => {
   } catch (error) {
     send(error.code === 'ENOENT' ? 404 : 400, { error: error.message })
   }
-}).listen(4317, '127.0.0.1', () => console.log('Gauge  ' + origin))
+}
+
+if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
+  dashboard().listen(4317, '127.0.0.1', () => console.log('Gauge  http://127.0.0.1:4317'))
+}
