@@ -50,6 +50,12 @@ The explicit combination `-Launch -DownloadTest` also runs an installed CPU tria
 
 In hosted CI, either download option runs a single trial on the first launch through the original current-user `Gauge.lnk`. The installed CLI checks the result before uninstall. The offline shortcut check always runs in a separate fresh profile. Its 60-second first-offer limit also applies to the trial and includes the time to start the hidden PowerShell test helper and check PATH.
 
+The [hosted shortcut check](test-shortcut.ps1) then opens that same link with `--smoke` and the default data, WebView2 and engine settings. It refuses existing data. The app must render a usable offer, create its normal database and exit in under 60 seconds. This timer runs from shortcut launch through exit.
+
+The installed CLI must read empty history and quote the right engine for the available Visual C++ libraries. It saves a link to an empty folder. The database must stay byte-for-byte intact through uninstall, reinstall and update. This check downloads no model and leaves the profile on the disposable runner.
+
+The [binary check](test-binaries.ps1) looks for delayed imports and uses the Windows SDK [manifest tool](https://learn.microsoft.com/en-us/windows/win32/sbscs/mt-exe) to check execution privileges. Setup and uninstall must explicitly request `asInvoker`. A [hosted Windows runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges) still runs as administrator with developer tools installed.
+
 For manual inspection, add `-KeepInstalled` and capture the returned executable as a file object. Run the adjacent `Uninstall.exe /S` after closing the application.
 
 The underlying [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html) are `/S /ISOLATED /D=<absolute folder>`. The destination must be last and unquoted even when it contains spaces. This mode skips registration, shortcuts, runtime installation and launch. A normal silent install uses `/S` alone and does register for the current user. Never use a normal install to test an arbitrary directory.
@@ -69,4 +75,6 @@ The underlying [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html) a
 
 The 2026-12-15 UTC spike used a disposable Tauri page on one PC. Its console-subsystem test package installed, launched from the isolated directory, reached the renderer-to-Rust handshake, then exited 0. The uninstaller retained only the synthetic result. The locked update returned 14. A simulated activation conflict returned 18 and restored all previous file hashes. A synthetic newer version marker returned 16.
 
-Windows Application Control blocked some early unsigned probes on this PC. Protection stayed on. The later [MSVC application](../../docs/research/windows-checks.md) installed here and ran real trials. [Windows CI](https://github.com/ahmadbasyouni10/gauge/actions/runs/49505298796) checked the current-user shortcut, the move from the 0.2 installer layout to the 0.3 layout, a downgrade refusal and an installed CPU trial. The previous installer contained the current executables. This checks file ownership across versions. It does not cover old database behavior. We still need a retail standard-user machine with WebView2 and the Visual C++ runtime initially absent.
+Windows Application Control blocked some early unsigned probes on this PC. Protection stayed on. The later [MSVC application](../../docs/research/windows-checks.md) installed here and ran real trials. [Windows CI](https://github.com/ahmadbasyouni10/gauge/actions/runs/49505298796) checked the current-user shortcut, the move from the 0.2 installer layout to the 0.3 layout, a downgrade refusal and an installed CPU trial. The previous installer contained the current executables. This checks file ownership across versions. It does not cover old database behavior.
+
+The [retail check](../../docs/NEEDS-AHMAD.md#a-retail-windows-check) still needs a fresh standard-user machine without Git, Node or PowerShell 7. Test missing WebView2 and missing Visual C++ libraries separately.
