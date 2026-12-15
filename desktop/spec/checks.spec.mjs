@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
-import { fixture, open, checked } from './browser.mjs'
+import { fixture, open, checked, holdNextReply } from './browser.mjs'
 
 test('choosing a level changes the offer without running it', async () => {
   const {page,action,capture,close} = await open(browser)
@@ -255,6 +255,32 @@ test('no endorsement follows an incomplete sample or mismatched placement', asyn
     assert.equal(await page.getByText('Use this model').count(),0)
     await capture('sample-'+reason)
   }
+})
+
+test('chat waits for the selected model to load before opening the composer', async t => {
+  const data = fixture()
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  const launch = await holdNextReply(page,'start')
+  await action('chat').press('Enter')
+  await launch.wait()
+  await page.evaluate(()=>{window.stage={stage:'load',job:'chat',fraction:null}})
+  await launch.release()
+  await page.getByRole('heading',{name:'Loading the model'}).waitFor()
+  const {title,quant} = data.setup.model
+  assert.equal(await page.locator('.focus .kicker').textContent(),`${title} · ${quant} · Chat`)
+  assert.equal(await page.locator('progress').getAttribute('value'),null)
+  assert(await action('cancel').isEnabled())
+  const field = page.getByRole('textbox',{name:'Message'})
+  assert.equal(await field.count(),0)
+  await capture('chat-loading-fixture')
+  await page.evaluate(()=>{window.stage={stage:'ready',job:'chat',output:''}})
+  await field.waitFor()
+  assert(await field.evaluate(el=>el===document.activeElement))
+  const launches = await page.evaluate(()=>window.commands.filter(c=>c.name==='start').map(c=>c.args.offer))
+  assert.equal(launches.length,1)
+  assert.equal(launches[0].job,'chat')
+  assert.equal(launches[0].model,data.setup.model.id)
 })
 
 test('a cut-off chat reply keeps its text and lets the user continue', async () => {

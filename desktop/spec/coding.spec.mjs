@@ -331,6 +331,23 @@ test('edit progress follows the real reservation and a stop overrides late phase
   assert.equal(await page.locator('.change').count(),0)
 })
 
+test('clearing the example requires both code and an instruction before reserving an edit', async t => {
+  const {page,capture,source,request,submit} = await editor(t)
+  const example = await source.inputValue()
+  await source.fill('')
+  await request.fill('')
+  assert.equal(await page.locator('#source-count.invalid').innerText(),'0 / 4,096 bytes')
+  assert.equal(await page.locator('#request-count.invalid').innerText(),'0 / 600 bytes')
+  await capture('coding-editor-empty-fixture')
+  await submit.click()
+  assert(await source.evaluate(el=>el.validity.valueMissing && el===document.activeElement))
+  await source.fill(example)
+  await submit.click()
+  assert(await request.evaluate(el=>el.validity.valueMissing && el===document.activeElement))
+  assert.deepEqual(await calls(page,'reserve_edit'),[])
+  assert.deepEqual(await calls(page,'suggest'),[])
+})
+
 test('mapped memory needs fresh consent and both limits count UTF-8 bytes', async t => {
   const {page,capture,source,request,submit,reply} = await editor(t,true)
   const allow = page.getByRole('checkbox')
