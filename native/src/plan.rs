@@ -5,10 +5,18 @@ use crate::{
     library::Library,
 };
 use anyhow::{Result, ensure};
-use gauge_acquire::{runtime_plan, runtime_storage_bytes, validate_runtime};
+use gauge_acquire::{runtime_candidate, runtime_plan, runtime_storage_bytes};
 use gauge_sensors::{Gpu, Machine};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
+mod evidence;
+mod prerequisites;
+#[cfg(test)]
+mod tests;
 
 pub const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
@@ -67,6 +75,9 @@ pub struct Setup {
     pub reserve_ram: u64,
     pub blocked: Option<String>,
     pub last: Option<Run>,
+    pub failed_checks: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check_run_id: Option<String>,
     #[serde(skip)]
     pub local_runtime: Option<PathBuf>,
 }
@@ -89,10 +100,23 @@ pub fn adapter(machine: &Machine) -> Option<&Gpu> {
         .gpus
         .iter()
         .filter(|g| {
-            (machine.unified && g.backend == "metal")
-                || (matches!(g.backend.as_str(), "cuda" | "vulkan")
-                    && g.total.is_some_and(|v| v >= GIB)
-                    && g.free.is_some())
+            if g.name.trim().is_empty()
+                || machine.gpus.iter().any(|other| {
+                    other.index != g.index
+                        && other.backend == g.backend
+                        && other.name.trim().eq_ignore_ascii_case(g.name.trim())
+                })
+            {
+                // The runtime identifies an adapter by name, not by sensor index.
+                return false;
+            }
+            if machine.unified {
+                return g.backend == "metal" && machine.arch == "aarch64";
+            }
+            matches!(g.backend.as_str(), "cuda" | "vulkan")
+                && g.total
+                    .zip(g.free)
+                    .is_some_and(|(total, free)| total >= GIB && free <= total)
         })
         .max_by_key(|g| g.free.unwrap_or(0))
 }
@@ -114,11 +138,17 @@ impl Runtime {
                 .iter()
                 .find(|dir| {
                     let server = dir.join(crate::machine::program("llama-server"));
-                    server.is_file() && validate_runtime(dir, backend).is_ok()
+                    server.is_file() && runtime_candidate(dir, backend).is_ok()
                 })
                 .cloned()
         };
         let have = spec.installed || local.is_some();
+        // Acquisition refuses to replace a conflicting installation. Don't
+        // advertise a repair download if the destination is already occupied.
+        ensure!(
+            have || !lib.root.join("runtimes").join(&spec.id).try_exists()?,
+            "The installed runtime layout is incomplete."
+        );
         Ok(Self {
             id: spec.id,
             transfer: if have { 0 } else { spec.bytes },
@@ -149,6 +179,9 @@ fn choose(
     history: Vec<Run>,
     choices: &Choices,
 ) -> Result<Home> {
+    let mut runtimes = HashMap::new();
+    let needs = prerequisites::Windows::inspect(&machine);
+    let mut plans = Vec::with_capacity(cat.models.len());
     ensure!(
         [2048, 4096, 8192, 16384, 32768].contains(&choices.context),
         "Use a supported context length."
@@ -165,53 +198,86 @@ fn choose(
             "Choose the model before setting layers."
         );
     }
-    let gpu = adapter(&machine);
-    let backend = gpu.map_or("cpu", |g| g.backend.as_str());
-    let runtime = Runtime::resolve(lib, backend)?;
-    let mut candidates: Vec<_> = cat
-        .models
-        .iter()
-        .map(|model| {
-            let selected = choices.selected.as_deref() == Some(&model.id);
-            let prior = history
-                .iter()
-                .filter(|r| r.on(&machine) && r.for_variant(model) && r.depth == 0)
-                .max_by_key(|r| r.at)
-                .cloned();
-            let mut setup = placement(
-                &machine,
-                model,
-                choices,
-                if selected { choices.layers } else { None },
-            );
-            setup.last = prior;
-            setup.installed = lib.installed(model);
-            setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
+    for model in &cat.models {
+        let manual = if choices.layers == Some(0) || choices.selected.as_deref() == Some(&model.id)
+        {
+            choices.layers
+        } else {
+            None
+        };
+        let mut setup = placement(&machine, model, choices, manual);
+        setup.installed = lib.installed(model);
+        setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
+        let runtime = runtimes
+            .entry(setup.backend.clone())
+            .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok());
+        let issue = needs.missing(&setup, &machine);
+        if let Some(runtime) = runtime {
             setup.runtime_bytes = runtime.transfer;
-            setup.runtime_id = runtime.id.clone();
-            setup.local_runtime = runtime.local.clone();
+            setup.runtime_id.clone_from(&runtime.id);
+            setup.local_runtime.clone_from(&runtime.local);
             setup.disk_needed = setup.model_bytes + runtime.space + 64 * MIB;
-            if setup.blocked.is_none() {
-                match machine.disk_available {
-                    Some(space) if space < setup.disk_needed => setup.blocked = Some("disk".into()),
-                    None if setup.disk_needed > 64 * MIB => {
-                        setup.blocked = Some("diskUnknown".into())
-                    }
-                    _ => {}
-                }
+            check_disk(&mut setup, machine.disk_available);
+            if let Some(reason) = issue {
+                setup.blocked.get_or_insert_with(|| reason.into());
             }
+        } else {
             setup
+                .blocked
+                .get_or_insert_with(|| "runtimeUnavailable".into());
+        }
+        plans.push(setup);
+    }
+    select(machine, cat, history, choices, plans)
+}
+
+fn check_disk(s: &mut Setup, available: Option<u64>) {
+    if s.blocked.is_none() {
+        match available {
+            Some(space) if space < s.disk_needed => s.blocked = Some("disk".into()),
+            None if s.model_bytes != 0 || s.runtime_bytes != 0 => {
+                s.blocked = Some("diskUnknown".into())
+            }
+            _ => {}
+        }
+    }
+}
+
+fn select(
+    machine: Machine,
+    cat: &Catalog,
+    history: Vec<Run>,
+    choices: &Choices,
+    plans: Vec<Setup>,
+) -> Result<Home> {
+    let mut compact = HashMap::new();
+    for m in &cat.models {
+        compact
+            .entry(&m.source)
+            .and_modify(|b: &mut u64| *b = (*b).min(m.bytes()))
+            .or_insert(m.bytes());
+    }
+    let evidence = evidence::Archive::new(&history, &machine);
+    let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
+    let mut measured = 0;
+    let candidates = plans.into_iter().map(|mut s| {
+        let record = evidence.for_setup(&mut s, &machine.apps);
+        measured += usize::from(s.last.is_some());
+        let compact = compact[&s.model.source] == s.model.bytes();
+        evidence::Candidate::new(s, record, compact, &machine)
+    });
+    let setup = candidates
+        .filter(|c| {
+            choices
+                .selected
+                .as_deref()
+                .map_or(c.setup.model.family == "chat", |selected| {
+                    selected == c.setup.model.id
+                })
         })
-        .collect();
-    let fits = candidates.iter().filter(|s| s.blocked.is_none()).count();
-    let measured = candidates.iter().filter(|s| s.last.is_some()).count();
-    candidates.sort_by_key(|s| std::cmp::Reverse(rank(s, choices)));
-    let idx = choices
-        .selected
-        .as_ref()
-        .and_then(|id| candidates.iter().position(|s| s.model.id == *id))
-        .unwrap_or(0);
-    let setup = candidates.remove(idx);
+        .max_by(|a, b| a.compare(b, &choices.priority))
+        .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?
+        .setup;
     Ok(Home {
         machine,
         setup,
@@ -224,66 +290,12 @@ fn choose(
     })
 }
 
-// This orders experiments, never claims a quality score. Prefer a known usable artifact and
-// hardware placement. For otherwise equal unknowns, choose a predictable first download.
-fn rank(s: &Setup, c: &Choices) -> (bool, bool, bool, bool, bool, i64, i64) {
-    let known_bad = s
-        .last
-        .as_ref()
-        .is_some_and(|r| r.decode < 4.0 || r.checks.iter().any(|t| !t.passed));
-    let passed = s
-        .last
-        .as_ref()
-        .is_some_and(|r| !r.checks.is_empty() && r.checks.iter().all(|t| t.passed));
-    let full = s.gpu.is_none() || s.layers > s.model.layers;
-    let target = match c.priority {
-        Priority::Speed | Priority::Quiet => {
-            if s.gpu.is_some() {
-                2600
-            } else {
-                850
-            }
-        }
-        Priority::Balanced => {
-            if s.gpu.is_some() {
-                5400
-            } else {
-                2300
-            }
-        }
-        Priority::Quality => {
-            if s.gpu.is_some() {
-                9000
-            } else {
-                4600
-            }
-        }
-    };
-    let mib = (s.model.bytes() / MIB) as i64;
-    let measured = s
-        .last
-        .as_ref()
-        .map(|r| (r.decode.min(500.0) * 10.0) as i64)
-        .unwrap_or(0);
-    let preferred = match c.priority {
-        Priority::Speed if measured > 0 => measured,
-        Priority::Balanced if s.installed && s.last.is_some() => 10000 + measured,
-        _ => -(mib - target).abs(),
-    };
-    (
-        s.blocked.is_none(),
-        !known_bad,
-        passed,
-        full,
-        s.model.family == "chat",
-        preferred,
-        -mib,
-    )
-}
-
 pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32>) -> Setup {
-    let gpu = adapter(machine);
-    let backend = gpu.map_or("cpu", |g| g.backend.as_str());
+    let candidate = if manual == Some(0) {
+        None
+    } else {
+        adapter(machine)
+    };
     let threads = match c.priority {
         Priority::Quiet => machine.threads.div_ceil(4).clamp(1, 4),
         _ => machine.threads.div_ceil(2).clamp(1, 12),
@@ -296,13 +308,13 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         (machine.ram_total / 8).clamp(512 * MIB, 2 * GIB)
     };
     let reserve_gpu = if c.reserve { 2 * GIB } else { 768 * MIB };
-    let overhead = if gpu.is_some() { 768 * MIB } else { 512 * MIB };
-    let budget = gpu
+    let gpu_overhead = 768 * MIB;
+    let budget = candidate
         .and_then(|g| g.free)
         .unwrap_or_default()
-        .saturating_sub(reserve_gpu + overhead + kv);
+        .saturating_sub(reserve_gpu + gpu_overhead + kv);
     let max = v.layers + 1;
-    let auto = if gpu.is_none() {
+    let auto = if candidate.is_none() {
         0
     } else if machine.unified || weights <= budget {
         max
@@ -310,32 +322,35 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         ((budget * u64::from(max) / weights) as u32).min(v.layers)
     };
     let layers = manual.unwrap_or(auto).min(max);
-    // Per-layer sizes vary. This linear estimate is conservative about the KV cache but
-    // does not model the working set of mmap'd experts. Runtime logs are authoritative.
-    let placed = if gpu.is_some() {
-        weights * u64::from(layers) / u64::from(max)
+    let gpu = candidate.filter(|_| layers > 0);
+    let backend = gpu.map_or("cpu", |g| g.backend.as_str());
+    // Per-layer sizes vary. Reserve the entire KV estimate once. Count
+    // all experts as resident until a measured working set is available.
+    let placed = weights * u64::from(layers) / u64::from(max);
+    let (gpu_needed, ram_needed) = if layers == 0 {
+        (0, weights + kv + 512 * MIB)
+    } else if machine.unified {
+        (0, weights + kv + gpu_overhead)
     } else {
-        0
+        (placed + kv + gpu_overhead, weights - placed + 384 * MIB)
     };
-    let (gpu_needed, ram_needed) = if machine.unified || layers == 0 {
-        (0, weights + kv + overhead)
-    } else {
-        (placed + kv + overhead, weights - placed + 384 * MIB)
-    };
+    let available = machine
+        .ram_available
+        .filter(|&n| n <= machine.ram_total && machine.ram_total > 0);
     let blocked = if layers > 0 && gpu.is_none() {
         Some("gpuUnknown")
     } else if gpu_needed > 0 && gpu_needed + reserve_gpu > gpu.and_then(|g| g.free).unwrap_or(0) {
         Some("gpu")
-    } else if machine.ram_available.is_none() {
-        Some("memoryUnknown")
-    } else if ram_needed + reserve_ram > machine.ram_available.unwrap_or_default() {
-        Some("memory")
     } else {
-        None
+        match available {
+            None => Some("memoryUnknown"),
+            Some(n) if ram_needed + reserve_ram > n => Some("memory"),
+            _ => None,
+        }
     };
     Setup {
         model: v.clone(),
-        backend: backend.to_owned(),
+        backend: backend.into(),
         gpu: gpu.map(|g| g.name.clone()),
         layers,
         cpu_experts: 0,
@@ -349,10 +364,12 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         disk_needed: 0,
         gpu_needed,
         ram_needed,
-        reserve_gpu,
+        reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },
         reserve_ram,
         blocked: blocked.map(str::to_owned),
         last: None,
+        failed_checks: false,
+        check_run_id: None,
         local_runtime: None,
     }
 }

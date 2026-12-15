@@ -80,7 +80,7 @@ impl Library {
         Self::from_dirs(root, dirs, &bases, catalog)
     }
 
-    fn from_dirs(
+    pub(crate) fn from_dirs(
         root: &Path,
         mut dirs: Vec<PathBuf>,
         caches: &[PathBuf],

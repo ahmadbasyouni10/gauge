@@ -1,0 +1,473 @@
+//! Synthetic snapshots only. No driver calls, downloads or model launches.
+use super::*;
+use serde_json::json;
+
+fn machine(ram: u64, available: u64) -> Machine {
+    Machine {
+        platform: "linux".into(),
+        arch: "x86_64".into(),
+        at: 100,
+        cpu: "Fixture CPU".into(),
+        threads: 16,
+        gpus: vec![],
+        unified: false,
+        ram_total: ram * GIB,
+        ram_available: Some(available * GIB),
+        disk_available: Some(128 * GIB),
+        apps: vec![],
+        busy: false,
+    }
+}
+
+fn card(name: &str, backend: &str, index: u32, total: u64, free: u64) -> Gpu {
+    serde_json::from_value(json!({
+        "name":name,"backend":backend,"vendor":"fixture","index":index,
+        "total": total*GIB, "free": free*GIB
+    }))
+    .unwrap()
+}
+
+fn desktop() -> Machine {
+    let mut host = machine(32, 17);
+    host.gpus = vec![
+        card("Discrete", "cuda", 0, 12, 10),
+        card("Integrated", "vulkan", 1, 1, 0),
+    ];
+    host
+}
+
+fn catalog() -> Catalog {
+    Catalog::bundled().unwrap()
+}
+
+fn model(id: &str) -> Variant {
+    catalog().get(id).unwrap().clone()
+}
+
+fn auto(m: &Machine, id: &str) -> Setup {
+    let mut s = placement(m, &model(id), &Choices::default(), None);
+    s.runtime_id = "fixture".into();
+    s
+}
+
+fn run(s: &Setup, at: u64, speed: f64, verdict: Option<bool>) -> Run {
+    serde_json::from_value(json!({
+        "id":format!("test-{at}"), "at":at,
+        "identity":s.model.identity(), "title":s.model.title, "quant":s.model.quant,
+        "method":"llama-server · writing v1", "build":s.runtime_id,
+        "cpu":"Fixture CPU", "gpu":s.gpu.clone().unwrap_or_default(), "backend":s.backend,
+        "threads":s.threads, "layers":s.layers, "cpuExperts":s.cpu_experts,
+        "cache":s.cache, "context":s.context, "depth":0, "prompt":45, "output":128,
+        "repeats":1, "prefill":100., "decode":speed, "apps":[],
+        "checks": verdict.into_iter().map(|passed|json!({
+            "name":"fixture", "passed":passed, "detail":""
+        })).collect::<Vec<_>>()
+    }))
+    .unwrap()
+}
+
+fn pick(m: Machine, setups: Vec<Setup>, history: Vec<Run>, p: Priority) -> Home {
+    let cat = Catalog {
+        as_of: "2026-01-01T00:00:00Z".into(),
+        models: setups.iter().map(|s| s.model.clone()).collect(),
+    };
+    select(
+        m,
+        &cat,
+        history,
+        &Choices {
+            priority: p,
+            ..Choices::default()
+        },
+        setups,
+    )
+    .unwrap()
+}
+
+#[test]
+fn opaque_gpu_memory_and_ambiguous_cards_never_become_a_pool() {
+    let mut m = desktop();
+    let mut second = card("Second", "vulkan", 2, 24, 8);
+    m.gpus.push(second.clone());
+    let s = auto(&m, "q35-9");
+    assert_eq!(s.gpu.as_deref(), Some("Discrete"));
+    assert_eq!(s.layers, s.model.layers + 1);
+    assert!(auto(&m, "q3-coder").layers < model("q3-coder").layers);
+    second.free = None;
+    m.gpus = vec![second];
+    assert_eq!(auto(&m, "q35-9").backend, "cpu");
+    m.gpus = vec![
+        card("Same", "cuda", 2, 12, 11),
+        card("SAME", "cuda", 3, 12, 8),
+    ];
+    assert!(adapter(&m).is_none());
+    let manual = placement(&m, &model("q35-9"), &Choices::default(), Some(1));
+    assert_eq!(manual.blocked.as_deref(), Some("gpuUnknown"));
+}
+
+#[test]
+fn amd_is_eligible_with_usable_memory_but_no_thermometer() {
+    let mut m = machine(16, 11);
+    m.gpus.push(card("AMD Radeon", "vulkan", 0, 8, 7));
+    let s = auto(&m, "q35-4");
+    assert_eq!(s.backend, "vulkan");
+    assert_eq!(s.blocked, None);
+    assert!(s.gpu_needed + s.reserve_gpu <= 7 * GIB);
+    let larger = model("q35-9");
+    let boundary = larger.bytes() + larger.kv_bytes * 4096 + 1536 * MIB;
+    m.gpus[0].free = Some(boundary);
+    let full = auto(&m, "q35-9");
+    assert_eq!(full.layers, larger.layers + 1);
+    assert_eq!(full.blocked, None);
+    m.gpus[0].free = Some(boundary - 1);
+    assert_eq!(
+        placement(&m, &larger, &Choices::default(), Some(larger.layers + 1))
+            .blocked
+            .as_deref(),
+        Some("gpu")
+    );
+    let smaller_budget = Choices {
+        reserve: true,
+        ..Choices::default()
+    };
+    let reserved = placement(&m, &larger, &smaller_budget, None);
+    assert!(reserved.layers < auto(&m, "q35-9").layers);
+    assert_eq!(reserved.reserve_ram, 3 * GIB);
+}
+
+#[test]
+fn unified_memory_is_charged_once_on_both_large_and_small_macs() {
+    for (total, free) in [(8, 4), (128, 96)] {
+        let mut m = machine(total, free);
+        m.platform = "macos".into();
+        m.arch = "aarch64".into();
+        m.unified = true;
+        let mut gpu = card("Apple", "metal", 0, 0, 0);
+        gpu.free = None;
+        gpu.total = None;
+        m.gpus.push(gpu);
+        let s = auto(&m, "q35-9");
+        assert_eq!(s.backend, "metal");
+        assert_eq!((s.gpu_needed, s.reserve_gpu), (0, 0));
+        assert_eq!(
+            s.ram_needed,
+            s.model.bytes() + s.model.kv_bytes * u64::from(s.context) + 768 * MIB
+        );
+        assert_eq!(s.blocked.is_none(), total == 128);
+        let candidate = pick(
+            m.clone(),
+            vec![auto(&m, "q35-2"), s],
+            vec![],
+            Priority::Balanced,
+        );
+        assert!(candidate.setup.blocked.is_none());
+        assert!(candidate.setup.ram_needed + candidate.setup.reserve_ram <= free * GIB);
+    }
+}
+
+#[test]
+fn changes_in_context_consume_the_cache_estimate() {
+    let m = desktop();
+    let v = model("q35-9");
+    let long = Choices {
+        context: 32768,
+        ..Choices::default()
+    };
+    let short = auto(&m, "q35-9");
+    let long = placement(&m, &v, &long, None);
+    assert_eq!(short.layers, long.layers);
+    assert_eq!(
+        long.gpu_needed - short.gpu_needed,
+        v.kv_bytes * (32768 - 4096)
+    );
+    let mut m = machine(8, 2);
+    assert_eq!(auto(&m, "q35-9").blocked.as_deref(), Some("memory"));
+    m.ram_available = None;
+    assert_eq!(auto(&m, "q35-9").blocked.as_deref(), Some("memoryUnknown"));
+}
+
+#[test]
+fn manual_zero_means_processor_only_even_with_a_known_gpu() {
+    let dir = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let lib = Library::from_dirs(dir.path(), vec![], &[], &cat);
+    let opts = Choices {
+        selected: Some("q25-05".into()),
+        layers: Some(0),
+        ..Choices::default()
+    };
+    let s = choose(desktop(), &cat, &lib, vec![], &opts).unwrap().setup;
+    let cpu = runtime_plan(dir.path(), "cpu").unwrap();
+    assert_eq!(s.gpu, None);
+    assert_eq!(s.backend, "cpu");
+    assert_eq!(s.runtime_id, cpu.id);
+    assert_eq!(s.runtime_bytes, cpu.bytes);
+    assert_eq!(s.gpu_needed, 0);
+    assert_eq!(s.blocked, None);
+    let mut invalid = opts.clone();
+    invalid.layers = Some(200);
+    assert!(choose(desktop(), &cat, &lib, vec![], &invalid).is_err());
+    invalid = opts;
+    invalid.selected = None;
+    assert!(choose(desktop(), &cat, &lib, vec![], &invalid).is_err());
+}
+
+#[test]
+fn system_prerequisites_never_load_a_dll_or_require_a_gpu_for_cpu() {
+    use super::prerequisites::Windows;
+    let mut m = desktop();
+    let gpu = auto(&m, "q35-9");
+    let cpu = placement(&m, &gpu.model, &Choices::default(), Some(0));
+    let no_drivers = Windows::probe("x86_64", |file| file.contains("140"));
+    assert_eq!(no_drivers.missing(&cpu, &m), None);
+    assert_eq!(no_drivers.missing(&gpu, &m), Some("cudaDriver"));
+    m.gpus[0].driver = Some("601.23".into());
+    assert_eq!(no_drivers.missing(&gpu, &m), None);
+    m.gpus[0].backend = "vulkan".into();
+    assert_eq!(
+        no_drivers.missing(&auto(&m, "q35-9"), &m),
+        Some("vulkanDriver")
+    );
+    let old_vc = Windows::probe("x86_64", |file| file != "vcruntime140_1.dll");
+    assert_eq!(old_vc.missing(&cpu, &m), Some("vcRuntime"));
+    let arm = Windows::probe("aarch64", |file| file != "vcruntime140_1.dll");
+    assert_eq!(arm.missing(&cpu, &m), None);
+}
+
+#[test]
+fn unknown_disk_blocks_transfers_and_full_disk_blocks_new_writes() {
+    let mut s = auto(&desktop(), "q35-9");
+    s.disk_needed = s.model_bytes + 64 * MIB;
+    check_disk(&mut s, None);
+    assert_eq!(s.blocked.as_deref(), Some("diskUnknown"));
+    s.blocked = None;
+    let too_little = s.disk_needed - 1;
+    check_disk(&mut s, Some(too_little));
+    assert_eq!(s.blocked.as_deref(), Some("disk"));
+    s.blocked = None;
+    s.model_bytes = 0;
+    s.runtime_bytes = 1;
+    check_disk(&mut s, None);
+    assert_eq!(s.blocked.as_deref(), Some("diskUnknown"));
+    s.blocked = None;
+    s.runtime_bytes = 0;
+    s.disk_needed = 64 * MIB;
+    check_disk(&mut s, None);
+    assert_eq!(s.blocked, None);
+    check_disk(&mut s, Some(0));
+    assert_eq!(s.blocked.as_deref(), Some("disk"));
+}
+
+#[test]
+fn game_hint_is_preserved_even_when_the_model_fits() {
+    let mut m = desktop();
+    m.apps = vec!["game".into()];
+    m.busy = true;
+    let h = pick(
+        m.clone(),
+        vec![auto(&m, "q35-4")],
+        vec![],
+        Priority::Balanced,
+    );
+    assert!(h.machine.busy);
+    assert_eq!(h.fits, 1);
+    assert_eq!(h.machine.apps, vec!["game"]);
+}
+
+#[test]
+fn one_prior_measurement_does_not_transfer_to_another_file_or_machine() {
+    let m = desktop();
+    let mut installed = auto(&m, "q35-9");
+    installed.installed = true;
+    installed.model_bytes = 0;
+    let mut legacy = run(&installed, 1, 52.44, None);
+    legacy.layers = 99;
+    legacy.cache = "q8_0".into();
+    legacy.context = None;
+    legacy.method = "llama-bench".into();
+    let mut different = legacy.clone();
+    different.cpu = "Different CPU".into();
+    different.at = 2;
+    let mut deep = legacy.clone();
+    deep.depth = 1024;
+    deep.at = 3;
+    let h = pick(
+        m.clone(),
+        vec![
+            auto(&m, "q35-9-q5_k_m"),
+            installed.clone(),
+            auto(&m, "q35-4"),
+        ],
+        vec![legacy.clone(), different, deep],
+        Priority::Balanced,
+    );
+    assert_eq!(h.measured, 1);
+    assert_eq!(h.setup.model.id, "q35-9");
+    assert_eq!(h.setup.last.unwrap().at, 1);
+    let small = auto(&m, "q35-4");
+    let previous = run(&small, 2, 11.0, None);
+    let speed = pick(
+        m,
+        vec![installed, small],
+        vec![legacy, previous],
+        Priority::Speed,
+    );
+    assert_eq!(speed.setup.model.id, "q35-4");
+}
+
+#[test]
+fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
+    let m = desktop();
+    let mut big = auto(&m, "q35-9");
+    big.installed = true;
+    let small = auto(&m, "q35-4");
+    let bad = vec![run(&big, 1, 99.0, Some(false)), run(&big, 2, 101.0, None)];
+    for p in [Priority::Balanced, Priority::Quality, Priority::Speed] {
+        let h = pick(m.clone(), vec![big.clone(), small.clone()], bad.clone(), p);
+        assert_eq!(h.setup.model.id, "q35-4");
+    }
+    let rejected = pick(
+        m.clone(),
+        vec![big.clone()],
+        bad.clone(),
+        Priority::Balanced,
+    );
+    assert!(rejected.setup.failed_checks);
+    assert_eq!(rejected.setup.check_run_id.as_deref(), Some("test-1"));
+    assert!(rejected.setup.blocked.is_none());
+    let mut fixed = bad;
+    fixed.push(run(&big, 3, 8.2, Some(true)));
+    let h = pick(m, vec![big, small], fixed, Priority::Balanced);
+    assert_eq!(h.setup.model.id, "q35-9");
+    assert!(!h.setup.failed_checks);
+    assert_eq!(h.setup.check_run_id.as_deref(), Some("test-3"));
+}
+
+#[test]
+fn auto_uses_the_requested_workload_and_respects_preferences() {
+    let m = desktop();
+    let mut medium = auto(&m, "q35-4");
+    medium.installed = true;
+    let mut coding = auto(&m, "q25-coder");
+    coding.installed = true;
+    let heap = vec![
+        auto(&m, "q35-2"),
+        medium.clone(),
+        auto(&m, "q35-9"),
+        coding.clone(),
+    ];
+    let rows = vec![run(&coding, 2, 99., Some(true))];
+    let select = |p| {
+        pick(m.clone(), heap.clone(), rows.clone(), p)
+            .setup
+            .model
+            .id
+    };
+    assert_eq!(select(Priority::Balanced), "q35-4");
+    assert_eq!(select(Priority::Quiet), "q35-2");
+    assert_eq!(select(Priority::Quality), "q35-9");
+    let quiet = placement(
+        &m,
+        &medium.model,
+        &Choices {
+            priority: Priority::Quiet,
+            ..Choices::default()
+        },
+        None,
+    );
+    assert!(quiet.threads < medium.threads);
+    let mut speeds = rows;
+    speeds.push(run(&medium, 1, 46., None));
+    assert_eq!(
+        pick(m, heap, speeds, Priority::Speed).setup.model.id,
+        "q35-4"
+    );
+}
+
+#[test]
+fn a_different_harness_cannot_overwrite_the_chat_recommendation() {
+    let mut m = desktop();
+    m.apps = vec!["browser".into()];
+    let big = auto(&m, "q35-9");
+    let small = auto(&m, "q35-2");
+    let mut chat = run(&big, 1, 39., None);
+    chat.apps = m.apps.clone();
+    let mut agent = run(&big, 2, 60., Some(false));
+    agent.method = "fixture-coding-harness".into();
+    let other_load = run(&small, 3, 95., None);
+    let h = pick(
+        m,
+        vec![big, small],
+        vec![chat, agent, other_load],
+        Priority::Speed,
+    );
+    assert_eq!(h.setup.model.id, "q35-9");
+    assert_eq!(h.setup.last.unwrap().at, 1);
+    assert!(!h.setup.failed_checks);
+    assert!(h.setup.check_run_id.is_none());
+}
+
+#[test]
+fn previous_settings_are_visible_without_reusing_their_checks() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let mut runs = vec![run(&file, 1, 55., Some(false)); 7];
+    runs[0].build.push_str("-other");
+    runs[1].cache = "q8_0".into();
+    runs[2].context = Some(8192);
+    runs[3].threads = 1;
+    runs[4].layers = 0;
+    runs[5].cpu_experts = Some(3);
+    runs[6].backend = "vulkan".into();
+    for mismatched in runs {
+        let h = pick(
+            m.clone(),
+            vec![file.clone()],
+            vec![mismatched],
+            Priority::Balanced,
+        );
+        assert!(h.setup.last.is_some());
+        assert!(h.setup.check_run_id.is_none());
+        assert!(!h.setup.failed_checks);
+    }
+}
+
+#[test]
+fn a_first_automatic_download_depends_on_capacity_and_the_catalog() {
+    let m = desktop();
+    let options = vec![
+        auto(&m, "q35-9-q5_k_m"),
+        auto(&m, "q35-4"),
+        auto(&m, "q35-9"),
+    ];
+    let best = pick(m.clone(), options, vec![], Priority::Balanced);
+    assert_eq!(best.setup.model.id, "q35-9");
+    let mut smaller = m;
+    smaller.gpus[0].free = Some(5 * GIB);
+    let options = vec![auto(&smaller, "q35-9"), auto(&smaller, "q35-4")];
+    let best = pick(smaller, options, vec![], Priority::Balanced);
+    assert_eq!(best.setup.model.id, "q35-4");
+    let laptop = machine(8, 4);
+    let options = vec![auto(&laptop, "q35-4"), auto(&laptop, "q35-08")];
+    let best = pick(laptop, options, vec![], Priority::Balanced);
+    assert_eq!(best.setup.backend, "cpu");
+    assert_eq!(best.setup.model.id, "q35-08");
+}
+
+#[test]
+fn an_occupied_runtime_folder_cannot_authorize_a_replacement_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let cpu = runtime_plan(dir.path(), "cpu").unwrap();
+    let conflicting = dir.path().join("runtimes").join(cpu.id);
+    std::fs::create_dir_all(&conflicting).unwrap();
+    std::fs::write(conflicting.join("other"), b"leave it alone").unwrap();
+    let lib = Library::from_dirs(dir.path(), vec![], &[], &cat);
+    let h = choose(machine(32, 24), &cat, &lib, vec![], &Choices::default()).unwrap();
+    assert_eq!(h.setup.blocked.as_deref(), Some("runtimeUnavailable"));
+    assert_eq!(h.fits, 0);
+    assert_eq!(
+        std::fs::read(conflicting.join("other")).unwrap(),
+        b"leave it alone"
+    );
+}

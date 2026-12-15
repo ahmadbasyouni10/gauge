@@ -73,6 +73,14 @@ pub fn runtime_storage_bytes(backend: &str) -> Result<u64> {
     Ok(bundle.bytes() + bundle.expanded)
 }
 
+/// Match only an external folder's layout while quoting a transfer. This avoids
+/// rereading large libraries for each preference change. Never execute a candidate
+/// without a fresh validate_runtime check of every digest.
+pub fn runtime_candidate(dir: &Path, backend: &str) -> Result<()> {
+    let bundle = select(OS, ARCH, backend)?;
+    inspect(bundle, dir, true, None)
+}
+
 /// Verify a pre-existing release, including its libraries, without launching it.
 /// Only passive data files and model shard folders are allowed beside the runtime.
 pub fn validate_runtime(dir: &Path, backend: &str) -> Result<()> {
