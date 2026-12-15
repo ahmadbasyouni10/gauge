@@ -15,6 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 
 mod coding;
 mod display;
+mod explore;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Smoke {
@@ -155,7 +156,7 @@ async fn choose_folder(
         };
         let path = folder.into_path().map_err(|_| "Choose a local folder.")?;
         let mut db = History::open(&profile).map_err(|e| e.to_string())?;
-        let catalog = Catalog::bundled().map_err(|e| e.to_string())?;
+        let catalog = db.catalog().map_err(|e| e.to_string())?;
         match source {
             Folder::Results => db
                 .import(&path, &catalog)
@@ -326,8 +327,13 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
+        .manage(explore::Updates::default())
         .invoke_handler(tauri::generate_handler![
             home,
+            explore::browse,
+            explore::reserve_refresh,
+            explore::cancel_refresh,
+            explore::open_source,
             sample,
             start,
             status,
@@ -365,6 +371,7 @@ fn main() {
             ) {
                 let state = window.state::<Desktop>();
                 state.access.close();
+                window.state::<explore::Updates>().close();
                 state.worker.stop();
                 if state.smoke != Smoke::Off
                     && let tauri::WindowEvent::CloseRequested { api, .. } = event
