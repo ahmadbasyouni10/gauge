@@ -108,7 +108,25 @@ export interface Setup {
   last: Run | null
 }
 
+export interface Point {
+  gpuNeeded: number
+  ramNeeded: number
+  reserveGpu: number
+  reserveRam: number
+  blocked: string | null
+  measurement: string | null
+}
+
+export interface Projection {
+  gpu: string | null
+  backend: string | null
+  auto: number
+  points: Point[]
+  files: {id: string, title: string, quant: string, bytes: number}[]
+}
+
 export interface Home {
+  projection: Projection
   machine: Machine
   choices: Choices
   setup: Setup

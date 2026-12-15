@@ -471,3 +471,69 @@ fn an_occupied_runtime_folder_cannot_authorize_a_replacement_download() {
         b"leave it alone"
     );
 }
+
+#[test]
+fn a_more_recent_partial_split_does_not_hide_the_matching_chat_or_speed() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let exact = run(&file, 1, 51., None);
+    let mut other = run(&file, 2, 13., None);
+    other.layers = 12;
+    let mut busy = run(&file, 3, 19., None);
+    busy.apps.push("game".into());
+    let h = pick(m, vec![file], vec![exact, other, busy], Priority::Balanced);
+    assert_eq!(h.setup.last.unwrap().at, 1);
+}
+
+#[test]
+fn the_slider_uses_the_execution_planner_and_only_matching_measurements() {
+    let m = desktop();
+    let file = auto(&m, "q4-35");
+    let mut cpu = placement(&m, &file.model, &Choices::default(), Some(0));
+    cpu.runtime_id = gauge_acquire::runtime_id("cpu").unwrap().to_owned();
+    let mut wrong = run(&cpu, 2, 17., None);
+    wrong.context = Some(8192);
+    let h = pick(
+        m.clone(),
+        vec![file.clone()],
+        vec![run(&cpu, 1, 9., None), wrong],
+        Priority::Balanced,
+    );
+    assert_eq!(h.projection.auto, file.layers);
+    assert_eq!(
+        h.projection.points[0].measurement.as_deref(),
+        Some("test-1")
+    );
+    assert_eq!(h.projection.points.len(), (file.model.layers + 2) as usize);
+    for (i, p) in h.projection.points.into_iter().enumerate() {
+        let s = placement(&m, &file.model, &Choices::default(), Some(i as u32));
+        assert_eq!(
+            (
+                p.gpu_needed,
+                p.ram_needed,
+                p.reserve_gpu,
+                p.reserve_ram,
+                p.blocked
+            ),
+            (
+                s.gpu_needed,
+                s.ram_needed,
+                s.reserve_gpu,
+                s.reserve_ram,
+                s.blocked
+            )
+        );
+        if i > 0 {
+            assert!(p.measurement.is_none());
+        }
+    }
+    let laptop = machine(16, 9);
+    let h = pick(
+        laptop.clone(),
+        vec![auto(&laptop, "q35-4")],
+        vec![],
+        Priority::Balanced,
+    );
+    assert_eq!(h.projection.points.len(), 1);
+    assert_eq!(h.projection.gpu, None);
+}

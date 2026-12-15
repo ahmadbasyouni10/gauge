@@ -15,6 +15,8 @@ use std::{
 
 mod evidence;
 mod prerequisites;
+mod projection;
+pub use projection::Projection;
 #[cfg(test)]
 mod tests;
 
@@ -93,6 +95,7 @@ pub struct Home {
     pub measured: usize,
     pub catalog_date: String,
     pub history: Vec<Run>,
+    pub projection: Projection,
 }
 
 pub fn adapter(machine: &Machine) -> Option<&Gpu> {
@@ -279,6 +282,7 @@ fn select(
         .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?
         .setup;
     Ok(Home {
+        projection: Projection::new(&machine, cat, choices, &setup.model, &evidence),
         machine,
         setup,
         choices: choices.clone(),
@@ -319,7 +323,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
     } else if machine.unified || weights <= budget {
         max
     } else {
-        ((budget * u64::from(max) / weights) as u32).min(v.layers)
+        ((u128::from(budget) * u128::from(max) / u128::from(weights)) as u32).min(v.layers)
     };
     let layers = manual.unwrap_or(auto).min(max);
     let gpu = candidate.filter(|_| layers > 0);

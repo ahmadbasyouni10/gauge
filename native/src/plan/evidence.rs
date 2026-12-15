@@ -23,17 +23,27 @@ impl<'a> Archive<'a> {
         index
     }
 
+    pub(super) fn latest(&self, setup: &Setup, apps: &[String]) -> Option<&'a Run> {
+        self.0
+            .get(setup.model.identity().as_str())?
+            .iter()
+            .copied()
+            .filter(|r| r.apps == apps && same_setup(r, setup))
+            .max_by_key(|r| r.at)
+    }
+
     pub(super) fn for_setup(&self, s: &mut Setup, apps: &[String]) -> Evidence {
         let Some(runs) = self.0.get(s.model.identity().as_str()) else {
             return Evidence::default();
         };
         // A speed-only run must not erase a previous failure on the same setup.
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
-        let rate = matching
-            .clone()
-            .filter(|r| r.apps == apps)
-            .max_by_key(|r| r.at)
-            .map_or(0.0, |r| r.decode);
+        let exact = self.latest(s, apps);
+        let rate = exact.map_or(0.0, |r| r.decode);
+        let last = exact
+            .or_else(|| matching.clone().max_by_key(|r| r.at))
+            .or_else(|| runs.iter().copied().max_by_key(|r| r.at))
+            .cloned();
         let checks = match matching
             .filter(|r| !r.checks.is_empty())
             .max_by_key(|r| r.at)
@@ -49,9 +59,7 @@ impl<'a> Archive<'a> {
                 }
             }
         };
-        // Keep previous measurements visible even when the proposed cache,
-        // context, runtime or placement differs. Never compare that as a rate.
-        s.last = runs.iter().copied().max_by_key(|r| r.at).cloned();
+        s.last = last;
         Evidence { checks, rate }
     }
 }
