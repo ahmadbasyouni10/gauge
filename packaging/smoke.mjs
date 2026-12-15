@@ -5,16 +5,23 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkSavedTrial, installedBuild } from './installed-cpu.mjs'
 
 const [installed, mode = '--smoke', shortcut, launcher] = process.argv.slice(2)
 assert(installed && ['--smoke', '--smoke-explore', '--smoke-test'].includes(mode), 'Expected an installed app path and smoke mode')
 const windows = process.platform === 'win32'
 const explore = mode === '--smoke-explore'
 const trial = mode === '--smoke-test'
+const installedTrial = trial && process.env.GAUGE_INSTALLED_CPU_TEST === 'true'
 const automatic = trial && process.env.GAUGE_DEFAULT_TEST === 'true'
-const bundled = trial && process.env.GAUGE_CPU_SHA256
+const bundled = trial && windows && process.env.GAUGE_CPU_SHA256
 if (automatic) assert(bundled, 'The first-choice test requires the packaged CPU engine')
-assert(!trial || windows, 'The optional CPU download test is scoped to Windows')
+assert(!trial || windows || installedTrial, 'Use the manual installed CPU workflow for this host')
+const catalog = trial && JSON.parse(readFileSync(new URL('../native/data/models.json', import.meta.url), 'utf8'))
+const small = trial && catalog.models.find(m => m.id === 'q25-05')
+const expectedBuild = installedTrial
+  ? installedBuild(process.platform + '-' + process.arch, process.env, small, shortcut)
+  : bundled && 'b13171-win-static-' + bundled
 if (shortcut !== undefined) {
   assert(shortcut && windows && !explore && process.env.RUNNER_ENVIRONMENT === 'github-hosted',
     'Expected a Start menu shortcut on the disposable Windows runner')
@@ -71,18 +78,18 @@ assert(elapsed <= limit, 'Installed app exceeded its startup budget')
 const ready = Number(readFileSync(join(profile, 'first-offer-ms'), 'ascii')) - launchedAt
 assert(Number.isSafeInteger(ready) && ready >= 0 && ready <= 60_000 && ready <= elapsed + 100,
   'Expected a visible test action within 60 seconds in this launch')
-assert(statSync(join(profile, 'gauge.sqlite3')).size >= 512, 'GUI did not initialize SQLite')
+const database = join(profile, 'gauge.sqlite3')
+assert(statSync(database).size >= 512, 'GUI did not initialize SQLite')
 
 const runs = JSON.parse(launch(cli, 'history', 30_000))
 assert.equal(runs.length, trial ? 1 : 0, 'Unexpected number of measurements in the fresh profile')
+let proof
 if (trial) {
-  const catalog = JSON.parse(readFileSync(new URL('../native/data/models.json', import.meta.url), 'utf8'))
   const [run] = runs
-  const model = catalog.models.find(m => automatic
-    ? m.files.map(f => f.sha256).join('.') === run.identity : m.id === 'q25-05')
+  const model = automatic ? catalog.models.find(m => m.files.map(f => f.sha256).join('.') === run.identity) : small
   assert(model, 'The trial did not use the expected catalog file')
-  if (bundled) assert.equal(run.build, 'b13171-win-static-' + bundled)
-  if (automatic || shortcut) {
+  if (expectedBuild) assert.equal(run.build, expectedBuild)
+  if (automatic || shortcut || installedTrial) {
     let bytes = 0
     for (const file of model.files) {
       assert.equal(statSync(join(profile,'models',model.id,file.name)).size,file.bytes)
@@ -109,6 +116,14 @@ if (trial) {
     : run.decode >= 15 && run.firstMs != null && run.firstMs <= 2000 ? 'cooking' : 'simmering'
   assert.equal(run.verdict.grade, expected)
   if (passed < 3) assert.equal(run.verdict.reason, 'failed')
+  if (installedTrial) {
+    if (!windows) assert(statSync(join(profile, 'runtimes', expectedBuild, 'llama-server')).isFile())
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(database, { readOnly: true })
+    try { checkSavedTrial(db, run) } finally { db.close() }
+    proof = `q25-05 · ${model.files[0].bytes} bytes · ${expectedBuild} · CPU, 0 GPU layers · ` +
+      `${run.output} tokens · ${passed}/3 Quick checks passed · saved result (${expected})`
+  }
 } else if (explore) {
   for (const dir of ['models', 'runtimes']) {
     assert(!existsSync(join(profile, dir)), 'Offline Explore created a ' + dir + ' directory')
@@ -140,8 +155,8 @@ if (windows && mode === '--smoke' && process.env.GAUGE_CPU_SHA256) {
   }
 }
 
-const step = automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result'
-  : explore ? 'offline Explore selection and fresh Home quote' : 'first recommendation'
+const step = proof ?? (automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result'
+  : explore ? 'offline Explore selection and fresh Home quote' : 'first recommendation')
 const message = 'Installed ' + process.platform + ' ' + process.arch + (shortcut ? ' via Start menu' : '') + ' · ' + step +
   ', first offer in ' + ready + ' ms, launch through exit in ' + elapsed + ' ms'
 console.log(message)
