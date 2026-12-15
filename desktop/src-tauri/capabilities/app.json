@@ -3,6 +3,6 @@
   "description": "The bundled local main window can inspect and test catalog setups.",
   "windows": ["main"],
   "permissions": [
-    "allow-home", "allow-sample", "allow-start", "allow-status", "allow-stop", "allow-send", "allow-rendered", "allow-choose-folder", "allow-replay"
+    "allow-home", "allow-sample", "allow-start", "allow-status", "allow-stop", "allow-send", "allow-rendered", "allow-choose-folder", "allow-replay", "allow-simulate"
   ]
 }

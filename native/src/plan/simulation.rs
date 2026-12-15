@@ -1,6 +1,6 @@
 //! Local fixtures for the hidden machine inspector. No probes, history or downloads.
 use super::{Catalog, Choices, GIB, Gpu, Home, MIB, Machine, placement, select};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, bail};
 
 fn device(vendor: &str, name: &str, backend: &str, total: u64, free: u64) -> Gpu {
     Gpu {
@@ -83,22 +83,7 @@ fn fixture(profile: &str) -> Result<Machine> {
 pub fn simulate(profile: &str, choices: &Choices) -> Result<Home> {
     let m = fixture(profile)?;
     let catalog = Catalog::bundled()?;
-    ensure!(
-        [2048, 4096, 8192, 16384, 32768].contains(&choices.context),
-        "Use a supported context length."
-    );
-    if let Some(id) = &choices.selected {
-        let file = catalog.get(id)?;
-        ensure!(
-            choices.layers.is_none_or(|n| n <= file.layers + 1),
-            "The requested layer count is out of range."
-        );
-    } else {
-        ensure!(
-            choices.layers.is_none(),
-            "Choose the model before setting layers."
-        );
-    }
+    choices.validate(&catalog)?;
     let plans = catalog
         .models
         .iter()

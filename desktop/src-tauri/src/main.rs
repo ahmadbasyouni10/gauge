@@ -63,6 +63,11 @@ impl Measurement {
 }
 
 #[tauri::command]
+fn simulate(profile: String, choices: Choices) -> Result<Home, String> {
+    plan::simulate(&profile, &choices).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn replay(
     app: State<'_, Desktop>,
     id: String,
@@ -287,7 +292,8 @@ fn main() {
             send,
             rendered,
             choose_folder,
-            replay
+            replay,
+            simulate
         ])
         .setup(move |app| {
             if smoke != Smoke::Off {

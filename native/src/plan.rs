@@ -16,7 +16,9 @@ use std::{
 mod evidence;
 mod prerequisites;
 mod projection;
+mod simulation;
 pub use projection::Projection;
+pub use simulation::simulate;
 #[cfg(test)]
 mod tests;
 
@@ -52,6 +54,28 @@ impl Default for Choices {
             selected: None,
             layers: None,
         }
+    }
+}
+
+impl Choices {
+    fn validate(&self, cat: &Catalog) -> Result<()> {
+        ensure!(
+            [2048, 4096, 8192, 16384, 32768].contains(&self.context),
+            "Use a supported context length."
+        );
+        if let Some(id) = &self.selected {
+            let selected = cat.get(id)?;
+            ensure!(
+                self.layers.is_none_or(|n| n <= selected.layers + 1),
+                "The requested layer count is out of range."
+            );
+        } else {
+            ensure!(
+                self.layers.is_none(),
+                "Choose the model before setting layers."
+            );
+        }
+        Ok(())
     }
 }
 
@@ -185,22 +209,7 @@ fn choose(
     let mut runtimes = HashMap::new();
     let needs = prerequisites::Windows::inspect(&machine);
     let mut plans = Vec::with_capacity(cat.models.len());
-    ensure!(
-        [2048, 4096, 8192, 16384, 32768].contains(&choices.context),
-        "Use a supported context length."
-    );
-    if let Some(id) = &choices.selected {
-        let selected = cat.get(id)?;
-        ensure!(
-            choices.layers.is_none_or(|n| n <= selected.layers + 1),
-            "The requested layer count is out of range."
-        );
-    } else {
-        ensure!(
-            choices.layers.is_none(),
-            "Choose the model before setting layers."
-        );
-    }
+    choices.validate(cat)?;
     for model in &cat.models {
         let manual = if choices.layers == Some(0) || choices.selected.as_deref() == Some(&model.id)
         {

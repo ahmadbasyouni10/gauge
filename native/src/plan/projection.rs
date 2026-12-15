@@ -22,6 +22,8 @@ pub struct Point {
     pub reserve_ram: u64,
     pub blocked: Option<String>,
     pub measurement: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub previous: Vec<String>,
 }
 
 #[derive(Serialize, Debug)]
@@ -45,10 +47,13 @@ impl Projection {
         let points = (0..=max)
             .map(|layers| {
                 let mut s = placement(m, file, c, Some(layers));
-                let measurement = gauge_acquire::runtime_id(&s.backend).ok().and_then(|id| {
+                let mut runs = Vec::new();
+                if let Ok(id) = gauge_acquire::runtime_id(&s.backend) {
                     s.runtime_id = id.into();
-                    evidence.latest(&s, &m.apps).map(|r| r.id.clone())
-                });
+                    runs.extend(evidence.matches(&s, &m.apps));
+                    runs.sort_by_key(|r| r.at);
+                }
+                let measurement = runs.pop().map(|r| r.id.clone());
                 Point {
                     gpu_needed: s.gpu_needed,
                     ram_needed: s.ram_needed,
@@ -56,6 +61,7 @@ impl Projection {
                     reserve_ram: s.reserve_ram,
                     blocked: s.blocked,
                     measurement,
+                    previous: runs.into_iter().map(|r| r.id.clone()).collect(),
                 }
             })
             .collect();

@@ -23,13 +23,13 @@ impl<'a> Archive<'a> {
         index
     }
 
-    pub(super) fn latest(&self, setup: &Setup, apps: &[String]) -> Option<&'a Run> {
+    pub(super) fn matches(&self, setup: &Setup, apps: &[String]) -> impl Iterator<Item = &'a Run> {
         self.0
-            .get(setup.model.identity().as_str())?
-            .iter()
+            .get(setup.model.identity().as_str())
+            .into_iter()
+            .flatten()
             .copied()
-            .filter(|r| r.apps == apps && same_setup(r, setup))
-            .max_by_key(|r| r.at)
+            .filter(move |r| r.apps == apps && same_setup(r, setup))
     }
 
     pub(super) fn for_setup(&self, s: &mut Setup, apps: &[String]) -> Evidence {
@@ -38,7 +38,7 @@ impl<'a> Archive<'a> {
         };
         // A speed-only run must not erase a previous failure on the same setup.
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
-        let exact = self.latest(s, apps);
+        let exact = self.matches(s, apps).max_by_key(|r| r.at);
         let rate = exact.map_or(0.0, |r| r.decode);
         let last = exact
             .or_else(|| matching.clone().max_by_key(|r| r.at))
