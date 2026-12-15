@@ -20,3 +20,13 @@ A minimal Tauri WebView2 application passed local Windows IPC checks. Its execut
 - Silent account creation, remote hardware uploads, scheduled background clients and buying a domain are outside the install.
 - A benchmark attached to a cloud model, different artifact, or someone else's PC cannot be displayed as local evidence.
 - A prefilled community would need invented people. Only reviewed, explicitly shared receipts belong there.
+
+## When a result belongs on Home
+
+A previous speed reading is useful even when its cache format differs. Show the value for the same file on the same hardware and flag changes next to it. Require the same method, runtime, device, settings and file identity for repeating a timing estimate. A speed measurement does not imply any answer passed. Attach the ordered hash list, selected device, requested placement, runtime identifier and maximum transfer bytes to the user's action, then revalidate before acquiring anything.
+
+Bulk cache scanning across an entire disk would make the first minute and the privacy promise hard to defend. Search a bounded set of well-known caches and folders the user picks via [the native dialog](https://v2.tauri.app/plugin/dialog/). Verify contents even if sizes match. Never use a rediscovered runtime until the full release tree matches. Prefer one direct test and local chat over an always-running web server. Tests stop their server before saving. Chat stops on request, process exit or ten minutes without a message.
+
+## What a time estimate means
+
+First-use planning allowances are explicit assumptions. Budget 15 s for initialization, file size divided by 0.25 GiB/s for verification and loading, then 128 tokens at 15 tokens/s for a fully accelerated run or 3 tokens/s otherwise. Round up to a minute and show the assumptions on request. Download time is additional. A matching measured wall time replaces the allowance. These defaults cannot predict a slow disk or guarantee throughput.
