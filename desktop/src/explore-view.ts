@@ -4,7 +4,7 @@ import { grades } from './results.js'
 import { rigView } from './rigs.js'
 import type { Run } from './types.js'
 import { tests } from './prediction.js'
-import { age, day, days, list, pairs, purpose, purposes, sections, status, toolList, trend, views,
+import { age, appStatus, day, days, eligible, list, pairs, purpose, purposes, sections, status, toolList, trend, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -25,8 +25,12 @@ function why(data: Index, f: Filters) {
     case 'personal': return f.job === 'code' ? 'Best measured pair for repairs you’ll review. Check every change.' :
       purpose(f.job).check ? 'Files that fit and passed this one check here. Open one to see the other answers.' :
       `Files that fit and passed at least your ${tests[data.choices.level].title} chat checks here.`
-    case 'top': return f.job === 'code' ? 'Files with a passing attempt. Their best tools rank by repairs solved every round.' :
-      'Fastest local writing samples that passed the selected task with the same app categories open.'
+    case 'top': {
+      if (f.job === 'code') return 'Files with a passing attempt. Their best tools rank by repairs solved every round.'
+      const unchecked = data.rows.some(r => r.answer && appStatus(data,r.answer) === 'unreported' && eligible(data,r,f.job,true))
+      return 'Fastest local writing samples that passed the selected task with the same app categories open.' +
+        (unchecked ? ' Graphics driver versions weren’t available.' : '')
+    }
     case 'new': return `Original models released in the 90 days through ${day(data.families.asOf)}. One file per model.`
     case 'all': return data.rows.some(r=>r.setup.installed) ?
       'Files on this computer come first. Compare memory estimates and test results.' :
@@ -146,7 +150,9 @@ function empty(data: Index, f: Filters) {
   if (f.view === 'new') return none('No recent releases','There are no new models with a confirmed release date in this period.')
   if (f.job === 'code') return none('No match for repairs','Open the coding comparison to check failures, driver changes and memory limits.','Compare coding tools','comparison')
   const {check,level} = purpose(f.job)
-  if (f.view === 'top') return none('No comparable passes','This list needs a passing local test with the same settings and kinds of apps open.')
+  if (f.view === 'top') return none('No comparable passes',data.machine.unavailable || !data.machine.appsKnown ?
+    'Gauge couldn’t check which apps are open. Reopen Explore to try again.' :
+    'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
   const checked = data.rows.filter(r=>check ? r.answer?.checks.some(c=>c.name===check) : r.answer?.verdict)
   const fits = data.rows.filter(r=>!r.setup.blocked).length
   if (!fits) return none('No available setups', 'Open a file to see what it needs on this computer.')
