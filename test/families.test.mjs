@@ -7,9 +7,11 @@ const catalog = readData('families.json')
 const { models } = readData('models.json')
 const hosts = new Set([
   'arxiv.org',
+  'azure.microsoft.com',
   'blog.google',
   'github.com',
   'huggingface.co',
+  'mistral.ai',
   'qwenlm.github.io',
   'www.apache.org',
 ])
