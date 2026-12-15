@@ -26,10 +26,14 @@ function byClient(client: 'OpenCode' | 'Aider') {
 }
 
 function rerun() {
-  const counts = (model: string) => repairStudy.rows.filter(r=>r.model===model)
-    .map(r=>`${r.followupSolved} of ${r.followupAttempts} with ${r.client}`).join(' and ')
-  return `<p>On ${day(repairStudy.secondDate)} the 9B solved ${counts('Qwen3.5 9B')}.
-    The 35B solved ${counts('Qwen4 35B A3B')}. The second study added a third model,
+  const tools = ['OpenCode','Aider'].map(client => {
+    const counts = repairStudy.rows.filter(r=>r.client===client)
+      .map(r=>`${r.model} solved ${r.followupSolved} of ${r.followupAttempts}`)
+    return `<dt>${client}</dt><dd>${counts.map(n=>`<span>${n}</span>`).join(' ')}</dd>`
+  })
+  return `<h3>Attempts solved on ${day(repairStudy.secondDate)}</h3>
+    <dl>${tools.join('')}</dl>
+    <p>The second study added a third model,
     set placement per model and limited the server’s working memory. We can’t tell which change mattered.</p>`
 }
 
@@ -38,7 +42,7 @@ export function burntPile() {
     <h2 id="study-title" tabindex="-1">The Burnt Pile</h2>
     <p class="study-source">Project measurement · RTX 3060 12 GiB · <time>${day(repairStudy.firstDate)} UTC</time></p>
     <p class="study-result">Qwen3.5 9B wrote faster than Qwen4 35B.
-      It solved 0 of 10 attempts with each tool.</p>
+      The 9B solved <span>0 of 10</span> attempts with each tool.</p>
     <p>Each tool tried five JavaScript repairs twice per model.
       A fix had to pass every check, including the ones the tool couldn’t see.</p>
     <table>
@@ -52,7 +56,7 @@ export function burntPile() {
     </table>
     <p class="study-note">Writing speed counts tokens per second while the model replies. It leaves out time spent reading files and running tools.</p>
     <section>
-      <h3>One calendar, two fixes</h3>
+      <h3>One calendar, two approaches</h3>
       <p>The task was to merge overlapping meetings without changing the original list.
         With OpenCode, both models passed all three examples they could see.</p>
       <details>

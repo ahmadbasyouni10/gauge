@@ -114,7 +114,7 @@
 .study [scope=row] span { color: var(--muted); font-size: 12px; font-weight: 440; white-space: nowrap }
 .study thead th { color: var(--muted); padding-block: 8px }
 .study tbody { border-block: 1px solid var(--line) }
-.study time { white-space: nowrap }
+.study time, .study-result span { white-space: nowrap }
 .study .column-unit, .study .compact-tool { display: none }
 .study .study-note { font-size: 14px }
 .study h3 { margin: 24px 0 8px }
@@ -125,6 +125,7 @@
 .study details p { margin-bottom: 16px; font-size: 14px }
 .study dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin-bottom: 16px; font-size: 14px }
 .study dd { max-width: none; text-align: left }
+.study dd span { display: inline-block; margin-right: 16px }
 .study code { font: var(--mono); font-size: 14px; color: var(--ink) }
 @media (max-width: 1050px) {
   .rig-group .rig-day { order: 0; margin-left: 0 }

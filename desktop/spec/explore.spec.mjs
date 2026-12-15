@@ -374,8 +374,10 @@ test('a failed project setup is readable offline and never becomes a local run',
   await calendar.press('Enter')
   assert.match(await article.innerText(),/\[11, 13\], \[3, 5\], \[4, 7\]/)
   await article.locator('summary').last().press('Space')
-  assert.match(await article.innerText(),/9B solved 2 of 10 with OpenCode and 0 of 10 with Aider/)
-  assert.match(await article.innerText(),/35B solved 6 of 10 with OpenCode and 4 of 10 with Aider/)
+  assert.deepEqual(await article.locator('details').last().locator('dl > *').allTextContents(),[
+    'OpenCode','Qwen3.5 9B solved 2 of 10 Qwen4 35B A3B solved 6 of 10',
+    'Aider','Qwen3.5 9B solved 0 of 10 Qwen4 35B A3B solved 4 of 10',
+  ])
   await capture('burnt-pile-detail')
   for (const width of [960,801,800,610,550,414,360,320]) {
     if (width===960) await action('theme').click()
