@@ -52,8 +52,18 @@ export const supplemental = {
   'setup-details': { 'system-load': 'Memory to load the file' },
   'test-history-and-import': { thresholds: 'Results near the speed thresholds' },
   'saved-test': { 'review-record': 'Review a previously tested file' },
-  'download-and-verification': { 'interrupted-local-fixture': 'Review a saved copy after a network interruption' },
-  'test-in-progress': { 'job-checking-small-fixture': 'Checking JSON answers in a narrow window' },
+  'download-and-verification': {
+    'interrupted-local-fixture': 'Review a saved copy after a network interruption',
+    'interrupted-review-pending-fixture': 'A cost check replaces Retry while the local file is reviewed',
+  },
+  'session-recovery': {
+    'recovered-start-fixture': 'Reopened before loading',
+    'recovered-save-fixture': 'Reopened while the result is being saved',
+  },
+  'test-in-progress': {
+    'job-checking-small-fixture': 'Checking JSON answers in a narrow window',
+    'test-stop-pending-fixture': 'Stop while the launch request is still outstanding',
+  },
   'test-result': {
     finished: 'Writing sample complete',
     'clock-change': 'Tests dated out of order',

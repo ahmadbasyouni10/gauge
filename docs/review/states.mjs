@@ -184,7 +184,7 @@ export const screens = [
       offline: { shared: 'reconnected', note: 'Recovery checks the local process even without internet access.' },
       stale: { shared: 'test-status-lost-fixture', note: 'Gauge cannot rely on the last reported stage.' },
       error: { shared: 'transfer-no-retry-fixture', note: 'A confirmed failure replaces the uncertain session with a reason.' },
-      cancelled: { shared: 'test-stop-pending-fixture', note: 'A stop request still needs confirmation from the worker.' },
+      cancelled: { shot: 'recovered-stop-fixture', note: 'A stop request still needs confirmation from the worker.' },
       finished: { shared: 'chat-stopped-home-fixture', note: 'After confirmed shutdown, Home can offer another test.' },
     },
   },

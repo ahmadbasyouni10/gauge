@@ -416,6 +416,37 @@ test('a reload can stop a surviving chat even without the original window state'
   await close()
 })
 
+test('reopening during setup names the stage and waits for a save without offering Stop',async t=>{
+  const {page,action,close,capture} = await open(browser,{initial:{stage:'preflight',job:'chat'},manualClock:true})
+  t.after(close)
+  const heading = page.locator('main h1')
+  await action('end-session').waitFor()
+  assert.equal(await heading.innerText(),'Checking available memory')
+  assert.doesNotMatch(await page.locator('main').innerText(),/model is using memory/)
+  await capture('recovered-start-fixture')
+  const stage = async (job,value)=>{
+    await page.evaluate(([job,stage])=>{window.stage={stage,job}},[job,value])
+    await page.clock.fastForward(2050)
+  }
+  await stage('chat','ready')
+  assert.equal(await heading.innerText(),'Local chat is still running')
+  await stage('chat','stopping')
+  assert.equal(await heading.innerText(),'Releasing memory')
+  assert.equal(await action('end-session').isVisible(),false)
+  await capture('recovered-stop-fixture')
+  await stage('test','generate')
+  assert.equal(await heading.innerText(),'A test is still running')
+  assert.equal(await action('end-session').isVisible(),true)
+  await stage('test','saving')
+  assert.equal(await heading.innerText(),'Saving the result')
+  assert.equal(await action('end-session').isVisible(),false)
+  assert.match(await page.locator('main [role=status]').innerText(),/model is unloaded/)
+  await capture('recovered-save-fixture')
+  await stage('test','complete')
+  await action('test').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>c.name==='stop'||c.name==='start')),[])
+})
+
 test('loss of the status channel does not send a running test back to Home',async t=>{
   const {page,action,capture:shot,close} = await open(browser,{manualClock:true})
   t.after(close)

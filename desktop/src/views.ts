@@ -264,16 +264,20 @@ export function recommendation(h: Home, repeat?:string): string {
   </section>`
 }
 
-export function working(h: Home, job: Status, kind: Job): string {
-  const xray = kind === 'xray'
-  const label = xray ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
-  const stage = xray && job.stage === 'load' ? 'Recording a forward pass' : ({
+function stageName(job: Status, xray: boolean, copy: boolean) {
+  return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
-    file: 'Downloading the model', verify: h.setup.localCopyBytes ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
+    file: 'Downloading the model', verify: copy ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
+}
+
+export function working(h: Home, job: Status, kind: Job): string {
+  const xray = kind === 'xray'
+  const label = xray ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
+  const stage = stageName(job,xray,!!h.setup.localCopyBytes)
   const note = waitReason(job.stage)
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
@@ -303,18 +307,25 @@ export function progress(h: Home, job: Status): string {
   return `${Math.floor(100 * fraction)}% complete`
 }
 
-export function sessionCopy(job?: Job): [string, string] {
-  if (job === 'chat') return ['Local chat is still running', 'The model is using memory. Stop it before starting another session.']
-  if (job === 'xray') return ['X-ray is still running', 'The untimed trace is using the model. Stopping it discards this trace.']
-  if (job === 'test') return ['A test is still running', 'Wait for it to finish or stop it. Completed tests appear in Test history.']
-  return ['Checking the active session', 'The window lost contact with the worker. The model may still be using memory.']
+export function sessionCopy(status?: Status): [title: string, reason: string, canStop: boolean] {
+  if (!status) return ['Checking the active session', 'The window lost contact with the worker. The model may still be using memory.', true]
+  const {job,stage} = status
+  if (stage === 'saving' || stage === 'stopping') return [stageName(status,false,false),waitReason(stage),false]
+  if (stage === 'ready' || stage === 'reply') {
+    return ['Local chat is still running', 'The model is using memory. Stop it before starting another session.',true]
+  }
+  if (job === 'xray' && stage === 'load') return ['X-ray is still running', 'Stopping the untimed run discards this trace.',true]
+  if (job === 'test' && ['prompt','generate','check'].includes(stage)) {
+    return ['A test is still running', 'Wait for it to finish or stop it. Completed tests appear in Test history.',true]
+  }
+  return [stageName(status,false,false), waitReason(stage),true]
 }
 
-export function disconnected(job?: Job) {
-  const [title,reason] = sessionCopy(job)
+export function disconnected(status?: Status) {
+  const [title,reason,canStop] = sessionCopy(status)
   return `<section class="focus"><h1 class="stage">${title}</h1>
     <p class="reason" role="status">${reason}</p>
-    <button class="primary" data-action="end-session">Stop &amp; free memory</button></section>`
+    <button class="primary" data-action="end-session" ${canStop ? '' : 'hidden'}>Stop &amp; free memory</button></section>`
 }
 
 export function wrongCopy(h: Home): string {

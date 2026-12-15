@@ -173,7 +173,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
   selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
   const expected = selectedFile
   const origin = document.activeElement
-  if (inspector || explorer || view === 'chat' || view === 'ended') {
+  if (view !== 'home' && view !== 'loading') {
     show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   }
   root.setAttribute('aria-busy', 'true')
@@ -334,7 +334,7 @@ async function replay(run: Run) {
 
 const terminal = (s: Status) => ['idle','complete','failed','cancelled'].includes(s.stage)
 
-function recover(confirmed?: Job) {
+function recover(confirmed?: Status) {
   epoch++
   if (smokeTrial) void api.rendered(false,true,'test')
   show('unknown',disconnected(confirmed))
@@ -360,7 +360,7 @@ async function boot() {
     if (!terminal(status)) {
       active = status.job ?? undefined
       sessionId = status.sessionId
-      return recover(active)
+      return recover(status)
     }
   } catch { return recover() }
   await refresh()
@@ -375,16 +375,19 @@ async function checkSession() {
     if (st.stage === 'failed') return workerFailed(st)
     if (terminal(st)) return refresh()
     sessionId = st.sessionId
-    updateRecovery(st.job ?? active)
+    updateRecovery(st)
   } catch {
     if (turn === epoch) updateRecovery(undefined, 'Gauge is checking whether the model is still running. If Stop doesn’t respond, close Gauge.')
   }
 }
 
-function updateRecovery(job?: Job, warning?: string) {
-  const [title,reason] = sessionCopy(job)
+function updateRecovery(status?: Status, warning?: string) {
+  const [title,reason,canStop] = sessionCopy(status)
   const heading = root.querySelector('h1')
   const message = root.querySelector<HTMLElement>('[role="status"]')
+  const stop = root.querySelector<HTMLButtonElement>('[data-action="end-session"]')
+  if (stop && status) stop.hidden = !canStop
+  if (!status && stop?.hidden) warning = 'Waiting for confirmation from the worker.'
   if (heading && heading.textContent !== title) heading.textContent = title
   if (message && message.textContent !== (warning ?? reason)) message.textContent = warning ?? reason
 }
@@ -475,7 +478,7 @@ async function start(job: Job) {
       const state = await api.status()
       if (turn === epoch) {
         if (terminal(state)) fail(e)
-        else recover()
+        else recover(state)
       }
     } catch { if (turn === epoch) recover() }
   }
