@@ -29,6 +29,16 @@ fn has_checks() -> String {
     )
 }
 
+// Keep a sparse index so listing history never opens every recording to
+// look for a failed poll. Normalize whitespace only while indexing valid JSON.
+fn interrupted_trace() -> String {
+    format!(
+        "CASE WHEN octet_length(payload) > {MAX_TRACE_BYTES} THEN 0
+              WHEN json_valid(payload) THEN instr(json(payload), '\"unavailable\":true')
+              ELSE 0 END"
+    )
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
@@ -229,8 +239,11 @@ impl History {
         )?;
         db.execute_batch(&format!(
             "CREATE INDEX IF NOT EXISTS answer_checks ON measurements(recorded_at DESC, id DESC)
+             WHERE {};
+             CREATE INDEX IF NOT EXISTS interrupted_traces ON traces(measurement_id)
              WHERE {}",
-            has_checks()
+            has_checks(),
+            interrupted_trace()
         ))?;
         Ok(Self(db))
     }
@@ -483,11 +496,23 @@ impl History {
         remaining: &mut usize,
         mut keep_reading: impl FnMut(Run) -> bool,
     ) -> Result<()> {
+        // A failed poll can invalidate a legacy peak only if it retained one
+        // of the two inputs to Trace::memory_change. Clean gaps keep their cache.
         let mut stmt = self.0.prepare(&format!(
             "SELECT CASE WHEN octet_length(payload) <= ?1 THEN payload END, id,
                     recorded_at, identity,
-                    EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id)
+                    EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id),
+                    EXISTS(SELECT 1 FROM traces AS t INDEXED BY interrupted_traces
+                           WHERE t.measurement_id=measurements.id AND {}
+                             AND EXISTS(
+                               SELECT 1 FROM json_each(t.payload, '$.samples') AS sample
+                               WHERE CASE WHEN sample.type='object' THEN
+                                 json_extract(sample.value, '$.unavailable') = 1
+                                 AND coalesce(json_extract(sample.value, '$.ramAvailable'),
+                                              json_extract(sample.value, '$.vramUsed')) IS NOT NULL
+                               END))
              FROM measurements {scope}",
+            interrupted_trace()
         ))?;
         let mut items = match id {
             Some(id) => stmt.query(params![MAX_SUMMARY_BYTES as i64, id])?,
@@ -506,9 +531,11 @@ impl History {
             {
                 r.trace = None;
                 r.has_trace = row.get(4)?;
-                if !r.has_trace {
+                let stale_peaks: bool = row.get(5)?;
+                if !r.has_trace || stale_peaks {
                     r.memory_change = None;
-                } else if r.memory_change.is_none() && *remaining > 0 {
+                }
+                if r.has_trace && r.memory_change.is_none() && *remaining > 0 {
                     // Best effort, newest first. A damaged replay must never
                     // hide the original measurement or rewrite an old row.
                     *remaining -= 1;
@@ -1009,6 +1036,65 @@ mod tests {
         )
         .unwrap();
         assert_eq!(db.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn failed_legacy_polls_cannot_supply_cached_memory_peaks() {
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let run = recorded();
+        assert!(db.store(&run).unwrap());
+        // Older summaries already cached both peaks from these two failed polls.
+        db.0.execute_batch("DROP INDEX interrupted_traces").unwrap();
+        db.0.execute(
+            "UPDATE traces SET payload=json_set(payload,
+                '$.samples[7].unavailable',json('true'),
+                '$.samples[4].unavailable',json('true'))",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        let db = History::open(root.path()).unwrap();
+        let saved = || {
+            db.0.query_row("SELECT payload FROM measurements", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+        };
+        let before = saved();
+        let actual = db.trace(&run.id).unwrap().unwrap().memory_change();
+        assert_eq!(actual.ram_bytes, Some(5_852_770_304));
+        assert_eq!(actual.vram_bytes, Some(5_482_180_608));
+        for item in [
+            db.list().unwrap().remove(0),
+            db.by_id(&run.id).unwrap().unwrap(),
+        ] {
+            let peaks = item.memory_change.unwrap();
+            assert_eq!(peaks.ram_bytes, actual.ram_bytes);
+            assert_eq!(peaks.vram_bytes, actual.vram_bytes);
+            assert_eq!(item.reported_layers, Some(33));
+        }
+        assert_eq!(saved(), before);
+
+        // A new recording with the same gap is already sanitized on write.
+        // It must not use the sole available replay lookup ahead of the old one.
+        let mut newer = run;
+        newer.at += 1;
+        newer.id.push_str("-fresh");
+        let samples = &mut newer.trace.as_mut().unwrap().samples;
+        samples[7].unavailable = true;
+        samples[4].unavailable = true;
+        assert!(db.store(&newer).unwrap());
+        let rows = db.recent(&mut 1).unwrap();
+        assert_eq!(rows.len(), 2);
+        for item in rows {
+            let peaks = item.memory_change.unwrap();
+            assert_eq!(peaks.ram_bytes, actual.ram_bytes);
+            assert_eq!(peaks.vram_bytes, actual.vram_bytes);
+        }
+        let rows = db.recent(&mut 0).unwrap();
+        assert!(rows[0].memory_change.is_some());
+        assert!(rows[1].memory_change.is_none());
     }
 
     #[test]
