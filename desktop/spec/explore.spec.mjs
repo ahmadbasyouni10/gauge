@@ -86,8 +86,10 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   await button('view','personal').press('Enter')
   assert.match(await page.locator('.catalog-empty').innerText(),/No local answers/)
   assert.equal(await page.locator('[data-filter="job"] option[value="code"]').count(),0)
+  await capture('explore-personal-empty-fixture')
   await button('view','top').click()
   assert.match(await page.locator('.catalog-empty').innerText(),/No comparable passes/)
+  await capture('explore-top-empty-fixture')
   await button('view','hot').click()
   assert.equal(await models.count(),0)
   await capture('explore-missing-snapshots-fixture')
@@ -97,10 +99,14 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
     return diff>=0 && diff<90*86_400_000
   }).map(f=>f.source))
   assert.equal(await models.count(),recent.size)
+  await capture('explore-new-fixture')
   await button('view','all').click()
   await page.getByRole('searchbox').fill('9b Q5_k_m')
   assert.equal(await models.count(),1)
   await page.getByRole('searchbox').fill('missing file')
+  assert.equal(await models.count(),0)
+  assert.match(await page.locator('.catalog-empty').innerText(),/No matches in this list/)
+  await capture('explore-search-empty-fixture')
   await button('clear').click()
   assert(await page.getByRole('searchbox').evaluate(el=>el===document.activeElement))
   assert.equal((await calls('browse')).length,1)
@@ -143,6 +149,7 @@ test('a Deep failure leads to the quoted Deep retest, through a new Home quote o
   const {page,button,dialog,action,calls,capture} = await visit(t,data)
   await button('view','personal').click()
   assert.match(await page.locator('.catalog-empty').innerText(),/fit, pass your Quick chat test and clear any earlier failures/)
+  await capture('explore-personal-failed-fixture')
   await button('all').click()
   assert.match(await button('model','q35-9').innerText(),/1 missed/)
   await button('model','q35-9').click()
@@ -499,11 +506,13 @@ test('the comparison reports individual changes only for matched local checks',a
   answer(data,'q35-9',true,54)
   answer(data,'q35-9-q5_k_m',false,49)
   answer(data,'q35-9-q8_0',false,42).apps = ['game']
-  const {dialog,button} = await visit(t,data)
+  const {dialog,button,capture} = await visit(t,data)
   await button('view','all').click()
   await button('model','q35-9').click()
   assert.match(await dialog.innerText(),/Q4_K_M and Q5_K_M differed on “Find two records”/)
   assert.match(await dialog.locator('.options').innerText(),/49 tokens\/s/)
+  await dialog.locator('.options').scrollIntoViewIfNeeded()
+  await capture('explore-precision-comparison-fixture')
   await dialog.locator('[data-id="q35-9-q8_0"]').click()
   assert.doesNotMatch(await dialog.innerText(),/differed on|same result/)
 })
@@ -610,7 +619,7 @@ function repairs() {
 }
 
 test('a retry preserves the requested task and context, while coding restores the previous chat level',async t=>{
-  const {page,action,button,calls,dialog} = await visit(t,repairs())
+  const {page,action,button,calls,dialog,capture} = await visit(t,repairs())
   await action('home').click()
   await action('levels').click()
   await dialog.locator('[data-action="level"][data-value="standard"]').click()
@@ -638,6 +647,7 @@ test('a retry preserves the requested task and context, while coding restores th
   await button('retry').press('Enter')
   await page.getByText(/index returned a different test/).waitFor()
   assert.equal(await button('choose').count(),0)
+  await capture('explore-task-mismatch-fixture')
   await button('retry').press('Enter')
   assert.equal(await task.inputValue(),'math')
   for (const request of (await calls('browse')).slice(-3)) {
@@ -708,6 +718,8 @@ test('a repair row names a tool, distinct problems and real study context, separ
   await button('section','harness').click()
   assert.match(await button('tool','opencode').innerText(),/Measured here/)
   await button('tool','aider').click()
+  assert.match(await dialog.innerText(),/Code repairs on this computer/)
+  await capture('explore-harness-measured-fixture')
   await dialog.locator('[data-index="comparison"]').click()
   await page.locator('.ranking').waitFor()
 })
@@ -739,12 +751,33 @@ test('only the exact file can inherit repair scores',async t=>{
     const m = entry(index,'q35-9').setup.model
     Object.assign(p,{modelId:m.id,quant:m.quant,title:m.title})
   }
-  const {page,button} = await visit(t,index)
+  const {page,button,capture} = await visit(t,index)
   await button('view','top').click()
   await page.getByLabel('Task').selectOption('code')
   assert.equal(await page.locator('.catalog-row').count(),0)
+  assert.match(await page.locator('.catalog-empty').innerText(),/No match for repairs/)
+  await capture('explore-repairs-empty-fixture')
   await button('comparison').click()
   await page.locator('.ranking').waitFor()
+})
+
+test('no confirmed releases or gains leaves both lists empty with access to all files',async t=>{
+  const index = indexFixture()
+  for (const family of index.families.families) family.released = null
+  const source = entry(index,'q35-9').setup.model.source
+  index.trends = {captures:2,since:'2026-11-30',through:'2026-12-07',
+    likes:{[source]:{from:10,to:10}},stars:{}}
+  const {page,button,capture,calls} = await visit(t,index)
+  for (const [view,reason] of [['new','No recent releases'],['hot','No recorded gains']]) {
+    await button('view',view).click()
+    assert.equal(await page.locator('.catalog-row').count(),0)
+    assert.equal(await page.locator('.catalog-empty h2').innerText(),reason)
+    await capture('explore-'+view+'-empty-fixture')
+    await button('all').press('Enter')
+    assert.equal(await page.locator('.catalog-row').count(),catalog.models.length)
+  }
+  assert.equal((await calls('browse')).length,1)
+  assert.deepEqual(await calls('reserve_refresh'),[])
 })
 
 test('Hot deduplicates upstream models and reports observed gains only',async t=>{
@@ -764,6 +797,7 @@ test('Hot deduplicates upstream models and reports observed gains only',async t=
   await button('view','hot').click()
   assert.equal(await items.count(),1)
   assert.match(await items.first().innerText(),/\+1 star/)
+  await capture('explore-harness-hot-fixture')
 })
 
 test('a model or tool source opens only by deliberate click, leaving a usable link on failure',async t=>{
@@ -778,8 +812,11 @@ test('a model or tool source opens only by deliberate click, leaving a usable li
     }
   })
   await button('section','harness').click()
+  await button('tool','opencode').waitFor()
+  await capture('explore-harness-list-fixture')
   await button('tool','opencode').click()
   assert.match(await dialog.innerText(),/Listed/)
+  await capture('explore-harness-detail-fixture')
   const link = button('source').first()
   const url = await link.getAttribute('data-url')
   assert.deepEqual(await calls('open_source'),[])
@@ -788,13 +825,21 @@ test('a model or tool source opens only by deliberate click, leaving a usable li
   assert((await dialog.innerText()).includes(url))
   await capture('explore-source-error-fixture')
   await page.keyboard.press('Escape')
+  await button('tool','nemoclaw').click()
+  assert.equal(await dialog.locator('.kicker').textContent(),'Bundle · Listed')
+  await capture('explore-bundle-detail-fixture')
+  await page.keyboard.press('Escape')
   await button('section','runtime').click()
+  await button('tool','llama-cpp').waitFor()
+  await capture('explore-runtime-list-fixture')
   await button('tool','llama-cpp').click()
   assert.equal(await dialog.locator('.kicker').textContent(),'Runtime · Measured here')
+  await capture('explore-runtime-detail-fixture')
   await page.keyboard.press('Escape')
   await button('section','benchmark').click()
   await button('tool').first().click()
   assert.match(await dialog.innerText(),/What it tests/)
+  await capture('explore-benchmark-detail-fixture')
 })
 
 test('a failed project setup is readable offline and never becomes a local run', async t=>{
@@ -895,6 +940,8 @@ async function deferredUpdate(page) {
     api.invoke = (name,args)=>{
       if (name==='reserve_refresh') {
         window.commands.push({name,args})
+        // Wait for this reservation's browse call, even after an earlier check.
+        window.finish = undefined
         return new Promise(resolve=>{window.grant=resolve})
       }
       if (name==='cancel_refresh') {
@@ -904,8 +951,8 @@ async function deferredUpdate(page) {
       if (name==='browse' && args.refreshId!==null) {
         window.commands.push({name,args})
         return new Promise((resolve,reject)=>{
-          window.finish=()=>resolve({...window.index, choices:args.choices,
-            cache:{checkedAt:Date.now(),activityCurrent:true}})
+          window.finish=(activityCurrent=true)=>resolve({...window.index, choices:args.choices,
+            cache:{...window.index.cache,checkedAt:Date.now(),activityCurrent}})
           window.rejectUpdate=reject
         })
       }
@@ -913,6 +960,38 @@ async function deferredUpdate(page) {
     }
   })
 }
+
+test('a completed index check distinguishes one observation from a missing activity update',async t=>{
+  const {page,button,dialog,capture,calls} = await visit(t)
+  await deferredUpdate(page)
+  await button('about').click()
+  assert.match(await dialog.innerText(),/Bundled copy/)
+  await capture('explore-index-bundled-fixture')
+  await button('update').click()
+  await page.evaluate(()=>window.grant('6'))
+  await page.waitForFunction(()=>!!window.finish)
+  await page.evaluate(()=>window.finish(false))
+  await dialog.getByText(/No new activity snapshot/).waitFor()
+  assert.match(await dialog.innerText(),/No snapshots/)
+  await capture('explore-index-partial-fixture')
+  await button('update').click()
+  await page.evaluate(()=>window.grant('7'))
+  await page.waitForFunction(()=>!!window.finish)
+  await page.evaluate(()=>{
+    Object.assign(window.index.trends,{captures:1,through:'2026-12-15'})
+    window.finish()
+  })
+  await dialog.getByText(/Index and activity checked/).waitFor()
+  assert.doesNotMatch(await dialog.innerText(),/Bundled copy|No snapshots/)
+  await capture('explore-index-updated-fixture')
+  await page.keyboard.press('Escape')
+  await button('view','hot').click()
+  assert.match(await page.locator('.catalog-empty').innerText(),/15 Dec 2026.*seven days earlier/)
+  assert.equal(await page.locator('.catalog-row').count(),0)
+  await capture('explore-one-snapshot-fixture')
+  assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,'6','7'])
+  for (const name of ['cancel_refresh','open_source','start']) assert.deepEqual(await calls(name),[])
+})
 
 test('exiting before an update reservation resolves cannot open the network or replace another sheet',async t=>{
   const {page,button,dialog,calls} = await visit(t)
@@ -964,6 +1043,8 @@ test('cancel and completion race reports the actual winner',async t=>{
   await page.waitForFunction(()=>!!window.finish)
   await button('cancel').click()
   await dialog.getByText(/confirm the stop/).waitFor()
+  assert(await button('cancel').isDisabled())
+  await capture('explore-stop-unconfirmed-fixture')
   await page.evaluate(()=>window.finish())
   await dialog.getByText(/saved before the stop/).waitFor()
   assert.deepEqual(await calls('cancel_refresh'),[{id:'3'},{id:'4'}])
@@ -978,6 +1059,7 @@ test('a network error preserves the dated copy and leaves offline navigation usa
   await deferredUpdate(page)
   assert.match(await button('about').innerText(),/Older index/)
   await button('about').click()
+  await capture('explore-stale-cache-fixture')
   await button('update').click()
   await page.evaluate(()=>window.grant('5'))
   await page.waitForFunction(()=>!!window.rejectUpdate)
@@ -988,6 +1070,8 @@ test('a network error preserves the dated copy and leaves offline navigation usa
   await capture('explore-stale-offline-fixture')
   await page.keyboard.press('Escape')
   await button('model','q35-9').click()
+  assert.match(await dialog.locator('h2').innerText(),/Qwen3.5 9B/)
+  await capture('explore-offline-file-fixture')
   assert.deepEqual(await calls('start'),[])
 })
 

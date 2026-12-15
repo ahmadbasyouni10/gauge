@@ -51,7 +51,7 @@ test('job preferences persist without changing the previous chat depth or accept
 })
 
 test('a late job quote cannot replace the most recent choice', async t=>{
-  const {page,action,picker}=await setup(t)
+  const {page,action,picker,capture}=await setup(t)
   await page.evaluate(()=>{
     const invoke=window.__TAURI__.core.invoke
     window.__TAURI__.core.invoke=async(name,args)=>{
@@ -66,6 +66,7 @@ test('a late job quote cannot replace the most recent choice', async t=>{
   await picker.selectOption('math')
   await page.waitForFunction(()=>!!window.release)
   assert(await action('test').isDisabled())
+  await capture('job-quote-pending-fixture')
   await picker.selectOption('json')
   await page.locator('.kicker').filter({hasText:'JSON extraction'}).waitFor()
   await page.evaluate(()=>window.release())
@@ -116,6 +117,7 @@ for(const [job,[title]] of Object.entries(tasks)){
     assert.equal(offer.choices.level,job)
     await page.evaluate(()=>{window.stage={stage:'check',fraction:2/3}})
     await page.getByText('2 of 3 answers checked').waitFor()
+    if (job==='json') await capture('job-checking-small-fixture')
     await page.evaluate(run=>{window.stage={stage:'complete',run}},measured(job))
     await page.getByRole('heading',{name:'Cooking'}).waitFor()
     const label=await page.locator('.kicker').textContent()
@@ -158,7 +160,7 @@ for (const start of ['home','result']) {
     await page.locator('[data-index="tool"][data-id="opencode"]').waitFor()
     assert.equal(await page.locator('.catalog-tabs [aria-pressed="true"]').getAttribute('data-id'),'all')
     assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='browse').length),1)
-    await capture('job-harnesses-list')
+    await capture('job-harnesses-list-from-'+start+'-fixture')
     await action('home').first().press('Enter')
     await picker.waitFor()
     assert.equal(await picker.inputValue(),'tools')
