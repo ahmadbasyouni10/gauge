@@ -80,8 +80,15 @@ async function refresh(restoreFocus?: string) {
         const title = root.querySelector('h1')
         const action = root.querySelector<HTMLButtonElement>('.primary')
         const visible = title?.textContent === h.setup.model.title && !!action?.getBoundingClientRect().height
-        void api.rendered(visible).then(trial => {
-          if (!trial || turn !== epoch) return
+        void api.rendered(visible).then(mode => {
+          if (turn !== epoch) return
+          if (mode === 'display') {
+            void import('./display.js').then(m => m.measureDisplay(root))
+              .then(report => api.rendered(true, true, 'display', report))
+              .catch(() => api.rendered(false, true, 'display'))
+            return
+          }
+          if (mode !== 'trial') return
           smokeTrial = true
           if (action?.dataset.action === 'test' && ((h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes))) action.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
