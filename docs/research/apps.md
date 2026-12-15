@@ -47,3 +47,7 @@ ffmpeg -nostdin -loglevel error -hide_banner -readrate 1 -stream_loop -1 -thread
   -i "$VIDEO" -t 180 -filter_threads 1 -s 640x360 -r 12 -an -c:v libvpx-vp9 \
   -threads 1 -deadline realtime -cpu-used 8 -crf 36 -b:v 0 -f webm -y /dev/null
 ```
+
+## A different question
+
+For the [storage comparison](storage.md), the apps stayed the same and the file location changed. This affected the time before the answer far more than the writing rate in this experiment. Keep these results separate when deciding whether to close a browser.

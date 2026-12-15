@@ -1,0 +1,185 @@
+{
+  "title": "Qwen3.5 9B",
+  "quant": "Q4_K_M",
+  "identity": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+  "method": "llama-server · writing v1",
+  "build": "b13171-linux-cuda",
+  "backend": "cuda",
+  "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "threads": 8,
+  "layers": 33,
+  "cpuExperts": 0,
+  "context": 4096,
+  "cache": "f16",
+  "depth": 0,
+  "prompt": 45,
+  "output": 128,
+  "repeats": 1,
+  "checkLevel": "quick",
+  "os": "Ubuntu on WSL2",
+  "driver": "621.24",
+  "volumes": {
+    "A": "v9fs",
+    "B": "ext2/ext3"
+  },
+  "mountTypes": {
+    "A": "9p",
+    "B": "ext4"
+  },
+  "ramBytes": 16301023232,
+  "vramBytes": 12884901888,
+  "stage": {
+    "bytes": 5680522464,
+    "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "copySeconds": 24.826880873,
+    "verifySeconds": 2.884107381000007
+  },
+  "cliSha256": "b4c4dbc4a574008a0a37291cf39954bdbeb115c5ed92538e745f5339c7b6c223",
+  "runs": [
+    {
+      "atUtc": "2026-12-15T12:24:00.351Z",
+      "volume": "A",
+      "inputSha256": "87742d3a98608ccffd6df6ab1fba5f5be59bd52baaa0bfbdba50dd31f8123c78",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 27750,
+      "firstMs": 162,
+      "prefill": 280.7761901790728,
+      "decode": 53.14665883276546,
+      "elapsedMs": 59200,
+      "checkMs": 930,
+      "ramAvailable": 15556698112,
+      "vramFree": 11369324544
+    },
+    {
+      "atUtc": "2026-12-15T12:24:15.620Z",
+      "volume": "B",
+      "inputSha256": "5aee0336428bdffebe3e4042dac71ddc03274805dd355a9ee59c2a7d9e02e19c",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 1568,
+      "firstMs": 142,
+      "prefill": 318.1426127285324,
+      "decode": 53.2171885652604,
+      "elapsedMs": 10965,
+      "checkMs": 932,
+      "ramAvailable": 15532298240,
+      "vramFree": 11419787264
+    },
+    {
+      "atUtc": "2026-12-15T12:24:29.458Z",
+      "volume": "B",
+      "inputSha256": "0bd9cd0b1877e1773c7ef43f1c8786280d8c4a67e2c84a1f2abe27c5effbf58f",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 1397,
+      "firstMs": 157,
+      "prefill": 288.1936661436485,
+      "decode": 52.99249008790078,
+      "elapsedMs": 8630,
+      "checkMs": 918,
+      "ramAvailable": 15466463232,
+      "vramFree": 11421556736
+    },
+    {
+      "atUtc": "2026-12-15T12:25:34.656Z",
+      "volume": "A",
+      "inputSha256": "9408baf7879a7501332e81e33e685e95c702d4908d4a7b434d0a0dc78a43c472",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 30103,
+      "firstMs": 175,
+      "prefill": 260.57198445832876,
+      "decode": 53.07990950502357,
+      "elapsedMs": 60281,
+      "checkMs": 940,
+      "ramAvailable": 15560650752,
+      "vramFree": 11360083968
+    },
+    {
+      "atUtc": "2026-12-15T12:25:52.272Z",
+      "volume": "B",
+      "inputSha256": "28571cf842f6123875bd4a756cbed2b1d27aa22e7b607a23e4ad385706570e31",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 1525,
+      "firstMs": 155,
+      "prefill": 293.15960912052117,
+      "decode": 53.31159451620987,
+      "elapsedMs": 12768,
+      "checkMs": 926,
+      "ramAvailable": 15537123328,
+      "vramFree": 11375943680
+    },
+    {
+      "atUtc": "2026-12-15T12:26:58.444Z",
+      "volume": "A",
+      "inputSha256": "e63780b381d4c04a91db8bf6efd907d8ac0ca00ec477e6dd2ee6690d5ec13d96",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 30350,
+      "firstMs": 175,
+      "prefill": 259.6098928676509,
+      "decode": 53.11229696047107,
+      "elapsedMs": 63138,
+      "checkMs": 931,
+      "ramAvailable": 15553753088,
+      "vramFree": 11313684480
+    },
+    {
+      "atUtc": "2026-12-15T12:28:09.381Z",
+      "volume": "A",
+      "inputSha256": "5dfe370271a425fb9b14e95f485220321ac13bee80cfe8e2a4e1b0ff003d6f07",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 29135,
+      "firstMs": 181,
+      "prefill": 251.0418235678064,
+      "decode": 53.36811645847499,
+      "elapsedMs": 65582,
+      "checkMs": 934,
+      "ramAvailable": 15552696320,
+      "vramFree": 11379683328
+    },
+    {
+      "atUtc": "2026-12-15T12:28:25.867Z",
+      "volume": "B",
+      "inputSha256": "9d319995fccefff1e290e449700d88dceb952cfed9e689d3667782d8c0144cc4",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 1436,
+      "firstMs": 141,
+      "prefill": 321.0341580344149,
+      "decode": 53.33575234068359,
+      "elapsedMs": 12455,
+      "checkMs": 902,
+      "ramAvailable": 15512477696,
+      "vramFree": 11417694208
+    }
+  ]
+}

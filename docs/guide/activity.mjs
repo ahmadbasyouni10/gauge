@@ -38,7 +38,12 @@ export function activityPath(excerpt) {
       what:'The first pair wrote 54.78 and 54.74 tokens/s. Divide 500 by each rate. Both estimates round to 9.1 seconds after startup, even though the measurements differ.',
       snippet:excerpt(ui,'function finding(',12),
       note:'These were 128-token samples on an RTX 3060 under WSL2. Both missed the same instruction. Neither gets a passing verdict. Across four runs per group the medians were 54.87 and 54.80 tokens/s.',
-      why:'A percentage shown to three decimal places would make a tiny difference look decisive. Two observations cannot isolate an app’s effect.'
+      why:'A percentage shown to three decimal places would make a tiny difference look decisive. Two observations cannot isolate an app’s effect.',
+      deeper:{label:'Why can a nine-second answer take a minute?',sections:[
+        {text:'The clock starts well before generation. For a local file, Gauge checks the bytes before passing it to the runtime. See docs/research/storage.md for a separate eight-run experiment on 15 December 2026.',snippet:excerpt('native/src/library/staging.rs','gauge_acquire::hash_file(path, cancel',7)},
+        {text:'Under WSL2 on the same 3060, median server startup for this 9B file took 29.619 s from the Windows mount and 1.481 s from Linux storage. Writing stayed close at 53.13 and 53.26 tokens/s. Windows native performance is a separate question.',snippet:excerpt('native/src/session.rs','let load_ms = start.elapsed()',8)},
+        {text:'The whole Quick test took 61.710 s and 11.710 s at the median. The temporary Linux copy cost 5.29 GiB and 27.71 seconds to copy and verify once. If you keep a chat open, you pay the load cost only at the start.',snippet:excerpt('native/src/session.rs','run.elapsed_ms = Some',7)}
+      ]}
     },
     {
       id:'plan',title:'Review the repeat before it runs',

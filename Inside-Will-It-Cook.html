@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ViuCqIL+YyUqHA3mJ05B5Yaa0kavERmi1bPrG6guJ/w='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fDAebHGFy92ZMt/8elE5CPWwddAfWsCVORDnVBWZrYg='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -1981,11 +1981,40 @@ const book = {
       "what": "The first pair wrote 54.78 and 54.74 tokens/s. Divide 500 by each rate. Both estimates round to 9.1 seconds after startup, even though the measurements differ.",
       "snippet": {
         "file": "desktop/src/conditions.ts",
-        "line": 60,
+        "line": 59,
         "code": "function finding(a: Reading, b: Reading) {\n  const seconds = (r:Reading) => 500 / r.decode\n  const extra = Math.abs(seconds(a)-seconds(b))\n  if (duration(seconds(a)*1000)===duration(seconds(b)*1000)) {\n    return `Estimated writing time for 500 tokens was ${duration(seconds(a)*1000)} in both tests.`\n  }\n  if (extra \u003c .1) return 'The estimates for 500 tokens differ by less than 0.1 s.'\n  const difference = seconds(b) > seconds(a) ? 'longer' : 'less'\n  const wait = extra \u003c 90 ? `${number(extra)} s` : `${number(extra/60)} min`\n  return `With more apps open, a 500-token reply would take about ${wait} ${difference}.`\n}\n"
       },
       "note": "These were 128-token samples on an RTX 3060 under WSL2. Both missed the same instruction. Neither gets a passing verdict. Across four runs per group the medians were 54.87 and 54.80 tokens/s.",
-      "why": "A percentage shown to three decimal places would make a tiny difference look decisive. Two observations cannot isolate an app’s effect."
+      "why": "A percentage shown to three decimal places would make a tiny difference look decisive. Two observations cannot isolate an app’s effect.",
+      "deeper": {
+        "label": "Why can a nine-second answer take a minute?",
+        "sections": [
+          {
+            "text": "The clock starts well before generation. For a local file, Gauge checks the bytes before passing it to the runtime. See docs/research/storage.md for a separate eight-run experiment on 15 December 2026.",
+            "snippet": {
+              "file": "native/src/library/staging.rs",
+              "line": 294,
+              "code": "                gauge_acquire::hash_file(path, cancel, &|n, _| progress(before + n, total))\n                    .context(\"Cannot read the model. Check that its folder is still available.\")?;\n            ensure!(\n                digest == part.sha256,\n                \"The model does not match its published hash. The existing file was left alone.\"\n            );\n            before += part.bytes;"
+            }
+          },
+          {
+            "text": "Under WSL2 on the same 3060, median server startup for this 9B file took 29.619 s from the Windows mount and 1.481 s from Linux storage. Writing stayed close at 53.13 and 53.26 tokens/s. Windows native performance is a separate question.",
+            "snippet": {
+              "file": "native/src/session.rs",
+              "line": 546,
+              "code": "    let load_ms = start.elapsed().as_millis() as u64;\n    if offer.job == Job::Chat {\n        converse(&mut server, p, inbox)?;\n        return Ok(Outcome::Closed);\n    }\n    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;\n    run.repeat_of = offer.repeat_of;\n    // Placement is still evidence when an optional recording is missing."
+            }
+          },
+          {
+            "text": "The whole Quick test took 61.710 s and 11.710 s at the median. The temporary Linux copy cost 5.29 GiB and 27.71 seconds to copy and verify once. If you keep a chat open, you pay the load cost only at the start.",
+            "snippet": {
+              "file": "native/src/session.rs",
+              "line": 580,
+              "code": "        run.elapsed_ms = Some(began.elapsed().as_millis() as u64);\n    }\n    run.id = format!(\"local-{}-{}\", run.at, &run.identity[..12]);\n    let db = History::open(root)?;\n    ensure!(\n        db.store_observed(&run, reported.get())?,\n        \"This result is already saved.\""
+            }
+          }
+        ]
+      }
     },
     {
       "id": "plan",
@@ -1993,8 +2022,8 @@ const book = {
       "what": "After opening or closing a group of apps, choose Review repeat test. Gauge requests the same file and settings with a fresh memory reading and download cost.",
       "snippet": {
         "file": "desktop/src/conditions.ts",
-        "line": 165,
-        "code": "    const next=await api.home(choices,r.id)\n    if (!current()) return\n    if (!next) {\n      const hints=dialog.querySelectorAll('[data-repeat-hint]')\n      if (hints.length) {\n        dialog.querySelector('.app-finding')!.textContent='This test can’t be repeated here.'\n        hints.forEach(el=>el.remove())\n      }\n      message.textContent='The earlier recording, memory capacity or setup changed. Start a new comparison on Home.'\n      button.textContent='Check Home'\n      button.dataset.action='home'\n      return\n    }\n    const {setup:s,machine:m}=next\n    const device = s.gpu ? findGpu(m,s) : undefined"
+        "line": 167,
+        "code": "    const next=await api.home(choices,r.id)\n    if (!current()) return\n    if (!next) {\n      const hints=dialog.querySelectorAll('[data-repeat-hint]')\n      if (hints.length) {\n        dialog.querySelector('.app-finding')!.textContent='This test can’t be repeated here.'\n        hints.forEach(el=>el.remove())\n      }\n      message.textContent='Gauge couldn’t verify the same setup. Start a new comparison on Home.'\n      button.textContent='Back to Home'\n      button.dataset.action='home'\n      return\n    }\n    const {setup:s,machine:m}=next\n    const device = s.gpu ? findGpu(m,s) : undefined"
       },
       "note": "On the command line, gauge compare-apps ID reads the two records without starting a test. Use gauge history to find the ID.",
       "why": "Gauge rechecks the memory capacity, hardware, driver and recording before showing a repeat and again before spending any bytes. A saved test cannot authorize a transfer. A missing baseline cannot be silently replaced by a closer result.",
