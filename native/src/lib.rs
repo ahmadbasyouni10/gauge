@@ -7,3 +7,5 @@ pub mod model;
 pub mod plan;
 pub mod process;
 pub mod report;
+pub mod session;
+pub use gauge_sensors as sensors;

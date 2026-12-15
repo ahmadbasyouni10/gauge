@@ -32,6 +32,19 @@ enum Command {
         #[arg(long)]
         model: Option<String>,
     },
+    /// Test one verified model, save its measurements and unload it.
+    Test {
+        #[arg(long)]
+        model: Option<String>,
+        /// Permit the model and runtime downloads quoted by recommend.
+        #[arg(long)]
+        download: bool,
+        /// Override automatic placement for a selected model. Zero means processor only.
+        #[arg(long, requires = "model")]
+        layers: Option<u32>,
+        #[arg(long, default_value_t = 4096)]
+        context: u32,
+    },
     /// Read older local result folders without changing their contents.
     Import { path: PathBuf },
     /// Reuse an existing folder of local model files.
@@ -175,6 +188,47 @@ fn execute(command: Command) -> Result<Value> {
             };
             let (home, _) = gauge_local::plan::build(&root, &opts)?;
             Ok(serde_json::to_value(home)?)
+        }
+        Command::Test {
+            model,
+            download,
+            layers,
+            context,
+        } => {
+            use gauge_local::session::{Controller, Job, Offer, Stage};
+            let root = gauge_local::library::app_dir()?;
+            let opts = gauge_local::plan::Choices {
+                selected: model,
+                layers,
+                context,
+                ..Default::default()
+            };
+            let (home, _) = gauge_local::plan::build(&root, &opts)?;
+            let bytes = home.setup.model_bytes + home.setup.runtime_bytes;
+            ensure!(
+                bytes == 0 || download,
+                "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use --download."
+            );
+            let controller = Controller::default();
+            controller.start(root, Offer::from_home(&home, Job::Test))?;
+            let mut phase = Stage::Idle;
+            loop {
+                if process::check_cancel().is_err() {
+                    controller.stop()
+                }
+                let state = controller.status();
+                if state.stage != phase {
+                    phase = state.stage;
+                    eprintln!("{phase:?}");
+                }
+                if phase.done() {
+                    let record = state
+                        .run
+                        .context(state.error.unwrap_or_else(|| "Cancelled.".into()))?;
+                    break Ok(serde_json::to_value(record)?);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(80));
+            }
         }
         Command::Import { path } => {
             let root = gauge_local::library::app_dir()?;

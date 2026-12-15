@@ -1,0 +1,487 @@
+//! One local job. A page can accept a quote, send chat text, or stop the job.
+//! Files, commands, ports and runtime credentials never cross the page boundary.
+use crate::{
+    history::{History, Run},
+    library::Library,
+    plan::{self, Choices, Home, Setup},
+};
+use anyhow::{Context, Result, bail, ensure};
+use gauge_acquire::{Artifact, ensure_file, ensure_runtime, hash_file, validate_runtime};
+use gauge_runner::{Event, Launch, Server};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    fs::{File, OpenOptions},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Job {
+    Test,
+    Chat,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Offer {
+    choices: Choices,
+    model: String,
+    backend: String,
+    gpu: Option<String>,
+    layers: u32,
+    runtime: String,
+    model_bytes: u64,
+    runtime_bytes: u64,
+    job: Job,
+}
+
+impl Offer {
+    pub fn from_home(h: &Home, job: Job) -> Self {
+        let s = &h.setup;
+        Self {
+            choices: h.choices.clone(),
+            model: s.model.id.clone(),
+            backend: s.backend.clone(),
+            gpu: s.gpu.clone(),
+            layers: s.layers,
+            runtime: s.runtime_id.clone(),
+            model_bytes: s.model_bytes,
+            runtime_bytes: s.runtime_bytes,
+            job,
+        }
+    }
+
+    fn check(&self, h: &Home) -> Result<()> {
+        let s = &h.setup;
+        ensure!(
+            s.model.id == self.model
+                && s.backend == self.backend
+                && s.gpu == self.gpu
+                && s.layers == self.layers
+                && s.runtime_id == self.runtime
+                && s.model_bytes <= self.model_bytes
+                && s.runtime_bytes <= self.runtime_bytes,
+            "The available setup changed. Check the revised recommendation before starting."
+        );
+        ensure!(
+            !h.machine.busy,
+            "A game or heavy graphics workload is running. Try again when it finishes."
+        );
+        ensure!(
+            s.blocked.is_none(),
+            "Available memory or disk space changed. Check the recommendation again."
+        );
+        if self.job == Job::Chat {
+            ensure!(
+                s.installed && s.runtime_bytes == 0,
+                "The model or runtime moved. Test it again before chatting."
+            );
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Stage {
+    #[default]
+    Idle,
+    Preflight,
+    Runtime,
+    File,
+    Verify,
+    Load,
+    Prompt,
+    Generate,
+    Saving,
+    Complete,
+    Ready,
+    Reply,
+    Stopping,
+    Cancelled,
+    Failed,
+}
+impl Stage {
+    pub fn done(&self) -> bool {
+        matches!(
+            self,
+            Self::Idle | Self::Complete | Self::Failed | Self::Cancelled
+        )
+    }
+}
+
+#[derive(Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub stage: Stage,
+    pub fraction: Option<f64>,
+    pub output: String,
+    pub run: Option<Run>,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+struct Progress {
+    status: Mutex<Status>,
+    cancelled: AtomicBool,
+}
+
+impl Progress {
+    fn lock(&self) -> MutexGuard<'_, Status> {
+        self.status.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn stage(&self, next: Stage, fraction: Option<f64>) {
+        let mut s = self.lock();
+        if !self.stopped() {
+            s.stage = next;
+            s.fraction = fraction.map(|x| x.clamp(0.0, 1.0));
+        }
+    }
+
+    fn stopped(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
+    fn check(&self) -> Result<()> {
+        ensure!(!self.stopped(), "Cancelled.");
+        Ok(())
+    }
+
+    fn finish(&self, result: Result<Option<Run>>) {
+        let mut s = self.lock();
+        s.fraction = None;
+        s.output.clear();
+        match result {
+            Ok(Some(run)) => {
+                s.stage = Stage::Complete;
+                s.run = Some(run);
+            }
+            _ if self.stopped() => s.stage = Stage::Cancelled,
+            Ok(None) => s.stage = Stage::Idle,
+            Err(e) => {
+                s.stage = Stage::Failed;
+                s.error = Some(e.to_string());
+            }
+        }
+    }
+}
+
+struct Task {
+    progress: Arc<Progress>,
+    messages: mpsc::SyncSender<String>,
+}
+
+#[derive(Default)]
+pub struct Controller(Mutex<Option<Task>>);
+
+impl Controller {
+    pub fn start(&self, root: PathBuf, offer: Offer) -> Result<()> {
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        ensure!(
+            slot.as_ref().is_none_or(|t| t.progress.lock().stage.done()),
+            "A local session is already running."
+        );
+        let progress = Arc::new(Progress::default());
+        progress.stage(Stage::Preflight, None);
+        let worker = progress.clone();
+        let (messages, inbox) = mpsc::sync_channel(1);
+        thread::Builder::new()
+            .name("gauge-session".into())
+            .spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    execute(&root, offer, &worker, inbox)
+                }))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("The local test stopped unexpectedly.")));
+                worker.finish(result);
+            })?;
+        *slot = Some(Task { progress, messages });
+        Ok(())
+    }
+
+    pub fn stop(&self) {
+        let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(job) = slot.as_ref() {
+            let mut state = job.progress.lock();
+            if !state.stage.done() && state.stage != Stage::Saving {
+                job.progress.cancelled.store(true, Ordering::Relaxed);
+                state.stage = Stage::Stopping;
+                state.fraction = None;
+                state.output.clear();
+            }
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        slot.as_ref()
+            .map(|t| t.progress.lock().clone())
+            .unwrap_or_default()
+    }
+
+    pub fn send(&self, text: String) -> Result<()> {
+        ensure!(
+            !text.trim().is_empty() && text.chars().count() <= 4000,
+            "Use a message of 1 to 4,000 characters."
+        );
+        let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let t = slot.as_ref().context("No model is running.")?;
+        let mut state = t.progress.lock();
+        ensure!(
+            state.stage == Stage::Ready,
+            "Wait for the current reply to finish."
+        );
+        t.messages
+            .try_send(text)
+            .map_err(|_| anyhow::anyhow!("Local chat has stopped."))?;
+        state.stage = Stage::Reply;
+        state.output.clear();
+        Ok(())
+    }
+}
+
+impl Drop for Controller {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+pub fn lease(root: &Path) -> Result<File> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join("inference.lock"))
+        .context("Cannot open the local test lock.")?;
+    lock.try_lock()
+        .context("Another Gauge session is using this computer. Stop it first.")?;
+    Ok(lock)
+}
+
+fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
+    p.check()?;
+    p.stage(Stage::Runtime, None);
+    let dir = if let Some(path) = &s.local_runtime {
+        validate_runtime(path, &s.backend)
+            .context("The local runtime failed verification. Check the original installation.")?;
+        path.clone()
+    } else {
+        ensure_runtime(&lib.root, &s.backend, &p.cancelled, &|done, total| {
+            p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
+        })?
+    };
+    let paths = lib.paths(&s.model);
+    let total = s.model.bytes();
+    let mut before = 0;
+    for (part, path) in s.model.files.iter().zip(&paths) {
+        p.check()?;
+        let progress = |done| Some((before + done) as f64 / total as f64);
+        if s.installed {
+            p.stage(Stage::Verify, progress(0));
+            let actual = hash_file(path, &p.cancelled, &|done, _| {
+                p.stage(Stage::Verify, progress(done))
+            })
+            .context("Cannot read the model. Check that its folder is still available.")?;
+            ensure!(
+                actual == part.sha256,
+                "The model does not match its published hash. The existing file was left alone."
+            );
+        } else {
+            p.stage(Stage::File, progress(0));
+            let asset = Artifact {
+                url: s.model.url(part),
+                bytes: part.bytes,
+                sha256: part.sha256.clone(),
+            };
+            ensure_file(&asset, path, &p.cancelled, &|done, _| {
+                if done == part.bytes {
+                    p.stage(Stage::Verify, None)
+                } else {
+                    p.stage(Stage::File, progress(done))
+                }
+            })?;
+        }
+        before += part.bytes;
+    }
+    Ok(Launch {
+        dir,
+        model: paths[0].clone(),
+        layers: s.layers,
+        cpu_experts: s.cpu_experts,
+        threads: s.threads,
+        context: s.context,
+        cache: s.cache.clone(),
+        backend: s.backend.clone(),
+        gpu: s.gpu.clone(),
+    })
+}
+
+fn execute(
+    root: &Path,
+    offer: Offer,
+    p: &Progress,
+    inbox: mpsc::Receiver<String>,
+) -> Result<Option<Run>> {
+    let _lock = lease(root)?;
+    p.check()?;
+    // Pin the chosen file. A preference change must never authorize a different download.
+    let mut choices = offer.choices.clone();
+    choices.selected = Some(offer.model.clone());
+    let (h, library) = plan::build(root, &choices)?;
+    offer.check(&h)?;
+    let launch = files(&library, &h.setup, p)?;
+    p.check()?;
+    let m = gauge_sensors::sample(root);
+    ensure!(
+        !m.busy,
+        "Graphics became busy while preparing the model. Try again when the other app finishes."
+    );
+    let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));
+    ensure!(
+        check.blocked.is_none() && check.gpu == h.setup.gpu,
+        "Available memory changed. Check the recommendation again."
+    );
+    p.stage(Stage::Load, None);
+    let start = Instant::now();
+    let mut server = gauge_runner::start(&launch, &p.cancelled, &|event| {
+        if let Event::Load(f) = event {
+            p.stage(Stage::Load, Some(f))
+        }
+    })?;
+    let load_ms = start.elapsed().as_millis() as u64;
+    if offer.job == Job::Chat {
+        converse(&mut server, p, inbox)?;
+        return Ok(None);
+    }
+    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p)?;
+    drop(server);
+    p.stage(Stage::Saving, None);
+    p.check()?;
+    run.id = format!("local-{}-{}", run.at, &run.identity[..12]);
+    let db = History::open(root)?;
+    ensure!(db.store(&run)?, "This result is already saved.");
+    Ok(Some(run))
+}
+
+const WRITING_PROMPT: &str = "Write a 300-word introduction to how a bicycle turns. Cover steering, leaning and tire grip. Write in complete sentences and begin directly with the explanation.";
+
+fn measure(
+    root: &Path,
+    s: &Setup,
+    machine: gauge_sensors::Machine,
+    server: &mut Server,
+    load_ms: u64,
+    p: &Progress,
+) -> Result<Run> {
+    p.stage(Stage::Prompt, None);
+    let answer = server.stream(
+        json!({
+            "messages": [{"role":"user", "content":WRITING_PROMPT}],
+            "temperature":0, "seed":123, "max_tokens":128, "cache_prompt":false
+        }),
+        &p.cancelled,
+        &|event| {
+            if matches!(event, Event::Token(_) | Event::Thinking(_)) {
+                p.stage(Stage::Generate, None)
+            }
+        },
+    )?;
+    ensure!(
+        answer.output >= 2 && answer.decode > 0. && answer.prompt > 0 && answer.prefill > 0.,
+        "The model stopped before a speed measurement was possible."
+    );
+    let after = gauge_sensors::sample(root);
+    let gpu = if s.layers > 0 {
+        s.gpu.clone().unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let temperature = after
+        .gpus
+        .iter()
+        .find(|g| g.name == gpu)
+        .and_then(|g| g.temperature);
+    Ok(Run {
+        id: String::new(),
+        at: after.at,
+        identity: s.model.identity(),
+        title: s.model.title.clone(),
+        quant: s.model.quant.clone(),
+        method: "llama-server · writing v1".into(),
+        build: s.runtime_id.clone(),
+        cpu: machine.cpu,
+        gpu,
+        backend: if s.layers > 0 {
+            s.backend.clone()
+        } else {
+            "cpu".into()
+        },
+        threads: s.threads,
+        layers: s.layers as i32,
+        cpu_experts: Some(s.cpu_experts),
+        cache: s.cache.clone(),
+        context: Some(s.context),
+        depth: 0,
+        prompt: answer.prompt,
+        output: answer.output,
+        repeats: 1,
+        prefill: answer.prefill,
+        decode: answer.decode,
+        first_ms: Some(answer.first_ms),
+        load_ms: Some(load_ms),
+        temperature,
+        apps: machine.apps,
+        checks: Vec::new(),
+    })
+}
+
+fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) -> Result<()> {
+    let mut messages: Vec<Value> = vec![];
+    let mut idle = Instant::now();
+    p.stage(Stage::Ready, None);
+    loop {
+        p.check()?;
+        let text = match inbox.recv_timeout(Duration::from_millis(200)) {
+            Ok(text) => text,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                ensure!(
+                    server.alive(),
+                    "The local runtime exited. Memory has been released."
+                );
+                if idle.elapsed() >= Duration::from_secs(600) {
+                    return Ok(());
+                }
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+        };
+        if messages.len() >= 96 {
+            bail!("Start a new chat to keep the conversation within memory.")
+        }
+        messages.push(json!({"role":"user","content":text}));
+        let response = server.stream(
+            json!({
+                "messages": messages, "temperature":0.3, "max_tokens":768,
+                "cache_prompt":true,
+            }),
+            &p.cancelled,
+            &|e| {
+                if let Event::Token(t) = e {
+                    p.lock().output.push_str(&t);
+                }
+            },
+        )?;
+        messages.push(json!({"role":"assistant","content":response.text}));
+        idle = Instant::now();
+        p.stage(Stage::Ready, None);
+    }
+}
