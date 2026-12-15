@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-R2Umy9k9IRaoDAKUCOwgIR4HmGdOJnNQE4p+TmDobH4='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Xzx8zu30DUG7+IL5IZ5qWIkfbGrTf+8t6d+Ri0hTX5Y='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -521,20 +521,20 @@ const book = {
       "id": "plan",
       "label": "Planner",
       "title": "Which setup goes first?",
-      "what": "One Rust function gathers the snapshot, local files and earlier measurements. The desktop and the command line share this decision.",
+      "what": "The desktop and CLI use one Rust planner. Auto chooses among chat models. Selecting a file limits the choice to that file.",
       "why": "The planner estimates space for weights, context and working buffers, then leaves room for other apps. Changing the context changes the budget.",
       "reject": "Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 212,
+        "line": 213,
         "code": "    let machine = gauge_sensors::preflight(root);\n    let db = History::open(root)?;\n    let catalog = Catalog::bundled()?;\n    let lib = Library::scan(root, &db.links()?, &catalog);\n    let home = choose(machine, &catalog, &lib, &db, choices)?;\n    Ok((home, lib))"
       },
-      "note": "The choose function returns a proposal. Only a completed test can supply a new measurement.",
+      "note": "The choose function returns a proposal. Checking memory or changing preferences never starts a test.",
       "deeper": {
         "label": "How one model wins the recommendation",
         "sections": [
           {
-            "text": "Check memory and disk first. A fitting option with no bad result outranks one that failed an answer or wrote below 3 tokens/s under matching load. A pass then beats an unknown result.",
+            "text": "Check fit first. Prefer a setup without a failed answer or a matching speed below 3 tokens/s. Then favor passed answers over unknown ones. On Windows, room to load the file into system memory breaks the next tie.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
               "line": 238,
@@ -542,7 +542,7 @@ const book = {
             }
           },
           {
-            "text": "Balanced breaks ties by preferring local files, then comparable speed evidence, then full placement on the selected device. Each comparison only matters if every previous one tied.",
+            "text": "Balanced then favors a local file, comparable speed evidence and full placement, in that order. If still tied, it checks for a past 128-token sample and memory headroom before comparing model types and file sizes.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
               "line": 268,
@@ -558,7 +558,7 @@ const book = {
             }
           },
           {
-            "text": "The first test duration is an allowance. It uses assumptions about disk speed, startup and token generation before a matching elapsed time exists. It excludes download time.",
+            "text": "The first estimate allows time for file checks, startup, writing and answer checks. Deep adds time for reading a long prompt. Downloads take extra time. A matching run that attempted every question can supply the duration instead.",
             "snippet": {
               "file": "desktop/src/prediction.ts",
               "line": 78,
@@ -736,7 +736,7 @@ const book = {
       "id": "screen",
       "label": "Desktop",
       "title": "Click “Test this model”",
-      "what": "Home starts with Quick. For this example choose Deep and click “Test this model”. The window starts a job for the displayed setup.",
+      "what": "On first launch, Home defaults to Quick. It remembers the last level you chose. Choose Deep and click “Test this model” for the installed file.",
       "why": "TypeScript handles the interaction. Tauri hosts it in the system webview, so a user can start without a terminal or a separate web server.",
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
@@ -799,7 +799,7 @@ const book = {
         "line": 181,
         "code": "fn start(app: State\u003c'_, Desktop>, offer: Offer) -> Result\u003c(), String> {\n    if let Some(m) = &app.measurement\n        && m.model.as_ref().is_none_or(|id| !offer.installed_test(id))\n    {\n        return Err(\"The study needs a verified local model and runtime.\".into());\n    }\n    if app.smoke == Smoke::DefaultTrial && !offer.first_cpu_trial() {\n        return Err(\"This is not a fresh default CPU quote within the transfer limit.\".into());\n    }\n    let offer = if app.smoke == Smoke::Measure {\n        offer.speed_only()\n    } else {\n        offer\n    };\n    app.access.start(|| {\n        app.worker\n            .start(app.profile.clone()?, offer)"
       },
-      "note": "Only a special timing study skips the desktop checks. The same lock guards a normal start and an optional coding edit.",
+      "note": "Only the desktop timing study skips the answer checks. DefaultTrial is an installer test with a download limit. A normal click uses neither mode.",
       "deeper": {
         "label": "Why Cancel still works",
         "sections": [
@@ -856,7 +856,7 @@ const book = {
             "text": "Windows x64 builds can carry a CPU server compiled from the same source revision. That executable has its own identity. The app presents this choice before a download. It will never silently move an accepted GPU test onto the CPU.",
             "snippet": {
               "file": "native/src/plan/bundled.rs",
-              "line": 72,
+              "line": 79,
               "code": "pub(super) fn runtime() -> Result\u003cRuntime> {\n    let id = identity(PIN.context(\"This build has no bundled CPU engine.\")?)?;\n    let dir = folder()?;\n    layout(&dir)?;\n    Ok(Runtime {\n        id,\n        space: 0,\n        transfer: 0,\n        local: Some(dir),\n    })"
             }
           },
@@ -864,7 +864,7 @@ const book = {
             "text": "The installer carries an exact file in a dedicated folder. Gauge checks this file against a SHA-256 compiled into the program. The engine needs no separate Visual C++ installation.",
             "snippet": {
               "file": "native/src/plan/bundled.rs",
-              "line": 94,
+              "line": 101,
               "code": "    let pin = PIN.context(\"This build has no bundled CPU engine.\")?;\n    ensure!(\n        s.backend == \"cpu\" && s.layers == 0 && s.runtime_id == identity(pin)? && dir == folder()?,\n        \"The quoted CPU engine changed.\"\n    );\n    verify(dir, pin, cancel)"
             }
           }
@@ -1295,17 +1295,25 @@ const book = {
     {
       "id": "screen",
       "title": "Cross back into the desktop",
-      "what": "The window polls Rust for progress. It combines the completed run with a reference to any earlier failure for this setup.",
+      "what": "The window polls Rust for progress. This failed test returns its own checks. For Cooking or Simmering, Rust also returns any unresolved answer failure for this setup.",
       "why": "A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.",
       "snippet": {
         "file": "desktop/src/app.ts",
         "line": 375,
         "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        last = state.run\n        previousFailure = state.previousFailure\n        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {\n          home.history.unshift(previousFailure)\n        }\n        home.history.unshift(last)\n        home.setup.last = last\n        show('result', result(last,previousFailure))"
       },
-      "note": "The worker reads the saved history again before showing a pass. A command-line test could have finished since the window opened.",
+      "note": "The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The time on each run marks the end of writing, before the answer checks.",
       "deeper": {
-        "label": "How Home keeps an older failure",
+        "label": "How Home keeps an unresolved failure",
         "sections": [
+          {
+            "text": "Rust saves this run first. Only the two positive grades trigger another search before the result appears.",
+            "snippet": {
+              "file": "native/src/session.rs",
+              "line": 518,
+              "code": "    let earlier = if run.verdict.is_some_and(|v| {\n        use crate::verdict::Grade;\n        matches!(v.grade, Grade::Cooking | Grade::Simmering)\n    }) {\n        plan::unresolved_failure(&db, &h)\n            .context(\"Saved this test but could not check it against earlier runs. Reopen Home.\")?\n            .map(Box::new)\n    } else {\n        None\n    };\n    Ok(Outcome::Measured(Box::new(run), earlier))"
+            }
+          },
           {
             "text": "Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.",
             "snippet": {
@@ -1315,7 +1323,7 @@ const book = {
             }
           },
           {
-            "text": "The planner reads older answer checks even after they fall off the 500 most recent results. It keeps the latest attempt at each depth, then starts at Deep. Only a newer pass at the same depth or deeper clears a miss.",
+            "text": "The planner reads answer checks even beyond the latest 500 results. It keeps the latest graded attempt at each level, then starts at Deep. Only a strictly newer complete pass at the same level or deeper clears a miss.",
             "snippet": {
               "file": "native/src/plan/evidence.rs",
               "line": 79,
@@ -1323,27 +1331,43 @@ const book = {
             }
           },
           {
-            "text": "On completion the same planner looks for misses again. Change the clock and an older timestamp cannot clear a miss. The desktop can open the deciding result even when it was saved by a different process.",
+            "text": "A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 371,
+              "line": 372,
               "code": "pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result\u003cOption\u003cRun>> {\n    let (_, mut answers) = evidence::read(db, &h.machine, std::slice::from_ref(&h.setup))?;\n    Ok(answers.remove(&h.setup.model.id).filter(|r| {\n        r.verdict\n            .is_some_and(|v| v.reason == crate::verdict::Reason::Failed)\n    }))\n}"
             }
           },
           {
-            "text": "The planner test tries nine level pairs at three different time orders. The test’s independent condition uses strict time and inclusive depth.",
+            "text": "The synthetic retest uses a first output at 150 ms. The failed test misses just its last check.",
             "snippet": {
               "file": "native/src/plan/tests.rs",
-              "line": 700,
-              "code": "    let levels = [Level::Quick, Level::Standard, Level::Deep];\n    for (required, failed_level) in levels.into_iter().enumerate() {\n        let mut failed = run(&big, 2, 99., None);\n        failed.id = \"failed\".into();\n        set_checks(&mut failed, failed_level, false);\n        for (retested, pass_level) in levels.into_iter().enumerate() {\n            for at in [1, 2, 3] {\n                let mut passed = run(&big, at, 35., None);\n                passed.id = \"passed\".into();\n                set_checks(&mut passed, pass_level, true);\n                let resolved = at > failed.at && retested >= required;"
+              "line": 76,
+              "code": "    trial.first_ms = Some(150);\n    trial.check_level = Some(level);\n    trial.checks = checks::names(level)\n        .map(|name| Check {\n            name: name.into(),\n            passed: true,\n            detail: String::new(),\n        })\n        .collect();\n    trial.checks.last_mut().unwrap().passed = passed;"
             }
           },
           {
-            "text": "A positive shorter retest with an unresolved longer failure displays “More to check”. Open “See the earlier failure”. Review the longer retest to see the new cost before starting it.",
+            "text": "The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.",
+            "snippet": {
+              "file": "native/src/plan/tests.rs",
+              "line": 700,
+              "code": "    let levels = [Level::Quick, Level::Standard, Level::Deep];\n    for (required, failed_level) in levels.into_iter().enumerate() {\n        let mut failed = run(&big, 2, 99., None);\n        failed.id = \"failed\".into();\n        set_checks(&mut failed, failed_level, false);\n        for (retested, pass_level) in levels.into_iter().enumerate() {\n            for at in [1, 2, 3] {\n                let mut passed = run(&big, at, 35., None);\n                passed.id = \"passed\".into();\n                set_checks(&mut passed, pass_level, true);\n                let resolved = at > failed.at && retested >= required;\n                for rows in [\n                    vec![passed.clone(), failed.clone()],\n                    vec![failed.clone(), passed.clone()],\n                ] {\n                    let picked = winner(rows);"
+            }
+          },
+          {
+            "text": "A pass with an unresolved failure displays “More to check”. For a tied or earlier timestamp, check the computer clock. Otherwise review the longer retest and its cost before starting it.",
             "snippet": {
               "file": "desktop/src/results.ts",
               "line": 68,
               "code": "  const unresolved = previousFailure?.checkLevel && verdict &&\n    (verdict.grade === 'cooking' || verdict.grade === 'simmering') ? previousFailure : undefined\n  const negative = verdict?.grade === 'cooked'"
+            }
+          },
+          {
+            "text": "This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.",
+            "snippet": {
+              "file": "desktop/src/results.ts",
+              "line": 84,
+              "code": "          ? (unresolved.at >= r.at\n            ? 'A failed test has the same or a later date. Check the computer clock before retesting.'\n            : `This test passed. The failed ${tests[unresolved.checkLevel!].title} test covered more questions. Repeat it before relying on this setup.`)\n          : esc(explanation(r))}\u003c/p>\n        ${unresolved ? `\u003cbutton class=\"link\" data-action=\"record\" data-id=\"${esc(unresolved.id)}\">See the earlier failure ${icon('next')}\u003c/button>` : ''}"
             }
           }
         ]
@@ -1382,8 +1406,8 @@ const book = {
         ]
       },
       "link": [
-        "#concepts/replay",
-        "Replay the separate speed sample"
+        "#concepts/trials",
+        "Inspect seven measured Deep tests"
       ]
     }
   ],
@@ -1573,7 +1597,7 @@ const book = {
     {
       "label": "CLI help",
       "title": "Say what a recommendation costs",
-      "what": "Try this edit first. The desktop and CLI both call the Rust planner. Make it clear in the command-line help that a recommendation does not download weights.",
+      "what": "Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.",
       "snippet": {
         "file": "native/src/main.rs",
         "line": 41,
@@ -1582,7 +1606,7 @@ const book = {
       "edit": "Replace the documentation line above Recommend with this line.",
       "patch": "    /// Suggest a setup from memory and local tests without downloading model files.",
       "check": "cargo run --manifest-path native/Cargo.toml -- --help",
-      "expect": "Look for the new sentence beside recommend. The subcommand name, options and JSON output should stay unchanged."
+      "expect": "Look for the new sentence beside recommend. Leave the options and JSON output unchanged. Cargo may download build dependencies on the first run."
     },
     {
       "label": "Missing sensor",
@@ -1638,7 +1662,7 @@ const book = {
       "edit": "Replace only the message for this case. Leave the condition intact.",
       "patch": "    case 'memoryUnknown': return 'Gauge could not read free memory. Check available RAM in your system monitor, then choose Check again.'",
       "check": "pnpm --dir desktop run check",
-      "expect": "The TypeScript check should pass with the desktop dependencies installed. Trigger the missing-memory case and confirm the text fits in a narrow window."
+      "expect": "The command checks types only. To check the text, add [\"memoryUnknown\", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text."
     }
   ],
   "machine": [
@@ -1681,7 +1705,7 @@ const book = {
       "what": "For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 428,
+        "line": 429,
         "code": "    let placed = weights * u64::from(layers) / u64::from(max);\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + kv + 512 * MIB)\n    } else if machine.unified {\n        (0, weights + kv + gpu_overhead)\n    } else {\n        (placed + kv + gpu_overhead, weights - placed + 384 * MIB)"
       },
       "note": "The estimate divides the file evenly, then allows space for context and working buffers. Real layers can have different sizes. A shared-memory computer has one pool.",
@@ -1954,7 +1978,36 @@ const book = {
         "line": 2,
         "code": "  \"rounds\": 2,\n  \"context\": 16384,\n  \"threads\": 8,\n  \"tasks\": [\"intervals\", \"lru\", \"pages\", \"pool\", \"csv\"],\n  \"clients\": [\"opencode\", \"aider\"],\n  \"models\": [\n    {\"id\":\"q35-9\", \"gpuLayers\":33},\n    {\"id\":\"q25-coder\", \"gpuLayers\":29},\n    {\"id\":\"q4-35\", \"gpuLayers\":42, \"cpuExperts\":29}\n  ]"
       },
-      "note": "“gauge compare --recipe coding/compare.example.json” is a preview. Only an explicit --execute with installed files and isolated clients starts the study.",
+      "note": "“gauge compare --recipe coding/compare.example.json” previews the workload. The recorded Windows study also used --working-set-mib 11264 and --allow-mapped. A preview saves no flags and starts no study.",
+      "deeper": {
+        "label": "What did the Windows study require?",
+        "sections": [
+          {
+            "text": "Install the model files, matching runtime and isolated clients first. Execution needs --execute, --node for trusted host Node 24, --adapter for coding/adapter.mjs and --results for a new private directory.",
+            "snippet": {
+              "file": "native/src/compare.rs",
+              "line": 44,
+              "code": "    #[arg(long,requires_all=[\"node\",\"adapter\",\"results\"])]\n    execute: bool,\n    /// Path to your trusted host Node 24 executable.\n    #[arg(long)]\n    node: Option\u003cPathBuf>,\n    /// Path to coding/adapter.mjs in a trusted checkout of this release.\n    #[arg(long)]\n    adapter: Option\u003cPathBuf>,\n    /// New private directory for candidate edits, grading transcripts and the final report.\n    #[arg(long)]\n    results: Option\u003cPathBuf>,"
+            }
+          },
+          {
+            "text": "Set GAUGE_TOOLS to the isolated Linux client installation. Windows uses WSL2. The Harnesses lesson links to setup instructions and the full commands.",
+            "snippet": {
+              "file": "native/src/compare/adapter.rs",
+              "line": 46,
+              "code": "            env::var_os(\"GAUGE_TOOLS\").is_some_and(|v| !v.is_empty()),\n            \"Set GAUGE_TOOLS to the isolated Linux client installation.\"\n        );\n        let protocol = super::protocol::fingerprint(&script, tasks)?;"
+            }
+          },
+          {
+            "text": "The 11 GiB limit applies to the server’s resident pages. It excludes GPU allocations. Allowing mapped experts above the ordinary estimate can cause disk rereads or exhaust memory. Both flags need a fresh decision at execution.",
+            "snippet": {
+              "file": "native/src/compare.rs",
+              "line": 55,
+              "code": "    /// Explicitly allow a mapped expert placement above the resident estimate.\n    /// It can page heavily or run out of memory.\n    #[arg(long)]\n    allow_mapped: bool,\n    /// Windows only. Bound the resident set of every server to this many MiB.\n    /// Mapped pages may be reread. GPU allocations and commit are separate.\n    #[arg(long,value_parser=clap::value_parser!(u32).range(1024..=1048576))]\n    working_set_mib: Option\u003cu32>,"
+            }
+          }
+        ]
+      },
       "why": "The client controls the prompt, tools and edit format. Changing the client changes what the model can do.",
       "link": [
         "#concepts/repairs",
@@ -2134,7 +2187,7 @@ const book = {
         "label": "How the optional tools are selected",
         "sections": [
           {
-            "text": "The desktop needs --with-clients followed by absolute paths to Node and the trusted adapter. The webview and saved study cannot choose executables.",
+            "text": "Set GAUGE_TOOLS for the isolated clients. Launch the desktop with --with-clients followed by absolute paths to Node 24 and the trusted adapter. The webview and saved study cannot choose executables.",
             "snippet": {
               "file": "desktop/src-tauri/src/coding.rs",
               "line": 67,
@@ -2194,7 +2247,7 @@ const book = {
         "line": 142,
         "code": "        if let Some(pair) = &target.pair {\n            ensure!(\n                pair.model == row.model_id && pair.client == row.client.id,\n                \"The suggested pairing changed. Check the comparison again.\"\n            );\n        }"
       },
-      "note": "No download or silent client switch. The loader must confirm the expected layer counts and GPU buffer size before the client receives code.",
+      "note": "No download or silent client switch. Before dispatch, Gauge compares layer counts and GPU buffer size with the saved loader reports. Those reports cannot locate each expert.",
       "why": "Another app may have taken memory. Even the same file can load differently since the study.",
       "deeper": {
         "label": "Verify placement before dispatch",
@@ -2205,6 +2258,22 @@ const book = {
               "file": "native/src/compare/measured.rs",
               "line": 46,
               "code": "            s.model.identity() == self.row.identity\n                && s.model.id == self.row.model_id\n                && s.runtime_id == self.receipt.build\n                && s.backend == self.receipt.backend\n                && s.gpu == self.receipt.gpu\n                && s.threads == self.receipt.threads\n                && s.context == self.report.study.context\n                && s.cache == self.report.study.cache\n                && s.layers == self.row.layers\n                && s.cpu_experts == self.row.cpu_experts,"
+            }
+          },
+          {
+            "text": "Every CPU expert setup needs room for the largest observed increase in system memory plus a reserve. This applies even if the ordinary estimate says every layer fits on the GPU.",
+            "snippet": {
+              "file": "native/src/compare/measured.rs",
+              "line": 90,
+              "code": "    for b in blocks.iter().filter(|b| b.id == s.model.id) {\n        required = required.max(device_budget(b, kv, s.reserve_gpu)?);\n        host = host.max(b.start_ram_available.saturating_sub(b.min_ram_available));\n    }\n    ensure!(\n        required > 0 && free >= required,\n        \"This setup needs about {:.1} GiB of free graphics memory including headroom.\",\n        required as f64 / (1024 * MIB) as f64\n    );\n    // Admission already checks the process working set. Its pages can be\n    // part of the observed growth, so enforce both bounds independently.\n    ensure!(\n        machine\n            .ram_available\n            .is_some_and(|n| n >= host.saturating_add(s.reserve_ram)),"
+            }
+          },
+          {
+            "text": "For GPU memory, take the larger of the observed increase and the budget for buffers, cache and workspace. Add the display reserve.",
+            "snippet": {
+              "file": "native/src/compare/measured.rs",
+              "line": 122,
+              "code": "    let observed = b\n        .peak_vram_used\n        .zip(b.start_vram_used)\n        .map_or(0, |(peak, start)| peak.saturating_sub(start));\n    let workspace = (weights.ceil() as u64)\n        .saturating_mul(MIB)\n        .saturating_add(kv)\n        .saturating_add(768 * MIB);\n    Ok(observed.max(workspace).saturating_add(reserve))"
             }
           },
           {
@@ -2934,6 +3003,241 @@ const book = {
     "Calculate totals",
     "Find two records"
   ],
+  "chat": {
+    "file": "docs/research/chat-summary.json",
+    "dateUtc": "2026-12-15",
+    "environment": "Ubuntu 26.04.1 LTS under WSL2",
+    "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 3060",
+    "vramBytes": 12884901888,
+    "build": "b13171-linux-cuda",
+    "threads": 8,
+    "context": 4096,
+    "cache": "f16",
+    "cpuExperts": 0,
+    "method": "llama-server · writing v1",
+    "depth": 0,
+    "output": 128,
+    "repeats": 1,
+    "checkLevel": "deep",
+    "checks": [
+      "Chat follow-up",
+      "Follow instructions",
+      "Extract JSON",
+      "Call a tool",
+      "Calculate totals",
+      "Find two records"
+    ],
+    "files": [
+      {
+        "title": "Qwen3.5 4B",
+        "quant": "Q4_K_M",
+        "filename": "Qwen3.5-4B-Q4_K_M.gguf",
+        "bytes": 2740937888,
+        "modelSha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        "requestedLayers": 33,
+        "reportedLayers": 33,
+        "promptTokens": 45,
+        "runs": [
+          {
+            "atUtc": "2026-12-15T08:09:58.833Z",
+            "inputSha256": "033fca289ebf93ecb78361bb481fc30ef68bec2f786a3b259693e9f38e7c1af4",
+            "tokensPerSecond": 89.12887403563612,
+            "firstMs": 121,
+            "checkMs": 1582,
+            "outcomes": [
+              "pass",
+              "wordsOrFormat",
+              "pass",
+              "pass",
+              "wrongCount",
+              null
+            ],
+            "verdict": {
+              "grade": "cooked",
+              "reason": "failed",
+              "passed": 3,
+              "expected": 6
+            }
+          }
+        ]
+      },
+      {
+        "title": "Qwen3.5 9B",
+        "quant": "Q4_K_M",
+        "filename": "Qwen3.5-9B-Q4_K_M.gguf",
+        "bytes": 5680522464,
+        "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+        "requestedLayers": 33,
+        "reportedLayers": 33,
+        "promptTokens": 45,
+        "runs": [
+          {
+            "atUtc": "2026-12-15T07:55:59.752Z",
+            "inputSha256": "ffe1eb6c1650cf009828929a696096b0ade32011620535adfc46e1bc12762b02",
+            "tokensPerSecond": 54.91357597639149,
+            "firstMs": 177,
+            "checkMs": 2393,
+            "outcomes": [
+              "pass",
+              "wordsOrFormat",
+              "pass",
+              "pass",
+              "wrongCount",
+              null
+            ],
+            "verdict": {
+              "grade": "cooked",
+              "reason": "failed",
+              "passed": 3,
+              "expected": 6
+            }
+          },
+          {
+            "atUtc": "2026-12-15T08:06:38.481Z",
+            "inputSha256": "a71faef8b11c7588397854300cbcd5ee85978f5387a6ffed85bb271d9f5806f8",
+            "tokensPerSecond": 54.69274520114225,
+            "firstMs": 175,
+            "checkMs": 2455,
+            "outcomes": [
+              "pass",
+              "wordsOrFormat",
+              "pass",
+              "pass",
+              "wrongCount",
+              null
+            ],
+            "verdict": {
+              "grade": "cooked",
+              "reason": "failed",
+              "passed": 3,
+              "expected": 6
+            }
+          }
+        ]
+      },
+      {
+        "title": "Qwen3.5 9B",
+        "quant": "Q5_K_M",
+        "filename": "Qwen3.5-9B-Q5_K_M.gguf",
+        "bytes": 6577841376,
+        "modelSha256": "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c",
+        "requestedLayers": 33,
+        "reportedLayers": 33,
+        "promptTokens": 45,
+        "runs": [
+          {
+            "atUtc": "2026-12-15T08:14:10.117Z",
+            "inputSha256": "d5c1b31ef7b84ea1709861f7e7f0d5a4c335a18cc9a7a9bb403e9b326f330c62",
+            "tokensPerSecond": 48.680565031868525,
+            "firstMs": 162,
+            "checkMs": 2654,
+            "outcomes": [
+              "pass",
+              "wordsOrFormat",
+              "pass",
+              "pass",
+              "wrongCount",
+              null
+            ],
+            "verdict": {
+              "grade": "cooked",
+              "reason": "failed",
+              "passed": 3,
+              "expected": 6
+            }
+          }
+        ]
+      },
+      {
+        "title": "Qwen2.5 Coder 7B",
+        "quant": "Q4_K_M",
+        "filename": "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
+        "bytes": 4683074336,
+        "modelSha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+        "requestedLayers": 29,
+        "reportedLayers": 29,
+        "promptTokens": 62,
+        "runs": [
+          {
+            "atUtc": "2026-12-15T08:00:21.277Z",
+            "inputSha256": "77ebe48e0a4bbf134793d0af46983ba1ba84008a8d8d9631a833736b26265318",
+            "tokensPerSecond": 62.812082077091695,
+            "firstMs": 95,
+            "checkMs": 1277,
+            "outcomes": [
+              "pass",
+              "pass",
+              "invalidObject",
+              "toolCallCount",
+              null,
+              null
+            ],
+            "verdict": {
+              "grade": "cooked",
+              "reason": "failed",
+              "passed": 2,
+              "expected": 6
+            }
+          },
+          {
+            "atUtc": "2026-12-15T08:07:34.884Z",
+            "inputSha256": "d6609b36f26c04d2fe9f94ec9775805d294b88f409429514750c9a0c5d845f18",
+            "tokensPerSecond": 63.20461324002276,
+            "firstMs": 67,
+            "checkMs": 1265,
+            "outcomes": [
+              "pass",
+              "pass",
+              "invalidObject",
+              "toolCallCount",
+              null,
+              null
+            ],
+            "verdict": {
+              "grade": "cooked",
+              "reason": "failed",
+              "passed": 2,
+              "expected": 6
+            }
+          }
+        ]
+      },
+      {
+        "title": "Gemma 4 E4B",
+        "quant": "Q4_K_M",
+        "filename": "gemma-4-E4B-it-Q4_K_M.gguf",
+        "bytes": 4977171584,
+        "modelSha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+        "requestedLayers": 43,
+        "reportedLayers": 43,
+        "promptTokens": 43,
+        "runs": [
+          {
+            "atUtc": "2026-12-15T08:18:01.884Z",
+            "inputSha256": "f5267087173fd27302ac5259f84ef56f9ce5f3437a48587fd0985087e3a762e5",
+            "tokensPerSecond": 74.06888989980287,
+            "firstMs": 334,
+            "checkMs": 1399,
+            "outcomes": [
+              "pass",
+              "pass",
+              "invalidObject",
+              "pass",
+              "invalidObject",
+              null
+            ],
+            "verdict": {
+              "grade": "cooked",
+              "reason": "failed",
+              "passed": 3,
+              "expected": 6
+            }
+          }
+        ]
+      }
+    ]
+  },
   "moe": {
     "title": "Qwen4 35B A3B",
     "quant": "IQ3_XXS",
@@ -4556,21 +4860,23 @@ function retests(names) {
   const counts = [3, 5, 6]
   return {
     id: 'retests', label: 'Retests', title: 'Does a Quick pass clear a Deep failure?',
-    intro: 'One chat test misses its last question. Another passes every check on the same setup. Change the level or the order to see which result Home uses.',
+    intro: 'A chat test misses its last question. The same setup passes a retest at 35 tokens/s with first output in 150 ms. Change the levels and the timestamp on the pass. What if the computer clock went backward?',
     source: 'Synthetic records · Planner tests',
     controls: select('failed','Failed test', levels, 2) +
       select('passed','Passing test', levels) +
-      select('when','Pass recorded', ['After the failure','At the same time','Before the failure']),
+      select('when','Pass timestamp', ['After the failure','At the same time','Before the failure']),
     render({ failed, passed, when }) {
       const resolved = when === 0 && passed >= failed
       const question = names[counts[failed]-1]
       const status = (level, i, miss) => i >= counts[level] ? 'Outside test'
         : miss && i === counts[level]-1 ? '<strong class="fault">Failed</strong>' : 'Passed'
+      const clock = when === 1 ? 'The timestamps tie. The failure takes precedence in either reading order.'
+        : 'The clock went backward. The retest ran second but has an earlier timestamp.'
       const action = resolved
         ? 'The newer pass covers the entire failed level. Both records stay in history.'
-        : when === 1 ? 'The timestamps tie. The failure takes precedence in either reading order.'
-        : when === 2 ? 'The failure came later. The earlier pass cannot clear it.'
-        : `The newer ${levels[passed]} test never asked “${question}”. Its own grade is Cooking. The result says “More to check” and links to the earlier failure.`
+        : (when === 0 ? `The newer ${levels[passed]} test never asked “${question}”.` : clock) +
+          ' The retest earns Cooking on its own. The result says “More to check” and links to the failure. ' +
+          (when === 0 ? '' : 'Check the computer clock before retesting.')
       return metric(resolved ? 'Failure cleared' : 'Failed a check',
         resolved ? 'Home uses the '+levels[passed]+' pass' : 'Home keeps the '+levels[failed]+' failure') +
         `<p>${action}</p>
@@ -4580,9 +4886,52 @@ function retests(names) {
         </tr></thead><tbody>${names.slice(0,Math.max(counts[failed],counts[passed])).map((name,i)=>
           `<tr><th scope="row">${esc(name)}</th><td>${status(failed,i,true)}</td><td>${status(passed,i,false)}</td></tr>`).join('')}</tbody></table>`
     },
-    takeaway: 'Only a strictly newer, complete pass at the same level or deeper can clear a failure. A short writing sample, a conflicting layer report or a speed-only run leaves it in place.',
+    takeaway: 'Only a strictly newer, complete pass at the same level or deeper clears the failure. A short writing sample, conflicting placement or speed alone cannot clear it. Auto can recommend a different file.',
     refs: '<a href="#test/17">Grading code</a> · <a href="#test/20">History lookup</a> · ' +
       link('native/src/plan/tests.rs','Planner fixtures') + ' · ' + link('docs/research/verdict.md','Chat verdicts')
+  }
+}
+
+// This study and the Windows speed recording have different runtimes.
+// A null in the public export is an unasked question, never a failed answer.
+function chatTrials(data) {
+  const trials = data.files.flatMap(file => file.runs.map(run => ({file, run})))
+  const selected = trials.findLastIndex(({file}) => file.modelSha256 === book.variants[0].sha256)
+  const reasons = {
+    wordsOrFormat: 'Expected “tea/water”.',
+    wrongCount: 'Expected 10 full packs and 5 loose cards.',
+    invalidObject: 'Expected a single JSON object with no other text.',
+    toolCallCount: 'Expected exactly one tool call.',
+  }
+  const outcome = code => code === null ? 'Skipped' : code === 'pass' ? 'Passed'
+    : '<strong class="fault">Failed</strong> · '+esc(reasons[code])
+  return {
+    id: 'trials', label: 'Deep trials', title: 'Which answers failed in a real test?',
+    intro: 'The walkthrough uses a synthetic result. These seven Deep tests ran on five files. Compare the two Qwen3.5 9B formats. Did the larger file fix a miss?',
+    source: 'Measured · '+date(data.dateUtc)+' UTC · '+data.gpu+' · WSL2',
+    controls: select('trial','Trial',trials.map(({file,run}) =>
+      file.title+' '+file.quant+' · '+run.atUtc.slice(11,19)),selected),
+    render({trial}) {
+      const {file,run} = trials[trial]
+      const {grade, passed, expected} = run.verdict
+      const attempted = run.outcomes.filter(code => code !== null).length
+      return metric(grade[0].toUpperCase()+grade.slice(1),
+        `${file.title} · ${file.quant} · ${size(file.bytes)} · ${run.atUtc.slice(11,19)} UTC`) +
+        `<p>Writing reached ${num(run.tokensPerSecond,1)} tokens/s. First output took ${num(run.firstMs)} ms. The answer checks then took ${num(run.checkMs/1000,3)} s.</p>
+        <table class="attempts"><caption>${passed} of ${attempted} attempted checks passed · ${expected-attempted} skipped</caption>
+        <thead><tr><th scope="col">Deep check</th><th scope="col">Outcome</th></tr></thead>
+        <tbody>${data.checks.map((name,i) => `<tr><th scope="row">${esc(name)}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
+        <details><summary>Measured setup and file</summary>
+          <p>${esc(data.environment)} · ${esc(data.build)} · ${data.threads} threads · ${num(data.context)} tokens of context · ${esc(data.cache.toUpperCase())} cache. The loader confirmed ${file.reportedLayers} of ${file.requestedLayers} requested GPU layers.</p>
+          <p>The writing sample used ${file.promptTokens} prompt tokens and ${data.output} output tokens. The timestamp marks the end of writing. Background load is unknown.</p>
+          <p>Model SHA-256</p><pre>${esc(file.modelSha256)}</pre>
+          <p>Check the table from the repository root. The public data contains outcomes only, so this cannot regrade replies.</p><pre>node --test test/chat-summary.test.mjs</pre>
+        </details>`
+    },
+    takeaway: 'Deep requires six passes. Every run stopped after two misses. None reached “Find two records”, so retrieval remains untested. The Windows replay is a separate speed test.',
+    refs: '<a href="#test/16">Stopping rule</a> · <a href="#concepts/replay">Windows replay</a> · ' +
+      link(data.file,'Public measurements')+' · '+link('docs/research/chat-results.md','Findings')+' · '+
+      link('test/chat-summary.test.mjs','Validation code'),
   }
 }
 
@@ -4639,11 +4988,11 @@ function repairs(data) {
         <tbody>${r.problems.map(({task,tries}) => `<tr data-task="${task.id}"><th scope="row">${names[task.id]}</th>${tries.map(t=>outcome(t,task)).join('')}</tr>`).join('')}</tbody></table>
         <p>A solve needs a changed file and every check passing. Across six pairs, ${missed} of ${visible.length} attempts that passed all visible checks failed a held-out case.</p>
         <details><summary>Measured setup · ${esc(model.quant)} · ${clients[client]} ${esc(data.clients[client])}</summary>
-          <p>${esc(model.title)} ${esc(model.quant)} · ${model.gpuLayers} GPU layers${model.cpuExpertLayers ? ', with experts on the CPU for '+model.cpuExpertLayers+' layers' : ''}. ${client === 'opencode' ? 'OpenCode used Build mode with file tools.' : 'Aider rewrote whole files.'}</p>
+          <p>${esc(model.title)} ${esc(model.quant)} · ${model.gpuLayers} GPU layers.${model.cpuExpertLayers ? ' The recipe requested CPU placement for experts in '+model.cpuExpertLayers+' layers. The loader did not confirm individual experts.' : ''} ${client === 'opencode' ? 'OpenCode used Build mode with file tools.' : 'Aider rewrote whole files.'}</p>
           <p>${esc(hardware.environment)} · ${esc(hardware.gpu)} · Driver ${esc(hardware.driver)} · Browser open. llama.cpp ${esc(runtime.build)}, ${runtime.threads} threads, ${num(runtime.context)} tokens of context, ${esc(runtime.cache.toUpperCase())} cache. The ${runtime.workingSetMiB/1024} GiB server memory limit could cause disk rereads.</p>
           <p>Each attempt had ${policy.maxCalls} calls, ${num(policy.maxGeneratedTokens)} output tokens and ${policy.maxSeconds} seconds. Temperature ${policy.temperature}, seed ${policy.seed}. Client time includes retries and losses. Verification, loading and grading are separate.</p>
           <p>File SHA-256 in load order</p><pre>${model.sha256.join('\n')}</pre>
-          <p>Gauge ${esc(data.gauge.revision.slice(0,7))} · ${link('docs/research/coding-protocol.md','Protocol')} · ${link('coding/tasks/README.md','Task definitions')}</p>
+          <p>Gauge ${esc(data.gauge.revision.slice(0,7))} · ${link('docs/research/coding-protocol.md','Protocol')} · ${link('coding/tasks/README.md','Task definitions')} · ${link('coding/README.md','Run a comparison')} · ${link('coding/INSTALL.md','Install the isolated clients')}</p>
         </details>`
     },
     takeaway: 'Assisted work favors repairs solved twice, then total solves. Unattended work requires a perfect record. Five fixed problems cannot predict success on your own code.',
@@ -4653,7 +5002,7 @@ function repairs(data) {
 }
 
 function evidenceLessons(data, names) {
-  return [retests(names), repairs(data)]
+  return [chatTrials(book.chat), retests(names), repairs(data)]
 }
 
 const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;')
