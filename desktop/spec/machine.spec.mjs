@@ -384,6 +384,7 @@ test('developer profiles never call sample, start or the regular planner',async(
   await change.wait()
   await change.fail('Simulation unavailable')
   await panel.getByRole('status').filter({hasText:'Could not load this profile.'}).waitFor()
+  assert.ok(await panel.getByText('Reduced motion is on.').isVisible())
   assert.equal(await panel.locator('select').inputValue(),'hot')
   assert.equal(await page.locator('#heat').innerText(),'92 °C')
   assert.equal(await page.locator('#basis').innerText(),'No tests or downloads')

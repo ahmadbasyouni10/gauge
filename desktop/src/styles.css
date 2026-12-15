@@ -78,6 +78,7 @@ main:focus, h2:focus { outline: none }
 .primary { color: var(--on-fill); background: var(--fill); font-weight: 620 }
 .primary:enabled:hover { background: color-mix(in srgb, var(--fill) 82%, white) }
 .primary:enabled:active { background: var(--pressed) }
+.primary:disabled { color: var(--muted); background: var(--raised); opacity: 1 }
 .secondary { border: 1px solid var(--line) }
 .secondary:hover, .icon-only:hover { background: var(--raised) }
 .link, .icon-only, summary { color: var(--soft) }
@@ -104,7 +105,7 @@ nav { gap: 24px }
 .test p { text-wrap: balance }
 .unmeasured h2 { font-size: 16px }
 .unmeasured p { margin-top: 8px; font-size: 14px }
-.evidence[data-action="local-review"] { overflow-wrap: anywhere }
+.test .on-disk { margin-top: 8px; text-align: left; overflow-wrap: anywhere }
 main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 .stage { font-size: clamp(26px, 4vw, 48px); min-height: 1.1em }
 .test p, .note, .preferences p { font-size: 14px; color: var(--muted) }
@@ -233,6 +234,7 @@ dd { text-align: right; min-width: 0; max-width: 62%; overflow-wrap: anywhere }
 summary { padding-block: 12px }
 .hash { font: var(--mono) }
 .folder-status:not(:empty) { color: var(--accent) }
+.actions + .folder-status:not(:empty) { margin-top: 12px }
 .folder-status:empty { display: none }
 .history button { width: 100%; align-items: center; text-align: left; border-radius: 0 }
 .history button:hover { color: var(--accent) }

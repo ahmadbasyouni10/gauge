@@ -242,7 +242,7 @@ function motionPanel() {
     } catch {
       if (turn === epoch && tuner) {
         tuning.querySelector('select')!.value = current.profile
-        tuning.querySelector('[role="status"]')!.textContent = 'Could not load this profile.'
+        tuning.querySelector('[data-status]')!.textContent = 'Could not load this profile.'
       }
     }
   }, () => {

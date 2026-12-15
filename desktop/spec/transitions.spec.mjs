@@ -90,6 +90,8 @@ test('a pending priority change cannot open details or launch the older setup', 
   assert.equal(await page.locator('main').getAttribute('aria-busy'),'true')
   assert.equal(await page.locator('[data-value=quiet]').getAttribute('aria-pressed'),'true')
   assert.match(await page.locator('.kicker').innerText(),/Checking quiet mode/i)
+  const color = button => button.evaluate(el=>getComputedStyle(el).backgroundColor)
+  assert.equal(await color(action('test')),await color(page.locator('[data-value="quiet"]')))
   await capture('preference-pending-fixture')
   await action('setup').dispatchEvent('click')
   assert.equal(await page.locator('dialog[open]').count(),0)

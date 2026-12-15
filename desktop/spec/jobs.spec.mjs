@@ -256,6 +256,7 @@ test('an earlier full pass and a separate timed reply keep distinct links and es
   assert.match(await evidence.last().innerText(),/Writing sample from Arithmetic[\s\S]*35 tokens\/s/)
   assert.doesNotMatch(await page.locator('main').innerText(),/Cooking|Cooked|Simmering/)
   assert.match(await page.locator('.test-cost').innerText(),/About 84 s/)
+  assert.match(await page.locator('.decision .kicker').innerText(),/Q4_K_M/)
   assert.match(await page.locator('.reason').innerText(),/passed all 3 Quick chat checks.*separate writing test measured 35 tokens\/s/)
   assert.match(await page.locator('.test-cost').innerText(),/Retest[\s\S]*Quick · 3 checks/)
   assert.equal(await action('test').evaluate(el=>!!el.closest('.test-cost')),true)

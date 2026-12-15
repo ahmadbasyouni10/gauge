@@ -58,6 +58,8 @@ test('an interrupted model folder check offers a retry for the same file', async
   await status.filter({hasText:reason}).waitFor()
   assert.equal(await status.innerText(),reason)
   assert(await button.evaluate(el=>el===document.activeElement && !el.disabled))
+  const {y,height} = await button.boundingBox()
+  assert.ok((await status.boundingBox()).y - (y+height) >= 12)
   await capture('model-replacement-error-fixture')
   await button.press('Enter')
   await status.filter({hasText:'No complete copy'}).waitFor()
