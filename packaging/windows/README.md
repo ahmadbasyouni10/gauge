@@ -48,7 +48,7 @@ Use `-Launch` to make the [release check](../../docs/research/ci.md) open the in
 
 The explicit combination `-Launch -DownloadTest` also runs an installed CPU trial from a second, fresh profile. It downloads a 397,808,192-byte model by default. The release test uses the bundled server. Without it, allow another 25,741,203 bytes for the CPU engine. See the [first-choice variant](../../docs/research/ci.md#first-real-trial-on-windows) before using the larger download. Use only a disposable test host. The temporary test profiles remain for diagnosis. The installer never includes weights.
 
-In hosted CI, either download option runs a single trial on the first launch through the original current-user `Gauge.lnk`. The installed CLI checks the result before uninstall. The offline shortcut check always runs in a separate fresh profile. Its 60-second first-offer limit also applies to the trial and includes the time to start the hidden PowerShell test helper and check PATH.
+In hosted CI, the [optional CPU checks](../../docs/research/ci.md#one-small-cpu-trial-per-system) run a single Windows trial on the first launch through the original current-user `Gauge.lnk`. The installed CLI checks the result before uninstall. The offline shortcut check always runs in a separate fresh profile. Its 60-second first-offer limit also applies to the trial and includes the time to start the hidden PowerShell test helper and check PATH.
 
 The [hosted shortcut check](test-shortcut.ps1) then opens that same link with `--smoke` and the default data, WebView2 and engine settings. It refuses existing data. The app must render a usable offer, create its normal database and exit in under 60 seconds. This timer runs from shortcut launch through exit.
 

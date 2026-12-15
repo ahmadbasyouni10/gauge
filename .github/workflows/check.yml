@@ -9,11 +9,15 @@ on:
       windows_cpu_test:
         type: boolean
         default: false
-        description: Test the installed CPU engine with a small model (380 MiB)
+        description: Test the installed Windows CPU engine with a small model (380 MiB)
       windows_default_test:
         type: boolean
         default: false
-        description: Test the first CPU recommendation instead (up to 6 GB)
+        description: Test the first Windows CPU recommendation instead (up to 6 GB)
+      installed_cpu_test:
+        type: boolean
+        default: false
+        description: Test each installed app on CPU with Qwen2.5 0.5B (380 MiB per OS plus runtimes, no reruns)
 
 permissions:
   contents: read
@@ -40,7 +44,14 @@ jobs:
       TARGET: ${{ matrix.target }}
       GAUGE_BIN: ${{ github.workspace }}/build/target/${{ matrix.target }}/release
       GAUGE_DIST: ${{ github.workspace }}/build/distribution
+      GAUGE_INSTALLED_CPU_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_cpu_test }}
     steps:
+      - name: Require a fresh dispatch for the small model on all three systems
+        if: env.GAUGE_INSTALLED_CPU_TEST == 'true' && (github.run_attempt != 1 || inputs.windows_default_test)
+        shell: bash
+        run: |
+          echo "::error::Use a new dispatch with the Windows default trial off. Check the remaining model budget first."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -138,7 +149,9 @@ jobs:
           dpkg --verify gauge-desktop
           cmp "$GAUGE_BIN/gauge-desktop" /usr/bin/gauge-desktop
           cmp "$GAUGE_BIN/gauge" /usr/bin/gauge
-          for mode in --smoke --smoke-explore; do
+          modes=(--smoke --smoke-explore)
+          if [ "$GAUGE_INSTALLED_CPU_TEST" = true ]; then modes+=(--smoke-test); fi
+          for mode in "${modes[@]}"; do
             dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" \
               node packaging/smoke.mjs /usr/bin/gauge-desktop "$mode"
           done
@@ -152,6 +165,9 @@ jobs:
           codesign --verify --deep --strict "$dest/Gauge.app"
           node packaging/smoke.mjs "$dest/Gauge.app/Contents/MacOS/gauge-desktop"
           node packaging/smoke.mjs "$dest/Gauge.app/Contents/MacOS/gauge-desktop" --smoke-explore
+          if [ "$GAUGE_INSTALLED_CPU_TEST" = true ]; then
+            node packaging/smoke.mjs "$dest/Gauge.app/Contents/MacOS/gauge-desktop" --smoke-test
+          fi
       - name: Check out the previous Windows installer format
         if: runner.os == 'Windows'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,7 +181,7 @@ jobs:
       - name: Install, launch, upgrade and uninstall the Windows package
         if: runner.os == 'Windows'
         env:
-          GAUGE_CPU_TEST: ${{ github.event_name == 'workflow_dispatch' && (inputs.windows_cpu_test || inputs.windows_default_test) }}
+          GAUGE_CPU_TEST: ${{ github.event_name == 'workflow_dispatch' && (inputs.windows_cpu_test || inputs.windows_default_test || inputs.installed_cpu_test) }}
           GAUGE_DEFAULT_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_default_test }}
         run: ./packaging/windows/ci.ps1
       - name: Include the license notices
