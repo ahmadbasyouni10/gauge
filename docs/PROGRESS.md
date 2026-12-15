@@ -62,3 +62,17 @@ One Home action now fetches the file if needed and runs a writing sample plus [Q
 - In two separate CLI processes, a sparse two-part cache fixture quoted zero temporary bytes for same-volume links and 37,298,401,760 bytes for a forced copy. Neither setting could pass the memory check on the guest. No fixture bytes were loaded. Separate calls refused an old quote and a missing download approval.
 
 **Removal pass.** Cut the blanket download switch, repeated grade in the list, duplicate repair link when no pair qualifies, estimates that ignored copying and any implicit claim that a fresh project is ready to run. Next, compare only reviewed public records with enough evidence to describe a similar machine.
+
+## Compare other computers · 15 December 2026 UTC
+
+[Explore merged](https://github.com/ahmadbasyouni10/gauge/pull/4) after the installed checks on [Windows, macOS and Ubuntu](https://github.com/ahmadbasyouni10/gauge/actions/runs/49525137593) passed. The [first hosted catalog check](https://github.com/ahmadbasyouni10/gauge/actions/runs/49527804946) hit GitHub search and documentation rate limits. The next run uses an isolated read-only provider session and a bounded wait. No missing observation becomes a zero.
+
+[Rigs like yours](rigs.md) compares the five existing [Windows measurements](research/windows-checks.md) without counting them as community submissions. A 9B report shows three of five attempts passed, two missed and one skipped. Opening the exact file checks the current computer’s settings. With no local match, the installed CPU view kept the five GPU trials separate.
+
+- Review caught source relabeling, a retired file hiding unrelated results, the 500-record boundary and inconsistent timing. The preview now uses one checked history lookup and compares the recorded arrival and first token. A stale or cancelled preview cannot supply a different test’s payload.
+- The design review rejected the clipped identity on the first preview. The second showed the selected model, precision, date, level and speed at 320 and 1,220 px. The local action follows the misses. Added distinct text for a change of conversation length.
+- An installed Ubuntu run exposed a missing Tauri capability that the browser adapter could not detect. The [permission check](../desktop/spec/capabilities.spec.mjs) now compares compiled calls, the command manifest, native registration and main-window permissions. Reinstalled the Debian package from `98aa03a` in an isolated Ubuntu user space under WSL2. First offers in two fresh profiles took 890 ms and 677 ms. A separate offline Explore round trip took 750 ms including shutdown.
+- In an isolated Xvfb session with a copy of one recorded Linux 2B result, selected **Preview my result → Copy report**. The GTK clipboard matched all 527 bytes from the installed CLI. No submission or test of posting on GitHub. The [offline Rigs walkthrough](../Inside-Will-It-Cook.html#rigs/0) explains the data flow.
+- Extended the [package checks](research/ci.md) to record the first enabled offer and exercise the installed Windows shortcut with the developer tools off PATH. [Retail Windows](NEEDS-AHMAD.md) still needs a separate machine.
+
+**Removal pass.** Dropped repeated limits in identical rows. Kept the submission outside the app. No new top-level destination or imported local grade. Next, test what changes with normal apps open while holding the file and settings steady.

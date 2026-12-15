@@ -70,3 +70,13 @@ The first recommendation belongs on Home. [Explore](inventory.md) shows which ot
 The catalog is data. [The daily job](research/freshness.md) finds candidates and broken links. Only a reviewed file can reach the planner. A metadata refresh can never replace executable pins. A [transfer quote](../native/src/session.rs) binds ordered model hashes, download URLs, costs and settings. Complete cache sets are preferable to a new download. A temporary local copy also needs space and explicit consent.
 
 **Cuts.** Removed the duplicate setup picker, an ambiguous speed ranking, repeated failed verdicts in the list, a blanket CLI download flag and comparisons across mismatched trials. No automatic execution of discovered projects. Hot shows the missing dates until there are two real observations a week apart. Single-file success never certifies a coding tool.
+
+## Treat a shared trial as a lead
+
+[Rigs](rigs.md) belongs in Explore. Its decision is whether to check a particular file here. Compare the same memory pool, then a recognized GPU model with the same rounded capacity or a nearby capacity alone. Drivers, available memory, processor and load can all differ. A public report can be internally consistent without being true. We cannot authenticate the run, establish how many people are represented or regrade answers that were never shared.
+
+Use a small reviewed [dataset](../native/data/rigs.json) and a blank GitHub issue form. Construct a [new object](../native/src/rigs/report.rs) from an explicit list of public fields. Raw device labels can contain identifiers. A recognized family is built from constants, with generic CPU and GPU labels for other devices. Leave out conversation text, free text, logs, open apps, processor name, driver strings, paths and exact times. The combination of fields can still be distinctive. Preview the exact JSON. Let the person decide whether to copy it and whether to post under their GitHub account.
+
+A refresh can replace the reports alongside the index in one transaction. It must preserve active project rows and their source labels. If an optional update fails, hide retired files individually and retain the valid remainder. A checksum detects damage to the local copy. It cannot authenticate a contributor.
+
+**Cuts.** No new top-level destination, account system, collector service, automatic upload, hardware leaderboard, invented seed submissions or combined score. Removed repeated context limits when the whole group uses one value. A suspect measurement never gets a shortcut to a local decision.

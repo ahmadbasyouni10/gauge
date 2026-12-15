@@ -1,6 +1,6 @@
 import { instrumentPaths } from './instrument.mjs'
 import { codingPaths } from './coding.mjs'
-import { comparisonPath } from './explore.mjs'
+import { comparisonPath, rigPath } from './explore.mjs'
 
 // Name one unambiguous source line and either the last marker or the number of lines.
 export function manual(excerpt, example) {
@@ -536,5 +536,5 @@ export function manual(excerpt, example) {
       expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
     }
   ]
-  return { system, test, sensor, cli, edits, explore:comparisonPath(excerpt), ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
+  return { system, test, sensor, cli, edits, explore:comparisonPath(excerpt), rigs:rigPath(excerpt), ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
 }

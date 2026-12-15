@@ -26,7 +26,13 @@ A GPU activity graph can show a rise in power, memory use or utilization while w
 
 **Example decision.** A smaller model can stay on the GPU, while a larger model may need to move some computation to the CPU. Try both on the same task, context and desktop load. If one misses an important correctness check, inspect the failure before comparing speed. A deadline is useful for an interactive workload with a real time limit. It is optional for an overnight job.
 
-## Review one feature at a time
+## Trace the installed app
+
+Open [Inside Gauge](../Inside-Will-It-Cook.html) from disk and choose **Trace a test**. The first offer uses the [Rust planner](../native/src/plan.rs), local file index and machine readings. The [session](../native/src/session.rs) checks that the same file and cost still apply before starting a worker. The result separates writing speed from a short set of [answer checks](research/checks.md).
+
+**Explore → Rigs like yours** offers one possible comparison with other machines. Try the [sharing walkthrough](../Inside-Will-It-Cook.html#rigs/0) to inspect what the report leaves out. A public report can suggest a file to check. Only local evidence can change the verdict.
+
+## Review the earlier browser dashboard
 
 Start the [Node.js dashboard](legacy-node.md#start-with-a-hardware-check) and open [Home](http://127.0.0.1:4317/#home). Read one path from display to source. There is no need to understand the CUDA code first.
 
@@ -86,7 +92,7 @@ OpenCode and Aider are optional clients used in that experiment. The benchmark r
 
 ## Product plan
 
-The current product is a browser interface with a local server. The offline HTML supports inspection without a server. A desktop installer can come later if it simplifies runtime setup, updates and process shutdown. A new inference engine can participate through the same result format once it has its own correctness tests.
+The desktop preview packages a Rust core, a Tauri window and a CLI. [Package checks](research/ci.md) exercise the installed build. The earlier dashboard and offline HTML remain available for historical results. A different inference engine will need an adapter and independent correctness checks.
 
 | Next step | Evidence that it works |
 | --- | --- |

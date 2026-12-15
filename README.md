@@ -30,6 +30,8 @@ Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHu
 
 Open [Explore](docs/inventory.md) to compare files on this computer. Pick a task under **For you** to see what passed here. Choose **All files** to see failures and files you haven’t tested. A selection goes back to Home for a fresh estimate.
 
+In Explore, [Rigs like yours](docs/rigs.md) compares reviewed reports by hardware. The five initial reports came from Gauge’s own Windows tests. You can inspect the exact data before sharing a result. Submitting it takes a separate action on GitHub.
+
 ## What it gets wrong
 
 - Gauge can overlook a better model outside its [catalog](native/data/models.json). The preview under **Inspect memory → With model** estimates the fit. Other apps can claim that memory before the model loads.

@@ -9,6 +9,8 @@ Open [the offline reader](../../Inside-Will-It-Cook.html) directly. Select a par
 - [Coding study](../../Inside-Will-It-Cook.html#coding/0) follows the Windows comparison through grading, the local receipt and the assisted choice. In [Harnesses](../../Inside-Will-It-Cook.html#concepts/repairs), switch clients on the [Windows 35B](../research/paired-results.md) and compare paging. Then switch to [Linux](../research/linux-repairs.md) and try both 9B files with OpenCode on intervals. [Earlier patches](../../Inside-Will-It-Cook.html#concepts/harnesses) uses the separate [13 December study](../../web/coding-sample.mjs).
 - [Snippet](../../Inside-Will-It-Cook.html#edit/0) follows an ungraded edit. Inspect the reservation, temporary workspace and a stop that races the reply. The [recorded drafts](../research/coding-use.md) used the CLI. The reader starts no processes.
 
+- [Explore](../../Inside-Will-It-Cook.html#explore/0) follows a catalog update and file choice. [Rigs](../../Inside-Will-It-Cook.html#rigs/0) traces the separate collection of reviewed reports, the hardware match and the fields in a sharing preview.
+
 ## Inspect the machine
 
 The links below the map use Qwen3.5 9B Q4_K_M on an RTX 3060.
