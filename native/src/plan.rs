@@ -152,6 +152,10 @@ pub struct Setup {
     pub reserve_gpu: u64,
     pub reserve_ram: u64,
     pub blocked: Option<String>,
+    /// A graphics dependency that ruled out the card before Auto ranked
+    /// processor options. This does not block the quoted CPU engine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graphics_issue: Option<&'static str>,
     pub last: Option<Run>,
     /// Present only when `last` supplied a comparable writing sample.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -331,8 +335,37 @@ pub(crate) fn choose(
     choices.validate(cat)?;
     let windows = prerequisites::Windows::inspect(&machine);
     let linux = prerequisites::linux(&machine, choices);
-    let plans = proposals(&machine, cat, lib, choices, &windows, linux);
+    let plans = quotes(&machine, cat, lib, choices, &windows, linux);
     select(machine, cat, history, choices, plans)
+}
+
+fn quotes(
+    machine: &Machine,
+    cat: &Catalog,
+    lib: &Library,
+    choices: &Choices,
+    windows: &prerequisites::Windows,
+    linux: Option<prerequisites::LinuxLibrary>,
+) -> Vec<Setup> {
+    // A known missing driver would leave every GPU plan blocked. Rank
+    // complete processor quotes instead, including their own file costs,
+    // memory and evidence. Keep an explicit placement or repair unchanged.
+    if choices.layers.is_none()
+        && !choices.repair_engine
+        && let Some(issue) = prerequisites::graphics_issue(machine, windows, linux)
+    {
+        let cpu = Choices {
+            layers: Some(0),
+            ..choices.clone()
+        };
+        let mut plans = proposals(machine, cat, lib, &cpu, windows, linux);
+        for setup in &mut plans {
+            setup.graphics_issue = Some(issue);
+        }
+        plans
+    } else {
+        proposals(machine, cat, lib, choices, windows, linux)
+    }
 }
 
 fn proposals(
@@ -741,6 +774,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },
         reserve_ram,
         blocked: blocked.map(str::to_owned),
+        graphics_issue: None,
         last: None,
         timing: None,
         failed_checks: false,

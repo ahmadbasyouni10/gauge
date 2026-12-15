@@ -383,6 +383,60 @@ fn linux_gpu_library_blocks_only_the_affected_proposals() {
 }
 
 #[test]
+fn auto_prices_the_available_processor_before_ranking_and_never_moves_an_authorized_test() {
+    use crate::session::{Job, Offer};
+    use prerequisites::LinuxLibrary::Cuda;
+    let root = tempfile::tempdir().unwrap();
+    let pc = desktop();
+    let mut cat = catalog();
+    let file = &mut cat
+        .models
+        .iter_mut()
+        .find(|m| m.id == "q35-2")
+        .unwrap()
+        .files[0];
+    file.bytes = 64;
+    std::fs::write(root.path().join(&file.name), [0; 64]).unwrap();
+    let library = Library::from_dirs(root.path(), vec![root.path().into()], &[], &cat);
+    assert!(library.installed(cat.get("q35-2").unwrap()));
+    let quote = |c: &Choices, issue| {
+        let plans = quotes(&pc, &cat, &library, c, &Default::default(), issue);
+        select(pc.clone(), &cat, vec![], c, plans).unwrap()
+    };
+    let auto = quote(&Choices::default(), Some(Cuda));
+    assert_eq!(auto.setup.model.id, "q35-2");
+    assert_eq!(auto.setup.graphics_issue, Some("libcuda.so.1"));
+    assert_eq!(auto.setup.backend, "cpu");
+    assert!(auto.setup.blocked.is_none() && auto.setup.model_bytes == 0);
+    assert_eq!(
+        auto.setup.runtime_bytes,
+        runtime_plan(root.path(), "cpu").unwrap().bytes
+    );
+    assert!(auto.fits > 0);
+    assert_eq!(auto.projection.auto, 0);
+    assert_eq!(auto.projection.points.len(), 1);
+    let pinned = Choices {
+        selected: Some(auto.setup.model.id.clone()),
+        ..Choices::default()
+    };
+    let approval = Offer::from_home(&auto, Job::Test);
+    approval.check(&quote(&pinned, Some(Cuda))).unwrap();
+    let available = quote(&pinned, None);
+    assert!(approval.check(&available).is_err());
+    let original = Offer::from_home(&available, Job::Test);
+    assert!(original.check(&auto).is_err());
+    let gpu = quote(
+        &Choices {
+            layers: Some(1),
+            ..pinned
+        },
+        Some(Cuda),
+    );
+    assert_eq!(gpu.setup.layers, 1);
+    assert!(gpu.setup.blocked.is_some() && gpu.setup.graphics_issue.is_none());
+}
+
+#[test]
 fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
     let dir = tempfile::tempdir().unwrap();
     let cat = catalog();

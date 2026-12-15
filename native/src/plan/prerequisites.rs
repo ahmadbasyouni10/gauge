@@ -187,12 +187,21 @@ impl Windows {
         if self.missing_vc && !s.bundled_cpu {
             return Some("vcRuntime");
         }
-        match s.backend.as_str() {
+        self.missing_graphics(&s.backend, s.gpu.as_ref(), m)
+    }
+
+    fn missing_graphics(
+        &self,
+        backend: &str,
+        name: Option<&String>,
+        m: &Machine,
+    ) -> Option<&'static str> {
+        match backend {
             "vulkan" if self.missing_vulkan => Some("vulkanDriver"),
             "cuda" if self.missing_cuda => {
                 let responsive = m.gpus.iter().any(|g| {
                     g.backend == "cuda"
-                        && Some(&g.name) == s.gpu.as_ref()
+                        && Some(&g.name) == name
                         && g.driver
                             .as_ref()
                             .is_some_and(|driver| !driver.trim().is_empty())
@@ -202,6 +211,23 @@ impl Windows {
             _ => None,
         }
     }
+}
+
+/// A positive finding can inform Auto before anyone has agreed to a
+/// download. A missing reading or an unknown library cache cannot.
+pub(super) fn graphics_issue(
+    machine: &Machine,
+    windows: &Windows,
+    linux: Option<LinuxLibrary>,
+) -> Option<&'static str> {
+    let chosen = super::adapter(machine)?;
+    if windows.missing_vc {
+        return windows.bundled.as_ref().map(|_| "vcRuntime");
+    }
+    if let Some(lib) = linux.filter(|lib| Some(*lib) == LinuxLibrary::gpu(&chosen.backend)) {
+        return Some(lib.name());
+    }
+    windows.missing_graphics(&chosen.backend, Some(&chosen.name), machine)
 }
 
 #[cfg(test)]

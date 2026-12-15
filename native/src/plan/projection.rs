@@ -43,8 +43,10 @@ impl Projection {
         evidence: &Archive<'_>,
     ) -> Self {
         let file = &setup.model;
-        let device =
-            adapter(m).filter(|_| !setup.package.as_ref().is_some_and(|p| p.processor_only));
+        let device = adapter(m).filter(|_| {
+            setup.graphics_issue.is_none()
+                && !setup.package.as_ref().is_some_and(|p| p.processor_only)
+        });
         let max = device.map_or(0, |_| file.layers + 1);
         let points = (0..=max)
             .map(|layers| {
