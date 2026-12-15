@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "asOf": "2026-12-15",
+  "reports": [
+    {
+      "source": "project",
+      "report": {
+        "schema": 1,
+        "day": "2026-12-15",
+        "model": "q35-4",
+        "identity": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        "build": "b13171-win-cuda",
+        "hardware": { "family": "GeForce RTX 3060", "pool": "graphics", "memoryGiB": 12 },
+        "threads": 8,
+        "context": 4096,
+        "layers": 33,
+        "cpuExperts": 0,
+        "cache": "f16",
+        "prompt": 45,
+        "output": 128,
+        "decodeMilli": 83665,
+        "firstMs": 83,
+        "level": "deep",
+        "checks": [true, false, true, true, false]
+      }
+    },
+    {
+      "source": "project",
+      "report": {
+        "schema": 1,
+        "day": "2026-12-15",
+        "model": "q35-9",
+        "identity": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+        "build": "b13171-win-cuda",
+        "hardware": { "family": "GeForce RTX 3060", "pool": "graphics", "memoryGiB": 12 },
+        "threads": 8,
+        "context": 4096,
+        "layers": 33,
+        "cpuExperts": 0,
+        "cache": "f16",
+        "prompt": 45,
+        "output": 128,
+        "decodeMilli": 52938,
+        "firstMs": 100,
+        "level": "deep",
+        "checks": [true, false, true, true, false]
+      }
+    },
+    {
+      "source": "project",
+      "report": {
+        "schema": 1,
+        "day": "2026-12-15",
+        "model": "q35-9-q5_k_m",
+        "identity": "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c",
+        "build": "b13171-win-cuda",
+        "hardware": { "family": "GeForce RTX 3060", "pool": "graphics", "memoryGiB": 12 },
+        "threads": 8,
+        "context": 4096,
+        "layers": 33,
+        "cpuExperts": 0,
+        "cache": "f16",
+        "prompt": 45,
+        "output": 128,
+        "decodeMilli": 46633,
+        "firstMs": 107,
+        "level": "deep",
+        "checks": [true, false, true, true, false]
+      }
+    },
+    {
+      "source": "project",
+      "report": {
+        "schema": 1,
+        "day": "2026-12-15",
+        "model": "q25-coder",
+        "identity": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+        "build": "b13171-win-cuda",
+        "hardware": { "family": "GeForce RTX 3060", "pool": "graphics", "memoryGiB": 12 },
+        "threads": 8,
+        "context": 4096,
+        "layers": 29,
+        "cpuExperts": 0,
+        "cache": "f16",
+        "prompt": 62,
+        "output": 128,
+        "decodeMilli": 60591,
+        "firstMs": 54,
+        "level": "deep",
+        "checks": [true, true, false, false]
+      }
+    },
+    {
+      "source": "project",
+      "report": {
+        "schema": 1,
+        "day": "2026-12-15",
+        "model": "gemma4-e4",
+        "identity": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+        "build": "b13171-win-cuda",
+        "hardware": { "family": "GeForce RTX 3060", "pool": "graphics", "memoryGiB": 12 },
+        "threads": 8,
+        "context": 4096,
+        "layers": 43,
+        "cpuExperts": 0,
+        "cache": "f16",
+        "prompt": 43,
+        "output": 128,
+        "decodeMilli": 71007,
+        "firstMs": 193,
+        "level": "deep",
+        "checks": [true, true, false, true, false]
+      }
+    }
+  ]
+}
