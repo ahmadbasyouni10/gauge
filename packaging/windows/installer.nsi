@@ -42,6 +42,8 @@ Var OldVersion
 Var OldCli
 Var OldLoader
 Var OldCpu
+Var ShortcutSlot
+Var ShortcutPath
 Var Problem
 
 !macro StopSetup code reason
@@ -195,17 +197,128 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Only a bounded number goes in the record. Never take a deletion path from it.
+!macro ShortcutName slot
+  ${If} ${slot} == "1"
+    StrCpy $ShortcutPath "$SMPROGRAMS\Gauge.lnk"
+  ${Else}
+    StrCpy $ShortcutPath "$SMPROGRAMS\Gauge (${slot}).lnk"
+  ${EndIf}
+!macroend
+
+; Read the saved target, without asking the shell to locate or run anything.
+; The same check protects upgrades and uninstall, including a replaced link.
+!macro FindShortcut prefix
+Function ${prefix}FindShortcut
+  StrCpy $ShortcutSlot ""
+  ${If} $Scope != "user"
+    Return
+  ${EndIf}
+  ClearErrors
+  ReadINIStr $5 "$INSTDIR\${RECORD}" "Gauge" "shortcut"
+  ${If} ${Errors}
+    ; The 0.2.0 preview and its pre-CPU predecessors made only Gauge.lnk.
+    ; A later record missing its slot cannot claim an unrelated shortcut.
+    ${If} $OldVersion != "0.2.0"
+    ${AndIf} $OldCpu != ""
+      Return
+    ${EndIf}
+    StrCpy $5 "1"
+  ${EndIf}
+  IntOp $0 $5 + 0
+  ${If} $0 != $5
+  ${OrIf} $0 < 1
+  ${OrIf} $0 > 99
+    Return
+  ${EndIf}
+  StrCpy $5 $0
+  !insertmacro ShortcutName "$5"
+  System::Call 'kernel32::GetFileAttributesW(w "$ShortcutPath") i.r0'
+  IntOp $0 $0 & 0x410 ; also rejects INVALID_FILE_ATTRIBUTES
+  ${If} $0 != 0
+    Return
+  ${EndIf}
+
+  System::Call 'ole32::CoInitialize(p 0) i.r0'
+  ${If} $0 != 0
+  ${AndIf} $0 != 1
+    Return
+  ${EndIf}
+  ; CLSID_ShellLink, IID_IShellLinkW, then query for IPersistFile.
+  System::Call 'ole32::CoCreateInstance(g "{00021401-0000-0000-C000-000000000046}", p 0, i 1, g "{000214F9-0000-0000-C000-000000000046}", *p .r1) i.r0'
+  ${If} $0 == 0
+    System::Call '$1->0(g "{0000010B-0000-0000-C000-000000000046}", *p .r2) i.r0'
+    ${If} $0 == 0
+      System::Call '$2->5(w "$ShortcutPath", i 0) i.r0' ; IPersistFile::Load, read only
+      ${If} $0 == 0
+        System::Call '$1->3(w .r3, i ${NSIS_MAX_STRLEN}, p 0, i 4) i.r0' ; GetPath, SLGP_RAWPATH
+        ${If} $0 == 0
+        ${AndIf} $3 == "$INSTDIR\${DESKTOP}"
+          System::Call '$1->10(w .r4, i ${NSIS_MAX_STRLEN}) i.r0' ; GetArguments
+          ${If} $0 == 0
+          ${AndIf} $4 == ""
+            StrCpy $ShortcutSlot $5
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+      System::Call '$2->2()'
+    ${EndIf}
+    System::Call '$1->2()'
+  ${EndIf}
+  System::Call 'ole32::CoUninitialize()'
+FunctionEnd
+!macroend
+!insertmacro FindShortcut ""
+!insertmacro FindShortcut "un."
+
+Function RegisterShortcut
+  ClearErrors
+  ${If} $ShortcutSlot != ""
+    ; Keep the existing link in place, including custom icon and hotkey.
+    WriteINIStr "$INSTDIR\${RECORD}" "Gauge" "shortcut" "$ShortcutSlot"
+    Return
+  ${EndIf}
+  InitPluginsDir
+  IfErrors failedLink
+  CreateShortcut "$PLUGINSDIR\Gauge.lnk" "$INSTDIR\${DESKTOP}"
+  IfErrors failedLink
+  StrCpy $ShortcutSlot 1
+  ${DoWhile} $ShortcutSlot <= 99
+    !insertmacro ShortcutName "$ShortcutSlot"
+    System::Call 'kernel32::GetFileAttributesW(w "$ShortcutPath") i.r0'
+    ${If} $0 = -1
+      ; Keep the non-overwriting copy last so rollback never deletes a link.
+      WriteINIStr "$INSTDIR\${RECORD}" "Gauge" "shortcut" "$ShortcutSlot"
+      IfErrors failedLink
+      System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\Gauge.lnk", w "$ShortcutPath", i 1) i.r0 ?e'
+      Pop $1
+      ${If} $0 != 0
+        Return
+      ${EndIf}
+      ${If} $1 != 80
+      ${AndIf} $1 != 183
+        Goto failedLink
+      ${EndIf}
+    ${EndIf}
+    IntOp $ShortcutSlot $ShortcutSlot + 1
+  ${Loop}
+failedLink:
+  SetErrors
+FunctionEnd
+
 Function CheckFolder
   StrCpy $OldVersion ""
   StrCpy $OldCli "0"
   StrCpy $OldLoader "0"
   StrCpy $OldCpu "0"
+  StrCpy $ShortcutSlot ""
   ${If} ${FileExists} "$INSTDIR\${RECORD}"
     !insertmacro ReadRecord
     ${VersionCompare} "$OldVersion" "${VERSION}" $0
     ${If} $0 = 1
       !insertmacro StopSetup 16 "A newer version of Gauge is already installed."
     ${EndIf}
+    Call FindShortcut
   ${Else}
     FindFirst $0 $1 "$INSTDIR\*"
     ${DoWhile} $1 != ""
@@ -320,7 +433,6 @@ FunctionEnd
   WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1
   WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
-  CreateShortcut "$SMPROGRAMS\Gauge.lnk" "$INSTDIR\${DESKTOP}"
 !macroend
 
 Section "Gauge"
@@ -378,6 +490,8 @@ Section "Gauge"
     ClearErrors
     !insertmacro Register "${VERSION}"
     IfErrors registrationFailed
+    Call RegisterShortcut
+    IfErrors registrationFailed
   ${EndIf}
   !insertmacro ExistingFiles ClearBackup
   ${If} $OldCpu == "1"
@@ -432,6 +546,7 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
   !insertmacro ReadRecord
+  Call un.FindShortcut
   ClearErrors
   Delete "$INSTDIR\${DESKTOP}"
   ${If} $OldCli == "1"
@@ -450,7 +565,9 @@ Section "Uninstall"
     RMDir "$INSTDIR\cpu" ; Only when empty. User files stay in place.
   ${EndIf}
   ${If} $Scope == "user"
-    Delete "$SMPROGRAMS\Gauge.lnk"
+    ${If} $ShortcutSlot != ""
+      Delete "$ShortcutPath"
+    ${EndIf}
     DeleteRegKey HKCU "${ARP}"
   ${EndIf}
   Delete "$INSTDIR\${RECORD}"

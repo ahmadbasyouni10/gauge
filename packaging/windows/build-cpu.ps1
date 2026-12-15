@@ -114,12 +114,28 @@ function Get-GaugeHeaderNotices([string]$Root, [string]$License) {
     "$file`n`n$(($credits | Sort-Object -Unique) -join "`n")`n`n$($License.Substring($terms))"
 }
 
+function Write-GaugeNewNotice([string]$Path, [string]$Text) {
+    # Keep the pinned UTF-8 bytes and refuse a file created during compilation.
+    $bytes = [Text.Encoding]::UTF8.GetBytes($Text)
+    $stream = [IO.File]::Open($Path, 'CreateNew', 'Write', 'None')
+    try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+}
+
 if (!$IsWindows -or !$env:RUNNER_TEMP) { throw 'A Windows build host with RUNNER_TEMP is required.' }
 $commit = '88405c1afe4557e6e90e078650d94d61a3a568aa'
 $src = (Get-Item -LiteralPath $Source).FullName
 $dest = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 $cpu = Join-Path $dest 'cpu'
-if (Test-Path -LiteralPath $cpu) { throw 'Use a fresh destination for the CPU server.' }
+$licensePath = Join-Path $dest 'llama-LICENSE.txt'
+$noticesPath = Join-Path $dest 'llama-NOTICES.txt'
+if (Test-Path -LiteralPath $dest) {
+    $existing = @(Get-ChildItem -LiteralPath $dest -Force -Name)
+    foreach ($output in $cpu, $licensePath, $noticesPath) {
+        if ([IO.Path]::GetFileName($output) -in $existing) {
+            throw 'Use a fresh destination for the CPU server and both notice files.'
+        }
+    }
+}
 $head = & git.exe -C $src rev-parse --verify HEAD
 if ($LASTEXITCODE -ne 0 -or $head -cne $commit) { throw 'Expected the pinned llama.cpp b13171 checkout.' }
 $changes = & git.exe -C $src status --porcelain --ignored --untracked-files=all
@@ -168,5 +184,5 @@ $exe = Join-Path $cpu 'llama-server.exe'
 Assert-GaugeCpuImports $exe
 Test-GaugeCpuServer $exe $commit
 if (@(Get-ChildItem -LiteralPath $cpu -Force).Count -ne 1) { throw 'Unexpected CPU runtime files.' }
-[IO.File]::WriteAllText((Join-Path $dest 'llama-LICENSE.txt'), $license)
-[IO.File]::WriteAllText((Join-Path $dest 'llama-NOTICES.txt'), ($notices -join "`n"))
+Write-GaugeNewNotice $licensePath $license
+Write-GaugeNewNotice $noticesPath ($notices -join "`n")
