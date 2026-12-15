@@ -40,7 +40,7 @@ export function energyReading(r: Run, t: Trace) {
     !Number.isSafeInteger(t.energy.mj) || t.energy.mj < 1) return
   const wh = t.energy.mj / (3600 * r.output)
   return {
-    rate: wh < .005 ? 'under 0.01' : wh.toLocaleString('en-US', {maximumFractionDigits:2}),
+    rate: wh < .005 ? null : wh.toLocaleString('en-US', {maximumFractionDigits:2}),
     joules: t.energy.mj < 1000 ? 'under 1' : number(Math.round(t.energy.mj/1000)),
     measured: t.energy.mj.toLocaleString('en-US'),
     margin: t.promptMs - t.energy.fromMs + t.doneMs - t.finishedMs + 2,
@@ -54,7 +54,7 @@ function energyLine(r: Run, t: Trace) {
   return `<details class="board-energy">
     <summary>GPU energy · ${e.joules} J for ${number(r.output)} output tokens</summary>
     <p>During the ${sec(e.elapsed)} request, NVIDIA’s counter rose by ${e.measured} millijoules. That includes reading ${number(r.prompt)} input tokens and any other work on the GPU.</p>
-    <p>About ${e.rate} Wh per 1,000 output tokens. Gauge converts the energy to watt-hours, divides by the ${number(r.output)} tokens written and scales to 1,000.</p>
+    <p>${e.rate ? 'About '+e.rate : 'Under 0.01'} Wh per 1,000 output tokens. Gauge converts the energy to watt-hours, divides by the ${number(r.output)} tokens written and scales to 1,000.</p>
     <p>The readings include up to ${number(e.margin)} ms outside the request. The counter itself can lag behind.</p>
   </details>`
 }

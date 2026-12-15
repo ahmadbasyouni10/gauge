@@ -16,6 +16,8 @@ test('normalize a measured counter change with the actual sample and verified pl
   assert.equal(energyReading(r,r.trace).measured,'403,159')
   assert.equal(energyReading(r,r.trace).elapsed,2550)
   assert.equal(energyReading(r,r.trace).margin,12)
+  const tiny = {...r.trace,energy:{...r.trace.energy,mj:1200}}
+  assert(replayView(r,tiny,false).includes('Under 0.01 Wh per 1,000'))
   for (const patch of [{output:40},{backend:'cpu'},{layers:0},{reportedLayers:17},{repeats:2}])
     assert.equal(energyReading({...r,...patch},r.trace),undefined)
   for (const patch of [{finishedMs:undefined},{energy:undefined},{placement:null},{unified:true}])
@@ -120,7 +122,14 @@ test('the mark and the colored band respect the usable budget on both sides of a
     await page.setViewportSize({width,height:820})
     await slider.press('End')
     assert.match(await mark(),/%$/)
+    assert(await page.locator('#apply').isDisabled())
+    assert.equal(await page.locator('#apply').evaluate(el=>getComputedStyle(el).opacity),'1')
     if ([1220,940,320].includes(width)) await capture('limit-'+width)
+    if (width === 1220) {
+      await action('theme').click()
+      await capture('limit-light')
+      await action('theme').click()
+    }
     const top = await page.locator('.part .amount').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top))
     assert(Math.abs(top[0]-top[1]) < 1, 'Memory rows shifted at '+width+' px')
     const position = await slider.boundingBox()
