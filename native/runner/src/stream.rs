@@ -181,6 +181,16 @@ pub(super) fn completion(
         }
     }
     let t = timings.context("The local runtime did not report final timings.")?;
+    let prompt = count(&t["prompt_n"])?;
+    let output = count(&t["predicted_n"])?;
+    let prefill = rate(&t["prompt_per_second"])?;
+    let decode = rate(&t["predicted_per_second"])?;
+    // The first token belongs to prefill. A one-token generation has no
+    // decode steps and legitimately reports 0 tokens/s in b13171.
+    ensure!(
+        output > 0 && (output == 1 || decode > 0.0) && (prompt == 0 || prefill > 0.0),
+        "The runtime reported inconsistent timings."
+    );
     let tools = calls.into_values().map(|c| {
         json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args}})
     }).collect();
@@ -188,11 +198,114 @@ pub(super) fn completion(
         text,
         reasoning,
         tools: Value::Array(tools),
-        prompt: count(&t["prompt_n"])?,
-        output: count(&t["predicted_n"])?,
-        prefill: rate(&t["prompt_per_second"])?,
-        decode: rate(&t["predicted_per_second"])?,
+        prompt,
+        output,
+        prefill,
+        decode,
         first_ms: first_ms.context("The local runtime returned an empty reply.")?,
         finish: finish.context(ENDED)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    fn frame(v: Value) -> String {
+        format!("data: {v}\r\n\r\n")
+    }
+
+    fn delta(d: Value) -> String {
+        frame(json!({"choices":[{"index":0, "delta":d}]}))
+    }
+
+    fn timings() -> Value {
+        json!({"prompt_n":11,"predicted_n":9,"prompt_per_second":50.2,
+            "predicted_per_second":7.1, "cache_n":23})
+    }
+
+    #[test]
+    fn partial_load_is_only_what_the_runtime_measured() {
+        let mut body = String::new();
+        for x in [-1.0, 0.0, 0.45, 0.45, 1.2] {
+            body += &frame(json!({"model":"x", "event":"status_change",
+                "data":{"status":"loading","progress":{"value":x,"current":"text_model"}}}));
+        }
+        body += &frame(json!({"model":"x","data":{"status":"loaded"}}));
+        let events = RefCell::new(Vec::new());
+        loading(body.as_bytes(), "x", &|v| events.borrow_mut().push(v)).unwrap();
+        assert_eq!(events.into_inner(), [Event::Load(0.0), Event::Load(0.45)]);
+        assert!(loading(body.as_bytes(), "wrong", &|_| panic!()).is_err());
+    }
+
+    #[test]
+    fn stream_joins_interleaved_tool_calls_unicode_and_thoughts() {
+        let mut body = String::from(
+            ": keepalive\n\ndata: {\"choices\":\ndata: [{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+        );
+        body += &delta(json!({"reasoning_content":"plan"}));
+        body += &delta(json!({"content":"کافی"}));
+        body += &delta(
+            json!({"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"wea"}}]}),
+        );
+        body += &delta(
+            json!({"tool_calls":[{"index":1,"id":"b","function":{"name":"read","arguments":"{}"}}]}),
+        );
+        body += &delta(
+            json!({"tool_calls":[{"index":0,"function":{"name":"ther","arguments":"{\"t\":"}}]}),
+        );
+        body += &delta(json!({"tool_calls":[{"index":0,"function":{"arguments":"2}"}}]}));
+        body += &frame(json!({"choices":[{"finish_reason":"tool_calls","delta":{}}]}));
+        body += &frame(json!({"usage":{"prompt_tokens":34}, "choices":[], "timings":timings()}));
+        body += "data: [DONE]\n\n";
+        let events = RefCell::new(Vec::new());
+        let r = completion(body.as_bytes(), Instant::now(), &|e| {
+            events.borrow_mut().push(e)
+        })
+        .unwrap();
+        assert_eq!(r.text, "کافی");
+        assert_eq!(r.reasoning, "plan");
+        assert_eq!(r.finish, "tool_calls");
+        assert_eq!(
+            (r.prompt, r.output, r.prefill, r.decode),
+            (11, 9, 50.2, 7.1)
+        );
+        assert_eq!(
+            r.tools,
+            json!([
+                {"id":"a","type":"function","function":{"name":"weather","arguments":"{\"t\":2}"}},
+                {"id":"b","type":"function","function":{"name":"read","arguments":"{}"}}
+            ])
+        );
+        assert_eq!(
+            events.into_inner(),
+            [Event::Thinking("plan".into()), Event::Token("کافی".into())]
+        );
+    }
+
+    #[test]
+    fn incomplete_or_corrupt_streams_never_become_measurements() {
+        let first = frame(json!({"choices":[{"delta":{"content":"x"}}],"timings":timings()}));
+        let done = "data: [DONE]\n\n";
+        let finish = frame(json!({"choices":[{"delta":{},"finish_reason":"stop"}]}));
+        let usage = frame(json!({"choices":[],"timings":timings()}));
+        let valid = format!("{first}{finish}{usage}{done}");
+        assert!(completion(valid.as_bytes(), Instant::now(), &|_| ()).is_ok());
+        for body in [
+            format!("{first}{done}"),
+            format!("{first}{finish}{done}"),
+            format!("{first}{finish}{usage}"),
+            valid.replace("7.1", "-9.0"),
+            valid.replace("7.1", "0.0"),
+            valid.replace("\"predicted_n\":9", "\"predicted_n\":4294967296"),
+            valid.replace("stop", "unsupported"),
+            "data: {\"error\":{\"message\":\"secret\"}}\n\n".into(),
+            "data: secret\n\n".into(),
+            "x".repeat(MAX_EVENT as usize + 1),
+        ] {
+            let err = completion(body.as_bytes(), Instant::now(), &|_| ()).unwrap_err();
+            assert!(!format!("{err:#}").contains("secret"));
+        }
+    }
 }

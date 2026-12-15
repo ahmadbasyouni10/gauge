@@ -45,8 +45,8 @@ fn executable(dir: &Path) -> Result<Command> {
             cmd.env(name, value);
         }
     }
-    #[cfg(target_os = "linux")]
-    cmd.env("LD_LIBRARY_PATH", &dir);
+    // Resolve packaged libraries via the release's $ORIGIN runpath.
+    // LD_LIBRARY_PATH would interpret separators inside a folder name.
     Ok(cmd)
 }
 
@@ -178,6 +178,8 @@ pub(super) fn command(
             "0",
             "--no-cache-prompt",
             "--no-context-shift",
+            "--no-log-prefix",
+            "--no-log-timestamps",
             "--log-colors",
             "off",
             "--alias",
@@ -216,14 +218,12 @@ enum Notice {
 
 fn notice(line: &str) -> Option<Notice> {
     let line = line.trim();
-    if let Some((prefix, addr)) = line.split_once("listening on http://127.0.0.1:") {
-        if prefix.trim_start().starts_with("srv") {
-            return addr
-                .parse::<u16>()
-                .ok()
-                .filter(|n| *n > 0)
-                .map(Notice::Port);
-        }
+    if let Some(addr) = line.strip_prefix("srv  server_on_li: listening on http://127.0.0.1:") {
+        return addr
+            .parse::<u16>()
+            .ok()
+            .filter(|n| *n > 0)
+            .map(Notice::Port);
     }
     if let Some((_, rest)) = line.split_once("offloaded ") {
         let (done, total) = rest.strip_suffix(" layers to GPU")?.split_once('/')?;
@@ -313,10 +313,126 @@ impl Diagnostics {
                 child.alive(),
                 "The local runtime stopped during startup. Check memory and runtime compatibility."
             );
-            if let Some(port) = reported.or_else(|| port::listener(child.child.id())) {
+            if let Some(port) = port::listener(child.child.id()).or(reported) {
                 return Ok(port);
             }
             thread::sleep(TICK);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn chooses_one_matching_backend_device() {
+        let rows = "Available devices:\n\
+            CUDA0: NVIDIA RTX 2080 (8192 MiB, 5 MiB free)\n\
+            CUDA1: NVIDIA RTX 4090 (24576 MiB, 400 MiB free)\n\
+            Vulkan0: AMD Radeon RX 7900 (RADV NAVI31) (32000 MiB, 8 MiB free)\n\
+            Vulkan1,RPC: remote (12 MiB, 12 MiB free)\n\
+            MTL0: Apple M3 (16000 MiB, 8000 MiB free)\n";
+        assert_eq!(
+            device_id(rows, "cuda", Some("NVIDIA RTX 4090")).unwrap(),
+            "CUDA1"
+        );
+        assert_eq!(
+            device_id(rows, "vulkan", Some("AMD Radeon RX 7900")).unwrap(),
+            "Vulkan0"
+        );
+        assert_eq!(device_id(rows, "metal", None).unwrap(), "MTL0");
+        assert!(device_id(rows, "cuda", None).is_err());
+        assert!(device_id(rows, "vulkan", Some("remote")).is_err());
+        assert!(device_id(rows, "cuda", Some("NVIDIA RTX 409")).is_err());
+        let twins = format!("{rows}CUDA2: NVIDIA RTX 4090 (24576 MiB, 500 MiB free)\n");
+        assert!(device_id(&twins, "cuda", Some("NVIDIA RTX 4090")).is_err());
+    }
+
+    #[test]
+    fn private_options_are_unambiguous() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("Élan تشغيل");
+        fs::create_dir(&dir).unwrap();
+        fs::write(
+            dir.join(format!("llama-server{}", env::consts::EXE_SUFFIX)),
+            [],
+        )
+        .unwrap();
+        let model = dir.join("a --host 0.0.0.0.gguf");
+        fs::write(&model, []).unwrap();
+        let mut spec = Launch {
+            dir,
+            model,
+            layers: 0,
+            cpu_experts: 3,
+            threads: 4,
+            context: 1024,
+            backend: "cpu".into(),
+            cache: "q8_0".into(),
+            gpu: None,
+        };
+        let cancel = AtomicBool::new(false);
+        let cmd = command(&spec, &cancel, "fixture-key", "alias").unwrap();
+        let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
+        assert!(!args.contains(&"fixture-key"));
+        assert!(
+            cmd.get_envs()
+                .any(|(k, v)| k == "LLAMA_API_KEY" && v.unwrap() == "fixture-key")
+        );
+        for pair in [
+            ["--host", "127.0.0.1"],
+            ["--port", "0"],
+            ["--device", "none"],
+            ["--gpu-layers", "0"],
+            ["--parallel", "1"],
+            ["--reasoning", "off"],
+            ["--n-cpu-moe", "3"],
+            ["--cache-type-k", "q8_0"],
+            ["--cache-type-v", "q8_0"],
+            ["--flash-attn", "on"],
+            ["--model", spec.model.to_str().unwrap()],
+        ] {
+            assert!(args.windows(2).any(|window| window == pair));
+        }
+        assert_eq!(args.iter().filter(|&&a| a == "--host").count(), 1);
+        for flag in [
+            "--offline",
+            "--no-webui",
+            "--no-agent",
+            "--no-op-offload",
+            "--no-kv-offload",
+        ] {
+            assert!(args.contains(&flag));
+        }
+        spec.cache = "--agent".into();
+        assert!(command(&spec, &cancel, "k", "a").is_err());
+    }
+
+    #[test]
+    fn diagnostics_remain_numeric_or_static() {
+        assert_eq!(
+            notice("load_tensors: offloaded 9/12 layers to GPU"),
+            Some(Notice::Placement(9, 12))
+        );
+        assert_eq!(notice("load_tensors: offloaded 9/8 layers to GPU"), None);
+        assert_eq!(notice("key: secret /home/you/name"), None);
+        assert_eq!(
+            notice("srv  server_on_li: listening on http://127.0.0.1:14123"),
+            Some(Notice::Port(14123))
+        );
+        assert_eq!(
+            notice("srv  server_on_li: listening on http://0.0.0.0:14123"),
+            None
+        );
+        assert_eq!(
+            notice("srv  server_on_li: listening on http://127.0.0.1:1234/url"),
+            None
+        );
+        let Some(Notice::Failure(msg)) = notice("out of memory secret /home/you/name") else {
+            panic!()
+        };
+        assert!(!msg.contains("secret") && !msg.contains('/'));
     }
 }

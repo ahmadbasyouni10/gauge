@@ -71,6 +71,21 @@ pub struct Server {
     diagnostics: Diagnostics,
 }
 
+// A monitor failure or callback panic must wake the worker before the
+// scoped thread is joined. Never return a busy or half-read session.
+struct InFlight<'a> {
+    process: &'a mut Owned,
+    completed: bool,
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.process.stop();
+        }
+    }
+}
+
 fn check_cancel(cancel: &AtomicBool) -> Result<()> {
     ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
     Ok(())
@@ -136,6 +151,10 @@ impl Server {
         let child = &mut self.child;
         let diagnostics = &self.diagnostics;
         thread::scope(|scope| {
+            let mut active = InFlight {
+                process: child,
+                completed: false,
+            };
             let deadline = Deadline::seconds(seconds);
             let (tx, rx) = mpsc::sync_channel(32);
             let worker = thread::Builder::new().spawn_scoped(scope, move || {
@@ -143,29 +162,30 @@ impl Server {
                     let _ = tx.send(event);
                 })
             })?;
-            let monitor = (|| -> Result<()> {
-                loop {
-                    check_cancel(cancel)?;
-                    deadline.check()?;
-                    diagnostics.poll(progress)?;
-                    ensure!(child.alive(), "The local runtime stopped unexpectedly.");
-                    match rx.recv_timeout(Duration::from_millis(40)) {
-                        Ok(event) => progress(event),
-                        Err(mpsc::RecvTimeoutError::Timeout) => (),
-                        Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
-                    }
+            loop {
+                check_cancel(cancel)?;
+                deadline.check()?;
+                diagnostics.poll(progress)?;
+                ensure!(
+                    active.process.alive(),
+                    "The local runtime stopped unexpectedly."
+                );
+                match rx.recv_timeout(Duration::from_millis(40)) {
+                    Ok(event) => progress(event),
+                    Err(mpsc::RecvTimeoutError::Timeout) => (),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
-            })();
-            drop(rx);
-            if monitor.is_err() {
-                child.stop();
             }
-            monitor?;
             let response = worker
                 .join()
-                .map_err(|_| anyhow!("Local request interrupted."))?;
+                .map_err(|_| anyhow!("Local request interrupted."))??;
             check_cancel(cancel)?;
-            response
+            deadline.check()?;
+            active.completed = true;
+            Ok(response)
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -2,6 +2,7 @@
 //! terminate a process by name or by a (possibly recycled) pid.
 use anyhow::{Context, Result, ensure};
 use std::{
+    cell::Cell,
     process::{Child, Command, Stdio},
     time::{Duration, Instant, SystemTime},
 };
@@ -41,6 +42,7 @@ impl Drop for Owned {
 // Reject suspended measurements instead of diluting a rate with time asleep.
 pub(super) struct Deadline {
     start: Instant,
+    last_poll: Cell<Instant>,
     wall: SystemTime,
     limit: Duration,
 }
@@ -49,20 +51,25 @@ impl Deadline {
     pub fn seconds(limit: u64) -> Self {
         Self {
             start: Instant::now(),
+            last_poll: Cell::new(Instant::now()),
             wall: SystemTime::now(),
             limit: Duration::from_secs(limit),
         }
     }
 
     pub fn check(&self) -> Result<()> {
-        let elapsed = self.start.elapsed();
+        let now = Instant::now();
+        // On some systems *both* clocks advance through suspend. A long
+        // gap in the monitor's 40 ms poll loop also invalidates a sample.
+        let gap = now.saturating_duration_since(self.last_poll.replace(now));
+        let elapsed = now.saturating_duration_since(self.start);
         let wall = self
             .wall
             .elapsed()
             .context("The system clock changed during the test.")?;
         ensure!(
-            elapsed.abs_diff(wall) < Duration::from_secs(3),
-            "The computer slept or its clock changed. Run the test again."
+            elapsed.abs_diff(wall) < Duration::from_secs(3) && gap < Duration::from_secs(5),
+            "The test paused or the clock changed. Run the test again."
         );
         ensure!(elapsed < self.limit, "The local runtime timed out.");
         Ok(())
@@ -165,5 +172,24 @@ mod platform {
             return Err(err);
         }
         Ok((child, guard))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_deadlines_clock_jumps_and_suspended_monitors() {
+        assert!(Deadline::seconds(0).check().is_err());
+        let mut deadline = Deadline::seconds(60);
+        assert!(deadline.check().is_ok());
+        deadline.wall -= Duration::from_secs(8);
+        assert!(deadline.check().is_err());
+        let deadline = Deadline::seconds(60);
+        deadline
+            .last_poll
+            .set(Instant::now() - Duration::from_secs(8));
+        assert!(deadline.check().is_err());
     }
 }
