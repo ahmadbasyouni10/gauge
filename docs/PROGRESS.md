@@ -93,3 +93,9 @@ The app now compares saved writing tests with different groups of programs open.
 ### The wait before a reply
 
 On this PC the entire 9B Quick test under WSL2 took a median 61.710 seconds reading from Windows and 11.710 seconds from Linux storage. Median writing was 53.13 and 53.26 tokens/s, respectively. The [separate storage comparison](research/storage.md) used a single temporary verified copy and four fresh server launches per location. Released the temporary copy and verified the Windows original was still there. No VM memory changes, automatic duplication or performance claim for native Windows. Open the [writing-time explanation](../Inside-Will-It-Cook.html#activity/4) for the two timers.
+
+### Installed comparison
+
+The [comparison build](https://github.com/ahmadbasyouni10/gauge/pull/7) at `d32d0a3` took 925 and 713 ms to the first offer with two empty Ubuntu profiles in a separate desktop under WSL2. Offline Explore returned to Home and exited in 778 ms. From a copy of the two Linux GPU trials in that CPU-only installation, the saved comparison showed the RTX 3060, the Quick level and 9.1 seconds in both columns. Selecting the repeat correctly failed on the unavailable GPU. Earlier builds clipped the recovery action. Retested **Use Auto on Home** in the installed window. It returned a CPU offer and did not start a download.
+
+Next, save one local result as a phone-sized kitchen ticket.
