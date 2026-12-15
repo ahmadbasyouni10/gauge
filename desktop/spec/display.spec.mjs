@@ -45,10 +45,12 @@ test('the fresh CPU trial clicks the indicated file and declines an excessive of
       installed:modelBytes===0, modelBytes, last:null, runtimeId:'b13171-win-static-'+'1'.repeat(64)})
     const {page, close} = await open(browser, {smoke:'defaultTrial', data:fresh})
     t.after(close)
-    await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'||(c.name==='rendered'&&c.args.completed)))
     const steps = await page.evaluate(()=>window.commands.filter(c=>c.name==='start'))
-    if (modelBytes===0 || modelBytes>6_000_000_000) assert.equal(steps.length,0)
-    else {
+    if (modelBytes===0 || modelBytes>6_000_000_000) {
+      assert.equal(steps.length,0)
+      assert.equal(await page.evaluate(()=>window.commands.find(c=>c.name==='rendered' && c.args.completed).args.ready),false)
+    } else {
+      await page.locator('[data-action=cancel]').waitFor()
       assert.equal(steps.length,1)
       const {offer} = steps[0].args
       assert.equal(offer.model, fresh.setup.model.id)

@@ -79,6 +79,10 @@ export async function open(browser, options = {}) {
   await page.goto('http://gauge.local/')
   if (options.smoke === 'display') await page.locator('.inspector[data-live=true]').waitFor()
   else if (options.smoke === 'trial') await page.locator('[data-action=cancel]').waitFor()
+  else if (options.smoke === 'defaultTrial') {
+    // The automatic trial can leave Home before the test can observe it.
+    await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'||(c.name==='rendered'&&c.args.completed)))
+  }
   else if (!options.hold && !options.error && !options.initial) await page.locator('.decision').waitFor()
   await page.evaluate(() => document.fonts.ready)
   const action = name => page.locator(`[data-action="${name}"]`).first()
