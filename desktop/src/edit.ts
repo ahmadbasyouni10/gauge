@@ -105,21 +105,27 @@ function waiting(root: HTMLElement, cancel: () => void, stopping = false) {
     <button class="secondary" type="button">Cancel edit</button></section>`
   const button = root.querySelector('button')!
   const status = root.querySelector<HTMLElement>('[role="status"]')!
+  const heading = root.querySelector('h1')!
   const stop = () => {
+    heading.textContent = 'Stopping the edit'
     button.disabled = true
     status.textContent = 'Stopping the local tool and releasing memory…'
   }
   button.onclick = () => { stop(); cancel() }
-  if (stopping) stop()
-  else button.focus()
+  if (stopping) {
+    stop()
+    button.hidden = true
+  } else button.focus()
   let confirmed = stopping
   return {
     confirm() {
       if (!confirmed) stop()
+      button.hidden = true
       confirmed = true
     },
     failed() {
       if (confirmed) return
+      heading.textContent = 'Edit still pending'
       status.textContent = 'Couldn’t confirm the stop. Try again or close Gauge.'
       button.disabled = false
     },
@@ -129,7 +135,7 @@ function waiting(root: HTMLElement, cancel: () => void, stopping = false) {
 // Reconnect after the window reloaded or a reply was interrupted. No
 // client text is available through the status channel.
 export function reconnect(root: HTMLElement, status: EditStatus, done: () => void) {
-  const controls = waiting(root, () => void api.stopEdit(status.editId).catch(controls.failed), status.stopping)
+  const controls = waiting(root, () => void api.stopEdit(status.editId).then(controls.confirm, controls.failed), status.stopping)
   const current = root.firstElementChild
   const poll = async () => {
     if (current !== root.firstElementChild) return
@@ -180,7 +186,7 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
     let id: string | undefined
     const controls = waiting(root, () => {
       cancelled = true
-      if (id) void api.stopEdit(id).catch(controls.failed)
+      if (id) void api.stopEdit(id).then(controls.confirm, controls.failed)
     })
     const retry = (message: string) => editor(root,c,done,snippet,message)
     try {
