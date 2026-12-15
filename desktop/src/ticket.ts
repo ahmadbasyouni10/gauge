@@ -14,6 +14,9 @@ export interface Ticket {
   device: string
   runtime: string
   context: number | null
+  requested: number | null
+  confirmed: number | null
+  cpuExperts: number | null
   kind: 'chat' | 'speed' | 'coding'
   grade: Grade
   reason: Verdict['reason'] | null
@@ -27,17 +30,20 @@ export interface Ticket {
   temperature: number | null
   client: string | null
   medianMs: number | null
+  repairs?: {reliable:number, tasks:number, rounds:number}
+  sample?: {benchmark:boolean, depth:number, repeats:number, output:number}
 }
 
 function finding(t: Ticket): string {
   if (t.kind === 'coding') {
-    if (t.grade === 'simmering') return 'Every repair passed. Median over a minute.'
-    return `${t.passed} of ${t.attempted} attempts solved.`
+    if (t.grade === 'simmering') return 'The median attempt took over a minute.'
+    if (t.grade === 'cooking') return 'Every attempt passed. Median within a minute.'
+    return 'One miss rules out unattended work.'
   }
   switch (t.reason) {
-    case 'passed': return 'All checks passed. Replied within 2 seconds.'
+    case 'passed': return 'Checks passed. First token within 2 seconds.'
     case 'failed': return 'Missed ' + new Intl.ListFormat('en').format(t.missed.map(name => `“${name}”`)) + '.'
-    case 'late': return 'Checks passed. Took over 2 seconds to reply.'
+    case 'late': return 'Checks passed. First token took over 2 seconds.'
     case 'firstUnknown': return 'Checks passed. First token wasn’t timed.'
     case 'slow': return 'Checks passed. Wrote under 15 tokens/s.'
     case 'verySlow': return 'Checks passed. Wrote under 3 tokens/s.'
@@ -55,14 +61,26 @@ function readings(t: Ticket): [string,string][] {
   }
   if (t.kind === 'coding') {
     const median = t.medianMs
+    rows.push(['Attempts solved',`${t.passed} of ${t.attempted}`])
     rows.push(['Median per attempt', median && median > 60000 && median < 60050 ? 'over 60 s' : duration(median)])
   } else {
-    rows.push(['Writing', t.decode == null ? 'Not recorded' : rate(t.decode) + ' tokens/s'],
-      ['First token', duration(t.firstMs)])
+    const measured = t.decode == null ? 'Not recorded' : rate(t.decode) + ' tokens/s'
+    if (t.sample?.benchmark) {
+      rows.push(['Prior tokens',number(t.sample.depth)],
+        ['Mean writing speed', measured],['Repetitions',number(t.sample.repeats)])
+    } else rows.push(['Writing',measured],['First token',duration(t.firstMs)])
   }
-  rows.push([t.kind === 'chat' ? 'GPU after writing' : 'GPU temperature',
+  rows.push([t.sample && !t.sample.benchmark ? 'GPU after writing' : 'GPU temperature',
     t.temperature === null ? 'Not recorded' : number(t.temperature) + ' °C'])
   rows.push(['Hardware', t.device], ['Engine', t.runtime])
+  const requested = t.requested
+  if (t.confirmed != null && (t.confirmed !== 0 || requested !== 0)) {
+    rows.push(['GPU layers confirmed',number(t.confirmed)])
+  }
+  if (requested != null && requested !== t.confirmed && (requested || t.confirmed)) {
+    rows.push(['GPU layers requested',t.sample?.benchmark && requested === 99 ? 'All (legacy)' : number(requested)])
+  }
+  if (t.cpuExperts) rows.push(['CPU expert layers requested',number(t.cpuExperts)])
   if (t.context) rows.push(['Context limit', number(t.context) + ' tokens'])
   return rows
 }
@@ -70,7 +88,7 @@ function readings(t: Ticket): [string,string][] {
 const width = 360, scale = 3, edge = 8, inset = edge + 20
 const right = width - inset, column = right - inset
 
-function draw(t: Ticket): HTMLCanvasElement {
+function draw(t: Ticket) {
   const palette = getComputedStyle(document.documentElement)
   const color = (name:string) => palette.getPropertyValue('--' + name).trim()
   const ink = color('print-ink'), soft = color('print-soft')
@@ -131,14 +149,22 @@ function draw(t: Ticket): HTMLCanvasElement {
   line(t.title,titleSize,620,titleSize === 20 ? 24 : 32)
   y += 4
   const scope = t.kind === 'coding' ? t.client + ' · JavaScript repairs'
-    : t.level ? tests[t.level].title + ' chat test' : 'Writing sample'
+    : t.level ? tests[t.level].title + ' chat test'
+    : t.sample?.benchmark ? 'Imported llama-bench' : 'Writing sample'
   line([t.quant ?? 'Unknown precision',scope].join(' · '),14,550,20,soft)
   y += 24
   line(t.kind === 'speed' ? 'Speed only' : grades[t.grade],36,620,44,
     t.grade === 'cooked' ? color('print-fault') : ink)
   y += 4
-  if (t.kind === 'coding') line('For unattended work',14,550,20,soft)
+  if (t.repairs) {
+    const {reliable,tasks,rounds} = t.repairs
+    const repeat = rounds === 2 ? 'both rounds' : `all ${rounds} rounds`
+    line(`${reliable} of ${tasks} repairs passed ${repeat}.`,14,550,20)
+  }
   line(finding(t),14,440,20)
+  if (t.sample && t.sample.output !== 128) {
+    line(`Wrote ${number(t.sample.output)} of 128 tokens. Speed excluded from comparisons.`,14,440,20)
+  }
   y += 24
   ctx.fillStyle = soft
   for (let x = inset; x < right; x += 8) ctx.fillRect(x,y,4,1)
@@ -173,10 +199,19 @@ function draw(t: Ticket): HTMLCanvasElement {
   const image = document.createElement('canvas')
   image.width = backing.width
   image.height = height * scale
-  image.setAttribute('role','img')
-  image.setAttribute('aria-label',spoken.join('. '))
   image.getContext('2d',{alpha:false})!.drawImage(backing,0,0)
-  return image
+  return {image,alt:spoken.join('. ').replaceAll('..','.')}
+}
+
+function saveError(error:unknown):string {
+  switch (error) {
+    case 'busy': return 'Finish saving the other ticket first.'
+    case 'preview': return 'Couldn’t read the image. Reopen this ticket.'
+    case 'location': return 'Choose a local file name ending in .png.'
+    case 'write': return 'Check free space or choose another folder.'
+    case 'conflict': return 'That name is taken. Choose a new name.'
+    default: return 'Couldn’t save. Reopen the ticket and try again.'
+  }
 }
 
 export async function ticket(dialog: HTMLDialogElement, source:Source) {
@@ -198,9 +233,19 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
   try {
     const [data] = await Promise.all([api.previewTicket(source),document.fonts.ready])
     if (!current()) return
-    const image = draw(data)
-    body.prepend(image)
+    const {image,alt} = draw(data)
+    // The WebView samples a scaled live canvas without a proper reduction
+    // filter. A static image preserves the same pixels and smooths the text.
+    const preview = new Image()
+    preview.alt = alt
+    preview.src = image.toDataURL()
+    await preview.decode()
+    if (!current()) return
+    body.prepend(preview)
     status.textContent = 'Only this image goes into the file.'
+    if (preview.getBoundingClientRect().bottom > status.getBoundingClientRect().top) {
+      status.textContent = 'Scroll to review the full ticket.'
+    }
     save.disabled = false
     save.onclick = async () => {
       if (!current() || save.disabled) return
@@ -210,8 +255,8 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
         const {data} = image.getContext('2d')!.getImageData(0,0,image.width,image.height)
         const saved = await api.saveTicket(new Uint8Array(data.buffer,data.byteOffset,data.byteLength))
         if (current()) status.textContent = saved ? 'Ticket saved.' : 'Save cancelled.'
-      } catch {
-        if (current()) status.textContent = 'Couldn’t save. Try a new name in a writable folder.'
+      } catch (error) {
+        if (current()) status.textContent = saveError(error)
       } finally {
         if (current()) save.disabled = false
       }

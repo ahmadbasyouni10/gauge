@@ -178,7 +178,7 @@ body:has(dialog[open]) { overflow: hidden }
 .sheet-body p { overflow-wrap: anywhere }
 .sheet-body:has(.ticket) { padding-block: 16px 0 }
 .ticket { max-width: 360px; margin-inline: auto }
-.ticket canvas { display: block; width: 100%; height: auto }
+.ticket img { display: block; width: 100%; height: auto }
 .ticket-bar { position: sticky; bottom: 0; padding-block: 16px; background: var(--canvas) }
 .ticket-bar .record-actions { gap: 8px }
 .ticket-bar .primary { flex: 1 }

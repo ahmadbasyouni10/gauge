@@ -13,35 +13,53 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 
 const WIDTH: usize = 1080;
 const STRIDE: usize = WIDTH * 4;
-const PREVIEW: &str = "Couldn’t read the ticket image. Reopen the preview.";
-const LOCATION: &str = "Choose a local folder and a new name ending in .png.";
-const WRITE: &str = "Couldn’t save the ticket. Check free space or choose another folder.";
-const CONFLICT: &str = "That name is taken. Choose a new name for the ticket.";
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SaveError {
+    Busy,
+    Interrupted,
+    Preview,
+    Location,
+    Write,
+    Conflict,
+}
 static SAVING: Mutex<()> = Mutex::const_new(());
 
 #[tauri::command]
-pub(crate) async fn save_ticket(handle: AppHandle, request: Request<'_>) -> Result<bool, String> {
-    let guard = SAVING
-        .try_lock()
-        .map_err(|_| "Finish saving the open ticket first.")?;
+pub(crate) async fn save_ticket(
+    handle: AppHandle,
+    request: Request<'_>,
+) -> Result<bool, SaveError> {
+    let guard = SAVING.try_lock().map_err(|_| SaveError::Busy)?;
     let ticket = Ticket::preview(request.body())?;
     spawn_blocking(move || {
         let _guard = guard;
         let window = handle
             .get_webview_window("main")
-            .ok_or("The window closed.")?;
-        let choice = handle
+            .ok_or(SaveError::Interrupted)?;
+        let dialog = handle
             .dialog()
             .file()
             .set_parent(&window)
             .set_title("Save kitchen ticket")
             .set_file_name("Gauge-ticket.png")
-            .add_filter("PNG image", &["png"])
-            .blocking_save_file();
+            .add_filter("PNG image", &["png"]);
+        // The executable folder can be read-only. Start in a user folder.
+        let folder = handle
+            .path()
+            .picture_dir()
+            .ok()
+            .filter(|path| path.is_dir())
+            .or_else(|| handle.path().home_dir().ok());
+        let choice = match folder {
+            Some(folder) => dialog.set_directory(folder),
+            None => dialog,
+        }
+        .blocking_save_file();
         save(choice, |file| ticket.encode(file))
     })
     .await
-    .map_err(|_| "Saving the ticket was interrupted.".to_string())?
+    .map_err(|_| SaveError::Interrupted)?
 }
 
 struct Ticket {
@@ -50,18 +68,18 @@ struct Ticket {
 }
 
 impl Ticket {
-    fn preview(body: &InvokeBody) -> Result<Self, &'static str> {
+    fn preview(body: &InvokeBody) -> Result<Self, SaveError> {
         let InvokeBody::Raw(rgba) = body else {
-            return Err(PREVIEW);
+            return Err(SaveError::Preview);
         };
         let height = rgba.len() / STRIDE;
         if !(900..=2400).contains(&height) || !rgba.len().is_multiple_of(3 * STRIDE) {
-            return Err(PREVIEW);
+            return Err(SaveError::Preview);
         }
         let mut rgb = Vec::with_capacity(height * WIDTH * 3);
         for pixel in rgba.as_chunks::<4>().0 {
             if pixel[3] != 255 {
-                return Err(PREVIEW);
+                return Err(SaveError::Preview);
             }
             rgb.extend_from_slice(&pixel[..3]);
         }
@@ -84,6 +102,12 @@ impl Ticket {
 }
 
 fn ordinary_name(name: &str) -> bool {
+    if name.chars().any(char::is_control) {
+        return false;
+    }
+    if !cfg!(windows) {
+        return true;
+    }
     // Windows resolves device names even with an extension or a space before the dot.
     let base = name
         .split('.')
@@ -95,7 +119,6 @@ fn ordinary_name(name: &str) -> bool {
         .strip_prefix("COM")
         .or_else(|| base.strip_prefix("LPT"));
     !name.contains([':', '\\', '/', '<', '>', '"', '|', '?', '*'])
-        && !name.chars().any(char::is_control)
         && !matches!(
             base.as_str(),
             "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
@@ -105,10 +128,13 @@ fn ordinary_name(name: &str) -> bool {
         })
 }
 
-fn destination(path: &Path) -> Result<&Path, &'static str> {
-    let folder = path.parent().ok_or(LOCATION)?;
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or(LOCATION)?;
-    let (stem, ext) = name.rsplit_once('.').ok_or(LOCATION)?;
+fn destination(path: &Path) -> Result<&Path, SaveError> {
+    let folder = path.parent().ok_or(SaveError::Location)?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(SaveError::Location)?;
+    let (stem, ext) = name.rsplit_once('.').ok_or(SaveError::Location)?;
     let valid = path.is_absolute()
         && !path.as_os_str().as_encoded_bytes().starts_with(b"//")
         && folder.components().all(|part| match part {
@@ -120,29 +146,29 @@ fn destination(path: &Path) -> Result<&Path, &'static str> {
         && !stem.trim_matches([' ', '.']).is_empty()
         && ext.eq_ignore_ascii_case("png")
         && ordinary_name(name);
-    valid.then_some(folder).ok_or(LOCATION)
+    valid.then_some(folder).ok_or(SaveError::Location)
 }
 
 fn save(
     choice: Option<FilePath>,
     write: impl FnOnce(&mut File) -> io::Result<()>,
-) -> Result<bool, String> {
+) -> Result<bool, SaveError> {
     let Some(choice) = choice else {
         return Ok(false);
     };
-    let path = choice.as_path().ok_or(LOCATION)?;
+    let path = choice.as_path().ok_or(SaveError::Location)?;
     let folder = destination(path)?;
     // The picker may have offered to replace a file. Publish only a complete
     // image under a still-unused name. On failure only our temporary file drops.
-    let mut image = tempfile::NamedTempFile::new_in(folder).map_err(|_| WRITE)?;
+    let mut image = tempfile::NamedTempFile::new_in(folder).map_err(|_| SaveError::Write)?;
     write(image.as_file_mut())
         .and_then(|_| image.as_file().sync_all())
-        .map_err(|_| WRITE)?;
+        .map_err(|_| SaveError::Write)?;
     image
         .persist_noclobber(path)
         .map_err(|err| match err.error.kind() {
-            ErrorKind::AlreadyExists => CONFLICT,
-            _ => WRITE,
+            ErrorKind::AlreadyExists => SaveError::Conflict,
+            _ => SaveError::Write,
         })?;
     Ok(true)
 }
@@ -209,7 +235,10 @@ mod tests {
     fn cancellation_and_invalid_destinations_do_not_start_writes() {
         assert_eq!(save(None, |_| unreachable!()), Ok(false));
         let url = FilePath::Url("file:///ticket.png".parse().unwrap());
-        assert_eq!(save(Some(url), |_| unreachable!()).unwrap_err(), LOCATION);
+        assert_eq!(
+            save(Some(url), |_| unreachable!()).unwrap_err(),
+            SaveError::Location
+        );
         let dir = tempfile::tempdir().unwrap();
         for name in [
             ".png",
@@ -217,16 +246,24 @@ mod tests {
             " .png",
             "file",
             "file.png.exe",
+            "line\nbreak.png",
+            "../ticket.png",
+        ] {
+            assert!(destination(&dir.path().join(name)).is_err(), "{name}");
+        }
+        for name in [
             "other.txt:ticket.png",
             "CON.png",
             "Lpt¹.photo.png",
             "cOm1 .png",
             "Nul.data.png",
             "CONOUT$.png",
-            "line\nbreak.png",
-            "../ticket.png",
         ] {
-            assert!(destination(&dir.path().join(name)).is_err(), "{name}");
+            assert_eq!(
+                destination(&dir.path().join(name)).is_ok(),
+                !cfg!(windows),
+                "{name}"
+            );
         }
         for path in [
             "ticket.png",
@@ -249,7 +286,7 @@ mod tests {
             Err(io::Error::other(name.display().to_string()))
         })
         .unwrap_err();
-        assert_eq!(error, WRITE);
+        assert_eq!(error, SaveError::Write);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
@@ -266,7 +303,7 @@ mod tests {
                 Ok(())
             })
             .unwrap_err();
-            assert_eq!(error, CONFLICT);
+            assert_eq!(error, SaveError::Conflict);
             assert_eq!(fs::read(&path).unwrap(), b"original");
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         }

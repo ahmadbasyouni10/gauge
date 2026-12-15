@@ -13,6 +13,7 @@ const sample = {
   runtime:'llama.cpp · CUDA', context:4096, kind:'chat', grade:'cooked', reason:'failed',
   level:'quick', passed:2, attempted:3, expected:3, missed:['Follow instructions'],
   decode:54.844, firstMs:105, temperature:60, client:null, medianMs:null,
+  sample:{benchmark:false,depth:0,repeats:1,output:128},requested:33,confirmed:33,cpuExperts:0,
 }
 
 async function setup(t, fields={}, coding=false) {
@@ -35,13 +36,17 @@ async function setup(t, fields={}, coding=false) {
         return ticket
       }
       if (name==='save_ticket') {
-        const canvas = document.querySelector('.ticket canvas')
+        const img = document.querySelector('.ticket img')
+        const canvas = document.createElement('canvas')
+        canvas.width = img.naturalWidth
+        canvas.height = img.naturalHeight
+        canvas.getContext('2d').drawImage(img,0,0)
         const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
         window.saved = (window.saved || 0) + 1
         window.same = args instanceof Uint8Array && args.length===pixels.length &&
           args.every((v,i)=> v===pixels[i] && (i%4!==3 || v===255))
         if (window.delaySave) await new Promise(resolve=>{window.resume=resolve})
-        if (window.reject) throw 'PRIVATE'
+        if (window.reject) throw window.reject
         return !window.cancel
       }
       return invoke(name,args)
@@ -56,20 +61,22 @@ async function setup(t, fields={}, coding=false) {
     await dialog.locator('.history button').first().press('Enter')
   }
   const preview = async () => dialog.getByRole('button',{name:'Kitchen ticket'}).press('Enter')
-  const canvas = dialog.locator('canvas')
+  const image = dialog.locator('.ticket img')
   const save = dialog.getByRole('button',{name:'Save PNG'})
   const back = dialog.getByRole('button',{name:'Back'})
-  return {...view,dialog,preview,canvas,save,back,id:run.id}
+  return {...view,dialog,preview,image,save,back,id:run.id}
 }
 
 test('only the reviewed saved record reaches image and keyboard save',async t=>{
-  const {page,preview,canvas,capture,save,back,id} = await setup(t)
+  const {page,preview,image,capture,save,back,id} = await setup(t)
   await preview()
-  const text = await canvas.getAttribute('aria-label')
+  const text = await image.getAttribute('alt')
   assert.deepEqual(await page.evaluate(()=>window.requests),[{source:{kind:'run',id}}])
   assert.match(text,/15 Dec 2026 UTC.+Fixture 9B.+Cooked.+Follow instructions.+54.8 tokens.s.+60 °C/)
+  assert.match(text,/GPU layers confirmed 33/)
+  assert.doesNotMatch(text,/GPU layers requested/)
   assert.doesNotMatch(text,/PRIVATE/)
-  const [w,h] = await canvas.evaluate(c=>[c.width,c.height])
+  const [w,h] = await image.evaluate(c=>[c.naturalWidth,c.naturalHeight])
   assert.equal(w,1080)
   assert(h>=900 && h<=2400 && h%3===0)
   await capture('ticket-quick')
@@ -83,20 +90,23 @@ test('only the reviewed saved record reaches image and keyboard save',async t=>{
   await page.getByText('Ticket saved.').waitFor()
   await capture('ticket-saved')
   await back.press('Enter')
-  assert.equal(await canvas.count(),0)
+  assert.equal(await image.count(),0)
   assert.match(await page.getByRole('dialog').innerText(),/PRIVATE/)
   assert.equal(await page.evaluate(()=>window.saved),1)
 })
 
 test('a ranked pair saves the original study index, with a task time and no invented readings',async t=>{
-  const {page,preview,canvas,capture,back} = await setup(t,{
+  const {page,preview,image,capture,back} = await setup(t,{
     kind:'coding',client:'Aider',title:'Fixture 35B A3B',level:null,quant:'IQ3_XXS',medianMs:36000,
     passed:7,attempted:10,expected:10,temperature:null,decode:null,firstMs:null,reason:null,
+    repairs:{reliable:3,tasks:5,rounds:2},
+    sample:undefined,requested:42,confirmed:null,cpuExperts:29,
   },true)
   await preview()
-  const label = await canvas.getAttribute('aria-label')
-  assert.match(label,/Aider.+JavaScript repairs.+unattended.+7 of 10.+36 s.+Not recorded/)
+  const label = await image.getAttribute('alt')
+  assert.match(label,/Aider.+JavaScript repairs.+3 of 5 repairs passed both rounds.+One miss rules out unattended work.+7 of 10.+36 s.+Not recorded/)
   assert.doesNotMatch(label,/tokens.s|°C|First token|PRIVATE/)
+  assert.match(label,/GPU layers requested 42.+CPU expert layers requested 29/)
   assert.deepEqual(await page.evaluate(()=>window.requests),[{source:{kind:'coding',id:studyId,row:3}}])
   await capture('ticket-coding')
   await back.click()
@@ -104,15 +114,16 @@ test('a ranked pair saves the original study index, with a task time and no inve
 })
 
 test('short windows retain a reachable action with long names and skipped checks',async t=>{
-  const {page,dialog,preview,canvas,capture,save} = await setup(t,{
+  const {page,dialog,preview,image,capture,save} = await setup(t,{
     level:'deep',title:'Fixture model long enough for two lines 300B',
     device:'GeForce RTX 4090 Laptop GPU',attempted:5,expected:6,missed:['Follow instructions','Extract JSON','Calculate totals'],
   })
   await page.setViewportSize({width:320,height:380})
   await page.evaluate(()=>{document.documentElement.dataset.theme='light'})
   await preview()
-  assert.match(await canvas.getAttribute('aria-label'),/Skipped 1/)
+  assert.match(await image.getAttribute('alt'),/Skipped 1/)
   assert(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+  assert.match(await dialog.innerText(),/Scroll to review/)
   const rect=await save.boundingBox()
   assert(rect.y+rect.height<=380 && rect.y>0)
   await capture('ticket-narrow')
@@ -123,19 +134,21 @@ test('short windows retain a reachable action with long names and skipped checks
 })
 
 test('missing labels and speed-only tests keep an explicit limit on the verdict',async t=>{
-  const {preview,canvas,capture} = await setup(t,{
+  const {preview,image,capture} = await setup(t,{
     day:'',title:'Unlisted model',quant:null,kind:'speed',reason:'speedOnly',grade:'ungraded',
     level:null,temperature:null,context:null,firstMs:null,decode:14.99,
+    sample:{benchmark:true,depth:4096,repeats:3,output:128},requested:99,confirmed:null,
   })
   await preview()
-  const alt = await canvas.getAttribute('aria-label')
+  const alt = await image.getAttribute('alt')
   assert.match(alt,/Date missing.+Unknown precision.+Speed only.+wasn’t tested.+under 15 tokens.s/)
   assert.doesNotMatch(alt,/Cooked|Cooking|Checks passed|°C/)
+  assert.match(alt,/Imported llama-bench.+Prior tokens 4,096.+Mean writing speed.+Repetitions 3.+GPU layers requested All \(legacy\)/)
   await capture('ticket-speed')
 })
 
 test('late previews and save responses cannot replace a second result',async t=>{
-  const {page,preview,back,dialog,canvas,save,capture} = await setup(t)
+  const {page,preview,back,dialog,image,save,capture} = await setup(t)
   await page.evaluate(()=>window.hold=true)
   await preview()
   await page.waitForFunction(()=>window.release)
@@ -143,9 +156,9 @@ test('late previews and save responses cannot replace a second result',async t=>
   await back.click()
   await page.evaluate(()=>{window.hold=false; window.record.title='Next test'})
   await preview()
-  await canvas.waitFor()
+  await image.waitFor()
   await page.evaluate(async ()=>{window.release(); await new Promise(requestAnimationFrame)})
-  assert.match(await canvas.getAttribute('aria-label'),/Next test/)
+  assert.match(await image.getAttribute('alt'),/Next test/)
   await page.evaluate(()=>window.delaySave=true)
   await save.click()
   await page.waitForFunction(()=>window.resume)
@@ -161,12 +174,20 @@ test('picker cancellation and failure allow another try without leaking native e
   await save.click()
   await dialog.getByText('Save cancelled.').waitFor()
   await capture('ticket-cancelled')
-  await page.evaluate(()=>window.reject=true)
+  await page.evaluate(()=>window.reject='PRIVATE')
   await save.click()
   await dialog.getByText(/Couldn’t save/).waitFor()
   assert(await save.isEnabled())
   assert.doesNotMatch(await dialog.innerText(),/PRIVATE|Ticket saved/)
   await capture('ticket-file-error')
+  for (const [code,message] of Object.entries({
+    busy:'Finish saving', conflict:'That name is taken', write:'Check free space',
+    location:'ending in .png', preview:'Couldn’t read the image',
+  })) {
+    await page.evaluate(code=>window.reject=code,code)
+    await save.click()
+    await dialog.getByText(message).waitFor()
+  }
   await back.click()
   await page.evaluate(()=>window.record=null)
   await preview()
@@ -174,4 +195,26 @@ test('picker cancellation and failure allow another try without leaking native e
   assert.equal(await save.count(),0)
   assert.doesNotMatch(await dialog.innerText(),/PRIVATE/)
   await capture('ticket-record-error')
+})
+
+test('a brief failed reply never becomes a full-length speed sample',async t=>{
+  const {preview,image,capture,back,page} = await setup(t,{
+    sample:{benchmark:false,depth:0,repeats:1,output:62},requested:1,confirmed:null,
+  })
+  await preview()
+  const alt = await image.getAttribute('alt')
+  assert.match(alt,/Cooked.+Missed.+Wrote 62 of 128 tokens.+excluded from comparisons.+GPU layers requested 1/)
+  await capture('ticket-short')
+  for (const [ms,grade,reason,words] of [
+    [2000,'cooking','passed',/First token within 2 seconds/],
+    [2001,'simmering','late',/First token took over 2 seconds/],
+  ]) {
+    await back.click()
+    await page.evaluate(([ms,grade,reason])=>{
+      Object.assign(window.record,{firstMs:ms,grade,reason,missed:[],passed:3,decode:15})
+      window.record.sample.output=128
+    },[ms,grade,reason])
+    await preview()
+    assert.match(await image.getAttribute('alt'),words)
+  }
 })

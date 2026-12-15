@@ -32,6 +32,21 @@ enum Kind {
 }
 
 #[derive(Debug, Serialize)]
+struct Repairs {
+    reliable: u32,
+    tasks: usize,
+    rounds: u32,
+}
+
+#[derive(Debug, Serialize)]
+struct Sample {
+    benchmark: bool,
+    depth: u32,
+    repeats: u32,
+    output: u32,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {
     day: String,
@@ -40,6 +55,9 @@ pub struct Ticket {
     device: String,
     runtime: &'static str,
     context: Option<u32>,
+    requested: Option<u32>,
+    confirmed: Option<u32>,
+    cpu_experts: Option<u32>,
     kind: Kind,
     grade: Grade,
     reason: Option<Reason>,
@@ -53,6 +71,10 @@ pub struct Ticket {
     temperature: Option<f64>,
     client: Option<&'static str>,
     median_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repairs: Option<Repairs>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sample: Option<Sample>,
 }
 
 pub fn preview(root: &Path, source: Source) -> Result<Ticket> {
@@ -130,6 +152,11 @@ fn writing(run: &Run, catalog: &Catalog) -> Result<Ticket> {
         device,
         runtime,
         context: run.context,
+        requested: run.layers.try_into().ok(),
+        confirmed: run
+            .reported_layers
+            .or_else(|| run.trace.as_ref()?.reported_layers()),
+        cpu_experts: run.cpu_experts,
         kind: if v.reason == Reason::SpeedOnly {
             Kind::Speed
         } else {
@@ -142,7 +169,7 @@ fn writing(run: &Run, catalog: &Catalog) -> Result<Ticket> {
         attempted: run.checks.len().try_into()?,
         expected: v.expected,
         missed,
-        decode: Some(run.decode),
+        decode: (run.decode.is_finite() && run.decode > 0.).then_some(run.decode),
         first_ms: run.first_ms,
         temperature: run.temperature.filter(|c| {
             run.method == verdict::WRITING
@@ -152,6 +179,13 @@ fn writing(run: &Run, catalog: &Catalog) -> Result<Ticket> {
         }),
         client: None,
         median_ms: None,
+        repairs: None,
+        sample: Some(Sample {
+            benchmark: run.method == "llama-bench",
+            depth: run.depth,
+            repeats: run.repeats,
+            output: run.output,
+        }),
     })
 }
 
@@ -176,12 +210,20 @@ fn coding(report: &Report, index: usize, catalog: &Catalog) -> Result<Ticket> {
         _ => bail!("Unknown coding client."),
     };
     Ok(Ticket {
-        day: day(study.at)?,
+        day: day(row
+            .outcomes
+            .iter()
+            .map(|o| o.at)
+            .max()
+            .context("No attempts.")?)?,
         title,
         quant,
         device,
         runtime,
         context: Some(study.context),
+        requested: Some(row.layers),
+        confirmed: None,
+        cpu_experts: Some(row.cpu_experts),
         kind: Kind::Coding,
         grade: advice.grades[index],
         reason: None,
@@ -196,5 +238,11 @@ fn coding(report: &Report, index: usize, catalog: &Catalog) -> Result<Ticket> {
         temperature: None,
         client: Some(client),
         median_ms: Some(row.median_ms),
+        sample: None,
+        repairs: Some(Repairs {
+            reliable: row.reliable,
+            tasks: study.tasks.len(),
+            rounds: study.rounds,
+        }),
     })
 }

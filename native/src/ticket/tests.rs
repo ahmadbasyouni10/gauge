@@ -42,6 +42,8 @@ fn a_ticket_regrades_the_selected_trial_and_keeps_early_stops() -> Result<()> {
             "day":"2026-12-15","title":"Qwen3.5 9B","quant":"Q4_K_M",
             "device":"GeForce RTX 3060","runtime":"llama.cpp · CUDA","context":4096,
             "kind":"chat","grade":"cooked","reason":"failed","level":"deep",
+            "sample":{"benchmark":false,"depth":0,"repeats":1,"output":128},
+            "requested":33,"confirmed":null,"cpuExperts":0,
             "passed":1,"attempted":3,"expected":6,"missed":["Follow instructions","Extract JSON"],
             "decode":52.5,"firstMs":92,"temperature":61.0,"client":null,"medianMs":null
         })
@@ -67,10 +69,31 @@ fn imported_speed_keeps_its_rate_without_borrowing_other_readings() -> Result<()
             "day":"2026-12-13","title":"Qwen3.5 9B","quant":"Q4_K_M",
             "device":"GeForce RTX 3060","runtime":"llama.cpp · CUDA","context":null,
             "kind":"speed","grade":"ungraded","reason":"speedOnly","level":null,
+            "sample":{"benchmark":true,"depth":4096,"repeats":3,"output":128},
+            "requested":99,"confirmed":null,"cpuExperts":0,
             "passed":0,"attempted":0,"expected":0,"missed":[],
             "decode":run.decode,"firstMs":null,"temperature":null,"client":null,"medianMs":null
         })
     );
+    Ok(())
+}
+
+#[test]
+fn changing_the_layer_split_changes_the_printed_setup() -> Result<()> {
+    let study: Value =
+        serde_json::from_str(include_str!("../../../desktop/spec/recorded-splits.json"))?;
+    let catalog = Catalog::bundled()?;
+    let sample = |index: usize| -> Result<_> {
+        writing(
+            &serde_json::from_value(study["history"][index].clone())?,
+            &catalog,
+        )
+    };
+    let (full, partial) = (sample(0)?, sample(3)?);
+    assert_eq!(full.title, partial.title);
+    assert_eq!(full.device, partial.device);
+    assert_eq!((full.requested, partial.requested), (Some(33), Some(1)));
+    assert!(full.decode > partial.decode);
     Ok(())
 }
 

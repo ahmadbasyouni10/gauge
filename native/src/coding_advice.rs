@@ -710,6 +710,8 @@ mod tests {
                 "device":"GPU","runtime":"llama.cpp · CUDA","context":16384,
                 "kind":"coding","grade":"cooked","reason":null,"level":null,
                 "passed":5,"attempted":10,"expected":10,"missed":[],
+                "repairs":{"reliable":0,"tasks":5,"rounds":2},
+                "requested":12,"confirmed":null,"cpuExperts":2,
                 "decode":null,"firstMs":null,"temperature":null,"client":"Aider","medianMs":1500.5
             })
         );
