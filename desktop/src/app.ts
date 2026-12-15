@@ -433,8 +433,8 @@ async function sampleCurrentView() {
       }
     }
   }
-  // While send awaits acknowledgement, keep watching for idle or shutdown.
-  // Once the reply poll takes over, ignore any outstanding monitor reading.
+  // A matching worker reply can arrive before send returns. Whichever sees
+  // delivery first owns the reply poll, even if the other call stalls.
   const form = view === 'chat' && root.querySelector<HTMLFormElement>('#compose')
   if (form && form.dataset.delivery !== 'reply') {
     const turn = epoch
@@ -446,6 +446,10 @@ async function sampleCurrentView() {
       if (st.stage === 'idle' || st.stage === 'cancelled') return refresh()
       if (st.sessionId !== sessionId) return recover()
       if (st.stage === 'failed') return workerFailed(st)
+      if (phase === 'sending' && st.replyId === turn && (st.stage === 'reply' || st.stage === 'ready')) {
+        form.dataset.delivery = 'reply'
+        return poll(turn, 'chat', st)
+      }
       chatConnection(true,st.interruption==='game',st.stage==='ready' && st.idleWarning)
     } catch { if (current()) chatConnection(false) }
   }
@@ -507,10 +511,10 @@ function workerFailed(state: Status) {
   return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
 }
 
-async function poll(turn: number, job: Job) {
+async function poll(turn: number, job: Job, observed?: Status) {
   if (turn !== epoch || !home) return
   try {
-    const state = await api.status()
+    const state = observed ?? await api.status()
     if (turn !== epoch) return
     if (!terminal(state)) {
       if (!state.sessionId || (sessionId && sessionId !== state.sessionId)) return recover()
@@ -796,7 +800,7 @@ root.addEventListener('submit', async event => {
   // Either a rejected message or a lost acknowledgement can reject this
   // promise. Only the matching worker reply can prove delivery.
   try { await api.send(sessionId, message, turn) } catch { /* Check the turn below. */ }
-  if (turn !== epoch) return
+  if (turn !== epoch || form.dataset.delivery !== 'sending') return
   form.dataset.delivery = 'reply'
   await poll(turn, 'chat')
 })

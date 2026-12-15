@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { holdNextReply, open } from './browser.mjs'
+
+async function chat(t) {
+  const {page,action,close} = await open(browser,{manualClock:true})
+  t.after(close)
+  await action('chat').press('Enter')
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.waitFor()
+  const log = page.getByRole('log')
+  const send = page.getByRole('button',{name:'Send message'})
+  const reads = () => page.evaluate(()=>window.commands.filter(c=>c.name==='status').length)
+  const sent = () => page.evaluate(()=>window.commands.filter(c=>c.name==='send').map(c=>c.args.text))
+  // The worker accepts the message and publishes its IDs. Only the return
+  // from send is stuck. The regular status command still reaches the worker.
+  async function submit(question, output, stage='ready') {
+    const ack = await holdNextReply(page,'send')
+    await field.fill(question)
+    await field.press('Enter')
+    await ack.wait()
+    await page.evaluate(state=>Object.assign(window.stage,state),{job:'chat',stage,output})
+    return ack
+  }
+  return {page,action,field,log,send,sent,submit,reads}
+}
+
+test('a matching answer unlocks the next send before the acknowledgement arrives',async t=>{
+  const {page,field,log,send,sent,submit,reads} = await chat(t)
+  const first = await submit('One plus one?','Two.')
+  await field.fill('Two plus two?')
+  await page.evaluate(()=>{window.disconnected=true})
+  await page.clock.runFor(2100)
+  assert(await field.evaluate(el=>el.readOnly))
+  await page.evaluate(()=>{window.disconnected=false})
+  await page.clock.runFor(2100)
+  assert.equal(await log.getByText('Two.',{exact:true}).count(),1)
+  assert.equal(await field.inputValue(),'Two plus two?')
+  assert(await send.isEnabled())
+  const second = await submit('Two plus two?','Four.')
+  await field.fill('Next question')
+  await first.release()
+  assert(await send.isDisabled())
+  assert.equal(await log.getByText('Four.',{exact:true}).count(),0)
+  await page.clock.runFor(2100)
+  assert(await send.isEnabled())
+  assert.equal(await field.inputValue(),'Next question')
+  assert.equal(await log.getByText('Four.',{exact:true}).count(),1)
+  const before = await reads()
+  await second.fail('Lost acknowledgement')
+  assert.equal(await reads(),before)
+  assert.deepEqual(await log.getByRole('group').allInnerTexts(),['One plus one?','Two.','Two plus two?','Four.'])
+  assert.deepEqual(await sent(),['One plus one?','Two plus two?'])
+})
+
+test('a matching partial reply starts one poll and keeps the next draft through failure',async t=>{
+  const {page,field,log,send,sent,submit,reads} = await chat(t)
+  const ack = await submit('Write a sentence.','First words','reply')
+  const draft = 'a'.repeat(4000)+' last word'
+  await field.fill(draft)
+  await page.clock.runFor(2100)
+  assert.equal(await log.getByText('First words',{exact:true}).count(),1)
+  assert(await send.isDisabled())
+  const before = await reads()
+  await ack.release()
+  await page.evaluate(()=>{window.stage.output='First words and more'})
+  await page.clock.runFor(70)
+  assert.equal(await reads(),before+1)
+  assert.equal(await log.getByText('First words and more',{exact:true}).count(),1)
+  await page.evaluate(()=>{Object.assign(window.stage,{stage:'failed',error:'Model stopped.',output:''})})
+  await page.clock.runFor(70)
+  assert.equal(await log.getByText('The reply was interrupted.').count(),1)
+  assert.equal(await log.getByText('First words and more',{exact:true}).count(),1)
+  assert.equal(await page.getByRole('textbox',{name:'Unsent draft'}).inputValue(),draft)
+  assert.deepEqual(await sent(),['Write a sentence.'])
+})
+
+test('an older answer is no proof of delivery and a late acknowledgement cannot enter a new chat',async t=>{
+  const {page,action,field,log,send,sent,submit} = await chat(t)
+  const ack = await submit('Question in the first chat','Older answer')
+  await page.evaluate(()=>{window.stage.replyId--})
+  await field.fill('Draft in the first chat')
+  await page.clock.runFor(4100)
+  assert.equal(await log.getByText('Older answer').count(),0)
+  assert.equal(await log.locator('.delivery').count(),0)
+  assert.equal(await field.inputValue(),'Draft in the first chat')
+  assert(await send.isDisabled())
+  await action('cancel').press('Enter')
+  await action('chat').press('Enter')
+  await field.fill('New conversation')
+  await ack.release()
+  await page.clock.runFor(2100)
+  assert.equal(await log.getByRole('group').count(),0)
+  assert.equal(await field.inputValue(),'New conversation')
+  assert(await send.isEnabled())
+  assert.deepEqual(await sent(),['Question in the first chat'])
+})
+
+test('an earlier monitor reading cannot replace a reply already confirmed by the send poll',async t=>{
+  const {page,field,log,send,submit} = await chat(t)
+  const ack = await submit('Complete this sentence.','First words','reply')
+  await field.fill('Next question')
+  const reading = await holdNextReply(page,'status')
+  await page.clock.runFor(2100)
+  await reading.wait()
+  await page.evaluate(()=>{Object.assign(window.stage,{stage:'ready',output:'First words and last.'})})
+  await ack.release()
+  assert(await send.isEnabled())
+  await reading.release()
+  await page.clock.runFor(100)
+  assert.deepEqual(await log.getByRole('group').allInnerTexts(),['Complete this sentence.','First words and last.'])
+  assert.equal(await field.inputValue(),'Next question')
+  assert(await send.isEnabled())
+})
