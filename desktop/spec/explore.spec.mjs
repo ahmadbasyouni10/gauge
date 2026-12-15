@@ -227,14 +227,18 @@ test('the installed smoke route reaches the exact Auto choice without asking for
   assert.deepEqual(await calls('start'),[])
 })
 
-test('a repair row names a tool, distinct problems and real study context, separate from attempts',async t=>{
+function repairs() {
   const index = indexFixture()
   const c = index.coding = codingFixture().coding
   for (const p of c.report.study.rows) {
     const m = entry(index,p.modelId==='large'?'q4-35':'q35-9').setup.model
     Object.assign(p,{modelId:m.id,quant:m.quant,title:m.title,identity:m.files.map(f=>f.sha256).join('.')})
   }
-  const {page,button,capture,dialog} = await visit(t,index)
+  return index
+}
+
+test('a repair row names a tool, distinct problems and real study context, separate from attempts',async t=>{
+  const {page,button,capture,dialog} = await visit(t,repairs())
   await button('view','top').click()
   await page.getByLabel('Task').selectOption('code')
   assert.match(await page.locator('.catalog-summary').innerText(),/16,384 tokens/)
@@ -255,6 +259,26 @@ test('a repair row names a tool, distinct problems and real study context, separ
   await button('tool','aider').click()
   await dialog.locator('[data-index="comparison"]').click()
   await page.locator('.ranking').waitFor()
+})
+
+test('a ticket opened from Explore returns to its exact repair even if Home has no study',async t=>{
+  const index = repairs()
+  const {page,button,dialog,calls,capture} = await visit(t,index,{data:fixture()})
+  await button('view','top').click()
+  await page.getByLabel('Task').selectOption('code')
+  await page.locator('.catalog-row').first().press('Enter')
+  const from = await dialog.locator('h2').innerText()
+  assert.match(from,/Aider · Qwen4/)
+  await dialog.getByRole('button',{name:'Kitchen ticket'}).press('Enter')
+  assert.deepEqual(await calls('preview_ticket'),[{source:{kind:'coding',id:index.coding.report.study.id,row:3}}])
+  // A failed preview still has to return to the supplying study.
+  await dialog.getByText(/Couldn’t prepare/).waitFor()
+  await dialog.getByRole('button',{name:'Back'}).press('Enter')
+  assert.equal(await dialog.locator('h2').innerText(),from)
+  assert.match(await dialog.innerText(),/3 of 5 repairs/)
+  await capture('ticket-explore-back')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.getByLabel('Task').inputValue(),'code')
 })
 
 test('only the exact file can inherit repair scores',async t=>{

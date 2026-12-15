@@ -15,6 +15,7 @@ pub mod process;
 pub mod report;
 pub mod rigs;
 pub mod session;
+pub mod ticket;
 pub mod trace;
 pub mod verdict;
 pub use gauge_sensors as sensors;

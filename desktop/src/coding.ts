@@ -142,7 +142,10 @@ export function attempts(c: Comparison, index: number) {
     <p>${row.solved} of ${row.attempts} attempts solved. ${row.reliable} of ${study.tasks.length} repairs passed in every round.</p>
     <div class="checks repairs">${checks}</div>
     <p>Each tool can see the starter files and some tests. The grader runs more tests after it submits. One miss or an unchanged file costs the attempt.</p>
-    <h3>Measured setup</h3>
+    <div class="record-actions timing">
+      <h3>Measured setup</h3>
+      <button class="link" data-action="ticket" data-value="${index}">Kitchen ticket ${icon('next')}</button>
+    </div>
     ${rows([
       ['Measured', time(study.at)], ['File', row.quant], [row.client.title, row.client.version],
       ['Mode', row.client.mode], ['Runtime', study.engine], ['GPU layers', String(row.layers)],

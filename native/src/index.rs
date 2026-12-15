@@ -136,7 +136,6 @@ fn source_link(url: &str) -> bool {
         && matches!(
             host,
             "huggingface.co"
-                | "azure.microsoft.com"
                 | "mistral.ai"
                 | "arxiv.org"
                 | "github.com"

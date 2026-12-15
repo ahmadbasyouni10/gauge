@@ -6,9 +6,16 @@
 }
 :root {
   color-scheme: dark;
-  --canvas: #131516;
+  --graphite: #131516;
+  --paper: #fdfcf8;
+  --print-ink: #1b1e20;
+  --print-soft: #484e50;
+  --print-line: #cfcec6;
+  --print-accent: #924000;
+  --print-fault: #a83626;
+  --canvas: var(--graphite);
   --frame: #101213;
-  --surface: #1b1e20;
+  --surface: var(--print-ink);
   --raised: #272b2d;
   --line: #363b3e;
   --ink: #f4f4ed;
@@ -34,15 +41,15 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --canvas: #f5f4ef;
-  --frame: #fdfcf8;
+  --frame: var(--paper);
   --surface: #edece6;
   --raised: #e6e5de;
-  --line: #cfcec6;
-  --ink: #1b1e20;
-  --soft: #484e50;
+  --line: var(--print-line);
+  --ink: var(--print-ink);
+  --soft: var(--print-soft);
   --muted: #606765;
-  --accent: #924000;
-  --fault: #a83626;
+  --accent: var(--print-accent);
+  --fault: var(--print-fault);
   --hot: #a33714;
 }
 * { box-sizing: border-box }
@@ -169,6 +176,21 @@ body:has(dialog[open]) { overflow: hidden }
 .sheet-body h3:not(:first-child) { margin-top: 32px }
 .sheet-body p:not(:first-child), dl, details, .history { margin-top: 12px }
 .sheet-body p { overflow-wrap: anywhere }
+dialog[open]:has(.ticket) { display: flex; flex-direction: column }
+.sheet-body:has(.ticket) { flex: 1; min-height: 0; display: flex; padding-block: 16px 0 }
+.ticket { display: flex; flex-direction: column; width: 100% }
+.ticket-window { display: flex; flex: 1; min-height: 64px; overflow: auto }
+.ticket img { display: block; width: min(360px,100%); height: auto; flex: none; margin: auto }
+.ticket-bar { width: min(360px,100%); margin-inline: auto; padding-block: 16px }
+.ticket-bar .record-actions { gap: 8px }
+.ticket-bar .primary { flex: 1 }
+.ticket-bar .link { padding-right: 16px }
+.ticket-bar p { margin-bottom: 8px; text-align: center }
+.ticket-bar p:empty { display: none }
+@media (max-height: 360px) {
+  .sheet-body:has(.ticket) { padding-top: 8px }
+  .ticket-bar { padding-block: 8px }
+}
 dl > div, .history button { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line) }
 dt { color: var(--muted) }
 dd { text-align: right; min-width: 0; max-width: 62%; overflow-wrap: anywhere }

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "asOf": "2026-12-15T10:21:06.455Z",
+  "asOf": "2026-12-15T12:56:03.637Z",
   "families": [
     {
       "source": "Qwen/Qwen2.5-0.5B-Instruct",
@@ -404,8 +404,8 @@
           "url": "https://arxiv.org/abs/2503.01743"
         },
         {
-          "title": "Microsoft’s Phi-4 mini release",
-          "url": "https://azure.microsoft.com/en-us/blog/empowering-innovation-the-next-generation-of-the-phi-family/"
+          "title": "Phi-4 mini release in Microsoft’s Phi Cookbook",
+          "url": "https://github.com/microsoft/PhiCookBook/commit/acdbe5edaaf2349b820ac17694266064dccfe157"
         },
         {
           "title": "Report on missing tool definitions",

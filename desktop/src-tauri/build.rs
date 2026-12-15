@@ -15,6 +15,8 @@ fn main() {
         "choose_folder",
         "replay",
         "compare_apps",
+        "preview_ticket",
+        "save_ticket",
         "simulate",
         "reserve_edit",
         "suggest",

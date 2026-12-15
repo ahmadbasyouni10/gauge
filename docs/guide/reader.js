@@ -52,6 +52,7 @@ const walkthroughs = {
   explore: ['Explore', 'Follow one file from the catalog to a fresh decision.', '#rigs/0', 'Compare rigs'],
   rigs: ['Rigs like yours', 'What a result from another computer can tell you.', '#test/0', 'Trace a test'],
   activity: ['Open apps', 'How to compare two tests under different desktop loads.', '#test/0', 'Trace a test'],
+  ticket: ['Kitchen ticket', 'Follow one result from local history to an image.', '#system/7', 'History'],
   coding: ['Coding study', 'Follow five repairs from the CLI to a measured pick.', '#concepts/repairs','Results'],
   edit: ['JavaScript snippet', 'Follow a pasted function through the optional coding client.', '#concepts/repairs','Results']
 }
@@ -61,6 +62,7 @@ function map(group, index) {
   const page = pages[index]
   const walking = group !== 'system'
   const [caption, description, end, verb] = walkthroughs[group] ?? []
+  const branches = page.links ?? (page.link ? [page.link] : [])
   const parts = book.system.map(({ id, label }, i) => `
     <a href="#system/${i}" class="node" ${id === page.id ? 'aria-current="step"' : ''}>
       ${part(id, i)}<span>${label}</span>
@@ -98,7 +100,7 @@ function map(group, index) {
         <p><strong>Why this way?</strong> ${esc(page.why)}</p>
         ${!walking && page.reject ? `<p><strong>Tradeoff</strong> · ${esc(page.reject)}</p>` : ''}
         ${page.deeper ? deeper(page.deeper) : ''}
-        ${page.link ? `<a class="branch" href="${page.link[0]}">${esc(page.link[1])} ${svg('next')}</a>` : ''}
+        ${branches.map(([url,label]) => `<a class="branch" href="${url}">${esc(label)} ${svg('next')}</a>`).join('')}
         ${walking ? '' : progress}
       </article>
     </div>`

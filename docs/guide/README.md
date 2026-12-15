@@ -13,7 +13,9 @@ Open [the offline reader](../../Inside-Will-It-Cook.html) directly. Select a par
 
 ## Inspect the machine
 
-The History node links to [Open apps](../../Inside-Will-It-Cook.html#activity/0). Follow the two recordings in the [first measured pair](../research/apps.md). The first comparison is between individual trials. The table in the study summarizes all eight.
+The History node links to [Open apps](../../Inside-Will-It-Cook.html#activity/0). Follow the two recordings in the [first measured pair](../research/apps.md). The first comparison is between individual trials. The tables summarize separate sets of eight Linux and eight Windows trials.
+
+In [Kitchen ticket](../../Inside-Will-It-Cook.html#ticket/0), follow a local result from the database to an image. Check how the preview handles unknown names, coding temperatures and an occupied file name.
 
 The links below the map use Qwen3.5 9B Q4_K_M on an RTX 3060.
 

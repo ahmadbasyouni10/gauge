@@ -3,12 +3,15 @@ import type { GraphTrace } from './xray.js'
 import type { Index } from './explore-data.js'
 import type { Preview } from './rigs.js'
 import type { Comparison } from './conditions.js'
+import type { Source, Ticket } from './ticket.js'
 import type { measureDisplay } from './display.js'
 import type { Choices, Home, Machine, Run, Trace } from './types.js'
 
+type Args = Record<string, unknown> | Uint8Array
+
 declare global {
   interface Window {
-    __TAURI__?: { core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> } }
+    __TAURI__?: { core: { invoke<T>(command: string, args?: Args): Promise<T> } }
   }
 }
 
@@ -27,7 +30,7 @@ export interface Status {
   previousFailure?: Run
   error: string | null
 }
-function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+function call<T>(command: string, args?: Args): Promise<T> {
   if (!window.__TAURI__) return Promise.reject('Open the installed Gauge app to read your computer.')
   return window.__TAURI__.core.invoke<T>(command, args)
 }
@@ -50,6 +53,8 @@ export const api = {
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
   replay: (id: string) => call<Trace | null>('replay', { id }),
   compareApps: (id: string) => call<Comparison>('compare_apps', { id }),
+  previewTicket: (source: Source) => call<Ticket>('preview_ticket', { source }),
+  saveTicket: (pixels: Uint8Array) => call<boolean>('save_ticket', pixels),
   reserveEdit: () => call<string>('reserve_edit'),
   editStatus: () => call<EditStatus | null>('edit_status'),
   stopEdit: (editId: string) => call<void>('stop_edit', {editId}),

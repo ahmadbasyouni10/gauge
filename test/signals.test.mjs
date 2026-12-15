@@ -161,12 +161,11 @@ test('all reviewed files and official links have coverage without any network ca
   }
   const expectedLinks = pending.size
   const send = async (url, { method, headers }) => {
-    if (url.startsWith('https://azure.microsoft.com/en-us/blog/')) {
-      assert.equal(method, 'GET')
-      assert.equal(headers.Range, 'bytes=0-0')
-      return response(pending.delete(url) ? 206 : 500)
+    if (method === 'HEAD') {
+      assert.equal(headers.Range, undefined)
+      assert.equal(headers.Authorization, undefined)
+      return response(pending.delete(url) ? 200 : 500)
     }
-    if (method === 'HEAD') return response(pending.delete(url) ? 200 : 500)
     if (url.startsWith(hub + '?')) return ok([candidate])
     if (url.startsWith(hub + '/')) {
       const path = url.slice(hub.length + 1).split('?')[0]
@@ -178,7 +177,7 @@ test('all reviewed files and official links have coverage without any network ca
     if (url.endsWith('/releases/latest')) return response(404)
     return ok({ ...fixture().tool, full_name: url.slice(github.length) })
   }
-  const report = await collect({ models, tools, families }, transport({ send }))
+  const report = await collect({ models, tools, families }, transport({ token: 'fixture', send }))
   assert.deepEqual(report.issues, [])
   assert.equal(report.stats.verified, models.flatMap(row => row.files).length)
   assert.equal(report.stats.revisions, current.size)
@@ -646,25 +645,25 @@ const guides = ['getting_started/quickstart/', 'getting_started/installation/gpu
   'features/quantization/gguf/'].map(path => vllm + path)
 const withGuides = { ...data, tools: [{ id: 'vllm', repo: null, links: guides.map(link) }] }
 
-test('an Azure release requests one byte and cancels the body even when Range is ignored', async () => {
-  const article = 'https://azure.microsoft.com/en-us/blog/article/'
+test('release pages use anonymous HEAD and cancel any unexpected body', async () => {
+  const article = 'https://github.com/microsoft/PhiCookBook/commit/' + a
   for (const status of [200, 206, 302, 429]) {
     let cancelled = false
-    const net = transport({ token:'fixture', send: async (url, options) => {
+    const net = transport({ token: 'fixture', send: async (url, options) => {
       assert.equal(url, article)
-      assert.equal(options.method, 'GET')
-      assert.equal(options.headers.Range, 'bytes=0-0')
+      assert.equal(options.method, 'HEAD')
+      assert.equal(options.headers.Range, undefined)
       assert.equal(options.headers.Authorization, undefined)
       assert.equal(options.credentials, 'omit')
       assert.equal(options.redirect, 'manual')
-      return new Response(new ReadableStream({cancel() {cancelled = true}}), {
-        status, headers: {location:'https://example.org/'},
+      return new Response(new ReadableStream({ cancel() { cancelled = true } }), {
+        status, headers: { location: 'https://example.org/' },
       })
     } })
     if (status === 302) await assert.rejects(net.page(article), /Cross-site redirect/)
     else if (status === 429) await assert.rejects(net.page(article), /Rate limited/)
     else await net.page(article)
-    assert.equal(cancelled,true)
+    assert.equal(cancelled, true)
   }
 })
 

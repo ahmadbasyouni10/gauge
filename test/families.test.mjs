@@ -7,7 +7,6 @@ const catalog = readData('families.json')
 const { models } = readData('models.json')
 const hosts = new Set([
   'arxiv.org',
-  'azure.microsoft.com',
   'blog.google',
   'github.com',
   'huggingface.co',
@@ -54,6 +53,17 @@ test('notes are plain text and each known release has a source by the review dat
       assert.ok(row.links.some(({ title }) => /release/i.test(title)), row.source)
     }
     for (const field of ['purpose', 'terms', 'tools', 'caveat']) plain(row[field], 210)
+  }
+})
+
+test('each release day in the source notes links to the evidence shown in Explore', () => {
+  const notes = readFileSync(new URL('../docs/research/model-sources.md', import.meta.url), 'utf8').split(/\r?\n/)
+  for (const { source, released, links } of catalog.families) {
+    if (released === null) continue
+    const row = notes.find(line => line.startsWith('| [' + source + ']('))
+    const day = released.slice(0, 10)
+    assert.ok(links.some(({ title, url }) => /release/i.test(title) &&
+      row?.includes('[' + day + '](' + url + ')')), source)
   }
 })
 
