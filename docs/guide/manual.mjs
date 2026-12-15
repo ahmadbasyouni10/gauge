@@ -111,6 +111,10 @@ export function manual(excerpt, example) {
             snippet: excerpt(app, "case 'test': case 'chat': case 'xray':", 1)
           },
           {
+            text: 'On a narrow screen the next download can appear under the pointer after a click on Check alternatives. Ignore the second half of a double click, even if the browser replaced the button and reset the click count. Keyboard and Stop still work immediately.',
+            snippet: excerpt('desktop/src/activation.ts','export function protectActivation()', '  }, true)')
+          },
+          {
             text: 'Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.',
             snippet: excerpt(app, 'function show(page:', 'inspector = undefined')
           }
@@ -238,7 +242,8 @@ export function manual(excerpt, example) {
       deeper: {label:'What happens to a draft?', sections:[
         {text:'An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.',snippet:excerpt(app,'field.hidden = !field.value', 'form.prepend(label)', -2)},
         {text:'When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.',snippet:excerpt(app,"case 'cancel': {",'await poll(turn, job)')},
-        {text:'If a request to launch is still in transit, the first stop can reach an idle worker. Ask it to stop immediately, then confirm again after the launch request settles. Only then check the actual worker status.',snippet:excerpt(app,'async function stopWorker(', '  await api.stop()')}
+        {text:'A stop can arrive before the launch request. Ask the current worker to stop now and check again once the launch request settles. Every stop from the window carries the worker’s own session number.',snippet:excerpt(app,'async function requestStop(', '  await requestStop(turn)')},
+        {text:'A late request from an earlier session cannot stop a new one. The controller holds the same lock across the check and the stop.',snippet:excerpt(session,'fn stop_matching(', 'job.progress.stop(None)')}
       ]}
     },
     {

@@ -16,13 +16,14 @@ export function openChatPath(excerpt) {
     },
     {
       id: 'guard', title: 'Match the reply to the question',
-      what: 'The window gives each message a new number. If the worker doesn’t confirm delivery, the window looks for that number on the reply.',
+      what: 'Rust numbers each session. The window numbers each message. If delivery is uncertain, the window checks both numbers before it shows a reply.',
       snippet: excerpt(app, 'Either a rejected message', "await poll(turn, 'chat')", -1),
       note: 'The turn number also changes when you leave the conversation. A late response then belongs to an older screen.',
       why: 'The worker might already be answering. An automatic retry could ask the same question twice.',
       deeper: {label: 'Match the reply on both sides', sections: [
         {text: 'Pasting 4,602 characters used to drop the last 602. The window now keeps the whole draft and counts Unicode code points after trimming outer whitespace, just as the Rust worker does. A character like 𐐀 takes two JavaScript string positions but only one place in this limit. The model has a separate limit in tokens.', snippet: excerpt(app,'Match Rust str::trim','draftWarning(field, problem, extra > 0)')},
-        {text: 'Rust accepts a new number only when the worker is ready. It clears the previous output and updates the number under the same lock.', snippet: excerpt(session, 'let mut state = t.progress.lock()', 'state.reply_id = Some(reply_id)')},
+        {text: 'A delayed message could otherwise reach a later chat after you pressed Stop. Rust checks the current session, then accepts a new reply number only when that worker is ready.', snippet: excerpt(session, 'let mut state = t.progress.lock()', '.try_send(text)')},
+        {text: 'Rust clears the previous output and updates the number under the same lock. The worker cannot write new tokens until it gets that lock.', snippet: excerpt(session, 'The worker writes tokens under the same lock', 'state.reply_id = Some(reply_id)')},
         {text: 'The window checks both partial and complete replies. If delivery is uncertain, Gauge says so and leaves the choice to you.', snippet: excerpt(app, "case 'ready':", "break")}
       ]}
     },
