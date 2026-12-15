@@ -7,6 +7,7 @@ fn machine(ram: u64, available: u64) -> Machine {
         platform: "linux".into(),
         arch: "x86_64".into(),
         at: 100,
+        unavailable: false,
         cpu: "Fixture CPU".into(),
         threads: 16,
         gpus: vec![],
