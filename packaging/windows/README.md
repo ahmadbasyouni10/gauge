@@ -24,7 +24,7 @@ For a local cross-build, set `$release` to the Windows-accessible Cargo output d
 | Build option | Effect |
 | --- | --- |
 | `-CliExe <path>` | Include the CLI. A sibling `gauge.exe` is included automatically. |
-| `-Version 0.2.0` | Set the three-part release version. This is the default. |
+| `-Version 0.3.0` | Set the three-part release version. This is the default. |
 | `-OutputDirectory <path>` | Write the installer and matching `.sha256` file here. Defaults to this folder's ignored `dist` directory. |
 | `-CacheDirectory <path>` | Read build inputs from this directory. Defaults to `gauge-windows-tools` in the builder's temporary directory. |
 | `-FetchTools` | Explicitly permit downloading missing build inputs. With a populated cache, omit this switch. |

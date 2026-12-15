@@ -148,6 +148,16 @@ jobs:
           ditto -x -k "$GAUGE_DIST"/*.zip "$dest"
           codesign --verify --deep --strict "$dest/Gauge.app"
           node packaging/smoke.mjs "$dest/Gauge.app/Contents/MacOS/gauge-desktop"
+      - name: Check out the previous Windows installer format
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 4b45c881ebd7da3920b53329e2470ca10e0b3943
+          path: build/previous
+          sparse-checkout: |
+            packaging/windows
+            desktop/src-tauri/icons
+          persist-credentials: false
       - name: Install, launch, upgrade and uninstall the Windows package
         if: runner.os == 'Windows'
         env:

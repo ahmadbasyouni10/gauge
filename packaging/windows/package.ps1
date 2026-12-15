@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string]$DesktopExe,
     [Parameter(Mandatory)][ValidateSet('GNU', 'MSVC')][string]$Toolchain,
     [string]$CliExe,
-    [ValidatePattern('^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$')][string]$Version = '0.2.0',
+    [ValidatePattern('^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$')][string]$Version = '0.3.0',
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist'),
     [string]$CacheDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'gauge-windows-tools'),
     [switch]$FetchTools,
