@@ -6,6 +6,8 @@ import reference from './reference.mjs'
 import { machineControl } from './machine.mjs'
 import { coding } from './coding.mjs'
 import { mountDiscovery } from './discovery.mjs'
+import { catalog } from './catalog.mjs'
+import { repository } from './library.mjs'
 import { replay } from './replay.mjs'
 import example from './sample.mjs'
 import { teach } from './guide.mjs'
@@ -52,8 +54,9 @@ const statusDot = (on) => `<span class="dot ${on ? 'on' : ''}"></span>`
 const chatLink = `<a class="btn" href="http://127.0.0.1:8080/" target="_blank" rel="noreferrer">Open chat ${icon('arrow-up-right')}</a>`
 let livePage,
   syncing = false
-const primary = ['home', 'models', 'benchmarks', 'history']
+const primary = ['home', 'discover', 'models', 'benchmarks', 'history']
 const tabs = {
+  discover: ['globe', 'Discover'],
   home: ['cpu', 'Home'],
   benchmarks: ['activity', 'Benchmarks'],
   examples: ['layers', 'Examples'],
@@ -97,7 +100,7 @@ const toast = (message) => {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => ($('toast').hidden = true), 5200)
 }
-async function api(path, payload) {
+async function api(path, payload, signal) {
   const config = payload
     ? {
         method: 'POST',
@@ -108,7 +111,7 @@ async function api(path, payload) {
         body: JSON.stringify(payload),
       }
     : {}
-  const response = await fetch('/api/' + path, config)
+  const response = await fetch('/api/' + path, { ...config, signal })
   const data = await response.json()
   if (!response.ok) throw Error(data.error)
   return data
@@ -431,7 +434,11 @@ function modelFinder() {
   const input = (id, name, value) =>
     `<label>${name}<input id="${id}" type="number" required step="any" min="0" max="1000000" value="${Math.floor(value * 100) / 100}"></label>`
   $('page').innerHTML =
-    title('Models', 'Inspect files you own or compare variants from Hugging Face.') +
+    title(
+      'Models',
+      'Inspect files you own or compare variants from Hugging Face.',
+      '<a class="btn" href="#discover">Discover models ↗</a>',
+    ) +
     `<section class="panel" id="prefs">
     <div class="stats">${field('Workload', 'use', opt('chat', 'General') + opt('code', 'Coding') + opt('agent', 'Coding agent') + opt('math', 'Math'))}
     ${field('Optimize for', 'priority', opt('balanced', 'Balanced') + opt('speed', 'Small footprint') + opt('quality', 'Workload suitability'))}
@@ -444,7 +451,7 @@ function modelFinder() {
     ${input('hostmem', 'Available RAM · GiB', ram)}
     ${input('reserve', 'Reserve VRAM · GiB', 1)}
     ${input('hostreserve', 'Reserve RAM · GiB', 2)}
-    ${input('max', 'Maximum download · GB', 50)}</div>
+    ${input('max', 'Total download budget · GB', 50)}</div>
     <div id="machineControl"></div>
     </div></details></section>
     <section class="panel stack" id="discovery"></section>
@@ -542,7 +549,17 @@ function modelFinder() {
     update()
   }
   update()
-  if (location.hash.startsWith('#models/local/')) {
+  if (location.hash === '#models/compare') {
+    if (!comparison.length && !snapshot) {
+      try {
+        const last = JSON.parse(sessionStorage.getItem('gauge.compare.v1'))
+        if (Array.isArray(last) && last.length <= 5)
+          comparison = last.map((id) => repository('models', { id }).id)
+      } catch {}
+    }
+    if (comparison.length) scanner.inspectSet(comparison)
+    else toast('Choose models in Discover to start a comparison.')
+  } else if (location.hash.startsWith('#models/local/')) {
     const name = location.hash.slice('#models/local/'.length)
     const i = installed.findIndex((f) => encodeURIComponent(f.path) === name)
     if (i >= 0)
@@ -638,6 +655,7 @@ function go(name) {
   if (location.hash !== '#' + name) location.hash = name
   else route()
 }
+let comparison = []
 function route() {
   livePage = null
   discovery?.dispose?.()
@@ -666,6 +684,20 @@ function route() {
   } else
     ({
       home: () => (livePage = home($('page'), ctx)),
+      discover: () => {
+        discovery = catalog($('page'), {
+          ...ctx,
+          api,
+          compare(ids) {
+            comparison = ids
+            if (!snapshot)
+              try {
+                sessionStorage.setItem('gauge.compare.v1', JSON.stringify(ids))
+              } catch {}
+            location.hash = '#models/compare'
+          },
+        })
+      },
       examples: () => examples($('page'), ctx),
       benchmarks: () => (livePage = benchmarks($('page'), ctx)),
       overview,

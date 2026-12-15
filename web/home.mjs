@@ -56,7 +56,7 @@ export function home(
           <div class="wrap choices"><div class="segment" aria-label="Workload">${workloads.map(([id, name]) => `<button data-use="${id}" aria-pressed="${store.workload === id}">${name}</button>`).join('')}</div>
           <select id="size" aria-label="Context window">${contexts.map((n) => `<option value="${n}" ${n === store.context ? 'selected' : ''}>${depth(n)} context</option>`).join('')}</select></div></div>
         <div id="recommendations"></div>
-        <div class="between wrap fitfoot"><span id="fitnote"></span><a href="#models">Inspect other models ${icon('arrow-right')}</a></div>
+        <div class="between wrap fitfoot"><span id="fitnote"></span><a href="#discover">Discover more models ${icon('arrow-right')}</a></div>
       </section>
       <div id="inventory"></div>
     </div>`

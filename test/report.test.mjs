@@ -46,6 +46,13 @@ test('the offline guide carries both run snapshots and the full local module gra
     )
     const html = await readFile(output, 'utf8')
     assert.match(html, /<body data-initial="guide">/)
+    const licenses = html.match(/<summary>Software licenses<\/summary>(.*?)<\/details>/s)
+    assert.ok(licenses, 'offline reports must carry the licenses for bundled assets')
+    const decoded = licenses[1].replaceAll('&lt;', '<').replaceAll('&amp;', '&')
+    for (const file of ['LICENSE', 'web/Inter-LICENSE.txt', 'web/Lucide-LICENSE.txt']) {
+      const text = await readFile(join(import.meta.dirname, '..', file), 'utf8')
+      assert.ok(decoded.includes(text), `missing notice for ${file}`)
+    }
     const data = html.match(/<script id="snapshot" type="application\/json">(.+?)<\/script>/s)
     assert.equal(JSON.parse(data[1]).length, 2)
     const app = html.match(/<script type="module">(.+?)<\/script>/s)

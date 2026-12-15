@@ -59,6 +59,16 @@ async function inlineModule(name, ancestors = []) {
   return source
 }
 const app = await inlineModule('app.mjs')
+const licenses = await Promise.all(
+  [
+    ['Gauge', '../LICENSE'],
+    ['Inter', 'Inter-LICENSE.txt'],
+    ['Lucide and Feather', 'Lucide-LICENSE.txt'],
+  ].map(async ([name, path]) => {
+    const text = (await read(path)).toString().replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    return `<h3>${name}</h3><pre>${text}</pre>`
+  }),
+)
 const html = (await read('index.html'))
   .toString()
   .replace(
@@ -72,10 +82,22 @@ const html = (await read('index.html'))
           : '<body data-initial="overview">',
   )
   .replace('/mark.svg', await dataURL('mark.svg', 'image/svg+xml'))
+  .replace(
+    '</footer>',
+    () =>
+      `</footer><details style="width:var(--measure);margin:auto"><summary>Software licenses</summary>${licenses.join('\n')}</details>`,
+  )
   .replace('<link rel="stylesheet" href="workspace.css" />', '')
+  .replace('<link rel="stylesheet" href="catalog.css" />', '')
   .replace(
     /<link rel="stylesheet"[^>]*>/,
-    '<style>' + css + '\n' + (await read('workspace.css')).toString() + '</style>',
+    '<style>' +
+      css +
+      '\n' +
+      (await read('workspace.css')).toString() +
+      '\n' +
+      (await read('catalog.css')).toString() +
+      '</style>',
   )
   .replace(
     /<script type="module".*<\/script>/,
