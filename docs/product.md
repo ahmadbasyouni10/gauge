@@ -28,7 +28,7 @@ A GPU activity graph can show a rise in power, memory use or utilization while w
 
 ## Review one feature at a time
 
-Start the [local app](../README.md) and open [Home](http://127.0.0.1:4317/#home). Read one path from display to source. There is no need to understand the CUDA code first.
+Start the [Node.js dashboard](legacy-node.md#start-with-a-hardware-check) and open [Home](http://127.0.0.1:4317/#home). Read one path from display to source. There is no need to understand the CUDA code first.
 
 ### 1. Trace one memory reading
 
