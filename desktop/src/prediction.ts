@@ -15,7 +15,7 @@ export function revisedBlock(h: Home, m: Machine): string | null {
     if (s.gpuNeeded + s.reserveGpu > (adapter.free ?? 0)) return 'gpu'
   }
   if (h.machine.apps.length !== m.apps.length || h.machine.apps.some(app => !m.apps.includes(app))) return 'apps'
-  if (m.diskAvailable == null) return s.modelBytes || s.runtimeBytes ? 'diskUnknown' : null
+  if (m.diskAvailable == null) return s.modelBytes || s.runtimeBytes || s.localCopyBytes ? 'diskUnknown' : null
   if (s.diskNeeded > m.diskAvailable) return 'disk'
   return null
 }
@@ -70,7 +70,7 @@ export const tests = {
 export function estimate(s: Setup, level: Level = 'quick'): {short: string, basis: string} {
   const prior = s.last
   const test = tests[level]
-  if (prior?.elapsedMs && prior.checkLevel === level && prior.checks.length === test.count &&
+  if (!s.localCopyBytes && prior?.elapsedMs && prior.checkLevel === level && prior.checks.length === test.count &&
       !sampleWarning(prior) && !changes(s, prior).length) {
     return {short: `About ${Math.max(1, Math.round(prior.elapsedMs/1000))} s`,
       basis: `On ${time(prior.at, true)} this test took ${number(prior.elapsedMs/1000)} seconds here, including file checks, startup and all ${test.count} questions. Other apps can affect the time.`}
@@ -80,7 +80,8 @@ export function estimate(s: Setup, level: Level = 'quick'): {short: string, basi
   const setup = 15
   const tokens = 128 + test.tokens
   const prompt = level === 'deep' ? Math.min(16_384, s.context) : 0
-  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5))
+  const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125
+  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)
   return {short: `Allow ${Math.ceil(seconds / 60)} min`,
-    basis: `Rough estimate assuming 0.25 GiB/s to read the file, ${setup} seconds for startup and up to ${tokens} output tokens at ${rate} tokens/s.${prompt ? ' Includes time to read up to '+number(prompt)+' extra tokens at '+number(rate*5)+' tokens/s.' : ''} It can take longer.`}
+    basis: `Rough estimate assuming 0.25 GiB/s to read the file, ${setup} seconds for startup and up to ${tokens} output tokens at ${rate} tokens/s.${copySeconds ? ' Includes the temporary copy at an assumed 0.125 GiB/s.' : ''}${prompt ? ' Includes time to read up to '+number(prompt)+' extra tokens at '+number(rate*5)+' tokens/s.' : ''} It can take longer.`}
 }

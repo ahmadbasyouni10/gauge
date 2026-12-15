@@ -66,7 +66,7 @@ function missingLibrary(name: string, ubuntu: string): string {
   return `Gauge couldn’t find ${name}. On Ubuntu, install ${ubuntu} and check again.`
 }
 
-export function blocked(home: Home): string | null {
+export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
   switch (s.blocked) {
@@ -81,8 +81,21 @@ export function blocked(home: Home): string | null {
     case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
     case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
     case 'runtimeUnavailable': return 'No verified version of llama.cpp is available for this system.'
-    case 'gpu': return `This needs about ${size(s.gpuNeeded + s.reserveGpu)} of graphics memory with room for the display. ${size(gpu?.free ?? null)} is free. Close other apps and check again.`
-    case 'memory': return `This needs about ${size(s.ramNeeded + s.reserveRam)} including spare memory. ${size(m.ramAvailable)} is free. Close other apps and check again.`
+    case 'gpu':
+    case 'memory': {
+      const graphics = s.blocked === 'gpu'
+      const pool = graphics ? 'graphics' : m.unified ? 'shared' : 'system'
+      const needed = graphics ? s.gpuNeeded + s.reserveGpu : s.ramNeeded + s.reserveRam
+      const total = graphics ? gpu?.total : m.ramTotal
+      const free = graphics ? gpu?.free : m.ramAvailable
+      const estimate = `Allow about ${size(needed)} of ${pool} memory, including room for other apps.`
+      if (total && total < needed) {
+        const capacity = free == null ? `Gauge can see only ${size(total)}` : `${size(free)} of ${size(total)} is free`
+        return `${estimate} ${capacity}. Try a smaller model.`
+      }
+      if (free == null) return `${estimate} Check free memory and try again.`
+      return `${estimate} ${size(free)} is free. Close other apps and check again.`
+    }
     case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'
     case 'disk': return `Installation needs ${size(s.diskNeeded)} of disk space. ${size(m.diskAvailable)} is available. Free some space and check again.`
     case 'diskUnknown': return 'Gauge could not check free disk space. No download has started.'
@@ -104,7 +117,19 @@ export function reason(home: Home): string {
 }
 
 export function transfer(s: Setup): string {
+  if (s.localCopyBytes) {
+    const runtime = s.runtimeBytes ? ` · ${size(s.runtimeBytes)} engine download` : ''
+    return `${size(s.localCopyBytes)} temporary local copy${runtime}`
+  }
   if (!s.modelBytes && !s.runtimeBytes) return 'Already downloaded'
   if (!s.modelBytes) return `Model on disk · ${size(s.runtimeBytes)} for the engine`
   return `${size(s.modelBytes + s.runtimeBytes)} download`
+}
+
+export function placementNote(s: Setup) {
+  const layout = s.layout
+  if (!layout) return 'Gauge estimates each layer from its share of the file. Real layers can differ in size.'
+  const base = `Based on this file’s tensor sizes, checked ${time(layout.asOf,true)}. Input tables stay off the GPU.`
+  if (!layout.mappedBytes) return base
+  return base + ` The system estimate reserves the whole ${memorySize(layout.mappedBytes)} lookup table. The engine can read pages from disk as needed and use less RAM.`
 }

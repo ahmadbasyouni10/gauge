@@ -1,0 +1,219 @@
+import { api } from './bridge.js'
+import { attempts } from './coding.js'
+import { catalogView, entries } from './explore-view.js'
+import { eligible, matches, purpose, purposes, reviewLevel, type Browse, type Entry, type Filters, type Index, type Section } from './explore-data.js'
+import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
+import { esc } from './format.js'
+import type { Choices } from './types.js'
+
+type Pick = (choices: Choices, entry: Entry) => void
+type Mode = 'read' | 'refresh'
+interface Refresh { id?: string, cancelled: boolean }
+
+export class Explorer {
+  private data?: Index
+  private filters: Filters = { section:'models', view:'all', search:'', job:'chat' }
+  private lifetime = new AbortController()
+  private serial = 0
+  private update?: Refresh
+  private message = ''
+
+  constructor(private root: HTMLElement, private sheet: HTMLDialogElement, private defaults: Choices,
+    private choose: Pick, private compare: () => void) {
+    const signal = this.lifetime.signal
+    document.addEventListener('click',e => this.click(e),{signal})
+    root.addEventListener('input', e => this.search(e),{signal})
+    root.addEventListener('change',e => this.change(e),{signal})
+    sheet.addEventListener('close', () => {
+      if (!sheet.open) this.abandon()
+    },{signal})
+    void this.load('read',defaults)
+  }
+
+  dispose() {
+    ++this.serial
+    this.lifetime.abort()
+    this.abandon()
+  }
+
+  private abandon() {
+    if (this.update) {
+      ++this.serial
+      void this.cancel()
+      this.update = undefined
+    }
+  }
+
+  private async load(mode: Mode, choices: Choices, focus?: string) {
+    if (this.update) {
+      if (mode==='refresh') return
+      this.abandon()
+    }
+    const ticket = ++this.serial
+    const first = !this.data
+    const request: Refresh | undefined = mode==='refresh' ? {cancelled:false} : undefined
+    const active = () => ticket === this.serial
+    this.message = ''
+    if (request) {
+      this.update = request
+      const button = this.sheet.querySelector<HTMLButtonElement>('[data-index="update"]')!
+      button.dataset.index = 'cancel'
+      button.textContent = 'Cancel update'
+      this.feedback('Checking the published index on GitHub…')
+    } else {
+      this.root.innerHTML = '<p class="waiting" role="status">Checking which files fit…</p>'
+    }
+    try {
+      if (request) {
+        const id = await api.reserveRefresh()
+        if (!active() || request.cancelled || !this.sheet.open) {
+          await api.cancelRefresh(id)
+          if (active() && this.sheet.open) indexSheet(this.data!, 'Update cancelled before contacting GitHub.')
+          return
+        }
+        request.id = id
+      }
+      const data = await api.browse(choices,request?.id ?? null)
+      if (!active()) return
+      this.data = data
+      if (!data.coding && this.filters.job === 'code') this.filters.job = 'chat'
+      if (first && data.rows.some(r=>eligible(data,r,'chat',false))) this.filters.view = 'personal'
+      if (request) {
+        this.message = request.cancelled ? 'The index was saved before the stop reached it.' :
+          data.cache.activityCurrent ? 'Index and activity checked. See the dates below.' :
+          'Index checked. No new activity snapshot was available.'
+        if (this.sheet.open && this.sheet.querySelector('.refresh-note')) indexSheet(data,this.message)
+      }
+      this.render(focus)
+    } catch (error) {
+      if (!active()) return
+      if (!request) {
+        this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>
+          <p class="reason">${esc(error)}</p><button class="secondary" data-index="retry">Try again</button></section>`
+        return
+      }
+      this.message = `${error} You can still browse your local copy.`
+      if (this.sheet.open && this.sheet.querySelector('.refresh-note')) indexSheet(this.data!,this.message)
+    } finally {
+      if (active()) this.update = undefined
+    }
+  }
+
+  private feedback(text: string) {
+    const el = this.sheet.querySelector<HTMLElement>('.refresh-note')
+    if (el) el.textContent = text
+  }
+
+  private async cancel() {
+    const request = this.update
+    if (!request || request.cancelled) return
+    request.cancelled = true
+    const button = this.sheet.querySelector<HTMLButtonElement>('[data-index="cancel"]')
+    if (button) {
+      button.disabled = true
+      this.feedback('Stopping the update…')
+    }
+    if (request.id) {
+      try { await api.cancelRefresh(request.id) }
+      catch {
+        if (this.update === request) this.feedback('Couldn’t confirm the stop. Waiting for the update to finish.')
+      }
+    }
+  }
+
+  private render(focus?: string) {
+    if (!this.data) return
+    this.root.innerHTML = catalogView(this.data,this.filters)
+    if (this.sheet.open) return
+    if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
+    else this.root.focus({preventScroll:true})
+  }
+
+  private change(event: Event) {
+    const el = event.target
+    if (!this.data || !(el instanceof HTMLSelectElement)) return
+    const spec = {...this.data.choices}
+    if (el.dataset.filter==='section') {
+      this.filters = {...this.filters, section:el.value as Section,search:'',view:'all'}
+      this.render('select[data-filter="section"]')
+      return
+    }
+    if (el.dataset.filter==='job') {
+      if (!Object.hasOwn(purposes,el.value)) return
+      this.filters.job = el.value
+      spec.level = el.value === 'chat' ? this.defaults.level : purpose(el.value).level
+    } else if (el.dataset.filter==='context') spec.context = Number(el.value)
+    else return
+    const focus = `select[data-filter="${el.dataset.filter}"]`
+    if (spec.level===this.data.choices.level && spec.context===this.data.choices.context) this.render(focus)
+    else void this.load('read',spec,focus)
+  }
+
+  private search(event: Event) {
+    if (!this.data || !(event.target instanceof HTMLInputElement) || event.target.type!=='search') return
+    this.filters.search = event.target.value
+    this.root.querySelector('.catalog-results')!.innerHTML = entries(this.data,this.filters)
+  }
+
+  private click(e: MouseEvent) {
+    const button = (e.target as Element).closest<HTMLButtonElement>('button[data-index]')
+    if (!button || !(this.root.contains(button) || this.sheet.contains(button))) return
+    const {index,id} = button.dataset
+    if (index === 'retry') return void this.load('read',this.defaults)
+    const data = this.data
+    if (!data) return
+    const f = this.filters
+    switch (index) {
+      case 'section':
+        f.section = id as Section
+        f.search = ''
+        f.view = 'all'
+        break
+      case 'view': f.view = id as Browse; break
+      case 'repair': {
+        const c = data.coding
+        const row = data.rows.find(r=>r.setup.model.id===id)
+        const item = row && c?.advice.order.find(i=>{
+          const pair = c.report.study.rows[i]
+          return pair && matches(row,pair)
+        })
+        if (c && item!=null) attempts(c,item)
+        return
+      }
+      case 'model': case 'choose': {
+        const row = data.rows.find(r=>r.setup.model.id===id)
+        if (row && index==='model') {
+          const check = f.view === 'personal' || f.view === 'top' ? purpose(f.job).check : undefined
+          fileSheet(data,row,check)
+        }
+        if (row && index==='choose' && !row.setup.blocked && !data.machine.busy) {
+          this.sheet.close()
+          this.choose({...data.choices,level:reviewLevel(data,row),selected:row.setup.model.id,layers:null},row)
+        }
+        return
+      }
+      case 'tool': {
+        const tool = data.directory.tools.find(x=>x.id===id)
+        if (tool) toolSheet(data,tool)
+        return
+      }
+      case 'source': {
+        const url = button.dataset.url
+        const hint = this.sheet.querySelector<HTMLElement>('.source-error')
+        if (url && hint) void api.openSource(url).catch(e=>{ hint.textContent = `${e} ${url}` })
+        return
+      }
+      case 'about': this.abandon(); indexSheet(data,this.message); return
+      case 'update': void this.load('refresh', data.choices,'[data-index="about"]'); return
+      case 'cancel': void this.cancel(); return
+      case 'comparison':
+        if (this.sheet.open) this.sheet.close()
+        this.compare()
+        return
+      case 'all': f.view = 'all'; f.search = ''; break
+      case 'clear': f.search = ''; this.render('input[type="search"]'); return
+      default: return
+    }
+    this.render(`[data-index="${index==='section'?'section':'view'}"][data-id="${id??'all'}"]`)
+  }
+}

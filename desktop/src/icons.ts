@@ -1,4 +1,6 @@
 const strokes = {
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+  external: '<path d="M6 18 18 6M7 6h11v11"/>',
   play: '<path d="M6 4V20L20 12Z" fill="currentColor"/>',
   pause: '<path d="M7 5V19M17 5V19" stroke-width="4"/>',
   rewind: '<path d="M6 5V19M18 5L8 12L18 19Z"/>',

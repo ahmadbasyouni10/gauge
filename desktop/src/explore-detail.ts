@@ -1,0 +1,143 @@
+import { blocked, duration, esc, memorySize, number, placementNote, rate, size, time, transfer } from './format.js'
+import { checkList, grades, summary, totals } from './results.js'
+import { changes, estimate, memoryObservation, tests } from './prediction.js'
+import { rows, sheet } from './panels.js'
+import { answerComparison, day, pairs, reviewLevel, sameApps, status, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import { icon } from './icons.js'
+
+function sources(links: Link[]) {
+  return `<div class="source-links">${links.map(l =>
+    `<button class="link" data-index="source" data-url="${esc(l.url)}" title="${esc(l.url)}">
+      ${esc(l.title)} ${icon('external')}<span class="sr"> Opens in your browser</span>
+    </button>`).join('')}</div>
+    <p class="source-error" role="status"></p>`
+}
+
+function repairs(data: Index, row: Entry) {
+  const c = data.coding
+  const results = pairs(data,row)
+  if (!c || !results.length) return ''
+  const {at,context} = c.report.study
+  return `<h3>Code repairs</h3><p>Measured here on ${time(at,true)} with a ${number(context)}-token limit. Each attempt had to pass hidden tests.</p>
+    ${rows(results.map(p => [p.client.title+' '+p.client.version,`${p.solved} of ${p.attempts} attempts passed`]))}
+    <button class="link" data-index="comparison">Compare the tools ${icon('next')}</button>`
+}
+
+function observed(data: Index, row: Entry) {
+  const {setup,answer} = row
+  const r = answer ?? setup.last
+  if (!r) return '<p>No local writing sample for this file.</p>'
+  const different = changes(setup,r)
+  const memory = !different.length && memoryObservation(r)
+  const notes = different.length ? `Other settings · ${different.join(', ')}.` :
+    !sameApps(data,r) ? 'Open apps have changed since this test.' : 'Same settings and app categories.'
+  return `<p>Measured here on ${time(r.at)}. ${esc(notes)}</p>
+    ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)]])}
+    ${memory ? `<p>${esc(memory)}</p>` : ''}
+    ${answer?.verdict ? `<p><b>${grades[answer.verdict.grade]}</b> · ${totals(answer)}</p>
+      ${checkList(answer)}` : '<p>No answer verdict for these settings.</p>'}`
+}
+
+function alternatives(data: Index, row: Entry) {
+  const bytes = (r: Entry) => r.setup.model.files.reduce((acc, f) => acc + f.bytes, 0)
+  const other = data.rows.filter(r => r.setup.model.source === row.setup.model.source)
+    .sort((a,b) => bytes(a)-bytes(b))
+  if (other.length < 2) return ''
+  const comparison = answerComparison(row,other)
+  return `<h3>Other versions of this model</h3>
+    <p>${comparison ? esc(comparison) : 'Fewer bits can save memory.'} Quality loss against the original is unknown.</p>
+    <div class="options">${other.map(r => {
+      const m = r.setup.model
+      const a = r.answer
+      const writing = a ? ` · ${rate(a.decode)} tokens/s` : ''
+      const summary = a?.checkLevel && a.verdict ? `${tests[a.checkLevel].title} · ${totals(a)} · ${time(a.at,true)}`
+        : 'No matching answer checks'
+      return `<button data-index="model" data-id="${esc(m.id)}" aria-pressed="${r===row}">
+        <span>${esc(m.quant)} · ${size(bytes(r))}${writing}<small>${esc(summary)}</small></span>
+        ${icon(r===row?'check':'next')}</button>`
+    }).join('')}</div>`
+}
+
+export function fileSheet(data: Index, row: Entry, check?: string) {
+  const s = row.setup
+  const m = s.model
+  const family = data.families.families.find(f => f.source === m.source)!
+  const {machine} = data
+  const problem = blocked({machine,setup:s})
+  const needed: [string,string][] = []
+  if (s.gpuNeeded) needed.push(['Graphics memory',memorySize(s.gpuNeeded)])
+  needed.push([machine.unified ? 'Shared memory' : 'System memory',memorySize(s.ramNeeded)])
+  needed.push(['Engine','llama.cpp · '+s.backend.toUpperCase()])
+  const level = reviewLevel(data,row)
+  const cost = estimate(s,level)
+  const familyLinks = [...family.links, {title:'GGUF files at this revision', url:`https://huggingface.co/${m.repo}/tree/${m.revision}`}]
+  const failed = row.answer?.verdict?.grade==='cooked' ? row.answer : null
+  const passed = check && row.answer?.checks.some(c=>c.passed && c.name===check)
+  const result = passed ? `<p><b>${esc(check)} passed.</b> ${failed ? 'The full chat test fell short.' : ''}</p>` : ''
+  const lead = failed ? `<h3>Cooked · ${time(failed.at,true)}</h3>
+    <p>${esc(failed.verdict?.reason==='verySlow' ? `This file wrote only ${rate(failed.decode)} tokens/s.` : summary(failed))}</p>`
+    : `<p>${esc(family.purpose)}</p>`
+  sheet(m.title, `${result}${lead}
+    ${problem ? `<p class="obstacle">${esc(problem)}</p>` :
+    `<div class="actions"><button class="${failed?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${failed?`Review a ${tests[level].title} retest`:'Choose on Home'} ${icon('next')}</button></div>
+      <p>${esc(transfer(s))} · ${tests[level].title} · ${cost.short}${s.modelBytes+s.runtimeBytes ? ' after download' : ''}. You’ll see a fresh estimate before testing.</p>`}
+    <h3>Will it fit?</h3>
+    <p>Estimates before the reserve for other apps. Auto · ${number(s.context)} tokens · ${time(machine.at)}.</p>
+    ${rows(needed)}
+    ${s.layout?.mappedBytes ? `<p>${esc(placementNote(s))}</p>` : ''}
+    ${s.loadingRam ? `<p>Windows may use about ${memorySize(s.loadingRam)} of system memory while loading, including the file.</p>` : ''}
+    <h3>Chat on this computer</h3>${observed(data,row)}
+    ${repairs(data,row)}
+    ${alternatives(data,row)}
+    <h3>Using the model</h3>${failed?`<p>${esc(family.purpose)}</p>`:''}
+    <p>${esc(family.tools)}</p><p>${esc(family.caveat)}</p>
+    <p>Gauge tests text with llama.cpp. Its tool check requests a lookup without executing it.</p>
+    <h3>Who made this?</h3>
+    ${rows([['Original',m.source],['GGUF files',m.repo],['File index',day(data.catalogDate)],
+      ['License',family.license], ...(family.released ? [['Released',day(family.released)] as [string,string]] : [])])}
+    <p>${esc(family.terms)}</p>
+    <details><summary>File names and SHA-256</summary>
+      ${m.files.map(f=>`<p class="hash">${esc(f.name)}<br>${number(f.bytes)} bytes<br>${esc(f.sha256)}</p>`).join('')}</details>
+    <h3>Publisher and evidence</h3>
+    <p>Reviewed ${day(data.families.asOf)}. Published scores may use other settings or a different file. They never count toward your verdict.</p>
+    ${sources(familyLinks)}`,m.quant)
+}
+
+export function toolSheet(data: Index, tool: Tool) {
+  const c = data.coding
+  const measured = c?.report.study.rows.filter(r=>r.client.id === tool.id)
+  const kind = {harness:'Harness',runtime:'Runtime',bundle:'Bundle',benchmark:'Benchmark'}[tool.kind]
+  const label = status(data,tool)
+  const facts = c && measured?.length ? `<h3>Code repairs on this computer</h3>
+    <p>${time(c.report.study.at,true)} · ${esc(measured[0]!.client.version)} · Hidden checks included</p>
+    ${rows(measured.map(p => [p.title+' '+p.quant,`${p.solved} of ${p.attempts} attempts passed`]))}
+    <button class="link" data-index="comparison">Compare the tools ${icon('next')}</button>` : ''
+  const desc = label === 'Listed' ? 'Listed for reference. Gauge won’t install or start it.' :
+    tool.kind === 'runtime' ? 'Gauge checks this engine’s files before each launch.' :
+    'A local study used this client. Running it again needs the isolated coding tools.'
+  sheet(tool.name, `<p class="kicker">${kind} · ${label}</p>
+    <p>${esc(tool.summary)}</p>
+    <h3>${tool.kind === 'benchmark' ? 'What it tests' : 'Local setup'}</h3>
+    <p>${esc(tool.local)}</p><p>${esc(tool.caveat)}</p><p>${desc}</p>
+    ${facts}
+    <h3>Sources</h3>
+    <p>Reviewed ${day(data.directory.asOf)}. Published support can change.</p>${sources(tool.links)}`)
+}
+
+export function indexSheet(data: Index, note = '') {
+  const {cache} = data
+  sheet('About this index',`<p>Gauge keeps a reviewed list of files it knows how to test. It starts from the copy on your computer.</p>
+    <div class="actions"><button data-index="update" class="primary">${icon('refresh')} Check for updates</button></div>
+    <p>Fetch up to 4 MiB of catalog data from GitHub. No model downloads. Gauge sends no test results or machine details.</p>
+    <p role="status" class="refresh-note">${esc(note)}</p>
+    ${rows([['Model files',day(data.catalogDate)],['Model notes',day(data.families.asOf)],['Tools',day(data.directory.asOf)],
+      ['Activity through',data.trends.through ? day(data.trends.through) : 'No snapshots'],
+      ['Last update check',cache.checkedAt?time(cache.checkedAt):'Bundled copy']])}
+    ${cache.revision?`<details><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision)}</p></details>`:''}
+    <h3>What counts</h3>
+    <p>Each file choice counts once, even if it takes several downloads. The line under a memory estimate shows the share of free memory it would use after leaving room for other apps.</p>
+    <p>A speed test counts as measured. For you also requires evidence on the selected task. A coding study compares a separate set of settings.</p>
+    <h3>Test coverage</h3>
+    <p>Chat, structured extraction, tool requests, math and retrieval use short checks. Code repairs use a separate study with hidden tests.</p>
+    <p>Planned tests include autocomplete, document Q&amp;A, summaries, translation, writing, image understanding and reading text in images.</p>`)
+}

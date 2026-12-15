@@ -39,15 +39,24 @@ export async function open(browser, options = {}) {
   await page.addInitScript(({home, options}) => {
     window.commands = []
     window.data = home
+    window.index = options.index
     window.stage = options.initial || {stage: 'idle'}
     window.__TAURI__ = {core: {invoke: async (name, args) => {
-      window.commands.push({name, args})
+      window.commands.push({name,args:structuredClone(args)})
       if (options.smoke === 'display' && (name === 'home' || name === 'sample')) home.machine.at = Date.now()
       switch (name) {
         case 'home': {
           if (options.hold) await new Promise(resolve => { window.release = resolve })
           if (options.error) throw new Error(options.error)
-          return structuredClone({...home, choices: args.choices})
+          const picked = window.index?.rows.find(r=>r.setup.model.id===args.choices.selected)
+          const setup = picked && !window.swapped ? {...picked.setup,context:args.choices.context} : home.setup
+          return structuredClone({...home, choices: args.choices, setup})
+        }
+        case 'browse': {
+          if (!window.index) throw 'Index unavailable'
+          const page = structuredClone({...window.index,choices:args.choices})
+          for (const row of page.rows) row.setup.context = args.choices.context
+          return page
         }
         case 'rendered': return args.completed ? null : options.smoke ?? null
         case 'edit_status': return window.pendingEdit ?? null
@@ -79,7 +88,7 @@ export async function open(browser, options = {}) {
   await page.goto('http://gauge.local/')
   if (options.smoke === 'display') await page.locator('.inspector[data-live=true]').waitFor()
   else if (options.smoke === 'trial') await page.locator('[data-action=cancel]').waitFor()
-  else if (options.smoke === 'defaultTrial') {
+  else if (options.smoke === 'defaultTrial' || options.smoke === 'explore') {
     // The automatic trial can leave Home before the test can observe it.
     await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'||(c.name==='rendered'&&c.args.completed)))
   }
