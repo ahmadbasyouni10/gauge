@@ -156,19 +156,28 @@ function Test-GaugeNormalShortcut {
     $start.ArgumentList.Add("`"$hostExe`" -NoProfile -NonInteractive -WindowStyle Hidden -File `"$helper`" -CheckId $id")
     $driver = [Diagnostics.Process]::Start($start)
     try {
-        if (-not $driver.WaitForExit(15000) -or $driver.ExitCode -ne 0) {
-            throw 'Could not start the restricted Windows PowerShell check.'
-        }
+        if (-not $driver.WaitForExit(15000)) { throw 'Timed out starting restricted Windows PowerShell.' }
+        if ($driver.ExitCode -ne 0) { throw "Restricted Windows PowerShell launcher exited with code $($driver.ExitCode)." }
     } finally {
         $driver.Dispose()
     }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while (-not [IO.File]::Exists($result)) {
-        if ($timer.ElapsedMilliseconds -ge 90000) { throw 'Missing result from the restricted shortcut check.' }
+        if ($timer.ElapsedMilliseconds -ge 90000) {
+            if (-not [IO.Directory]::Exists($folder)) {
+                throw 'Restricted Windows PowerShell created no profile. Check script access and execution policy.'
+            }
+            $web = [IO.Directory]::Exists((Join-Path $folder 'WebView2'))
+            $db = [IO.File]::Exists((Join-Path $folder 'gauge.sqlite3'))
+            $marker = [IO.File]::Exists((Join-Path $folder 'first-offer-ms'))
+            throw "Restricted helper timed out. WebView2 folder = $web. Database = $db. First offer file = $marker."
+        }
         Start-Sleep -Milliseconds 100
     }
     $report = [IO.File]::ReadAllText($result)
-    if ($report -cmatch '\AFailed at line [0-9]+ \([a-zA-Z0-9]+\)\.\z') { throw "Restricted shortcut check. $report" }
+    if ($report -cmatch '\AFailed during [a-z]+ at line [0-9]+ \([a-zA-Z0-9]+, -?[0-9]+\)\.\z') {
+        throw "Restricted shortcut check. $report"
+    }
     if ($report -cnotmatch '\Aok ([0-9]{1,5})\z' -or [int]$Matches[1] -ge 60000) { throw 'Invalid first offer result.' }
     $message = "Gauge.lnk, no arguments, restricted Windows PowerShell 5.1. First enabled offer in $($Matches[1]) ms. Closed cleanly with empty history."
     Write-Output $message
