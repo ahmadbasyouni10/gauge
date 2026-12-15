@@ -211,11 +211,12 @@ export class Inspector {
     result.dataset.fault = String(!!p.blocked)
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
     const fit = h.projection.points.some(point => !point.blocked)
-    note.textContent = graphics ? (fit ? 'Choose Auto to see the processor estimate.' : 'Check the graphics driver or choose a smaller model.')
+    const cause = h.setup.graphicsIssue === 'vcRuntime' ? 'Missing Windows runtime.' : 'Driver unavailable.'
+    note.textContent = graphics ? (fit ? `${cause} Choose Auto for the processor.` : `${cause} Try a smaller model.`)
       : p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
       : p.blocked ? !this.range ? 'Close apps or choose a smaller file.' : !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
       ? 'Move toward the processor.' : 'Move toward the GPU.'
-      : speed ? `${speed.measured ? 'Measured' : 'Estimated'} · ${time(speed.when, true)}`
+      : speed ? `${speed.measured ? 'Measured' : 'Estimated'}${lostPlacement(h) ? ' on processor' : ''} · ${time(speed.when, true)}`
         : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
         : this.range ? 'Test this split to measure it.' : 'Test this setup to measure it.'
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')

@@ -342,13 +342,15 @@ for (const failure of ['driver','device']) test(`a lost ${failure} preserves the
   if (failure === 'driver') {
     assert.equal(await layers.inputValue(),'2')
     assert.equal(await page.locator('#speed').innerText(),'GPU blocked')
-    assert.match(await page.locator('#speed-note').innerText(),/Choose Auto/)
+    assert.match(await page.locator('#speed-note').innerText(),/Driver unavailable.*Choose Auto/)
+    assert.match(await page.locator('#video .available').innerText(),/GiB free at check/)
     assert.equal(await page.locator('#apply').isEnabled(),false)
     await page.locator('#auto').press('Enter')
     assert.equal(await layers.inputValue(),'0')
   } else {
     assert.equal(await layers.count(),0)
     assert.equal(await page.locator('#apply').innerText(),'Review processor')
+    assert.match(await page.locator('#speed-note').innerText(),/Measured on processor/)
     assert.match(await page.locator('.no-split').innerText(),/estimate shows the same model on your processor/)
   }
   await page.evaluate(()=>{

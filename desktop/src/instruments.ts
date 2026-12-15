@@ -91,7 +91,8 @@ export class Part {
       this.amount.replaceChildren(used, preview ? data.add === 0 ? ' GiB in use' : ' GiB combined' : ' / ' + c.total)
     }
     const free = data.free != null ? memorySize(data.free)+' free' : 'Free space unknown'
-    this.available.textContent = unavailable ? free : c?.detail ?? (data.free != null ? free : '')
+    this.available.textContent = unavailable && data.free != null ? free+' at check'
+      : c?.detail ?? (data.free != null ? free : '')
     this.breakdown.hidden = !c || data.add === undefined
     const residual = c?.residual || 0
     this.explain.hidden = !!c && (data.add !== undefined || residual === 0)

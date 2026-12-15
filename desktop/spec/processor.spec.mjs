@@ -51,7 +51,7 @@ test('Auto can quote the processor and show sensor readings without offering GPU
   assert.match(await page.locator('.no-split').innerText(),/engine can’t use it/)
   assert.match(await page.locator('#video .amount').innerText(),/GiB in use/)
   assert.match(await page.locator('#video .usable').innerText(),/GiB total/)
-  assert.match(await page.locator('#video .available').innerText(),/GiB free/)
+  assert.match(await page.locator('#video .available').innerText(),/GiB free at check/)
   assert.equal(await page.locator('#video .breakdown dd').nth(1).textContent(),'0.0\u00a0GiB')
   assert.match(await page.locator('#system .amount').innerText(),/GiB combined/)
   assert.match(await page.locator('.inspector').innerText(),/3060/)
