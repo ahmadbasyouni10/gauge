@@ -1,12 +1,12 @@
 # Gauge
 
-Gauge recommends a chat model that should fit on your computer. Check the download size, test how fast it writes and see which questions it gets right. Then chat locally.
+Gauge picks a local AI model for your computer and the job you want it to do. See the download size, test the answers and start a private chat. If two files pass, you can see which one wrote faster.
 
 <!-- Ahmad’s README introduction goes here. -->
 
-![Gauge recommends Qwen3.5 9B for the CPU, estimates 5.9 GiB of memory and shows a 5.3 GiB download.](docs/desktop.png)
+![Gauge recommends Qwen3.5 2B for JSON extraction. It matched the 9B on all three checks and wrote the test sample at 171.1 tokens per second.](docs/desktop.png)
 
-*Gauge installed on Ubuntu under WSL, CPU only, with reduced motion. The memory reading is for the virtual machine.*
+*The installed Ubuntu app under WSL2, using [real results on one RTX 3060](docs/research/tasks.md). [Setup details](docs/research/choice.png) shows the two measurements.*
 
 ## Install the desktop preview
 

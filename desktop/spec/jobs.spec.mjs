@@ -202,3 +202,133 @@ test('a focused pass and a failed chat test remain separate on Home',async t=>{
   await page.getByRole('button',{name:'Missed a Quick chat check'}).click()
   await page.getByText('Quick answer checks').waitFor()
 })
+
+function timed(data,run) {
+  const {platform,arch,threads,gpus} = data.machine
+  data.machine.appsKnown=true
+  run.environment={platform,arch,threads,driver:gpus[0].driver,status:'stable'}
+  return run
+}
+
+test('a writing rate from another job is never a passing chat result',async t=>{
+  const data=fixture()
+  const latest=timed(data,measured('json'))
+  Object.assign(data.setup,{timing:'responsive',last:latest})
+  data.history=[latest]
+  const {page,picker,action,capture}=await setup(t,{data})
+  const evidence=page.locator('.evidence')
+  assert.match(await evidence.innerText(),/JSON extraction test[\s\S]*35 tokens\/s[\s\S]*Chat answers haven’t been checked/)
+  assert.doesNotMatch(await evidence.innerText(),/Cooking|passed/)
+  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'test')
+  const failure=checked('cooked','deep')
+  await page.evaluate(miss=>{
+    window.data.chatFailureId=miss.id
+    window.data.history.push(miss)
+  },failure)
+  await picker.selectOption('math')
+  await page.getByText(/Arithmetic answers haven’t been checked/).waitFor()
+  const review=page.getByRole('button',{name:'Missed a Deep chat check'})
+  await review.waitFor()
+  await capture('choice-unchecked')
+  await review.press('Enter')
+  await page.getByText('Deep answer checks').waitFor()
+  assert.equal(await action('cancel').count(),0)
+})
+
+test('an earlier full pass and a separate timed reply keep distinct links and estimates',async t=>{
+  const data=fixture()
+  const slow=timed(data,checked())
+  slow.decode=2
+  slow.elapsedMs=84_000
+  Object.assign(slow.verdict,{grade:'cooked',reason:'verySlow'})
+  const latest=timed(data,measured('math'))
+  latest.elapsedMs=36000
+  Object.assign(data.setup,{timing:'responsive',last:latest,checkRunId:slow.id})
+  data.history=[latest,slow]
+  const {page,action,capture}=await setup(t,{data})
+  const evidence=page.locator('.evidence')
+  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'chat')
+  assert.equal(await evidence.count(),2)
+  assert.match(await evidence.first().innerText(),/All 3 Quick checks passed/)
+  assert.match(await evidence.last().innerText(),/Writing sample from Arithmetic[\s\S]*35 tokens\/s/)
+  assert.doesNotMatch(await page.locator('main').innerText(),/Cooking|Cooked|Simmering/)
+  assert.match(await page.locator('.test-cost').innerText(),/About 84 s/)
+  await capture('choice-later-writing')
+  await evidence.first().press('Enter')
+  await page.getByText('Quick answer checks').waitFor()
+  await page.keyboard.press('Escape')
+  await evidence.last().press('Enter')
+  await page.getByText('Arithmetic answer checks').waitFor()
+  await page.keyboard.press('Escape')
+  await action('setup').click()
+  await page.getByText('How we estimated this').click()
+  await page.getByText(/this test took 84 seconds here/).waitFor()
+})
+
+test('a later slow sample withholds chat without invalidating earlier JSON answers',async t=>{
+  const data=fixture()
+  const good=timed(data,measured('json'))
+  const latest=timed(data,checked())
+  latest.at=good.at+1000
+  latest.decode=2.99
+  Object.assign(latest.verdict,{grade:'cooked',reason:'verySlow'})
+  Object.assign(data.setup,{timing:'tooSlow',last:latest,checkRunId:good.id})
+  data.history=[latest,good]
+  const {page,picker,action,capture}=await setup(t,{data})
+  await picker.selectOption('json')
+  await page.getByText(/It wrote under 3 tokens/).waitFor()
+  assert.match(await page.locator('.test-cost').innerText(),/Allow .* min/)
+  assert.equal(await action('chat').count(),0)
+  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'test')
+  assert.match(await page.locator('.evidence').first().innerText(),/All 3 checks passed/)
+  assert.doesNotMatch(await page.locator('main').innerText(),/Cooking|Recommended for/)
+  await capture('choice-slow')
+})
+
+test('a driver change leaves the grade in the past and offers a retest',async t=>{
+  const data=fixture()
+  const old=timed(data,checked())
+  old.environment.driver='other'
+  old.decode=2
+  Object.assign(old.verdict,{grade:'cooked',reason:'verySlow'})
+  Object.assign(data.setup,{last:old,checkRunId:old.id})
+  data.history=[old]
+  const {page,action,capture}=await setup(t,{data})
+  assert.match(await page.locator('.evidence').innerText(),/Driver changed/)
+  assert.match(await page.locator('.reason').innerText(),/Test again/)
+  assert.equal(await action('chat').count(),0)
+  assert.equal(await action('test').count(),1)
+  await capture('choice-driver')
+})
+
+test('both files in a writing comparison open the original tests even at 320 px',async t=>{
+  const data=fixture()
+  const winner=timed(data,checked())
+  const other={...timed(data,checked()),id:'checks',title:'Second file',identity:'a'.repeat(64)}
+  const sample={...other,id:'pace',decode:18,at:other.at+60000,checkLevel:'json',checks:measured('json').checks}
+  Object.assign(data.setup,{timing:'responsive',last:winner,checkRunId:winner.id})
+  data.alternative={checks:other.id,writing:sample.id}
+  data.history=[sample,winner,other]
+  const {page,action,capture}=await setup(t,{data})
+  await page.getByText(/It wrote faster than Second\sfile/).waitFor()
+  await action('setup').click()
+  const rows=page.locator('.pace-pair button')
+  assert.equal(await rows.count(),3)
+  for(const width of [1220,801,610,480,320]){
+    await page.setViewportSize({width,height:720})
+    assert(await page.evaluate(()=>[...document.querySelectorAll('.pace-pair button')].every(b=>{
+      const arrow=b.querySelector('.icon').getBoundingClientRect()
+      const rect=b.getBoundingClientRect()
+      return b.scrollWidth<=b.clientWidth && rect.height>=44 && rect.right-arrow.right<10
+    })))
+  }
+  await capture('choice-compared-small')
+  assert.match(await rows.last().innerText(),/Second file · Quick answers/)
+  await rows.last().press('Enter')
+  await page.getByText('Quick answer checks').waitFor()
+  await page.keyboard.press('Escape')
+  await action('setup').click()
+  await rows.nth(1).press('Enter')
+  await page.getByText('JSON extraction answer checks').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})

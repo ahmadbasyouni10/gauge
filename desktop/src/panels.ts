@@ -3,6 +3,7 @@ import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning
 import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
 import type { Home, Run } from './types.js'
+import { checkedRun, writingComparison } from './choice.js'
 
 export function sheet(title: string, body: string, format?: string) {
   const dialog = document.querySelector<HTMLDialogElement>('#sheet')!
@@ -20,18 +21,19 @@ export function rows(entries: [string, string][]) {
 export function levels(h: Home) {
   const transfer = h.setup.modelBytes + h.setup.runtimeBytes > 0
   const list = chatLevels
+  const previous = checkedRun(h)
   sheet('Choose a test', `<p>Each test times a short reply, then checks the answers below. Choosing one updates the estimate on Home.</p>
     <div class="levels">${list.map(level => {
       const t = tests[level]
       const selected = level === h.choices.level
       return `<button class="depth" data-action="level" data-value="${level}" aria-pressed="${selected}">
-        <strong>${t.title} · ${t.count} checks${selected ? icon('check') : ''}</strong><span>${estimate(h.setup,level,h.machine).short}</span>
+        <strong>${t.title} · ${t.count} checks${selected ? icon('check') : ''}</strong><span>${estimate(h.setup,level,h.machine,previous).short}</span>
         <span>${t.detail}</span>
       </button>`
     }).join('')}</div>
     <p>Times are estimates${transfer ? ' after download' : ''}. Gauge checks at least three answers, then stops if two or more are wrong.</p>
     <details><summary>How the time is estimated</summary>
-      ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level,h.machine).basis)}</p>`).join('')}
+      ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level,h.machine,previous).basis)}</p>`).join('')}
     </details>`)
 }
 
@@ -42,6 +44,7 @@ export function details(h: Home) {
   const engine = !s.runtimeId ? 'Unavailable' : s.bundledCpu ? 'Included CPU engine' : s.runtimeId
   const space = s.runtimeId ? allowance(s.diskNeeded) : 'Unknown'
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
+  const duration = estimate(s,h.choices.level,h.machine,checkedRun(h))
   const destination = h.machine.unified ? 'Shared memory' : s.gpu && s.layers ? device(s.gpu) : 'Processor'
   const explanation = s.gpu && s.layers === model.layers + 1
     ? `All ${model.layers} transformer blocks and the output layer fit on the graphics processor by estimate.`
@@ -49,15 +52,16 @@ export function details(h: Home) {
       : 'Your processor will run the model using system memory.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
     <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
+    ${writingComparison(h)}
     ${rows([
       ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
       ['Runtime', 'llama.cpp · ' + engine], ['Chat', 'Built into Gauge'],
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
     ])}
-    <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level,h.machine).short)}${transfer ? ' after the download' : ''}</p>
+    <h3>${tests[h.choices.level].title} test</h3><p>${esc(duration.short)}${transfer ? ' after the download' : ''}</p>
     ${isChat(h.choices.level) ? '' : `<p>${tests[h.choices.level].detail}</p>`}
-    <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level,h.machine).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
+    <details><summary>How we estimated this</summary><p>${esc(duration.basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Space to run</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),

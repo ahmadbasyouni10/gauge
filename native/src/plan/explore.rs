@@ -110,7 +110,7 @@ fn entries(
         source,
         machine,
         &plans,
-        choices.level,
+        choices.evidence_level(),
         |id, run, verdict| {
             attempts.entry(id.into()).or_default().record(run, verdict);
         },

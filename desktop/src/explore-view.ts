@@ -5,7 +5,7 @@ import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, tests } from './prediction.js'
-import { age, appStatus, day, days, eligible, hasFocused, list, pairs, purpose, purposes, sections, skipped, status, toolList, trend, trialFor, views,
+import { age, appStatus, day, days, eligible, hasFocused, list, pairs, purpose, purposes, sections, separateWriting, skipped, status, toolList, trend, trialFor, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -43,7 +43,9 @@ function why(data: Index, f: Filters) {
       })
       const scope = isChat(level) ? `at least the ${tests[level].title} chat checks` :
         hasFocused(data,level) ? `all three ${tests[level].title} checks` : `one chat question, “${question(purpose(level).check ?? '')}”`
+      const separate = matches.some(r=>separateWriting(r,trialFor(r,level)))
       return `Ranked by writing speed here with matching app categories. Each file passed ${scope}.` +
+        (separate ? ' Some speeds and answers come from separate tests.' : '') +
         (unchecked ? ' Graphics driver versions weren’t available.' : '')
     }
     case 'new': return `Original models released in the 90 days through ${day(data.families.asOf)}. One file per model.`
@@ -53,7 +55,7 @@ function why(data: Index, f: Filters) {
   }
 }
 
-function reason(row: Entry, data: Index, filters: Filters): [reading:string, note:string, date?:string, scope?:string] {
+function reason(row: Entry, data: Index, filters: Filters): [reading:string, note:string, date?:string, scope?:string, writingDate?:string] {
   const {setup} = row
   const m = setup.model
   if (filters.view === 'new') {
@@ -67,6 +69,16 @@ function reason(row: Entry, data: Index, filters: Filters): [reading:string, not
   if (answer?.checkLevel && answer.verdict) {
     const missed = answer.checks.filter(c=>!c.passed).length
     const single = task && isChat(answer.checkLevel) && answer.checks.find(c=>c.name === task)
+    const writing = separateWriting(row,answer)
+    if (writing) {
+      // A grade includes the original speed. Keep only the answer outcome
+      // beside another test’s rate and show the original verdict in details.
+      const checks = single ? (single.passed ? 'Chat check passed' : 'Chat check missed') :
+        task ? totals(answer) : tests[answer.checkLevel].title + ' · ' +
+          (missed ? `${missed} missed` : `${answer.checks.length} passed`)
+      return [`${rate(writing.decode)} tokens/s`, checks, time(answer.at,true),
+        setup.timing === 'tooSlow' ? 'Too slow' : undefined, time(writing.at,true)]
+    }
     const detail = single ? (single.passed ? 'Passed this check' : 'Missed this check') :
       answer.verdict.reason === 'verySlow' ? 'Too slow' : task ? totals(answer) :
       missed ? `${missed} missed` : grades[answer.verdict.grade]
@@ -131,7 +143,7 @@ function budget(row: Entry, data: Index) {
 function fileRow(row: Entry, data: Index, filters: Filters) {
   const s = row.setup
   const m = s.model
-  const [result, note, date, scope] = reason(row,data,filters)
+  const [result, note, date, scope, writingDate] = reason(row,data,filters)
   const repairs = filters.job === 'code' && ['personal','top'].includes(filters.view)
   const best = repairs && pairs(data,row)[0]
   if (best && data.coding) {
@@ -143,11 +155,12 @@ function fileRow(row: Entry, data: Index, filters: Filters) {
         <small>${best.solved}/${best.attempts} attempts passed</small></span>${icon('next')}</button>`
   }
   const installed = s.installed && !!(row.focused ?? row.answer ?? s.last)
+  const stamp = (at?: string) => at ? `<span class="separator"> · </span><time class="file-measure">${esc(at)}</time>` : ''
   return `<button class="catalog-row" data-index="model" data-id="${esc(m.id)}" aria-haspopup="dialog">
     <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}</small></span>
     ${budget(row,data)}
-    <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}
-      <small>${esc(note)}${date ? `<span class="separator"> · </span><time class="file-measure">${esc(date)}</time>` : ''}</small>
+    <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}${stamp(writingDate)}
+      <small>${esc(note)}${stamp(date)}</small>
     </span>${icon('next')}</button>`
 }
 
@@ -185,6 +198,10 @@ function empty(data: Index, f: Filters) {
   }
   if (check && !checked && data.rows.some(r=>skipped(r,level))) {
     return none(`“${question(check)}” was never asked`,`Chat stopped early. Choose a file to run the three-question ${tests[level].title} test on Home.`)
+  }
+  if (data.rows.some(r=>r.setup.timing === 'tooSlow' && trialFor(r,level))) {
+    return none(f.view === 'top' ? 'No comparable passes' : 'No matches yet',
+      'Gauge leaves out files that wrote under 3 tokens/s in their latest matching test. Open a file to compare its speed and answers.')
   }
   if (f.view === 'top') return none('No comparable passes',data.machine.unavailable || !data.machine.appsKnown ?
     'Gauge couldn’t check which apps are open. Reopen Explore to try again.' :

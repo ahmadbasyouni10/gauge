@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { answerComparison, answerFor, eligible, reviewLevel, sameApps, trialFor } from '../dist/explore-data.js'
+import { answerComparison, answerFor, eligible, list, reviewLevel, sameApps, trialFor } from '../dist/explore-data.js'
 
 const home = JSON.parse(readFileSync(new URL('rtx3060.json',import.meta.url)))
 
@@ -129,4 +129,55 @@ test('Metal and Vulkan allow two unreported versions but reject one or an ambigu
     data.machine.gpus.push({...gpu,index:1})
     assert(!eligible(data,a,'chat',true))
   }
+})
+
+test('a newer writing sample can change the order without supplying an answer',()=>{
+  const data = trials()
+  data.families = {families:[],asOf:home.catalogDate}
+  const [row,other] = data.rows
+  const top = () => list(data,{view:'top',job:'chat',search:''})
+  row.answer.decode = 2
+  Object.assign(row.answer.verdict,{grade:'cooked',reason:'verySlow'})
+  other.answer.decode = 40
+  const writing = row.setup.last = {...structuredClone(row.answer),id:'writing',at:row.answer.at+1000,
+    checkLevel:undefined,verdict:undefined,checks:[],decode:61}
+  assert.deepEqual(top(),[other], 'an unmarked last run is only history')
+  row.setup.timing = 'responsive'
+  assert.deepEqual(top(),[row,other])
+  assert(eligible(data,row,'chat',false))
+  assert.equal(row.answer.verdict.grade,'cooked')
+  writing.decode = 23
+  assert.deepEqual(top(),[other,row])
+  for (const [record,key] of [[row.setup,'last'],[row,'answer']]) {
+    const source = record[key]
+    for (const change of [{apps:['browser']},{context:8192},{reportedLayers:1},{output:127},
+      {environment:{...source.environment,driver:'other'}},{environment:undefined}]) {
+      record[key] = {...source,...change}
+      assert.deepEqual(top(),[other])
+      if (key==='answer' && ('apps' in change || 'environment' in change)) {
+        assert(eligible(data,row,'chat',false))
+      }
+    }
+    record[key] = source
+  }
+  row.answer.checks[0].passed = false
+  Object.assign(row.answer.verdict,{reason:'failed',passed:2})
+  assert(!eligible(data,row,'chat',false))
+  assert.deepEqual(top(),[other])
+})
+
+test('a single chat clue must clear the writing limit without inheriting other missed answers',()=>{
+  const data = trials()
+  const [row] = data.rows
+  data.choices.level = 'json'
+  row.answer.checks[0].passed = false
+  Object.assign(row.answer.verdict,{grade:'cooked',reason:'failed',passed:2})
+  row.setup.last = {...structuredClone(row.answer),id:'later',at:row.answer.at+1,decode:2}
+  row.setup.timing = 'tooSlow'
+  for (const top of [false,true]) assert(!eligible(data,row,'json',top))
+  row.setup.last.decode = 4
+  row.setup.timing = 'usable'
+  for (const top of [false,true]) assert(eligible(data,row,'json',top))
+  row.answer.checks[2].passed = false
+  for (const top of [false,true]) assert(!eligible(data,row,'json',top))
 })

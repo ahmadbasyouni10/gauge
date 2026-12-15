@@ -37,7 +37,7 @@ mod tests;
 pub const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
 
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, clap::ValueEnum)]
 #[serde(rename_all = "camelCase")]
 pub enum Priority {
     #[default]
@@ -74,8 +74,18 @@ impl Default for Choices {
 }
 
 impl Choices {
+    /// Quality can use a deeper passing chat test without changing the
+    /// questions or costs on the proposal the person chose to run.
+    fn evidence_level(&self) -> crate::checks::Level {
+        if self.priority == Priority::Quality && self.level.is_chat() {
+            crate::checks::Level::Deep
+        } else {
+            self.level
+        }
+    }
+
     fn required_checks(&self) -> u32 {
-        crate::checks::expected(self.level) as u32
+        crate::checks::expected(self.evidence_level()) as u32
     }
 
     pub(crate) fn validate_context(&self) -> Result<()> {
@@ -143,6 +153,9 @@ pub struct Setup {
     pub reserve_ram: u64,
     pub blocked: Option<String>,
     pub last: Option<Run>,
+    /// Present only when `last` supplied a comparable writing sample.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timing: Option<crate::verdict::Timing>,
     pub failed_checks: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check_run_id: Option<String>,
@@ -152,10 +165,20 @@ pub struct Setup {
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct Alternative {
+    pub checks: String,
+    pub writing: String,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct Home {
     pub machine: Machine,
     pub choices: Choices,
     pub setup: Setup,
+    /// Two saved test IDs for the next file when writing speed decided a tie.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alternative: Option<Alternative>,
     pub indexed: usize,
     pub fits: usize,
     /// Auto found fits, but every one failed an answer or was measured too slow.
@@ -406,7 +429,7 @@ fn select(
         mut older_speed,
         selected: mut proofs,
         mut chat,
-    } = evidence::read(history, &machine, &plans, choices.level)?;
+    } = evidence::read(history, &machine, &plans, choices.evidence_level())?;
     let evidence = evidence::Archive::new(history.iter().chain(older_speed.values()), &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
@@ -418,7 +441,7 @@ fn select(
                 ruled_out_chat += 1;
             }
         });
-    let best = candidates
+    let mut eligible = candidates
         .filter(|c| {
             choices
                 .selected
@@ -427,9 +450,22 @@ fn select(
                     selected == c.setup.model.id
                 })
         })
-        .max_by(|a, b| a.compare(b, &choices.priority))
+        .collect::<Vec<_>>();
+    eligible.sort_unstable_by(|a, b| a.compare(b, &choices.priority));
+    let best = eligible
+        .pop()
         .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?;
     let no_good_chat = choices.selected.is_none() && !machine.busy && best.ruled_out();
+    let peer = eligible
+        .last()
+        .filter(|other| !machine.busy && best.won_on_speed(other, choices, &proofs, &machine));
+    let alternative = peer.and_then(|other| {
+        Some(Alternative {
+            checks: other.setup.check_run_id.clone()?,
+            writing: other.setup.last.as_ref()?.id.clone(),
+        })
+    });
+    let peer_id = peer.map(|c| &c.setup.model.id);
     let setup = best.setup;
     let projection = Projection::new(&machine, cat, choices, &setup, &evidence);
     // Keep the history page bounded and every decision inspectable by ID.
@@ -441,6 +477,8 @@ fn select(
         .into_iter()
         .chain(failure)
         .chain(older_speed.remove(&setup.model.id))
+        .chain(peer_id.and_then(|id| proofs.remove(id)))
+        .chain(peer_id.and_then(|id| older_speed.remove(id)))
     {
         if !history.iter().any(|r| r.id == proof.id) {
             history.push(proof);
@@ -457,6 +495,7 @@ fn select(
         .collect();
     Ok(Home {
         coding: None,
+        alternative,
         chat_failure_id,
         ruled_out_chat,
         reviewable,
@@ -483,7 +522,7 @@ pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result<Option<Run>> 
         db,
         &h.machine,
         std::slice::from_ref(&h.setup),
-        h.choices.level,
+        h.choices.evidence_level(),
     )?;
     let id = &h.setup.model.id;
     Ok(snapshot
@@ -596,6 +635,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         reserve_ram,
         blocked: blocked.map(str::to_owned),
         last: None,
+        timing: None,
         failed_checks: false,
         check_run_id: None,
         local_runtime: None,

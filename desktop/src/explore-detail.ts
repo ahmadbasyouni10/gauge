@@ -1,8 +1,8 @@
 import { blocked, duration, esc, memorySize, number, placementNote, rate, size, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
-import { changes, estimate, isChat, memoryObservation, question, tests } from './prediction.js'
+import { changes, estimate, isChat, memoryObservation, question, testName, tests } from './prediction.js'
 import { rows, sheet } from './panels.js'
-import { answerComparison, answerFor, appStatus, day, pairs, purpose, reviewLevel, skipped, status, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import { answerComparison, answerFor, appStatus, day, pairs, purpose, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run } from './types.js'
 import { icon } from './icons.js'
 
@@ -88,7 +88,9 @@ function alternatives(data: Index, row: Entry) {
     <div class="options">${other.map(r => {
       const m = r.setup.model
       const a = trialFor(r,level)
-      const writing = a ? ` · ${rate(a.decode)} tokens/s` : ''
+      const separate = separateWriting(r,a)
+      const writing = separate ? ` · ${rate(separate.decode)} tokens/s · ${time(separate.at,true)}` :
+        a ? ` · ${rate(a.decode)} tokens/s` : ''
       const task = check && a?.checkLevel && isChat(a.checkLevel) && a.checks.find(c => c.name === check)
       const result = task ? `${question(task.name)} ${task.passed?'passed':'failed'}` : a && totals(a)
       const summary = a?.checkLevel && a.verdict ? `${task?'One chat question · ':''}${tests[a.checkLevel].title} · ${result} · ${time(a.at,true)}`
@@ -99,9 +101,23 @@ function alternatives(data: Index, row: Entry) {
     }).join('')}</div>`
 }
 
-function outcome(label: string, r: Run) {
+function outcome(label: string, r: Run, later?: Run | null) {
   const grade = grades[r.verdict?.grade ?? 'ungraded']
-  return `<h3 class="file-outcome"><span class="file-measure">${grade} · ${label}</span><span class="separator"> · </span><time class="file-measure">${time(r.at,true)}</time></h3>`
+  const reading = `<span class="file-measure">${grade} · ${label}</span><span class="separator"> · </span><time class="file-measure">${time(r.at,true)}</time>`
+  return later && later.at > r.at ? `<p class="file-outcome">Earlier · ${reading}</p>` : `<h3 class="file-outcome">${reading}</h3>`
+}
+
+function speedNote(data: Index, row: Entry, trial: Run | null) {
+  const sample = separateWriting(row,trial ?? row.answer) ??
+    (row.setup.timing === 'tooSlow' && trial?.verdict?.reason !== 'verySlow' ? row.setup.last : null)
+  if (!sample) return ''
+  const source = sample.checkLevel ? testName(sample.checkLevel) : 'Writing sample'
+  const minimum = '<span class="file-measure">3 tokens/s</span> minimum.'
+  const limit = row.setup.timing === 'tooSlow' ? 'Below the ' + minimum :
+    trial?.verdict?.reason === 'verySlow' ? 'This clears the ' + minimum : ''
+  const driver = appStatus(data,sample) === 'unreported' ? 'Graphics driver versions weren’t available.' : ''
+  return `<h3>Latest matching speed · <span class="file-measure">${rate(sample.decode)} tokens/s</span></h3>
+    <p>${source} · <time class="file-measure">${time(sample.at)}</time>. ${limit} ${driver}</p>`
 }
 
 export function fileSheet(data: Index, row: Entry) {
@@ -115,31 +131,34 @@ export function fileSheet(data: Index, row: Entry) {
   needed.push([machine.unified ? 'Shared memory' : 'System memory',memorySize(s.ramNeeded)])
   needed.push(['Engine','llama.cpp · '+s.backend.toUpperCase()])
   const level = reviewLevel(data,row)
-  const cost = estimate(s,level,machine)
+  const trial = trialFor(row,level)
+  const cost = estimate(s,level,machine,trial)
   const familyLinks = [...family.links, {title:'GGUF files at this revision', url:`https://huggingface.co/${m.repo}/tree/${m.revision}`}]
   const chat = answerFor(row)
-  const failed = chat?.verdict?.grade==='cooked' ? chat : null
+  const writing = speedNote(data,row,trial)
   const {check} = purpose(level)
+  const failed = chat?.verdict?.grade === 'cooked' && (!check || !writing || chat.verdict.reason === 'failed') ? chat : null
   const focused = !isChat(level) && row.focused?.checkLevel === level ? row.focused : undefined
   const test = tests[level]
   const depth = chat?.checkLevel ? tests[chat.checkLevel].title : ''
   const single = check && answerFor(row,check) ? `<h3>One chat question</h3>${chatQuestions(data,row,check)}` : ''
   const result = focused?.verdict ?
-    `${outcome(test.title,focused)}
+    `${outcome(test.title,focused,writing ? s.last : null)}
       <p>${esc(focused.verdict.reason === 'failed' ? summary(focused) : totals(focused)+'.')}
         It wrote ${focused.verdict.reason === 'verySlow' ? 'only ' : ''}<span class="file-measure">${rate(focused.decode)} tokens/s.</span></p>` :
     !check ? chatQuestions(data,row) : single ? single :
     skipped(row,level) ? `<p>${depth} chat stopped early. “${esc(question(check))}” was never asked.</p>` :
     `<p>No ${test.title} result for these settings.</p>`
   const lead = failed ? `${outcome(depth+' chat',failed)}
-    <p>${esc(failed.verdict?.reason==='verySlow' ? `This file wrote only ${rate(failed.decode)} tokens/s.` : summary(failed))}</p>`
-    : check ? '' : `<p>${esc(family.purpose)}</p>`
-  const action = check ? 'Review test on Home' : failed ? `Review a ${test.title} retest` : 'Choose on Home'
-  const caution = check ? focused?.verdict?.grade === 'cooked' : failed
+    <p>${esc(failed.verdict?.reason==='verySlow' ? `${summary(failed)} It wrote only ${rate(failed.decode)} tokens/s.` : summary(failed))}</p>`
+    : check ? '' : writing && chat ? `<p>${esc(summary(chat))} <time>${time(chat.at)}</time></p>`
+    : `<p>${esc(family.purpose)}</p>`
+  const caution = tooSlow(row,trial) || (check ? focused : chat)?.verdict?.reason === 'failed'
+  const action = check ? 'Review test on Home' : caution ? `Review a ${test.title} retest` : 'Choose on Home'
   const heading = !chat && s.last?.checkLevel && !isChat(s.last.checkLevel) ? tests[s.last.checkLevel].title :
     depth ? depth+' chat' : 'Chat'
   const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
-  sheet(m.title, `${result}${lead}
+  sheet(m.title, `${writing}${result}${lead}
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">Review on Home ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
@@ -153,7 +172,7 @@ export function fileSheet(data: Index, row: Entry) {
     ${chat || !focused ? `<h3>${heading} on this computer</h3>${observed(data,row,chat)}` : ''}
     ${repairs(data,row)}
     ${alternatives(data,row)}
-    <h3>Using the model</h3>${failed || check?`<p>${esc(family.purpose)}</p>`:''}
+    <h3>Using the model</h3>${failed || check || writing?`<p>${esc(family.purpose)}</p>`:''}
     <p>${esc(family.tools)}</p><p>${esc(family.caveat)}</p>
     <p>Gauge tests text with llama.cpp. Its tool check requests a lookup without executing it.</p>
     <h3>Who made this?</h3>

@@ -113,6 +113,18 @@ export function trialFor(row: Entry, level: Level): Run | null {
   return row.focused?.checkLevel === level ? row.focused : answerFor(row,purpose(level).check)
 }
 
+// Only the planner can mark last as a comparable writing sample. Without
+// that mark it may be a different setup, or even a different test method.
+export function separateWriting({setup}: Entry, trial: Run | null): Run | null {
+  const {timing,last} = setup
+  return timing && trial && last && last.id !== trial.id ? last : null
+}
+
+export function tooSlow(row: Entry, trial: Run | null) {
+  return row.setup.timing === 'tooSlow' ||
+    (trial?.verdict?.reason === 'verySlow' && !separateWriting(row,trial))
+}
+
 export function hasFocused(data: Index, level: Level) {
   return !isChat(level) && data.rows.some(r=>r.focused?.checkLevel === level)
 }
@@ -129,12 +141,14 @@ export function success(row: Entry, job: string, level: Level) {
   if (!isChat(level) && level !== task) return false
   const a = trialFor(row,task ?? level)
   if (!a?.checkLevel || !a.verdict || a.verdict.grade === 'ungraded') return false
+  if (tooSlow(row,a)) return false
   if (check && isChat(a.checkLevel)) return a.checks.some(c => c.name === check && c.passed)
-  if (row.ruledOut || !['simmering','cooking'].includes(a.verdict.grade)) return false
+  // Correct answers survive a slow sample. Its original verdict stays on
+  // that test, even if another matching writing sample clears the limit.
+  if (row.ruledOut || (a.verdict.grade === 'cooked' && a.verdict.reason !== 'verySlow') ||
+      a.verdict.passed !== a.verdict.expected || a.checks.length !== a.verdict.expected || a.checks.some(c=>!c.passed)) return false
   if (!task) return a.verdict.expected >= tests[level].count
-  const count = tests[task].count
-  return a.verdict.expected === count && a.verdict.passed === count &&
-    a.checks.length === count && a.checks.every(c=>c.passed)
+  return a.verdict.expected === tests[task].count
 }
 
 export function reviewLevel(data: Index, row: Entry): Level {
@@ -142,6 +156,7 @@ export function reviewLevel(data: Index, row: Entry): Level {
   if (!isChat(level)) return level
   const prior = answerFor(row)
   if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&
+      (prior.verdict.reason === 'failed' || tooSlow(row,prior)) &&
       tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel
   return level
 }
@@ -192,7 +207,9 @@ export function eligible(index: Index, row: Entry, job: string, top: boolean) {
     const level = purpose(job).level ?? index.choices.level
     const trial = trialFor(row,level)
     if (hasFocused(index,level) && trial?.checkLevel !== level) return false
-    return comparable(row,trial) && sameApps(index,trial)
+    if (!comparable(row,trial) || !sameApps(index,trial)) return false
+    const writing = separateWriting(row,trial)
+    return !writing || (!sampleWarning(writing) && !changes(row.setup,writing).length && sameApps(index,writing))
   }
   return !row.setup.blocked
 }
@@ -224,7 +241,11 @@ export function list(index: Index, filters: Filters) {
     return rows.sort((a,b) => rank(a)-rank(b))
   }
   if (view === 'top') {
-    const speed = (r: Entry) => trialFor(r,index.choices.level)?.decode ?? 0
+    const level = purpose(job).level ?? index.choices.level
+    const speed = (r: Entry) => {
+      const trial = trialFor(r,level)
+      return (separateWriting(r,trial) ?? trial)?.decode ?? 0
+    }
     return rows.sort((a,b) => speed(b)-speed(a))
   }
   if (view === 'hot' || view === 'new') {

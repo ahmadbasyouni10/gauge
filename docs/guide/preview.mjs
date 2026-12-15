@@ -304,7 +304,9 @@ async function inspect(width, height, thorough) {
   await visit('system/2')
   await check('plan',true)
   await page.locator('.method summary').click()
-  assert.equal(await page.locator('.method pre').count(),5)
+  assert.equal(await page.locator('.method pre').count(),8)
+  assert.match(await page.locator('.method').innerText(),/a\.timing\.cmp[\s\S]+rate\.total_cmp[\s\S]+other\.pressure\.cmp/)
+  assert.match(await page.locator('.method').innerText(),/Priority::Quality[\s\S]+Level::Deep[\s\S]+other\.setup\.check_run_id/)
   assert.match(await page.locator('.method').innerText(),/decisions\(focused, level\).*decisions\(answers, Level::Quick\)/s)
   await check('ranking',thorough)
 

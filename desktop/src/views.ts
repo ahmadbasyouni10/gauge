@@ -1,10 +1,11 @@
-import type { Home, Run } from './types.js'
+import type { Home } from './types.js'
 import type { Job, Status } from './bridge.js'
 import { allowance, blocked, esc, number, rate, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
+import { checkedRun, comparison, condition } from './choice.js'
 
 export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
   const title = light ? 'Use dark theme' : 'Use light theme'
@@ -22,15 +23,16 @@ function preferences(h: Home): string {
   return `<div class="preferences">
     <h2>What matters most?</h2>
     <div class="segments" role="group" aria-label="What matters most" aria-describedby="priority-note">
-      ${Object.entries({balanced:'Balanced', speed:'Speed', quality:'Larger', quiet:'Quiet'}).map(([value,label]) =>
+      ${Object.entries({balanced:'Balanced', speed:'Speed', quality:'Quality', quiet:'Quiet'}).map(([value,label]) =>
         `<button data-action="priority" data-value="${value}" aria-pressed="${c.priority === value}">${label}</button>`
       ).join('')}
     </div>
     <p id="priority-note">${({
-      balanced: 'Favors models that already run well on this computer.',
-      speed: 'Prefers measured speed, then smaller files.',
-      quality: 'Tries a larger file. Size alone cannot prove answer quality.',
-      quiet: 'Uses fewer processor threads. Fan noise may still vary.',
+      balanced: 'Favors files on disk that start replying quickly and write fast.',
+      speed: 'Favors faster writing. Without a measurement, it tries a small file.',
+      quality: isChat(c.level) ? 'Favors files that passed more chat checks. Ties favor larger files.' :
+        'Tries a larger file if checks tie. Size alone can’t prove quality.',
+      quiet: `Uses up to ${h.setup.threads} processor ${h.setup.threads === 1 ? 'thread' : 'threads'}. Fan noise can still vary.`,
     })[c.priority]}</p>
     <div class="app-space">
       <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Leave room for more apps</span></label>
@@ -38,12 +40,6 @@ function preferences(h: Home): string {
     </div>
     ${c.selected ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
   </div>`
-}
-
-function checkedRun(h: Home): Run | undefined {
-  const {checkRunId, last} = h.setup
-  if (!checkRunId) return
-  return last?.id === checkRunId ? last : h.history.find(row => row.id === checkRunId)
 }
 
 function purpose(h: Home) {
@@ -60,8 +56,9 @@ function purpose(h: Home) {
 }
 
 function evidence(h: Home, next: boolean): string {
-  // When the current reading is too slow, show the sample that rules it out.
-  const r = h.noGoodChat && !h.setup.failedChecks ? h.setup.last : checkedRun(h) ?? h.setup.last
+  const proof = checkedRun(h)
+  const latest = h.setup.last
+  const r = proof ?? latest
   const level = h.choices.level
   const detail = !isChat(level) && !h.setup.checkRunId ? `<p class="job-note">${tests[level].detail}</p>` : ''
   if (!r && next) return `${detail}<div class="unmeasured">
@@ -72,22 +69,35 @@ function evidence(h: Home, next: boolean): string {
     return detail || `<div class="unmeasured"><p>Gauge times a short reply and checks ${tests[level].count} answers. It unloads the model afterward.</p></div>`
   }
   const changed = changes(h.setup,r).length
-  const earlier = h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
+  const split = h.setup.timing && proof && latest && proof.id !== latest.id
+  const earlier = !split && h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
   const label = !h.setup.runtimeId
     ? r.checkLevel ? `Earlier ${testName(r.checkLevel)}` : 'Earlier speed test'
     : changed ? (r.checkLevel ? `${testName(r.checkLevel)} · Same file, different settings` : 'Same file, different settings')
     : r.checkLevel ? `${earlier}${testName(r.checkLevel)}` : 'Last speed test'
-  const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
-  const conditions = !changed && apps && h.machine.appsKnown && r.environment?.status === 'stable' ? ' · Different apps open' : ''
+  const context = !changed && r.environment && condition(h,r)
+  const conditions = context ? ' · ' + context : ''
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
   const verdict = r.verdict && !changed && r.id === h.setup.checkRunId && !(h.chatFailureId && r.verdict.grade === 'cooking')
     ? grades[r.verdict.grade] + '<span class="separator"> · </span>' : ''
   const stamp = `${record}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel)}</time>${conditions}`
   const pace = `${rate(r.decode)} tokens/s`
   const warning = sampleWarning(r)
+  if (split) {
+    const source = latest.checkLevel ? `Writing sample from ${tests[latest.checkLevel].title}` : 'Writing sample'
+    return `<button class="evidence brief" data-action="record" data-id="${esc(proof.id)}">
+      <span><span>${stamp}</span><span>${esc(summary(proof))}</span></span>${icon('next')}</button>
+      <button class="evidence brief" data-action="record" data-id="${esc(latest.id)}">
+        <span><span>${source}<span class="separator"> · </span><time>${time(latest.at)}</time></span>
+        <span><b>${rate(latest.decode)} tokens/s</b> · About ${writing(latest)} for 500 tokens</span></span>${icon('next')}</button>`
+  }
+  const other = !proof && r.checkLevel && !(isChat(level) && isChat(r.checkLevel)) && r.checkLevel !== level
+  const finding = !other || r.id === h.chatFailureId ? summary(r) :
+    changed ? 'The selected task hasn’t been checked with these settings.' :
+    `${isChat(level)?'Chat':tests[level].title} answers haven’t been checked for this setup.`
   if (detail && !h.noGoodChat && !warning) {
     return `${detail}<button class="evidence brief" data-action="record" data-id="${esc(r.id)}">
-      <span><span>${stamp}</span><span><b>${pace}</b> · ${esc(summary(r))}</span></span>
+      <span><span>${stamp}</span><span><b>${pace}</b> · ${esc(finding)}</span></span>
       ${icon('next')}</button>`
   }
   const described = !isChat(level) && r.checkLevel === level && !h.noGoodChat && r.id === h.setup.checkRunId &&
@@ -97,7 +107,7 @@ function evidence(h: Home, next: boolean): string {
       <span>${stamp}</span>
       <strong>${verdict}<span>${pace}</span></strong>
       <span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
-      ${described ? '' : `<span>${esc(summary(r))}</span>`}
+      ${described ? '' : `<span>${esc(finding)}</span>`}
     </span>
     ${icon('next')}</button>`
 }
@@ -114,17 +124,21 @@ export function recommendation(h: Home, repeat?:string): string {
   const downloadAction = engineOnly ? 'Download engine &amp; test' : 'Download &amp; test'
   const proof = checkedRun(h)
   const prior = proof ?? s.last
+  const faster = comparison(h)
+  const tooSlow = s.timing === 'tooSlow'
+  const checkSpeed = !s.timing && proof?.verdict?.reason === 'verySlow'
   const exhausted = !error && h.noGoodChat
   const ruledOut = h.ruledOutChat ?? 0
   const next = !error && !exhausted && !proof && !h.choices.selected && ruledOut > 0
-  const canChat = !error && !download && !exhausted && prior && !changes(s, prior).length
+  const canChat = !error && !download && !exhausted && !tooSlow && !checkSpeed && prior && !changes(s, prior).length
   const level = h.choices.level
   const chat = isChat(level)
   const job = chat ? 'chat' : tests[level].title
   const otherFailure = h.chatFailureId && h.history.find(r=>r.id===h.chatFailureId)
   const tested = !repeat && canChat && !s.failedChecks && proof?.verdict && proof.checkLevel &&
     (chat ? isChat(proof.checkLevel) : proof.checkLevel === level) &&
-    (proof.verdict.grade === 'cooking' || proof.verdict.grade === 'simmering') &&
+    (proof.verdict.grade === 'cooking' || proof.verdict.grade === 'simmering' ||
+      (proof.verdict.reason === 'verySlow' && !!s.timing)) &&
     proof.verdict.expected >= tests[level].count
   const deeper = chat && s.failedChecks && proof?.checkLevel && tests[proof.checkLevel].count > tests[level].count
     ? proof.checkLevel : undefined
@@ -133,7 +147,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const cost = `${engineCost}<div class="test-cost">
     ${engineCost ? '' : `<span>${transfer(s)}</span>`}
     ${chat ? `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>` : tested ? '<span>Retest · 3 checks</span>' : '<span>3 checks</span>'}
-    <span>${estimate(s,level,h.machine).short}${download ? ' after download' : ''}</span>
+    <span>${estimate(s,level,h.machine,proof).short}${download ? ' after download' : ''}</span>
   </div>`
   const repeated = h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
@@ -143,15 +157,20 @@ export function recommendation(h: Home, repeat?:string): string {
     : repair ? 'Review engine repair'
     : exhausted ? `Local ${job}`
     : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
+    : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
     : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
       !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
-  const scope = !chat && (repeat || s.failedChecks || h.choices.selected || repair || error) ? ` · ${job}` : ''
+  const scope = !chat && (repeat || s.failedChecks || tooSlow || checkSpeed || h.choices.selected || repair || error) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const explanation = error || (repair
     ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
     : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
     : repeat ? repeat + (s.failedChecks ? ' This setup missed an answer.' : '')
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
+    : checkSpeed ? 'It passed the checks but wrote under 3 tokens/s. Test again to see how it runs with your current settings.'
+    : tooSlow && s.last ? `It wrote ${rate(s.last.decode)} tokens/s. A 500-token reply would take about ${writing(s.last)} after startup. Try a smaller file.`
+    : tested && faster && !otherFailure && !warning ?
+      `It wrote faster than ${faster.name}. Both passed all ${tests[level].count} checks.${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : !chat && tested ? `It passed all 3 checks for this task.${otherFailure ? ' It failed the separate chat test.' : ''}${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : warning || (next ? `${earlier} missed a check or wrote too slowly. ${reason(h)}` : reason(h)))
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
@@ -184,7 +203,7 @@ export function recommendation(h: Home, repeat?:string): string {
     <div>
       ${purpose(h)}
       ${evidence(h,next && download && Object.keys(h.reviewable ?? {}).length > 0)}
-      ${otherFailure && s.checkRunId && otherFailure.checkLevel ?
+      ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id && otherFailure.checkLevel ?
         `<button class="link" data-action="record" data-id="${esc(otherFailure.id)}">Missed a ${tests[otherFailure.checkLevel].title} chat check ${icon('next')}</button>` : ''}
     </div>
     ${preferences(h)}

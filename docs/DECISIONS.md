@@ -136,3 +136,13 @@ Changing the memory reserve or retrying a failed lookup preserves the exact file
 The first 500 measurements bound the visible page. A matching result outside it still matters. Stream the older rows for files with checks, keeping the latest comparable speed and the decisive answer history per file. A later matching speed-only test can correct a slow reading while leaving the answer verdict alone.
 
 **Removed** a second choice of test depth on the four single jobs, the text-chat action for tool requests, repeated pass summaries, a public helper used only by tests, duplicated browser startup hooks and the old assumption that three answers always meant Quick chat.
+
+## A smaller file can earn the recommendation · 15 December
+
+On the RTX 3060, the default picked the 9B over the 2B for JSON after both passed the same three checks. The smaller one wrote over three times as fast. File size is a poor answer to that tie. [Balanced now considers observed writing speeds](research/placement.md) after fit, relevant answers, loading room and avoiding another download. A single test can give a clue, never a guarantee. Don’t substitute an old driver or a different set of open apps.
+
+The same short writing prompt starts every job. Its newest comparable recording can differ from the recording that established correctness. Link to both and preserve each original verdict. Use a matching test of the same depth to estimate how long a repeat takes. Always name the job if the result happened earlier.
+
+Before the first download, an extra quarter GiB of available RAM could perversely change an 8 GiB laptop’s offer from Qwen3.5 0.8B to the smaller Granite 4 350M. Both files crossed different reserve boundaries. Prefer more spare room while all candidates are tight. This stops the reversal in the CPU, shared GPU and Windows loading cases we reproduced. A larger file remains a fallback guess for Quality after actual results tie.
+
+**Removed** the use of file size to settle a measured speed tie, a repeated grade on a speed row, a chevron that clipped on narrow sheets and a label that implied a check of a different job had run with the current settings. Kept the comparison under Setup details. No new screen.

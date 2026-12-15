@@ -1,4 +1,4 @@
-import { findGpu, gib, memorySize, number, time } from './format.js'
+import { findGpu, gib, memorySize, number, rate as displayRate, time } from './format.js'
 import { sameApps } from './matching.js'
 import type { ChatLevel, Home, Level, Machine, Run, Setup, Task } from './types.js'
 
@@ -87,10 +87,16 @@ export function testName(level: Level): string {
   return tests[level].title + (isChat(level) ? ' chat test' : ' test')
 }
 
-export function estimate(s: Setup, level: Level, machine: Machine): {short: string, basis: string} {
-  const prior = s.last
+export function estimate(s: Setup, level: Level, machine: Machine, proof?: Run | null): {short: string, basis: string} {
+  const prior = proof ?? s.last
   const test = tests[level]
+  const measured = s.timing && s.last ? s.last.decode : null
+  const output = 128
+  // The first token comes from prefill. Don't promise a full retest in
+  // less time than the matching sample needed to write the other tokens.
+  const writingMs = measured ? (output - 1) * 1000 / measured : 0
   if (!s.localCopyBytes && prior?.elapsedMs && prior.id === s.checkRunId &&
+      prior.elapsedMs >= writingMs &&
       prior.verdict && prior.verdict.grade !== 'ungraded' && prior.checkLevel === level &&
       prior.checks.length === test.count && !sampleWarning(prior) &&
       !changes(s, prior).length && sameApps({machine},prior)) {
@@ -98,13 +104,14 @@ export function estimate(s: Setup, level: Level, machine: Machine): {short: stri
       basis: `On ${time(prior.at, true)} this test took ${number(prior.elapsedMs/1000)} seconds here, including file checks, startup and all ${test.count} questions. Other apps can affect the time.`}
   }
   const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)
-  const rate = s.gpu && s.layers > s.model.layers ? 15 : 3
+  const assumed = s.gpu && s.layers > s.model.layers ? 15 : 3
+  const rate = measured && measured < assumed ? measured : assumed
   const setup = 15
-  const tokens = 128 + test.tokens
+  const tokens = output + test.tokens
   const documents = level === 'recall' ? 3 : level === 'deep' ? 1 : 0
   const prompt = documents * Math.min(20_480, s.context)
   const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125
   const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)
   return {short: `Allow ${Math.ceil(seconds / 60)} min`,
-    basis: `Rough estimate assuming 0.25 GiB/s to read the file, ${setup} seconds for startup and up to ${tokens} output tokens at ${rate} tokens/s.${copySeconds ? ' Includes the temporary copy at an assumed 0.125 GiB/s.' : ''}${prompt ? ' Includes time to read up to '+number(prompt)+' extra tokens at '+number(rate*5)+' tokens/s.' : ''} It can take longer.`}
+    basis: `Rough estimate assuming 0.25 GiB/s to read the file, ${setup} seconds for startup and up to ${tokens} output tokens at ${displayRate(rate)} tokens/s.${rate < assumed && s.last ? ' Uses the slower writing sample from '+time(s.last.at,true)+'.' : ''}${copySeconds ? ' Includes the temporary copy at an assumed 0.125 GiB/s.' : ''}${prompt ? ' Includes time to read up to '+number(prompt)+' extra tokens at '+displayRate(rate*5)+' tokens/s.' : ''} It can take longer.`}
 }

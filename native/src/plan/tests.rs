@@ -734,6 +734,113 @@ fn switching_levels_reuses_the_latest_pass_covering_the_requested_checks() {
 }
 
 #[test]
+fn matched_writing_speed_breaks_an_answer_tie_in_either_file_order() {
+    let m = desktop();
+    let a = auto(&m, "q35-2");
+    let b = auto(&m, "q35-9");
+    let mut json_a = run(&a, 1, 170., None);
+    let mut json_b = run(&b, 2, 53., None);
+    set_checks(&mut json_a, Level::Json, true);
+    set_checks(&mut json_b, Level::Json, true);
+    let quick_b = run(&b, 3, 54., Some(true));
+    for files in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
+        let home = pick_level(
+            m.clone(),
+            files,
+            vec![quick_b.clone(), json_a.clone(), json_b.clone()],
+            Priority::Balanced,
+            Level::Json,
+        );
+        assert_eq!(home.setup.model.id, a.model.id);
+        assert_eq!(home.setup.timing, Some(crate::verdict::Timing::Responsive));
+        let other = home.alternative.unwrap();
+        assert_eq!(other.checks, json_b.id);
+        assert_eq!(other.writing, quick_b.id);
+        assert_eq!(home.reviewable[&other.checks], b.model.id);
+        assert_eq!(home.reviewable[&other.writing], b.model.id);
+    }
+    json_b.apps.push("browser".into());
+    let home = pick_level(
+        m,
+        vec![a, b],
+        vec![json_a, json_b, quick_b],
+        Priority::Balanced,
+        Level::Json,
+    );
+    assert!(
+        home.alternative.is_none(),
+        "the other answers used different apps"
+    );
+}
+
+#[test]
+fn the_priority_changes_the_choice_without_changing_the_test() {
+    let m = desktop();
+    let large = auto(&m, "q35-9");
+    let medium = auto(&m, "q35-4");
+    let small = auto(&m, "q35-2");
+    let mut late = run(&large, 1, 80., Some(true));
+    late.first_ms = Some(2001);
+    let mut full = run(&small, 2, 26., None);
+    set_checks(&mut full, Level::Deep, true);
+    let fast = run(&medium, 3, 43., Some(true));
+    let quick = run(&small, 4, 25., Some(true));
+    let choose = |p| {
+        pick(
+            m.clone(),
+            vec![large.clone(), medium.clone(), small.clone()],
+            vec![late.clone(), full.clone(), fast.clone(), quick.clone()],
+            p,
+        )
+    };
+    let balanced = choose(Priority::Balanced);
+    assert_eq!(balanced.setup.model.id, medium.model.id);
+    assert!(balanced.alternative.is_some());
+    let speed = choose(Priority::Speed);
+    assert_eq!(speed.setup.model.id, large.model.id);
+    assert_eq!(speed.setup.timing, Some(crate::verdict::Timing::Usable));
+    let quality = choose(Priority::Quality);
+    assert_eq!(quality.choices.level, Level::Quick);
+    assert_eq!(quality.setup.model.id, small.model.id);
+    assert_eq!(quality.setup.check_run_id.unwrap(), full.id);
+    assert_eq!(quality.setup.last.unwrap().id, quick.id);
+    assert!(quality.alternative.is_none());
+    let balanced = pick(m, vec![large, medium], vec![late, fast], Priority::Balanced);
+    assert_eq!(balanced.setup.model.id, "q35-4");
+    assert!(
+        balanced.alternative.is_none(),
+        "responsiveness decided this choice"
+    );
+}
+
+#[test]
+fn both_matched_speed_and_check_sources_survive_the_history_cutoff() {
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let a = auto(&m, "q35-2");
+    let b = auto(&m, "q35-9");
+    db.store(&run(&a, 1, 80., Some(true))).unwrap();
+    db.store(&run(&b, 2, 41., Some(true))).unwrap();
+    let mut writing = run(&b, 3, 40., None);
+    writing.first_ms = Some(120);
+    db.store(&writing).unwrap();
+    let mut other = auto(&m, "q35-4");
+    other.context = 8192;
+    for t in 4..=503 {
+        db.store(&run(&other, t, 25., None)).unwrap();
+    }
+    let home = pick(m, vec![a, b], &db, Priority::Balanced);
+    let second = home.alternative.unwrap();
+    assert_eq!(home.setup.model.id, "q35-2");
+    assert_eq!(second.checks, "test-2");
+    assert_eq!(second.writing, "test-3");
+    for id in ["test-1", "test-2", "test-3"] {
+        assert_eq!(home.history.iter().filter(|r| r.id == id).count(), 1);
+    }
+}
+
+#[test]
 fn speed_breaks_ties_only_after_covering_the_requested_checks() {
     let m = desktop();
     let fast = auto(&m, "q35-4");
@@ -1281,6 +1388,61 @@ fn a_first_automatic_download_depends_on_capacity_and_the_catalog() {
     let best = pick(laptop, options, vec![], Priority::Balanced);
     assert_eq!(best.setup.backend, "cpu");
     assert_eq!(best.setup.model.id, "q35-08");
+}
+
+#[test]
+fn first_download_minimizes_the_memory_shortfall_when_no_file_has_room() {
+    let mut mac = machine(8, 3);
+    mac.platform = "macos".into();
+    mac.arch = "aarch64".into();
+    mac.unified = true;
+    mac.gpus.push(card("Apple", "metal", 0, 0, 0));
+    let mut windows = machine(8, 2);
+    windows.platform = "windows".into();
+    windows.gpus.push(card("Discrete", "cuda", 0, 12, 10));
+
+    let cat = catalog();
+    let choices = Choices::default();
+    // The extra 256 MiB lets at least one file meet the preferred margin.
+    // Before that point, a first download should avoid the biggest shortfall.
+    let picks = [
+        (machine(8, 2), 2560, "cpu", "q35-08"),
+        (mac, 3072, "metal", "q35-2"),
+        (windows, 1536, "cuda", "gemma4-e4"),
+    ]
+    .map(|(host, free, backend, local)| {
+        let offer = |free_mib: u64, installed: Option<&str>| {
+            let mut m = host.clone();
+            m.ram_available = Some(free_mib * MIB);
+            let plans = cat
+                .models
+                .iter()
+                .map(|file| {
+                    let mut s = placement(&m, file, &choices, None);
+                    if installed == Some(file.id.as_str()) {
+                        s.installed = true;
+                        s.model_bytes = 0;
+                    }
+                    s
+                })
+                .collect();
+            let s = select(m, &cat, vec![], &choices, plans).unwrap().setup;
+            assert_eq!(s.backend, backend);
+            assert!(s.blocked.is_none());
+            s.model.id
+        };
+        // The margin is a preference. A larger local file still fits.
+        assert_eq!(offer(free, Some(local)), local);
+        [offer(free, None), offer(free + 256, None)]
+    });
+    assert_eq!(
+        picks,
+        [
+            ["granite4-350m", "granite4-350m"],
+            ["granite4-350m", "granite4-350m"],
+            ["granite4-350m", "q25-05"],
+        ]
+    );
 }
 
 #[test]

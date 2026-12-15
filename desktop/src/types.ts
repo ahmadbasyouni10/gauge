@@ -173,6 +173,8 @@ export interface Setup {
   failedChecks?: boolean
   checkRunId?: string
   last: Run | null
+  /** Only present when last supplied the writing speed used for ranking. */
+  timing?: 'tooSlow' | 'usable' | 'responsive'
 }
 
 export interface Point {
@@ -194,6 +196,7 @@ export interface Projection {
 }
 
 export interface Home {
+  alternative?: { checks: string, writing: string }
   repeatOf?: string
   coding?: import('./coding-types.js').Comparison
   projection: Projection
