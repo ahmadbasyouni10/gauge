@@ -86,6 +86,16 @@ fn set_checks(trial: &mut Run, level: Level, passed: bool) {
 }
 
 fn pick(m: Machine, setups: Vec<Setup>, history: impl evidence::Source, p: Priority) -> Home {
+    pick_level(m, setups, history, p, Level::Quick)
+}
+
+fn pick_level(
+    m: Machine,
+    setups: Vec<Setup>,
+    history: impl evidence::Source,
+    priority: Priority,
+    level: Level,
+) -> Home {
     let cat = Catalog {
         as_of: "2026-01-01T00:00:00Z".into(),
         models: setups.iter().map(|s| s.model.clone()).collect(),
@@ -95,7 +105,8 @@ fn pick(m: Machine, setups: Vec<Setup>, history: impl evidence::Source, p: Prior
         &cat,
         history,
         &Choices {
-            priority: p,
+            priority,
+            level,
             ..Choices::default()
         },
         setups,
@@ -507,6 +518,72 @@ fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
     assert_eq!(h.setup.model.id, "q35-9");
     assert!(!h.setup.failed_checks);
     assert_eq!(h.setup.check_run_id.as_deref(), Some("test-3"));
+}
+
+#[test]
+fn switching_levels_reuses_the_latest_pass_covering_the_requested_checks() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let mut deep = run(&file, 1, 30., None);
+    set_checks(&mut deep, Level::Deep, true);
+    let mut standard = run(&file, 3, 35., None);
+    set_checks(&mut standard, Level::Standard, true);
+    let quick = run(&file, 4, 40., Some(true));
+    let choose = |level, rows| {
+        pick_level(m.clone(), vec![file.clone()], rows, Priority::Speed, level).setup
+    };
+    let rows = vec![deep.clone(), standard.clone(), quick];
+    for (level, id) in [
+        (Level::Quick, "test-4"),
+        (Level::Standard, "test-3"),
+        (Level::Deep, "test-1"),
+    ] {
+        for order in [rows.clone(), rows.iter().rev().cloned().collect()] {
+            let setup = choose(level, order);
+            assert_eq!(setup.check_run_id.as_deref(), Some(id));
+            assert_eq!(setup.last.unwrap().id, "test-4");
+        }
+    }
+
+    // Standard can resolve a newer Quick failure while Deep stays visible.
+    let mut rows = vec![deep, run(&file, 2, 40., Some(false))];
+    let failed = choose(Level::Deep, rows.clone());
+    assert!(failed.failed_checks);
+    assert_eq!(failed.check_run_id.as_deref(), Some("test-2"));
+    rows.push(standard);
+    let resolved = choose(Level::Deep, rows);
+    assert!(!resolved.failed_checks);
+    assert_eq!(resolved.check_run_id.as_deref(), Some("test-1"));
+}
+
+#[test]
+fn speed_breaks_ties_only_after_covering_the_requested_checks() {
+    let m = desktop();
+    let fast = auto(&m, "q35-4");
+    let thorough = auto(&m, "q35-9");
+    let quick = run(&fast, 2, 100., Some(true));
+    let mut deep = run(&thorough, 1, 30., None);
+    set_checks(&mut deep, Level::Deep, true);
+    let choose = |level, trial| {
+        pick_level(
+            m.clone(),
+            vec![fast.clone(), thorough.clone()],
+            vec![quick.clone(), trial],
+            Priority::Speed,
+            level,
+        )
+        .setup
+        .model
+        .id
+    };
+    assert_eq!(choose(Level::Deep, deep.clone()), "q35-9");
+    assert_eq!(choose(Level::Standard, deep.clone()), "q35-9");
+    assert_eq!(choose(Level::Quick, deep.clone()), "q35-4");
+    let mut standard = deep.clone();
+    set_checks(&mut standard, Level::Standard, true);
+    assert_eq!(choose(Level::Deep, standard), "q35-9");
+    deep.decode = 2.9;
+    assert_eq!(choose(Level::Deep, deep), "q35-4");
 }
 
 #[test]

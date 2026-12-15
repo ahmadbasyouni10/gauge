@@ -63,6 +63,10 @@ impl Default for Choices {
 }
 
 impl Choices {
+    fn required_checks(&self) -> u32 {
+        crate::checks::expected(self.level) as u32
+    }
+
     fn validate(&self, cat: &Catalog) -> Result<()> {
         ensure!(
             [2048, 4096, 8192, 16384, 32768].contains(&self.context),
@@ -323,13 +327,14 @@ fn select(
             .and_modify(|b: &mut u64| *b = (*b).min(m.bytes()))
             .or_insert(m.bytes());
     }
-    let (mut history, mut proofs) = evidence::read(history, &machine, &plans)?;
+    let required = choices.required_checks();
+    let (mut history, mut proofs) = evidence::read(history, &machine, &plans, required)?;
     let evidence = evidence::Archive::new(&history, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
     let candidates = plans.into_iter().map(|mut s| {
         let proof = proofs.get(&s.model.id);
-        let record = evidence.for_setup(&mut s, &machine.apps, proof);
+        let record = evidence.for_setup(&mut s, &machine.apps, proof, required);
         measured += usize::from(s.last.is_some());
         let compact = compact[&s.model.source] == s.model.bytes();
         evidence::Candidate::new(s, record, compact, &machine)
@@ -370,7 +375,12 @@ fn select(
 }
 
 pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result<Option<Run>> {
-    let (_, mut answers) = evidence::read(db, &h.machine, std::slice::from_ref(&h.setup))?;
+    let (_, mut answers) = evidence::read(
+        db,
+        &h.machine,
+        std::slice::from_ref(&h.setup),
+        h.choices.required_checks(),
+    )?;
     Ok(answers.remove(&h.setup.model.id).filter(|r| {
         r.verdict
             .is_some_and(|v| v.reason == crate::verdict::Reason::Failed)

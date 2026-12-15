@@ -32,6 +32,7 @@ pub(super) fn read(
     source: impl Source,
     machine: &Machine,
     plans: &[Setup],
+    required: u32,
 ) -> Result<(Vec<Run>, HashMap<String, Run>)> {
     let setups: HashMap<_, _> = plans.iter().map(|s| (s.model.identity(), s)).collect();
     let mut answers = HashMap::<_, Answers>::new();
@@ -48,7 +49,7 @@ pub(super) fn read(
     recent.iter().for_each(inspect);
     let decisive = answers
         .into_iter()
-        .filter_map(|(id, trials)| trials.decisive().map(|r| (id.clone(), r)))
+        .filter_map(|(id, trials)| trials.decisive(required).map(|r| (id.clone(), r)))
         .collect();
     Ok((recent, decisive))
 }
@@ -76,19 +77,25 @@ impl Answers {
         }
     }
 
-    fn decisive(self) -> Option<Run> {
-        let mut latest_pass: Option<Run> = None;
-        for (failed, run) in self.0.into_values().rev() {
+    fn decisive(self, required: u32) -> Option<Run> {
+        let mut latest_pass_at = None;
+        let mut preferred = None;
+        for (count, (failed, run)) in self.0.into_iter().rev() {
             if failed {
                 // Only a strictly newer pass at this depth or deeper clears it.
-                if latest_pass.as_ref().is_none_or(|pass| pass.at <= run.at) {
+                if latest_pass_at.is_none_or(|at| at <= run.at) {
                     return Some(run);
                 }
-            } else if latest_pass.as_ref().is_none_or(|pass| pass.at < run.at) {
-                latest_pass = Some(run);
+            } else if latest_pass_at.is_none_or(|at| at < run.at) {
+                latest_pass_at = Some(run.at);
+                // A newer, shorter pass can clear shallower failures without
+                // replacing the best evidence for the requested questions.
+                if preferred.is_none() || count >= required {
+                    preferred = Some(run);
+                }
             }
         }
-        latest_pass
+        preferred
     }
 }
 
@@ -124,6 +131,7 @@ impl<'a> Archive<'a> {
         s: &mut Setup,
         apps: &[String],
         proof: Option<&Run>,
+        required: u32,
     ) -> Evidence {
         let runs = self
             .0
@@ -144,7 +152,7 @@ impl<'a> Archive<'a> {
             .cloned();
         let checks = match proof.and_then(|r| r.verdict) {
             Some(v) if v.reason == Reason::Failed => Checks::Failed,
-            Some(_) => Checks::Passed,
+            Some(v) => Checks::Passed(v.expected.min(required)),
             None => Checks::Unknown,
         };
         s.failed_checks = checks == Checks::Failed;
@@ -174,7 +182,8 @@ fn same_setup(r: &Run, s: &Setup) -> bool {
 enum Checks {
     Failed,
     Unknown,
-    Passed,
+    // Extra questions confer no advantage once both setups cover the choice.
+    Passed(u32),
 }
 
 pub(super) struct Evidence {
