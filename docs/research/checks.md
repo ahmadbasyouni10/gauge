@@ -31,4 +31,6 @@ Passing requires all 3, 5 or 6 checks for the requested level. After the three Q
 
 Each stored check contains a name, a pass flag and a fixed explanation, plus the measured scope for retrieval. Prompts, model text, reasoning, tool arguments and call IDs stay out of those records. The fixed questions are public and can be memorized. Compare like-for-like runs and inspect individual failures alongside speed.
 
+The word check can identify a wrong position, reversed order, capital letters or extra spaces. The card check distinguishes the pack count from the loose card count. Both JSON checks can report correct values inside a code block, which still fails. The block must contain one object that passes the same field and type checks. A message with an empty list of tool calls gets a separate explanation from a call with an extra message.
+
 On 15 December 2026 UTC, the [offline tests](../../native/src/checks/tests.rs) passed on Linux under WSL with fixture responses. Run `cargo test --locked -p gauge-local --lib checks::` from `native/` to repeat them. These tests exercise request construction, grading and cancellation. They supply no measurements of a model.

@@ -159,6 +159,77 @@ fn fixed_hints_explain_wrong_answers_without_echoing_them() {
 }
 
 #[test]
+fn word_hints_use_only_complete_pairs_from_the_list() {
+    let miss = |text: &str| grade::answer(Task::Instructions, &reply(text), 4096).unwrap_err();
+    for (text, hint) in [
+        ("tea/bread", "first word instead of the fourth"),
+        ("tea/rice", "third word instead of the fourth"),
+        (" Water / Tea ", "reversed"),
+        ("TEA/water", "capital letters"),
+        ("tea / water", "added spaces"),
+        ("Tea / Water", "capital letters and spaces"),
+    ] {
+        let reason = miss(text);
+        assert!(reason.contains(hint) && reason.contains("tea/water"));
+        assert!(!reason.contains(text));
+    }
+    for text in ["tea/rice/PRIVATE", "tea/water\nPRIVATE", "PRIVATE water/tea"] {
+        assert_eq!(miss(text), "The second and fourth words should read “tea/water”.");
+    }
+}
+
+#[test]
+fn totals_identify_the_wrong_count_without_copying_values() {
+    let miss = |text: &str| grade::answer(Task::Math, &reply(text), 4096).unwrap_err();
+    for (text, hint) in [
+        (r#"{"packs":98765,"loose":5}"#, "The pack count was wrong"),
+        (r#"{"packs":10,"loose":98765}"#, "The loose card count was wrong"),
+        (r#"{"packs":98765,"loose":98765}"#, "Both counts were wrong"),
+    ] {
+        let reason = miss(text);
+        assert!(reason.contains(hint) && !reason.contains("98765"));
+    }
+}
+
+#[test]
+fn only_complete_typed_objects_earn_a_code_block_explanation() {
+    for (task, json) in [(Task::Math, CARDS), (Task::Extract, FOLDERS)] {
+        let text = format!("```json\r\n{json}\r\n```");
+        assert_eq!(
+            grade::answer(task, &reply(&text), 4096),
+            Err("The values were right. The JSON was inside a code block.")
+        );
+    }
+    let miss = |text: &str| grade::answer(Task::Math, &reply(text), 4096).unwrap_err();
+    let wrong = "~~~\n{\"packs\":98765,\"loose\":5}\n~~~";
+    assert_eq!(miss(wrong), "The values did not match. The JSON was also inside a code block.");
+    for text in [
+        format!("```json\n{CARDS}\n```\nPRIVATE"),
+        format!("```json\n{CARDS} {CARDS}\n```"),
+        format!("```json\n{CARDS}\n~~~"),
+        "```json\n{\"packs\":98765,\"packs\":10,\"loose\":5}\n```".into(),
+        "```json\n{\"packs\":\"10\",\"loose\":5}\n```".into(),
+    ] {
+        assert_eq!(miss(&text), "Expected a single JSON object with no other text.");
+    }
+}
+
+#[test]
+fn a_message_in_place_of_a_tool_call_requires_text_and_an_empty_call_list() {
+    let miss = |r: &Response| grade::answer(Task::Tool, r, 4096).unwrap_err();
+    let mut response = reply("<tools>PRIVATE</tools>");
+    assert_eq!(miss(&response), "It returned a message instead of calling the stock tool.");
+    response.tools = Value::Null;
+    assert_eq!(miss(&response), "Expected exactly one tool call.");
+    assert_eq!(miss(&reply(" \n")), "Expected exactly one tool call.");
+    response.tools = call().tools;
+    response.finish = "tool_calls".into();
+    assert_eq!(miss(&response), "The tool call included an extra message.");
+    response.finish = "length".into();
+    assert_eq!(miss(&response), "The reply reached the token limit.");
+}
+
+#[test]
 fn exact_text_rejects_refusals_echoes_and_wrong_format() {
     assert!(passes(Task::Chat, &reply("\n oak \r\n")));
     for text in [
