@@ -122,6 +122,135 @@ test('one task is not a complete grade, and different foreground apps exclude a 
   assert.equal(await list.count(),1)
 })
 
+// The chat decision remains Deep. The Quick run supplies only its three
+// attempted questions, with the opposite outcome on Extract JSON.
+function quickAfterDeep(data,id,passed,speed) {
+  const deep = answer(data,id,true,80)
+  deep.at = Date.parse('2025-08-05T16:00:00Z')
+  deep.checks[2].passed = !passed
+  deep.checks[5].passed = passed
+  const quick = {...structuredClone(deep),id:'quick-'+id,at:Date.parse('2025-08-22T17:30:00Z'),
+    checkLevel:'quick',decode:speed,verdict:{grade:passed?'cooking':'cooked',
+      reason:passed?'passed':'failed',passed:passed?3:2,expected:3}}
+  quick.checks.length = 3
+  Object.assign(quick.checks[2],{passed,detail:passed?'Both fields matched.':'The reply was not valid JSON.'})
+  const row = entry(data,id)
+  row.taskRunIds = Object.fromEntries(quick.checks.map(c=>[c.name,quick.id]))
+  row.setup.last = quick
+  return quick
+}
+
+test('a new missed question leaves both lists and stays visible beside the older chat decision',async t=>{
+  const data = indexFixture()
+  quickAfterDeep(data,'q35-9',false,59)
+  const {page,button,dialog,capture} = await visit(t,data)
+  await button('view','personal').click()
+  await page.getByLabel('Task').selectOption('json')
+  assert.match(await page.locator('.catalog-empty').innerText(),/No fitting file passed “Extract JSON” on its latest attempt/)
+  await button('view','top').click()
+  assert.equal(await page.locator('.catalog-row').count(),0)
+  await button('all').press('Enter')
+  const row = button('model','q35-9')
+  assert.match(await row.innerText(),/80 tokens\/s\s+1 missed · 5 Aug 2025/)
+  await row.press('Enter')
+  const text = await dialog.innerText()
+  assert.match(text,/Extract JSON failed\.\s+Quick · 22 Aug 2025 · 13:30 · 59 tokens\/s\s+The reply was not valid JSON\./)
+  assert.match(text,/Cooked · Deep chat · 5 Aug 2025/)
+  for (const name of ['Extract JSON failed','Find two records']) {
+    assert(text.indexOf(name)>=0 && text.indexOf(name)<text.indexOf('Review a Deep retest'))
+  }
+  await capture('explore-task-missed')
+})
+
+test('task rows, ranking, version details and retest respect the separate dates and outcomes',async t=>{
+  const data = indexFixture()
+  quickAfterDeep(data,'q35-9',true,21)
+  quickAfterDeep(data,'q35-9-q5_k_m',false,65)
+  answer(data,'q35-4',false,40)
+  const {page,button,dialog,calls,capture} = await visit(t,data)
+  const ids = () => page.locator('.catalog-row').evaluateAll(rows=>rows.map(r=>r.dataset.id))
+  assert.deepEqual(await ids(),['q35-4'])
+  await page.getByLabel('Task').selectOption('json')
+  assert.deepEqual((await ids()).sort(),['q35-4','q35-9'])
+  await button('view','top').click()
+  assert.deepEqual(await ids(),['q35-4','q35-9'])
+  const row = button('model','q35-9')
+  assert.match(await row.innerText(),/21 tokens\/s\s+Passed this check · 22 Aug 2025/)
+  await capture('explore-task-top')
+  await row.press('Enter')
+  const lead = dialog.locator('.sheet-body > p').first()
+  assert.match(await lead.innerText(),/Extract JSON passed\. The earlier Deep test fell short\.\s+Quick · 22 Aug 2025 · 13:30 · 21 tokens\/s/)
+  assert.match(await lead.innerText(),/Both fields matched\. Same settings and app categories\./)
+  assert.match(await dialog.innerText(),/Cooked · Deep chat · 5 Aug 2025/)
+  assert.match(await dialog.innerText(),/Deep chat on this computer\s+Measured here on 5 Aug 2025/)
+  assert.match(await dialog.innerText(),/Q4_K_M and Q5_K_M differed on “Extract JSON”/)
+  await capture('explore-task-passed')
+  const other = dialog.locator('[data-id="q35-9-q5_k_m"]')
+  assert.match(await other.innerText(),/65 tokens\/s\s+Quick · Extract JSON failed · 22 Aug 2025/)
+  await other.click()
+  assert.match(await lead.innerText(),/Extract JSON failed\.[\s\S]*The reply was not valid JSON\./)
+  await dialog.locator('[data-id="q35-9"]').click()
+  await page.setViewportSize({width:320,height:640})
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('explore-task-narrow')
+  await button('choose').press('Enter')
+  await page.locator('.decision').waitFor()
+  const choices = (await calls('home')).at(-1).choices
+  assert.equal(choices.selected,'q35-9')
+  assert.equal(choices.level,'deep')
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('Top checks the task’s own apps and driver even when the chat sample matches',async t=>{
+  const data = indexFixture()
+  for (const id of ['q35-9','q35-4','q35-2']) {
+    const quick = quickAfterDeep(data,id,true,29)
+    const row = entry(data,id)
+    row.setup.last = row.answer
+    row.taskRuns = [quick]
+    if (id==='q35-9') quick.apps = []
+    if (id==='q35-4') quick.environment.driver = 'other'
+    if (id==='q35-2') delete quick.environment
+  }
+  const {page,button,dialog} = await visit(t,data)
+  await button('view','personal').click()
+  await page.getByLabel('Task').selectOption('json')
+  assert.equal(await page.locator('.catalog-row').count(),3)
+  for (const [id,notice] of [['q35-9',/Different kinds of apps/],['q35-4',/driver has changed/],
+    ['q35-2',/didn’t track open apps/]]) {
+    await button('model',id).click()
+    assert.match(await dialog.locator('.sheet-body > p').first().innerText(),notice)
+    await page.keyboard.press('Escape')
+  }
+  await button('view','top').click()
+  assert.equal(await page.locator('.catalog-row').count(),0)
+})
+
+test('a skipped task uses the last attempt, without repairing an incomplete reference from chat',async t=>{
+  const data = indexFixture()
+  const deep = answer(data,'q35-9',true,45)
+  const prior = {...structuredClone(deep),id:'previous',at:Date.parse('2025-08-02T16:00:00Z'),decode:19}
+  prior.checks[4].detail = 'Both totals matched.'
+  deep.checks.length = 3
+  deep.checks[0].passed = deep.checks[1].passed = false
+  deep.verdict.passed = 1
+  const row = entry(data,'q35-9')
+  row.taskRuns = [prior]
+  row.taskRunIds = Object.fromEntries(prior.checks.slice(3).map(c=>[c.name,prior.id]))
+  answer(data,'q35-4')
+  entry(data,'q35-4').taskRunIds = {'Calculate totals':'missing'}
+  const {page,button,dialog} = await visit(t,data)
+  await button('view','top').click()
+  await page.getByLabel('Task').selectOption('math')
+  const item = button('model','q35-9')
+  await item.waitFor()
+  assert.equal(await page.locator('.catalog-row').count(),1)
+  assert.match(await item.innerText(),/19 tokens\/s\s+Passed this check · 2 Aug 2025/)
+  await item.click()
+  assert.match(await dialog.locator('.sheet-body > p').first().innerText(),/Calculate totals passed\.[\s\S]*Both totals matched\./)
+  assert.match(await dialog.innerText(),/1 passed, 2 failed, 3 skipped/)
+})
+
 test('the comparison reports individual changes only for matched local checks',async t=>{
   const data = indexFixture()
   answer(data,'q35-9',true,54)
