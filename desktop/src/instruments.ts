@@ -77,7 +77,7 @@ export class Part {
     const residual = c?.residual || 0
     this.explain.hidden = !!c && (data.add !== undefined || residual === 0)
     this.explain.textContent = !c ? data.total ? memorySize(data.total)+' total' : 'No capacity reported.' : residual > 0 ?
-      `${memorySize(residual)} outside the driver’s used and free totals` : residual < 0 ? 'The driver counters overlap.' : ''
+      `Driver left ${memorySize(residual)} unreported` : residual < 0 ? 'The driver counters overlap.' : ''
     const bytes = [data.used,data.add,data.reserve,residual]
     this.stats.forEach((el,i) => {
       const x = bytes[i]
@@ -126,7 +126,8 @@ export class Signal {
     const last = rows.at(-1)
     this.element.hidden = !last
     if (!last) return
-    this.element.dataset.empty = String([last.utilization,last.watts,last.fan,last.temperature].every(x=>x == null))
+    this.element.dataset.empty = String(!last.thermalSlowdown &&
+      [last.utilization,last.watts,last.fan,last.temperature].every(x=>x == null))
     const write = (id: string, x: number | null, unit: string) => {
       const el = this.element.querySelector<HTMLElement>('#'+id)!
       el.textContent = x === null ? 'Unavailable' : number(x) + unit

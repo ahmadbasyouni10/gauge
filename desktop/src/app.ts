@@ -8,7 +8,7 @@ import type { Job, Status } from './bridge.js'
 import { answer } from './message.js'
 import { defaults, type Tuning } from './fluid.js'
 import { Tuner, tuningPanel } from './tuning.js'
-import { Playback, replayView } from './playback.js'
+import { Playback, replayFailure, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
 import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
@@ -273,14 +273,11 @@ async function replay(run: Run) {
   try {
     const trace = run.trace || await api.replay(run.id)
     if (turn !== epoch) return
-    if (!trace?.doneMs || !trace.samples.length) {
-      show('message',notice('No recording', 'The original measurement is still in Test history.'))
-      return
-    }
+    if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))
     show('replay', replayView(run,trace,fromResult))
     playback = new Playback(root,run,trace)
   } catch {
-    if (turn === epoch) show('message',notice('Could not read this recording', 'Your original measurement is still in Test history.'))
+    if (turn === epoch) show('message', replayFailure(run))
   }
 }
 

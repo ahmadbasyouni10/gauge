@@ -261,6 +261,8 @@ test('an oversized split spills without becoming an offer or a launch',async()=>
 test('developer profiles never call sample, start or the regular planner',async()=>{
   const h = capture()
   const simulated = structuredClone(h)
+  Object.assign(simulated.machine.gpus[0],{temperature:92,thermalLimit:95,fan:86,watts:170,utilization:99})
+  simulated.machine.busy = true
   simulated.setup.runtimeId = 'simulation'
   simulated.history = []
   simulated.setup.last = null
@@ -270,6 +272,7 @@ test('developer profiles never call sample, start or the regular planner',async(
   const panel = page.locator('#tuning')
   await panel.locator('select').selectOption('hot')
   await page.locator('[data-simulated=true][data-live=true]').waitFor()
+  assert.equal(await page.locator('#heat').innerText(),'92 °C')
   await shot('simulation')
   await page.evaluate(()=>window.commands.length=0)
   await page.locator('[data-mode=preview]').click()
@@ -353,6 +356,11 @@ test('an unreadable replay leaves the measurement intact',async()=>{
   await action('replay').click()
   await page.getByText('Could not read this recording').waitFor()
   await shot('replay-error')
+  await page.getByRole('button',{name:'Open saved test'}).click()
+  const saved = capture().history[0]
+  assert.equal(await page.locator('#sheet #heading').innerText(),saved.title+' '+saved.quant)
+  assert.equal(await page.locator('#sheet [data-action="ticket"]').getAttribute('data-id'),saved.id)
+  await page.keyboard.press('Escape')
   await action('home').click()
   await action('record').waitFor()
   await close()

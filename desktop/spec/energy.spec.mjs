@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { open } from './browser.mjs'
-import { energyReading } from '../dist/playback.js'
+import { energyReading, replayView } from '../dist/playback.js'
 import { capacity } from '../dist/split.js'
 import { memorySize } from '../dist/format.js'
 
@@ -20,6 +20,21 @@ test('normalize a measured counter change with the actual sample and verified pl
     assert.equal(energyReading({...r,...patch},r.trace),undefined)
   for (const patch of [{finishedMs:undefined},{energy:undefined},{placement:null},{unified:true}])
     assert.equal(energyReading(r,{...r.trace,...patch}),undefined)
+})
+
+test('missing samples stay out of the slowdown claim', () => {
+  const r = structuredClone(recordings.trials[1])
+  const {trace:t} = r
+  const message = () => replayView(r,t,false)
+  for (const sample of t.samples) delete sample.thermalSlowdown
+  assert(!message().includes('slowdown'))
+  t.samples[0].thermalSlowdown = false
+  t.samples[1].thermalSlowdown = true
+  t.samples[1].unavailable = true
+  assert(message().includes('Only 1 of '+t.samples.length+' samples'))
+  assert(!message().includes('no heat-related slowdown'))
+  t.samples[1].unavailable = false
+  assert(message().includes('reported a heat-related slowdown at'))
 })
 
 function history(r) {
@@ -69,7 +84,7 @@ test('temperature alone cannot show throttling, and a positive flag resets on se
   const r = structuredClone(recordings.trials[1])
   const samples = r.trace.samples
   samples[0].temperature = r.trace.thermalLimit + 1
-  samples.at(-1).thermalSlowdown = true
+  Object.assign(samples.at(-1),{thermalSlowdown:true,temperature:null,utilization:null,watts:null,fan:null})
   const {page,action,close} = await open(browser,{data:history(r)})
   t.after(close)
   await action('record').click()
@@ -79,6 +94,8 @@ test('temperature alone cannot show throttling, and a positive flag resets on se
   assert.match(await note.innerText(),/Limit/)
   await rail.press('End')
   assert.equal(await note.innerText(),'Slowed by heat')
+  assert(await note.isVisible())
+  assert.equal(await page.locator('#heat').innerText(),'Unavailable')
   await rail.press('Home')
   assert.match(await note.innerText(),/Limit/)
 })
