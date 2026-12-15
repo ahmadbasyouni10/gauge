@@ -66,9 +66,10 @@ function group(data: Index, items: Observation[], source: Observation['source'])
   const first = selected[0]!.report
   const sharedLimit = selected.every(i=>i.report.context===first.context)
   return `<section class="rig-group"><div class="catalog-summary"><h3>${title}</h3>
+    ${when?`<span class="rig-day">${day(first.day)} UTC</span>`:''}
     ${same?`<span>${esc(hardware(first))}</span>`:''}
     ${sharedLimit?`<span>${number(first.context)}-token limit</span>`:''}
-    ${when?`<span class="rig-day">${day(first.day)} UTC</span>`:''}</div>
+    </div>
     <div class="catalog-results">${selected.map(item=>{
       const r = item.report
       const model = exactFile(data,r)
@@ -102,9 +103,14 @@ export function rigView(data: Index, history: Run[]) {
   const exact = matches.filter(i=>i.similarity==='model').length
   const others = regular.filter(i=>i.similarity==='other')
   const flagged = all.filter(i=>i.flag)
+  const only = others[0]?.report
+  const missing = only && others.every(i=>hardware(i.report)===hardware(only)) ?
+    `No close match for this computer yet. The available tests used ${esc(hardware(only))}.` :
+    'No close match yet. A comparison needs the same kind of memory and a similar capacity.'
   const intro = !all.length ? 'No reviewed reports yet. Your test could be the first.' :
     data.machine.unavailable ? 'Couldn’t read this computer. You can still look at the reported results.' :
-    !matches.length ? 'No close match yet. A comparison needs the same kind of memory and a similar capacity.' :
+    !regular.length ? 'All reports need a closer look before comparison.' :
+    !matches.length ? missing :
     exact===matches.length ? 'These tests used the same graphics chip and memory size. Your speed may differ.' :
     'These tests used a similar amount of the same kind of memory. The processors can differ.'
   const share = candidates(data,history).length > 0
@@ -142,7 +148,8 @@ export function reportSheet(data: Index, index: number) {
     ${count?`<p>Testing stopped after two misses. ${count} skipped.</p>`:''}
     ${item.flag?'':`<p>This report won’t count toward your verdict. Check the fit on your computer before testing.</p>
     <div class="actions"><button class="primary" data-index="model" data-id="${esc(r.model)}">Check fit here ${icon('next')}</button></div>`}
-    ${rows(data.rigs.checkNames.slice(0,t.count).map((name,i)=>[name,i>=r.checks.length?'Skipped':r.checks[i]?'Passed':'Missed']))}
+    <dl>${data.rigs.checkNames.slice(0,t.count).map((name,i)=>`<div><dt>${esc(name)}</dt>
+      <dd${r.checks[i]===false?' class="obstacle"':''}>${i>=r.checks.length?'Skipped':r.checks[i]?'Passed':'Missed'}</dd></div>`).join('')}</dl>
     <details><summary>Test settings and file hash</summary>
       ${rows([['llama.cpp',r.build],['Processor threads',String(r.threads)],['GPU layers',String(r.layers)],
         ['CPU expert layers',String(r.cpuExperts)],['Cache',r.cache.toUpperCase()],
@@ -164,7 +171,7 @@ function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run)
   }
   const warning = duplicate ? 'This exact report is already in the index.' : flag ? warnings[flag]+' Check the measurement before sharing.' : ''
   area.innerHTML = `<h3>${esc(m.title)} · ${esc(m.quant)}</h3>
-    <p>${time(run.at)} local · ${tests[r.level].title} · ${rate(r.decodeMilli/1000)} tokens/s</p>
+    <p>${time(run.at)} local<br>${tests[r.level].title} · ${tried(r)} · ${rate(r.decodeMilli/1000)} tokens/s</p>
     <p>Includes hardware, settings, speed and checks. No usernames, paths or chat text. Nothing is sent.</p>
     <textarea readonly spellcheck="false" aria-label="Exact report in JSON"></textarea>
     ${warning?`<p>${warning}</p>`:`<div class="actions"><button class="primary">${icon('copy')} Copy report</button></div>
