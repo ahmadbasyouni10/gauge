@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { parseArgs } from 'node:util'
 import { once } from 'node:events'
+import { request } from 'node:http'
 
 const root = import.meta.dirname
 const windows = process.platform === 'win32'
@@ -12,6 +13,8 @@ const hash = (data) => createHash('sha256').update(data).digest('hex')
 const read = (file) => readFile(file, 'utf8')
 const safeId = /^[a-z0-9][a-z0-9_-]{0,35}$/
 export const policy = { tokens: 2048, calls: 8, seconds: 180, temperature: 0, seed: 42 }
+// Only literal diagnostics from this class may reach the native controller.
+export class StudyError extends Error {}
 const tools = process.env.GAUGE_TOOLS
 function linux(path) {
   if (!windows) return path
@@ -44,6 +47,20 @@ function isolated(mode, path, ...args) {
 }
 export function constrain(input, model, remaining, first) {
   if (!Array.isArray(input.messages) || input.model !== model) throw Error('Unexpected request routing')
+  // llama.cpp can fetch media URLs. Allow plain text and assistant tool
+  // history, including OpenAI's null-content form, on this local bridge.
+  for (const msg of input.messages) {
+    const content = msg.content
+    if (typeof content === 'string') continue
+    if (content == null && msg.role === 'assistant' && Array.isArray(msg.tool_calls)) continue
+    if (
+      Array.isArray(content) &&
+      content.every((p) => p.type === 'text' && typeof p.text === 'string' &&
+        Object.keys(p).every((k) => k === 'type' || k === 'text'))
+    )
+      continue
+    throw Error('Expected text messages.')
+  }
   const body = {
     model,
     messages: input.messages,
@@ -60,6 +77,100 @@ export function constrain(input, model, remaining, first) {
     if (input[k] !== undefined) body[k] = input[k]
   if (body.stream) body.stream_options = { include_usage: true }
   return body
+}
+
+export function validateConnection(connection) {
+  if (
+    !Number.isInteger(connection?.port) ||
+    connection.port < 1 ||
+    connection.port > 65535 ||
+    typeof connection.alias !== 'string' ||
+    !/^gauge-[a-f0-9]{32}$/.test(connection.alias) ||
+    typeof connection.key !== 'string' ||
+    !/^[a-f0-9]{32}$/.test(connection.key) ||
+    connection.alias.includes(connection.key) ||
+    Object.keys(connection).some((k) => !['port', 'alias', 'key'].includes(k))
+  )
+    throw new StudyError('Invalid private runtime connection.')
+}
+
+// Direct numeric loopback only. Do not consult an environment proxy, follow
+// redirects, or include a server error body in the client log.
+async function localRequest(port, connection, signal, body) {
+  const headers = {}
+  if (connection) headers.Authorization = 'Bearer ' + connection.key
+  if (body) headers['Content-Type'] = 'application/json'
+  const req = request({
+    hostname: '127.0.0.1',
+    port,
+    agent: false,
+    method: body ? 'POST' : 'GET',
+    path: body ? '/v1/chat/completions' : '/v1/models',
+    headers,
+    signal,
+  })
+  const response = new Promise((resolve, reject) => {
+    req.once('response', resolve)
+    req.on('error', reject)
+  })
+  req.end(body && JSON.stringify(body))
+  const res = await response.catch(() => {
+    throw new StudyError('The local runtime is unavailable.')
+  })
+  if (res.statusCode !== 200) {
+    res.destroy()
+    if ([401, 403].includes(res.statusCode)) throw new StudyError('Runtime authentication failed.')
+    throw new StudyError('The local runtime rejected the request.')
+  }
+  return res
+}
+
+async function readResponse(res) {
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of res) {
+    bytes += chunk.length
+    if (bytes > 8 * 1024 * 1024) throw Error('Runtime response too large.')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+// Keep the public model ID stable even inside streamed response frames.
+// No raw runtime headers, diagnostics or credentials cross the client pipe.
+async function* privateReply(res, stream, connection, model) {
+  const frame = (data) => {
+    const value = JSON.parse(data)
+    if (value.error || (value.model !== undefined && value.model !== connection.alias))
+      throw Error('Invalid runtime response.')
+    if (value.model !== undefined) value.model = model
+    const text = JSON.stringify(value)
+    if (text.includes(connection.key) || text.includes(connection.alias))
+      throw Error('Invalid runtime response.')
+    return text
+  }
+  if (!stream) {
+    yield Buffer.from(frame(await readResponse(res)))
+    return
+  }
+  let pending = '',
+    size = 0,
+    done = false
+  res.setEncoding('utf8')
+  for await (const chunk of res) {
+    size += chunk.length
+    if (size > 16 * 1024 * 1024) throw Error('Runtime event stream too large.')
+    const lines = (pending + chunk).split('\n')
+    pending = lines.pop()
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue
+      if (done) throw Error('Unexpected event after completion.')
+      const data = line.slice(5).trim()
+      done = data === '[DONE]'
+      yield Buffer.from('data: ' + (done ? data : frame(data)) + '\n\n')
+    }
+  }
+  if (!done || pending.trim()) throw new StudyError('Incomplete runtime stream.')
 }
 export function telemetry(text, stream) {
   const records = stream
@@ -106,7 +217,7 @@ export function grade(dir, suite, expected) {
       value('tests') === expected &&
       value('pass') === expected,
     log: (run.stdout ?? '') + (run.stderr ?? ''),
-    error: run.error?.code,
+    error: run.error?.code ?? (![0, 1].includes(run.status) ? 'GRADER_EXIT' : undefined),
   }
 }
 export const reviewPrompt =
@@ -135,12 +246,17 @@ export async function runTrial({
   source,
   draft,
   port = 18444,
+  connection,
 }) {
   if (!safeId.test(taskId) || !safeId.test(model) || !['opencode', 'aider'].includes(client))
     throw Error('Invalid identifiers')
   signal?.throwIfAborted()
-  if (source ? ![8080, 8081].includes(port) : port !== 18444) throw Error('Invalid local service')
-  const endpoint = 'http://127.0.0.1:' + port
+  if (connection !== undefined) {
+    validateConnection(connection)
+    if (source || draft) throw Error('Private sessions require a controlled task.')
+    port = connection.port
+  } else if (source ? ![8080, 8081].includes(port) : port !== 18444)
+    throw Error('Invalid local service')
   const taskDir = source || join(root, 'tasks', taskId)
   const task = JSON.parse(await read(join(taskDir, 'task.json')))
   if (
@@ -149,10 +265,13 @@ export async function runTrial({
     !task.editable.every((f) => /^[a-z0-9][a-z0-9_.-]*\.[a-z0-9]+$/i.test(f))
   )
     throw Error('Invalid manifest')
-  const meta = await (
-    await fetch(endpoint + '/v1/models', { redirect: 'error', signal: AbortSignal.timeout(5000) })
-  ).json()
-  if (meta.data.length !== 1 || meta.data[0]?.id !== model) throw Error('Wrong active model')
+  const deadline = AbortSignal.timeout(5000)
+  const check = signal ? AbortSignal.any([signal, deadline]) : deadline
+  const meta = JSON.parse(await readResponse(await localRequest(port, connection, check)))
+  const runtimeModel = connection?.alias ?? model
+  if (!Array.isArray(meta.data) || meta.data.length !== 1 || meta.data[0]?.id !== runtimeModel)
+    throw new StudyError('Wrong active model.')
+  signal?.throwIfAborted()
   const dir = join(out, taskId + '-' + client)
   await mkdir(dir, { recursive: false })
   const gradeDir = join(dir, source ? 'proposal' : 'grade')
@@ -200,6 +319,7 @@ export async function runTrial({
     result,
     left = budget.tokens,
     timeout = false,
+    fault,
     failed
   const cancel = () => {
     ctrl.abort()
@@ -219,10 +339,11 @@ export async function runTrial({
   const send = (obj) => {
     if (proc.stdin.writable) proc.stdin.write(JSON.stringify(obj) + '\n')
   }
-  const exit = once(proc, 'close')
+  const exit = once(proc, 'close').catch(() => [null])
   try {
     for await (const line of createInterface({ input: proc.stdout })) {
       if (!line.trim()) continue
+      if (result) throw Error('Unexpected client output')
       const msg = JSON.parse(line)
       if (msg.result) {
         result = msg.result
@@ -236,36 +357,48 @@ export async function runTrial({
       const body = constrain(JSON.parse(msg.body), model, left, !run.calls.length)
       const id = msg.id
       const began = performance.now()
-      const response = await fetch(endpoint + '/v1/chat/completions', {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl.signal,
-        body: JSON.stringify(body),
-      })
-      if (!response.ok) {
-        logs += '\n' + (await response.text()).slice(0, 500)
-        throw Error('HTTP ' + response.status)
+      body.model = runtimeModel
+      const response = await localRequest(port, connection, ctrl.signal, body)
+      const type = body.stream ? 'text/event-stream' : 'application/json'
+      if (response.headers['content-type']?.split(';')[0].trim().toLowerCase() !== type) {
+        response.destroy()
+        throw Error('Unexpected response type.')
       }
-      send({ id, status: response.status, type: response.headers.get('content-type') })
+      send({ id, status: response.statusCode, type })
       const chunks = []
-      for await (const chunk of response.body) {
+      const reply = connection ? privateReply(response, body.stream, connection, model) : response
+      for await (const chunk of reply) {
         chunks.push(chunk)
         send({ id, chunk: Buffer.from(chunk).toString('base64') })
       }
       const stats = telemetry(Buffer.concat(chunks).toString('utf8'), body.stream)
       run.calls.push({ ...stats, ms: Math.round(performance.now() - began) })
+      if (connection && run.calls.length === 1 && stats.cached > 0)
+        throw new StudyError('The first prompt was not cold.')
       if (!Number.isSafeInteger(stats.output) || stats.output < 0 || stats.output > left)
-        throw Error('Missing token accounting')
+        throw new StudyError('Missing or inconsistent token accounting.')
+      if (
+        connection &&
+        (!Number.isSafeInteger(stats.input) ||
+          stats.input <= 0 ||
+          !Number.isSafeInteger(stats.cached) ||
+          stats.cached < 0 ||
+          stats.cached > stats.input ||
+          !['stop', 'length', 'tool_calls'].includes(stats.finish))
+      )
+        throw new StudyError('Missing or inconsistent token accounting.')
       left -= stats.output
       send({ id, end: true })
     }
   } catch (err) {
-    failed = err.message
+    if (connection)
+      fault = err instanceof StudyError ? err : new StudyError('Invalid client or runtime reply.')
+    failed = connection ? 'client error' : err.message
     proc.stdin.end()
   } finally {
     try {
-      await exit
+      const [status] = await exit
+      if (status !== 0 && !failed && !timeout) failed = 'client error'
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', cancel)
@@ -273,20 +406,25 @@ export async function runTrial({
     signal?.throwIfAborted()
   }
   run.elapsedMs = Math.round(performance.now() - start)
-  run.wallMs = result?.wallMs ?? run.elapsedMs
-  run.status = timeout
-    ? 'timeout'
-    : failed ||
-      (!result || result.exit !== 0 || !run.calls.length
-        ? 'client error'
-        : result.touchedTests || result.extras.length
-          ? 'out of scope'
-          : 'complete')
+  run.wallMs = timeout ? run.elapsedMs : result?.wallMs ?? run.elapsedMs
+  if (timeout && !fault) run.status = 'timeout'
+  else if (failed) run.status = failed
+  else if (
+    !result ||
+    result.exit !== 0 ||
+    result.signal ||
+    !run.calls.length ||
+    !result.files ||
+    !Array.isArray(result.extras) ||
+    !Number.isSafeInteger(result.wallMs)
+  )
+    run.status = 'client error'
+  else run.status = result.touchedTests || result.extras.length ? 'out of scope' : 'complete'
   await writeFile(join(dir, 'client.log'), logs)
   run.changed = []
   for (const f of task.editable) {
     const src = result?.files?.[f]
-    if (src === undefined && result) run.status = 'missing file'
+    if (src === undefined && result && run.status === 'complete') run.status = 'missing file'
     if (src !== undefined && src !== inputs[f]) run.changed.push(f)
     await writeFile(join(gradeDir, f), src ?? inputs[f])
   }
@@ -310,6 +448,8 @@ export async function runTrial({
   }
   run.pass = run.status === 'complete' && run.public.ok && run.hidden.ok && run.changed.length > 0
   await writeFile(join(dir, 'result.json'), JSON.stringify(run, null, 2))
+  if (fault) throw fault
+  if (connection) return run
   console.log(
     taskId,
     client,

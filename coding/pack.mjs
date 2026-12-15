@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { resolve, join } from 'node:path'
-import { policy } from './runner.mjs'
+import { policy, StudyError } from './runner.mjs'
 import { score, validateTrials } from '../web/coding-data.mjs'
 const root = import.meta.dirname
 const read = (file) => readFile(file, 'utf8')
@@ -34,8 +34,55 @@ export function readTap(tap, names) {
   })
 }
 
-async function attempt(dir, task, round, model, client) {
+// The controlled study must distinguish a real failing suite from a failed
+// sandbox launch or a truncated transcript. Node reports a module-load error
+// as one failed file, with none of the assigned cases executed.
+export function checkedTap(tap, names, suite) {
+  const checks = readTap(tap, names)
+  const fileFailure =
+    checks.every((v) => v === null) &&
+    tap.split(/\r?\n/).includes('not ok 1 - ' + suite + '.mjs') &&
+    /^  error:/m.test(tap)
+  const total = fileFailure ? 1 : names.length
+  const passed = checks.filter(Boolean).length
+  const count = (prefix) => {
+    const lines = tap.split(/\r?\n/).filter((s) => s.startsWith(prefix))
+    return lines.length === 1 ? lines[0].slice(prefix.length) : null
+  }
+  if (
+    !tap.startsWith('TAP version 13') ||
+    (!fileFailure && checks.includes(null)) ||
+    count('1..') !== String(total) ||
+    count('# tests ') !== String(total) ||
+    count('# pass ') !== String(passed) ||
+    (tap.match(/^(?:not ok|ok) \d+ - /gm) || []).length !== total ||
+    !/^# duration_ms [\d.]+\s*$/m.test(tap)
+  )
+    throw new StudyError('Incomplete grader transcript.')
+  return checks
+}
+
+function requireMeasurement(row) {
+  const { status, calls, wallMs } = row
+  if (status === 'grader timeout') throw new StudyError('The grading sandbox timed out.')
+  if (status === 'grader error') throw new StudyError('The grading sandbox failed.')
+  if (status === 'client error') throw new StudyError('The isolated client failed.')
+  if (!calls.length) throw new StudyError('The client sent no requests.')
+  const used = calls.reduce((n, c) => n + c.output, 0)
+  if (
+    !['complete', 'out of scope', 'missing file', 'budget', 'timeout'].includes(status) ||
+    calls[0].cached !== 0 ||
+    calls.some((c) => !['stop', 'length', 'tool_calls'].includes(c.finish)) ||
+    (status === 'budget' && calls.length !== policy.calls && used !== policy.tokens) ||
+    (status === 'timeout' && wallMs < policy.seconds * 1000) ||
+    (status !== 'timeout' && wallMs > policy.seconds * 1000)
+  )
+    throw new StudyError('No usable client measurement.')
+}
+
+export async function readAttempt(dir, task, round, model, client, strict = false) {
   const row = await json(join(dir, 'result.json'))
+  if (strict) requireMeasurement(row)
   if (
     row.model !== model ||
     row.client !== client ||
@@ -68,7 +115,7 @@ async function attempt(dir, task, round, model, client) {
       continue
     }
     const tap = await read(join(dir, suite + '.tap'))
-    entry[suite] = readTap(tap, names)
+    entry[suite] = strict ? checkedTap(tap, names, suite) : readTap(tap, names)
     if (!entry[suite].every((v) => v !== null)) {
       entry.error =
         tap.match(/error: (.*)/)?.[1]?.slice(0, 140) || 'The test process did not finish every case.'
@@ -82,7 +129,7 @@ async function attempt(dir, task, round, model, client) {
   return entry
 }
 
-export async function pack(rootDir, config, { partial = false } = {}) {
+export async function pack(rootDir, config, { partial = false, strict = false } = {}) {
   const { models, clients, rounds } = config
   if (
     ![...models, ...clients].every((m) => plainId(m.id)) ||
@@ -101,7 +148,7 @@ export async function pack(rootDir, config, { partial = false } = {}) {
         for (const task of tasks) {
           const dir = join(rootDir, stem + '-r' + round, task.id + '-' + client.id)
           try {
-            report.attempts.push(await attempt(dir, task, round, model.id, client.id))
+            report.attempts.push(await readAttempt(dir, task, round, model.id, client.id, strict))
           } catch (err) {
             if (partial && err.code === 'ENOENT') continue
             throw err

@@ -19,6 +19,23 @@ const allowedClients = [
   { id: 'aider', title: 'Aider', version: '0.86.2', mode: 'Whole-file edits' },
 ]
 export function plan(config) {
+  const schedule = scheduleStudy(config)
+  for (const m of config.models) {
+    if (
+      !Array.isArray(m.files) ||
+      m.files.length < 1 ||
+      m.files.length > 128 ||
+      !m.files.every((path) => typeof path === 'string' && /\.gguf$/i.test(path)) ||
+      new Set(m.files).size !== m.files.length
+    )
+      throw Error('Supply all distinct local GGUF files, first shard first.')
+  }
+  return schedule
+}
+
+// Both launchers use this order. The native launcher verifies its own GGUFs
+// and sends only ordered digests to the host running the clients.
+export function scheduleStudy(config) {
   const seen = new Set()
   const total = config.rounds ?? 1
   const context = config.context ?? 16384
@@ -38,17 +55,8 @@ export function plan(config) {
     )
       throw Error('Give each model a unique short lowercase ID.')
     seen.add(m.id)
-    if (
-      typeof m.title !== 'string' ||
-      !m.title.trim() ||
-      m.title.length > 100 ||
-      !Array.isArray(m.files) ||
-      m.files.length < 1 ||
-      m.files.length > 128 ||
-      !m.files.every((path) => typeof path === 'string' && /\.gguf$/i.test(path)) ||
-      new Set(m.files).size !== m.files.length
-    )
-      throw Error('Supply a model title and all distinct local GGUF files, first shard first.')
+    if (typeof m.title !== 'string' || !m.title.trim() || m.title.length > 100)
+      throw Error('Supply a model title.')
     if (!Number.isInteger(m.gpuLayers) || m.gpuLayers < 0 || m.gpuLayers > 999)
       throw Error('Set gpuLayers between 0 and 999.')
     if (
@@ -126,7 +134,7 @@ export function engineFlags(plan, config) {
     '--no-agent',
   ]
 }
-function placement(m) {
+export function placement(m) {
   return ['-ngl', String(m.gpuLayers), ...(m.cpuExperts ? ['--n-cpu-moe', String(m.cpuExperts)] : [])]
 }
 export async function sha256(file) {
