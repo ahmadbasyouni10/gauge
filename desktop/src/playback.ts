@@ -30,7 +30,6 @@ export function frame(t: Trace, ms: number) {
 }
 
 const sec = (ms: number) => (ms/1000).toFixed(2) + ' s'
-const progress = (pct: number) => Math.floor(100*pct) + '%'
 const phases = ['load','read','write'] as const
 
 export function energyReading(r: Run, t: Trace) {
@@ -166,7 +165,7 @@ export class Playback {
     const video = host.querySelector<HTMLElement>('#video')
     if (video) this.gpu = new Part(video)
     this.ram = new Part(host.querySelector<HTMLElement>('#system')!)
-    this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!)
+    this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!,'First recorded reading')
     this.play = host.querySelector('#play')!
     this.range = host.querySelector('#playhead')!
     this.pace = host.querySelector('#pace')!
@@ -255,8 +254,8 @@ export class Playback {
       this.run.gpu ? 'Placement unconfirmed' : 'Processor only'
     const unit = (t.tokenMs?.length ? 'token' : 'chunk') + (f.count === 1 ? '' : 's')
     if (f.phase === 'load') {
-      this.phase.textContent = f.fraction === null ? 'Loading' : 'Loading · '+progress(f.fraction)
       const pct = 100*(f.fraction ?? 0)
+      this.phase.textContent = pct < 1 ? 'Loading' : `Load report · ${Math.floor(pct)}%`
       this.route.style.setProperty('--progress',pct+'%')
     } else if (f.phase === 'read') {
       this.phase.textContent = 'Reading the prompt'

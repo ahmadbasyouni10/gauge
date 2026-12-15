@@ -1,6 +1,6 @@
 import { assembly, type Shape } from './chassis.js'
 import type { Tuning } from './fluid.js'
-import { esc, memorySize, number, time } from './format.js'
+import { esc, gib, memorySize, number, time } from './format.js'
 import { Meter, type Reading, warmth } from './meter.js'
 import { capacity } from './split.js'
 
@@ -77,7 +77,7 @@ export class Part {
     const residual = c?.residual || 0
     this.explain.hidden = !!c && (data.add !== undefined || residual === 0)
     this.explain.textContent = !c ? data.total ? memorySize(data.total)+' total' : 'No capacity reported.' : residual > 0 ?
-      `Driver left ${memorySize(residual)} unreported` : residual < 0 ? 'The driver counters overlap.' : ''
+      `${residual < gib/20 ? '' : 'About '}${memorySize(residual)} unreported` : residual < 0 ? 'The driver counters overlap.' : ''
     const bytes = [data.used,data.add,data.reserve,residual]
     this.stats.forEach((el,i) => {
       const x = bytes[i]
@@ -98,7 +98,7 @@ export function telemetry(target = false) {
     <p class="no-telemetry">GPU activity, temperature, fan and power readings are unavailable.</p>
     <div class="signal">
       <div><span>GPU use</span><strong id="load"></strong></div>
-      <small class="collecting">Waiting for another reading…</small>
+      <small class="collecting"></small>
       <svg role="img" aria-label="GPU utilization" viewBox="0 0 320 56" preserveAspectRatio="none">
         <path stroke="currentColor" vector-effect="non-scaling-stroke" fill="none" stroke-linecap="round" stroke-width="2"/>
       </svg>
@@ -111,7 +111,7 @@ export function telemetry(target = false) {
 
 export class Signal {
   private samples: Telemetry[] = []
-  constructor(private element: HTMLElement, private simulated = false) {}
+  constructor(private element: HTMLElement, private firstReading = 'Waiting for another reading…') {}
 
   interrupt() { this.samples = [] }
 
@@ -142,7 +142,7 @@ export class Signal {
     write('watts', last.watts, ' W')
     this.element.dataset.history = String(rows.some(r => r.utilization !== null && r.ms < last.ms))
     this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage sensor'
-      : this.simulated ? 'Fixed sample' : 'Waiting for another reading…'
+      : this.firstReading
     let path = '', previous: number | null = null
     const span = Math.max(1000, last.ms-rows[0]!.ms)
     for (const row of rows) {

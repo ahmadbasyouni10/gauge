@@ -147,7 +147,7 @@ export class Inspector {
       }, options)
     }
     if (live) {
-      this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!,!!this.profile)
+      this.signal = new Signal(host.querySelector<HTMLElement>('.telemetry')!,this.profile ? 'Fixed sample' : undefined)
       this.sample(h.machine)
     } else {
       select?.addEventListener('change', () => void load(select.value, false, '#preview-file'), options)
