@@ -83,6 +83,7 @@ pub struct Row {
     pub public_total: u32,
     pub hidden_passed: u32,
     pub hidden_total: u32,
+    /// Measured subtotal from finished requests only.
     pub output: u32,
     pub wall_ms: u64,
     pub median_ms: f64,
@@ -99,8 +100,11 @@ pub struct Outcome {
     pub round: u32,
     pub public_passed: u32,
     pub hidden_passed: u32,
+    /// Finished requests only. An interrupted request has no final usage.
     pub output: u32,
     pub calls: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interrupted_ms: Option<u64>,
     pub edited: bool,
     pub solved: bool,
 }

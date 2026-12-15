@@ -14,7 +14,8 @@ const tools = process.env.GAUGE_TOOLS
 process.env.GAUGE_TOOLS = '/unused'
 const { adapter, describe } = await import('../coding/adapter.mjs')
 const { constrain, runTrial, validateConnection } = await import('../coding/runner.mjs')
-const { manifest } = await import('../coding/pack.mjs')
+const { manifest, readAttempt } = await import('../coding/pack.mjs')
+const { summarize, validateTrials, workload } = await import('../web/coding-data.mjs')
 const { plan } = await import('../coding/study.mjs')
 if (tools === undefined) delete process.env.GAUGE_TOOLS
 else process.env.GAUGE_TOOLS = tools
@@ -108,6 +109,7 @@ async function fixture(t) {
     if (mode === 'redirect') return res.writeHead(302, { location: '/unexpected' }).end()
     res.setHeader('content-type', body.stream ? 'text/event-stream' : 'application/json')
     if (!body) return res.end(JSON.stringify({ data: [{ id: mode === 'wrong' ? 'other' : alias }] }))
+    if (observed.onPost?.(body, res)) return
     const completion = {
       model: alias, choices: [{ finish_reason: 'stop', delta: { content: mode === 'echo' ? key : 'Ω' } }],
       usage: mode === 'missing' ? undefined : { prompt_tokens: 5, completion_tokens: mode === 'budget' ? 2048 : 4 },
@@ -139,12 +141,14 @@ async function fixture(t) {
     const { mode } = observed
     const proc = Object.assign(new EventEmitter(), {
       stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+      kill() {},
     })
     const send = (obj) => proc.stdout.write(JSON.stringify(obj) + '\n')
     const close = (code) => {
       proc.stdout.end()
       proc.emit('close', code)
     }
+    observed.crash = () => close(9)
     const issue = () => send({
       id: 1, body: JSON.stringify({ model, messages: [{ role: 'user', content: 'test' }], stream: client === 'opencode' }),
     })
@@ -156,10 +160,11 @@ async function fixture(t) {
     proc.stdin.on('data', (data) => {
       const msg = JSON.parse(data)
       if (msg.chunk) observed.replies.push(Buffer.from(msg.chunk, 'base64').toString('utf8'))
-      if (msg.end) mode === 'budget' ? issue() : finish()
+      observed.onReply?.(msg)
+      if (msg.end) mode === 'budget' || mode === 'retry' ? issue() : finish()
     })
     proc.stdin.once('end', () => close(1))
-    queueMicrotask(mode === 'empty' ? finish : issue)
+    queueMicrotask(mode === 'empty' ? finish : observed.onStart ?? issue)
     return proc
   })
   syncBuiltinESMExports()
@@ -178,6 +183,125 @@ async function fixture(t) {
   }
   return { root, observed, job }
 }
+
+function trialClock(t) {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  return (ms = 180000) => {
+    now += ms
+    t.mock.timers.tick(ms)
+  }
+}
+
+test('the deadline interrupts a streamed reply and an unanswered JSON request without stopping the block', async (t) => {
+  const { observed, job } = await fixture(t)
+  const { directory, block, pack } = await job('timeout')
+  const advance = trialClock(t)
+  observed.onPost = (body, res) => {
+    if (body.stream) res.write('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n')
+    else advance()
+    return true
+  }
+  observed.onReply = (msg) => {
+    if (msg.chunk) advance()
+  }
+  await adapter(block)
+  await adapter(pack)
+  const report = JSON.parse(await readFile(join(directory, 'coding.json')))
+  assert.deepEqual(report.attempts.map((r) => r.client), config.clients)
+  assert.equal(observed.replies.length, 1)
+  for (const row of report.attempts) {
+    assert.equal(row.status, 'timeout')
+    assert.equal(row.interruptedMs, 180000)
+    assert.equal(row.wallMs, 180000)
+    assert.deepEqual(row.calls, [])
+    assert.deepEqual(row.edits, {})
+    assert.deepEqual(row.public, Array(3).fill(null))
+    assert.deepEqual(row.hidden, Array(5).fill(null))
+  }
+  for (const row of summarize(report)) {
+    assert.equal(row.solved, 0)
+    assert.equal(row.wall, 180000)
+    assert.equal(workload(row).timed, null)
+  }
+  const dir = join(directory, 'q35-9-r1', 'intervals-aider')
+  const file = join(dir, 'result.json')
+  const raw = JSON.parse(await readFile(file))
+  for (const change of [
+    { interruptedMs: undefined }, { interruptedMs: 0 }, { interruptedMs: 180001 },
+    { wallMs: 179999, elapsedMs: 179999 }, { status: 'complete' },
+  ]) {
+    await writeFile(file, JSON.stringify({ ...raw, ...change }))
+    await assert.rejects(readAttempt(dir, task, 1, 'gauge-q35-9', 'aider', true))
+    const copy = structuredClone(report)
+    Object.assign(copy.attempts[0], change)
+    assert.throws(() => validateTrials(copy))
+  }
+})
+
+test('interrupting a JSON body retains only finished usage and counts the entire elapsed time', async (t) => {
+  const { observed, job } = await fixture(t)
+  const { directory, block, pack } = await job('partial', { ...config, clients: ['aider'] })
+  const advance = trialClock(t)
+  observed.mode = 'retry'
+  observed.onPost = (body, res) => {
+    if (!body.cache_prompt) {
+      advance(100)
+      return false
+    }
+    res.write('{"usage":{"completion_tokens":900},')
+    return true
+  }
+  let responses = 0
+  observed.onReply = (msg) => {
+    if (msg.status && ++responses === 2) advance(179900)
+  }
+  await adapter(block)
+  await adapter(pack)
+  const report = JSON.parse(await readFile(join(directory, 'coding.json')))
+  const [row] = summarize(report)
+  assert.equal(row.attempts[0].interruptedMs, 179900)
+  assert.equal(row.attempts[0].calls.length, 1)
+  assert.equal(row.output, 4)
+  assert.equal(row.wall, 180000)
+  assert.equal(workload(row).timed, null)
+})
+
+test('cancellation, a crash or a broken stream still invalidates the block', async (t) => {
+  const { observed, job } = await fixture(t)
+  const advance = trialClock(t)
+  for (const mode of ['cancel', 'reset', 'crash']) {
+    const { block, pack } = await job(mode)
+    const ctrl = new AbortController()
+    let socket
+    observed.onPost = (_, res) => {
+      socket = res.socket
+      res.write('data: {"choices":[]}\n\n')
+      return true
+    }
+    observed.onReply = (msg) => {
+      if (!msg.chunk) return
+      if (mode === 'reset') socket.destroy()
+      else if (mode === 'crash') observed.crash()
+      else {
+        advance()
+        ctrl.abort()
+      }
+    }
+    await assert.rejects(adapter(block, ctrl.signal),
+      mode === 'cancel' ? { name: 'AbortError' } : /Invalid client or runtime reply/)
+    await assert.rejects(adapter(pack))
+  }
+})
+
+test('a timeout before the first request is not a measurement', async (t) => {
+  const { observed, job } = await fixture(t)
+  const { block, pack } = await job('stalled-client')
+  observed.onStart = trialClock(t)
+  await assert.rejects(adapter(block), /client sent no requests/)
+  await assert.rejects(adapter(pack))
+})
 
 test('authenticated streaming and JSON trials pack with stable client IDs and no credentials', async (t) => {
   const { observed, job } = await fixture(t)

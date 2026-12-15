@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { parseArgs } from 'node:util'
 import { once } from 'node:events'
 import { request } from 'node:http'
+import { addAbortSignal } from 'node:stream'
 
 const root = import.meta.dirname
 const windows = process.platform === 'win32'
@@ -115,6 +116,15 @@ async function localRequest(port, connection, signal, body) {
   })
   req.end(body && JSON.stringify(body))
   const res = await response.catch((cause) => {
+    // Only a request flushed to the runtime can count against a trial.
+    if (
+      body &&
+      req.writableFinished &&
+      signal.aborted &&
+      cause.code === 'ABORT_ERR' &&
+      cause.cause === signal.reason
+    )
+      throw cause
     // The legacy suggestion command uses ECONNREFUSED for its startup hint.
     if (!connection && cause.code === 'ECONNREFUSED')
       throw Error('The local runtime is unavailable.', { cause: { code: 'ECONNREFUSED' } })
@@ -125,7 +135,9 @@ async function localRequest(port, connection, signal, body) {
     if ([401, 403].includes(res.statusCode)) throw new StudyError('Runtime authentication failed.')
     throw new StudyError('The local runtime rejected the request.')
   }
-  return res
+  // Once headers arrive, aborting only the request can surface as a socket
+  // reset. Preserve our reason on the response stream as well.
+  return addAbortSignal(signal, res)
 }
 
 async function readResponse(res) {
@@ -315,26 +327,33 @@ export async function runTrial({
     )
   }
   const [bin, args] = isolated('client', clientDir, client, model, String(context))
+  signal?.throwIfAborted()
   const start = performance.now()
   const ctrl = new AbortController()
+  const expired = Error('Trial deadline reached.')
   const proc = spawn(bin, args, { windowsHide: true, stdio: 'pipe' })
   let logs = '',
     result,
     left = budget.tokens,
     timeout = false,
+    began,
+    timer,
     fault,
     failed
   const cancel = () => {
-    ctrl.abort()
+    ctrl.abort(timeout ? expired : undefined)
     proc.stdin.end()
     proc.kill()
   }
-  const timer = setTimeout(() => {
+  const checkTime = () => {
+    const remaining = budget.ms - (performance.now() - start)
+    if (remaining > 0) {
+      timer = setTimeout(checkTime, Math.ceil(remaining))
+      return
+    }
     timeout = true
     cancel()
-  }, budget.ms)
-  signal?.addEventListener('abort', cancel, { once: true })
-  if (signal?.aborted) cancel()
+  }
   proc.stderr.on('data', (b) => {
     if (logs.length < 500000) logs += b
   })
@@ -342,7 +361,19 @@ export async function runTrial({
   const send = (obj) => {
     if (proc.stdin.writable) proc.stdin.write(JSON.stringify(obj) + '\n')
   }
-  const exit = once(proc, 'close').catch(() => [null])
+  // A client that dies with a request outstanding must not be turned into
+  // a timeout by waiting for the abandoned response.
+  const exit = once(proc, 'close')
+    .catch(() => [null])
+    .then(([status]) => {
+      if ((status !== 0 || began !== undefined) && !failed && !timeout) {
+        failed = 'client error'
+        ctrl.abort()
+      }
+    })
+  checkTime()
+  signal?.addEventListener('abort', cancel, { once: true })
+  if (signal?.aborted) cancel()
   try {
     for await (const line of createInterface({ input: proc.stdout })) {
       if (!line.trim()) continue
@@ -359,7 +390,7 @@ export async function runTrial({
       }
       const body = constrain(JSON.parse(msg.body), model, left, !run.calls.length)
       const id = msg.id
-      const began = performance.now()
+      began = performance.now()
       body.model = runtimeModel
       const response = await localRequest(port, connection, ctrl.signal, body)
       const type = body.stream ? 'text/event-stream' : 'application/json'
@@ -391,17 +422,21 @@ export async function runTrial({
       )
         throw new StudyError('Missing or inconsistent token accounting.')
       left -= stats.output
+      began = undefined
       send({ id, end: true })
     }
   } catch (err) {
-    if (connection)
-      fault = err instanceof StudyError ? err : new StudyError('Invalid client or runtime reply.')
-    failed = connection ? 'client error' : err.message
+    if (connection && err.code === 'ABORT_ERR' && err.cause === expired) {
+      run.interruptedMs = Math.round(performance.now() - began)
+    } else {
+      if (connection)
+        fault = err instanceof StudyError ? err : new StudyError('Invalid client or runtime reply.')
+      failed = connection ? 'client error' : err.message
+    }
     proc.stdin.end()
   } finally {
     try {
-      const [status] = await exit
-      if (status !== 0 && !failed && !timeout) failed = 'client error'
+      await exit
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', cancel)
@@ -451,6 +486,7 @@ export async function runTrial({
   }
   run.pass = run.status === 'complete' && run.public.ok && run.hidden.ok && run.changed.length > 0
   await writeFile(join(dir, 'result.json'), JSON.stringify(run, null, 2))
+  signal?.throwIfAborted()
   if (fault) throw fault
   if (connection) return run
   console.log(

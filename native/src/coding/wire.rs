@@ -92,6 +92,8 @@ pub(super) struct Attempt {
     fingerprint: String,
     started: String,
     wall_ms: u64,
+    #[serde(default, deserialize_with = "interrupted_ms")]
+    interrupted_ms: Option<u64>,
     #[serde(deserialize_with = "objects::<_, _, 8>")]
     calls: Vec<Call>,
     status: String,
@@ -116,6 +118,11 @@ struct Call {
     #[serde(deserialize_with = "array::<_, _, 2048>")]
     tools: Vec<String>,
     finish: Option<String>,
+}
+
+// Old reports omit this field. An explicit null is not timing evidence.
+fn interrupted_ms<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    u64::deserialize(d).map(Some)
 }
 
 // Serde structs normally accept positional arrays, too. Require named
@@ -447,10 +454,13 @@ impl Task {
 
 impl Attempt {
     fn usage(&self, context: u32) -> Result<u32> {
+        let requests = self.calls.len() + usize::from(self.interrupted_ms.is_some());
+        let deadline = u64::from(POLICY.seconds) * 1000;
         ensure!(
-            (1..=POLICY.calls as usize).contains(&self.calls.len())
-                && self.calls[0].cached == 0
-                && (1..=u64::from(POLICY.seconds + 60) * 1000).contains(&self.wall_ms),
+            (1..=POLICY.calls as usize).contains(&requests)
+                && self.calls.first().is_none_or(|c| c.cached == 0)
+                && (1..=deadline + 60_000).contains(&self.wall_ms)
+                && (self.status != "timeout" || self.wall_ms >= deadline),
             "Invalid coding request count, cold start or wall time."
         );
         let mut ms = 0;
@@ -478,10 +488,19 @@ impl Attempt {
             output += c.output;
             ms += c.ms;
         }
+        if let Some(interrupted) = self.interrupted_ms {
+            ensure!(
+                self.status == "timeout"
+                    && (1..=self.wall_ms).contains(&interrupted)
+                    && output < POLICY.tokens,
+                "Invalid interrupted coding request."
+            );
+            ms += interrupted;
+        }
         // Both clocks are rounded to nearest ms. Allow at most half a
         // millisecond per request and half for the outer timer.
         ensure!(
-            ms <= self.wall_ms + (self.calls.len() as u64).div_ceil(2),
+            ms <= self.wall_ms + (requests as u64).div_ceil(2),
             "Coding requests exceed wall time."
         );
         Ok(output)
@@ -583,6 +602,7 @@ impl Attempt {
             hidden_passed,
             output,
             calls: self.calls.len() as u32,
+            interrupted_ms: self.interrupted_ms,
             edited,
             solved: status == "complete"
                 && edited

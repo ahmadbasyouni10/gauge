@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { policy, StudyError } from './runner.mjs'
-import { score, validateTrials } from '../web/coding-data.mjs'
+import { score, validateTrials, validInterruption } from '../web/coding-data.mjs'
 const root = import.meta.dirname
 const read = (file) => readFile(file, 'utf8')
 const json = async (file) => JSON.parse(await read(file))
@@ -67,11 +67,14 @@ function requireMeasurement(row) {
   if (status === 'grader timeout') throw new StudyError('The grading sandbox timed out.')
   if (status === 'grader error') throw new StudyError('The grading sandbox failed.')
   if (status === 'client error') throw new StudyError('The isolated client failed.')
-  if (!calls.length) throw new StudyError('The client sent no requests.')
+  if (row.interruptedMs !== undefined) {
+    if (!validInterruption(row, policy) || wallMs !== row.elapsedMs)
+      throw new StudyError('Invalid interrupted request.')
+  } else if (!calls.length) throw new StudyError('The client sent no requests.')
   const used = calls.reduce((n, c) => n + c.output, 0)
   if (
     !['complete', 'out of scope', 'missing file', 'budget', 'timeout'].includes(status) ||
-    calls[0].cached !== 0 ||
+    (calls.length && calls[0].cached !== 0) ||
     calls.some((c) => !['stop', 'length', 'tool_calls'].includes(c.finish)) ||
     (status === 'budget' && calls.length !== policy.calls && used !== policy.tokens) ||
     (status === 'timeout' && wallMs < policy.seconds * 1000) ||
@@ -108,6 +111,7 @@ export async function readAttempt(dir, task, round, model, client, strict = fals
     status: row.status,
     edits,
   }
+  if (row.interruptedMs !== undefined) entry.interruptedMs = row.interruptedMs
   for (const suite of ['public', 'hidden']) {
     const names = task.tests[suite]
     if (row.status !== 'complete') {

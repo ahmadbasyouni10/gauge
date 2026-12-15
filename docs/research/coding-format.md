@@ -12,7 +12,15 @@ Every model, client, task and round combination must occur exactly once. A missi
 - `reliable` counts distinct tasks solved in every round. Six solves across two rounds can mean three tasks fixed both times.
 - Each test slot stays in the denominator. The packer can mark a submitted syntax error `complete` with missing TAP outcomes and an error. The importer calls this `incomplete tests`, discards the error text and counts only explicitly passing checks. It never awards a solve.
 - A budget stop, timeout, client failure, disallowed edit, missing file or grader timeout must have no submitted edits and all-null test slots. Each earns zero credit. A grader error invalidates the report.
-- Wall totals, median attempt time and generated token totals include failed attempts. The [runner](../../coding/runner.mjs) measures client time including tools and retries. A terminated trial can also include sandbox startup. Server loading, file verification and grading are outside this clock. Use a separate generation benchmark for writing speed.
+- Wall totals and median attempt time include failed attempts. The [runner](../../coding/runner.mjs) measures client time including tools and retries. A terminated trial can also include sandbox startup and shutdown. Server loading, file verification and grading are outside this clock. Use a separate generation benchmark for writing speed.
+
+## When a request runs out of time
+
+The controlled runner stops the attempt at 180 seconds. If its timer interrupts a sent request, the attempt records `status: "timeout"`, the total elapsed `wallMs` and a positive `interruptedMs` for that request. It earns no credit. The study continues. Cancellation, a crashed client, an invalid response or a broken connection still stops the study.
+
+`calls` contains only finished requests. A first-request timeout is the only case where this list may be empty. The interrupted request consumes one of the eight slots and requires remaining token budget. Its duration must fit the wall clock alongside the finished requests. A timeout between calls has no `interruptedMs` and needs at least one finished request. Earlier v1 reports omit the field.
+
+Token totals include finished requests from failed attempts. When `interruptedMs` is present, the final request's token counts and cache use are unknown. A subtotal of zero means no tokens were accounted for by finished requests. The timing breakdown is unavailable for that comparison row.
 
 ## What is checked
 
@@ -36,10 +44,12 @@ Two digests protect each [task definition](../../coding/tasks/README.md). The wr
 
 ## What survives import
 
-The serializable summary keeps check counts, outcomes, solve flags, status labels, edit presence, request counts, generated tokens and timings. The importer drops prompts, source, proposed edits, filenames, aliases, tool names, logs and error text. The native memory readings and known GPU labels survive. Other hardware names are removed. Free-form labels become `Local device`. Never infer the host from this field.
+The serializable summary keeps check counts, outcomes, solve flags, status labels, edit presence, finished request counts, generated token subtotals and timings. Each outcome retains `interruptedMs` when present. The importer drops prompts, source, proposed edits, filenames, aliases, tool names, logs and error text. The native memory readings and known GPU labels survive. Other hardware names are removed. Free-form labels become `Local device`. Never infer the host from this field.
 
 The study ID is `coding-` followed by SHA-256 of the compact summary with its ID initially empty. Reformatting the source JSON or reordering attempt records leaves that ID unchanged. This is a deduplication key. It provides no signature or proof of origin.
 
 ## Verification
+
+From the repository root, run `node --test test/adapter.test.mjs`. A loopback server and mock clients exercise the deadline before response headers, during a JSON body and during a streamed reply. The tests advance the trial clock without waiting three minutes.
 
 From `native`, run `cargo test --locked --lib coding::`. The [tests](../../native/src/coding/tests.rs) rebuild all six manifests from the local task definitions and compare the [historical study](../../web/coding-sample.mjs) and [current-format transfer study](../../web/transfer-sample.mjs) against totals from the [browser scorer](../../web/coding-data.mjs). They also exercise malformed reports, private labels, bad timings and split-file identity. No GPU, Node installation or client is required.

@@ -298,6 +298,71 @@ fn zero_credit_for_timeouts_and_no_solve_for_unchanged_submissions() {
 }
 
 #[test]
+fn a_deadline_during_a_request_keeps_wall_time_and_only_finished_usage() {
+    let mut v = sample(CURRENT);
+    let a = &mut v["attempts"][2];
+    let first = a["calls"][0].clone();
+    a["status"] = json!("timeout");
+    a["wallMs"] = json!(180005);
+    a["interruptedMs"] = json!(179000);
+    a["calls"] = json!([]);
+    a["edits"] = json!({});
+    for side in ["public", "hidden"] {
+        a[side].as_array_mut().unwrap().fill(Value::Null);
+    }
+    let study = import(&v).unwrap();
+    let r = row(&study, "q4-35", "opencode");
+    let attempt = &r.outcomes[0];
+    assert_eq!(attempt.interrupted_ms, Some(179000));
+    assert_eq!((attempt.output, attempt.calls), (0, 0));
+    assert_eq!((r.solved, r.reliable, r.attempts), (1, 0, 2));
+    assert_eq!(r.wall_ms, 180005 + r.outcomes[1].wall_ms);
+    assert_eq!(r.output, r.outcomes[1].output);
+    assert_eq!(
+        study,
+        serde_json::from_slice::<Study>(&serde_json::to_vec(&study).unwrap()).unwrap()
+    );
+    for (key, bad) in [
+        ("status", json!("client error")),
+        ("status", json!("complete")),
+        ("wallMs", json!(179999)),
+        ("wallMs", json!(240001)),
+        ("interruptedMs", json!(0)),
+        ("interruptedMs", json!(180006)),
+        ("interruptedMs", Value::Null),
+        (
+            "hidden",
+            json!([true, null, null, null, null, null, null, null]),
+        ),
+    ] {
+        let mut bad_report = v.clone();
+        bad_report["attempts"][2][key] = bad;
+        assert!(import(&bad_report).is_err(), "{key}");
+    }
+    let mut missing = v.clone();
+    missing["attempts"][2]
+        .as_object_mut()
+        .unwrap()
+        .remove("interruptedMs");
+    assert!(import(&missing).is_err());
+    v["attempts"][2]["calls"] = json!([first]);
+    v["attempts"][2]["interruptedMs"] = json!(180005);
+    assert!(import(&v).is_err());
+    v["attempts"][2]["interruptedMs"] = json!(100000);
+    let study = import(&v).unwrap();
+    let r = row(&study, "q4-35", "opencode");
+    assert_eq!(r.outcomes[0].calls, 1);
+    assert_eq!(json!(r.outcomes[0].output), first["output"]);
+    v["attempts"][2]["calls"][0]["output"] = json!(2048);
+    assert!(import(&v).is_err());
+    v["attempts"][2]["calls"] = json!(vec![
+        json!({"input":1,"cached":0,"output":1,"ms":1,"tools":[]});
+        8
+    ]);
+    assert!(import(&v).is_err());
+}
+
+#[test]
 fn clock_rounding_is_bounded_and_budget_is_cumulative() {
     let mut v = sample(CURRENT);
     let calls = v["attempts"][0]["calls"].as_array().unwrap();
