@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{Result, ensure};
 #[cfg(test)]
 use gauge_acquire::runtime_plan;
-use gauge_acquire::{file_storage_bytes, resolve_runtime};
+use gauge_acquire::{planned_file_bytes, resolve_runtime};
 use gauge_sensors::{Gpu, Machine};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -297,18 +297,22 @@ fn proposals(
             setup.local_runtime.clone_from(&runtime.local);
             // A retry can still transfer the whole object if Range is ignored.
             // Recompute only disk use, including when rebuilding under the lease.
-            let model_space = if setup.installed {
-                0
-            } else {
-                model
-                    .files
-                    .iter()
-                    .zip(lib.paths(model))
-                    .map(|(part, path)| {
-                        file_storage_bytes(&lib.root, &path, part.bytes, &part.sha256)
-                    })
-                    .sum::<u64>()
-            };
+            let managed = lib.root.join("models");
+            let mut model_space = 0;
+            for (part, path) in model.files.iter().zip(lib.paths(model)) {
+                // A chosen external copy may be read through a cache symlink.
+                // Managed destinations must stay inside this profile.
+                if setup.installed && !path.starts_with(&managed) {
+                    continue;
+                }
+                match planned_file_bytes(&lib.root, &path, part.bytes, &part.sha256) {
+                    Ok(bytes) if !setup.installed || bytes == 0 => model_space += bytes,
+                    _ => {
+                        setup.blocked.get_or_insert_with(|| "modelCopy".into());
+                        model_space += part.bytes;
+                    }
+                }
+            }
             setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
             if let Some(name) = linux {

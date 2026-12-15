@@ -314,3 +314,128 @@ fn cancelled_bad_manifest_or_full_disk_stops_before_transfer() -> Result<()> {
     assert!(!dest.exists());
     Ok(())
 }
+
+#[test]
+fn local_check_never_fetches_or_creates_a_missing_shard_and_publishes_only_verified_parts()
+-> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let cancel = AtomicBool::new(false);
+    let checked = Cell::new(0);
+    let inspect = || {
+        check_file_in(root.path(), &artifact, &dest, &cancel, &|n, _| {
+            checked.set(n)
+        })
+    };
+    assert!(!inspect()?);
+    assert!(!part.exists() && !dest.exists());
+    fs::write(&part, b"ab")?;
+    assert!(!inspect()?);
+    assert_eq!(checked.get(), 0);
+    assert_eq!(fs::read(&part)?, b"ab");
+    fs::write(&part, b"bad")?;
+    assert!(inspect().unwrap_err().is::<crate::TransferError>());
+    assert_eq!(part.metadata()?.len(), 0);
+    assert!(!dest.exists());
+
+    fs::write(&part, b"abc")?;
+    let result = check_file_in(root.path(), &artifact, &dest, &cancel, &|_, _| {
+        cancel.store(true, Ordering::Relaxed)
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(&part)?, b"abc");
+    assert!(!dest.exists());
+    cancel.store(false, Ordering::Relaxed);
+    assert!(inspect()?);
+    assert!(!part.exists());
+    assert_eq!(fs::read(&dest)?, b"abc");
+    checked.set(0);
+    assert!(inspect()?);
+    assert_eq!(checked.get(), 3);
+    fs::write(&dest, b"bad")?;
+    assert_eq!(
+        planned_file_bytes(root.path(), &dest, 3, &artifact.sha256)?,
+        0
+    );
+    assert!(inspect().unwrap_err().is::<crate::ExistingFileMismatch>());
+    assert_eq!(fs::read(&dest)?, b"bad");
+    Ok(())
+}
+
+#[test]
+fn only_published_destinations_can_be_shared_or_read_only() -> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let cancel = AtomicBool::new(false);
+    let inspect = || check_file_in(root.path(), &artifact, &dest, &cancel, &|_, _| {});
+    let quote = || planned_file_bytes(root.path(), &dest, 3, &artifact.sha256);
+    let user = root.path().join("my-copy");
+    fs::write(&user, b"abc")?;
+    fs::hard_link(&user, &part)?;
+    assert!(quote().is_err());
+    assert!(inspect().unwrap_err().is::<crate::ExistingFileMismatch>());
+    fs::rename(&part, &dest)?;
+    let permissions = user.metadata()?.permissions();
+    let mut read_only = permissions.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&user, read_only)?;
+    assert_eq!(quote()?, 0);
+    assert!(inspect()?);
+    download(&artifact, &dest, &cancel, &|_, _| {}, never)?;
+    assert_eq!(fs::read(&user)?, b"abc");
+    fs::set_permissions(&user, permissions)?;
+    Ok(())
+}
+
+#[test]
+fn entire_local_check_refuses_wrong_length_or_occupied_partial_paths() -> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let cancel = AtomicBool::new(false);
+    let rejected = || {
+        let quote = planned_file_bytes(root.path(), &dest, 3, &artifact.sha256);
+        assert!(quote.unwrap_err().is::<crate::ExistingFileMismatch>());
+        let result = check_file_in(root.path(), &artifact, &dest, &cancel, &|_, _| panic!());
+        assert!(result.unwrap_err().is::<crate::ExistingFileMismatch>());
+    };
+    fs::create_dir(&part)?;
+    rejected();
+    fs::remove_dir(&part)?;
+    fs::write(&part, b"oversized")?;
+    rejected();
+    assert_eq!(fs::read(&part)?, b"oversized");
+    fs::write(&part, b"abc")?;
+    let lock = partial(&part)?;
+    rejected();
+    drop(lock);
+    fs::write(&dest, b"x")?;
+    rejected();
+    assert_eq!(fs::read(&part)?, b"abc");
+    assert_eq!(fs::read(&dest)?, b"x");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_changed_during_the_hash_cannot_supply_a_verified_shard() -> Result<()> {
+    for published in [true, false] {
+        let (artifact, root, dest, part) = fixture();
+        let path = if published { &dest } else { &part };
+        fs::write(path, b"abc")?;
+        let changed = Cell::new(false);
+        let result = check_file_in(
+            root.path(),
+            &artifact,
+            &dest,
+            &AtomicBool::new(false),
+            &|done, _| {
+                if done == 3 && !changed.replace(true) {
+                    fs::rename(path, root.path().join("previous")).unwrap();
+                    fs::write(path, b"bad").unwrap();
+                }
+            },
+        );
+        assert!(changed.get());
+        assert!(result.unwrap_err().is::<crate::ExistingFileMismatch>());
+        assert_eq!(fs::read(path)?, b"bad");
+        assert_eq!(dest.exists(), published);
+    }
+    Ok(())
+}

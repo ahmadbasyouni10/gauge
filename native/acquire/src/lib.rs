@@ -9,7 +9,9 @@ mod http;
 mod pins;
 mod runtime;
 
-pub use download::{ensure_file, ensure_file_in, file_storage_bytes, hash_file};
+pub use download::{
+    check_file_in, ensure_file, ensure_file_in, file_storage_bytes, hash_file, planned_file_bytes,
+};
 pub use http::repository_data;
 pub use runtime::{
     RuntimeConflict, ensure_runtime, resolve_runtime, runtime_candidate, runtime_id, runtime_plan,

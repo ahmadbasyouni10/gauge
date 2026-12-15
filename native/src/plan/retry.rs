@@ -131,7 +131,8 @@ fn a_link_above_the_model_folder_cannot_authorize_an_off_directory_partial() -> 
     let required = runtime_storage_bytes("cpu")? + 64 * MIB + model.bytes();
     let h = quote(app.path(), &cat, Some(required - 1))?;
     assert_eq!(h.setup.disk_needed, required);
-    assert_eq!(h.setup.blocked.as_deref(), Some("disk"));
+    assert_eq!(h.setup.blocked.as_deref(), Some("modelCopy"));
+    assert!(Offer::from_home(&h, Job::Test).check(&h).unwrap_err().is::<crate::library::ModelMismatch>());
     let artifact = Artifact {
         url: model.url(first),
         bytes: first.bytes,
@@ -149,5 +150,120 @@ fn a_link_above_the_model_folder_cannot_authorize_an_off_directory_partial() -> 
     assert!(error.to_string().contains("without links"));
     assert_eq!(fs::read(part)?, [0; 64]);
     assert!(!dest.exists());
+    Ok(())
+}
+
+#[test]
+fn a_conflicting_second_shard_blocks_the_offer_before_disk_or_the_first_download() -> Result<()> {
+    let app = tempfile::tempdir()?;
+    let root = app.path();
+    let mut cat = Catalog::bundled()?;
+    cat.models.retain(|m| m.id == "q4-35");
+    let model = &cat.models[0];
+    let dir = root.join("models").join(&model.id);
+    let first = dir.join(&model.files[0].name);
+    let second = dir.join(&model.files[1].name);
+    // Use the published sizes. Only the conflict needs bytes on disk.
+    let seed = quote(root, &cat, None)?;
+    let large_host = |disk| {
+        let mut machine = seed.machine.clone();
+        machine.ram_total = 128 * GIB;
+        machine.ram_available = Some(96 * GIB);
+        machine.disk_available = disk;
+        let lib = Library::from_dirs(root, vec![root.join("models")], &[], &cat);
+        choose(machine, &cat, &lib, vec![], &seed.choices)
+    };
+    let original = large_host(Some(64 * GIB))?;
+    assert_eq!(original.setup.blocked, None);
+    let offer = Offer::from_home(&original, Job::Test);
+    fs::create_dir_all(&dir)?;
+    fs::write(&second, b"x")?;
+    let _lock = lease(root)?;
+    for free in [Some(64 * GIB), Some(0), None] {
+        let blocked = large_host(free)?;
+        assert_eq!(blocked.setup.blocked.as_deref(), Some("modelCopy"));
+        assert_eq!(blocked.fits, 0);
+        assert!(offer.check(&blocked).is_err());
+    }
+    assert!(!first.exists());
+    assert_eq!(fs::read(&second)?, b"x");
+    assert!(!root.join("runtimes").exists());
+
+    // Placement problems keep their own explanation.
+    let memory = quote(root, &cat, Some(0))?;
+    assert_eq!(memory.setup.blocked.as_deref(), Some("memory"));
+    Ok(())
+}
+
+#[test]
+fn a_later_shard_of_the_right_size_still_needs_verification_under_the_lease() -> Result<()> {
+    let app = tempfile::tempdir()?;
+    let root = app.path();
+    let cat = split()?;
+    let model = &cat.models[0];
+    let dir = root.join("models").join(&model.id);
+    fs::create_dir_all(&dir)?;
+    let first = dir.join(&model.files[0].name);
+    let second = dir.join(&model.files[1].name);
+    fs::write(&second, [99; 64])?;
+    let h = quote(root, &cat, Some(GIB))?;
+    assert_eq!(h.setup.blocked, None);
+    assert_eq!(h.setup.model_bytes, model.bytes());
+    assert_eq!(
+        h.setup.disk_needed,
+        runtime_storage_bytes("cpu")? + 64 * MIB + 64
+    );
+    let _lock = lease(root)?;
+    for (i, part) in model.files.iter().enumerate() {
+        let asset = Artifact {
+            url: model.url(part),
+            bytes: part.bytes,
+            sha256: part.sha256.clone(),
+        };
+        let outcome = gauge_acquire::check_file_in(
+            root,
+            &asset,
+            &dir.join(&part.name),
+            &AtomicBool::new(false),
+            &|_, _| {},
+        );
+        if i == 0 {
+            assert!(!outcome?);
+        } else {
+            assert!(
+                outcome
+                    .unwrap_err()
+                    .is::<gauge_acquire::ExistingFileMismatch>()
+            );
+        }
+    }
+    assert!(!first.exists());
+    assert_eq!(fs::read(&second)?, [99; 64]);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn even_a_complete_managed_set_cannot_hide_a_linked_parent() -> Result<()> {
+    let app = tempfile::tempdir()?;
+    let user = tempfile::tempdir()?;
+    let cat = split()?;
+    let model = &cat.models[0];
+    let dir = user.path().join(&model.id);
+    fs::create_dir(&dir)?;
+    for (i, part) in model.files.iter().enumerate() {
+        fs::write(dir.join(&part.name), [i as u8; 64])?;
+    }
+    std::os::unix::fs::symlink(user.path(), app.path().join("models"))?;
+    let h = quote(app.path(), &cat, Some(GIB))?;
+    assert!(h.setup.installed);
+    assert_eq!(h.setup.blocked.as_deref(), Some("modelCopy"));
+
+    let chosen = app.path().join("selected");
+    std::os::unix::fs::symlink(&dir, &chosen)?;
+    let external = Library::from_dirs(app.path(), vec![chosen], &[], &cat);
+    let repaired = choose(h.machine, &cat, &external, vec![], &h.choices)?;
+    assert!(repaired.setup.installed);
+    assert_eq!(repaired.setup.blocked, None);
     Ok(())
 }

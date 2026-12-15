@@ -138,16 +138,9 @@ pub(crate) fn check_space(dir: &Path, needed: u64) -> Result<()> {
     Ok(())
 }
 
-fn private_file(path: &Path, write: bool) -> Result<File> {
-    if let Some(meta) = info(path)? {
-        ensure!(meta.is_file() && !linked(&meta), "Unsafe partial download.");
-    }
+fn regular_options() -> OpenOptions {
     let mut options = OpenOptions::new();
-    options
-        .read(true)
-        .write(write)
-        .create(write)
-        .truncate(false);
+    options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -160,25 +153,88 @@ fn private_file(path: &Path, write: bool) -> Result<File> {
         use std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
     }
-    let file = options.open(path)?;
+    options
+}
+
+fn single_link(file: &File) -> Result<bool> {
+    #[cfg(unix)]
+    let links = std::os::unix::fs::MetadataExt::nlink(&file.metadata()?);
+    #[cfg(windows)]
+    let links = winapi_util::file::information(file)?.number_of_links();
+    Ok(links == 1)
+}
+
+// Published files are read only, even if another path names the same file.
+// Never apply that exception to an object we might write or truncate.
+fn existing_file(path: &Path, total: u64) -> Result<Option<File>> {
+    let Some(meta) = info(path)? else {
+        return Ok(None);
+    };
+    let matches = |m: &Metadata| m.is_file() && !linked(m) && m.len() == total;
+    ensure!(matches(&meta), crate::ExistingFileMismatch);
+    let file = regular_options().open(path)?;
+    ensure!(matches(&file.metadata()?), crate::ExistingFileMismatch);
+    Ok(Some(file))
+}
+
+fn identity(file: &File) -> Result<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = file.metadata()?;
+        Ok((meta.dev(), meta.ino()))
+    }
+    #[cfg(windows)]
+    {
+        let meta = winapi_util::file::information(file)?;
+        Ok((meta.volume_serial_number(), meta.file_index()))
+    }
+}
+
+// The named file can be replaced while an open handle is being hashed.
+fn still_named(root: &Path, path: &Path, file: &File) -> Result<()> {
+    ensure!(check_parent(root, path)?, crate::ExistingFileMismatch);
+    let current =
+        existing_file(path, file.metadata()?.len())?.context(crate::ExistingFileMismatch)?;
+    ensure!(
+        identity(file)? == identity(&current)?,
+        crate::ExistingFileMismatch
+    );
+    Ok(())
+}
+
+enum PartAccess {
+    Inspect,
+    Resume,
+    Create,
+}
+
+fn private_file(path: &Path, access: PartAccess) -> Result<File> {
+    if let Some(meta) = info(path)? {
+        ensure!(meta.is_file() && !linked(&meta), "Unsafe partial download.");
+    }
+    let write = !matches!(access, PartAccess::Inspect);
+    let file = regular_options()
+        .write(write)
+        .create(matches!(access, PartAccess::Create))
+        .truncate(false)
+        .open(path)?;
     if write {
         file.try_lock()
-            .context("This download is already in use.")?;
+    } else {
+        file.try_lock_shared()
     }
+    .context("This download is already in use.")?;
     let meta = file.metadata()?;
-    #[cfg(unix)]
-    let links = std::os::unix::fs::MetadataExt::nlink(&meta);
-    #[cfg(windows)]
-    let links = winapi_util::file::information(&file)?.number_of_links();
     ensure!(
-        meta.is_file() && !linked(&meta) && links == 1,
+        meta.is_file() && !linked(&meta) && !meta.permissions().readonly() && single_link(&file)?,
         "Unsafe partial download."
     );
     Ok(file)
 }
 
 pub(crate) fn partial(path: &Path) -> Result<File> {
-    private_file(path, true)
+    private_file(path, PartAccess::Create)
 }
 
 fn target<'a>(dest: &'a Path, total: u64, sha256: &str) -> Result<(&'a Path, String)> {
@@ -208,25 +264,107 @@ fn part_path(parent: &Path, digest: &str) -> PathBuf {
     parent.join(format!(".gauge-{digest}.part"))
 }
 
-/// Additional bytes on disk, never a transfer limit or proof of integrity.
-/// Only one file can count. A conflicting destination prevents resumption.
+enum LocalFile {
+    Missing,
+    Published(File),
+    Partial {
+        path: PathBuf,
+        file: File,
+        remaining: u64,
+    },
+}
+
+impl LocalFile {
+    fn space(&self, total: u64) -> u64 {
+        match self {
+            Self::Missing => total,
+            Self::Published(_) => 0,
+            Self::Partial { remaining, .. } => *remaining,
+        }
+    }
+}
+
+fn local_file(
+    root: &Path,
+    dest: &Path,
+    total: u64,
+    sha256: &str,
+    access: PartAccess,
+) -> Result<LocalFile> {
+    let (parent, digest) = target(dest, total, sha256)?;
+    if !check_parent(root, dest)? {
+        return Ok(LocalFile::Missing);
+    }
+    if let Some(file) = existing_file(dest, total)? {
+        return Ok(LocalFile::Published(file));
+    }
+    let path = part_path(parent, &digest);
+    if info(&path)?.is_none() {
+        return Ok(LocalFile::Missing);
+    }
+    let file = private_file(&path, access)?;
+    let remaining = total
+        .checked_sub(file.metadata()?.len())
+        .context("The partial download is too large. Check the storage folder.")?;
+    Ok(LocalFile::Partial {
+        path,
+        file,
+        remaining,
+    })
+}
+
+/// Conservative storage estimate for caches. Never a transfer limit.
 pub fn file_storage_bytes(root: &Path, dest: &Path, total: u64, sha256: &str) -> u64 {
-    let existing = || -> Option<u64> {
-        let (parent, digest) = target(dest, total, sha256).ok()?;
-        if !check_parent(root, dest).ok()? {
-            return None;
+    match local_file(root, dest, total, sha256, PartAccess::Inspect) {
+        Ok(LocalFile::Published(file)) if !single_link(&file).unwrap_or(false) => total,
+        Ok(local) => local.space(total),
+        Err(_) => total,
+    }
+}
+
+/// A model offer must distinguish missing bytes from an occupied destination.
+/// This checks metadata only. Existing files still need a hash before use.
+pub fn planned_file_bytes(root: &Path, dest: &Path, total: u64, sha256: &str) -> Result<u64> {
+    Ok(local_file(root, dest, total, sha256, PartAccess::Inspect)
+        .context(crate::ExistingFileMismatch)?
+        .space(total))
+}
+
+/// Under the worker lease, verify a local destination before any transfer.
+/// Publish a complete, verified private part. False means data is still missing.
+pub fn check_file_in(
+    root: &Path,
+    artifact: &Artifact,
+    dest: &Path,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64, u64),
+) -> Result<bool> {
+    check_cancel(cancel)?;
+    http::source(&artifact.url)?;
+    let local = local_file(
+        root,
+        dest,
+        artifact.bytes,
+        &artifact.sha256,
+        PartAccess::Resume,
+    )
+    .context(crate::ExistingFileMismatch)?;
+    let digest = artifact.sha256.to_ascii_lowercase();
+    match local {
+        LocalFile::Published(mut file) => {
+            verify_existing(&mut file, &digest, cancel, progress)?;
+            still_named(root, dest, &file)?;
         }
-        if info(dest).ok()?.is_some() {
-            let len = private_file(dest, false).ok()?.metadata().ok()?.len();
-            return (len == total).then_some(len);
+        LocalFile::Partial {
+            path,
+            file,
+            remaining: 0,
+        } => {
+            publish(root, file, path, dest, &digest, cancel, progress)?;
         }
-        let part = part_path(parent, &digest);
-        let file = private_file(&part, false).ok()?;
-        file.try_lock_shared().ok()?;
-        let meta = file.metadata().ok()?;
-        (!meta.permissions().readonly() && meta.len() <= total).then_some(meta.len())
-    };
-    total - existing().unwrap_or(0)
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 /// Acquire inside the app root. Refuse links in intermediate directories,
@@ -269,15 +407,8 @@ fn download(
     http::source(&artifact.url)?;
     owned_dir(parent)?;
     let part = part_path(parent, &digest);
-    if let Some(meta) = info(dest)? {
-        ensure!(
-            meta.is_file()
-                && !linked(&meta)
-                && meta.len() == total
-                && hash_file(dest, cancel, progress)? == digest,
-            crate::ExistingFileMismatch
-        );
-        return Ok(());
+    if let Some(mut file) = existing_file(dest, total)? {
+        return verify_existing(&mut file, &digest, cancel, progress);
     }
 
     let mut file = partial(&part)?;
@@ -323,9 +454,34 @@ fn download(
         ensure!(done == total, crate::TransferError::Interrupted);
     }
 
+    publish(parent, file, part, dest, &digest, cancel, &|_, _| {})
+}
+
+fn verify_existing(
+    file: &mut File,
+    digest: &str,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64, u64),
+) -> Result<()> {
+    let actual = hash(file, cancel, progress)?;
+    ensure!(format!("{actual:x}") == digest, crate::ExistingFileMismatch);
+    Ok(())
+}
+
+fn publish(
+    root: &Path,
+    mut file: File,
+    part: PathBuf,
+    dest: &Path,
+    digest: &str,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64, u64),
+) -> Result<()> {
     // Verify the bytes on disk, including any prefix from a previous process.
     file.sync_all()?;
-    let actual = hash(&mut file, cancel, &|_, _| {})?;
+    let actual = hash(&mut file, cancel, progress)?;
+    still_named(root, &part, &file)?;
+    ensure!(single_link(&file)?, crate::ExistingFileMismatch);
     if format!("{actual:x}") != digest {
         file.set_len(0)?;
         bail!(crate::TransferError::Corrupt);
