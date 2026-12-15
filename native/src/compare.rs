@@ -6,6 +6,10 @@ mod conditions;
 mod protocol;
 mod recipe;
 
+use crate::history::{
+    History,
+    studies::{self, Receipt},
+};
 use crate::{
     catalog::Catalog,
     library::{self, Library},
@@ -15,11 +19,11 @@ use crate::{
 };
 use adapter::Adapter;
 use anyhow::{Context, Result, ensure};
-use conditions::{Block, admit, match_host};
+pub use conditions::Block;
+use conditions::{admit, match_host};
 use gauge_runner::{Event, Launch, select_device, start_study};
 use recipe::{Pick, Recipe};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     fs::{self, OpenOptions},
@@ -156,21 +160,27 @@ impl Study<'_> {
         }
         process::check_cancel()?;
         adapter.invoke(None, request("pack"), 120, || Ok(()))?;
-        let report = folder.join("coding.json");
-        ensure!(
-            report.metadata()?.len() <= 16 * 1024 * 1024,
-            "The coding report exceeds 16 MiB."
-        );
-        let content = fs::read(&report)?;
-        let digest = format!("{:x}", Sha256::digest(&content));
-        let stamp = json!({
-            "schema":"gauge.coding-host.v1","sha256":digest,
-            "machine":host, "backend":h.setup.backend,"gpu":h.setup.gpu,"build":h.setup.runtime_id,
-            "device":device,"threads":self.recipe.threads,"blocks":blocks,
-            "workingSetMiB":self.options.working_set_mib,"protocol":adapter.protocol,
-        });
+        let (study, digest) = studies::read(&folder.join("coding.json"), self.catalog)?;
+        self.recipe.confirm(&study, &blocks, &device)?;
+        let stamp = Receipt {
+            schema: "gauge.coding-host.v1".into(),
+            sha256: digest,
+            machine: host.clone(),
+            backend: h.setup.backend.clone(),
+            gpu: h.setup.gpu.clone(),
+            build: h.setup.runtime_id.clone(),
+            device,
+            threads: self.recipe.threads,
+            blocks,
+            working_set_mib: self.options.working_set_mib,
+            protocol: adapter.protocol.clone(),
+        };
         save(folder, "conditions.json", &stamp)?;
-        Ok(json!({"attempts":self.recipe.attempts(),"sha256":digest,"complete":true}))
+        process::check_cancel()?;
+        History::open(self.root)?.save_study(&study, Some(&stamp))?;
+        Ok(
+            json!({"id":study.id,"attempts":self.recipe.attempts(),"sha256":stamp.sha256,"complete":true}),
+        )
     }
 
     fn block(

@@ -121,6 +121,50 @@ impl Recipe {
         Ok((h, lib))
     }
 
+    /// The final report must account for this controller's exact sessions.
+    /// A different internally valid study cannot inherit the local receipt.
+    pub fn confirm(
+        &self,
+        study: &crate::coding::Study,
+        blocks: &[super::Block],
+        device: &str,
+    ) -> Result<()> {
+        ensure!(
+            study.context == self.context
+                && study.arguments == self.flags(device)
+                && study.tasks.iter().map(|t| &t.id).eq(&self.tasks)
+                && study.rounds == self.rounds
+                && study.rows.len() == self.models.len() * self.clients.len()
+                && blocks.len() == self.models.len() * self.rounds as usize,
+            "The coding report describes a different study."
+        );
+        for ((round, pick), block) in self.order().zip(blocks) {
+            ensure!(
+                round == block.round && pick.id == block.id && block.samples >= 2,
+                "Incomplete machine readings."
+            );
+            for client in &self.clients {
+                let row = study
+                    .rows
+                    .iter()
+                    .find(|r| r.model_id == pick.id && r.client.id == *client)
+                    .context("Missing study setup.")?;
+                ensure!(
+                    row.layers == pick.gpu_layers && row.cpu_experts == pick.cpu_experts,
+                    "The recorded setup differs from the verified launch."
+                );
+                for outcome in row.outcomes.iter().filter(|o| o.round == round) {
+                    ensure!(
+                        outcome.at >= block.started_at
+                            && outcome.at.saturating_add(outcome.wall_ms) <= block.ended_at,
+                        "An attempt is outside its recorded server session."
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn flags(&self, device: &str) -> Vec<String> {
         let mut values: Vec<String> = vec![
             "-fa",

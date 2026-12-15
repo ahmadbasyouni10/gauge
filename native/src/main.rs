@@ -29,6 +29,13 @@ struct Cli {
 enum Command {
     /// Compare installed models with isolated coding clients on Linux or Windows with WSL.
     Compare(gauge_local::compare::Options),
+    /// List coding studies, open one, or import a report as unverified evidence.
+    Studies {
+        #[arg(long, conflicts_with = "import")]
+        id: Option<String>,
+        #[arg(long)]
+        import: Option<PathBuf>,
+    },
     /// Choose a model from available memory, installed weights and local evidence.
     Recommend {
         #[arg(long)]
@@ -198,6 +205,22 @@ impl Workload {
 fn execute(command: Command) -> Result<Value> {
     match command {
         Command::Compare(options) => gauge_local::compare::compare(options),
+        Command::Studies { id, import } => {
+            let root = gauge_local::library::app_dir()?;
+            let db = gauge_local::history::History::open(&root)?;
+            if let Some(file) = import {
+                return Ok(serde_json::to_value(db.import_study(
+                    &file,
+                    &gauge_local::catalog::Catalog::bundled()?,
+                )?)?);
+            }
+            if let Some(id) = id {
+                return Ok(serde_json::to_value(
+                    db.study(&id)?.context("No study with this ID.")?,
+                )?);
+            }
+            Ok(serde_json::to_value(db.studies()?)?)
+        }
         Command::Recommend {
             model,
             layers,

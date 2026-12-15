@@ -85,7 +85,7 @@ pub(super) fn match_host(first: &Machine, m: &Machine, setup: &Setup) -> Result<
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Block {
+pub struct Block {
     pub id: String,
     pub round: u32,
     pub started_at: u64,

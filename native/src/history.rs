@@ -104,6 +104,7 @@ impl Run {
 }
 
 pub struct History(Connection);
+pub mod studies;
 
 #[derive(Serialize, Debug, Default)]
 pub struct Imported {
@@ -128,7 +129,12 @@ impl History {
                 measurement_id TEXT PRIMARY KEY REFERENCES measurements(id) ON DELETE CASCADE,
                 payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS links (folder TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+            CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS studies (
+                id TEXT PRIMARY KEY, recorded_at INTEGER NOT NULL,
+                local INTEGER NOT NULL CHECK(local IN (0,1)), tasks INTEGER NOT NULL,
+                attempts INTEGER NOT NULL, checksum TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS studies_newest ON studies(recorded_at DESC);",
         )?;
         Ok(Self(db))
     }
