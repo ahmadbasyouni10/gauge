@@ -330,7 +330,7 @@ pub(crate) fn choose(
 ) -> Result<Home> {
     choices.validate(cat)?;
     let windows = prerequisites::Windows::inspect(&machine);
-    let linux = prerequisites::linux(&machine);
+    let linux = prerequisites::linux(&machine, choices);
     let plans = proposals(&machine, cat, lib, choices, &windows, linux);
     select(machine, cat, history, choices, plans)
 }
@@ -341,7 +341,7 @@ fn proposals(
     lib: &Library,
     choices: &Choices,
     windows: &prerequisites::Windows,
-    linux: Option<&'static str>,
+    linux: Option<prerequisites::LinuxLibrary>,
 ) -> Vec<Setup> {
     let mut runtimes = HashMap::new();
     // A working GPU stays available. At zero layers prefer a complete
@@ -431,9 +431,7 @@ fn proposals(
             setup.resumable_bytes = setup.model_bytes.saturating_sub(model_space);
             setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
-            if let Some(name) = linux {
-                // Explicit mapped-expert runs can override memory limits.
-                // They still need the same system libraries.
+            if let Some(name) = linux.and_then(|lib| lib.missing(&setup)) {
                 setup.blocked = Some(name.into());
             } else if let Some(reason) = windows.missing(&setup, machine) {
                 setup.blocked.get_or_insert_with(|| reason.into());

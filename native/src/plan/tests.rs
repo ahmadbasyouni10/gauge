@@ -300,7 +300,7 @@ fn missing_linux_libraries_take_priority_over_memory_on_cpu_and_cuda() {
                 &lib,
                 &opts,
                 &Default::default(),
-                Some("libgomp.so.1"),
+                Some(prerequisites::LinuxLibrary::Common("libgomp.so.1")),
             );
             let h = select(m.clone(), &cat, vec![], &opts, plans).unwrap();
             assert_eq!(h.setup.backend, backend);
@@ -313,6 +313,73 @@ fn missing_linux_libraries_take_priority_over_memory_on_cpu_and_cuda() {
             }
         }
     }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn linux_gpu_library_blocks_only_the_affected_proposals() {
+    use prerequisites::LinuxLibrary::{Cuda, Vulkan};
+    let dir = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let library = Library::from_dirs(dir.path(), vec![], &[], &cat);
+    let quote = |m: &Machine, layers, missing| {
+        let choices = Choices {
+            selected: Some("q35-9".into()),
+            layers,
+            ..Choices::default()
+        };
+        let plans = proposals(
+            m,
+            &cat,
+            &library,
+            &choices,
+            &Default::default(),
+            Some(missing),
+        );
+        select(m.clone(), &cat, vec![], &choices, plans)
+            .unwrap()
+            .setup
+    };
+    for (backend, missing, other, name) in [
+        ("cuda", Cuda, Vulkan, "libcuda.so.1"),
+        ("vulkan", Vulkan, Cuda, "libvulkan.so.1"),
+    ] {
+        let mut m = desktop();
+        m.gpus[0].backend = backend.into();
+        let gpu = quote(&m, None, missing);
+        assert_eq!(gpu.backend, backend);
+        assert_eq!(gpu.blocked.as_deref(), Some(name));
+        assert_eq!(quote(&m, Some(1), missing).blocked.as_deref(), Some(name));
+        assert_eq!(quote(&m, None, other).blocked, None);
+        let cpu = quote(&m, Some(0), missing);
+        assert_eq!(cpu.backend, "cpu");
+        assert_eq!(cpu.model.id, gpu.model.id);
+        assert_eq!(cpu.blocked, None);
+        assert_eq!(
+            cpu.runtime_bytes,
+            runtime_plan(dir.path(), "cpu").unwrap().bytes
+        );
+        assert_ne!(cpu.runtime_id, gpu.runtime_id);
+        m.disk_available = Some(0);
+        assert_eq!(quote(&m, None, missing).blocked.as_deref(), Some("disk"));
+        m.disk_available = None;
+        assert_eq!(
+            quote(&m, None, missing).blocked.as_deref(),
+            Some("diskUnknown")
+        );
+        m.disk_available = Some(128 * GIB);
+        m.ram_available = Some(0);
+        assert_eq!(quote(&m, None, missing).blocked.as_deref(), Some(name));
+    }
+
+    let path = library.paths(cat.get("q35-9").unwrap()).remove(0);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"short").unwrap();
+    assert_eq!(
+        quote(&desktop(), None, Cuda).blocked.as_deref(),
+        Some("modelCopy")
+    );
+    assert_eq!(std::fs::read(path).unwrap(), b"short");
 }
 
 #[test]
