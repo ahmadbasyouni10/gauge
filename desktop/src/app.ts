@@ -111,16 +111,35 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   panel.readings(h.machine, h.setup)
 }
 
+// Describe the resolved offer, never the one a late reply tried to replace.
+// When opening chat comes first, the duration belongs to the separate retest.
+function announceOffer(h: Home) {
+  const primary = root.querySelector<HTMLButtonElement>('.decision .primary')!
+  const test = root.querySelector('#offer-test')?.textContent
+  const detail = primary.dataset.action === 'test' ? test :
+    primary.dataset.action === 'chat' || primary.dataset.action === 'harnesses'
+      ? `${root.querySelector('#offer-answers')!.textContent} Retest. ${test}`
+      : test ? `Retest. ${test}` : `${testName(h.choices.level)}. No test is ready.`
+  const {title, quant} = h.setup.model
+  announce.textContent = `Recommendation updated. ${title}, ${quant}. ${primary.textContent}. ${detail}`
+}
+
 // Quoting replaces Home and its header. Respect a Tab press made while Rust was reading the machine.
 function focusAfterOffer(fallback: string): string {
   const el = document.activeElement
   if (!(el instanceof HTMLElement) || !(root.contains(el) || top.contains(el))) return fallback
   if (el.id === 'task') return '#task'
   if (!el.dataset.action || el.matches(':disabled')) return fallback
-  return ['action','value','id'].map(key => {
+  return el.localName + ['action','value','id'].map(key => {
     const value = el.dataset[key]
     return value === undefined ? '' : `[data-${key}="${CSS.escape(value)}"]`
   }).join('')
+}
+
+function restoreOfferFocus(selector: string, fallback: string) {
+  const target = top.querySelector<HTMLElement>(selector) ?? root.querySelector<HTMLElement>(selector)
+    ?? (fallback ? root.querySelector<HTMLElement>(fallback) : null) ?? root
+  target.focus()
 }
 
 function fileChanged() {
@@ -208,11 +227,9 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
       }))
     }
     if (focus && restoreFocus) {
-      const target = top.querySelector<HTMLElement>(focus) ?? root.querySelector<HTMLElement>(focus)
-        ?? root.querySelector<HTMLElement>(restoreFocus) ?? root
-      target.focus({preventScroll:true})
-      announce.textContent = `Recommendation updated. ${h.setup.model.title}. ${testName(h.choices.level)}.`
+      restoreOfferFocus(focus,restoreFocus)
     }
+    if (restoreFocus || reviewed) announceOffer(h)
   } catch (e) {
     if (turn === epoch) fail(e, true)
     if (turn === 1 && window.__TAURI__) void api.rendered(false, false, 'profile')
@@ -397,12 +414,13 @@ async function sampleCurrentView() {
         const changed = revisedBlock(snapshot, machine)
         if (changed) {
           // Withdraw an outdated offer without switching to a different file.
-          const focus = root.querySelector('.decision')?.contains(document.activeElement)
+          const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
+          const focus = focusAfterOffer(fallback)
           home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
           show('home', recommendation(home), false, true)
           panel = instrumentPanel(snapshot.machine)
           announce.textContent = root.querySelector('.reason')!.textContent
-          if (focus) root.querySelector<HTMLElement>('.decision .primary')?.focus({preventScroll:true})
+          if (focus) restoreOfferFocus(focus,fallback)
         }
         panel?.pause(false)
         panel?.readings(machine,snapshot.setup)
@@ -533,7 +551,9 @@ async function poll(turn: number, job: Job) {
       case 'ready':
         if (view !== 'chat') {
           show('chat', chat(home))
-          root.querySelector('textarea')?.focus()
+          const draft = root.querySelector('textarea')!
+          draft.focus()
+          keepDraftVisible(draft)
         } else {
           chatConnection(true)
           if (state.replyId === turn) reply(state.output, true, state.truncated)
@@ -588,6 +608,7 @@ function chatConnection(connected: boolean, stopping = false, expiring = false) 
   const field = form.querySelector('textarea')!
   field.readOnly = !connected || stopping
   checkDraft(field)
+  keepDraftVisible(field)
   if (stopping) {
     const bar = root.querySelector<HTMLElement>('.chat-bar')!
     bar.querySelector('p')!.textContent = 'Stopping · Your messages stay here to copy.'
@@ -694,6 +715,15 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
   }
 }
 
+// A warning can push the focused draft below a short window. Leave the
+// conversation in place if the reader has moved to the log or Stop.
+function keepDraftVisible(field: HTMLTextAreaElement) {
+  const notes = [...root.querySelectorAll('#chat-status:not([hidden]), #draft-warning:not([hidden])')]
+  if (notes.length) field.setAttribute('aria-describedby',notes.map(note=>note.id).join(' '))
+  else field.removeAttribute('aria-describedby')
+  if (document.activeElement === field) field.form!.scrollIntoView({block:'nearest'})
+}
+
 function draftWarning(field: HTMLTextAreaElement, problem: string, overLimit = false) {
   const note = field.form!.querySelector<HTMLElement>('#draft-warning')!
   if (note.textContent === problem) return
@@ -703,13 +733,9 @@ function draftWarning(field: HTMLTextAreaElement, problem: string, overLimit = f
   if (announce.textContent !== alert) announce.textContent = alert
   if (note.hidden === !problem) return
   note.hidden = !problem
-  if (problem) {
-    field.setAttribute('aria-invalid','true')
-    field.setAttribute('aria-describedby',note.id)
-  } else {
-    field.removeAttribute('aria-invalid')
-    field.removeAttribute('aria-describedby')
-  }
+  if (problem) field.setAttribute('aria-invalid','true')
+  else field.removeAttribute('aria-invalid')
+  keepDraftVisible(field)
 }
 
 function checkDraft(field: HTMLTextAreaElement) {

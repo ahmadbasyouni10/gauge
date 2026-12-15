@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { checked, fixture, holdNextReply, open } from './browser.mjs'
+
+// The browser computes the accessible description, including text referenced
+// by ID. A matching string elsewhere in the document is insufficient.
+async function accessible(page, role, name) {
+  const session = await page.context().newCDPSession(page)
+  try {
+    const {nodes} = await session.send('Accessibility.getFullAXTree')
+    const node = nodes.find(n => !n.ignored && n.role.value === role && n.name?.value === name)
+    assert.ok(node, `Missing ${role} “${name}”`)
+    return {
+      description: node.description?.value,
+      ...Object.fromEntries(node.properties.map(p => [p.name,p.value.value])),
+    }
+  } finally { await session.detach() }
+}
+
+async function tabTo(page, selector, key = 'Tab') {
+  for (let i = 0; i < 20; ++i) {
+    if (await page.evaluate(s => document.activeElement.matches(s),selector)) return
+    await page.keyboard.press(key)
+  }
+  assert.fail(`Could not reach ${selector} by ${key}`)
+}
+
+test('Tab to download identifies the exact file, cost and job. Escape returns from setup',async t=>{
+  const data = fixture()
+  data.history = []
+  Object.assign(data.setup,{last:null,installed:false,modelBytes:data.setup.model.files[0].bytes})
+  const {page,close} = await open(browser,{data})
+  t.after(close)
+  await page.setViewportSize({width:320,height:410})
+  await tabTo(page,'[data-action=test]')
+  const download = await accessible(page,'button','Download & test')
+  assert.equal(download.focused,true)
+  assert.match(download.description,/Qwen3.5 9B Q4_K_M Quick chat test, 3 checks.*5.3\sGiB download.*Allow 1 min after download/)
+  assert.equal((await accessible(page,'heading','Qwen3.5 9B')).description,'Q4_K_M')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  assert.equal((await accessible(page,'dialog','Setup details')).modal,true)
+  assert.equal((await accessible(page,'heading','Setup details')).focused,true)
+  await page.keyboard.press('Escape')
+  assert.equal((await accessible(page,'button','Setup details')).focused,true)
+  assert.ok(await page.evaluate(()=>!window.commands.some(c=>c.name==='start')))
+})
+
+test('a later choice announces its own file and retest. Chat retains the earlier failed questions',async t=>{
+  const data = fixture()
+  const pass = {...checked(),id:'arithmetic',checkLevel:'math'}
+  const failed = checked('cooked','deep')
+  data.chatFailureId = failed.id
+  data.history = [pass,failed]
+  Object.assign(data.setup,{last:pass,checkRunId:pass.id,localCopyBytes:1024**3})
+  const {page,action,close} = await open(browser,{data})
+  t.after(close)
+  await tabTo(page,'#task')
+  const pending = await holdNextReply(page,'home')
+  await page.keyboard.press('ArrowDown')
+  await pending.wait()
+  assert.ok(await action('test').isDisabled())
+  assert.match(await page.locator('#announce').textContent(),/Checking JSON extraction/)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.locator('.test-cost.retest').waitFor()
+  await pending.release()
+  const announcement = await page.locator('#announce').textContent()
+  assert.match(announcement,/Qwen3.5 9B, Q4_K_M.*Try arithmetic in chat.*Retest.*Arithmetic test.*temporary local copy.*Allow/)
+  assert.doesNotMatch(announcement,/JSON extraction test/)
+  const chat = await accessible(page,'button','Try arithmetic in chat')
+  assert.match(chat.description,/Qwen3.5 9B Q4_K_M Arithmetic test.*passed.*Deep chat test failed.*Follow instructions.*temporary local copy/)
+  assert.doesNotMatch(chat.description,/Retest|Allow|\d+ min/)
+  const repeat = await accessible(page,'button','Retest · 3 checks')
+  assert.match(repeat.description,/Qwen3.5 9B Q4_K_M Arithmetic test.*temporary local copy.*Allow/)
+  assert.ok(await page.evaluate(()=>document.activeElement.id==='task' && !window.commands.some(c=>c.name==='start')))
+})
+
+test('a missing reading withdraws the action without losing the focused preference',async t=>{
+  const {page,action,close} = await open(browser,{manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:320,height:410})
+  await tabTo(page,'[data-value=quality]')
+  await page.evaluate(()=>Object.assign(window.data.machine.gpus[0],{free:null,used:null,temperature:null}))
+  await page.clock.runFor(2100)
+  assert.equal(await action('test').count(),0)
+  assert.equal(await action('chat').count(),0)
+  assert.equal((await accessible(page,'button','Quality')).focused,true)
+  assert.match(await page.locator('.instrument').ariaSnapshot(),/Reading unavailable[\s\S]*No sensor/)
+  await page.keyboard.press('Tab')
+  assert.equal((await accessible(page,'button','Quiet')).focused,true)
+})
+
+test('the focused draft stays visible and selectable when contact is lost at high zoom',async t=>{
+  const {page,close} = await open(browser,{manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:610,height:410})
+  await tabTo(page,'[data-action=chat]')
+  await page.keyboard.press('Enter')
+  await page.locator('textarea:focus').waitFor()
+  const draft = 'x'.repeat(4001)+' τέλος'
+  await page.keyboard.insertText(draft)
+  await page.evaluate(()=>{window.disconnected=true})
+  await page.clock.runFor(2100)
+  const message = await accessible(page,'textbox','Message')
+  assert.ok(message.focused && message.readonly)
+  assert.match(message.description,/Reconnecting.*Remove 7 characters/)
+  assert.ok((await accessible(page,'button','Send message')).disabled)
+  assert.ok(await page.evaluate(()=>['.chat-status','#draft-warning','textarea','#compose button'].every(selector=>{
+    const box = document.querySelector(selector).getBoundingClientRect()
+    return box.top>=0 && box.bottom<=innerHeight && box.left>=0 && box.right<=innerWidth
+  })))
+  // Intercept the trusted copy gesture before it can change the user's clipboard.
+  await page.evaluate(()=>document.addEventListener('copy',event=>{
+    const field = event.target
+    if (event.isTrusted && !event.defaultPrevented) window.selectedText = field.value.slice(field.selectionStart,field.selectionEnd)
+    event.preventDefault()
+  },{once:true}))
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+c')
+  assert.equal(await page.evaluate(()=>window.selectedText),draft)
+  await page.keyboard.press('Enter')
+  await tabTo(page,'[data-action=cancel]','Shift+Tab')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.locator('#compose,#messages').count(),0)
+  assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>['send','stop'].includes(c.name)).map(c=>c.name)),['stop'])
+  await page.evaluate(()=>{window.disconnected=false})
+  await page.clock.runFor(2100)
+  assert.equal(await page.locator('.decision').count(),1)
+})

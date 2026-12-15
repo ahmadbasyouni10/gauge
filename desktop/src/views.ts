@@ -165,12 +165,28 @@ export function recommendation(h: Home, repeat?:string): string {
   const deeper = chat && s.failedChecks && proof?.checkLevel && tests[proof.checkLevel].count > tests[level].count
     ? proof.checkLevel : undefined
   const engineCost = engineOnly && !s.localCopyBytes ?
-    `<p class="engine-cost">Model already on disk. Download up to ${allowance(s.runtimeBytes)} for llama.cpp.</p>` : ''
+    `Model already on disk. Download up to ${allowance(s.runtimeBytes)} for llama.cpp.` : ''
+  const duration = estimate(s,level,h.machine,proof).short + (download ? ' after download' : '')
+  const fileCost = transfer(s)
+  // Keep the price of a test separate from opening a conversation. A temporary
+  // copy applies to both actions, but only the test has a time estimate.
+  const testDetail = `${testName(level)}, ${tests[level].count} checks. ${engineCost || fileCost + '.'} ${duration}.`
+  const answer = proof?.checkLevel && (chat ? isChat(proof.checkLevel) : proof.checkLevel === level)
+    ? `${testName(proof.checkLevel)}${s.failedChecks ? ' failed' : ''}. ${summary(proof)}`
+    : s.failedChecks ? 'This setup failed an answer check.' : `No matching answer checks for ${job}.`
+  const missed = otherFailure && otherFailure.checkLevel && otherFailure.id !== proof?.id
+    ? ` The ${testName(otherFailure.checkLevel)} failed. ${summary(otherFailure)}` : ''
+  const answerDetail = answer + missed + (s.localCopyBytes && level !== 'tools' ? ` ${fileCost}.` : '')
+  const describe = (detail: 'test' | 'answers' | 'reason') => {
+    const loads = detail === 'test' || (detail === 'answers' && level !== 'tools')
+    return `aria-describedby="offer-file offer-precision offer-${detail}${loads && warning && !exhausted ? ' offer-load' : ''}"`
+  }
   const depth = `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} ${tested ? `· ${tests[level].count} checks` : 'test'} ${icon('down')}</button>`
-  const cost = `${engineCost}<div class="test-cost${tested ? ' retest' : ''}">
-    ${tested ? `<button class="link" data-action="test">${chat ? 'Retest' : 'Retest · 3 checks'}</button>` : engineCost ? '' : `<span>${transfer(s)}</span>`}
+  const cost = `<span hidden id="offer-test">${esc(testDetail)}</span>
+    ${engineCost ? `<p class="engine-cost">${engineCost}</p>` : ''}<div class="test-cost${tested ? ' retest' : ''}">
+    ${tested ? `<button class="link" data-action="test" ${describe('test')}>${chat ? 'Retest' : 'Retest · 3 checks'}</button>` : engineCost ? '' : `<span>${fileCost}</span>`}
     ${chat ? depth : tested ? '' : '<span>3 checks</span>'}
-    <span>${estimate(s,level,h.machine,proof).short}${download ? ' after download' : ''}</span>
+    <span>${duration}</span>
   </div>`
   const repeated = h.projection?.files?.some(f => f.title === s.model.title && f.quant !== s.model.quant) ||
     h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)
@@ -211,21 +227,24 @@ export function recommendation(h: Home, repeat?:string): string {
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
     ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']
   const retest = deeper && !repeat
-    ? `<button class="link" data-action="retest" data-value="${deeper}">Review ${tests[deeper].title} retest</button>`
+    ? `<button class="link" data-action="retest" data-value="${deeper}" aria-describedby="offer-file offer-precision">Review ${tests[deeper].title} retest</button>`
     : ''
   return `<section class="hero">
     <article class="decision">
       <p class="kicker">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
-      <h1>${exhausted ? 'Don’t bother' : esc(s.model.title)}</h1>
-      <p class="reason">${esc(explanation)}</p>
-      ${!error && !exhausted && warning ? `<p class="note load-note">${esc(warning)}</p>` : ''}
+      ${exhausted ? `<h1>Don’t bother</h1><span hidden id="offer-file">${esc(s.model.title)}</span>` :
+        `<h1 id="offer-file" aria-describedby="offer-precision">${esc(s.model.title)}</h1>`}
+      <span hidden id="offer-precision">${esc(s.model.quant)}</span>
+      ${canChat ? `<span hidden id="offer-answers">${esc(answerDetail)}</span>` : ''}
+      <p class="reason" id="offer-reason">${esc(explanation)}</p>
+      ${!error && !exhausted && warning ? `<p class="note load-note" id="offer-load">${esc(warning)}</p>` : ''}
       <div class="test">
         ${exhausted ? `<p class="note">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}</p>` : ''}
-        ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `<p>${transfer(s)}</p>` : ''}
+        ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `<p>${fileCost}</p>` : ''}
         <div class="actions${canChat && !tested ? ' has-chat' : ''}">
-          <button class="primary" data-action="${main[0]}">${main[1]}</button>
-          ${!error && retest ? retest : exhausted ? `<button class="link" data-action="test">${download ? downloadAction : 'Test again'}</button>` : !tested && canChat && level !== 'tools' ? `<button class="link" data-action="chat">${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''}
-          <button class="link" data-action="setup">Setup details ${icon('next')}</button>
+          <button class="primary" data-action="${main[0]}" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}</button>
+          ${!error && retest ? retest : exhausted ? `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : 'Test again'}</button>` : !tested && canChat && level !== 'tools' ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''}
+          <button class="link" data-action="setup" aria-haspopup="dialog" aria-describedby="offer-file offer-precision">Setup details ${icon('next')}</button>
         </div>
         ${local ? reviewLink(local,s.model.title) : ''}
         ${tested ? cost : ''}
@@ -354,7 +373,7 @@ export function chat(h: Home) {
     <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Clears 10 min after opening or the last reply, even while typing.</p></div>
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">${hint}</p></div>
-    <p class="chat-status note" role="status" hidden></p>
+    <p class="chat-status note" role="status" id="chat-status" hidden></p>
     <form id="compose"><span id="draft-warning" class="note" hidden></span>
     <textarea rows="2" aria-label="Message" placeholder="Message this model"></textarea>
     <button class="primary" aria-label="Send message" type="submit" disabled>${icon('arrow')}</button></form>
