@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JFIO3cO/b2b59tp/NxWDyPi9be0XiknI09uKrICBn/E='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ur1dm3/QKsZ/jTWQjx+ZC1XE3SZHuk8QRQ7iySMKuuI='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -601,8 +601,8 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 118,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(repair && !error ? 'Gauge will install a separate copy of the engine and leave the original untouched.' : explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+              "line": 121,
+              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
             }
           },
           {
@@ -771,8 +771,8 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 118,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(repair && !error ? 'Gauge will install a separate copy of the engine and leave the original untouched.' : explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+              "line": 121,
+              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? ['chat','Open chat'] : ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : cost}\n        \u003cdiv class=\"actions${canChat ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
             }
           },
           {
@@ -840,7 +840,7 @@ const book = {
       "why": "Concurrent inference can distort both measurements. A lock in a single browser tab would miss the CLI.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 586,
+        "line": 588,
         "code": "    let lock = lease(root)?;\n    p.check()?;\n    // Pin the chosen file. A preference change must never authorize a different download.\n    let mut choices = offer.choices.clone();\n    choices.selected = Some(offer.model.clone());\n    let (h, library) = plan::build_with_lease(root, &choices, Some(&lock))?;\n    p.check()?;\n    offer.check(&h)?;"
       },
       "note": "The worker reclaims its own interrupted copies under this lock, pins the file and checks a fresh plan against the offer."
@@ -937,7 +937,7 @@ const book = {
             "text": "A model can span several files. If the last one already on disk has the wrong contents, finding that before fetching the first can save a large transfer. Gauge checks every complete part first.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 536,
+              "line": 538,
               "code": "            if check_file_in(&lib.root, &asset, path, cancel, &|_, _| {\n                p.stage(Stage::Verify, None)\n            })\n            .map_err(model_error)?\n            {\n                verified.hold(path, asset.bytes)?;\n                before += asset.bytes;\n            } else {\n                missing.push((asset, path));\n            }\n        }\n        let dir = engine(lib, s, p, cancel)?;\n        for (asset, path) in missing {"
             }
           },
@@ -959,7 +959,7 @@ const book = {
       "why": "The release check covers the expected set of files and their contents. A familiar executable name is insufficient.",
       "snippet": {
         "file": "native/acquire/src/runtime.rs",
-        "line": 363,
+        "line": 345,
         "code": "        let mut contents = Sha256::new();\n        for path in files {\n            check_cancel(cancel)?;\n            contents.update(hash(&mut File::open(path)?, cancel, &|_, _| {})?);\n        }\n        check_cancel(cancel)?;\n        ensure!(\n            format!(\"{:x}\", contents.finalize()) == bundle.files,\n            \"Runtime SHA-256 mismatch.\""
       },
       "note": "Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.",
@@ -1000,7 +1000,7 @@ const book = {
       "why": "A game launched during verification could have claimed the memory reserved for the test.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 611,
+        "line": 613,
         "code": "    let m = gauge_sensors::preflight(root);\n    let sampled_at = Instant::now();\n    p.observe(&m);\n    offer.check_activity(&m)?;\n    let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));\n    ensure!(\n        check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,"
       },
       "note": "A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes."
@@ -1065,7 +1065,7 @@ const book = {
       "why": "Holding the prompt and generation settings fixed makes a repeat easier to interpret. Different tokenizers may still break the text into different pieces.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 723,
+        "line": 725,
         "code": "    let answer = server.stream(\n        json!({\n            \"messages\": [{\"role\":\"user\", \"content\":WRITING_PROMPT}],\n            \"temperature\":0, \"seed\":123, \"max_tokens\":crate::verdict::OUTPUT, \"cache_prompt\":false,\n            \"timings_per_token\": recorder.is_some()\n        }),"
       },
       "note": "The message goes to local llama.cpp. Gauge needs one 128-token reply with no prior tokens for a passing chat test."
@@ -1113,7 +1113,7 @@ const book = {
             "text": "The final sample uses whole-machine counters. Finishing the recording consumes the arrival times before the first answer check.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 744,
+              "line": 746,
               "code": "    let after = gauge_sensors::sample(root);\n    p.observe(&after);\n    p.check()?;\n    let trace = recorder\n        .zip(answer.arrivals)\n        .and_then(|(r, times)| r.finish(times, &after, &machine.apps));"
             }
           }
@@ -1127,7 +1127,7 @@ const book = {
       "why": "A fluent paragraph about bicycles says little about following an instruction or returning valid JSON.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 661,
+        "line": 663,
         "code": "        let level = choices.level;\n        let started = Instant::now();\n        run.checks = crate::checks::run(\n            &mut server,\n            level,\n            h.setup.context,\n            &p.cancelled,\n            &|done, total| {\n                p.stage(Stage::Check, Some(done as f64 / total as f64));\n            },\n        )"
       },
       "note": "A wrong answer counts as a miss. A broken stream or cancellation ends the job without a partial score.",
@@ -1146,7 +1146,7 @@ const book = {
             "text": "The window turns the fraction back into a count for the selected level.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 179,
+              "line": 182,
               "code": "export function progress(h: Home, job: Status): string {\n  const fraction = job.fraction ?? 0\n  const count = tests[h.choices.level].count\n  if (job.stage === 'check') return `${Math.round(fraction * count)} of ${count} answers checked`"
             }
           }
@@ -1229,8 +1229,8 @@ const book = {
     },
     {
       "id": "verdict",
-      "title": "Stop after two misses",
-      "what": "Gauge attempts at least the three Quick questions. After that, a second miss stops further checks. This Deep test stops at three.",
+      "title": "Count the missed answers",
+      "what": "Gauge attempts at least the three Quick questions. Once it has three answers, two or more misses stop further checks. This Deep test stops at three.",
       "why": "Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.",
       "snippet": {
         "file": "native/src/checks.rs",
@@ -1266,7 +1266,7 @@ const book = {
       "what": "The synthetic Deep test earns Cooked. A wrong answer still counts when the worker deliberately stops early.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 675,
+        "line": 677,
         "code": "        run.check_ms = Some(started.elapsed().as_millis() as u64);\n        run.check_level = Some(level);\n        run.grade();"
       },
       "why": "A fast model can return invalid JSON. A correct answer can take too long. Each problem calls for a different fix.",
@@ -1320,7 +1320,7 @@ const book = {
       "why": "The model need not occupy memory while you read. Opening chat starts a separate session.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 679,
+        "line": 681,
         "code": "    drop(server);\n    p.stage(Stage::Saving, None);\n    p.check()?;\n    if h.setup.runtime_bytes + h.setup.model_bytes + h.setup.local_copy_bytes == 0 {\n        run.elapsed_ms = Some(began.elapsed().as_millis() as u64);\n    }\n    run.id = format!(\"local-{}-{}\", run.at, &run.identity[..12]);\n    let db = History::open(root)?;\n    ensure!(\n        db.store_observed(&run, reported.get())?,"
       },
       "note": "A cancellation before Saving prevents the write. Once saving starts, a late stop cannot erase the result.",
@@ -1417,7 +1417,7 @@ const book = {
             "text": "Rust saves this run first. Only the two positive grades trigger another search before the result appears.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 693,
+              "line": 695,
               "code": "    let earlier = if run.verdict.is_some_and(|v| {\n        use crate::verdict::Grade;\n        matches!(v.grade, Grade::Cooking | Grade::Simmering)\n    }) {\n        plan::unresolved_failure(&db, &h)\n            .context(\"Saved this test but could not check it against earlier runs. Reopen Home.\")?\n            .map(Box::new)\n    } else {\n        None\n    };\n    Ok(Outcome::Measured(Box::new(run), earlier))"
             }
           },
@@ -1498,7 +1498,7 @@ const book = {
             "text": "The browser test supplies the Deep result. Its assertions cover both failed names, three skips and the action.",
             "snippet": {
               "file": "desktop/spec/checks.spec.mjs",
-              "line": 66,
+              "line": 49,
               "code": "  await page.evaluate(run=>{window.stage={stage:'complete',run}},checked('cooked','deep'))\n  await page.getByRole('heading',{name:'Cooked'}).waitFor()\n  await page.getByText(/3 more checks were skipped/).waitFor()\n  assert.match(await page.locator('.reason').innerText(),/1 passed, 2 failed, 3 skipped.*Follow instructions.*Extract JSON/)\n  assert.deepEqual(await page.locator('.checks b').allInnerTexts(),['Passed','Failed','Failed'])\n  assert.equal(await page.locator('.checks img').count(),0)\n  assert.equal(await page.locator('.checks details[open]').count(),2)\n  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'reset')"
             }
           },
@@ -1780,7 +1780,7 @@ const book = {
       "snippet": {
         "file": "native/src/plan/explore.rs",
         "line": 137,
-        "code": "    choices.layers = None;\n    choices.selected = None;\n    choices.validate_context()?;\n    crate::library::recover(root, None);\n    let db = History::open(root)?;\n    let source = match refresh {\n        Some(cancel) => index::refresh(root, cancel)?,\n        None => index::current(&db)?,\n    };\n    let catalog = source.reviewed.catalog;\n    let library = Library::scan(root, &db.links()?, &catalog);\n    let machine = gauge_sensors::preflight(root);"
+        "code": "    choices.layers = None;\n    choices.selected = None;\n    choices.repair_engine = false;\n    choices.validate_context()?;\n    crate::library::recover(root, None);\n    let db = History::open(root)?;\n    let source = match refresh {\n        Some(cancel) => index::refresh(root, cancel)?,\n        None => index::current(&db)?,\n    };\n    let catalog = source.reviewed.catalog;\n    let library = Library::scan(root, &db.links()?, &catalog);\n    let machine = gauge_sensors::preflight(root);"
       },
       "note": "The CLI path is gauge explore. The desktop sends the same request through the browse command.",
       "why": "One reading keeps the comparison still. Measuring a file requires permission later, on Home.",
@@ -2104,7 +2104,7 @@ const book = {
             "text": "Under WSL2 on the same 3060, median server startup for this 9B file took 29.619 s from the Windows mount and 1.481 s from Linux storage. Writing stayed close at 53.13 and 53.26 tokens/s. Windows native performance is a separate question.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 649,
+              "line": 651,
               "code": "    let load_ms = start.elapsed().as_millis() as u64;\n    if offer.job == Job::Chat {\n        converse(&mut server, p, inbox)?;\n        return Ok(Outcome::Closed);\n    }\n    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;\n    run.repeat_of = offer.repeat_of;\n    // Placement is still evidence when an optional recording is missing."
             }
           },
@@ -2112,7 +2112,7 @@ const book = {
             "text": "The whole Quick test took 61.710 s and 11.710 s at the median. The temporary Linux copy cost 5.29 GiB and 27.71 seconds to copy and verify once. If you keep a chat open, you pay the load cost only at the start.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 683,
+              "line": 685,
               "code": "        run.elapsed_ms = Some(began.elapsed().as_millis() as u64);\n    }\n    run.id = format!(\"local-{}-{}\", run.at, &run.identity[..12]);\n    let db = History::open(root)?;\n    ensure!(\n        db.store_observed(&run, reported.get())?,\n        \"This result is already saved.\""
             }
           }
@@ -2145,7 +2145,7 @@ const book = {
             "text": "Recheck the saved result under the inference lock. The new run records the ID so that reopening it preserves the comparison.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 594,
+              "line": 596,
               "code": "    if let Some(id) = offer.repeat_of.as_deref() {\n        ensure!(\n            offer.job == Job::Test\n                && !offer.speed_only\n                && crate::conditions::can_repeat(\n                    root,\n                    id,\n                    &h,\n                    crate::conditions::RepeatStep::Start\n                )?,\n            \"The earlier test or the open apps changed. Review the comparison again.\"\n        );\n    }"
             }
           }
@@ -2484,7 +2484,7 @@ const book = {
       "what": "The usual lock, file checks and memory checks still apply. The X-ray branch hands a verified launch configuration to its own worker.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 622,
+        "line": 624,
         "code": "    if offer.job == Job::Xray {\n        let graph = gauge_xray::trace(launch, &p.cancelled)?;\n        p.check()?;\n        return Ok(Outcome::Graph(Arc::new(graph)));"
       },
       "note": "The desktop receives the graph in the completed status. It never joins the speed history.",
@@ -6539,7 +6539,7 @@ function evidenceLessons() {
     id: 'trials', label: 'Deep trials', title: 'Which answers failed in a real test?',
     intro: 'The walkthrough uses a synthetic result. Try both Qwen3.5 9B formats in one measured study. Did the larger file fix a miss?',
     studies: book.chat.map(chatTrials),
-    takeaway: 'Deep requires six passes. Every run stopped after two misses, before “Find two records”. Retrieval remains untested. With background load unknown, the timings cannot tell us which operating system was faster.'
+    takeaway: 'Deep requires six passes. Every run in this study stopped after at least two misses, before “Find two records”. Retrieval remains untested here. With background load unknown, the timings cannot tell us which operating system was faster.'
   }, retests(book.questions), {
     id: 'repairs', label: 'Harnesses', title: 'Which pair would you try first?',
     intro: 'A harness controls the prompt and tools. OpenCode can edit in steps. Aider asks for whole files. Switch clients on one file, then compare both 9B formats with OpenCode on Linux.',

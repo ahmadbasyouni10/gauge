@@ -107,7 +107,8 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
     }
     case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'
     case 'disk': {
-      const missing = m.diskAvailable == null ? '' : ` Free at least ${allowance(s.diskNeeded-m.diskAvailable)} more and check again.`
+      const missing = m.diskAvailable == null || m.diskAvailable >= s.diskNeeded ? '' :
+        ` Free at least ${allowance(s.diskNeeded-m.diskAvailable)} more and check again.`
       return `Allow ${allowance(s.diskNeeded)} of free disk space.${missing}`
     }
     case 'diskUnknown': return 'Gauge could not check free disk space. No download has started.'

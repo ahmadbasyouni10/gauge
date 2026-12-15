@@ -29,7 +29,7 @@ export function levels(h: Home) {
         <span>${t.detail}</span>
       </button>`
     }).join('')}</div>
-    <p>Times are estimates${transfer ? ' after download' : ''}. Testing stops early after two misses once the first three answers are in.</p>
+    <p>Times are estimates${transfer ? ' after download' : ''}. Gauge checks at least three answers, then stops if two or more are wrong.</p>
     <details><summary>How the time is estimated</summary>
       ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level,h.machine).basis)}</p>`).join('')}
     </details>`)
@@ -94,7 +94,7 @@ export function history(h: Home) {
 }
 
 export function record(r: Run, comparison?: Home, canReview = false) {
-  const compare = comparison ? changes(comparison.setup, r) : []
+  const compare = comparison?.setup.runtimeId ? changes(comparison.setup, r) : []
   const observed = memoryObservation(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history">${icon('back')}All tests</button>

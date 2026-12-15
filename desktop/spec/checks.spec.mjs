@@ -1,27 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, before, after } from 'node:test'
-import { launch, fixture, open } from './browser.mjs'
+import { launch, fixture, open, checked } from './browser.mjs'
 
 let browser
 before(async () => { browser = await launch() })
 after(async () => { await browser?.close() })
-
-// Synthetic outcomes exercise display and navigation only. Native tests
-// decide grades. None of these fixtures are bundled in the app.
-function checked(grade = 'cooking', level = 'quick') {
-  const original = fixture().setup.last
-  const names = ['Chat follow-up','Follow instructions','Extract JSON','Call a tool','Calculate totals','Find two records']
-  const expected = {quick:3,standard:5,deep:6}[level]
-  const failed = grade === 'cooked'
-  const checks = names.slice(0,failed ? 3 : expected).map((name,i) => ({
-    name, passed: !failed || i === 0,
-    detail: i === 1 && failed ? '<img src=x onerror=alert(1)>' : 'Fixture response',
-  }))
-  return {...original, id: 'test-'+level, checks, checkLevel:level, checkMs:900,
-    verdict:{grade,expected,passed:checks.filter(c=>c.passed).length,
-      reason:failed ? 'failed' : grade === 'simmering' ? 'slow' : 'passed'},
-    decode: grade === 'simmering' ? 5 : 35, elapsedMs:12000, hasTrace:true}
-}
 
 test('choosing a level changes the offer without running it', async () => {
   const {page,action,capture,close} = await open(browser)
@@ -83,6 +66,21 @@ test('the result explains a miss and never treats a skipped check as a pass', as
   await action('reset').click()
   await action('test').waitFor()
   await close()
+})
+
+test('all three opening misses count before the early stop', async t=>{
+  const run=checked('cooked','deep')
+  run.checks[0].passed=false
+  run.verdict.passed=0
+  const {page,action,close}=await open(browser)
+  t.after(close)
+  await action('levels').click()
+  await page.getByRole('dialog').locator('[data-value="deep"]').click()
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(run=>{window.stage={stage:'complete',run}},run)
+  await page.getByText('3 more checks were skipped after 3 misses.').waitFor()
+  assert.match(await page.locator('.reason').innerText(),/0 passed, 3 failed, 3 skipped/)
 })
 
 for (const [grade,title] of [['cooking','Cooking'],['simmering','Simmering']]) {

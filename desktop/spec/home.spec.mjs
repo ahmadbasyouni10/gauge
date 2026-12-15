@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, before, after } from 'node:test'
-import { launch, fixture, open } from './browser.mjs'
+import { launch, fixture, open, checked } from './browser.mjs'
 
 let browser
 before(async () => { browser = await launch() })
@@ -186,11 +186,17 @@ test('replacing a rejected model asks for the same parts and returns to a fresh 
 
 test('an occupied engine folder offers a separate quote without starting work',async t=>{
   const data = fixture()
-  Object.assign(data.setup,{blocked:'runtimeCopy',runtimeId:'',diskNeeded:0})
+  const miss=checked('cooked')
+  data.history=[miss]
+  Object.assign(data.setup,{blocked:'runtimeCopy',runtimeId:'',diskNeeded:0,last:miss})
   const {page,action,capture,close} = await open(browser,{data})
   t.after(close)
   assert.equal(await action('test').count(),0)
   assert.equal(await action('chat').count(),0)
+  assert.match(await page.locator('.evidence').innerText(),/Earlier Quick chat test/)
+  await page.locator('.evidence').click()
+  assert.doesNotMatch(await page.getByRole('dialog').innerText(),/Different from the setup on Home/)
+  await page.keyboard.press('Escape')
   await capture('engine-blocked')
   await action('setup').click()
   const info=await page.getByRole('dialog').innerText()
@@ -202,16 +208,18 @@ test('an occupied engine folder offers a separate quote without starting work',a
     window.__TAURI__.core.invoke=async(name,args)=>{
       const result=await invoke(name,args)
       if (name==='home' && args.choices.repairEngine) Object.assign(result.setup,{
-        blocked:null,alternateEngine:true,runtimeBytes:128*1024**2,diskNeeded:512*1024**2,runtimeId:'fixture-cuda'})
+        blocked:null,alternateEngine:true,failedChecks:true,checkRunId:result.setup.last.id,
+        runtimeBytes:128*1024**2,diskNeeded:512*1024**2,runtimeId:result.setup.last.build})
       return result
     }
   })
   await action('repair-engine').press('Enter')
   await action('test').waitFor()
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
-  assert.match(await page.locator('.reason').innerText(),/separate copy/)
+  assert.match(await page.locator('.reason').innerText(),/separate copy.*missed an answer/)
   assert.equal(await action('test').innerText(),'Download engine & test')
   assert.match(await page.locator('.test').innerText(),/Model already on disk. Download up to 128\sMiB/)
+  assert.match(await page.locator('.evidence').innerText(),/Cooked/)
   await capture('engine-quote')
   await page.setViewportSize({width:320,height:690})
   await capture('engine-quote-small')

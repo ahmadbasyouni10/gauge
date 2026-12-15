@@ -57,8 +57,10 @@ function evidence(h: Home, next: boolean): string {
     <p>Gauge times a short reply and checks ${tests[h.choices.level].count} answers. It unloads the model afterward.</p></div>`
   const changed = changes(h.setup,r).length
   const earlier = h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
-  const label = changed ? 'Same file, different settings' : r.checkLevel ?
-    `${earlier}${tests[r.checkLevel].title} chat test` : 'Last speed test'
+  const label = !h.setup.runtimeId
+    ? r.checkLevel ? `Earlier ${tests[r.checkLevel].title} chat test` : 'Earlier speed test'
+    : changed ? 'Same file, different settings'
+    : r.checkLevel ? `${earlier}${tests[r.checkLevel].title} chat test` : 'Last speed test'
   const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
   const conditions = !changed && apps && h.machine.appsKnown && r.environment?.status === 'stable' ? ' · Different apps open' : ''
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
@@ -110,8 +112,9 @@ export function recommendation(h: Home, repeat?:string): string {
     : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
     : h.choices.selected ? 'Your selection' : next ? 'Next to test for chat' : 'Recommended for chat'
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
-  const explanation = error || (exhausted
-    ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
+  const explanation = error || (repair
+    ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
+    : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
     : repeat ? repeat + (s.failedChecks ? ' This setup missed an answer.' : '')
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
     : warning || (next ? `${earlier} missed a check or wrote too slowly. ${reason(h)}` : reason(h)))
@@ -126,7 +129,7 @@ export function recommendation(h: Home, repeat?:string): string {
     <article class="decision">
       <p class="kicker">${title}${!exhausted && (repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
       <h1>${exhausted ? 'Don’t bother' : esc(s.model.title)}</h1>
-      <p class="reason">${esc(repair && !error ? 'Gauge will install a separate copy of the engine and leave the original untouched.' : explanation)}</p>
+      <p class="reason">${esc(explanation)}</p>
       <div class="test">
         ${exhausted ? `<p class="note">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}</p>` : ''}
         ${error || (exhausted && deeper) ? '' : cost}
@@ -205,7 +208,7 @@ export function wrongCopy(h: Home): string {
 
 export function wrongEngine(h: Home): string {
   if (h.setup.alternateEngine || h.choices.repairEngine) {
-    return notice('Couldn’t verify the second copy', 'Gauge stopped before loading the model. Check the engine files in the Gauge data folder. No further copies will be downloaded.')
+    return notice('Couldn’t verify the second copy', 'Gauge stopped before loading the model. Check the engine files in the Gauge data folder. Gauge won’t create a third copy.')
   }
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · llama.cpp</p>
     <h1>Couldn’t verify the engine</h1>

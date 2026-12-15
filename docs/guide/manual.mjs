@@ -344,8 +344,8 @@ export function manual(excerpt, example) {
       ]}
     },
     {
-      id: 'verdict', title: 'Stop after two misses',
-      what: 'Gauge attempts at least the three Quick questions. After that, a second miss stops further checks. This Deep test stops at three.',
+      id: 'verdict', title: 'Count the missed answers',
+      what: 'Gauge attempts at least the three Quick questions. Once it has three answers, two or more misses stop further checks. This Deep test stops at three.',
       why: 'Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.',
       snippet: excerpt(checks, 'fn stop_early(', 3),
       deeper: {label: 'Watch the worker apply the rule', sections: [

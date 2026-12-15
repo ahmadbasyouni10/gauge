@@ -44,7 +44,8 @@ function observed(data: Index, row: Entry) {
   if (!r) return '<p>No local writing sample for this file.</p>'
   const different = changes(setup,r)
   const memory = !different.length && memoryObservation(r)
-  const notes = different.length ? `Other settings · ${different.join(', ')}.` : conditions[appStatus(data,r)]
+  const notes = !setup.runtimeId ? 'The current engine couldn’t be verified.'
+    : different.length ? `Other settings · ${different.join(', ')}.` : conditions[appStatus(data,r)]
   return `<p>Measured here on ${time(r.at)}. ${esc(notes)}</p>
     ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)]])}
     ${memory ? `<p>${esc(memory)}</p>` : ''}

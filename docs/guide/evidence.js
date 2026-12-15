@@ -171,7 +171,7 @@ function evidenceLessons() {
     id: 'trials', label: 'Deep trials', title: 'Which answers failed in a real test?',
     intro: 'The walkthrough uses a synthetic result. Try both Qwen3.5 9B formats in one measured study. Did the larger file fix a miss?',
     studies: book.chat.map(chatTrials),
-    takeaway: 'Deep requires six passes. Every run stopped after two misses, before “Find two records”. Retrieval remains untested. With background load unknown, the timings cannot tell us which operating system was faster.'
+    takeaway: 'Deep requires six passes. Every run in this study stopped after at least two misses, before “Find two records”. Retrieval remains untested here. With background load unknown, the timings cannot tell us which operating system was faster.'
   }, retests(book.questions), {
     id: 'repairs', label: 'Harnesses', title: 'Which pair would you try first?',
     intro: 'A harness controls the prompt and tools. OpenCode can edit in steps. Aider asks for whole files. Switch clients on one file, then compare both 9B formats with OpenCode on Linux.',
