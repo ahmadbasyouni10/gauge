@@ -712,10 +712,13 @@ fn prepare(
                 s.gpu_needed + s.reserve_gpu,
                 cancel,
             )?;
-            before_transfer()?;
             p.check()?;
         }
         Ok(dir)
+    };
+    let check_transfer = || {
+        before_transfer()?;
+        p.check()
     };
     let local = || {
         p.stage(Stage::Verify, Some(0.0));
@@ -735,6 +738,7 @@ fn prepare(
             }
         }
         let dir = checked_engine(true)?;
+        check_transfer()?;
         (local()?, dir, true)
     } else if s.installed {
         // No weights to move. Reject a corrupt file before spending anything
@@ -743,11 +747,9 @@ fn prepare(
     } else {
         let paths = lib.paths(&s.model);
         let mut verified = VerifiedParts::default();
-        let mut missing = Vec::new();
+        let mut missing = Vec::with_capacity(paths.len());
         let total = s.model.bytes();
         let mut before = 0;
-        // Validate every completed shard before transferring anything. A
-        // bad final part must not cost the user a download of the first.
         for (part, path) in s.model.files.iter().zip(&paths) {
             p.check()?;
             let asset = Artifact {
@@ -755,19 +757,32 @@ fn prepare(
                 bytes: part.bytes,
                 sha256: part.sha256.clone(),
             };
-            if check_file_in(&lib.root, &asset, path, cancel, &|_, _| {
-                p.stage(Stage::Verify, None)
-            })
-            .map_err(model_error)?
-            {
-                verified.hold(path, asset.bytes)?;
-                before += asset.bytes;
-            } else {
-                missing.push((asset, path));
-            }
+            missing.push((asset, path));
         }
-        let transfer = !missing.is_empty();
+        // A bad final shard must not cost a download of the first. Revisit
+        // only pending paths after engine setup, then read free space again.
+        let mut check_parts = || -> Result<bool> {
+            for (asset, path) in std::mem::take(&mut missing) {
+                p.check()?;
+                if check_file_in(&lib.root, &asset, path, cancel, &|_, _| {
+                    p.stage(Stage::Verify, None)
+                })
+                .map_err(model_error)?
+                {
+                    verified.hold(path, asset.bytes)?;
+                    before += asset.bytes;
+                } else {
+                    missing.push((asset, path));
+                }
+            }
+            Ok(!missing.is_empty())
+        };
+        let transfer = check_parts()?;
         let dir = checked_engine(transfer)?;
+        if transfer {
+            check_parts()?;
+            check_transfer()?;
+        }
         for (asset, path) in missing {
             p.check()?;
             verified.recheck(cancel)?;

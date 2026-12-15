@@ -335,6 +335,28 @@ fn cancelling_a_stalled_engine_check_reaps_the_probe_before_transfer() -> Result
 
 #[test]
 fn a_verified_shard_replaced_during_engine_setup_stops_the_first_transfer() -> Result<()> {
+    changed_shard(Arrival::Replacement)
+}
+
+#[test]
+fn an_invalid_shard_arriving_during_engine_setup_stops_the_first_transfer() -> Result<()> {
+    changed_shard(Arrival::Corrupt)
+}
+
+#[test]
+fn a_valid_late_shard_can_finish_offline_or_stop_before_the_first_transfer() -> Result<()> {
+    changed_shard(Arrival::Valid)?;
+    changed_shard(Arrival::Cancel)
+}
+
+enum Arrival {
+    Replacement,
+    Corrupt,
+    Valid,
+    Cancel,
+}
+
+fn changed_shard(arrival: Arrival) -> Result<()> {
     use sha2::{Digest, Sha256};
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
@@ -360,13 +382,21 @@ fn a_verified_shard_replaced_during_engine_setup_stops_the_first_transfer() -> R
     fs::create_dir_all(&folder)?;
     let first = folder.join(&model.files[0].name);
     let last = folder.join(&model.files[1].name);
-    fs::write(&last, bytes(1))?;
+    let already_verified = matches!(arrival, Arrival::Replacement);
+    let valid = matches!(arrival, Arrival::Valid | Arrival::Cancel);
+    let contents = bytes(if valid { 1 } else { 2 });
+    if already_verified {
+        fs::write(&last, bytes(1))?;
+    }
     let lib = Library::from_dirs(root, vec![root.join("models")], &[], &cat);
     let mut machine = plan::simulate("cpu", &Choices::default())?.machine;
     machine.platform = "fixture".into();
     machine.disk_available = Some(16 << 30);
     let h = plan::choose(machine, &cat, &lib, vec![], &Choices::default())?;
-    assert_eq!(h.setup.resumable_bytes, 64);
+    assert_eq!(
+        h.setup.resumable_bytes,
+        if already_verified { 64 } else { 0 }
+    );
     let offer = Offer::from_home(&h, Job::Test);
     offer.check(&h)?;
     let p = Progress::begin(Job::Test);
@@ -378,23 +408,45 @@ fn a_verified_shard_replaced_during_engine_setup_stops_the_first_transfer() -> R
         || {
             // The lease excludes other Gauge jobs, not external file changes.
             let replacement = folder.join("replacement");
-            fs::write(&replacement, bytes(2))?;
+            fs::write(&replacement, contents)?;
             fs::rename(&replacement, &last)?;
             Ok(engine)
         },
         || {
+            if valid {
+                assert_eq!(p.lock().stage, Stage::Verify);
+            }
             offer.check_transfer(&h.machine, &lib, &h.setup)?;
             // A complete private part exercises the acquisition loop offline.
             let partial = folder.join(format!(".gauge-{}.part", model.files[0].sha256));
             fs::write(partial, bytes(0))?;
+            if matches!(arrival, Arrival::Cancel) {
+                p.stop(None);
+            }
             Ok(())
         },
     )
     .err()
     .unwrap();
-    assert!(err.to_string().contains("shard changed"), "{err:#}");
-    assert_eq!(p.lock().stage, Stage::Device);
+    assert_eq!(fs::read(last)?, contents);
+    match arrival {
+        Arrival::Replacement => {
+            assert!(err.to_string().contains("shard changed"), "{err:#}");
+            assert_eq!(p.lock().stage, Stage::Device);
+        }
+        Arrival::Corrupt => assert!(err.is::<crate::library::ModelMismatch>(), "{err:#}"),
+        Arrival::Valid => {
+            // Both shards are ready. The final engine check must reject the fixture.
+            assert_eq!(fs::read(first)?, bytes(0));
+            assert!(err.is::<RuntimeConflict>(), "{err:#}");
+            assert_eq!(p.lock().stage, Stage::Runtime);
+            return Ok(());
+        }
+        Arrival::Cancel => {
+            p.finish(Err(err));
+            assert_eq!(p.lock().stage, Stage::Cancelled);
+        }
+    }
     assert!(!first.exists());
-    assert_eq!(fs::read(last)?, bytes(2));
     Ok(())
 }
