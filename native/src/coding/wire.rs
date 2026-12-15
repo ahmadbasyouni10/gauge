@@ -535,7 +535,7 @@ impl Attempt {
         let mut checks = self.public.iter().chain(&self.hidden);
         let truncated = self.calls.last().and_then(|c| c.finish.as_deref()) == Some("length");
         ensure!(
-            !(self.status == "complete" && truncated || self.status == "truncated" && !truncated),
+            self.status != "truncated" || truncated,
             "A truncated answer is not a complete submission."
         );
         let status = match self.status.as_str() {
@@ -557,7 +557,17 @@ impl Attempt {
                     "incomplete tests"
                 } else {
                     ensure!(self.error.is_none(), "Unexpected coding test error.");
-                    "complete"
+                    if truncated {
+                        // Early pilots graded the unmodified starter when the last
+                        // answer was cut off. Retain the counts, never a solve.
+                        ensure!(
+                            self.edits.is_empty(),
+                            "A truncated reply cannot submit edits."
+                        );
+                        "truncated"
+                    } else {
+                        "complete"
+                    }
                 }
             }
             status => {

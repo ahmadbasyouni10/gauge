@@ -530,6 +530,13 @@ fn reject_positional_arrays_instead_of_json_objects() {
 
 #[test]
 fn truncated_last_replies_cannot_earn_credit() {
+    let pilot = import(&sample(CURRENT)).unwrap();
+    let old = row(&pilot, "q35-9", "aider");
+    assert!(
+        old.outcomes
+            .iter()
+            .all(|o| o.status == "truncated" && !o.solved && !o.edited)
+    );
     let mut report = sample(ORIGINAL);
     let a = report["attempts"]
         .as_array_mut()
