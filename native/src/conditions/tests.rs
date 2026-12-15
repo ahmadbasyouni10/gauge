@@ -72,6 +72,32 @@ fn offload_one_less(r: &mut Run) {
 }
 
 #[test]
+fn comparisons_name_the_job_and_never_pair_it_with_three_chat_checks() -> Result<()> {
+    let mut chat = trial(BASE, &[]);
+    chat.check_level = Some(Level::Quick);
+    chat.checks.truncate(3);
+    let mut job = trial(BASE + MINUTE, &["browser"]);
+    job.check_level = Some(Level::Json);
+    job.checks.truncate(3);
+    for (row, name) in job.checks.iter_mut().zip(checks::names(Level::Json)) {
+        row.name = name.into();
+    }
+    let (_root, db) = saved(&[&chat, &job])?;
+    let read = |r: &Run| -> Result<Value> { Ok(serde_json::to_value(compare(&db, &r.id, NOW)?)?) };
+    assert_eq!(read(&chat)?["selected"]["checkLevel"], "quick");
+    assert_eq!(read(&job)?["selected"]["checkLevel"], "json");
+    let mut repeat = job.clone();
+    repeat.apps.clear();
+    date(&mut repeat, BASE + 2 * MINUTE);
+    db.store(&repeat)?;
+    let pair = read(&job)?;
+    assert_eq!(pair["fewer"]["id"], repeat.id);
+    assert_eq!(pair["fewer"]["checkLevel"], "json");
+    assert_eq!(pair["more"]["checkLevel"], "json");
+    Ok(())
+}
+
+#[test]
 fn nearest_strict_superset_keeps_each_runs_own_readings_and_early_stop() -> Result<()> {
     let a = trial(BASE, &["browser"]);
     let mut b = trial(BASE + MINUTE, &["browser", "voice chat"]);
