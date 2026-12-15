@@ -770,6 +770,7 @@ fn prepare(
         let dir = checked_engine(transfer)?;
         for (asset, path) in missing {
             p.check()?;
+            verified.recheck(cancel)?;
             let progress = |done| Some((before + done) as f64 / total as f64);
             p.stage(Stage::File, progress(0));
             ensure_file_in(&lib.root, &asset, path, cancel, &|done, _| {

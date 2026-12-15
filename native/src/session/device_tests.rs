@@ -332,3 +332,69 @@ fn cancelling_a_stalled_engine_check_reaps_the_probe_before_transfer() -> Result
     }
     Ok(())
 }
+
+#[test]
+fn a_verified_shard_replaced_during_engine_setup_stops_the_first_transfer() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let _lease = lease(root)?;
+    let engine = test_engine(root, "echo 'Available devices:'")?;
+    let mut cat = crate::catalog::Catalog::bundled()?;
+    cat.models.retain(|m| m.id == "q4-35");
+    let bytes = |n: u8| {
+        let mut data = [0; 64];
+        data[..4].copy_from_slice(b"GGUF");
+        data[4] = 3;
+        data[8] = 1;
+        data[63] = n;
+        data
+    };
+    for (i, part) in cat.models[0].files.iter_mut().enumerate() {
+        part.bytes = 64;
+        part.sha256 = format!("{:x}", Sha256::digest(bytes(i as u8)));
+    }
+    cat.validate()?;
+    let model = &cat.models[0];
+    let folder = root.join("models").join(&model.id);
+    fs::create_dir_all(&folder)?;
+    let first = folder.join(&model.files[0].name);
+    let last = folder.join(&model.files[1].name);
+    fs::write(&last, bytes(1))?;
+    let lib = Library::from_dirs(root, vec![root.join("models")], &[], &cat);
+    let mut machine = plan::simulate("cpu", &Choices::default())?.machine;
+    machine.platform = "fixture".into();
+    machine.disk_available = Some(16 << 30);
+    let h = plan::choose(machine, &cat, &lib, vec![], &Choices::default())?;
+    assert_eq!(h.setup.resumable_bytes, 64);
+    let offer = Offer::from_home(&h, Job::Test);
+    offer.check(&h)?;
+    let p = Progress::begin(Job::Test);
+    let err = prepare(
+        &lib,
+        &h.setup,
+        &p,
+        &p.cancelled,
+        || {
+            // The lease excludes other Gauge jobs, not external file changes.
+            let replacement = folder.join("replacement");
+            fs::write(&replacement, bytes(2))?;
+            fs::rename(&replacement, &last)?;
+            Ok(engine)
+        },
+        || {
+            offer.check_transfer(&h.machine, &lib, &h.setup)?;
+            // A complete private part exercises the acquisition loop offline.
+            let partial = folder.join(format!(".gauge-{}.part", model.files[0].sha256));
+            fs::write(partial, bytes(0))?;
+            Ok(())
+        },
+    )
+    .err()
+    .unwrap();
+    assert!(err.to_string().contains("shard changed"), "{err:#}");
+    assert_eq!(p.lock().stage, Stage::Device);
+    assert!(!first.exists());
+    assert_eq!(fs::read(last)?, bytes(2));
+    Ok(())
+}
