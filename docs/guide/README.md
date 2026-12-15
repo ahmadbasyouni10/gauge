@@ -13,6 +13,8 @@ Open [the offline reader](../../Inside-Will-It-Cook.html) directly. Select a par
 
 ## Inspect the machine
 
+The History node links to [Open apps](../../Inside-Will-It-Cook.html#activity/0). Follow the two recordings in the [first measured pair](../research/apps.md). The first comparison is between individual trials. The table in the study summarizes all eight.
+
 The links below the map use Qwen3.5 9B Q4_K_M on an RTX 3060.
 
 - [Split layers](../../Inside-Will-It-Cook.html#concepts/offload) plots measured speeds as filled points. An outline means an estimate between two compatible GPU trials. Select a point or use the slider. Follow [the machinery](../../Inside-Will-It-Cook.html#machine/0) from placement through conservation of volume to the renderer.
