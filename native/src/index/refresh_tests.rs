@@ -175,6 +175,8 @@ fn a_valid_new_file_is_selectable_offline_and_an_invalid_snapshot_reverts_to_emb
             let mut next = original.clone();
             let mut file = next.models[0].clone();
             file.id = "fixture-new".into();
+            file.files[0].name = "new.gguf".into();
+            file.files[0].source = "new.gguf".into();
             file.files[0].sha256 = "a".repeat(64);
             next.models.push(file);
             return Ok(serde_json::to_string(&next)?);
@@ -190,4 +192,115 @@ fn a_valid_new_file_is_selectable_offline_and_an_invalid_snapshot_reverts_to_emb
     db.write_index(CACHE, "{}").unwrap();
     assert_eq!(db.catalog().unwrap().models.len(), original.models.len());
     assert!(db.catalog().unwrap().get("fixture-new").is_err());
+}
+
+#[test]
+fn cannot_revive_a_retired_id_for_different_bytes() {
+    let (dir, db) = profile();
+    let valid = db.catalog().unwrap();
+    let token = AtomicBool::new(false);
+    let mut next = valid.clone();
+    let selected = next.models.iter_mut().find(|m| m.id == "q35-9").unwrap();
+    selected.id = "replacement".into();
+    selected.files[0].sha256 = "3".repeat(64);
+    selected.files[0].name = "second.gguf".into();
+    selected.files[0].source = "second.gguf".into();
+    let publish = |version, data: &Catalog| {
+        update(&db, &token, |url, _| {
+            if url == MAIN {
+                return Ok(head(version));
+            }
+            if url.ends_with("models.json") {
+                return Ok(serde_json::to_string(data)?);
+            }
+            file(url)
+        })
+    };
+    publish(2, &next).unwrap();
+    let mut bad = next.clone();
+    bad.models
+        .iter_mut()
+        .find(|m| m.id == "replacement")
+        .unwrap()
+        .id = "q35-9".into();
+    assert!(publish(3, &bad).is_err());
+    let reopened = History::open(dir.path()).unwrap();
+    assert!(reopened.catalog().unwrap().get("replacement").is_ok());
+    assert!(reopened.catalog().unwrap().get("q35-9").is_err());
+    publish(4, &valid).unwrap();
+    next.models
+        .iter_mut()
+        .find(|m| m.id == "replacement")
+        .unwrap()
+        .files[0]
+        .sha256 = "5".repeat(64);
+    assert!(publish(5, &next).is_err());
+}
+
+#[test]
+fn malformed_split_and_ambiguous_discovery_cannot_reach_the_launcher() {
+    let original = Catalog::bundled().unwrap();
+    for case in 0..=8 {
+        let mut c = original.clone();
+        let split = c.models.iter_mut().find(|m| m.id == "q4-35").unwrap();
+        match case {
+            0 => split.files[1].name = "other.gguf".into(),
+            1 => split.files.reverse(),
+            2 => split.files.truncate(1),
+            6 => split.layers = 999,
+            7 => split.id = "my.model".into(),
+            8 => {
+                split.id = "other-id".into();
+                let mut known = Bindings::default();
+                known.record(&original).unwrap();
+                assert!(known.record(&c).is_err());
+                continue;
+            }
+            3 => {
+                split.files[0].bytes += 1;
+                split.files[1].bytes -= 1;
+                let mut seen = Bindings::default();
+                seen.record(&original).unwrap();
+                assert!(seen.record(&c).is_err());
+                continue;
+            }
+            _ => {
+                let mut m = c.models[0].clone();
+                m.id = "duplicate".into();
+                m.files[0].sha256 = "a".repeat(64);
+                if case == 4 {
+                    m.files[0].name = "different.gguf".into()
+                }
+                if case == 5 {
+                    m.files[0].source = "different.gguf".into()
+                }
+                c.models.push(m);
+            }
+        }
+        assert!(c.validate().is_err(), "case {case}");
+    }
+}
+
+#[test]
+fn low_space_and_an_empty_or_regressing_observation_are_not_updates() {
+    assert!(space_for_update(None).is_err());
+    assert!(space_for_update(Some(15 * 1024 * 1024)).is_err());
+    assert!(space_for_update(Some(16 * 1024 * 1024)).is_ok());
+    let (_dir, db) = profile();
+    let token = AtomicBool::new(false);
+    update(&db, &token, |url, _| file(url)).unwrap();
+    for n in [0, 2] {
+        let result = update(&db, &token, |url, _| {
+            if url.ends_with("activity.json") {
+                let mut data = samples();
+                data["days"].as_array_mut().unwrap().truncate(n);
+                data["asOf"] = json!("2026-12-15T08:00:00Z");
+                return Ok(data.to_string());
+            }
+            file(url)
+        })
+        .unwrap();
+        assert!(!result.cache.activity_current);
+        assert_eq!(result.trends.likes["A/one"].from, 4);
+    }
 }

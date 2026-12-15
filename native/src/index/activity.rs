@@ -51,6 +51,10 @@ fn changes(from: &BTreeMap<String, u32>, to: &BTreeMap<String, u32>) -> BTreeMap
 }
 
 impl Activity {
+    pub(super) fn extends(&self, old: &Self) -> bool {
+        self.timestamp().ok() >= old.timestamp().ok()
+            && self.days.last().map(|d| &d.day) >= old.days.last().map(|d| &d.day)
+    }
     pub(super) fn timestamp(&self) -> Result<OffsetDateTime> {
         date(&self.as_of)
     }
@@ -58,7 +62,9 @@ impl Activity {
     pub(super) fn trends(&self, now: OffsetDateTime) -> Result<Trends> {
         let as_of = self.timestamp()?;
         ensure!(
-            self.schema == 1 && self.days.len() <= 35 && as_of <= now + Duration::minutes(10),
+            self.schema == 1
+                && (1..=35).contains(&self.days.len())
+                && as_of <= now + Duration::minutes(10),
             "Unknown or future activity snapshot."
         );
         let mut previous = None;

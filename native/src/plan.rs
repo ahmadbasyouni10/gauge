@@ -69,11 +69,16 @@ impl Choices {
         crate::checks::expected(self.level) as u32
     }
 
-    fn validate(&self, cat: &Catalog) -> Result<()> {
+    fn validate_context(&self) -> Result<()> {
         ensure!(
             [2048, 4096, 8192, 16384, 32768].contains(&self.context),
             "Use a supported context length."
         );
+        Ok(())
+    }
+
+    fn validate(&self, cat: &Catalog) -> Result<()> {
+        self.validate_context()?;
         if let Some(id) = &self.selected {
             let selected = cat.get(id)?;
             ensure!(

@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,7 +82,13 @@ impl Catalog {
         );
         for m in &cat.models {
             ensure!(
-                segment(&m.id) && m.id.len() <= 64 && ids.insert(m.id.to_ascii_lowercase()),
+                segment(&m.id)
+                    && m.id.len() <= 30
+                    && !m.id.starts_with('_')
+                    && m.id.bytes().all(|b| b.is_ascii_lowercase()
+                        || b.is_ascii_digit()
+                        || b"_-".contains(&b))
+                    && ids.insert(&m.id),
                 "invalid or duplicate ID"
             );
             time::OffsetDateTime::parse(&m.updated, date)?;
@@ -93,7 +99,7 @@ impl Catalog {
                 );
             }
             ensure!(
-                (1..=1024).contains(&m.layers) && (1..=8_388_608).contains(&m.kv_bytes),
+                (1..=998).contains(&m.layers) && (1..=8_388_608).contains(&m.kv_bytes),
                 "invalid memory layout"
             );
             ensure!(
@@ -112,6 +118,14 @@ impl Catalog {
                 "unsupported task"
             );
             ensure!((1..=128).contains(&m.files.len()), "missing shards");
+            let expected = crate::model::parts(Path::new(&m.files[0].name))?;
+            ensure!(
+                expected
+                    .iter()
+                    .map(|p| p.as_path())
+                    .eq(m.files.iter().map(|f| Path::new(&f.name))),
+                "The ordered file list must cover every shard loaded by llama.cpp."
+            );
             let mut names = HashSet::new();
             let mut parts = HashSet::new();
             for f in &m.files {
@@ -140,7 +154,7 @@ impl Catalog {
             cat.models.iter().any(|m| m.family == "chat"),
             "missing chat setup"
         );
-        Ok(())
+        Bindings::default().record(self)
     }
 
     pub fn get(&self, id: &str) -> Result<&Variant> {
@@ -148,6 +162,48 @@ impl Catalog {
             .iter()
             .find(|m| m.id == id)
             .ok_or_else(|| anyhow::anyhow!("This file is absent from the current catalog."))
+    }
+}
+
+/// A filename and byte count can identify a file during a cheap folder
+/// scan. A URL pins one object. Do not let either refer to conflicting
+/// digests, even after a catalog entry has been retired.
+#[derive(Serialize, Deserialize, Default)]
+pub(crate) struct Bindings(HashMap<String, String>);
+
+impl Bindings {
+    fn pin(&mut self, key: String, value: String) -> Result<()> {
+        ensure!(
+            self.0.get(&key).is_none_or(|old| old == &value),
+            "The catalog assigned a different file to a known name, source or ID."
+        );
+        self.0.insert(key, value);
+        Ok(())
+    }
+
+    pub(crate) fn record(&mut self, catalog: &Catalog) -> Result<()> {
+        for model in &catalog.models {
+            self.pin(format!("identity/{}", model.identity()), model.id.clone())?;
+            self.pin(
+                format!("id/{}", model.id.to_ascii_lowercase()),
+                format!(
+                    "{}:{}:{}:{}",
+                    model.id,
+                    model.source,
+                    model.quant,
+                    model.identity()
+                ),
+            )?;
+            for part in &model.files {
+                self.pin(
+                    format!("file/{}/{}", part.name.to_ascii_lowercase(), part.bytes),
+                    part.sha256.clone(),
+                )?;
+                self.pin(model.url(part), part.sha256.clone())?;
+                self.pin(part.sha256.clone(), part.bytes.to_string())?;
+            }
+        }
+        Ok(())
     }
 }
 

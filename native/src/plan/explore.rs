@@ -40,13 +40,13 @@ pub fn explore(
 ) -> Result<Explore> {
     choices.layers = None;
     choices.selected = None;
+    choices.validate_context()?;
     let db = History::open(root)?;
     let source = match refresh {
         Some(cancel) => index::refresh(root, cancel)?,
         None => index::current(&db)?,
     };
     let catalog = source.reviewed.catalog;
-    choices.validate(&catalog)?;
     let library = Library::scan(root, &db.links()?, &catalog);
     let machine = gauge_sensors::preflight(root);
     let plans = proposals(

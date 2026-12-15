@@ -17,10 +17,16 @@ impl History {
                 "SELECT sha256, payload FROM catalog_copies
              WHERE name = ? AND octet_length(payload) <= 4194304 AND octet_length(sha256) = 64",
                 [key],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                |row| {
+                    let hash = row.get_ref(0)?.as_str().ok();
+                    let data = row.get_ref(1)?.as_str().ok();
+                    Ok(hash
+                        .zip(data)
+                        .and_then(|(h, d)| (seal(d) == h).then(|| d.to_owned())))
+                },
             )
             .optional()?;
-        Ok(row.and_then(|(hash, data)| (seal(&data) == hash).then_some(data)))
+        Ok(row.flatten())
     }
 
     pub(crate) fn write_index(&self, key: &str, data: &str) -> Result<()> {
@@ -33,5 +39,20 @@ impl History {
             params![key, seal(data), data],
         )?;
         Ok(())
+    }
+}
+
+#[test]
+fn unreadable_or_non_text_index_does_not_block_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = History::open(dir.path()).unwrap();
+    database.write_index("explore-v1", "{}").unwrap();
+    for sql in [
+        "UPDATE catalog_copies SET payload = CAST(x'80' AS TEXT)",
+        "UPDATE catalog_copies SET payload = x'00'",
+    ] {
+        database.0.execute(sql, []).unwrap();
+        assert!(database.read_index("explore-v1").unwrap().is_none());
+        assert!(database.catalog().unwrap().get("q35-9").is_ok());
     }
 }

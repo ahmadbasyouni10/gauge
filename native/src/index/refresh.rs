@@ -1,12 +1,11 @@
 use super::{Reviewed, Trends, activity::Activity};
 use crate::{
-    catalog::{Catalog, digest},
+    catalog::{Bindings, Catalog, digest},
     history::History,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -45,6 +44,7 @@ struct Stored {
     cache: Cache,
     reviewed: Reviewed,
     activity: Option<Activity>,
+    bindings: Bindings,
 }
 
 pub struct Snapshot {
@@ -61,26 +61,6 @@ impl Reviewed {
             incoming.iter().zip(old).all(|(&new, prior)| new >= prior),
             "An older index cannot replace your current copy."
         );
-        // Retire an obsolete file or give new bytes a new ID. A saved
-        // selection must never silently refer to a different file.
-        let by_id: HashMap<_, _> = previous
-            .catalog
-            .models
-            .iter()
-            .map(|m| (m.id.to_ascii_lowercase(), m))
-            .collect();
-        for m in &self.catalog.models {
-            if let Some(old) = by_id.get(&m.id.to_ascii_lowercase()) {
-                ensure!(
-                    m.id == old.id
-                        && m.identity() == old.identity()
-                        && m.source == old.source
-                        && m.quant == old.quant
-                        && m.bytes() == old.bytes(),
-                    "A saved file changed identity."
-                );
-            }
-        }
         Ok(())
     }
 }
@@ -97,9 +77,14 @@ impl Stored {
                 .is_some_and(|id| digest(id, 40))
             && saved.cache.checked_at.is_some_and(|v| v > 0)
         {
-            if saved.reviewed.validate().is_err() || saved.reviewed.follows(&bundled).is_err() {
+            if saved.reviewed.validate().is_err()
+                || saved.reviewed.follows(&bundled).is_err()
+                || saved.bindings.record(&bundled.catalog).is_err()
+                || saved.bindings.record(&saved.reviewed.catalog).is_err()
+            {
                 saved.reviewed = bundled;
                 saved.cache = Cache::default();
+                saved.bindings = Bindings::default();
             }
             return Ok(saved);
         }
@@ -107,6 +92,7 @@ impl Stored {
             cache: Cache::default(),
             reviewed: bundled,
             activity: None,
+            bindings: Bindings::default(),
         })
     }
 
@@ -152,6 +138,8 @@ fn update(
         Ok(body)
     };
     let old = Stored::load(db)?;
+    let mut bindings = old.bindings;
+    bindings.record(&old.reviewed.catalog)?;
     let head: Head = serde_json::from_str(&fetch(MAIN, 8 * KIB)?)
         .context("Could not verify the catalog revision.")?;
     let rev = head.object.sha;
@@ -175,6 +163,7 @@ fn update(
             .validate()
             .context("Inconsistent index data. Your current copy is unchanged.")?;
         candidate.follows(&old.reviewed)?;
+        bindings.record(&candidate.catalog)?;
         ensure!(
             candidate
                 .dates()?
@@ -191,8 +180,9 @@ fn update(
         .ok()
         .and_then(|body| serde_json::from_str::<Activity>(&body).ok())
         .filter(|a| a.trends(OffsetDateTime::now_utc()).is_ok())
-        .filter(|a| a.timestamp().ok() >= old.activity.as_ref().and_then(|s| s.timestamp().ok()));
+        .filter(|a| old.activity.as_ref().is_none_or(|prior| a.extends(prior)));
     let next = Stored {
+        bindings,
         cache: Cache {
             revision: Some(rev),
             checked_at: Some((OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64),
@@ -210,11 +200,21 @@ fn update(
 
 pub fn refresh(root: &Path, cancel: &AtomicBool) -> Result<Snapshot> {
     let _lease = crate::session::lease(root)?;
+    space_for_update(gauge_sensors::disk(root))?;
     update(
         &History::open(root)?,
         cancel,
         gauge_acquire::repository_data,
     )
+}
+
+fn space_for_update(bytes: Option<u64>) -> Result<()> {
+    let free = bytes.context("Could not check disk space. The saved index is still available.")?;
+    ensure!(
+        free >= 16 * 1024 * 1024,
+        "Free 16 MiB for the index and its database journal."
+    );
+    Ok(())
 }
 
 #[cfg(test)]
