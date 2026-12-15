@@ -39,9 +39,19 @@ export function checkClients() {
     )
   return result.stdout.trim()
 }
+// Native requests must never forward diagnostics from a tool or its environment.
+export function verifyClients() {
+  try {
+    checkClients()
+  } catch {
+    throw new StudyError('Isolated client verification failed. Check GAUGE_TOOLS and the Linux environment.')
+  }
+}
 function isolated(mode, path, ...args) {
   if (!tools?.startsWith('/')) throw Error('Set GAUGE_TOOLS to the absolute Linux tooling directory')
-  const launch = ['bash', linux(join(root, 'isolate.sh')), tools, mode, linux(path), ...args]
+  const launch = ['bash', linux(join(root, 'isolate.sh')), tools, mode]
+  if (mode !== 'edit') launch.push(linux(path))
+  launch.push(...args)
   return windows
     ? ['wsl.exe', ['-d', process.env.GAUGE_DISTRO || 'Ubuntu', '--exec', ...launch]]
     : ['bash', launch.slice(1)]
@@ -251,6 +261,15 @@ export function remainingBudget(draft) {
   return { tokens, calls, ms }
 }
 
+async function checkModel(port, connection, model, signal) {
+  const deadline = AbortSignal.timeout(5000)
+  const check = signal ? AbortSignal.any([signal, deadline]) : deadline
+  const meta = JSON.parse(await readResponse(await localRequest(port, connection, check)))
+  if (!Array.isArray(meta.data) || meta.data.length !== 1 || meta.data[0]?.id !== (connection?.alias ?? model))
+    throw new StudyError('Wrong active model.')
+  signal?.throwIfAborted()
+}
+
 export async function runTrial({
   taskId,
   model,
@@ -280,13 +299,7 @@ export async function runTrial({
     !task.editable.every((f) => /^[a-z0-9][a-z0-9_.-]*\.[a-z0-9]+$/i.test(f))
   )
     throw Error('Invalid manifest')
-  const deadline = AbortSignal.timeout(5000)
-  const check = signal ? AbortSignal.any([signal, deadline]) : deadline
-  const meta = JSON.parse(await readResponse(await localRequest(port, connection, check)))
-  const runtimeModel = connection?.alias ?? model
-  if (!Array.isArray(meta.data) || meta.data.length !== 1 || meta.data[0]?.id !== runtimeModel)
-    throw new StudyError('Wrong active model.')
-  signal?.throwIfAborted()
+  await checkModel(port, connection, model, signal)
   const dir = join(out, taskId + '-' + client)
   await mkdir(dir, { recursive: false })
   const gradeDir = join(dir, source ? 'proposal' : 'grade')
@@ -326,12 +339,111 @@ export async function runTrial({
       JSON.stringify({ ...task, prompt: reviewPrompt + task.prompt }),
     )
   }
-  const [bin, args] = isolated('client', clientDir, client, model, String(context))
+  const launch = isolated('client', clientDir, client, model, String(context))
+  const { result, logs, fault } = await runClient({ launch, run, budget, port, connection, signal })
+  await writeFile(join(dir, 'client.log'), logs)
+  run.changed = []
+  for (const f of task.editable) {
+    const src = result?.files?.[f]
+    if (src === undefined && result && run.status === 'complete') run.status = 'missing file'
+    if (src !== undefined && src !== inputs[f]) run.changed.push(f)
+    await writeFile(join(gradeDir, f), src ?? inputs[f])
+  }
+  if (source) {
+    await writeFile(join(dir, 'result.json'), JSON.stringify(run, null, 2))
+    return run
+  }
+  await writeFile(join(gradeDir, 'public.mjs'), inputs['public.mjs'])
+  await writeFile(join(gradeDir, 'hidden.mjs'), hidden)
+  for (const suite of ['public', 'hidden']) {
+    const expected = ((suite === 'public' ? inputs['public.mjs'] : hidden).match(/^test\(/gm) ?? [])
+      .length
+    if (run.status !== 'complete') {
+      run[suite] = { total: expected, passed: 0, ok: false, observed: 0 }
+      continue
+    }
+    const { log, ...score } = grade(gradeDir, suite, expected)
+    await writeFile(join(dir, suite + '.tap'), log)
+    run[suite] = score
+    if (score.error) run.status = score.error === 'ETIMEDOUT' ? 'grader timeout' : 'grader error'
+  }
+  run.pass = run.status === 'complete' && run.public.ok && run.hidden.ok && run.changed.length > 0
+  await writeFile(join(dir, 'result.json'), JSON.stringify(run, null, 2))
+  signal?.throwIfAborted()
+  if (fault) throw fault
+  if (connection) return run
+  console.log(
+    taskId,
+    client,
+    run.status,
+    run.wallMs + 'ms',
+    run.calls.length + ' calls',
+    run.changed.join(','),
+    run.public.passed + '/' + run.public.total,
+    run.hidden.passed + '/' + run.hidden.total,
+  )
+  return run
+}
+
+const validText = (s, bytes) =>
+  typeof s === 'string' && s.isWellFormed() && s.trim().length > 0 && !s.includes('\0') &&
+  Buffer.byteLength(s) <= bytes
+
+// A pasted snippet has no manifest, study directory, grader or host-side log.
+export async function runEdit(request, signal) {
+  const { action, client, context, connection, source, instruction } = request
+  const fields = ['action', 'model', 'client', 'context', 'connection', 'source', 'instruction']
+  if (
+    action !== 'edit' ||
+    Object.keys(request).some((k) => !fields.includes(k)) ||
+    typeof request.model !== 'string' ||
+    !/^[a-z0-9][a-z0-9_-]{0,29}$/.test(request.model) ||
+    request.model.startsWith('gauge-') ||
+    ['constructor', 'prototype'].includes(request.model) ||
+    !['opencode', 'aider'].includes(client) ||
+    context !== 16384 ||
+    !validText(source, 4096) ||
+    !validText(instruction, 600)
+  )
+    throw new StudyError('Invalid JavaScript edit request.')
+  validateConnection(connection)
+  signal?.throwIfAborted()
+  verifyClients()
+  const model = 'gauge-' + request.model
+  const port = connection.port
+  await checkModel(port, connection, model, signal)
+  const launch = isolated('edit', null, client, model, String(context))
+  const run = { client, model, calls: [] }
+  const { result, fault } = await runClient({
+    launch, run, budget: remainingBudget(), port, connection, signal, edit: { source, instruction },
+  })
+  if (fault) throw fault
+  let { status, wallMs } = run
+  if (status === 'client error' || !Number.isSafeInteger(wallMs) || wallMs < 0)
+    throw new StudyError('The isolated coding client failed.')
+  let text = null
+  if (status === 'complete') {
+    const candidate = result.files['snippet.mjs']
+    if (run.calls.at(-1).finish === 'length') status = 'budget'
+    else if (Object.keys(result.files).length !== 1 || !validText(candidate, 16384))
+      status = 'out of scope'
+    else if (candidate.includes(connection.key) || candidate.includes(connection.alias))
+      throw new StudyError('Invalid client reply.')
+    else if (candidate === source) status = 'unchanged'
+    else text = candidate
+  }
+  return { status, text, calls: run.calls.length, wallMs }
+}
+
+async function runClient({ launch, run, budget, port, connection, signal, edit }) {
+  const [bin, args] = launch
+  const { model } = run
+  const runtimeModel = connection?.alias ?? model
   signal?.throwIfAborted()
   const start = performance.now()
   const ctrl = new AbortController()
   const expired = Error('Trial deadline reached.')
-  const proc = spawn(bin, args, { windowsHide: true, stdio: 'pipe' })
+  const proc = spawn(bin, args, { windowsHide: true, stdio: edit ? ['pipe', 'pipe', 'ignore'] : 'pipe' })
   let logs = '',
     result,
     left = budget.tokens,
@@ -354,7 +466,7 @@ export async function runTrial({
     timeout = true
     cancel()
   }
-  proc.stderr.on('data', (b) => {
+  proc.stderr?.on('data', (b) => {
     if (logs.length < 500000) logs += b
   })
   proc.stdin.on('error', () => {})
@@ -375,6 +487,7 @@ export async function runTrial({
   signal?.addEventListener('abort', cancel, { once: true })
   if (signal?.aborted) cancel()
   try {
+    if (edit) send(edit)
     for await (const line of createInterface({ input: proc.stdout })) {
       if (!line.trim()) continue
       if (result) throw Error('Unexpected client output')
@@ -389,6 +502,13 @@ export async function runTrial({
         break
       }
       const body = constrain(JSON.parse(msg.body), model, left, !run.calls.length)
+      if (edit && body.tools) {
+        body.tools = body.tools.filter((tool) =>
+          run.client === 'opencode' && tool.type === 'function' &&
+          ['read', 'edit', 'write'].includes(tool.function?.name))
+        if (!body.tools.length) delete body.tools
+        delete body.tool_choice
+      }
       const id = msg.id
       began = performance.now()
       body.model = runtimeModel
@@ -458,48 +578,7 @@ export async function runTrial({
   )
     run.status = 'client error'
   else run.status = result.touchedTests || result.extras.length ? 'out of scope' : 'complete'
-  await writeFile(join(dir, 'client.log'), logs)
-  run.changed = []
-  for (const f of task.editable) {
-    const src = result?.files?.[f]
-    if (src === undefined && result && run.status === 'complete') run.status = 'missing file'
-    if (src !== undefined && src !== inputs[f]) run.changed.push(f)
-    await writeFile(join(gradeDir, f), src ?? inputs[f])
-  }
-  if (source) {
-    await writeFile(join(dir, 'result.json'), JSON.stringify(run, null, 2))
-    return run
-  }
-  await writeFile(join(gradeDir, 'public.mjs'), inputs['public.mjs'])
-  await writeFile(join(gradeDir, 'hidden.mjs'), hidden)
-  for (const suite of ['public', 'hidden']) {
-    const expected = ((suite === 'public' ? inputs['public.mjs'] : hidden).match(/^test\(/gm) ?? [])
-      .length
-    if (run.status !== 'complete') {
-      run[suite] = { total: expected, passed: 0, ok: false, observed: 0 }
-      continue
-    }
-    const { log, ...score } = grade(gradeDir, suite, expected)
-    await writeFile(join(dir, suite + '.tap'), log)
-    run[suite] = score
-    if (score.error) run.status = score.error === 'ETIMEDOUT' ? 'grader timeout' : 'grader error'
-  }
-  run.pass = run.status === 'complete' && run.public.ok && run.hidden.ok && run.changed.length > 0
-  await writeFile(join(dir, 'result.json'), JSON.stringify(run, null, 2))
-  signal?.throwIfAborted()
-  if (fault) throw fault
-  if (connection) return run
-  console.log(
-    taskId,
-    client,
-    run.status,
-    run.wallMs + 'ms',
-    run.calls.length + ' calls',
-    run.changed.join(','),
-    run.public.passed + '/' + run.public.total,
-    run.hidden.passed + '/' + run.hidden.total,
-  )
-  return run
+  return { result, logs, fault }
 }
 
 if (import.meta.main) {

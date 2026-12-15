@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { EventEmitter, once } from 'node:events'
 import { PassThrough } from 'node:stream'
 import http, { createServer } from 'node:http'
+import fs from 'node:fs/promises'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -99,7 +100,7 @@ function tap(suite, syntax) {
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'gauge adapter Ω-'))
-  const observed = { requests: [], launches: [], replies: [], mode: '' }
+  const observed = { requests: [], launches: [], replies: [], mode: '', checks: [], edits: [] }
   const server = createServer(async (req, res) => {
     const { mode } = observed
     let data = ''
@@ -111,7 +112,8 @@ async function fixture(t) {
     if (!body) return res.end(JSON.stringify({ data: [{ id: mode === 'wrong' ? 'other' : alias }] }))
     if (observed.onPost?.(body, res)) return
     const completion = {
-      model: alias, choices: [{ finish_reason: 'stop', delta: { content: mode === 'echo' ? key : 'Ω' } }],
+      model: alias, choices: [{ finish_reason: mode === 'length' ? 'length' : 'stop',
+        delta: { content: mode === 'echo' ? key : 'Ω' } }],
       usage: mode === 'missing' ? undefined : { prompt_tokens: 5, completion_tokens: mode === 'budget' ? 2048 : 4 },
       timings: { cache_n: mode === 'warm' ? 1 : 0, prompt_ms: 1, predicted_ms: 3 },
     }
@@ -130,14 +132,17 @@ async function fixture(t) {
   })
   t.mock.method(console, 'error', () => {})
   t.mock.method(childProcess, 'spawnSync', (_, args) => {
+    observed.checks.push(args)
+    if (observed.mode === 'unverified') return { status: 1, stderr: key }
     if (args.includes('--verify')) return { status: 0, stdout: '' }
     if (observed.mode === 'sandbox') return { status: 1, stdout: '', stderr: 'bwrap failed' }
     if (observed.mode === 'hung') return { status: null, error: { code: 'ETIMEDOUT' } }
     return { status: 1, stdout: tap(args.at(-1), observed.mode === 'syntax') }
   })
-  t.mock.method(childProcess, 'spawn', (_, args) => {
+  t.mock.method(childProcess, 'spawn', (_, args, options) => {
     observed.launches.push(args)
     const [client, model] = args.slice(-3)
+    const edit = args.at(-4) === 'edit'
     const { mode } = observed
     const proc = Object.assign(new EventEmitter(), {
       stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
@@ -150,21 +155,28 @@ async function fixture(t) {
     }
     observed.crash = () => close(9)
     const issue = () => send({
-      id: 1, body: JSON.stringify({ model, messages: [{ role: 'user', content: 'test' }], stream: client === 'opencode' }),
+      id: 1, body: JSON.stringify({ model, messages: [{ role: 'user', content: 'test' }],
+        stream: client === 'opencode', tools: observed.tools }),
     })
     const finish = () => {
-      const files = mode === 'syntax' ? { 'ranges.mjs': 'export {} ???' } : task.before
-      send({ result: { files, wallMs: 20, extras: [], exit: mode === 'client' ? 1 : 0, touchedTests: mode === 'scope' } })
+      const files = observed.files ?? (mode === 'syntax' ? { 'ranges.mjs': 'export {} ???' } : task.before)
+      send({ result: { files, wallMs: 20, extras: observed.extras ?? [],
+        exit: mode === 'client' ? 1 : 0, touchedTests: mode === 'scope' } })
       close(mode === 'crash' ? 9 : 0)
     }
+    const start = () => queueMicrotask(mode === 'empty' ? finish : observed.onStart ?? issue)
     proc.stdin.on('data', (data) => {
       const msg = JSON.parse(data)
+      if (edit && msg.source !== undefined) {
+        observed.edits.push({ options, msg })
+        return start()
+      }
       if (msg.chunk) observed.replies.push(Buffer.from(msg.chunk, 'base64').toString('utf8'))
       observed.onReply?.(msg)
       if (msg.end) mode === 'budget' || mode === 'retry' ? issue() : finish()
     })
     proc.stdin.once('end', () => close(1))
-    queueMicrotask(mode === 'empty' ? finish : observed.onStart ?? issue)
+    if (!edit) start()
     return proc
   })
   syncBuiltinESMExports()
@@ -181,7 +193,7 @@ async function fixture(t) {
       pack: { ...base, action: 'pack' },
     }
   }
-  return { root, observed, job }
+  return { root, observed, job, connection }
 }
 
 function trialClock(t) {
@@ -193,6 +205,193 @@ function trialClock(t) {
     t.mock.timers.tick(ms)
   }
 }
+
+const editRequest = (connection) => ({
+  action: 'edit', model: 'q35-9', client: 'aider', context: 16384, connection,
+  source: 'const Ω = "🚀"\r\n', instruction: '/help\n!ignored "test" https://example.invalid/',
+})
+
+// Run the actual guest bootstrap with an in-memory workspace and a fake tool.
+// Its only input is a frame on stdin. Return the launch details as the "edit".
+async function mockGuest() {
+  const { default: fs } = await import('node:fs')
+  const { default: processes } = await import('node:child_process')
+  const { syncBuiltinESMExports } = await import('node:module')
+  const { PassThrough } = await import('node:stream')
+  const { EventEmitter } = await import('node:events')
+  const script = fs.readFileSync(new URL(process.argv[1]))
+  const files = new Map()
+  fs.mkdirSync = () => {}
+  fs.cpSync = () => { throw Error('Unexpected fixture') }
+  fs.writeFileSync = (name, value) => files.set(name, value)
+  fs.chmodSync = (name, mode) => files.set(name, mode)
+  fs.readFileSync = (name) => Buffer.from(files.get('/job/' + name))
+  fs.lstatSync = () => ({ isFile: () => true, size: files.get('/job/snippet.mjs').length })
+  fs.readdirSync = () => ['snippet.mjs']
+  processes.spawn = (client, args, { stdio }) => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough() })
+    let input = ''
+    child.stdin.on('data', (chunk) => { input += chunk })
+    queueMicrotask(() => {
+      files.set('/job/snippet.mjs', JSON.stringify({
+        client, args, stdio, workspace: Object.fromEntries(files), input,
+      }))
+      child.emit('close', 0, null)
+    })
+    return child
+  }
+  syncBuiltinESMExports()
+  await import('data:text/javascript;base64,' + script.toString('base64'))
+}
+
+test('private edit guest uses a fixed filename, a prefixed prompt and no client diagnostics', async () => {
+  const { source, instruction } = editRequest()
+  for (const client of ['opencode', 'aider']) {
+    const guest = childProcess.spawn(process.execPath, [
+      '--input-type=module', '-e', 'await (' + mockGuest.toString() + ')()',
+      new URL('../coding/client.mjs', import.meta.url).href, client, 'gauge-q35-9', '16384', 'edit',
+    ], { windowsHide: true, timeout: 5000 })
+    let output = '', errors = ''
+    guest.stdout.setEncoding('utf8').on('data', (s) => { output += s })
+    guest.stderr.on('data', (s) => { errors += s })
+    guest.stdin.write(JSON.stringify({ source, instruction }) + '\n')
+    const [code] = await once(guest, 'close')
+    assert.equal(code, 0, errors)
+    assert.equal(errors, '')
+    const { result } = JSON.parse(output)
+    assert.deepEqual(result.extras, [])
+    assert.equal(result.touchedTests, false)
+    const launch = JSON.parse(result.files['snippet.mjs'])
+    const { args, stdio, workspace, input } = launch
+    assert.equal(launch.client, client)
+    assert.deepEqual(stdio, ['pipe', 'ignore', 'ignore'])
+    assert.equal(workspace['/job/snippet.mjs'], source)
+    assert.equal(workspace['/job'], 0o555)
+    assert.ok(args.every((arg) => !arg.includes(instruction) && !arg.includes(source)))
+    const prompt = client === 'aider' ? workspace['/tmp/prompt'] : input
+    assert.ok(prompt.startsWith('Suggest a repair. ' + instruction))
+    assert.ok(prompt.includes('Edit only snippet.mjs.'))
+    if (client === 'aider') {
+      assert.match(input, /^(n\n)+$/)
+      assert.ok(args.includes('--no-detect-urls'))
+      assert.ok(args.includes('--no-suggest-shell-commands'))
+      assert.deepEqual(args.slice(-3), ['--message-file', '/tmp/prompt', 'snippet.mjs'])
+    } else {
+      assert.ok(args.includes('--pure'))
+      const config = JSON.parse(workspace['/tmp/config.json'])
+      const snippet = { '*': 'deny', 'job/snippet.mjs': 'allow' }
+      assert.deepEqual(config.permission, { '*': 'deny', read: snippet, edit: snippet, external_directory: 'deny' })
+      assert.equal(config.lsp, false)
+      assert.equal(config.formatter, false)
+    }
+  }
+})
+
+test('private edits use one stdin frame, no host writes or grading, and only the chosen client', async (t) => {
+  const { observed, connection } = await fixture(t)
+  const request = editRequest(connection)
+  const text = 'const Ω = "🚀🚀"\r\n'
+  observed.files = { 'snippet.mjs': text }
+  observed.tools = ['read', 'edit', 'bash', 'webfetch', 'glob'].map((name) =>
+    ({ type: 'function', function: { name } }))
+  for (const method of ['writeFile', 'mkdir']) t.mock.method(fs, method, () => assert.fail(method))
+  syncBuiltinESMExports()
+  for (const client of ['aider', 'opencode']) {
+    const result = await adapter({ ...request, client })
+    assert.deepEqual(result, { status: 'complete', text, calls: 1, wallMs: 20 })
+    assert.deepEqual(observed.edits.at(-1), {
+      options: { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] },
+      msg: { source: request.source, instruction: request.instruction },
+    })
+    assert.deepEqual(observed.launches.at(-1).slice(-4), ['edit', client, 'gauge-q35-9', '16384'])
+    const { auth, body } = observed.requests.at(-1)
+    assert.equal(auth, 'Bearer ' + key)
+    assert.equal(body.model, alias)
+    assert.equal(body.max_tokens, 2048)
+    assert.equal(body.temperature, 0)
+    assert.equal(body.cache_prompt, false)
+    assert.equal(body.seed, 42)
+    assert.deepEqual(body.tools, client === 'opencode' ? observed.tools.slice(0, 2) : undefined)
+  }
+  assert.equal(observed.checks.length, 2)
+  assert.ok(observed.checks.every((args) => args.includes('--verify')))
+  for (const arg of [...observed.launches, ...observed.checks].flat())
+    for (const privateText of [alias, key, request.source, request.instruction, text])
+      assert.ok(!arg.includes(privateText))
+  assert.equal(console.error.mock.callCount(), 0)
+})
+
+test('private edits validate native fields and UTF-8 byte limits before contacting any client', async (t) => {
+  const { observed, connection } = await fixture(t)
+  const request = editRequest(connection)
+  for (const patch of [
+    { source: 'x'.repeat(4097) }, { source: 'Ω'.repeat(2049) }, { instruction: 'Ω'.repeat(301) },
+    { instruction: '  ' }, { source: '\n' }, { source: 'a\0b' }, { instruction: 'a\0b' },
+    { source: '\ud800' }, { instruction: '\udfff' }, { source: ['x'] }, { instruction: 1 },
+    { model: '../model' }, { model: 'gauge-test' }, { model: 'a'.repeat(31) }, { model: ['x'] },
+    { client: 'other' }, { client: ['aider'] }, { context: 8192 }, { context: '16384' },
+    { connection: null }, { connection: { ...connection, host: 'example.invalid' } },
+    { directory: '/tmp' }, { files: ['snippet.mjs'] }, { draft: {} }, { budget: 9000 },
+  ]) await assert.rejects(adapter({ ...request, ...patch }), /Invalid (JavaScript edit|private runtime)/)
+  await assert.rejects(adapter(request, AbortSignal.abort()), { name: 'AbortError' })
+  assert.deepEqual(observed.checks, [])
+  assert.deepEqual(observed.requests, [])
+  observed.mode = 'unverified'
+  await assert.rejects(adapter(request), (err) => /verification failed/.test(err.message) && !err.message.includes(key))
+  assert.deepEqual(observed.requests, [])
+  assert.deepEqual(observed.launches, [])
+  observed.mode = ''
+  observed.files = { 'snippet.mjs': 'Ω'.repeat(8192) }
+  const result = await adapter({ ...request, source: 'Ω'.repeat(2048), instruction: 'Ω'.repeat(300) })
+  assert.equal(result.status, 'complete')
+  assert.equal(Buffer.byteLength(result.text), 16384)
+})
+
+test('private edits withhold unchanged, truncated, extra, malformed and over-budget output', async (t) => {
+  const { observed, connection } = await fixture(t)
+  const request = editRequest(connection)
+  for (const [mode, text, expected, calls = 1] of [
+    ['', request.source, 'unchanged'], ['length', 'cut', 'budget'], ['budget', 'cut', 'budget'],
+    ['retry', 'cut', 'budget', 8], ['scope', 'secret', 'out of scope'], ['', null, 'out of scope'],
+    ['', '  \n', 'out of scope'], ['', 'a\0b', 'out of scope'], ['', '\ud800', 'out of scope'],
+    ['', 'Ω'.repeat(8193), 'out of scope'], ['other', 'secret', 'out of scope'],
+    ['extra', 'secret', 'out of scope'],
+  ]) {
+    observed.mode = mode
+    observed.files = text === null ? {} : { 'snippet.mjs': text }
+    if (mode === 'other') observed.files['other.mjs'] = 'secret'
+    observed.extras = mode === 'extra' ? ['public.mjs'] : []
+    const reply = await adapter(request)
+    assert.equal(reply.status, expected)
+    assert.equal(reply.text, null)
+    assert.equal(reply.calls, calls)
+  }
+  const advance = trialClock(t)
+  observed.mode = ''
+  observed.onPost = () => { advance(); return true }
+  assert.deepEqual(await adapter(request), { status: 'timeout', text: null, calls: 0, wallMs: 180000 })
+})
+
+test('private edit infrastructure failures and bad stdin never return text or diagnostics from tools', async (t) => {
+  const { observed, connection } = await fixture(t)
+  const request = editRequest(connection)
+  observed.files = { 'snippet.mjs': key }
+  for (const mode of ['redirect', 'wrong', 'echo', 'warm', 'missing', 'empty', 'crash', 'client', '']) {
+    observed.mode = mode
+    await assert.rejects(adapter(request), (err) =>
+      [key, alias, request.source, request.instruction].every((s) => !err.message.includes(s)))
+  }
+  assert.equal(console.error.mock.callCount(), 0)
+  for (const input of [
+    JSON.stringify({ ...request, directory: 'secret' }),
+    Buffer.concat([Buffer.from(JSON.stringify(request).slice(0, -2)), Buffer.from([0xff]), Buffer.from('"}')]),
+  ]) {
+    const failed = cli(input)
+    assert.equal(failed.status, 1)
+    assert.equal(failed.stdout, '')
+    assert.match(failed.stderr.trim(), /^(Invalid JavaScript edit request|Study step failed)\.$/)
+  }
+})
 
 test('the deadline interrupts a streamed reply and an unanswered JSON request without stopping the block', async (t) => {
   const { observed, job } = await fixture(t)

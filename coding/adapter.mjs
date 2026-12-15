@@ -1,10 +1,10 @@
 // The native controller owns the lock, model files, runtime and cancellation.
-// Each child receives one request via stdin. Only the block sees a private key.
+// Each child receives one request via stdin. Only a block or edit sees a private key.
 import { lstat, readFile, mkdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { checkClients, grade, policy, runTrial, StudyError, validateConnection } from './runner.mjs'
+import { grade, policy, runEdit, runTrial, StudyError, validateConnection, verifyClients } from './runner.mjs'
 import { scheduleStudy, placement } from './study.mjs'
 import { checkedTap, manifest, pack, readAttempt } from './pack.mjs'
 import { validateTrials } from '../web/coding-data.mjs'
@@ -63,11 +63,7 @@ export function describe(config) {
 
 async function preflight() {
   console.error('Checking isolated clients.')
-  try {
-    checkClients()
-  } catch {
-    throw new StudyError('Isolated client verification failed. Check GAUGE_TOOLS and the Linux environment.')
-  }
+  verifyClients()
   console.error('Checking the grading sandbox.')
   const dir = join(import.meta.dirname, 'tasks', 'intervals', 'fixture')
   const task = await manifest('intervals')
@@ -81,8 +77,18 @@ async function preflight() {
     throw new StudyError('Grading preflight failed.')
 }
 
-export async function adapter({ action, config, directory, model, round, connection }, signal) {
+export async function adapter(request, signal) {
   signal?.throwIfAborted()
+  const { action, config, directory, model, round, connection } = request
+  if (action === 'edit') {
+    try {
+      return await runEdit(request, signal)
+    } catch (err) {
+      signal?.throwIfAborted()
+      if (err instanceof StudyError) throw err
+      throw new StudyError('The private edit failed.')
+    }
+  }
   const { schedule, study } = describe(config)
   if (!isAbsolute(directory) || !(await lstat(directory)).isDirectory())
     throw Error('Expected a study directory.')
@@ -147,12 +153,13 @@ if (import.meta.main) {
   process.once('SIGTERM', cancel)
   try {
     let input = ''
-    process.stdin.setEncoding('utf8')
+    const decoder = new TextDecoder('utf8', { fatal: true })
     for await (const part of process.stdin) {
-      input += part
+      input += decoder.decode(part, { stream: true })
       if (input.length > 256 * 1024) throw Error('Oversized adapter request.')
     }
-    await adapter(JSON.parse(input), ctrl.signal)
+    const reply = await adapter(JSON.parse(input + decoder.decode()), ctrl.signal)
+    if (reply) process.stdout.write(JSON.stringify(reply) + '\n')
   } catch (err) {
     // Parsing, transport and sandbox errors can contain arbitrary data.
     if (ctrl.signal.aborted) console.error('Study cancelled.')
