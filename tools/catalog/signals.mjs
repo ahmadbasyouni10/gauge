@@ -62,10 +62,12 @@ function plan({ models, families, tools }) {
     if (row.repo) toolsByRepo.add(row.repo)
     links(row, row.id)
   }
-  // Allow two redirects per page, one discovery search, five candidate lookups and one vLLM retry.
+  // Allow two redirects per page, one discovery search and five candidate lookups.
   const linkCount = pages.size + vllmPages.size
+  // Reserve one HEAD timeout retry and, if needed, one vLLM 429 retry.
+  const retries = 1 + (vllmPages.size ? 1 : 0)
   const requests = pins.size + weights.size + sources.size + toolsByRepo.size * 2 +
-    linkCount * 3 + 6 + (vllmPages.size ? 1 : 0)
+    linkCount * 3 + 6 + retries
   check(requests <= scanBudget, 'Catalog exceeds the request budget')
   return { pins, pages, vllmPages, linkCount, weights, sources, toolsByRepo, publishers }
 }

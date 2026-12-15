@@ -102,6 +102,7 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
   const stop = AbortSignal.timeout(deadline)
   const end = Date.now() + deadline
   let retriedVllm = false
+  let retriedTimeout = false
 
   async function request(url, method = 'GET', body) {
     const page = method === 'HEAD'
@@ -131,11 +132,13 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       if (token) headers.Authorization = 'Bearer ' + token
     }
     if (write) headers['Content-Type'] = 'application/json'
+    let waitingForHeaders = true
     try {
       const response = await send(url, {
         method, headers, signal, credentials: 'omit', redirect: 'manual',
         referrerPolicy: 'no-referrer', body: write ? JSON.stringify(body) : undefined,
       })
+      waitingForHeaders = false
       const { status } = response
       const blocked = status === 429 || (status === 403 &&
         (response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0'))
@@ -169,6 +172,12 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       return page ? response : await json(response)
     } catch (error) {
       if (error instanceof Problem) throw error
+      // Share one timeout retry across both link workers. vLLM has its own 429 policy.
+      if (page && waitingForHeaders && signal.aborted && !stop.aborted && !retriedTimeout &&
+        host !== vllmHost && !limited.has(host) && budget > 0 && Date.now() + timeout < end) {
+        retriedTimeout = true
+        return request(url, 'HEAD')
+      }
       throw new Problem(signal.aborted ? 'Timed out' : 'Connection failed')
     }
   }
