@@ -378,6 +378,25 @@ test('a completed test opens chat and treats model output as inert text', async 
   await close()
 })
 
+test('missing sensors leave a reachable memory check on a narrow Home',async t=>{
+  const data = fixture()
+  data.setup.blocked = 'memoryUnknown'
+  data.machine.ramAvailable = null
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  await page.setViewportSize({width:320,height:640})
+  assert.match(await page.locator('.reason').innerText(),/system monitor/)
+  const retry = action('refresh')
+  assert.equal(await retry.innerText(),'Check again')
+  assert.ok(await retry.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth))
+  await capture('memory-reading-unavailable-fixture')
+  await retry.press('Enter')
+  await page.waitForFunction(()=>window.commands.filter(c=>c.name==='home').length===2)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+  assert.equal(await action('test').count(),0)
+  assert.equal(await action('chat').count(),0)
+})
+
 test('missing sensors, low storage, busy desktop and incomplete records stay explicit', async () => {
   for (const [kind, text] of [['disk',/disk space/],['memory',/Close other apps/],['busy',/workload is running/],['gpuUnknown',/unavailable/]]) {
     const data = fixture()

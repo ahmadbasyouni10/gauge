@@ -55,7 +55,7 @@ function purpose(h: Home) {
   </div>`
 }
 
-function evidence(h: Home, next: boolean): string {
+function evidence(h: Home, next: boolean, describedFailure?: string): string {
   const proof = checkedRun(h)
   const latest = h.setup.last
   const r = proof ?? latest
@@ -100,8 +100,8 @@ function evidence(h: Home, next: boolean): string {
       <span><span>${stamp}</span><span><b>${pace}</b> · ${esc(finding)}</span></span>
       ${icon('next')}</button>`
   }
-  const described = !isChat(level) && r.checkLevel === level && !h.noGoodChat && r.id === h.setup.checkRunId &&
-    (r.verdict?.grade === 'cooking' || r.verdict?.grade === 'simmering')
+  const described = r.id === describedFailure || (!isChat(level) && r.checkLevel === level &&
+    !h.noGoodChat && r.id === h.setup.checkRunId && (r.verdict?.grade === 'cooking' || r.verdict?.grade === 'simmering'))
   return `${detail}<button class="evidence" data-action="record" data-id="${esc(r.id)}">
     <span>
       <span>${stamp}</span>
@@ -123,9 +123,14 @@ function existingCopy(r: Run) {
 }
 
 function earlierChoice(r: Run, title: string) {
-  const file = r.title === title ? `${r.title} (${r.quant})` : r.title
+  const file = r.title === title ? `Your saved copy (${r.quant})` : r.title
   const missed = r.checks.filter(c=>!c.passed).length
   return `${file} missed ${missed} ${missed === 1 ? 'check' : 'checks'}.`
+}
+
+function reviewLink(local: Run, title: string) {
+  const label = local.title === title ? `${local.title} · ${local.quant}` : local.title
+  return `<button class="link on-disk" data-action="local-review" data-id="${esc(local.id)}">Review ${esc(label)} on disk ${icon('next')}</button>`
 }
 
 export function recommendation(h: Home, repeat?:string): string {
@@ -181,6 +186,8 @@ export function recommendation(h: Home, repeat?:string): string {
       !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
   const scope = !chat && (repeat || s.failedChecks || tooSlow || checkSpeed || h.choices.selected || repair || error) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
+  const failedHere = !error && !repair && !exhausted && !repeat && s.failedChecks && proof?.checks.some(c=>!c.passed)
+    ? proof : undefined
   const nextReason = local && ruledOut === 1 ? earlierChoice(local,s.model.title)
     : `${earlier} missed a check or wrote too slowly.`
   const measuredChat = chat && tested && proof?.checkLevel && proof.verdict &&
@@ -190,8 +197,8 @@ export function recommendation(h: Home, repeat?:string): string {
     ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
     : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
     : repeat ? repeat + (s.failedChecks ? ' This setup missed an answer.' : '')
-    : s.failedChecks ? proof?.checks.some(c=>!c.passed)
-      ? summary(proof) : 'This setup failed an answer check. Review the result before relying on it.'
+    : failedHere ? summary(failedHere)
+    : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
     : checkSpeed ? 'It passed the checks but wrote under 3 tokens/s. Test again to see how it runs with your current settings.'
     : tooSlow && s.last ? `It wrote ${rate(s.last.decode)} tokens/s. A 500-token reply would take about ${writing(s.last)} after startup. Try a smaller file.`
     : tested && faster && !otherFailure && !warning ?
@@ -202,7 +209,7 @@ export function recommendation(h: Home, repeat?:string): string {
     engineConflict ? ['repair-engine','Review repair'] :
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
-    ['test',download ? downloadAction : 'Test this model']
+    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']
   const retest = deeper && !repeat
     ? `<button class="link" data-action="retest" data-value="${deeper}">Review ${tests[deeper].title} retest</button>`
     : ''
@@ -217,10 +224,10 @@ export function recommendation(h: Home, repeat?:string): string {
         ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `<p>${transfer(s)}</p>` : ''}
         <div class="actions${canChat && !tested ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}">${main[1]}</button>
-          ${!error && retest ? retest : exhausted ? `<button class="link" data-action="test">${download ? downloadAction : 'Test again'}</button>` : !tested && canChat && level !== 'tools' ? '<button class="link" data-action="chat">Open chat</button>' : ''}
+          ${!error && retest ? retest : exhausted ? `<button class="link" data-action="test">${download ? downloadAction : 'Test again'}</button>` : !tested && canChat && level !== 'tools' ? `<button class="link" data-action="chat">${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''}
           <button class="link" data-action="setup">Setup details ${icon('next')}</button>
         </div>
-        ${local ? `<button class="link on-disk" data-action="local-review" data-id="${esc(local.id)}">Review ${esc(local.title)}${local.title === s.model.title ? ` · ${esc(local.quant)}` : ''} on disk ${icon('next')}</button>` : ''}
+        ${local ? reviewLink(local,s.model.title) : ''}
         ${tested ? cost : ''}
         ${modelConflict ? '<p class="folder-status" role="status"></p>' : ''}
       </div>
@@ -230,7 +237,7 @@ export function recommendation(h: Home, repeat?:string): string {
   <section class="support">
     <div>
       ${purpose(h)}
-      ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0)}
+      ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,failedHere?.id)}
       ${local ? existingCopy(local) : ''}
       ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}
     </div>
@@ -277,16 +284,17 @@ export function progress(h: Home, job: Status): string {
   return `${Math.floor(100 * fraction)}% complete`
 }
 
-export function activeMessage(job?: Job) {
-  if (job === 'chat') return 'Local chat is still using memory. Stop it before starting another session.'
-  if (job === 'xray') return 'The untimed X-ray is still running.'
-  if (job === 'test') return 'A test is still running. Completed tests will appear in Test history.'
-  return 'The window lost contact with the worker. The model may still be using memory.'
+export function sessionCopy(job?: Job): [string, string] {
+  if (job === 'chat') return ['Local chat is still running', 'The model is using memory. Stop it before starting another session.']
+  if (job === 'xray') return ['X-ray is still running', 'The untimed trace is using the model. Stopping it discards this trace.']
+  if (job === 'test') return ['A test is still running', 'Wait for it to finish or stop it. Completed tests appear in Test history.']
+  return ['Checking the active session', 'The window lost contact with the worker. The model may still be using memory.']
 }
 
 export function disconnected(job?: Job) {
-  return `<section class="focus"><h1 class="stage">Checking the active session</h1>
-    <p class="reason" role="status">${activeMessage(job)}</p>
+  const [title,reason] = sessionCopy(job)
+  return `<section class="focus"><h1 class="stage">${title}</h1>
+    <p class="reason" role="status">${reason}</p>
     <button class="primary" data-action="end-session">Stop &amp; free memory</button></section>`
 }
 
@@ -317,6 +325,7 @@ export function wrongEngine(h: Home): string {
 }
 
 export function interrupted(h: Home, error: string): string {
+  const saved = localReview(h)
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
     <h1>Download stopped</h1>
     <p class="reason" role="alert">${esc(error)}</p>
@@ -324,7 +333,8 @@ export function interrupted(h: Home, error: string): string {
     <div class="actions">
       <button class="primary" data-action="test">Retry download</button>
       <button class="link" data-action="home">Back to Home</button>
-    </div></section>`
+    </div>
+    ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files">Check for models on disk</button>'}</section>`
 }
 
 export function notice(title: string, message: string, retry = false) {

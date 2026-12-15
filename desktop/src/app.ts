@@ -20,7 +20,7 @@ import { protectActivation } from './activation.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { activeMessage, chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -358,13 +358,18 @@ async function checkSession() {
     if (st.stage === 'failed') return workerFailed(st)
     if (terminal(st)) return refresh()
     sessionId = st.sessionId
-    const job = st.job ?? active
-    const message = root.querySelector<HTMLElement>('[role="status"]')
-    if (message) message.textContent = activeMessage(job)
+    updateRecovery(st.job ?? active)
   } catch {
-    const message = root.querySelector<HTMLElement>('[role="status"]')
-    if (turn === epoch && message) message.textContent = 'Gauge is checking whether the model is still running. If Stop doesn’t respond, close Gauge.'
+    if (turn === epoch) updateRecovery(undefined, 'Gauge is checking whether the model is still running. If Stop doesn’t respond, close Gauge.')
   }
+}
+
+function updateRecovery(job?: Job, warning?: string) {
+  const [title,reason] = sessionCopy(job)
+  const heading = root.querySelector('h1')
+  const message = root.querySelector<HTMLElement>('[role="status"]')
+  if (heading && heading.textContent !== title) heading.textContent = title
+  if (message && message.textContent !== (warning ?? reason)) message.textContent = warning ?? reason
 }
 
 async function monitor() {
@@ -885,10 +890,13 @@ document.addEventListener('click', async event => {
   const { action, value, id } = button.dataset
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
+    case 'files':
     case 'explore':
     case 'harnesses': {
       const tools = action === 'harnesses'
-      if (!home || root.hasAttribute('aria-busy') || (view !== 'home' && !(tools && view === 'result'))) return
+      const files = action === 'files'
+      if (!home || root.hasAttribute('aria-busy')) return
+      if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
       ++epoch
       show('explore','')
       choices.repairEngine = false
@@ -897,7 +905,7 @@ document.addEventListener('click', async event => {
         rememberLevel(spec.level)
         const model = entry.setup.model
         void refresh(undefined,fileKey(model))
-      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth()})
+      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files})
       break
     }
     case 'coding': {
@@ -1008,7 +1016,7 @@ document.addEventListener('click', async event => {
     case 'review': {
       const localOnly = action === 'local-review'
       if (!home?.reviewable || !id || !Object.hasOwn(home.reviewable,id) || root.hasAttribute('aria-busy')) break
-      if (localOnly ? view !== 'home' || sheet.open || !root.contains(button) : !sheet.open || !sheet.contains(button)) break
+      if (localOnly ? (view !== 'home' && view !== 'message') || sheet.open || !root.contains(button) : !sheet.open || !sheet.contains(button)) break
       const run = localOnly ? localReview(home) : home.history.find(r => r.id === id)
       const model = home.reviewable[id]
       if (run?.id !== id || !model) break

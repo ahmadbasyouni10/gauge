@@ -112,7 +112,10 @@ test('Home preserves the decisive deeper failure alongside a newer short pass', 
   data.history = [quick,deep]
   const {page,action,close} = await open(browser,{data})
   assert.doesNotMatch(await page.locator('main').innerText(),/Cooking/)
-  assert.match(await page.locator('.evidence').innerText(),/Follow instructions/)
+  assert.match(await page.locator('.reason').innerText(),/Follow instructions/)
+  assert.match(await page.locator('.evidence').innerText(),/Earlier Deep chat test[\s\S]*Cooked/)
+  assert.doesNotMatch(await page.locator('.evidence').innerText(),/Follow instructions/)
+  assert.equal(await action('record').getAttribute('data-id'),deep.id)
   await action('record').click()
   await page.getByText('Deep answer checks').waitFor()
   await page.keyboard.press('Escape')

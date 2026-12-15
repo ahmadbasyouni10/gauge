@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { checked, fixture, holdNextReply, open } from './browser.mjs'
 import { localReview } from '../dist/choice.js'
+import { indexFixture } from './catalog-fixture.mjs'
 
 function alternatives() {
   const data = fixture()
@@ -50,6 +51,7 @@ test('files with the same title name the local precision on the review link',asy
   t.after(close)
   await page.setViewportSize({width:320,height:640})
   assert.match(await page.locator('.kicker').innerText(),/Q8_0/)
+  assert.match(await page.locator('.reason').innerText(),/Your saved copy \(Q4_K_M\) missed 2 checks/)
   const link = action('local-review')
   assert.equal(await link.innerText(),'Review Qwen3.5 9B · Q4_K_M on disk')
   assert.ok(await link.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth))
@@ -86,8 +88,10 @@ test('a new download shows the installed alternative, its misses and a single st
   assert.equal(choices.level,'deep')
   assert.equal(choices.layers,null)
   assert.equal(await action('local-review').count(),0)
-  assert.equal(await action('test').innerText(),'Test this model')
-  assert.equal(await action('chat').innerText(),'Open chat')
+  assert.equal(await action('test').innerText(),'Test again')
+  assert.equal(await action('chat').innerText(),'Try it in chat')
+  assert.equal((await page.locator('main').innerText()).split('Follow instructions').length,2)
+  assert.match(await action('record').innerText(),/Deep chat test\s+14 Dec 2026 · 23:57\s+Cooked\s+35 tokens\/s/)
   assert.deepEqual(await starts(page),[])
   await page.setViewportSize({width:1220,height:820})
   await capture('local-review-ready-fixture')
@@ -97,6 +101,39 @@ test('a new download shows the installed alternative, its misses and a single st
   assert.equal(commands.length,1)
   assert.equal(commands[0].args.offer.job,'chat')
   assert.equal(commands[0].args.offer.choices.selected,installed.model.id)
+})
+
+test('a stopped download can return to the installed file without starting anything',async t=>{
+  const {page,action,capture,installed}=await review(t)
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(saved=>{
+    window.stage={stage:'failed',retryDownload:true,error:'Connection lost.'}
+    window.data.setup=saved
+  },installed)
+  await action('local-review').waitFor()
+  await capture('interrupted-local-fixture')
+  await action('local-review').click()
+  await action('chat').waitFor()
+  assert.equal(await page.locator('h1').innerText(),installed.model.title)
+  assert.equal((await starts(page)).length,1)
+})
+
+test('an interrupted download without a saved failure opens All files, even for a specific job',async t=>{
+  const {data}=alternatives()
+  data.localReviewId=null
+  data.choices.level='math'
+  const index=indexFixture()
+  const {page,action,close}=await open(browser,{data,index})
+  t.after(close)
+  await action('test').click()
+  await action('cancel').waitFor()
+  await page.evaluate(()=>{window.stage={stage:'failed',retryDownload:true,error:'Connection lost.'}})
+  await action('files').click()
+  await page.locator('.catalog-row').first().waitFor()
+  assert.equal(await page.locator('.catalog-row').count(),index.rows.length)
+  assert.equal((await starts(page)).length,1)
+  assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>c.name==='browse').map(c=>c.args.refreshId)),[null])
 })
 
 test('an installed copy disappearing cannot turn review into a transfer',async t=>{

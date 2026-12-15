@@ -22,12 +22,14 @@ export class Explorer {
   private update?: Refresh
   private message = ''
   private readingStudy = false
+  private readonly allFiles: boolean
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
-    initial: {section?: Section, chat?: ChatLevel} = {}) {
+    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean} = {}) {
     this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
     this.filters.section = initial.section ?? 'models'
+    this.allFiles = !!initial.allFiles
     const signal = this.lifetime.signal
     document.addEventListener('click',e => this.click(e),{signal})
     root.addEventListener('input', e => this.search(e),{signal})
@@ -92,7 +94,7 @@ export class Explorer {
       this.data = data
       if (!isChat(choices.level)) this.filters.job = choices.level
       else if (!data.coding || this.filters.job !== 'code') this.filters.job = 'chat'
-      if (first && this.filters.section === 'models' &&
+      if (first && !this.allFiles && this.filters.section === 'models' &&
           (!isChat(choices.level) || data.rows.some(r=>eligible(data,r,'chat',false)))) this.filters.view = 'personal'
       if (request) {
         this.message = request.cancelled ? 'The index was saved before the stop reached it.' :

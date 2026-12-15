@@ -52,7 +52,7 @@ for (const route of ['reset','local-review']) {
       await trigger.waitFor()
       const before = await launches(page)
       // In this layout the middle of Check alternatives becomes Download & test.
-      // The start of the review link becomes Open chat.
+      // The start of the review link becomes Try it in chat.
       const at = fromResult ? {} : {position:{x:28,y:10}}
       if (gesture==='double click') {
         await trigger.dblclick({...at,delay:70})
@@ -67,7 +67,7 @@ for (const route of ['reset','local-review']) {
       }
       assert.deepEqual(await launches(page),before)
       const target = action(fromResult ? 'test' : 'chat')
-      assert.equal(await target.innerText(),fromResult ? 'Download & test' : 'Open chat')
+      assert.equal(await target.innerText(),fromResult ? 'Download & test' : 'Try it in chat')
       if (gesture==='double click') {
         await target.press('Enter')
       } else {

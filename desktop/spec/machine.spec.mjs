@@ -407,7 +407,8 @@ test('developer profiles never call sample, start or the regular planner',async(
 test('a reload can stop a surviving chat even without the original window state',async()=>{
   const {page,action,capture:shot,close} = await open(browser,{initial:{stage:'ready',job:'chat'}})
   await action('end-session').waitFor()
-  assert.match(await page.locator('main [role=status]').innerText(),/Local chat is still using memory/)
+  assert.equal(await page.locator('main h1').innerText(),'Local chat is still running')
+  assert.match(await page.locator('main [role=status]').innerText(),/The model is using memory/)
   await shot('reconnected')
   await action('end-session').click()
   await action('test').waitFor()

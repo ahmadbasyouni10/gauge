@@ -19,6 +19,8 @@ export const supplemental = {
     'local-review-fixture': 'An installed alternative to the new download',
     'local-review-small-fixture': 'Installed alternative in a narrow window',
     'local-review-ready-fixture': 'New offer for the installed copy',
+    'interrupted-local-fixture': 'Review a saved copy after a network interruption',
+    'memory-reading-unavailable-fixture': 'Check for available memory on a narrow screen',
     'local-review-changed-fixture': 'Installed copy no longer available',
     'pass-before-speed': 'Earlier Quick pass still shown after a speed-only test',
     'local-precision-fixture': 'Two files for one model, with the local precision on the review link',
