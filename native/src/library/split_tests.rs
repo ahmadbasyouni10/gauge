@@ -67,6 +67,110 @@ fn no_stage(root: &Path) -> bool {
 }
 
 #[test]
+fn choosing_a_new_copy_survives_reopening_without_promoting_a_runtime() {
+    use crate::history::History;
+
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let mut cat = Catalog::bundled().unwrap();
+    cat.models.retain(|m| m.id == "q35-9");
+    let part = &mut cat.models[0].files[0];
+    part.bytes = bytes(0).len() as u64;
+    part.sha256 = format!("{:x}", Sha256::digest(bytes(0)));
+    cat.validate().unwrap();
+    let m = &cat.models[0];
+    let name = &m.files[0].name;
+    let models = root.join("models");
+    let bad = models.join(&m.id).join(name);
+    let older = root.join("older");
+    let chosen = root.join("新しい copy");
+    let runtime = root.join("LocalAI");
+    write(&bad, 99);
+    write(&older.join(name), 98);
+    write(&chosen.join(name), 0);
+    let scan = || {
+        let links = History::open(root).unwrap().links().unwrap();
+        Library::from_sources(
+            root,
+            &links,
+            vec![models.clone(), runtime.clone()],
+            &[],
+            &cat,
+        )
+    };
+    let stop = AtomicBool::new(false);
+    let prepare = |lib: &Library| lib.prepare(m, 0, &stop, &|_, _| {});
+    let error = prepare(&scan()).err().unwrap();
+    assert!(error.is::<ModelMismatch>());
+    assert!(error.to_string().contains("Choose another model folder"));
+    assert!(error.to_string().contains("gauge link FOLDER"));
+    History::open(root).unwrap().link(&older).unwrap();
+    assert_eq!(scan().paths(m), [older.join(name)]);
+    assert_eq!(Library::count_folder(root, &chosen, &cat), 1);
+    History::open(root).unwrap().link(&chosen).unwrap();
+    let lib = scan();
+    assert_eq!(
+        lib.locations,
+        [models, runtime, older.clone(), chosen.clone()]
+    );
+    assert_eq!(prepare(&lib).unwrap().first, chosen.join(name));
+    assert_eq!(fs::read(&bad).unwrap(), bytes(99));
+    assert_eq!(fs::read(older.join(name)).unwrap(), bytes(98));
+    assert_eq!(fs::read(chosen.join(name)).unwrap(), bytes(0));
+
+    // The folder preference never grants trust to changed contents.
+    write(&chosen.join(name), 97);
+    assert!(prepare(&lib).err().unwrap().is::<ModelMismatch>());
+}
+
+#[test]
+fn chosen_split_set_keeps_its_copy_cost_and_never_borrows_another_shard() {
+    let (root, cat) = fixture();
+    let root = root.path();
+    let m = &cat.models[0];
+    let models = root.join("models");
+    let chosen = root.join("chosen");
+    let child = chosen.join("blobs");
+    let other = root.join("other");
+    let first = child.join(&m.files[0].sha256);
+    let second = child.join(&m.files[1].sha256);
+    let scan = || {
+        Library::from_sources(
+            root,
+            &[chosen.clone(), other.clone()],
+            vec![models.clone()],
+            &[],
+            &cat,
+        )
+    };
+    write(&first, 0);
+    write(&other.join(&m.files[1].sha256), 1);
+    assert!(!scan().installed(m));
+    for (i, part) in m.files.iter().enumerate() {
+        write(&models.join(&m.id).join(&part.name), i);
+    }
+    let fallback = scan();
+    assert!(fallback.installed(m));
+    assert_eq!(fallback.paths(m), collect(root, &cat).paths(m));
+    write(&second, 1);
+    let denied = Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+    assert!(staging::link_result(denied, root, &first).is_err());
+    let lib = scan();
+    assert_eq!(lib.paths(m), [first, second.clone()]);
+    assert_eq!(lib.local_copy_bytes(m), m.bytes());
+    let stop = AtomicBool::new(false);
+    let prepare = |cost| lib.prepare(m, cost, &stop, &|_, _| {});
+    assert!(prepare(0).is_err());
+    let prepared = prepare(m.bytes()).unwrap();
+    assert_eq!(fs::read(&prepared.first).unwrap(), bytes(0));
+    drop(prepared);
+    write(&second, 0);
+    assert!(prepare(m.bytes()).err().unwrap().is::<ModelMismatch>());
+    assert_eq!(fs::read(second).unwrap(), bytes(0));
+    assert!(no_stage(root));
+}
+
+#[test]
 fn loader_ready_shards_win_even_after_a_complete_zero_copy_cache() {
     let (root, cat) = fixture();
     let root = root.path();
@@ -464,6 +568,16 @@ fn an_owned_model_beyond_the_scan_limit_is_visible_only_in_the_right_folder() {
         .prepare(m, 0, &AtomicBool::new(false), &|_, _| {})
         .unwrap();
     assert_eq!(active.first, dir.join(&m.files[0].name));
+    let selected = Library::from_sources(
+        root,
+        std::slice::from_ref(&models),
+        vec![models.clone()],
+        &[],
+        &cat,
+    );
+    assert!(selected.installed(m));
+    assert_eq!(selected.locations, [models]);
+    assert_eq!(selected.paths(m), lib.paths(m));
     assert!(no_stage(root));
     let other = root.join("other");
     fs::create_dir(&other).unwrap();
