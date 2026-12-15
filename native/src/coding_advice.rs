@@ -670,6 +670,61 @@ mod tests {
     }
 
     #[test]
+    fn ticket_requires_a_local_study_and_uses_original_row_order() -> anyhow::Result<()> {
+        use crate::{history::History, ticket};
+        let (mut report, _, fixtures) = fixture("cuda", [ALL, 0, 1, 31], [(1000, 2001); 4]);
+        let receipt = report.local.as_mut().unwrap();
+        let study = &mut report.study;
+        // Restore the bundled IDs behind the fixture's two model aliases.
+        let catalog = Catalog::bundled()?;
+        for alias in &fixtures.models {
+            let file = catalog
+                .models
+                .iter()
+                .find(|m| m.identity() == alias.identity())
+                .unwrap();
+            for row in study.rows.iter_mut().filter(|r| r.model_id == alias.id) {
+                row.model_id = file.id.clone();
+                row.title = "/private".into();
+            }
+            for block in receipt.blocks.iter_mut().filter(|b| b.id == alias.id) {
+                block.id = file.id.clone();
+                block.max_temperature = Some(80.);
+            }
+        }
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let preview = |row: usize| {
+            let source = serde_json::from_value(json!({"kind":"coding","id":study.id,"row":row}))?;
+            ticket::preview(root.path(), source)
+        };
+        db.save_study(study, None)?;
+        assert!(preview(3).is_err());
+        db.save_study(study, Some(receipt))?;
+        assert!(preview(4).is_err());
+        assert_eq!(json!(preview(0)?)["grade"], "cooking");
+        assert_eq!(
+            json!(preview(3)?),
+            json!({
+                "day":"2023-11-15","title":"Qwen4 35B A3B","quant":"IQ3_XXS",
+                "device":"GPU","runtime":"llama.cpp · CUDA","context":16384,
+                "kind":"coding","grade":"cooked","reason":null,"level":null,
+                "passed":5,"attempted":10,"expected":10,"missed":[],
+                "decode":null,"firstMs":null,"temperature":null,"client":"Aider","medianMs":1500.5
+            })
+        );
+        study.id = format!("coding-{}", "e".repeat(64));
+        study.rows[3].solved += 1;
+        db.save_study(study, Some(receipt))?;
+        let altered = ticket::Source::Coding {
+            id: study.id.clone(),
+            row: 3,
+        };
+        assert!(ticket::preview(root.path(), altered).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn reliability_then_solves_decide_assisted_use_even_with_misses() {
         let (r, mut m, c) = fixture(
             "vulkan",

@@ -28,7 +28,7 @@ pub enum Match {
 
 // Match a whole driver label. Assemble output from constants only, including
 // the mobile suffix. A new or decorated name loses detail, never gains it.
-fn gpu(name: &str) -> String {
+pub(crate) fn gpu(name: &str) -> String {
     const RTX: &str = "2060|2060 SUPER|2070|2070 SUPER|2080|2080 SUPER|2080 Ti|\
         3050|3060|3060 Ti|3070|3070 Ti|3080|3080 Ti|3090|3090 Ti|\
         4060|4060 Ti|4070|4070 SUPER|4070 Ti|4070 Ti SUPER|4080|4080 SUPER|4090|\
