@@ -277,6 +277,6 @@ export function workload(row) {
     fresh: input - cached,
     timed: timed ? { read, write, other: Math.max(0, row.wall - read - write) } : null,
     perSolve: row.solved ? row.wall / row.solved : null,
-    limits: row.attempts.filter((r) => r.status === 'budget' || r.status === 'timeout').length,
+    limits: row.attempts.filter((r) => ['budget', 'truncated', 'timeout'].includes(r.status)).length,
   }
 }

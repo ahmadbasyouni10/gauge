@@ -533,7 +533,7 @@ test('authenticated streaming and JSON trials pack with stable client IDs and no
 
 test('scope violations, syntax errors and exhausted generation budgets remain losses', async (t) => {
   const { observed, job } = await fixture(t)
-  for (const [mode, status] of [['scope', 'out of scope'], ['syntax', 'complete'], ['budget', 'budget']]) {
+  for (const [mode, status] of [['scope', 'out of scope'], ['syntax', 'complete'], ['length', 'truncated'], ['budget', 'budget']]) {
     const { directory, block, pack } = await job(mode, { ...config, clients: ['opencode'] })
     observed.mode = mode
     await adapter(block)

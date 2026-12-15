@@ -419,13 +419,13 @@ export async function runEdit(request, signal) {
   })
   if (fault) throw fault
   let { status, wallMs } = run
+  if (status === 'truncated') status = 'budget'
   if (status === 'client error' || !Number.isSafeInteger(wallMs) || wallMs < 0)
     throw new StudyError('The isolated coding client failed.')
   let text = null
   if (status === 'complete') {
     const candidate = result.files['snippet.mjs']
-    if (run.calls.at(-1).finish === 'length') status = 'budget'
-    else if (Object.keys(result.files).length !== 1 || !validText(candidate, 16384))
+    if (Object.keys(result.files).length !== 1 || !validText(candidate, 16384))
       status = 'out of scope'
     else if (candidate.includes(connection.key) || candidate.includes(connection.alias))
       throw new StudyError('Invalid client reply.')
@@ -577,6 +577,7 @@ async function runClient({ launch, run, budget, port, connection, signal, edit }
     !Number.isSafeInteger(result.wallMs)
   )
     run.status = 'client error'
+  else if (run.calls.at(-1).finish === 'length') run.status = 'truncated'
   else run.status = result.touchedTests || result.extras.length ? 'out of scope' : 'complete'
   return { result, logs, fault }
 }

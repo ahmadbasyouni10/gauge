@@ -265,7 +265,7 @@ fn valid_attempt(o: &Outcome, t: &Task) -> bool {
     let submitted = match o.status.as_str() {
         "complete" => true,
         "incomplete tests" if !all_passed => true,
-        "out of scope" | "missing file" | "timeout" => false,
+        "out of scope" | "missing file" | "timeout" | "truncated" => false,
         "budget" if o.output == BUDGET.tokens || o.calls == BUDGET.calls => false,
         _ => return false, // A client or grader failure invalidates the study.
     };

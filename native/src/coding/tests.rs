@@ -527,3 +527,37 @@ fn reject_positional_arrays_instead_of_json_objects() {
         assert!(import(&malformed).is_err(), "{path}");
     }
 }
+
+#[test]
+fn truncated_last_replies_cannot_earn_credit() {
+    let mut report = sample(ORIGINAL);
+    let a = report["attempts"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["status"] == "complete")
+        .unwrap();
+    a["calls"].as_array_mut().unwrap().last_mut().unwrap()["finish"] = json!("length");
+    assert!(import(&report).is_err());
+    let a = report["attempts"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["status"] == "complete")
+        .unwrap();
+    a["status"] = json!("truncated");
+    a["edits"] = json!({});
+    for key in ["public", "hidden"] {
+        a[key].as_array_mut().unwrap().fill(Value::Null);
+    }
+    a.as_object_mut().unwrap().remove("error");
+    import(&report).unwrap();
+    let a = report["attempts"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["status"] == "truncated")
+        .unwrap();
+    a["calls"].as_array_mut().unwrap().last_mut().unwrap()["finish"] = json!("stop");
+    assert!(import(&report).is_err());
+}

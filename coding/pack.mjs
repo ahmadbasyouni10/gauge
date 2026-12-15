@@ -73,9 +73,11 @@ function requireMeasurement(row) {
   } else if (!calls.length) throw new StudyError('The client sent no requests.')
   const used = calls.reduce((n, c) => n + c.output, 0)
   if (
-    !['complete', 'out of scope', 'missing file', 'budget', 'timeout'].includes(status) ||
+    !['complete', 'out of scope', 'missing file', 'budget', 'truncated', 'timeout'].includes(status) ||
     (calls.length && calls[0].cached !== 0) ||
     calls.some((c) => !['stop', 'length', 'tool_calls'].includes(c.finish)) ||
+    (status === 'complete' && calls.at(-1)?.finish === 'length') ||
+    (status === 'truncated' && calls.at(-1)?.finish !== 'length') ||
     (status === 'budget' && calls.length !== policy.calls && used !== policy.tokens) ||
     (status === 'timeout' && wallMs < policy.seconds * 1000) ||
     (status !== 'timeout' && wallMs > policy.seconds * 1000)

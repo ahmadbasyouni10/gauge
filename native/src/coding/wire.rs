@@ -533,6 +533,11 @@ impl Attempt {
             .context("Invalid coding attempt time.")?;
         let output = self.usage(context)?;
         let mut checks = self.public.iter().chain(&self.hidden);
+        let truncated = self.calls.last().and_then(|c| c.finish.as_deref()) == Some("length");
+        ensure!(
+            !(self.status == "complete" && truncated || self.status == "truncated" && !truncated),
+            "A truncated answer is not a complete submission."
+        );
         let status = match self.status.as_str() {
             "complete" => {
                 ensure!(
@@ -562,6 +567,7 @@ impl Attempt {
                     matches!(
                         status,
                         "budget"
+                            | "truncated"
                             | "timeout"
                             | "client error"
                             | "out of scope"
