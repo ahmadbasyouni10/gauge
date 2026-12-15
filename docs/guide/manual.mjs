@@ -48,7 +48,7 @@ export function manual(excerpt, example) {
         label: 'How one model wins the recommendation',
         sections: [
           {
-            text: 'First compare whether the setups can run. Then put passed checks ahead of unknowns, and unknowns ahead of failures. A fast result cannot make a failed check disappear.',
+            text: 'Check memory and disk first. A fitting option with no bad result outranks one that failed an answer or wrote below 3 tokens/s under matching load. A pass then beats an unknown result.',
             snippet: excerpt(evidence, '        a.blocked', 'Priority::Balanced =>')
           },
           {
@@ -78,8 +78,8 @@ export function manual(excerpt, example) {
         label: 'From the button to the event handler',
         sections: [
           {
-            text: 'A missing file changes the action to Download & test. A matching successful test can put Open chat first. A blocking condition offers a fresh check.',
-            snippet: excerpt('desktop/src/views.ts', 'data-action="${error ?', 1)
+            text: 'A missing file changes the action to Download & test. A matching successful test can put Open chat first. If all the matching chat options have failed or are too slow, Review tests takes you to the evidence. A blocking condition offers a fresh check.',
+            snippet: excerpt('desktop/src/views.ts', 'const main = error ?', 'data-action="${main[0]}')
           },
           {
             text: 'The click handler reads data-action. This branch passes the action to start as a job.',
@@ -328,7 +328,7 @@ export function manual(excerpt, example) {
         {text: 'Run.grade calls the chat grader. Speed-only history has no stored verdict.', snippet: excerpt(history, 'pub(crate) fn grade(&mut self)', '.then(|| crate::verdict::chat(self))')},
         {text: decision.note, snippet: decision.snippet},
         {text: 'A pass needs every named check in order and one complete 128-token sample. The grader uses unrounded rates and milliseconds.', snippet: excerpt(verdict, 'pub(crate) const OUTPUT:', 'const FIRST_MS:')},
-        {text: 'Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking. Other complete passes earn Simmering, including fast ones with no first-token time.', snippet: excerpt(verdict, '} else if expected == 0', 'None => (Simmering, FirstUnknown)')}
+        {text: 'Below 3 tokens/s means Cooked. At least 15 tokens/s and a first output within 2 seconds earn Cooking. Other complete passes earn Simmering, including fast ones with no first-token time.', snippet: excerpt(verdict, '} else if !complete_sample(run)', 'None => (Simmering, FirstUnknown)')}
       ]},
       link: ['#concepts/retests', 'Try a shorter retest']
     },
