@@ -195,3 +195,44 @@ test('extreme values, repeated spills and steep tapers stay bounded and settle',
   assert.throws(() => new Vessel({floor: () => 1}), RangeError)
   assert.throws(() => new Vessel({roof: x => x>.3 && x<.7 ? .1 : 1}), RangeError)
 })
+
+test('a bubble moves existing liquid and then settles without adding any volume', () => {
+  const v = new Vessel({fill:.43})
+  v.disturb(.5,.12)
+  assert.ok(v.active)
+  v.step(1/240)
+  assert.ok(v.levels[36] < .43 && v.levels[35] > .43)
+  close(v.levels[35],v.levels[37])
+  v.step(3/240)
+  assert.ok(v.levels[35] < .43 && v.levels[36] > .43)
+  for (let i=0;i<280;i++) {
+    close(v.levels.reduce((a,b)=>a+b,0),.43*v.levels.length)
+    v.step(1/60)
+  }
+  assert.equal(v.active,false)
+  v.tune({reduced:true})
+  v.disturb(.5,.12)
+  assert.equal(v.active,false)
+})
+
+test('a spray falls into the gutter instead of disappearing at the edge', () => {
+  for (const gravity of [1.4, 2, 3.6]) {
+    for (const direction of [-1, 1]) {
+      const v = new Vessel({fill:.93, gravity})
+      v.set(2, direction)
+      assert.ok(v.drops.length > 0)
+      const falling = new Set(v.drops)
+      for (let i=0;i<400;i++) {
+        v.step(1/240)
+        for (const d of v.drops) {
+          const offset = direction < 0 ? -d.x : d.x-1
+          assert.ok(offset > 0 && offset < .05)
+          assert.ok(d.y < 1.1 && d.y >= -.1)
+          if (d.y < 0 && d.alpha < .1) falling.delete(d)
+        }
+      }
+      assert.equal(falling.size,0)
+      assert.equal(v.drops.length,0)
+    }
+  }
+})

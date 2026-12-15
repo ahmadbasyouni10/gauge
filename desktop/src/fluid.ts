@@ -1,4 +1,4 @@
-export const defaults = {mass: 1, gravity: 2, damping: 4.6, tension: .6, momentum: 1.8} as const
+export const defaults = {mass: 1.25, gravity: 2, damping: 4.2, tension: 1.1, momentum: 2.15} as const
 export type Tuning = Record<keyof typeof defaults, number>
 export const ranges = {
   mass: [0.6, 1.6, 0.05],
@@ -22,6 +22,10 @@ export interface Drop {
   vy: number
   r: number
   alpha: number
+  age: number
+  lip: number
+  lift: number
+  neck: number
 }
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
@@ -145,6 +149,16 @@ export class Vessel {
     this.moving = true
   }
 
+  /** Displace liquid away from a bursting bubble without changing the amount. */
+  disturb(x: number, force: number) {
+    if (this.reduced || !Number.isFinite(x) || !(force > 0) || !this.request || !this.budget) return
+    const i = clamp(Math.floor(x*this.levels.length),1,this.flow.length-1)
+    const kick = Math.min(.14, force / this.tuning.mass)
+    this.flow[i-1] = clamp(this.flow[i-1]! - kick,-.65,.65)
+    this.flow[i] = clamp(this.flow[i]! + kick,-.65,.65)
+    this.moving = true
+  }
+
   // Solve for the common vertical shift after clipping against the bevels.
   private project(surface: Float64Array, fraction: number) {
     if (fraction === 0) return surface.set(this.floor)
@@ -204,9 +218,13 @@ export class Vessel {
     }
     // Closed ends. Each face may use half of either neighbour's water or space.
     // This keeps both transfers conservative when both sides flow into one cell.
-    let incoming = 0
+    const viscosity = Math.min(.2, .12*scale*(levels.length/72))
+    let incoming = 0, previous = 0
     for (let i = 0; i < flow.length; i++) {
-      const flux = drag*(flow[i]! + scale*(pressure[i]! - pressure[i+1]!)/mass)
+      // Neighboring fluid drags a narrow jet with it. Damp short ripples faster.
+      const shear = previous + (flow[i+1] ?? 0) - 2*flow[i]!
+      previous = flow[i]!
+      const flux = drag*(previous + viscosity*shear + scale*(pressure[i]! - pressure[i+1]!)/mass)
       const toLeft = Math.min(roof[i]! - levels[i]!, levels[i+1]! - floor[i+1]!)
       const toRight = Math.min(levels[i]! - floor[i]!, roof[i+1]! - levels[i+1]!)
       const outgoing = clamp(scale*flux, -.5*toLeft, .5*toRight)
@@ -231,19 +249,24 @@ export class Vessel {
   }
 
   private spill(extra: number, crossing: boolean, impulse: number) {
-    this.spray += (crossing ? 3 : 0) + Math.min(1, extra)*90
+    this.spray += (crossing ? 3 : 0) + Math.min(1, extra)*52
     const count = Math.min(24, Math.floor(this.spray))
     this.spray -= Math.floor(this.spray)
     const sign = Math.sign(impulse)
     const i = sign > 0 ? this.levels.length-1 : 0
     const power = Math.min(1, Math.abs(impulse)*6)
+    const lip = this.levels[i]!, g = 3*this.tuning.gravity
     for (let k = 0; k < count; k++) {
       if (this.drops.length >= 36) this.drops.shift()
+      const r = .004 + .016*this.random()**2
+      const rise = .008 + (.046 + .045*power)*this.random()**2
+      const lift = Math.sqrt(2*g*rise)
+      // Give the jet a landing point inside the narrow gutter of either vessel.
+      const flight = (lift + Math.sqrt(lift*lift + 2*g*(lip+.1)))/g
+      const reach = .018 + this.random()*.031
       this.drops.push({
-        x: sign > 0 ? 1 : 0, y: this.levels[i]!,
-        vx: sign*(.04 + this.random()*(.13 + .13*power)),
-        vy: .45 + this.random()*(.65 + .65*power),
-        r: .006 + .013*this.random(), alpha: 1,
+        x: sign > 0 ? 1 : 0, y: lip, lip, age: 0, r, alpha: 1,
+        vx: sign*reach/flight, vy: lift, lift, neck: .09 + 11*r,
       })
     }
   }
@@ -251,6 +274,7 @@ export class Vessel {
   private fall(dt: number, g: number) {
     for (let i = this.drops.length-1; i >= 0; i--) {
       const drop = this.drops[i]!
+      drop.age += dt
       drop.x += dt*drop.vx
       drop.y += dt*(drop.vy - .5*g*dt)
       drop.vy -= dt*g

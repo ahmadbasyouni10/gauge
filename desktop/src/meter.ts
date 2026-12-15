@@ -1,6 +1,6 @@
 import { bevel, type Shape } from './chassis.js'
 import { copper } from './copper.js'
-import { Vessel, type Tuning } from './fluid.js'
+import { Vessel, type Drop, type Tuning } from './fluid.js'
 import type { Adapter } from './types.js'
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
@@ -20,7 +20,7 @@ export function warmth(sensor: Reading['sensor']): number {
   if (sensor?.temperature == null) return 0
   const limit = sensor.thermalLimit
   if (!limit) return .5*clamp((sensor.temperature - 55)/35)
-  return clamp(1 - (limit - sensor.temperature)/Math.min(limit/2, 40))
+  return clamp(1 - (limit - sensor.temperature)/Math.min(limit/2, 40)) ** .78
 }
 
 // The gradient fallback uses the very same heights and upper clip as WebGL.
@@ -53,6 +53,48 @@ function flat(ctx: CanvasRenderingContext2D, heights: Float64Array, heat: number
     ctx.fillRect(0, h*(1-base), w, 1)
     ctx.restore()
   }
+}
+
+// A new drop stretches from its contact point before breaking free. Once
+// airborne the long axis follows its velocity, never an animation clock.
+function splash(ctx: CanvasRenderingContext2D, d: Drop, w: number, h: number) {
+  const x = w*d.x, y = h*(1-d.y)
+  const angle = Math.atan2(d.vx*w,d.vy*h)
+  const r = Math.max(.7, d.r*h)
+  const streak = r*(1 + .46*Math.hypot(d.vx*w/h,d.vy))
+  const neck = Math.max(0,1-d.age/d.neck)
+  ctx.globalAlpha = d.alpha
+  if (neck) {
+    const lipX = d.vx > 0 ? w : 0
+    const lipY = h*(1-d.lip)
+    const apex = lipY-.5*h*d.age*d.lift
+    ctx.beginPath()
+    ctx.moveTo(lipX,lipY)
+    ctx.quadraticCurveTo(.5*(lipX+x),apex,x,y)
+    ctx.strokeStyle = '#a64d14'
+    ctx.lineWidth = neck*2.4*r
+    ctx.stroke()
+    ctx.strokeStyle = '#ff9f45'
+    ctx.lineWidth = neck*1.8*r
+    ctx.stroke()
+    ctx.strokeStyle = '#ffce87'
+    ctx.lineWidth = neck*.65*r
+    ctx.stroke()
+  }
+  ctx.save()
+  ctx.translate(x,y)
+  ctx.rotate(angle)
+  ctx.scale(r*Math.sqrt(r/streak),streak)
+  const ink = ctx.createRadialGradient(-.3,-.28,.06,0,0,1)
+  ink.addColorStop(0,'#ffce87')
+  ink.addColorStop(.56,'#ff9f45')
+  ink.addColorStop(.9,'#a64d14')
+  ink.addColorStop(1,'#ffce87')
+  ctx.fillStyle = ink
+  ctx.beginPath()
+  ctx.arc(0,0,1,0,2*Math.PI)
+  ctx.fill()
+  ctx.restore()
 }
 
 type Bubble = {x: number, y: number, r: number, speed: number}
@@ -173,7 +215,7 @@ export class Meter {
     // Leave existing allocations untouched even if the reserve is already gone.
     const available = reading.free ?? total - used!
     this.vessel.tune({budget: add ? Math.max(fraction, fraction + (available-reserve)/total) : 1})
-    if (!this.valid) this.vessel.reset(final)
+    if (!this.valid || this.paused) this.vessel.reset(final)
     else this.vessel.set(final, impulse ?? Math.sign(final-this.vessel.fill)*Math.min(.12, Math.abs(final-this.vessel.fill)))
     this.valid = true
     this.paint(0)
@@ -228,24 +270,30 @@ export class Meter {
     this.drawnSpray = true
     ctx.save()
     ctx.translate(.25*w, .5*h)
-    ctx.fillStyle = '#ff9f45'
+    for (const d of this.vessel.drops) splash(ctx,d,w,h)
+    ctx.lineWidth = Math.max(.8,h/220)
     ctx.strokeStyle = '#ffce87'
-    for (const d of this.vessel.drops) {
-      ctx.globalAlpha = d.alpha
-      ctx.beginPath()
-      ctx.ellipse(w*d.x,h*(1-d.y),d.r*h,d.r*h*(1+Math.abs(d.vy)*.27),
-        Math.atan2(d.vx*w, d.vy*h),0,2*Math.PI)
-      ctx.fill()
-      ctx.stroke()
-    }
     for (let i = this.bubbles.length-1; i >= 0; i--) {
       const b = this.bubbles[i]!
       b.y += b.speed*dt
-      const surface = this.vessel.levels[Math.floor(72*b.x)]!
-      if (b.y + b.r > surface) { this.bubbles.splice(i,1); continue }
-      ctx.globalAlpha = Math.min(.75, b.y*6)
+      const surface = this.vessel.levels[Math.floor(this.vessel.levels.length*b.x)]!
+      if (b.y + b.r > surface) {
+        this.bubbles.splice(i,1)
+        if (surface > .035 && this.heat > .25) this.vessel.disturb(b.x, b.r*this.heat*3)
+        continue
+      }
+      const x = b.x*w, y = (1-b.y)*h, radius = b.r*h
+      ctx.globalAlpha = Math.min(.86,b.y*9)
+      const film = ctx.createRadialGradient(x,y-.12*radius,0,x,y,radius)
+      film.addColorStop(0,'rgba(166,77,20,.06)')
+      film.addColorStop(.6,'rgba(166,77,20,.22)')
+      film.addColorStop(1,'rgba(255,206,135,.55)')
+      ctx.fillStyle = film
       ctx.beginPath()
-      ctx.arc(b.x*w,(1-b.y)*h,b.r*h,0,Math.PI*2)
+      ctx.arc(x,y,radius,0,Math.PI*2)
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(x,y,radius*.78,Math.PI*1.08,Math.PI*1.52)
       ctx.stroke()
     }
     ctx.restore()
