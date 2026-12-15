@@ -67,6 +67,7 @@ export function result(r: Run, previousFailure?: Run): string {
   const verdict = r.verdict
   const unresolved = previousFailure?.checkLevel && verdict &&
     (verdict.grade === 'cooking' || verdict.grade === 'simmering') ? previousFailure : undefined
+  const clockConflict = unresolved && unresolved.at >= r.at
   const negative = verdict?.grade === 'cooked'
   const retest = unresolved?.checkLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)
   const approved = !unresolved && (verdict?.grade === 'cooking' || verdict?.grade === 'simmering')
@@ -81,11 +82,11 @@ export function result(r: Run, previousFailure?: Run): string {
         <p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${label}</p>
         <h1>${unresolved ? 'More to check' : title}</h1>
         <p class="reason">${unresolved
-          ? (unresolved.at >= r.at
+          ? (clockConflict
             ? 'A failed test has the same or a later date. Check the computer clock before retesting.'
-            : `This test passed. The failed ${tests[unresolved.checkLevel!].title} test covered more questions. Repeat it before relying on this setup.`)
+            : `This test passed, but the earlier ${tests[unresolved.checkLevel!].title} test failed. Repeat it to check the missed answers.`)
           : esc(explanation(r))}</p>
-        ${unresolved ? `<button class="link" data-action="record" data-id="${esc(unresolved.id)}">See the earlier failure ${icon('next')}</button>` : ''}
+        ${unresolved ? `<button class="link" data-action="record" data-id="${esc(unresolved.id)}">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
         <p class="note">Saved ${time(r.at)}. The model is unloaded.</p>
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}

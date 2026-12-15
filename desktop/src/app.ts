@@ -393,7 +393,7 @@ async function poll(turn: number, job: Job) {
         } else {
           chatConnection(true)
           if (state.replyId === turn) reply(state.output, true, state.truncated)
-          else reply('Couldn’t confirm delivery. Gauge didn’t resend your message.', true, false, 'Gauge')
+          else reply('Couldn’t confirm delivery. Gauge didn’t resend your message.', true, false, 'notice')
         }
         return
       case 'reply':
@@ -482,13 +482,16 @@ function messageLine(speaker: string) {
   return line
 }
 
-function reply(value: string, done: boolean, truncated = false, speaker = home!.setup.model.title) {
+function reply(value: string, done: boolean, truncated = false, kind: 'answer' | 'notice' = 'answer') {
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
   if (done) {
     // Announce the completed answer once, without reading every partial prefix.
-    const line = messageLine(speaker)
-    if (value) answer(line, value)
+    const line = messageLine(kind === 'notice' ? 'Gauge' : home!.setup.model.title)
+    if (kind === 'notice') {
+      line.className = 'delivery'
+      line.textContent = value
+    } else if (value) answer(line, value)
     else line.textContent = 'The model returned no text.'
     log.lastElementChild!.replaceWith(line)
   } else log.lastElementChild!.textContent = value || 'Reading…'

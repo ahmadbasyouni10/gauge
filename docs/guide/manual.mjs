@@ -361,12 +361,12 @@ export function manual(excerpt, example) {
       deeper: {label: 'How Home keeps an unresolved failure', sections: [
         {text: 'Rust saves this run first. Only the two positive grades trigger another search before the result appears.', snippet: excerpt(session, 'let earlier = if run.verdict', 'Ok(Outcome::Measured(')},
         {text: 'Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.', snippet: excerpt(evidence, 'fn same_setup(', 'r.quant == s.model.quant')},
-        {text: 'The planner reads answer checks even beyond the latest 500 results. It keeps the latest graded attempt at each level, then starts at Deep. Only a strictly newer complete pass at the same level or deeper clears a miss.', snippet: excerpt(evidence, 'fn decisive(self)', 14)},
-        {text: 'A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.', snippet: excerpt(plan, 'pub(crate) fn unresolved_failure(', 7)},
+        {text: 'The planner reads answer checks even beyond the latest 500 results. It keeps the latest graded attempt at each level, then starts at Deep. Only a strictly newer complete pass at the same level or deeper clears a miss. When you select Deep, a newer Quick pass cannot replace a valid Deep pass. If both clear your requested level, the newer pass wins.', snippet: excerpt(evidence, 'fn decisive(self, required: u32)', 20)},
+        {text: 'A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.', snippet: excerpt(plan, 'pub(crate) fn unresolved_failure(', 12)},
         {text: 'The synthetic retest uses a first output at 150 ms. The failed test misses just its last check.', snippet: excerpt('native/src/plan/tests.rs', 'trial.first_ms = Some(150)', 'trial.checks.last_mut()')},
         {text: 'The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.', snippet: excerpt('native/src/plan/tests.rs', 'let levels = [Level::Quick', 'let picked = winner(rows)')},
         {text: 'A pass with an unresolved failure displays “More to check”. For a tied or earlier timestamp, check the computer clock. Otherwise review the longer retest and its cost before starting it.', snippet: excerpt(results, 'const unresolved =', 'const negative =')},
-        {text: 'This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.', snippet: excerpt(results, 'unresolved.at >= r.at', 'See the earlier failure')}
+        {text: 'This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.', snippet: excerpt(results, '? (clockConflict', 'See the earlier failure')}
       ]}
     },
     {

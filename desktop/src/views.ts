@@ -101,7 +101,7 @@ export function recommendation(h: Home): string {
       <p class="reason">${esc(explanation)}</p>
       <div class="test">
         ${exhausted ? `<p class="note">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}</p>` : ''}
-        ${error ? '' : cost}
+        ${error || (exhausted && deeper) ? '' : cost}
         <div class="actions${canChat ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}">${main[1]}</button>
           ${!error && retest ? retest : tested || exhausted ? `<button class="link" data-action="test">${download ? 'Download &amp; test' : 'Test again'}</button>` : canChat ? '<button class="link" data-action="chat">Open chat</button>' : ''}

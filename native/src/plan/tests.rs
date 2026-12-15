@@ -529,9 +529,8 @@ fn switching_levels_reuses_the_latest_pass_covering_the_requested_checks() {
     let mut standard = run(&file, 3, 35., None);
     set_checks(&mut standard, Level::Standard, true);
     let quick = run(&file, 4, 40., Some(true));
-    let choose = |level, rows| {
-        pick_level(m.clone(), vec![file.clone()], rows, Priority::Speed, level).setup
-    };
+    let choose =
+        |level, rows| pick_level(m.clone(), vec![file.clone()], rows, Priority::Speed, level).setup;
     let rows = vec![deep.clone(), standard.clone(), quick];
     for (level, id) in [
         (Level::Quick, "test-4"),
