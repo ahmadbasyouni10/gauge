@@ -22,6 +22,22 @@ fn never(_: u64) -> Result<(u64, Box<dyn Read>)> {
     panic!("This path must not open the network")
 }
 
+#[cfg(unix)]
+#[test]
+fn private_storage_only_sets_permissions_on_new_directories() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempdir()?;
+    let existing = root.path().join("existing");
+    fs::create_dir(&existing)?;
+    fs::set_permissions(&existing, fs::Permissions::from_mode(0o750))?;
+    let fresh = existing.join("new");
+    owned_dir(&existing)?;
+    owned_dir(&fresh)?;
+    assert_eq!(existing.metadata()?.permissions().mode() & 0o777, 0o750);
+    assert_eq!(fresh.metadata()?.permissions().mode() & 0o077, 0);
+    Ok(())
+}
+
 #[test]
 fn hash_known_value_and_detect_change() -> Result<()> {
     let (artifact, _root, dest, _) = fixture();

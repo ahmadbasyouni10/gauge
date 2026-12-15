@@ -163,6 +163,11 @@ fn official_cpu_round_trip() -> Result<()> {
     })?;
     assert_eq!(last.get(), bundle.bytes());
     assert!(runtime_plan(&root, "cpu")?.installed);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(dir.metadata()?.permissions().mode() & 0o077, 0);
+    }
     assert_eq!(ensure_runtime(&root, "cpu", &cancel, &|_, _| {})?, dir);
     validate_runtime(&dir, "cpu")?;
     let exe = dir.join(if cfg!(windows) {

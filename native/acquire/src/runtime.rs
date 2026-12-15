@@ -235,9 +235,16 @@ fn install(
         done += pin.bytes;
     }
     check_space(&runtimes, bundle.expanded)?;
-    let stage = tempfile::Builder::new()
+    let mut staging = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        staging.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let stage = staging
         .prefix(".install-")
-        .tempdir_in(&runtimes)?;
+        .tempdir_in(&runtimes)
+        .map_err(|_| anyhow::anyhow!("Could not create the temporary runtime folder."))?;
     extract::unpack(bundle, &archives, stage.path(), cancel)?;
     inspect(bundle, stage.path(), false, Some(cancel))?;
     check_cancel(cancel)?;

@@ -83,7 +83,13 @@ pub(crate) fn linked(meta: &Metadata) -> bool {
 }
 
 pub(crate) fn owned_dir(dir: &Path) -> Result<()> {
-    fs::create_dir_all(dir)?;
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(dir)?;
     let meta = fs::symlink_metadata(dir)?;
     ensure!(
         meta.is_dir() && !linked(&meta),
