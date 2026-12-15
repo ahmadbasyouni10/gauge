@@ -38,7 +38,11 @@ Use only public or disposable text. Leave the project in your editor. This optio
 
 The [edit runner](../../coding/runner.mjs) pipes the text into one temporary `snippet.mjs` in an [isolated workspace](../../coding/isolate.sh). It mounts no project or task directory. Gauge does not run the pasted code, apply a patch, save a study log for the edit or add it to a score. A terminal transcript, a redirected reply or the clipboard can retain text you put there.
 
-The [fixed-response check](../../coding/check-edit.mjs) exercised both isolated clients with scripted replies. It measures no model. Windows Code Integrity blocked verification of the revised native edit flow on the study PC. Treat these as instructions for the implementation, without a verified end-to-end Windows edit.
+### What ran on the study PC
+
+On 15 December 2026 the installed Windows [MSVC build](https://github.com/ahmadbasyouni10/gauge/actions/runs/49501660264) at `d7e495b` tried the example with the measured 35B and OpenCode. The CLI recorded 16.226 seconds and three calls. The desktop showed the change in **Review the change** and reported 17.5 seconds and three calls. Those times exclude verification and model loading. The server stopped. An earlier unsigned development build was blocked by Windows policy, which remained in place.
+
+Under [Linux on WSL2](linux-repairs.md), the separate recommendation at `4d2c145` was Gemma 4 E4B with Aider. Its CLI recorded 4.588 seconds and one call after loading. The clients proposed explicit null and undefined checks. These were ungraded demonstrations, each using a temporary file. Nothing was applied to a project. The [fixed-response check](../../coding/check-edit.mjs) separately exercised both clients with scripted replies.
 
 ## Ask for an explanation in chat
 

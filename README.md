@@ -18,7 +18,7 @@ Sign in to GitHub and open the newest [successful Gauge build on `main`](https:/
 | macOS 13.3+ on Apple silicon | `Gauge-aarch64-apple-darwin-1` | Extract the inner ZIP. Drag **Gauge.app** to Applications. |
 | Ubuntu x64 | `Gauge-x86_64-unknown-linux-gnu-1` | Install the `.deb` with your package manager. Open **Gauge**. |
 
-Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system protections on. Testing a model on Windows also requires the [Visual C++ runtime](native/acquire/README.md#what-the-runtime-still-needs).
+Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system protections on. The Windows 0.3 preview includes a processor-only engine for computers missing the [Visual C++ runtime](native/acquire/README.md#what-the-runtime-still-needs).
 
 ## Try one model
 
@@ -32,6 +32,7 @@ Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHu
 
 - Gauge can overlook a better model outside its [catalog](native/data/models.json). The preview under **Inspect memory → With model** estimates the fit. Other apps can claim that memory before the model loads.
 - A chat verdict can’t predict [coding performance](coding/README.md). In [one RTX 3060 study](docs/research/paired-results.md), Qwen4 35B with OpenCode passed the visible CSV tests twice. Both attempts failed hidden tests.
+- A bigger file can still miss the same question. See the [Windows chat checks](docs/research/windows-checks.md), [Linux chat checks](docs/research/chat-results.md) and [comparison of two 9B quantizations on repairs](docs/research/linux-repairs.md).
 - The [install checks](docs/research/ci.md) use build machines. A model can still fail to load with your graphics driver.
 
 ## Build from source

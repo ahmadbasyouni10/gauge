@@ -38,6 +38,8 @@ In the [13 December study](audit.md) the 9B scored 0/10 with each client. The 35
 
 ## Check the numbers
 
+The [Linux comparison](linux-repairs.md) repeated the five repairs under WSL2 with four files, including two quantizations of the 9B. The [Windows chat checks](windows-checks.md) asked different questions. Neither changes this ranking.
+
 The [public record](paired-summary.json) lists both rounds per task. Each entry gives the submission state, visible and held-out pass counts, then elapsed milliseconds. Run `node --test test/paired-summary.test.mjs` to recalculate the table. This checks arithmetic. It cannot authenticate the run or regrade private submissions.
 
 Gauge `ad04853d93ce7fe0b7ed6972bc6bec9c057987dd` ran the [three-model recipe](../../coding/compare.example.json). The record pins the Windows executable, [runtime archives](../../native/acquire/src/pins.rs), [ordered model files](../../native/data/models.json), tasks and adapter by SHA-256. At that revision the protocol hash excluded the [client verifier](../../coding/bootstrap.py), so its hash appears separately. The app does not read this record to choose a setup.

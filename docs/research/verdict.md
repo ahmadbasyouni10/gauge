@@ -21,4 +21,6 @@ Answer evidence follows the same file hashes, quantization, hardware, runtime, t
 
 The [history list](../../native/src/history.rs) covers the latest 500 tests. The planner also reads older answer checks and grades them again. If an older test decides the recommendation, Home includes that record so you can open it. Speed comparisons and the placement slider still use the recent list. Each test keeps its own verdict.
 
+Choose Deep after a passing Deep test and a newer Quick pass, and the planner still uses the Deep result. Among otherwise viable setups, a pass covering more of the requested test takes precedence over speed. Coverage stops counting at your chosen level. With Quick selected, passing extra questions gives no advantage. A shorter test never clears a deeper failure.
+
 From `native/`, run `cargo test --locked -p gauge-local --lib verdict::` and `cargo test --locked -p gauge-local --lib plan::tests` to repeat the [boundary](../../native/src/verdict.rs) and [ranking tests](../../native/src/plan/tests.rs) with synthetic records.
