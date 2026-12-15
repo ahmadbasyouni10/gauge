@@ -12,8 +12,8 @@ mod runtime;
 pub use download::{ensure_file, ensure_file_in, file_storage_bytes, hash_file};
 pub use http::repository_data;
 pub use runtime::{
-    ensure_runtime, runtime_candidate, runtime_id, runtime_plan, runtime_storage_bytes,
-    validate_runtime,
+    RuntimeConflict, ensure_runtime, resolve_runtime, runtime_candidate, runtime_id, runtime_plan,
+    runtime_storage_bytes, validate_runtime, validate_runtime_cancellable,
 };
 
 use anyhow::{Result, ensure};

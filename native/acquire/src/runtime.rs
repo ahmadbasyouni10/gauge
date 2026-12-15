@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
-    env::consts::{ARCH, OS},
+    env::consts::{ARCH, EXE_SUFFIX, OS},
     fs::{self, File},
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
@@ -39,6 +39,24 @@ impl Bundle {
                 .iter()
                 .map(|pin| file_storage_bytes(root, &cache.join(pin.name), pin.bytes, pin.sha256))
                 .sum::<u64>()
+    }
+
+    fn installed(&self, root: &Path) -> Result<bool> {
+        let dir = root.join("runtimes").join(self.id);
+        Ok(check_parent(root, &dir)? && inspect(self, &dir, false, None).is_ok())
+    }
+
+    fn quote(&self, root: &Path, installed: bool) -> RuntimePlan {
+        RuntimePlan {
+            id: self.id.to_owned(),
+            bytes: self.bytes(),
+            storage_bytes: if installed {
+                0
+            } else {
+                self.storage_bytes(root)
+            },
+            installed,
+        }
     }
 }
 
@@ -74,18 +92,64 @@ pub fn runtime_id(backend: &str) -> Result<&'static str> {
 /// Local and read-only. This checks the entire layout without reading model or library contents.
 pub fn runtime_plan(root: &Path, backend: &str) -> Result<RuntimePlan> {
     let bundle = select(OS, ARCH, backend)?;
-    let dir = root.join("runtimes").join(bundle.id);
-    let installed = check_parent(root, &dir)? && inspect(bundle, &dir, false, None).is_ok();
-    Ok(RuntimePlan {
-        id: bundle.id.to_owned(),
-        bytes: bundle.bytes(),
-        storage_bytes: if installed {
-            0
-        } else {
-            bundle.storage_bytes(root)
-        },
-        installed,
-    })
+    Ok(bundle.quote(root, bundle.installed(root)?))
+}
+
+/// A supported release cannot be installed safely at its managed destination.
+#[derive(Debug)]
+pub struct RuntimeConflict;
+
+impl std::fmt::Display for RuntimeConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Check the existing runtime folder. Gauge cannot replace it.")
+    }
+}
+
+impl std::error::Error for RuntimeConflict {}
+
+/// Prefer a managed installation, then check independent local layouts in order.
+/// The optional path identifies an external copy. Rehash before launch in either case.
+pub fn resolve_runtime(
+    root: &Path,
+    backend: &str,
+    locations: &[PathBuf],
+) -> Result<(RuntimePlan, Option<PathBuf>)> {
+    resolve(root, select(OS, ARCH, backend)?, locations)
+}
+
+fn resolve(
+    root: &Path,
+    bundle: &Bundle,
+    locations: &[PathBuf],
+) -> Result<(RuntimePlan, Option<PathBuf>)> {
+    let managed = bundle.installed(root);
+    if matches!(managed, Ok(true)) {
+        return Ok((bundle.quote(root, true), None));
+    }
+    // A blocked installation path does not prevent read-only use of LocalAI.
+    // Never rediscover a redirected managed folder as an external candidate.
+    let runtimes = root.join("runtimes");
+    let server = format!("llama-server{EXE_SUFFIX}");
+    if let Some(dir) = locations.iter().find(|dir| {
+        !dir.starts_with(&runtimes)
+            && dir.join(&server).is_file()
+            && inspect(bundle, dir, true, None).is_ok()
+    }) {
+        return Ok((bundle.quote(root, true), Some(dir.clone())));
+    }
+    // Acquisition cannot replace a conflict, even a dangling link. Only
+    // offer a transfer if the installation and download paths are usable.
+    managed.context(RuntimeConflict)?;
+    ensure!(
+        info(&runtimes.join(bundle.id))
+            .context(RuntimeConflict)?
+            .is_none(),
+        RuntimeConflict
+    );
+    if let Some(pin) = bundle.archives.first() {
+        check_parent(root, &runtimes.join(".downloads").join(pin.name)).context(RuntimeConflict)?;
+    }
+    Ok((bundle.quote(root, false), None))
 }
 
 /// Peak bytes for a fresh install, before the 64 MiB free-space reserve.
@@ -105,8 +169,13 @@ pub fn runtime_candidate(dir: &Path, backend: &str) -> Result<()> {
 /// Verify a pre-existing release, including its libraries, without launching it.
 /// Only passive data files and model shard folders are allowed beside the runtime.
 pub fn validate_runtime(dir: &Path, backend: &str) -> Result<()> {
+    validate_runtime_cancellable(dir, backend, &AtomicBool::new(false))
+}
+
+/// Check the caller's stop flag during directory scans and every hash read.
+pub fn validate_runtime_cancellable(dir: &Path, backend: &str, cancel: &AtomicBool) -> Result<()> {
     let bundle = select(OS, ARCH, backend)?;
-    inspect(bundle, dir, true, Some(&AtomicBool::new(false)))
+    inspect(bundle, dir, true, Some(cancel))
 }
 
 fn data_file(path: &Path) -> bool {
@@ -116,7 +185,7 @@ fn data_file(path: &Path) -> bool {
     )
 }
 
-fn model_folder(path: &Path) -> Result<bool> {
+fn model_folder(path: &Path, verify: Option<&AtomicBool>) -> Result<bool> {
     if !path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
         !n.is_empty()
             && n.chars()
@@ -126,6 +195,7 @@ fn model_folder(path: &Path) -> Result<bool> {
     }
     let mut model = false;
     for (index, entry) in fs::read_dir(path)?.enumerate() {
+        verify.map_or(Ok(()), check_cancel)?;
         let path = entry?.path();
         let meta = path.symlink_metadata()?;
         if index >= 512 || linked(&meta) || !meta.is_file() || !data_file(&path) {
@@ -139,6 +209,8 @@ fn model_folder(path: &Path) -> Result<bool> {
 // The pins are generated from verified release archives. No editable local
 // checksum file can authorize a newly added DLL or a substituted executable.
 fn inspect(bundle: &Bundle, dir: &Path, external: bool, verify: Option<&AtomicBool>) -> Result<()> {
+    let poll = || verify.map_or(Ok(()), check_cancel);
+    poll()?;
     let dir_meta = dir.symlink_metadata()?;
     ensure!(
         dir_meta.is_dir() && !linked(&dir_meta),
@@ -146,13 +218,15 @@ fn inspect(bundle: &Bundle, dir: &Path, external: bool, verify: Option<&AtomicBo
     );
     let mut entries = Vec::new();
     for (index, entry) in fs::read_dir(dir)?.enumerate() {
+        poll()?;
         ensure!(index < 1024, "Too many files in the runtime folder.");
         let entry = entry?;
         let path = entry.path();
         let meta = path.symlink_metadata()?;
         if external
             && !linked(&meta)
-            && ((meta.is_file() && data_file(&path)) || (meta.is_dir() && model_folder(&path)?))
+            && ((meta.is_file() && data_file(&path))
+                || (meta.is_dir() && model_folder(&path, verify)?))
         {
             continue;
         }
@@ -167,6 +241,7 @@ fn inspect(bundle: &Bundle, dir: &Path, external: bool, verify: Option<&AtomicBo
     let mut layout = Sha256::new();
     let mut files = Vec::new();
     for (name, meta) in entries {
+        poll()?;
         let path = dir.join(&name);
         if meta.is_symlink() {
             let link = fs::read_link(&path)?;
@@ -200,6 +275,7 @@ fn inspect(bundle: &Bundle, dir: &Path, external: bool, verify: Option<&AtomicBo
             check_cancel(cancel)?;
             contents.update(hash(&mut File::open(path)?, cancel, &|_, _| {})?);
         }
+        check_cancel(cancel)?;
         ensure!(
             format!("{:x}", contents.finalize()) == bundle.files,
             "Runtime SHA-256 mismatch."

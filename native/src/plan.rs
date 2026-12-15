@@ -5,7 +5,9 @@ use crate::{
     library::Library,
 };
 use anyhow::{Result, ensure};
-use gauge_acquire::{file_storage_bytes, runtime_candidate, runtime_plan};
+#[cfg(test)]
+use gauge_acquire::runtime_plan;
+use gauge_acquire::{file_storage_bytes, resolve_runtime};
 use gauge_sensors::{Gpu, Machine};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -201,29 +203,11 @@ struct Runtime {
 
 impl Runtime {
     fn resolve(lib: &Library, backend: &str) -> Result<Self> {
-        let spec = runtime_plan(&lib.root, backend)?;
-        let local = if spec.installed {
-            None
-        } else {
-            lib.locations
-                .iter()
-                .find(|dir| {
-                    let server = dir.join(crate::machine::program("llama-server"));
-                    server.is_file() && runtime_candidate(dir, backend).is_ok()
-                })
-                .cloned()
-        };
-        let have = spec.installed || local.is_some();
-        // Acquisition refuses to replace a conflicting installation. Don't
-        // advertise a repair download if the destination is already occupied.
-        ensure!(
-            have || !lib.root.join("runtimes").join(&spec.id).try_exists()?,
-            "The installed runtime layout is incomplete."
-        );
+        let (spec, local) = resolve_runtime(&lib.root, backend, &lib.locations)?;
         Ok(Self {
             id: spec.id,
-            transfer: if have { 0 } else { spec.bytes },
-            space: if have { 0 } else { spec.storage_bytes },
+            transfer: if spec.installed { 0 } else { spec.bytes },
+            space: spec.storage_bytes,
             local,
         })
     }

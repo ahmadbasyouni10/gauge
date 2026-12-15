@@ -6,6 +6,43 @@ use std::{
 };
 use tempfile::tempdir;
 
+// The layout covers sorted names and lengths. The content pin covers the
+// ordered pair of raw SHA-256 digests of b"abc" and b"def".
+const FIXTURE: Bundle = Bundle {
+    id: "fixture",
+    archives: &[Pin {
+        name: "fixture.zip",
+        bytes: 3,
+        sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    }],
+    expanded: 6,
+    layout: if cfg!(windows) {
+        "d6a3432f22a1cc9ad527c3bf14a2fdfdf75c0d7fee8ac67c2952aabb5b2311d0"
+    } else {
+        "58cefe8025e0ff987d2b47b5f57d5e29c59331ca1cf6f0572ceb8affde2ee633"
+    },
+    files: "9c04d30057b754af1b2d2d4f5675782dd61a5a659c34ee6c2af47526b66cafa6",
+};
+
+fn fixture(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    fs::write(dir.join("ggml.dll"), b"abc")?;
+    let server = dir.join(format!("llama-server{EXE_SUFFIX}"));
+    fs::write(&server, b"def")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(server, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+#[track_caller]
+fn assert_conflict(result: Result<(RuntimePlan, Option<PathBuf>)>) {
+    let error = result.unwrap_err();
+    assert!(error.is::<RuntimeConflict>(), "{error:#}");
+}
+
 #[test]
 fn exact_platform_and_backend_selection() -> Result<()> {
     for arch in ["x86_64", "aarch64"] {
@@ -43,6 +80,14 @@ fn planning_and_pre_cancel_make_no_changes() -> Result<()> {
     assert_eq!(plan.storage_bytes, runtime_storage_bytes("cpu")?);
     assert!(plan.bytes < runtime_storage_bytes("cpu")?);
     assert!(ensure_runtime(&root, "cpu", &AtomicBool::new(true), &|_, _| panic!()).is_err());
+    let cancelled = validate_runtime_cancellable(&root, "cpu", &AtomicBool::new(true)).unwrap_err();
+    assert_eq!(cancelled.to_string(), "Cancelled.");
+    let active = validate_runtime_cancellable(&root, "cpu", &AtomicBool::new(false)).unwrap_err();
+    assert_eq!(
+        active.to_string(),
+        validate_runtime(&root, "cpu").unwrap_err().to_string()
+    );
+    assert!(active.is::<std::io::Error>());
     assert!(!root.exists());
     Ok(())
 }
@@ -60,8 +105,10 @@ fn pinned_cache_only_reduces_space_for_the_matching_release() -> Result<()> {
     fs::write(root.join(&partial), b"abc")?;
     assert_eq!(runtime_plan(root, "cpu")?.storage_bytes, fresh);
     fs::write(cache.join(&partial), b"abc")?;
-    let plan = runtime_plan(root, "cpu")?;
+    let (plan, local) = resolve_runtime(root, "cpu", &[])?;
+    assert!(!plan.installed && local.is_none());
     assert_eq!(plan.storage_bytes, fresh - 3);
+    assert_eq!(runtime_plan(root, "cpu")?.storage_bytes, plan.storage_bytes);
     assert_eq!(plan.bytes, bundle.bytes());
     fs::write(cache.join(pin.name), b"conflict")?;
     assert_eq!(runtime_plan(root, "cpu")?.storage_bytes, fresh);
@@ -118,6 +165,7 @@ fn linked_runtime_cache_neither_reduces_space_nor_receives_writes() -> Result<()
     std::os::unix::fs::symlink(user.path(), root.join("runtimes/.downloads"))?;
     let plan = runtime_plan(root, "cpu")?;
     assert_eq!(plan.storage_bytes, runtime_storage_bytes("cpu")?);
+    assert_conflict(resolve_runtime(root, "cpu", &[]));
     assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
     assert_eq!(fs::read(&part)?, b"user");
     Ok(())
@@ -128,24 +176,14 @@ fn offline_check_rejects_same_size_substitution_extra_library_and_unsafe_model_d
 -> Result<()> {
     let root = tempdir()?;
     let dir = root.path();
-    // The layout pin covers sorted names and lengths. The content pin covers
-    // the ordered pair of raw SHA-256 digests of b"abc" and b"def".
-    let bundle = Bundle {
-        id: "fixture",
-        archives: &[],
-        expanded: 6,
-        layout: "057e22193c62955b8a5811d1e9c2cc20845d9722e4e3ed1dd04f1725642ccee8",
-        files: "9c04d30057b754af1b2d2d4f5675782dd61a5a659c34ee6c2af47526b66cafa6",
-    };
+    fixture(dir)?;
     let cancel = AtomicBool::new(false);
-    let verify = || inspect(&bundle, dir, true, Some(&cancel));
-    fs::write(dir.join("bench.exe"), b"abc")?;
-    fs::write(dir.join("ggml.dll"), b"def")?;
+    let verify = || inspect(&FIXTURE, dir, true, Some(&cancel));
     verify()?;
     fs::write(dir.join("ggml.dll"), b"xyz")?;
-    assert!(inspect(&bundle, dir, false, None).is_ok());
+    assert!(inspect(&FIXTURE, dir, false, None).is_ok());
     assert!(verify().is_err());
-    fs::write(dir.join("ggml.dll"), b"def")?;
+    fs::write(dir.join("ggml.dll"), b"abc")?;
     fs::write(dir.join("extra.dll"), b"abc")?;
     assert!(verify().is_err());
     fs::remove_file(dir.join("extra.dll"))?;
@@ -153,9 +191,114 @@ fn offline_check_rejects_same_size_substitution_extra_library_and_unsafe_model_d
     fs::create_dir(dir.join("models"))?;
     fs::write(dir.join("models/a.gguf"), b"fixture")?;
     verify()?;
-    assert!(inspect(&bundle, dir, false, None).is_err());
+    assert!(inspect(&FIXTURE, dir, false, None).is_err());
     fs::write(dir.join("models/extra.dll"), b"extra")?;
     assert!(verify().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_file_in_the_way_of_installation_does_not_hide_an_independent_runtime() -> Result<()> {
+    let app = tempdir()?;
+    let root = app.path();
+    let runtimes = root.join("runtimes");
+    fs::write(&runtimes, b"keep this")?;
+    let other = tempdir()?;
+    let bad = other.path().join("incomplete");
+    let good = other.path().join("LocalAI");
+    fixture(&bad)?;
+    fs::write(bad.join("extra.dll"), b"not pinned")?;
+    fixture(&good)?;
+    let mut locations = vec![bad];
+    assert_conflict(resolve(root, &FIXTURE, &locations));
+    locations.push(good.clone());
+    let (plan, local) = resolve(root, &FIXTURE, &locations)?;
+    assert_eq!(local.as_ref(), Some(&good));
+    assert!(plan.installed);
+    assert_eq!(plan.storage_bytes, 0);
+    inspect(&FIXTURE, &good, true, Some(&AtomicBool::new(false)))?;
+    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert_eq!(fs::read(runtimes)?, b"keep this");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_redirected_managed_parent_is_neither_an_installation_nor_an_external_copy() -> Result<()> {
+    let app = tempdir()?;
+    let root = app.path();
+    let other = tempdir()?;
+    let runtimes = root.join("runtimes");
+    fixture(&other.path().join(FIXTURE.id))?;
+    std::os::unix::fs::symlink(other.path(), &runtimes)?;
+    let mut locations = vec![runtimes.join(FIXTURE.id)];
+    assert_conflict(resolve(root, &FIXTURE, &locations));
+    let external = tempdir()?;
+    fixture(external.path())?;
+    locations.push(external.path().to_owned());
+    let (plan, local) = resolve(root, &FIXTURE, &locations)?;
+    assert_eq!(local.as_deref(), Some(external.path()));
+    assert!(plan.installed && plan.storage_bytes == 0);
+    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert_eq!(fs::read_dir(other.path())?.count(), 1);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_destination_is_occupied() -> Result<()> {
+    let app = tempdir()?;
+    let root = app.path();
+    let runtimes = root.join("runtimes");
+    fs::create_dir(&runtimes)?;
+    let dest = runtimes.join(runtime_id("cpu")?);
+    std::os::unix::fs::symlink("missing", &dest)?;
+    assert_conflict(resolve_runtime(root, "cpu", &[]));
+    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert_eq!(fs::read_link(dest)?, Path::new("missing"));
+    assert!(!runtimes.join(".downloads").exists());
+    Ok(())
+}
+
+#[test]
+fn a_valid_managed_layout_wins_until_it_changes() -> Result<()> {
+    let app = tempdir()?;
+    let root = app.path();
+    let managed = root.join("runtimes").join(FIXTURE.id);
+    let external = root.join("LocalAI");
+    fixture(&managed)?;
+    fixture(&external)?;
+    let locations = std::slice::from_ref(&external);
+    let (plan, local) = resolve(root, &FIXTURE, locations)?;
+    assert!(plan.installed && plan.storage_bytes == 0 && local.is_none());
+    fs::write(managed.join("ggml.dll"), b"altered")?;
+    assert_conflict(resolve(root, &FIXTURE, &[]));
+    let (plan, local) = resolve(root, &FIXTURE, locations)?;
+    assert!(plan.installed && plan.storage_bytes == 0);
+    assert_eq!(local, Some(external));
+    assert_eq!(fs::read(managed.join("ggml.dll"))?, b"altered");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn copying_instead_of_preserving_a_library_alias_needs_repair() -> Result<()> {
+    let app = tempdir()?;
+    let root = app.path();
+    let bundle = Bundle {
+        layout: "33a6fc4a585e63aaa82b173fcceacf82ff9687c8e56b485834725e3fa54b8573",
+        ..FIXTURE
+    };
+    let managed = root.join("runtimes").join(bundle.id);
+    fixture(&managed)?;
+    let alias = managed.join("libggml.so");
+    std::os::unix::fs::symlink("ggml.dll", &alias)?;
+    assert!(resolve(root, &bundle, &[])?.0.installed);
+    inspect(&bundle, &managed, false, Some(&AtomicBool::new(false)))?;
+    fs::remove_file(&alias)?;
+    fs::copy(managed.join("ggml.dll"), &alias)?;
+    assert_conflict(resolve(root, &bundle, &[]));
+    assert_eq!(fs::read(alias)?, b"abc");
     Ok(())
 }
 
@@ -167,6 +310,12 @@ fn unmanaged_runtime_never_gets_replaced() -> Result<()> {
     let dir = root.join("runtimes").join(plan.id);
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("mine"), b"preserve")?;
+    assert_conflict(resolve_runtime(root, "cpu", &[]));
+    assert!(
+        !resolve_runtime(root, "unknown", &[])
+            .unwrap_err()
+            .is::<RuntimeConflict>()
+    );
     assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
     assert_eq!(fs::read(dir.join("mine"))?, b"preserve");
     assert!(!root.join("runtimes/.downloads").exists());
