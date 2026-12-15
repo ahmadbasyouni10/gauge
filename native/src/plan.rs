@@ -122,18 +122,24 @@ pub struct Home {
     pub projection: Projection,
 }
 
+pub(crate) fn reading<'a>(machine: &'a Machine, name: &str, backend: &str) -> Option<&'a Gpu> {
+    if machine.unavailable || name.trim().is_empty() {
+        return None;
+    }
+    let mut matches = machine
+        .gpus
+        .iter()
+        .filter(|g| g.backend == backend && g.name.trim().eq_ignore_ascii_case(name.trim()));
+    let gpu = matches.next()?;
+    matches.next().is_none().then_some(gpu)
+}
+
 pub fn adapter(machine: &Machine) -> Option<&Gpu> {
     machine
         .gpus
         .iter()
         .filter(|g| {
-            if g.name.trim().is_empty()
-                || machine.gpus.iter().any(|other| {
-                    other.index != g.index
-                        && other.backend == g.backend
-                        && other.name.trim().eq_ignore_ascii_case(g.name.trim())
-                })
-            {
+            if reading(machine, &g.name, &g.backend).is_none() {
                 // The runtime identifies an adapter by name, not by sensor index.
                 return false;
             }

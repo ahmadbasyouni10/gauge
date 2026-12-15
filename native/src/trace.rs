@@ -76,6 +76,8 @@ pub struct Sample {
     pub watts: Option<f64>,
     /// Machine-wide activity hint. This can include the trial itself.
     pub busy: bool,
+    #[serde(default)]
+    pub unavailable: bool,
 }
 
 impl Trace {
@@ -147,13 +149,7 @@ struct Target {
 
 impl Target {
     fn gpu<'a>(&self, m: &'a Machine) -> Option<&'a Gpu> {
-        let name = self.name.as_deref()?;
-        let mut matches = m
-            .gpus
-            .iter()
-            .filter(|g| g.name == name && g.backend == self.backend);
-        let card = matches.next()?;
-        matches.next().is_none().then_some(card)
+        crate::plan::reading(m, self.name.as_deref()?, &self.backend)
     }
 
     fn read(&self, m: &Machine, ms: u64) -> Sample {
@@ -169,6 +165,7 @@ impl Target {
             fan: card.and_then(|g| g.fan),
             watts: card.and_then(|g| g.watts),
             busy: m.busy,
+            unavailable: m.unavailable,
         }
     }
 }
@@ -380,6 +377,19 @@ mod tests {
             name: Some("redacted".to_owned()),
             backend: "cuda".to_owned(),
         }
+    }
+
+    #[test]
+    fn a_changed_adapter_and_a_timed_out_sample_do_not_borrow_a_temperature() {
+        let mut m = fixture();
+        let name = m.gpus[1].name.clone();
+        m.gpus[0].name = format!(" {name} ").to_uppercase();
+        assert_eq!(target().read(&m, 1).temperature, None);
+        m.gpus[0].backend = "vulkan".into();
+        assert_eq!(target().read(&m, 2).temperature, Some(39.0));
+        m.unavailable = true;
+        let s = target().read(&m, 3);
+        assert!(s.unavailable && s.temperature.is_none());
     }
 
     #[test]

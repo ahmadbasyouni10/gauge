@@ -5,8 +5,11 @@ export function esc(value: unknown): string {
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 }
 
-export function findGpu(machine: Machine, setup: Setup): Adapter | undefined {
-  return machine.gpus.find(g => g.name === setup.gpu && g.backend === setup.backend)
+export function findGpu(machine: Machine, setup: Pick<Setup,'gpu'|'backend'> | Home['projection']): Adapter | undefined {
+  const name = setup.gpu?.trim().toLowerCase()
+  if (!name) return
+  const matches = machine.gpus.filter(g => g.backend === setup.backend && g.name.trim().toLowerCase() === name)
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 export function device(name: string): string {

@@ -379,7 +379,7 @@ fn execute(
     );
     let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));
     ensure!(
-        check.blocked.is_none() && check.gpu == h.setup.gpu,
+        check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,
         "Available memory changed. Check the recommendation again."
     );
     p.stage(Stage::Load, None);
@@ -468,11 +468,7 @@ fn measure(
     } else {
         String::new()
     };
-    let temperature = after
-        .gpus
-        .iter()
-        .find(|g| g.name == gpu)
-        .and_then(|g| g.temperature);
+    let temperature = plan::reading(&after, &gpu, &s.backend).and_then(|g| g.temperature);
     Ok(Run {
         id: String::new(),
         at: after.at,

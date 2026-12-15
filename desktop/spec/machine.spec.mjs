@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, before, after } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { launch, open } from './browser.mjs'
-import { capacity, rateAt } from '../dist/split.js'
+import { capacity, displayGpu, rateAt } from '../dist/split.js'
 import { frame } from '../dist/playback.js'
 import { warmth } from '../dist/meter.js'
 
@@ -26,6 +26,17 @@ test('a memory budget preserves unreported bytes, the reserve and unknowns', () 
   assert.equal(warmth({temperature:null,thermalLimit:95}),0)
   assert.equal(warmth({temperature:76,thermalLimit:null}) < 1,true)
   assert.equal(warmth({temperature:94,thermalLimit:95}) > .9,true)
+})
+
+test('sensor readings require one matching GPU and runtime', () => {
+  const h = capture()
+  const gpu = displayGpu(h)
+  assert.ok(gpu)
+  const alias = {...gpu, name:' '+gpu.name.toUpperCase()+' ', index:4}
+  h.machine.gpus.push(alias)
+  assert.equal(displayGpu(h),undefined)
+  alias.backend = 'vulkan'
+  assert.deepEqual(displayGpu(h),gpu)
 })
 
 test('measured rates, estimates and gaps stay distinct', () => {
@@ -105,6 +116,26 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
   await close()
 })
 
+test('manual placement stays explicit even when it happens to equal Auto',async()=>{
+  const {page,close} = await open(browser,{data:capture()})
+  const inspect = () => page.locator('button[data-action="machine"]').click()
+  const slider = page.locator('#layers')
+  const apply = async () => {
+    await page.locator('#apply').click()
+    await page.locator('.decision').waitFor()
+    return page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.layers)
+  }
+  await inspect()
+  await slider.press('Home')
+  await slider.press('End')
+  assert.equal(await apply(),33)
+  await inspect()
+  await slider.press('Home')
+  await page.locator('#auto').click()
+  assert.equal(await apply(),null)
+  await close()
+})
+
 test('an oversized split spills without becoming an offer or a launch',async()=>{
   const h = capture()
   // Deliberately reduce the fixture budget. These states never become evidence.
@@ -176,10 +207,16 @@ test('loss of the status channel does not send a running test back to Home',asyn
 test('a recording opens from history without running the model and never jumps vertically',async()=>{
   const {page,action,capture:shot,close} = await open(browser,{data:capture()})
   await action('record').click()
+  const back = await page.locator('.record-actions .back').boundingBox()
+  const replay = await page.locator('.record-actions [data-action="replay"]').boundingBox()
+  assert.ok(back.x+back.width+24<=replay.x)
+  await shot('record-with-replay')
   await action('replay').click()
   const play = page.locator('#play'), rail = page.locator('#playhead')
   await rail.waitFor()
   assert.equal(await play.innerText(),'Play')
+  assert.equal(await page.locator('.telemetry').getByText('Fan target').count(),1)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight))
   for (const [width,height] of [[1220,820],[940,720],[380,820],[320,640]]) {
     await page.setViewportSize({width,height})
     let start

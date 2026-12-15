@@ -58,6 +58,7 @@ export interface Choices {
 
 export interface Sample {
   ms: number
+  unavailable?: boolean
   ramAvailable: number | null
   vramFree: number | null
   vramUsed: number | null
@@ -86,6 +87,8 @@ export interface Trace {
 }
 
 export interface Run {
+  reportedLayers?: number | null
+  memoryChange?: {ramBytes?: number | null, vramBytes?: number | null} | null
   hasTrace?: boolean
   trace?: Trace
   id: string

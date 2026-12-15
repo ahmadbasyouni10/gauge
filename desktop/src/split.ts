@@ -1,11 +1,10 @@
-import { inGiB, memorySize, number, time } from './format.js'
+import { findGpu, inGiB, memorySize, number, time } from './format.js'
 import type { Reading } from './meter.js'
 import type { Adapter, Home, Point, Run } from './types.js'
 
 export function displayGpu(h: Home): Adapter | undefined {
   const {machine, setup, projection} = h
-  return machine.gpus.find(g => g.name === (projection?.gpu ?? setup.gpu) &&
-    g.backend === (projection?.backend ?? setup.backend))
+  return findGpu(machine, projection ?? setup)
 }
 
 export function memory(h: Home, split?: Point) {
@@ -57,7 +56,7 @@ export function rateAt(h: Home, n: number): Rate | undefined {
     return run && run.layers === i && run.decode > 0 && Number.isFinite(run.decode) ? run : undefined
   }
   const at = (run: Run) => {
-    const summary = `${number(run.decode)} tokens/s with ${run.layers} layers on the GPU · ${time(run.at)}`
+    const summary = `${number(run.decode)} tokens/s · ${run.layers} GPU layers requested · ${time(run.at)}`
     const previous = h.projection.points[run.layers]?.previous?.map(id => byId.get(id))
       .filter((x): x is Run => !!x && x.decode > 0) || []
     if (!previous.length) return summary

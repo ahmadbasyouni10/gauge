@@ -144,6 +144,7 @@ dialog::backdrop { background: var(--veil) }
 body:has(dialog[open]) { overflow: hidden }
 .sheet-head { position: sticky; top: 0; background: var(--frame); display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 8px var(--gutter); border-bottom: 1px solid var(--line) }
 .sheet-body { padding: 24px var(--gutter) 48px; font-size: 14px }
+.record-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px }
 .sheet-body h3:not(:first-child) { margin-top: 32px }
 .sheet-body p:not(:first-child), dl, details, .history { margin-top: 12px }
 .sheet-body p { overflow-wrap: anywhere }

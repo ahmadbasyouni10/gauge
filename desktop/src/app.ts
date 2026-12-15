@@ -51,6 +51,7 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   if (page !== 'machine' && tuner) closePanel()
   if (page !== 'test' && page !== 'chat' && page !== 'unknown') active = undefined
   view = page
+  announce.textContent = ''
   tools()
   root.innerHTML = content
   root.removeAttribute('aria-busy')

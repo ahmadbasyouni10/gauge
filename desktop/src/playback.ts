@@ -38,7 +38,7 @@ function origin(r: Run, t: Trace) {
   return `<details class="method">
     <summary>What was measured</summary>
     <p>Recorded ${time(t.startedAt)} on ${esc(r.build)}. This replay starts just before loading. It excludes downloads and file checks. Playback never loads the model.</p>
-    <p>The liquid holds each memory reading until the next sample. Other apps also use memory. ${(t.fanTarget ?? r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Where available, fan movement is relative to a reported maximum speed.'}</p>
+    <p>The liquid holds each memory reading until the next sample. Other apps also use memory. ${(t.fanTarget || r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Where available, fan movement is relative to a reported maximum speed.'}</p>
     <p>The blocks illustrate a loading path. They advance when the runtime reports progress. They cannot tell us which bytes came from a disk cache or crossed PCIe. ${buffers ? `The runtime reported ${number(buffers.hostMib)} MiB of model buffers on the host and ${number(buffers.deviceMib)} MiB on the device. Buffer size can differ from resident memory.` : ''}</p>
     <p>${t.placement ? 'The layer count comes from the loader.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested expert weights from ${r.cpuExperts} layers on the processor. The layer count alone cannot confirm individual expert placement.` : ''}</p>
     <p>Reading includes the wait for the first response. Each mark is a ${unit} arriving at the local client. Closely spaced arrivals can overlap. ${unit === 'chunk' ? 'The runtime did not provide a complete token sequence. One chunk may contain several tokens.' : 'Tokens are pieces of text, sometimes only part of a word.'}</p>
@@ -86,7 +86,7 @@ export function replayView(r: Run, t: Trace, fromResult: boolean) {
       <span id="confirmed"></span>
     </div>
     ${parts(gpu,device(r.cpu),t.unified)}
-    ${telemetry(t.fanTarget ?? r.backend === 'cuda')}
+    ${telemetry(t.fanTarget || r.backend === 'cuda')}
     <p class="sample-note"></p>
     ${origin(r,t)}
   </section>`
@@ -197,7 +197,7 @@ export class Playback {
         used:s?.ramAvailable == null || !t.ramTotal ? null : t.ramTotal-s.ramAvailable,
         sensor:t.unified ? sensor : null},impulse)
       this.signal.plot(this.run.gpu ? t.samples.slice(0,f.sample+1).map(row => ({...row,thermalLimit:t.thermalLimit})) : [])
-      this.host.querySelector('.sample-note')!.textContent = s ? `Memory sample at ${sec(s.ms)}` : 'No reading yet'
+      this.host.querySelector('.sample-note')!.textContent = s ? `${s.unavailable ? 'Sensors unavailable' : 'Memory sample'} at ${sec(s.ms)}` : 'No reading yet'
     }
     if (f.phase !== this.lastPhase) {
       this.lastPhase = f.phase

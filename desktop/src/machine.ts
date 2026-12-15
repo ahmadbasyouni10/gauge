@@ -107,6 +107,7 @@ export class Inspector {
     this.range = host.querySelector<HTMLInputElement>('#layers')
     const select = host.querySelector<HTMLSelectElement>('#preview-file')
     const button = host.querySelector<HTMLButtonElement>('#apply')
+    let manual = h.choices.layers != null
     const load = async (id: string | null, mode: boolean, focus: string) => {
       const turn = ++this.request
       this.status.textContent = 'Checking memory…'
@@ -135,14 +136,17 @@ export class Inspector {
       this.sample(h.machine)
     } else {
       select?.addEventListener('change', () => void load(select.value, false, '#preview-file'), options)
-      this.range?.addEventListener('input', () => this.draw(true), options)
+      this.range?.addEventListener('input', () => {
+        manual = true
+        this.draw(true)
+      }, options)
       host.querySelector('#auto')?.addEventListener('click', () => {
         if (!this.range) return
+        manual = false
         this.range.value = String(h.projection.auto)
         this.draw(true)
       }, options)
-      button?.addEventListener('click', () => apply(
-        this.current === h.projection.auto ? null : this.current), options)
+      button?.addEventListener('click', () => apply(manual ? this.current : null), options)
       this.draw(false)
     }
   }
