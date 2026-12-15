@@ -1,0 +1,39 @@
+# What Explore can say about a model
+
+Checked 15 December 2026 UTC. The [family notes](../../native/data/families.json) describe nine original models. The [file index](../../native/data/models.json) lists 15 choices built from 16 files. One choice needs two files. No weights were transferred or run for this review.
+
+## Who released what
+
+The first column opens the publisher’s model card at the revision reviewed. The second opens the repository of the person or team that packaged the GGUF. The date opens the publisher’s release evidence.
+
+| Original weights | GGUF publisher | Release day |
+| --- | --- | --- |
+| [Qwen/Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/7ae557604adf67be50417f59c2c2f167def9a775/README.md) | [bartowski](https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/tree/41ba88dbac95fed2528c92514c131d73eb5a174b) | [2024-09-19](https://qwenlm.github.io/blog/qwen2.5/) |
+| [Qwen/Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/2fc06364715b967f1860aea9cf38778875588b17/README.md) | [unsloth](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0) | [2026-03-02](https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news) |
+| [Qwen/Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B/blob/15852e8c16360a2fea060d615a32b45270f8a8fc/README.md) | [unsloth](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae) | [2026-03-02](https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news) |
+| [Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B/blob/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/README.md) | [unsloth](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) | [2026-03-02](https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news) |
+| [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B/blob/c202236235762e1c871ad0ccb60c8ee5ba337b9a/README.md) | [unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) | [2026-03-02](https://github.com/QwenLM/Qwen3.8/tree/7e103aebdbff11c98cc1cd6a2a568988cfd38168#news) |
+| [Qwen/Qwen2.5-Coder-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/blob/c03e6d358207e414f1eca0bb1891e29f1db0e242/README.md) | [bartowski](https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/tree/1f629da0c8bed16b9e50cee91c70693650e66c35) | [2024-09-19](https://qwenlm.github.io/blog/qwen2.5/) |
+| [Qwen/Qwen3-Coder-30B-A3B-Instruct](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct/blob/b2cff646eb4bb1d68355c01b18ae02e7cf42d120/README.md) | [unsloth](https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/tree/b17cb02dd882d5b6ab62fc777ad2995f19668350) | [2025-07-31](https://github.com/QwenLM/Qwen3-Coder/tree/1e8a9dcf48e00cef7d33da80cfe619ce4bc124fc#latest-news) |
+| [google/gemma-4-E4B-it](https://huggingface.co/google/gemma-4-E4B-it/blob/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/README.md) | [unsloth](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/tree/bfc15c382204943c3a8fff0c750b94ae2364d7a3) | [2026-04-02](https://blog.google/innovation-and-ai/technology/developers-tools/gemma-4/) |
+| [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/README.md) | [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/5ad37d0645bfce69cab202c1077fad1243e25bed) | [2026-12-04](https://github.com/QwenLM/Qwen4/tree/a2d8b7b6ebc9500b13725877f2cefacae5e72e25#news) |
+
+Display only the UTC calendar date. Midnight represents the published day. The exact release time is unknown. Leave `released` null if the publisher gives no reliable day. Repository creation, later file changes and the review time (`asOf`) answer different questions. The [30B Coder announcement](https://github.com/QwenLM/Qwen3-Coder/commit/1e8a9dcf48e00cef7d33da80cfe619ce4bc124fc) followed the larger Coder launch. The Qwen3.5 links pin the original announcement in a repository now named Qwen3.8.
+
+Every pinned GGUF card names the matching original in `base_model`. Both sides list Apache 2.0. The Qwen repositories include the license. Google links to [Gemma’s license](https://gemma.ai/resources/apache-2/) from its card. The in-app summary covers common uses and redistribution. See the [full terms](https://www.apache.org/licenses/LICENSE-2.0) for patents, attribution and other conditions.
+
+## Reading the evidence
+
+- Published scores stay at the source. The [0.5B chat paper](https://arxiv.org/html/2412.15115v2#S5.T10) and [7B coding paper](https://arxiv.org/html/2409.12186v3#S7.SS1) include the selected instruction models. The other cards carry their own results. Qwen3.5 cites a blog, so Explore links its [architecture guide](https://huggingface.co/docs/transformers/en/model_doc/qwen3_5). The [Qwen3 family paper](https://arxiv.org/abs/2505.09388) and [architecture paper cited by Qwen4](https://arxiv.org/abs/2608.30320) give background only.
+- Even a matching quantization label can hide a difference. [DASLab’s report](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/blob/5ad37d0645bfce69cab202c1077fad1243e25bed/README.md) used a BF16 lookup table and extra-high reasoning effort. Gauge pairs IQ3_XXS with a Q8_0 table. Quality loss for that pair remains unknown without a matched comparison. No third-party score is copied, ranked or attached to a local result.
+- A model can request a tool. The runtime and client must agree on how to read the request, execute it and return the answer. The two smaller Qwen3.5 cards warn that thinking can loop. Qwen3-Coder’s [parser change](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct/discussions/22) was merged. Reports about [4B tool arguments](https://huggingface.co/Qwen/Qwen3.5-4B/discussions/36), [9B repetition](https://huggingface.co/Qwen/Qwen3.5-9B/discussions/83), [vLLM requests](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/discussions/22) and [Gemma turn order](https://huggingface.co/google/gemma-4-E4B-it/discussions/60) are observations from users. We did not reproduce them here.
+
+## Two other ways to find files
+
+At 09:45 UTC we compared public metadata only. For each catalog repository we requested Hugging Face’s `/api/models/{repo}/revision/{revision}?blobs=true`. All 16 paths, byte counts and SHA-256 values matched the pinned index.
+
+**ModelScope.** The [original 9B entry](https://modelscope.cn/models/Qwen/Qwen3.5-9B) exposed a card and license through its [metadata API](https://modelscope.cn/api/v1/models/Qwen/Qwen3.5-9B). We then queried `/api/v1/models/{repo}/repo/files?Recursive=true` for all nine GGUF repositories, including [Unsloth’s 9B files](https://modelscope.cn/api/v1/models/unsloth/Qwen3.5-9B-GGUF/repo/files?Recursive=true). All 16 source paths matched by byte count and SHA-256. This makes it useful for cross-checking metadata. Gauge still requires a reviewed source and consent before a download.
+
+**Ollama.** The [library](https://ollama.com/library/qwen3.5/tags) distinguishes tags, input types and context. The [9B Q4_K_M manifest](https://registry.ollama.ai/v2/library/qwen3.5/manifests/9b-q4_K_M) separates the model from its image projector, prompt template, license and settings. The SHA-256 prefixes differ. Ollama’s model layer has `02d45dc1cf45` and the indexed Unsloth file has `03b74727a860`. Use tags to find candidates. Reuse an installed file or its measurements only after checking its full identity.
+
+The [offline checks](../../test/families.test.mjs) run with `node --test test/families.test.mjs`. A separate live check at 09:50 UTC fetched all 33 distinct family links. Each returned HTTP 200 without redirection and all cited anchors were present.
