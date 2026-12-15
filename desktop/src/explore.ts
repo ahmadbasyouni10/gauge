@@ -31,6 +31,10 @@ export class Explorer {
     void this.load('read',defaults)
   }
 
+  get coding() {
+    return this.data?.coding
+  }
+
   dispose() {
     ++this.serial
     this.lifetime.abort()

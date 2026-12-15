@@ -640,17 +640,17 @@ document.addEventListener('click', async event => {
       if (view === 'coding' && home?.coding) method(home.coding)
       break
     case 'attempts':
-      if (view === 'coding' && home?.coding) attempts(home.coding,Number(value))
-      break
     case 'ticket': {
-      if (!sheet.open || !sheet.contains(button) || !home) break
-      if (id && home.history.some(r => r.id === id)) {
-        await ticket(sheet, {kind:'run',id})
-      } else if (view === 'coding' && home.coding && value !== undefined) {
-        const study = home.coding.report.study
-        const row = Number(value)
-        if (study.rows[row]) await ticket(sheet, {kind:'coding',id:study.id,row})
+      if (action === 'ticket' && (!sheet.open || !sheet.contains(button))) break
+      if (action === 'ticket' && id) {
+        if (home?.history.some(r => r.id === id)) await ticket(sheet, {kind:'run',id})
+        break
       }
+      const comparison = view === 'explore' ? explorer?.coding : view === 'coding' ? home?.coding : null
+      const row = Number(value)
+      if (!comparison?.report.study.rows[row]) break
+      if (action === 'attempts') attempts(comparison,row)
+      else await ticket(sheet, {kind:'coding',id:comparison.report.study.id,row})
       break
     }
     case 'edit':
