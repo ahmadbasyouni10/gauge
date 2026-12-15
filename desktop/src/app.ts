@@ -107,9 +107,12 @@ async function refresh(restoreFocus?: string) {
               .catch(() => api.rendered(false, true, 'display'))
             return
           }
-          if (mode !== 'trial') return
+          if (mode !== 'trial' && mode !== 'defaultTrial') return
           smokeTrial = true
-          if (visible && test && ((h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes))) test.click()
+          const authorized = mode === 'defaultTrial'
+            ? !h.choices.selected && h.setup.bundledCpu && h.setup.modelBytes > 0 && h.setup.modelBytes <= 6_000_000_000
+            : (h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes)
+          if (visible && test && authorized) test.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
       }))

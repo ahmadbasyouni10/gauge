@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-R5JocGFslUiPP0IKyE1Bk+xBiSHy0GG6bcXqveNSBXY='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-R2Umy9k9IRaoDAKUCOwgIR4HmGdOJnNQE4p+TmDobH4='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -526,7 +526,7 @@ const book = {
       "reject": "Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 210,
+        "line": 212,
         "code": "    let machine = gauge_sensors::preflight(root);\n    let db = History::open(root)?;\n    let catalog = Catalog::bundled()?;\n    let lib = Library::scan(root, &db.links()?, &catalog);\n    let home = choose(machine, &catalog, &lib, &db, choices)?;\n    Ok((home, lib))"
       },
       "note": "The choose function returns a proposal. Only a completed test can supply a new measurement.",
@@ -581,7 +581,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 326,
+        "line": 329,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "The turn counter ties the response to this click. An older response must not replace a newer screen.",
@@ -600,7 +600,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 670,
+              "line": 673,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -697,7 +697,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 207,
+              "line": 210,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -741,7 +741,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 326,
+        "line": 329,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.",
@@ -760,7 +760,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 670,
+              "line": 673,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -796,8 +796,8 @@ const book = {
       "why": "The application decides where its data lives. The message can name a catalog entry but cannot pick an arbitrary executable.",
       "snippet": {
         "file": "desktop/src-tauri/src/main.rs",
-        "line": 180,
-        "code": "fn start(app: State\u003c'_, Desktop>, offer: Offer) -> Result\u003c(), String> {\n    if let Some(m) = &app.measurement\n        && m.model.as_ref().is_none_or(|id| !offer.installed_test(id))\n    {\n        return Err(\"The study needs a verified local model and runtime.\".into());\n    }\n    let offer = if app.smoke == Smoke::Measure {\n        offer.speed_only()\n    } else {\n        offer\n    };\n    app.access.start(|| {\n        app.worker\n            .start(app.profile.clone()?, offer)"
+        "line": 181,
+        "code": "fn start(app: State\u003c'_, Desktop>, offer: Offer) -> Result\u003c(), String> {\n    if let Some(m) = &app.measurement\n        && m.model.as_ref().is_none_or(|id| !offer.installed_test(id))\n    {\n        return Err(\"The study needs a verified local model and runtime.\".into());\n    }\n    if app.smoke == Smoke::DefaultTrial && !offer.first_cpu_trial() {\n        return Err(\"This is not a fresh default CPU quote within the transfer limit.\".into());\n    }\n    let offer = if app.smoke == Smoke::Measure {\n        offer.speed_only()\n    } else {\n        offer\n    };\n    app.access.start(|| {\n        app.worker\n            .start(app.profile.clone()?, offer)"
       },
       "note": "Only a special timing study skips the desktop checks. The same lock guards a normal start and an optional coding edit.",
       "deeper": {
@@ -807,7 +807,7 @@ const book = {
             "text": "The controller starts a worker thread and returns. The desktop can keep checking progress or request cancellation while the worker runs.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 247,
+              "line": 263,
               "code": "        let worker = progress.clone();\n        let (messages, inbox) = mpsc::sync_channel(1);\n        thread::Builder::new()\n            .name(\"gauge-session\".into())\n            .spawn(move || {\n                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {\n                    execute(&root, offer, &worker, inbox)\n                }))\n                .unwrap_or_else(|_| Err(anyhow::anyhow!(\"The local test stopped unexpectedly.\")));\n                worker.finish(result);"
             }
           }
@@ -821,7 +821,7 @@ const book = {
       "why": "Concurrent inference can distort both measurements. A lock in a single browser tab would miss the CLI.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 408,
+        "line": 430,
         "code": "    let _lock = lease(root)?;\n    p.check()?;\n    // Pin the chosen file. A preference change must never authorize a different download.\n    let mut choices = offer.choices.clone();\n    choices.selected = Some(offer.model.clone());\n    let (h, library) = plan::build(root, &choices)?;\n    offer.check(&h)?;"
       },
       "note": "The code pins the selected file, rebuilds the plan against fresh readings and compares it with the offer."
@@ -833,7 +833,7 @@ const book = {
       "why": "An app can occupy GPU memory or a model can disappear between the recommendation and the click. A silent settings change would invalidate the comparison.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 90,
+        "line": 102,
         "code": "            s.model.id == self.model\n                && s.model.identity() == self.identity\n                && s.backend == self.backend\n                && s.gpu == self.gpu\n                && s.layers == self.layers\n                && s.threads == self.threads\n                && s.runtime_id == self.runtime\n                && s.model_bytes \u003c= self.model_bytes\n                && s.runtime_bytes \u003c= self.runtime_bytes,"
       },
       "note": "The following checks also reject a busy machine or insufficient space."
@@ -848,7 +848,28 @@ const book = {
         "line": 182,
         "code": "        let mut contents = Sha256::new();\n        for path in files {\n            check_cancel(cancel)?;\n            contents.update(hash(&mut File::open(path)?, cancel, &|_, _| {})?);\n        }\n        ensure!(\n            format!(\"{:x}\", contents.finalize()) == bundle.files,\n            \"Runtime SHA-256 mismatch.\"\n        );"
       },
-      "note": "Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle."
+      "note": "Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.",
+      "deeper": {
+        "label": "What if Windows lacks the Visual C++ runtime?",
+        "sections": [
+          {
+            "text": "Windows x64 builds can carry a CPU server compiled from the same source revision. That executable has its own identity. The app presents this choice before a download. It will never silently move an accepted GPU test onto the CPU.",
+            "snippet": {
+              "file": "native/src/plan/bundled.rs",
+              "line": 72,
+              "code": "pub(super) fn runtime() -> Result\u003cRuntime> {\n    let id = identity(PIN.context(\"This build has no bundled CPU engine.\")?)?;\n    let dir = folder()?;\n    layout(&dir)?;\n    Ok(Runtime {\n        id,\n        space: 0,\n        transfer: 0,\n        local: Some(dir),\n    })"
+            }
+          },
+          {
+            "text": "The installer carries an exact file in a dedicated folder. Gauge checks this file against a SHA-256 compiled into the program. The engine needs no separate Visual C++ installation.",
+            "snippet": {
+              "file": "native/src/plan/bundled.rs",
+              "line": 94,
+              "code": "    let pin = PIN.context(\"This build has no bundled CPU engine.\")?;\n    ensure!(\n        s.backend == \"cpu\" && s.layers == 0 && s.runtime_id == identity(pin)? && dir == folder()?,\n        \"The quoted CPU engine changed.\"\n    );\n    verify(dir, pin, cancel)"
+            }
+          }
+        ]
+      }
     },
     {
       "id": "files",
@@ -857,7 +878,7 @@ const book = {
       "why": "A file can have the expected name and size yet contain different weights. Failure leaves the existing file in place.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 363,
+        "line": 385,
         "code": "            let actual = hash_file(path, cancel, &|done, _| {\n                p.stage(Stage::Verify, progress(done))\n            })\n            .context(\"Cannot read the model. Check that its folder is still available.\")?;\n            ensure!(\n                actual == part.sha256,"
       },
       "note": "For a missing file the download path takes over. It verifies even a resumed transfer from the first byte.",
@@ -882,7 +903,7 @@ const book = {
       "why": "A game launched during verification could have claimed the memory reserved for the test.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 417,
+        "line": 439,
         "code": "    let m = gauge_sensors::preflight(root);\n    let sampled_at = Instant::now();\n    ensure!(\n        !m.busy,\n        \"Graphics became busy while preparing the model. Try again when the other app finishes.\"\n    );\n    let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));\n    ensure!(\n        check.blocked.is_none() && check.backend == launch.backend && check.gpu == h.setup.gpu,"
       },
       "note": "A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes."
@@ -947,7 +968,7 @@ const book = {
       "why": "Holding the prompt and generation settings fixed makes a repeat easier to interpret. Different tokenizers may still break the text into different pieces.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 526,
+        "line": 548,
         "code": "    let answer = server.stream(\n        json!({\n            \"messages\": [{\"role\":\"user\", \"content\":WRITING_PROMPT}],\n            \"temperature\":0, \"seed\":123, \"max_tokens\":crate::verdict::OUTPUT, \"cache_prompt\":false,\n            \"timings_per_token\": recorder.is_some()\n        }),"
       },
       "note": "The message goes to local llama.cpp. Gauge needs one 128-token reply with no prior tokens for a passing chat test."
@@ -995,7 +1016,7 @@ const book = {
             "text": "The final sample uses whole-machine counters. Finishing the recording consumes the arrival times before the first answer check.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 547,
+              "line": 569,
               "code": "    let after = gauge_sensors::sample(root);\n    let trace = recorder\n        .zip(answer.arrivals)\n        .and_then(|(r, times)| r.finish(times, &after));"
             }
           }
@@ -1009,7 +1030,7 @@ const book = {
       "why": "A fluent paragraph about bicycles says little about following an instruction or returning valid JSON.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 464,
+        "line": 486,
         "code": "        let level = choices.level;\n        let started = Instant::now();\n        run.checks = crate::checks::run(\n            &mut server,\n            level,\n            h.setup.context,\n            &p.cancelled,\n            &|done, total| {\n                p.stage(Stage::Check, Some(done as f64 / total as f64));\n            },\n        )"
       },
       "note": "A wrong answer counts as a miss. A broken stream or cancellation ends the job without a partial score.",
@@ -1148,7 +1169,7 @@ const book = {
       "what": "The synthetic Deep test earns Cooked. A wrong answer still counts when the worker deliberately stops early.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 478,
+        "line": 500,
         "code": "        run.check_ms = Some(started.elapsed().as_millis() as u64);\n        run.check_level = Some(level);\n        run.grade();"
       },
       "why": "A fast model can return invalid JSON. A correct answer can take too long. Each problem calls for a different fix.",
@@ -1202,7 +1223,7 @@ const book = {
       "why": "The model need not occupy memory while you read. Opening chat starts a separate session.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 482,
+        "line": 504,
         "code": "    drop(server);\n    p.stage(Stage::Saving, None);\n    p.check()?;\n    if h.setup.runtime_bytes + h.setup.model_bytes == 0 {\n        run.elapsed_ms = Some(began.elapsed().as_millis() as u64);\n    }\n    run.id = format!(\"local-{}-{}\", run.at, &run.identity[..12]);\n    let db = History::open(root)?;\n    ensure!(\n        db.store_observed(&run, reported.get())?,"
       },
       "note": "A cancellation before Saving prevents the write. Once saving starts, a late stop cannot erase the result.",
@@ -1213,7 +1234,7 @@ const book = {
             "text": "The controller flags a running job for cancellation. It leaves completed jobs and in-progress writes alone.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 266,
+              "line": 282,
               "code": "            if !state.stage.done() && state.stage != Stage::Saving {\n                job.progress.cancelled.store(true, Ordering::Relaxed);\n                state.stage = Stage::Stopping;\n                state.fraction = None;\n                state.output.clear();"
             }
           }
@@ -1256,7 +1277,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 207,
+              "line": 210,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -1278,7 +1299,7 @@ const book = {
       "why": "A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 372,
+        "line": 375,
         "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        last = state.run\n        previousFailure = state.previousFailure\n        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {\n          home.history.unshift(previousFailure)\n        }\n        home.history.unshift(last)\n        home.setup.last = last\n        show('result', result(last,previousFailure))"
       },
       "note": "The worker reads the saved history again before showing a pass. A command-line test could have finished since the window opened.",
@@ -1305,7 +1326,7 @@ const book = {
             "text": "On completion the same planner looks for misses again. Change the clock and an older timestamp cannot clear a miss. The desktop can open the deciding result even when it was saved by a different process.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 358,
+              "line": 371,
               "code": "pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result\u003cOption\u003cRun>> {\n    let (_, mut answers) = evidence::read(db, &h.machine, std::slice::from_ref(&h.setup))?;\n    Ok(answers.remove(&h.setup.model.id).filter(|r| {\n        r.verdict\n            .is_some_and(|v| v.reason == crate::verdict::Reason::Failed)\n    }))\n}"
             }
           },
@@ -1313,7 +1334,7 @@ const book = {
             "text": "The planner test tries nine level pairs at three different time orders. The test’s independent condition uses strict time and inclusive depth.",
             "snippet": {
               "file": "native/src/plan/tests.rs",
-              "line": 637,
+              "line": 700,
               "code": "    let levels = [Level::Quick, Level::Standard, Level::Deep];\n    for (required, failed_level) in levels.into_iter().enumerate() {\n        let mut failed = run(&big, 2, 99., None);\n        failed.id = \"failed\".into();\n        set_checks(&mut failed, failed_level, false);\n        for (retested, pass_level) in levels.into_iter().enumerate() {\n            for at in [1, 2, 3] {\n                let mut passed = run(&big, at, 35., None);\n                passed.id = \"passed\".into();\n                set_checks(&mut passed, pass_level, true);\n                let resolved = at > failed.at && retested >= required;"
             }
           },
@@ -1431,7 +1452,7 @@ const book = {
       "why": "A driver may respond slowly. The worker keeps that wait away from rendering and input handling.",
       "snippet": {
         "file": "desktop/src-tauri/src/main.rs",
-        "line": 121,
+        "line": 122,
         "code": "async fn sample(app: State\u003c'_, Desktop>) -> Result\u003cMachine, String> {\n    let dir = app.profile.clone()?;\n    tauri::async_runtime::spawn_blocking(move || sensors::sample(&dir))\n        .await\n        .map_err(|_| \"Sensor unavailable.\".to_string())\n}"
       },
       "note": "The JavaScript side gets serializable fields. It has no need for a driver handle."
@@ -1476,7 +1497,7 @@ const book = {
       "why": "Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 288,
+        "line": 291,
         "code": "    const snapshot = home\n    try {\n      const machine = await api.sample()\n      if (view === 'home' && home === snapshot && !root.hasAttribute('aria-busy') && !sheet.open) {\n        if (machine.unavailable) throw new Error('Sensor paused')\n        const changed = revisedBlock(snapshot, machine)\n        if (changed) {\n          // Withdraw an outdated offer without switching to a different file.\n          const focus = root.querySelector('.decision')?.contains(document.activeElement)\n          home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}\n          show('home', recommendation(home), false, true)\n          panel = instrumentPanel()\n          announce.textContent = root.querySelector('.reason')!.textContent\n          if (focus) root.querySelector\u003cHTMLElement>('.decision .primary')?.focus({preventScroll:true})\n        }\n        panel?.pause(false)\n        panel?.readings(machine,snapshot.setup)"
       },
       "note": "Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now."
@@ -1611,7 +1632,7 @@ const book = {
       "what": "Make the blocked state actionable without promising that a retry will fix a driver problem.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 85,
+        "line": 86,
         "code": "    case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'"
       },
       "edit": "Replace only the message for this case. Leave the condition intact.",
@@ -1627,7 +1648,7 @@ const book = {
       "what": "Open “Inspect memory”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 278,
+        "line": 281,
         "code": "  if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {\n    const current = inspector\n    try {\n      const machine = await api.sample()\n      if (current === inspector) current.sample(machine)"
       },
       "note": "Only the Live view asks for periodic updates. A simulated profile never reads your PC through this branch.",
@@ -1639,7 +1660,7 @@ const book = {
             "text": "Inside Inspect memory, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 167,
+              "line": 170,
               "code": "  if (view !== 'machine' || sheet.open || !event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'd') return\n  event.preventDefault()\n  if (event.repeat) return\n  if (tuner) tuning.querySelector\u003cHTMLButtonElement>('[data-close]')!.click()\n  else motionPanel()"
             }
           },
@@ -1660,7 +1681,7 @@ const book = {
       "what": "For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 415,
+        "line": 428,
         "code": "    let placed = weights * u64::from(layers) / u64::from(max);\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + kv + 512 * MIB)\n    } else if machine.unified {\n        (0, weights + kv + gpu_overhead)\n    } else {\n        (placed + kv + gpu_overhead, weights - placed + 384 * MIB)"
       },
       "note": "The estimate divides the file evenly, then allows space for context and working buffers. Real layers can have different sizes. A shared-memory computer has one pool.",
@@ -1672,8 +1693,8 @@ const book = {
             "text": "Rust asks for matching local measurements for each layer count. The newest one supplies a measured speed. A different quantization, cache, device, runtime, context or set of app categories can disqualify a measurement.",
             "snippet": {
               "file": "native/src/plan/projection.rs",
-              "line": 49,
-              "code": "                let mut s = placement(m, file, c, Some(layers));\n                let mut runs = Vec::new();\n                if let Ok(id) = gauge_acquire::runtime_id(&s.backend) {\n                    s.runtime_id = id.into();\n                    runs.extend(evidence.matches(&s, &m.apps));\n                    runs.sort_by_key(|r| r.at);\n                }\n                let measurement = runs.pop().map(|r| r.id.clone());"
+              "line": 50,
+              "code": "                let mut s = placement(m, file, c, Some(layers));\n                let mut runs = Vec::new();\n                let runtime = if setup.bundled_cpu {\n                    Some(setup.runtime_id.as_str())\n                } else {\n                    gauge_acquire::runtime_id(&s.backend).ok()\n                };\n                if let Some(id) = runtime {\n                    s.runtime_id = id.into();\n                    runs.extend(evidence.matches(&s, &m.apps));\n                    runs.sort_by_key(|r| r.at);\n                }\n                let measurement = runs.pop().map(|r| r.id.clone());"
             }
           },
           {
@@ -1819,11 +1840,11 @@ const book = {
     {
       "id": "screen",
       "title": "Open a fresh forward pass",
-      "what": "In Setup details, Run X-ray becomes available with the model and runtime installed and no blocking condition. It loads the model again for a short calculation.",
+      "what": "Run X-ray appears in Setup details for an installed model and a compatible runtime when the computer is available. The standalone Windows CPU server has no library for inspecting operations.",
       "snippet": {
         "file": "desktop/src/panels.ts",
-        "line": 66,
-        "code": "    ${s.installed && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `\u003ch3>Inside a forward pass\u003c/h3>\n      \u003cp>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.\u003c/p>\n      \u003cbutton class=\"link\" data-action=\"xray\">Run X-ray ${icon('next')}\u003c/button>` : ''}"
+        "line": 67,
+        "code": "    ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `\u003ch3>Inside a forward pass\u003c/h3>\n      \u003cp>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.\u003c/p>\n      \u003cbutton class=\"link\" data-action=\"xray\">Run X-ray ${icon('next')}\u003c/button>` : ''}"
       },
       "note": "Replay reads saved measurements. X-ray runs a separate calculation that needs memory again.",
       "why": "Inspecting each operation can change execution speed. Keeping it separate protects the writing measurement."
@@ -1834,7 +1855,7 @@ const book = {
       "what": "The usual lock, file checks and memory checks still apply. The X-ray branch hands a verified launch configuration to its own worker.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 429,
+        "line": 451,
         "code": "    if offer.job == Job::Xray {\n        let graph = gauge_xray::trace(&launch, &p.cancelled)?;\n        p.check()?;\n        return Ok(Outcome::Graph(Arc::new(graph)));"
       },
       "note": "The desktop receives the graph in the completed status. It never joins the speed history.",

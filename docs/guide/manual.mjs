@@ -199,7 +199,11 @@ export function manual(excerpt, example) {
       what: 'The runtime is a release of llama.cpp for a particular operating system, processor architecture and compute backend. The model is data.',
       why: 'The release check covers the expected set of files and their contents. A familiar executable name is insufficient.',
       snippet: excerpt('native/acquire/src/runtime.rs', 'let mut contents = Sha256::new()', 9),
-      note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.'
+      note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.',
+      deeper: {label: 'What if Windows lacks the Visual C++ runtime?', sections: [
+        {text: 'Windows x64 builds can carry a CPU server compiled from the same source revision. That executable has its own identity. The app presents this choice before a download. It will never silently move an accepted GPU test onto the CPU.', snippet: excerpt('native/src/plan/bundled.rs', 'pub(super) fn runtime()', 10)},
+        {text: 'The installer carries an exact file in a dedicated folder. Gauge checks this file against a SHA-256 compiled into the program. The engine needs no separate Visual C++ installation.', snippet: excerpt('native/src/plan/bundled.rs','let pin = PIN.context(', 'verify(dir, pin, cancel)')}
+      ]}
     },
     {
       id: 'files', title: 'Verify the local copy',

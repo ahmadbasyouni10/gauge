@@ -21,6 +21,7 @@ enum Smoke {
     Off,
     Home,
     Trial,
+    DefaultTrial,
     Measure,
     Display,
 }
@@ -183,6 +184,9 @@ fn start(app: State<'_, Desktop>, offer: Offer) -> Result<(), String> {
     {
         return Err("The study needs a verified local model and runtime.".into());
     }
+    if app.smoke == Smoke::DefaultTrial && !offer.first_cpu_trial() {
+        return Err("This is not a fresh default CPU quote within the transfer limit.".into());
+    }
     let offer = if app.smoke == Smoke::Measure {
         offer.speed_only()
     } else {
@@ -234,7 +238,7 @@ fn rendered(
                 Some("display") => 17,
                 _ => 2,
             };
-            if app.smoke == Smoke::Trial
+            if matches!(app.smoke, Smoke::Trial | Smoke::DefaultTrial)
                 && let Ok(root) = &app.profile
             {
                 use std::io::Write;
@@ -255,6 +259,7 @@ fn rendered(
         }
         Smoke::Home => handle.exit(0),
         Smoke::Trial | Smoke::Measure if !completed => return Some("trial"),
+        Smoke::DefaultTrial if !completed => return Some("defaultTrial"),
         Smoke::Display if !completed => return Some("display"),
         Smoke::Display => {
             let saved = app
@@ -270,7 +275,7 @@ fn rendered(
                 .and_then(|m| m.write(&app.worker.status().run?));
             handle.exit(if saved.is_some() { 0 } else { 7 })
         }
-        Smoke::Trial => {
+        Smoke::Trial | Smoke::DefaultTrial => {
             let ok = app.worker.status().run.is_some_and(|r| {
                 use gauge_local::{checks::Level, verdict};
                 let grade = verdict::chat(&r);
@@ -299,7 +304,13 @@ fn main() {
         Some("--smoke-test") if std::env::var_os("GAUGE_HOME").is_some_and(|s| !s.is_empty()) => {
             Smoke::Trial
         }
-        Some("--smoke-test") => std::process::exit(6),
+        Some("--smoke-default")
+            if std::env::var_os("GAUGE_HOME").is_some_and(|s| !s.is_empty())
+                && std::env::var_os("GAUGE_USE_BUNDLED_CPU").is_some_and(|v| v == "1") =>
+        {
+            Smoke::DefaultTrial
+        }
+        Some("--smoke-test" | "--smoke-default") => std::process::exit(6),
         _ => Smoke::Off,
     };
     let measurement = matches!(smoke, Smoke::Measure | Smoke::Display)
@@ -335,7 +346,7 @@ fn main() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(
-                        if matches!(smoke, Smoke::Trial | Smoke::Measure) {
+                        if matches!(smoke, Smoke::Trial | Smoke::DefaultTrial | Smoke::Measure) {
                             700
                         } else {
                             59

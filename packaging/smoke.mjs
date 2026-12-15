@@ -9,6 +9,9 @@ const [installed, mode = '--smoke'] = process.argv.slice(2)
 assert(installed && ['--smoke', '--smoke-test'].includes(mode), 'Expected an installed app path and smoke mode')
 const windows = process.platform === 'win32'
 const trial = mode === '--smoke-test'
+const automatic = trial && process.env.GAUGE_DEFAULT_TEST === 'true'
+const bundled = trial && process.env.GAUGE_CPU_SHA256
+if (automatic) assert(bundled, 'The first-choice test requires the packaged CPU engine')
 assert(!trial || windows, 'The optional CPU download test is scoped to Windows')
 const app = resolve(installed)
 const cli = join(dirname(app), windows ? 'gauge.exe' : 'gauge')
@@ -20,6 +23,11 @@ for (const key of Object.keys(env)) {
 if (windows) {
   env.PATH = process.env.SystemRoot + '\\System32;' + process.env.SystemRoot
   env.WEBVIEW2_USER_DATA_FOLDER = join(profile, 'WebView2')
+  if (bundled) {
+    assert.match(bundled, /^[a-f0-9]{64}$/)
+    env.GAUGE_USE_BUNDLED_CPU = '1'
+    delete env.GAUGE_CPU_SHA256
+  }
 } else {
   env.PATH = '/usr/bin:/bin'
 }
@@ -37,7 +45,7 @@ function launch(file, arg, timeout) {
 
 const limit = trial ? 720_000 : 60_000
 const start = performance.now()
-launch(app, mode, limit)
+launch(app, automatic ? '--smoke-default' : mode, limit)
 const elapsed = Math.ceil(performance.now() - start)
 assert(elapsed <= limit, 'Installed app exceeded its startup budget')
 assert(statSync(join(profile, 'gauge.sqlite3')).size >= 512, 'GUI did not initialize SQLite')
@@ -46,8 +54,20 @@ const runs = JSON.parse(launch(cli, 'history', 30_000))
 assert.equal(runs.length, trial ? 1 : 0, 'Unexpected number of measurements in the fresh profile')
 if (trial) {
   const catalog = JSON.parse(readFileSync(new URL('../native/data/models.json', import.meta.url), 'utf8'))
-  const model = catalog.models.find(m => m.id === 'q25-05')
   const [run] = runs
+  const model = catalog.models.find(m => automatic
+    ? m.files.map(f => f.sha256).join('.') === run.identity : m.id === 'q25-05')
+  assert(model, 'The trial did not use the expected catalog file')
+  if (bundled) assert.equal(run.build, 'b13171-win-static-' + bundled)
+  if (automatic) {
+    let bytes = 0
+    for (const file of model.files) {
+      assert.equal(statSync(join(profile,'models',model.id,file.name)).size,file.bytes)
+      bytes += file.bytes
+    }
+    assert(bytes > 0 && bytes <= 6_000_000_000)
+    console.log('First CPU choice · ' + model.title + ' ' + model.quant + ' · ' + bytes + ' bytes')
+  }
   assert.match(run.id, /^local-/)
   assert.equal(run.identity, model.files.map(f => f.sha256).join('.'))
   assert.equal(run.quant, model.quant)
@@ -72,7 +92,7 @@ if (trial) {
   assert.equal(h.setup.blocked, null, 'Fresh install returned a blocked setup')
   assert(h.fits > 0, 'No available model on this computer')
 }
-const step = trial ? 'CPU test and saved result' : 'first recommendation'
+const step = automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result' : 'first recommendation'
 const message = 'Installed ' + process.platform + ' ' + process.arch + ' · ' + step + ', launch through exit in ' + elapsed + ' ms'
 console.log(message)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n')

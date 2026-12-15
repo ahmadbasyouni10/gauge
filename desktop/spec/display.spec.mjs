@@ -37,6 +37,29 @@ test('a model title and Check again are insufficient evidence of an actionable o
   }
 })
 
+test('the fresh CPU trial clicks the indicated file and declines an excessive offer', async t => {
+  for (const modelBytes of [5_681_000_000, 6_000_000_001, 0]) {
+    const fresh = structuredClone(data)
+    fresh.history = []
+    Object.assign(fresh.setup, {bundledCpu:true, backend:'cpu', gpu:null, layers:0, runtimeBytes:0,
+      installed:modelBytes===0, modelBytes, last:null, runtimeId:'b13171-win-static-'+'1'.repeat(64)})
+    const {page, close} = await open(browser, {smoke:'defaultTrial', data:fresh})
+    t.after(close)
+    await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'||(c.name==='rendered'&&c.args.completed)))
+    const steps = await page.evaluate(()=>window.commands.filter(c=>c.name==='start'))
+    if (modelBytes===0 || modelBytes>6_000_000_000) assert.equal(steps.length,0)
+    else {
+      assert.equal(steps.length,1)
+      const {offer} = steps[0].args
+      assert.equal(offer.model, fresh.setup.model.id)
+      assert.equal(offer.modelBytes, modelBytes)
+      assert.equal(offer.choices.selected,null)
+      assert.equal(offer.choices.layers,null)
+      assert.equal(offer.choices.level,'quick')
+    }
+  }
+})
+
 test('the existing trial route still presses Test once', async () => {
   const {page, close} = await open(browser, {smoke: 'trial', data})
   assert.deepEqual(await page.evaluate(() =>

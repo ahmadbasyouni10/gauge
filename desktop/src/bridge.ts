@@ -32,7 +32,7 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
 export const api = {
   home: (choices: Choices) => call<Home>('home', { choices }),
   rendered: (ready: boolean, completed = false, reason?: string, display?: Awaited<ReturnType<typeof measureDisplay>>) =>
-    call<'trial' | 'display' | null>('rendered', { ready, completed, reason, display }),
+    call<'trial' | 'defaultTrial' | 'display' | null>('rendered', { ready, completed, reason, display }),
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
   replay: (id: string) => call<Trace | null>('replay', { id }),
   reserveEdit: () => call<string>('reserve_edit'),
