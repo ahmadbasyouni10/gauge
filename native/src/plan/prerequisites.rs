@@ -97,6 +97,7 @@ fn cache_strings(data: &[u8]) -> Option<&[u8]> {
 
 #[derive(Default)]
 pub(super) struct Windows {
+    pub(super) bundled: Option<Result<super::Runtime, anyhow::Error>>,
     missing_vc: bool,
     missing_vulkan: bool,
     missing_cuda: bool,
@@ -111,13 +112,18 @@ impl Windows {
             .map(PathBuf::from)
             .filter(|root| root.is_absolute())
             .map(|root| root.join("System32"));
-        Self::probe(&m.arch, |file| {
+        let mut state = Self::probe(&m.arch, |file| {
             system.as_ref().is_some_and(|dir| dir.join(file).is_file())
-        })
+        });
+        if m.arch == "x86_64" && super::bundled::preferred(state.missing_vc) {
+            state.bundled = Some(super::bundled::runtime());
+        }
+        state
     }
 
     pub(super) fn probe(arch: &str, exists: impl Fn(&str) -> bool) -> Self {
         Self {
+            bundled: None,
             missing_vc: !exists("msvcp140.dll")
                 || !exists("vcruntime140.dll")
                 || (arch == "x86_64" && !exists("vcruntime140_1.dll")),
@@ -127,7 +133,7 @@ impl Windows {
     }
 
     pub(super) fn missing(&self, s: &Setup, m: &Machine) -> Option<&'static str> {
-        if self.missing_vc {
+        if self.missing_vc && !s.bundled_cpu {
             return Some("vcRuntime");
         }
         match s.backend.as_str() {

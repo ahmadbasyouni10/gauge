@@ -49,7 +49,7 @@ export function details(h: Home) {
     <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
     ${rows([
       ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
-      ['Runtime', 'llama.cpp · ' + s.runtimeId], ['Chat', 'Built into Gauge'],
+      ['Runtime', s.bundledCpu ? 'llama.cpp · Included CPU engine' : 'llama.cpp · ' + s.runtimeId], ['Chat', 'Built into Gauge'],
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
     ])}
@@ -63,7 +63,8 @@ export function details(h: Home) {
       ['Free disk needed', size(s.diskNeeded)], ['Download', transfer ? size(transfer) : 'None'],
     ])}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
-    ${s.installed && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
+    ${s.bundledCpu && s.runtimeId ? `<details><summary>CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
+    ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
       <p>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>

@@ -292,6 +292,69 @@ fn missing_linux_libraries_take_priority_over_memory_on_cpu_and_cuda() {
 }
 
 #[test]
+fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let lib = Library::from_dirs(dir.path(), vec![], &[], &cat);
+    let mut pc = desktop();
+    pc.platform = "windows".into();
+    let mut win = prerequisites::Windows::probe("x86_64", |_| false);
+    let options = Choices {
+        selected: Some("q35-9".into()),
+        ..Choices::default()
+    };
+    let quoted = |windows: &prerequisites::Windows, c: &Choices, history: Vec<Run>| {
+        let plans = proposals(&pc, &cat, &lib, c, windows, None);
+        select(pc.clone(), &cat, history, c, plans).unwrap()
+    };
+    let original = auto(&pc, "q35-9");
+    assert!(original.layers > 0);
+    let mut official = placement(&pc, &original.model, &options, Some(0));
+    official.runtime_id = gauge_acquire::runtime_id("cpu").unwrap().into();
+    let prior = vec![
+        run(&original, 1, 65., Some(true)),
+        run(&official, 2, 5., Some(true)),
+    ];
+    win.bundled = Some(Ok(Runtime {
+        id: "static-fixture".into(),
+        transfer: 0,
+        space: 0,
+        local: Some(dir.path().join("cpu")),
+    }));
+    let h = quoted(&win, &options, prior);
+    let s = h.setup;
+    assert_eq!(s.backend, "cpu");
+    assert!(s.bundled_cpu && s.gpu.is_none() && s.blocked.is_none());
+    assert_eq!(s.layers, 0);
+    assert_eq!(s.runtime_bytes, 0);
+    assert_eq!(s.runtime_id, "static-fixture");
+    assert!(s.check_run_id.is_none());
+    assert_eq!(h.projection.auto, 0);
+    assert!(h.projection.gpu.is_none());
+    assert_eq!(h.projection.points.len(), 1);
+    assert!(h.projection.points[0].measurement.is_none());
+    let observed = vec![run(&s, 3, 4., Some(true))];
+    let h = quoted(&win, &options, observed);
+    assert_eq!(
+        h.projection.points[0].measurement.as_deref(),
+        Some("test-3")
+    );
+    assert_eq!(h.setup.check_run_id.as_deref(), Some("test-3"));
+    let explicit = Choices {
+        layers: Some(2),
+        ..options.clone()
+    };
+    let gpu = quoted(&win, &explicit, vec![]).setup;
+    assert!(!gpu.bundled_cpu);
+    assert_eq!(gpu.layers, 2);
+    assert!(gpu.blocked.is_some());
+    win.bundled = Some(Err(anyhow::anyhow!("absent")));
+    let broken = quoted(&win, &options, vec![]);
+    assert_eq!(broken.fits, 0);
+    assert_eq!(broken.setup.blocked.as_deref(), Some("cpuPackage"));
+}
+
+#[test]
 fn system_prerequisites_never_load_a_dll_or_require_a_gpu_for_cpu() {
     use super::prerequisites::Windows;
     let mut m = desktop();

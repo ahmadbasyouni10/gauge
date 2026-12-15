@@ -6,6 +6,45 @@ let browser
 before(async () => { browser = await launch() })
 after(async () => { await browser?.close() })
 
+test('the included CPU engine has no download or X-ray action',async t => {
+  const data = fixture()
+  Object.assign(data.setup,{bundledCpu:true,backend:'cpu',gpu:null,layers:0,installed:true,
+    runtimeId:'b13171-win-static-'+'a'.repeat(64),runtimeBytes:0,modelBytes:0,gpuNeeded:0,
+    ramNeeded:6*1024**3,loadingRam:undefined, last:null})
+  data.machine.gpus = []
+  data.history = []
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  await action('test').waitFor()
+  assert.match(await page.locator('.decision .reason').innerText(),/engine included/)
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded/)
+  await capture('included-cpu')
+  await action('setup').click()
+  assert.equal(await action('xray').count(),0)
+  await page.getByText('CPU engine fingerprint').click()
+  assert.equal(await page.locator('.hash').innerText(), data.setup.runtimeId)
+  await page.setViewportSize({width:320,height:760})
+  await capture('included-cpu-proof')
+  assert(await page.getByRole('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await page.keyboard.press('Escape')
+  await action('test').click()
+  await action('cancel').waitFor()
+  const {offer} = await page.evaluate(()=>window.commands.find(c=>c.name==='start').args)
+  assert.equal(offer.runtime, data.setup.runtimeId)
+  assert.equal(offer.runtimeBytes, 0)
+})
+
+test('a damaged included engine cannot start a download',async t=>{
+  const data = fixture()
+  data.setup.bundledCpu = true
+  data.setup.blocked = 'cpuPackage'
+  const {page,action,close} = await open(browser,{data})
+  t.after(close)
+  assert.equal(await action('test').count(),0)
+  assert.match(await page.locator('.reason').innerText(),/Reinstall Gauge/)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
 test('one answer from local readings before questions, with the right prior evidence', async () => {
   const {page, action, capture, close} = await open(browser, {hold:true})
   await page.getByRole('status').filter({hasText:'Checking available memory'}).waitFor()

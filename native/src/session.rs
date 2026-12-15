@@ -82,6 +82,18 @@ impl Offer {
             && self.runtime_bytes == 0
     }
 
+    /// Bound the opt-in installed-app test before the worker sees the quote.
+    pub fn first_cpu_trial(&self) -> bool {
+        self.job == Job::Test
+            && self.choices == Choices::default()
+            && self.backend == "cpu"
+            && self.layers == 0
+            && self.gpu.is_none()
+            && (1..=6_000_000_000).contains(&self.model_bytes)
+            && self.runtime_bytes == 0
+            && self.runtime.starts_with("b13171-win-static-")
+    }
+
     /// Reject the initial quote before asking for transfer permission.
     /// The worker checks it again with fresh resources before doing any work.
     pub fn check(&self, h: &Home) -> Result<()> {
@@ -108,6 +120,10 @@ impl Offer {
             }
             bail!("This setup is unavailable ({block}). Check the recommendation again.");
         }
+        ensure!(
+            self.job != Job::Xray || !s.bundled_cpu,
+            "This CPU engine does not expose a forward-pass trace."
+        );
         if self.job != Job::Test {
             ensure!(
                 s.installed && s.runtime_bytes == 0,
@@ -344,8 +360,14 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
             .local_runtime
             .clone()
             .unwrap_or_else(|| lib.root.join("runtimes").join(&s.runtime_id));
-        validate_runtime(&path, &s.backend)
-            .context("The local runtime failed verification. Check the original installation.")?;
+        if s.bundled_cpu {
+            plan::bundled::validate(s, &path, cancel)
+                .context("The CPU engine failed verification. Reinstall Gauge before retrying.")?;
+        } else {
+            validate_runtime(&path, &s.backend).context(
+                "The local runtime failed verification. Check the original installation.",
+            )?;
+        }
         path
     } else {
         ensure_runtime(&lib.root, &s.backend, cancel, &|done, total| {
@@ -716,6 +738,43 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(message.contains("libgomp.so.1") && message.contains("libgomp1"));
+    }
+
+    #[test]
+    fn first_launch_test_needs_a_fresh_bounded_default_cpu_quote() {
+        let h = fixture();
+        let mut offer = Offer::from_home(&h, Job::Test);
+        offer.backend = "cpu".into();
+        offer.gpu = None;
+        offer.runtime_bytes = 0;
+        offer.runtime = format!("b13171-win-static-{}", "a".repeat(64));
+        offer.layers = 0;
+        offer.model_bytes = 6_000_000_001;
+        assert!(!offer.first_cpu_trial());
+        offer.model_bytes = 0;
+        assert!(!offer.first_cpu_trial());
+        offer.model_bytes = 6_000_000_000;
+        assert!(offer.first_cpu_trial());
+        offer.choices.selected = Some(offer.model.clone());
+        assert!(!offer.first_cpu_trial());
+        offer.choices.selected = None;
+        offer.runtime_bytes = 1;
+        assert!(!offer.first_cpu_trial());
+    }
+
+    #[test]
+    fn a_single_executable_cannot_authorize_a_trace_or_swap_runtimes() {
+        let mut h = fixture();
+        h.setup.installed = true;
+        h.setup.model_bytes = 0;
+        h.setup.runtime_bytes = 0;
+        h.setup.bundled_cpu = true;
+        h.setup.runtime_id = "fixture-cpu".into();
+        let quote = Offer::from_home(&h, Job::Test);
+        quote.check(&h).unwrap();
+        assert!(Offer::from_home(&h, Job::Xray).check(&h).is_err());
+        h.setup.runtime_id = "different".into();
+        assert!(quote.check(&h).is_err());
     }
 
     #[test]

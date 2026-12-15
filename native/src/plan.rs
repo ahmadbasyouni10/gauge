@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) mod bundled;
 mod evidence;
 mod prerequisites;
 mod projection;
@@ -97,6 +98,7 @@ pub struct Setup {
     pub model_bytes: u64,
     pub runtime_bytes: u64,
     pub runtime_id: String,
+    pub bundled_cpu: bool,
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
@@ -254,12 +256,19 @@ fn proposals(
         } else {
             None
         };
+        let manual = manual.or(windows.bundled.as_ref().map(|_| 0));
         let mut setup = placement(machine, model, choices, manual);
+        setup.bundled_cpu = windows.bundled.is_some() && setup.backend == "cpu";
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
-        let runtime = runtimes
-            .entry(setup.backend.clone())
-            .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok());
+        let runtime = if setup.bundled_cpu {
+            windows.bundled.as_ref().and_then(|r| r.as_ref().ok())
+        } else {
+            runtimes
+                .entry(setup.backend.clone())
+                .or_insert_with(|| Runtime::resolve(lib, &setup.backend).ok())
+                .as_ref()
+        };
         if let Some(runtime) = runtime {
             setup.runtime_bytes = runtime.transfer;
             setup.runtime_id.clone_from(&runtime.id);
@@ -274,9 +283,13 @@ fn proposals(
                 setup.blocked.get_or_insert_with(|| reason.into());
             }
         } else {
-            setup
-                .blocked
-                .get_or_insert_with(|| "runtimeUnavailable".into());
+            setup.blocked.get_or_insert_with(|| {
+                if setup.bundled_cpu {
+                    "cpuPackage".into()
+                } else {
+                    "runtimeUnavailable".into()
+                }
+            });
         }
         plans.push(setup);
     }
@@ -333,7 +346,7 @@ fn select(
         .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?;
     let no_good_chat = choices.selected.is_none() && !machine.busy && best.ruled_out();
     let setup = best.setup;
-    let projection = Projection::new(&machine, cat, choices, &setup.model, &evidence);
+    let projection = Projection::new(&machine, cat, choices, &setup, &evidence);
     // Keep the history page bounded and every decision inspectable by ID.
     if let Some(proof) = proofs.remove(&setup.model.id)
         && !history.iter().any(|r| r.id == proof.id)
@@ -447,6 +460,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         model_bytes: weights,
         runtime_bytes: 0,
         runtime_id: String::new(),
+        bundled_cpu: false,
         disk_needed: 0,
         gpu_needed,
         ram_needed,

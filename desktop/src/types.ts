@@ -146,6 +146,7 @@ export interface Setup {
   modelBytes: number
   runtimeBytes: number
   runtimeId: string
+  bundledCpu?: boolean
   gpuNeeded: number
   ramNeeded: number
   loadingRam?: number
