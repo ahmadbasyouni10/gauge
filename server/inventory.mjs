@@ -48,7 +48,7 @@ export async function scanInventory(root, canBenchmark, limits = {}) {
           path: relative,
           first: part,
           bytes: 0,
-          parts: new Set(),
+          parts: new Map(),
           valid: true,
           single: !folder && !split,
         }
@@ -57,7 +57,7 @@ export async function scanInventory(root, canBenchmark, limits = {}) {
           group.path = relative
         }
         if (!part || part > expectedShards || !stats.size || group.parts.has(part)) group.valid = false
-        group.parts.add(part)
+        group.parts.set(part, stats.size)
         group.bytes += stats.size
         groups.set(key, group)
       }
@@ -70,7 +70,8 @@ export async function scanInventory(root, canBenchmark, limits = {}) {
     const complete = group.valid && parts.size === expectedShards
     // The Windows runner currently hashes only one file and accepts top-level filenames.
     const benchmarkable = Boolean(complete && group.single && canBenchmark)
-    return { path, name, bytes, shards: parts.size, expectedShards, complete, benchmarkable }
+    const fileBytes = [...parts.entries()].sort(([a], [b]) => a - b).map(([, size]) => size)
+    return { path, name, bytes, fileBytes, shards: parts.size, expectedShards, complete, benchmarkable }
   }).sort((a, b) => a.path.localeCompare(b.path))
   const models = inventory.filter((m) => m.benchmarkable).map((m) => m.name)
   return { inventory, inventoryError, inventoryTruncated, models }

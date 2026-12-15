@@ -151,6 +151,7 @@ test('inventory groups shards by directory, excludes projectors, and lists only 
       name: 'split.gguf',
       path: 'nested/split-00001-of-00002.gguf',
       bytes: 8,
+      fileBytes: [4, 4],
       expectedShards: 2,
       shards: 2,
       complete: true,
