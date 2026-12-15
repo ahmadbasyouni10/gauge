@@ -78,6 +78,14 @@ function missingLibrary(name: string, ubuntu: string): string {
   return `Gauge couldn’t find ${name}. On Ubuntu, install ${ubuntu} and check again.`
 }
 
+export function graphicsBlocked(reason: Setup['blocked']) {
+  switch (reason) {
+    case 'gpuUnknown': case 'cudaDriver': case 'vulkanDriver':
+    case 'libcuda.so.1': case 'libvulkan.so.1': return true
+    default: return false
+  }
+}
+
 export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
@@ -89,8 +97,10 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'libcrypto.so.3': return missingLibrary(s.blocked, 'libssl3 or libssl3t64')
     case 'cpuPackage': return 'The included CPU engine is missing or damaged. Reinstall Gauge before testing.'
     case 'vcRuntime': return 'Install the Microsoft Visual C++ v14 x64 Redistributable, then check again. No files have been downloaded.'
-    case 'vulkanDriver': return 'The Vulkan driver is missing. Update the graphics driver or use your processor.'
-    case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
+    case 'libvulkan.so.1': return 'Gauge couldn’t find the Vulkan library for your graphics card. Your processor may be slower.'
+    case 'libcuda.so.1': return 'Gauge couldn’t find the NVIDIA driver library. Your processor may be slower.'
+    case 'vulkanDriver': return 'The Vulkan driver is missing. You can update the graphics driver or check your processor. Replies may be slower.'
+    case 'cudaDriver': return 'The NVIDIA driver is missing. You can update it or check your processor. Replies may be slower.'
     case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
     case 'modelCopy': return 'Gauge can’t use the model files in its download folder. Choose a folder with another copy. Gauge will check it before use.'
     case 'runtimeCopy': return 'Gauge can’t use the folder for its local engine. Check the cost of a separate copy. The original stays in place.'
@@ -118,7 +128,7 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       return `Allow ${allowance(s.diskNeeded)} of free disk space.${missing}`
     }
     case 'diskUnknown': return 'Gauge could not check free disk space. No download has started.'
-    case 'gpuUnknown': return 'The graphics card is unavailable. Use automatic settings to check the processor instead.'
+    case 'gpuUnknown': return 'The graphics card is unavailable. Your processor may be slower.'
     case 'busy':
     case null: return m.busy ? 'A game or heavy graphics workload is running. Close it before testing.' : null
     default: return 'This setup cannot run with the available resources.'
@@ -128,9 +138,13 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
 export function reason(home: Home): string {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
-  if (s.bundledCpu) return `It should fit in about ${size(s.ramNeeded)} of system memory. Gauge can run it on your processor with the engine included in the app.`
+  if (s.bundledCpu) return `It should fit in about ${size(s.ramNeeded)} of system memory. The processor test uses the engine included in the app.`
   if (m.unified) return `It should fit in shared memory, leaving about ${size((m.ramAvailable ?? 0) - s.ramNeeded)} for your other apps.`
-  if (!gpu || !s.layers) return `It can use your processor with about ${size(s.ramNeeded)} of memory. No dedicated graphics card required.`
+  if (!gpu || !s.layers) {
+    const usage = `It should fit in about ${size(s.ramNeeded)} of system memory.`
+    return m.gpus.length ? `${usage} Replies may be slower on your processor.` :
+      `${usage} Your processor can do the work without a graphics card.`
+  }
   if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of the model. Sharing the work with your processor will slow replies.`
   return `It should fit on your ${device(gpu.name)} with about ${size((gpu.free ?? 0) - s.gpuNeeded)} of graphics memory left after loading.`
 }

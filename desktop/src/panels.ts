@@ -52,6 +52,8 @@ export function details(h: Home) {
       : 'Your processor will run the model using system memory.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
     <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
+    ${s.blocked === 'libvulkan.so.1' ? '<p>Missing libvulkan.so.1. On Ubuntu, check the libvulkan1 package and the driver for your card.</p>' :
+      s.blocked === 'libcuda.so.1' ? '<p>Missing libcuda.so.1. Check the NVIDIA driver. In WSL, check the Windows driver and Linux library paths.</p>' : ''}
     ${writingComparison(h)}
     ${rows([
       ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],

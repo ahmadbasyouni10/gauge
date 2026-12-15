@@ -21,7 +21,7 @@ export interface Status {
   job?: Job | null
   sessionId?: string
   graph?: GraphTrace
-  stage: 'idle' | 'preflight' | 'runtime' | 'file' | 'verify' | 'load' | 'prompt' | 'generate' |
+  stage: 'idle' | 'preflight' | 'runtime' | 'device' | 'file' | 'verify' | 'load' | 'prompt' | 'generate' |
          'check' | 'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
   fraction: number | null
   output: string
@@ -29,7 +29,7 @@ export interface Status {
   idleWarning?: boolean
   truncated?: boolean
   retryDownload?: boolean
-  interruption?: 'game' | 'modelCopy' | 'runtimeCopy'
+  interruption?: 'game' | 'modelCopy' | 'runtimeCopy' | 'graphics'
   run: Run | null
   previousFailure?: Run
   error: string | null

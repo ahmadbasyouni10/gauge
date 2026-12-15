@@ -20,7 +20,7 @@ import { protectActivation } from './activation.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -186,6 +186,13 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
     const h = await api.home(choices)
     if (epoch !== turn) return
     if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()
+    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
+      selectedFile = undefined
+      choices.selected = choices.layers = null
+      choices.repairEngine = false
+      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))
+      return
+    }
     if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {
       selectedFile = undefined
       choices.selected = choices.layers = null
@@ -512,6 +519,7 @@ function workerFailed(state: Status) {
     return show('message',notice('Game detected',state.error))
   }
   if (home && state.interruption==='modelCopy') return show('message',wrongCopy(home))
+  if (home && state.interruption==='graphics' && home.setup.layers>0) return show('message',graphicsFailure(home))
   if (home && state.interruption==='runtimeCopy') return show('message',wrongEngine(home))
   if (home && active==='test' && state.retryDownload && state.error) {
     return show('message', interrupted(home, state.error))
@@ -1045,11 +1053,13 @@ document.addEventListener('click', async event => {
       await refresh('[data-action="levels"]')
       break
     case 'replace-copy': await replaceCopy(button as HTMLButtonElement); break
+    case 'processor':
     case 'repair-engine': {
       if (!home || (view !== 'home' && view !== 'message') || root.hasAttribute('aria-busy') || !root.contains(button)) break
       const {model,layers} = home.setup
-      Object.assign(choices,home.choices,{selected:model.id,layers,repairEngine:true})
-      show('loading','<p class="waiting" role="status">Checking space for a separate engine…</p>')
+      const repair = action === 'repair-engine'
+      Object.assign(choices,home.choices,{selected:model.id,layers:repair ? layers : 0,repairEngine:repair})
+      show('loading',`<p class="waiting" role="status">${repair ? 'Checking space for a separate engine…' : 'Checking processor and memory…'}</p>`)
       await refresh(undefined,fileKey(model))
       break
     }

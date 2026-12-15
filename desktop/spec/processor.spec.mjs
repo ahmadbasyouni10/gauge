@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { browser } from './suite.mjs'
+import { fixture, holdNextReply, open } from './browser.mjs'
+import { indexFixture } from './catalog-fixture.mjs'
+
+async function visit(t,blocked,opts = {}) {
+  const data = fixture()
+  data.setup.blocked = blocked
+  if (blocked?.startsWith('lib')) data.machine.platform = 'linux'
+  const ui = await open(browser,{data,...opts})
+  t.after(ui.close)
+  return ui
+}
+
+async function processor(page,blocked=null) {
+  await page.evaluate(blocked=>{
+    const data = window.data
+    window.swapped = true
+    Object.assign(data.setup,{blocked,layers:0,gpu:null,backend:'cpu',gpuNeeded:0,ramNeeded:6500000000,
+      loadingRam:null,runtimeId:'fixture-cpu',runtimeBytes:25741203,diskNeeded:111000000,last:null})
+  },blocked)
+}
+
+const commands = (page,name)=>page.evaluate(name=>window.commands.filter(c=>c.name===name).map(c=>c.args),name)
+
+test('the driver block offers the same file at a fresh price without starting it',async t=>{
+  const {page,action,capture} = await visit(t,'libcuda.so.1')
+  const check = action('processor')
+  const model = fixture().setup.model
+  assert.match(await page.locator('.decision .kicker').innerText(),/can’t test on this gpu/i)
+  assert.match(await page.locator('.reason').innerText(),/NVIDIA driver library/)
+  assert.equal(await action('test').count(),0)
+  await capture('processor-driver-fixture')
+  await action('setup').press('Enter')
+  const sheet = page.getByRole('dialog')
+  assert.match(await sheet.innerText(),/libcuda\.so\.1/)
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({width:320,height:640})
+  await capture('processor-driver-small-fixture')
+  const pending = await holdNextReply(page,'home')
+  await processor(page)
+  await check.press('Enter')
+  await pending.wait()
+  assert.equal(await action('test').count(),0)
+  await capture('processor-checking-fixture')
+  await pending.release()
+  await action('test').waitFor()
+  assert.equal(await page.locator('.decision h1').innerText(),model.title)
+  assert.match(await page.locator('.decision .kicker').innerText(),/on your processor/i)
+  assert.match(await page.locator('.reason').innerText(),/should fit.*system memory.*may be slower/)
+  assert.match(await page.locator('.engine-cost').innerText(),/Model already on disk.*llama.cpp/)
+  assert.equal(await action('test').innerText(),'Download engine & test')
+  assert(await action('test').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth))
+  await capture('processor-quote-small-fixture')
+  const visits = await commands(page,'home')
+  assert.equal(visits.length,2)
+  assert.deepEqual(visits[1].choices,{...visits[0].choices,selected:model.id,layers:0,repairEngine:false})
+  assert.deepEqual(await commands(page,'start'),[])
+  await page.setViewportSize({width:1220,height:820})
+  await capture('processor-quote-fixture')
+  await action('test').press('Enter')
+  const [{offer}] = await commands(page,'start')
+  assert.equal(offer.identity,model.files.map(f=>f.sha256).join('.'))
+  assert.deepEqual([offer.backend,offer.layers,offer.adapter,offer.modelBytes,offer.runtimeBytes,offer.runtime],
+    ['cpu',0,undefined,0,25741203,'fixture-cpu'])
+})
+
+test('the driver check can be cancelled, and a failed check leads to a review, never a retry',async t=>{
+  const {page,action,capture} = await visit(t,null)
+  await action('test').press('Enter')
+  await page.evaluate(()=>{window.stage={stage:'device',fraction:null}})
+  await page.locator('.stage').filter({hasText:'Checking the engine'}).waitFor()
+  await capture('processor-probe-fixture')
+  await action('cancel').press('Enter')
+  await page.getByRole('heading',{name:'Test cancelled'}).waitFor()
+  await action('home').press('Enter')
+  await action('test').waitFor()
+  assert.equal((await commands(page,'stop')).length,1)
+  await action('test').press('Enter')
+  await page.evaluate(()=>{window.stage={stage:'failed',interruption:'graphics',error:'Device unavailable'}})
+  await action('processor').waitFor()
+  assert.equal(await page.locator('main h1').innerText(),'Can’t test on this GPU')
+  await capture('processor-failed-fixture')
+  await page.setViewportSize({width:320,height:600})
+  await capture('processor-failed-small-fixture')
+  await processor(page,'memory')
+  await page.evaluate(()=>{window.data.machine.ramAvailable=1024**3})
+  await action('processor').press('Enter')
+  await action('refresh').waitFor()
+  assert.equal(await action('processor').count(),0)
+  assert.equal(await action('test').count(),0)
+  assert.match(await page.locator('.reason').innerText(),/system memory/)
+  assert.equal((await commands(page,'start')).length,2)
+  await capture('processor-low-ram-fixture')
+})
+
+test('the processor option refuses a replacement file and a reply that still selects graphics',async t=>{
+  for (const swap of [true,false]) {
+    const {page,action} = await visit(t,'vulkanDriver')
+    if (swap) {
+      await processor(page)
+      await page.evaluate(()=>{window.data.setup.model.files[0].sha256='a'.repeat(64)})
+    }
+    await action('processor').press('Enter')
+    await page.getByRole('heading',{name:swap ? 'File changed':'Processor check changed'}).waitFor()
+    assert.equal(await action('test').count(),0)
+    assert.equal((await commands(page,'start')).length,0)
+  }
+})
+
+test('Explore keeps the file and task when only graphics is unavailable',async t=>{
+  const index = indexFixture()
+  const model = fixture().setup.model.id
+  index.machine.platform = 'linux'
+  const gpu = index.machine.gpus[0]
+  Object.assign(gpu,{name:'AMD Radeon RX 6700 XT',backend:'vulkan',vendor:'AMD',driver:null})
+  for (const {setup} of index.rows) {
+    Object.assign(setup,{backend:'vulkan',gpu:gpu.name,runtimeId:'fixture-vulkan',blocked:'libvulkan.so.1',last:null})
+  }
+  const {page,action,capture} = await visit(t,null,{index})
+  await action('explore').press('Enter')
+  await page.locator('[data-filter="job"]').selectOption('json')
+  const row = page.locator(`main [data-index="model"][data-id="${model}"]`)
+  await row.press('Enter')
+  const dialog = page.getByRole('dialog')
+  assert.match(await dialog.innerText(),/Vulkan library/)
+  assert.match(await dialog.innerText(),/llama.cpp · VULKAN/i)
+  assert.doesNotMatch(await dialog.innerText(),/llama.cpp · CUDA/i)
+  await capture('processor-explore-fixture')
+  await processor(page)
+  await dialog.getByRole('button',{name:'Check processor instead'}).press('Enter')
+  await action('test').waitFor()
+  const {choices} = (await commands(page,'home')).at(-1)
+  assert.deepEqual([choices.selected,choices.level,choices.layers],[model,'json',0])
+  assert.equal((await commands(page,'start')).length,0)
+})

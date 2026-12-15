@@ -1,4 +1,4 @@
-import { esc, findGpu, memorySize, number, rate, size, time } from './format.js'
+import { esc, findGpu, graphicsBlocked, memorySize, number, rate, size, time } from './format.js'
 import { icon } from './icons.js'
 import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
@@ -128,6 +128,7 @@ function budget(row: Entry, data: Index) {
     const issue = s.blocked==='disk' ? 'Low disk space' :
       s.blocked==='modelCopy' ? 'Check model files' :
       s.blocked==='runtimeCopy' ? 'Check engine' :
+      graphicsBlocked(s.blocked) ? 'Check processor' :
       ['memory','gpu'].includes(s.blocked) && free!=null && need+reserve>free ?
         `${memorySize(need+reserve-free)} short · ${pool}` : 'Unavailable'
     return `<span class="capacity obstacle">${esc(issue)}</span>`

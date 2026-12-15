@@ -1,6 +1,6 @@
 import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
-import { allowance, blocked, esc, number, rate, reason, time, transfer, writing } from './format.js'
+import { allowance, blocked, esc, graphicsBlocked, number, rate, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
@@ -139,6 +139,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const warning = loadWarning(h)
   const modelConflict = s.blocked === 'modelCopy'
   const engineConflict = s.blocked === 'runtimeCopy'
+  const canSwitch = !h.machine.busy && graphicsBlocked(s.blocked)
   const repair = h.choices.repairEngine && s.alternateEngine && s.runtimeBytes > 0
   const download = s.modelBytes + s.runtimeBytes > 0
   const engineOnly = !s.modelBytes && s.runtimeBytes > 0
@@ -193,12 +194,13 @@ export function recommendation(h: Home, repeat?:string): string {
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
     : modelConflict ? 'Check model files'
     : engineConflict ? 'Check local engine'
+    : canSwitch ? 'Can’t test on this GPU'
     : error ? 'Setup unavailable'
     : repair ? 'Review engine repair'
     : exhausted ? `Local ${job}`
     : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
-    : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
+    : h.choices.layers === 0 ? 'On your processor' : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
       !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
   const scope = !chat && (repeat || s.failedChecks || tooSlow || checkSpeed || h.choices.selected || repair || error) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
@@ -223,6 +225,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : measuredChat || (next ? `${reason(h)} ${nextReason}` : reason(h)))
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
+    canSwitch ? ['processor','Check processor instead'] :
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
     ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']
@@ -243,6 +246,7 @@ export function recommendation(h: Home, repeat?:string): string {
         ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `<p>${fileCost}</p>` : ''}
         <div class="actions${canChat && !tested ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}</button>
+          ${canSwitch ? '<button class="link" data-action="refresh">Retry graphics</button>' : ''}
           ${!error && retest ? retest : exhausted ? `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : 'Test again'}</button>` : !tested && canChat && level !== 'tools' ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''}
           <button class="link" data-action="setup" aria-haspopup="dialog" aria-describedby="offer-file offer-precision">Setup details ${icon('next')}</button>
         </div>
@@ -267,6 +271,7 @@ export function recommendation(h: Home, repeat?:string): string {
 function stageName(job: Status, xray: boolean, copy: boolean) {
   return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
+    device: 'Checking the engine',
     file: 'Downloading the model', verify: copy ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
@@ -289,6 +294,7 @@ function waitReason(stage: Status['stage']): string {
   switch (stage) {
     case 'preflight': return 'Checking the space left by other apps before loading the model.'
     case 'runtime': return 'Checking the local engine and its files.'
+    case 'device': return 'The engine lists the devices it can use before it opens the model.'
     case 'file': return 'The transfer can resume if the connection drops.'
     case 'verify': return 'Checking the file against its published fingerprint.'
     case 'load': return 'The engine is opening the model in memory.'
@@ -339,6 +345,16 @@ export function wrongCopy(h: Home): string {
       <button class="link" data-action="home">Back to Home</button>
     </div>
     <p role="status" class="folder-status"></p></section>`
+}
+
+export function graphicsFailure(h: Home): string {
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
+    <h1>Can’t test on this GPU</h1>
+    <p class="reason" role="alert">The engine couldn’t use the selected graphics card. Check the same model on your processor. Replies may be slower.</p>
+    <div class="actions">
+      <button class="primary" data-action="processor">Check processor instead</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div></section>`
 }
 
 export function wrongEngine(h: Home): string {

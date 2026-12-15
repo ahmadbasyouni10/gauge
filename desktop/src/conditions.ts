@@ -1,5 +1,5 @@
 import { api } from './bridge.js'
-import { blocked, device, duration, esc, findGpu, memorySize, number, rate, time } from './format.js'
+import { blocked, device, duration, esc, findGpu, graphicsBlocked, memorySize, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
 import { changes, tests } from './prediction.js'
@@ -184,7 +184,7 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
     const {setup:s,machine:m}=next
     const device = s.gpu ? findGpu(m,s) : undefined
     const reason=blocked(next)
-    if (reason && ['gpuUnknown','cudaDriver','vulkanDriver'].includes(s.blocked ?? '')) unavailable(reason,true)
+    if (reason && graphicsBlocked(s.blocked)) unavailable(reason,true)
     else if (reason) message.textContent=reason
     else if (!m.appsKnown || m.unavailable) message.textContent='Gauge can’t check open apps right now.'
     else if (m.apps.includes('inference')) message.textContent='Another AI runtime is open. Wait for it to finish.'
