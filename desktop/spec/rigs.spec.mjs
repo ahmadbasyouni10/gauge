@@ -37,6 +37,19 @@ test('published checks keep misses and skips distinct and require a new local of
   assert.deepEqual(await calls('start'),[])
 })
 
+test('a shared task keeps its own names even when there are as many answers as Quick',async t=>{
+  const index = indexFixture()
+  const names = ['Calculate totals','Apply a discount','Split a budget']
+  index.rigs.taskNames = {math:names}
+  Object.assign(index.rigs.reports[0].report,{level:'math',checks:[false,true,true]})
+  const {button,dialog,capture} = await visit(t,index)
+  assert.match(await button('report',0).innerText(),/Arithmetic/)
+  await button('report',0).click()
+  for (const name of names) await dialog.getByText(name,{exact:true}).waitFor()
+  assert.doesNotMatch(await dialog.innerText(),/Chat follow-up/)
+  await capture('rigs-math')
+})
+
 test('unknown or unmatched hardware, removed data and warnings never fill the matched list',async t=>{
   const index = indexFixture()
   const items = index.rigs.reports

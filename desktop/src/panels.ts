@@ -1,5 +1,5 @@
 import { checkList, grades, totals } from './results.js'
-import { changes, chatLevels, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
+import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
 import type { Home, Run } from './types.js'
@@ -56,6 +56,7 @@ export function details(h: Home) {
       ['Processor threads', String(s.threads)],
     ])}
     <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level,h.machine).short)}${transfer ? ' after the download' : ''}</p>
+    ${isChat(h.choices.level) ? '' : `<p>${tests[h.choices.level].detail}</p>`}
     <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level,h.machine).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Space to run</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
@@ -111,7 +112,8 @@ export function record(r: Run, comparison?: Home, canReview = false) {
       <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
       <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
       <p>The test uses temperature 0, seed 123 and no prompt reuse. Chat uses temperature 0.3, reuses the conversation and writes up to 768 tokens per reply.</p>
-      <p>These are small chat tasks. They don’t measure coding skill. A token is a piece of text, sometimes part of a word.</p>
+      <p>${isChat(r.checkLevel) ? 'These are small chat tasks. They don’t measure coding skill.' :
+        `${tests[r.checkLevel].detail} The result covers these three examples only.`} A token is a piece of text, sometimes part of a word.</p>
       </details>` : ''}
     <div class="record-actions timing">
       <h3>Timing</h3>

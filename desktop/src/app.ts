@@ -11,7 +11,7 @@ import { Tuner, tuningPanel } from './tuning.js'
 import { Playback, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
-import { revisedBlock, tests } from './prediction.js'
+import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { result } from './results.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
@@ -45,6 +45,17 @@ const choices: Choices = {
   level: savedLevel && Object.hasOwn(tests,savedLevel) ? savedLevel as Level : 'quick',
   priority: (['balanced', 'speed', 'quality', 'quiet'].find(v => v === localStorage.getItem('priority')) || 'balanced') as Priority,
   reserve: localStorage.getItem('reserve') === 'true', context: 4096, selected: null, layers: null,
+}
+
+function rememberLevel(level: Level) {
+  choices.level = level
+  localStorage.setItem('level',level)
+  if (isChat(level)) localStorage.setItem('chatDepth',level)
+}
+
+function chatDepth(): Level {
+  const saved = localStorage.getItem('chatDepth') as Level | null
+  return saved && isChat(saved) ? saved : 'quick'
 }
 
 function tools() {
@@ -143,7 +154,7 @@ async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'qu
     }
     if (restoreFocus) {
       root.querySelector<HTMLElement>(restoreFocus)?.focus({preventScroll: true})
-      announce.textContent = `Recommendation updated. ${h.setup.model.title}.`
+      announce.textContent = `Recommendation updated. ${h.setup.model.title}. ${testName(h.choices.level)}.`
     }
   } catch (e) {
     if (turn === epoch) fail(e, true)
@@ -688,22 +699,37 @@ async function openCoding() {
   } catch (e) { if (turn === epoch) fail(e,true) }
 }
 
+root.addEventListener('change', async event => {
+  const select = event.target
+  if (view !== 'home' || sheet.open || !home || !(select instanceof HTMLSelectElement) || select.id !== 'task') return
+  const level = select.value === 'chat' ? chatDepth() : tasks.find(t=>t===select.value)
+  if (!level || level === choices.level) return
+  if (isChat(choices.level)) localStorage.setItem('chatDepth', choices.level)
+  rememberLevel(level)
+  choices.repairEngine = false
+  choices.selected = choices.layers = null
+  await refresh('#task')
+})
+
 document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
-    case 'explore': {
-      if (view !== 'home' || !home || root.hasAttribute('aria-busy')) return
+    case 'explore':
+    case 'harnesses': {
+      const tools = action === 'harnesses'
+      if (!home || root.hasAttribute('aria-busy') || (view !== 'home' && !(tools && view === 'result'))) return
       ++epoch
       show('explore','')
       choices.repairEngine = false
       explorer = new Explorer(root,sheet,{...choices},home.history,(spec,entry) => {
         Object.assign(choices,spec)
+        rememberLevel(spec.level)
         const model = entry.setup.model
         void refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
-      },()=>void openCoding())
+      },()=>void openCoding(),tools ? 'harness' : 'models')
       break
     }
     case 'coding': {
@@ -784,14 +810,12 @@ document.addEventListener('click', async event => {
       if (!home || (view !== 'result' && view !== 'home') || !value || !Object.hasOwn(tests,value)) break
       choices.selected = home.setup.model.id
       choices.layers = home.setup.layers
-      choices.level = value as Level
-      localStorage.setItem('level',value)
+      rememberLevel(value as Level)
       await refresh()
       break
     case 'level':
       if (!sheet.open || view !== 'home' || !value || !Object.hasOwn(tests,value)) break
-      choices.level = value as Level
-      localStorage.setItem('level',value)
+      rememberLevel(value as Level)
       await refresh('[data-action="levels"]')
       break
     case 'replace-copy': await replaceCopy(button as HTMLButtonElement); break

@@ -1,6 +1,6 @@
-import type { Grade, Run } from './types.js'
+import type { Grade, Run, Task } from './types.js'
 import { duration, esc, rate, size, time, writing } from './format.js'
-import { tests, sampleWarning } from './prediction.js'
+import { isChat, testName, tests, sampleWarning } from './prediction.js'
 import { icon } from './icons.js'
 
 export const grades: Record<Grade, string> = {
@@ -8,6 +8,10 @@ export const grades: Record<Grade, string> = {
   simmering: 'Simmering',
   cooked: 'Cooked',
   ungraded: 'No verdict',
+}
+
+export function tryLabel(task: Exclude<Task,'tools'>): string {
+  return {json:'Try JSON in chat', math:'Try arithmetic in chat', recall:'Try lookup in chat'}[task]
 }
 
 export function totals(r: Run): string {
@@ -65,34 +69,44 @@ export function checkList(r: Run): string {
 
 export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): string {
   const verdict = r.verdict
-  const unresolved = previousFailure?.checkLevel && verdict &&
-    (verdict.grade === 'cooking' || verdict.grade === 'simmering') ? previousFailure : undefined
-  const clockConflict = unresolved && unresolved.at >= r.at
+  const passed = verdict?.grade === 'cooking' || verdict?.grade === 'simmering'
+  const task = r.checkLevel && !isChat(r.checkLevel) ? r.checkLevel : undefined
+  const tools = task === 'tools'
   const negative = verdict?.grade === 'cooked'
-  const retest = unresolved?.checkLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)
-  const approved = !unresolved && (verdict?.grade === 'cooking' || verdict?.grade === 'simmering')
+  const earlier = previousFailure?.checkLevel
+  const chatMiss = task && earlier && isChat(earlier) ? tests[earlier].title : undefined
+  const missedLevel = passed && earlier && !chatMiss ? earlier : undefined
+  const clockConflict = missedLevel && previousFailure && previousFailure.at >= r.at
+  const retest = missedLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)
+  const chatLabel = task && !tools && passed ? tryLabel(task)
+    : passed && !missedLevel ? 'Use this model' : 'Try it in chat'
   const speedOnly = !r.checks.length && !r.checkLevel
   const title = speedOnly ? rate(r.decode) + ' tokens/s' : grades[verdict?.grade ?? 'ungraded']
-  const label = r.checkLevel ? tests[r.checkLevel].title + ' chat test' : 'Writing speed'
+  const label = r.checkLevel ? testName(r.checkLevel) : 'Writing speed'
   const reply = rate(r.decode) + ' tokens/s'
   return `<section class="result">
     <button class="link" data-action="home">${icon('back')}Home</button>
     <div class="result-body">
       <div>
         <p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${label}</p>
-        <h1>${unresolved ? 'More to check' : title}</h1>
-        <p class="reason">${unresolved
+        <h1>${chatMiss && passed ? 'Task passed' : missedLevel ? 'More to check' : title}</h1>
+        <p class="reason">${chatMiss && task
+          ? `${passed ? `All 3 ${tests[task].title} checks passed.` : esc(explanation(r))} The ${chatMiss} chat test failed.`
+          : missedLevel
           ? (clockConflict
             ? 'A failed test has the same or a later date. Check the computer clock before retesting.'
-            : `This test passed, but the earlier ${tests[unresolved.checkLevel!].title} test failed. Repeat it to check the missed answers.`)
+            : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)
           : esc(explanation(r))}</p>
-        ${unresolved ? `<button class="link" data-action="record" data-id="${esc(unresolved.id)}">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
+        ${previousFailure && (chatMiss || missedLevel) ? `<button class="link" data-action="record" data-id="${esc(previousFailure.id)}">${chatMiss ? 'See the chat result' : clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
+        ${tools ? '<p class="note">No tools ran. The built-in chat only returns text.</p>' : ''}
         <p class="note">Saved ${time(r.at)}. The model is unloaded.</p>
-        ${localCopyBytes ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
+        ${localCopyBytes && !tools ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}
           ${retest ? `<button class="primary" data-action="retest" data-value="${retest}">Review ${tests[retest].title} retest</button>` : ''}
-          <button class="${negative || retest ? 'link' : 'primary'}" data-action="chat">${approved ? 'Use this model' : 'Try it in chat'}</button>
+          ${tools
+            ? (passed && !retest ? '<button class="primary" data-action="harnesses">Browse harnesses</button>' : '')
+            : `<button class="${negative || retest ? 'link' : 'primary'}" data-action="chat">${chatLabel}</button>`}
           <button class="link" data-action="record">Test details ${icon('next')}</button>
         </div>
       </div>

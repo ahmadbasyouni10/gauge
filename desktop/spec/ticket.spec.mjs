@@ -64,6 +64,17 @@ async function setup(t, fields={}, coding=false) {
   return {...view,dialog,preview,image,save,back,id:run.id}
 }
 
+test('a focused ticket prints the task, not the chat depth with the same number of questions',async t=>{
+  const {preview,image,capture} = await setup(t,{kind:'task',level:'math',missed:['Split a budget']})
+  await preview()
+  const text = await image.getAttribute('alt')
+  assert.match(text,/Arithmetic test/)
+  assert.match(text,/Checks passed 2 of 3/)
+  assert.match(text,/Split a budget/)
+  assert.doesNotMatch(text,/Quick|chat/i)
+  await capture('ticket-math')
+})
+
 test('only the reviewed saved record reaches image and keyboard save',async t=>{
   const {page,preview,image,capture,save,back,id} = await setup(t)
   await preview()

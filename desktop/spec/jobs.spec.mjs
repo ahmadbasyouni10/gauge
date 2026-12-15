@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
+import { indexFixture } from './catalog-fixture.mjs'
 import { checked, fixture, open } from './browser.mjs'
 
 // Independent display fixtures. Native tests decide whether a run earns a grade.
@@ -35,6 +36,7 @@ test('job preferences persist without changing the previous chat depth or accept
   await page.locator('.kicker').filter({hasText:'Record lookup'}).waitFor()
   assert(await picker.evaluate(el=>el===document.activeElement))
   assert.equal(await action('levels').count(),0)
+  await page.locator('.support').getByText(/Search three generated lists/).waitFor()
   await capture('job-recall')
   await page.reload()
   await picker.waitFor()
@@ -83,7 +85,7 @@ test('a narrow pass keeps the failed chat question visible and never offers to f
     stage:'complete',run:measured('json'),previousFailure:checked('cooked','deep'),
   })
   await page.getByRole('heading',{name:'Task passed'}).waitFor()
-  assert.match(await page.locator('.reason').innerText(),/3 answers.*Deep chat test/)
+  assert.match(await page.locator('.reason').innerText(),/All 3 JSON extraction checks passed.*Deep chat test failed/)
   assert.equal(await action('retest').count(),0)
   assert.equal(await page.locator('main .primary').count(),1)
   await capture('job-different-result')
@@ -128,6 +130,55 @@ for(const [job,[title]] of Object.entries(tasks)){
   })
 }
 
+for (const start of ['home','result']) {
+  test('tool requests on '+start+' lead to the harness directory at 320 px',async t=>{
+    const data=fixture()
+    const run=measured('tools')
+    if (start==='home') {
+      Object.assign(data.setup,{checkRunId:run.id,last:run})
+      data.history=[run]
+    }
+    const {page,picker,capture,action}=await setup(t,{data,index:indexFixture()})
+    await page.setViewportSize({width:320,height:640})
+    await picker.selectOption('tools')
+    if(start==='result') {
+      await page.getByText(/No tool runs/).waitFor()
+      await action('test').click()
+      await action('cancel').waitFor()
+      await page.evaluate(run=>{window.stage={stage:'complete',run}},run)
+    }
+    const main=page.getByRole('button',{name:'Browse harnesses'})
+    await main.waitFor()
+    assert.equal(await action('chat').count(),0)
+    assert(await main.evaluate(b=>b.getBoundingClientRect().bottom<=innerHeight && b.scrollWidth<=b.clientWidth))
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await capture('job-harnesses-'+start)
+    await main.press('Enter')
+    await page.locator('[data-index="tool"][data-id="opencode"]').waitFor()
+    assert.equal(await page.locator('.catalog-tabs [aria-pressed="true"]').getAttribute('data-id'),'all')
+    assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='browse').length),1)
+    await capture('job-harnesses-list')
+    await action('home').first().press('Enter')
+    await picker.waitFor()
+    assert.equal(await picker.inputValue(),'tools')
+  })
+}
+
+test('a slow task pass keeps the speed verdict beside the unresolved chat result',async t=>{
+  const {page,action,picker}=await setup(t)
+  await picker.selectOption('math')
+  await action('test').click()
+  await action('cancel').waitFor()
+  const run=measured('math')
+  run.decode=2
+  Object.assign(run.verdict,{grade:'cooked',reason:'verySlow'})
+  await page.evaluate(stage=>{window.stage=stage},{stage:'complete',run,previousFailure:checked('cooked','deep')})
+  await page.getByRole('heading',{name:'Cooked'}).waitFor()
+  assert.match(await page.locator('.reason').innerText(),/500-token.*Deep chat test failed/)
+  await page.getByRole('button',{name:'See the chat result'}).waitFor()
+  await page.getByRole('button',{name:'Check alternatives'}).waitFor()
+})
+
 test('a focused pass and a failed chat test remain separate on Home',async t=>{
   const data=fixture()
   const miss=checked('cooked')
@@ -139,6 +190,8 @@ test('a focused pass and a failed chat test remain separate on Home',async t=>{
   await picker.selectOption('math')
   await page.getByText(/passed all 3 checks/).waitFor()
   assert.doesNotMatch(await page.locator('.decision,.evidence').allInnerTexts().then(a=>a.join(' ')),/Cooking/)
+  await page.getByRole('button',{name:'Try arithmetic in chat'}).waitFor()
+  await page.getByText('Retest · 3 checks').waitFor()
   await capture('job-conflict')
   await page.getByRole('button',{name:'Missed a Quick chat check'}).click()
   await page.getByText('Quick answer checks').waitFor()

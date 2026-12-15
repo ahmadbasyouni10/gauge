@@ -69,7 +69,7 @@ button {
 }
 html[data-ready] button:hover { transition: color var(--fast), background-color var(--fast), border-color var(--fast) }
 button:disabled { opacity: .55; cursor: default }
-[tabindex="0"]:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible, textarea:focus-visible, .chat-status:focus-visible {
+[tabindex="0"]:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible, textarea:focus-visible, select:focus-visible, .chat-status:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 main:focus, h2:focus { outline: none }
@@ -95,7 +95,7 @@ header { background: var(--frame); border-bottom: 1px solid var(--line) }
 .brand svg { width: 28px; height: 28px; color: var(--accent) }
 nav { gap: 24px }
 .hero, .support { display: grid; grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); column-gap: var(--gap); align-items: center }
-.hero { min-height: clamp(420px, calc(100vh - 324px), 680px); padding-block: min(var(--gap), 5vh) }
+.hero { min-height: clamp(420px, calc(100vh - 344px), 680px); padding-block: 32px }
 .kicker { font: var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--accent); margin-bottom: 16px }
 .reason { font-size: 20px; margin-top: 24px; max-width: 40ch; letter-spacing: -.02em }
 .test { margin-top: 36px }
@@ -129,9 +129,23 @@ nav { gap: 24px }
 .evidence span { text-wrap: pretty }
 .evidence .icon { grid-row: 1 / span 4; grid-column: 2 }
 .evidence:hover, .evidence:hover strong { color: var(--accent) }
-.preferences { display: grid; gap: 8px; justify-items: start }
-.preferences p { margin-top: 4px }
-.preferences h2 { font-size: 16px; letter-spacing: -.02em }
+.preferences, .job { display: grid; gap: 8px; justify-items: start }
+.preferences h2, .job label { font-size: 16px; line-height: 1.3; font-weight: 620; letter-spacing: -.02em }
+.job-control { position: relative; width: min(100%,320px); padding-block: 4px }
+.job-control select {
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 550;
+  appearance: none; cursor: pointer; min-height: 44px; width: 100%; padding: 8px 44px 8px 16px;
+  border: 1px solid var(--line); border-radius: var(--medium);
+}
+.job-control select:hover { border-color: var(--muted) }
+.job-control .icon { position: absolute; top: 50%; transform: translateY(-50%); right: 16px; pointer-events: none; color: var(--soft) }
+.job-note { margin-top: 8px; font-size: 14px; max-width: 56ch }
+.job + .evidence, .job-note + .evidence { margin-top: 16px }
+.unmeasured > h2 { margin-top: 16px }
+@media (forced-colors: active) {
+  .job-control select { appearance: auto }
+  .job-control .icon { display: none }
+}
 .app-space { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px }
 .app-caption, .app-pair small { color: var(--muted); font-size: 12px; font-weight: 440 }
 .app-finding { font-size: 20px; font-weight: 550; color: var(--ink) }

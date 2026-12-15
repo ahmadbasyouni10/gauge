@@ -2,7 +2,7 @@ import { api } from './bridge.js'
 import { duration, esc, number, rate } from './format.js'
 import { gaugeMark, icon } from './icons.js'
 import { sheet } from './panels.js'
-import { tests } from './prediction.js'
+import { testName } from './prediction.js'
 import { grades } from './results.js'
 import type { Grade, Level, Verdict } from './types.js'
 
@@ -17,7 +17,7 @@ export interface Ticket {
   requested: number | null
   confirmed: number | null
   cpuExperts: number | null
-  kind: 'chat' | 'speed' | 'coding'
+  kind: 'chat' | 'task' | 'speed' | 'coding'
   grade: Grade
   reason: Verdict['reason'] | null
   level: Level | null
@@ -55,7 +55,7 @@ function finding(t: Ticket): string {
 
 function readings(t: Ticket): [string,string][] {
   const rows: [string,string][] = []
-  if (t.kind === 'chat' && t.reason !== 'incomplete') {
+  if ((t.kind === 'chat' || t.kind === 'task') && t.reason !== 'incomplete') {
     rows.push(['Checks passed', `${t.passed} of ${t.attempted}`])
     if (t.expected > t.attempted) rows.push(['Skipped', number(t.expected - t.attempted)])
   }
@@ -149,7 +149,7 @@ function draw(t: Ticket) {
   line(t.title,titleSize,620,titleSize === 20 ? 24 : 32)
   y += 4
   const scope = t.kind === 'coding' ? t.client + ' · JavaScript repairs'
-    : t.level ? tests[t.level].title + ' chat test'
+    : t.level ? testName(t.level)
     : t.sample?.benchmark ? 'Imported llama-bench' : 'Writing sample'
   line([t.quant ?? 'Unknown precision',scope].join(' · '),14,550,20,soft)
   y += 24
