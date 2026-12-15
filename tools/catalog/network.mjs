@@ -7,7 +7,6 @@ export const scanBudget = 450
 export const vllmHost = 'docs.vllm.ai'
 const own = github + project + '/'
 const docs = new Set([
-  'azure.microsoft.com',
   'mistral.ai',
   'github.com',
   'huggingface.co',
@@ -132,14 +131,10 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       if (token) headers.Authorization = 'Bearer ' + token
     }
     if (write) headers['Content-Type'] = 'application/json'
-    // The Azure blog stalls on HEAD. Request the first byte only. If the
-    // server ignores Range, cancel the body as soon as headers arrive.
-    const range = page && host === 'azure.microsoft.com' && new URL(url).pathname.startsWith('/en-us/blog/')
-    if (range) headers.Range = 'bytes=0-0'
     let waitingForHeaders = true
     try {
       const response = await send(url, {
-        method: range ? 'GET' : method, headers, signal, credentials: 'omit', redirect: 'manual',
+        method, headers, signal, credentials: 'omit', redirect: 'manual',
         referrerPolicy: 'no-referrer', body: write ? JSON.stringify(body) : undefined,
       })
       waitingForHeaders = false
