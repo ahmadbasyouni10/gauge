@@ -333,7 +333,8 @@ export function chat(h: Home) {
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">${hint}</p></div>
     <p class="chat-status note" role="status" hidden></p>
-    <form id="compose"><textarea rows="2" maxlength="4000" aria-label="Message" placeholder="Message this model"></textarea>
+    <form id="compose"><span id="draft-warning" class="note" hidden></span>
+    <textarea rows="2" aria-label="Message" placeholder="Message this model"></textarea>
     <button class="primary" aria-label="Send message" type="submit">${icon('arrow')}</button></form>
   </section>`
 }

@@ -244,18 +244,22 @@ summary { padding-block: 12px }
 .chat-bar p { font-size: 14px; margin-top: 4px }
 #messages { overflow: auto; flex: 1 1 auto; min-height: 96px }
 .chat-status { font-size: 14px; width: fit-content; max-width: 100%; border-radius: var(--small); overflow-wrap: anywhere; color: var(--fault) }
-#compose:has(textarea[readonly]) { align-items: center; flex-wrap: wrap; justify-content: flex-end }
+#compose:has(textarea[readonly]) { align-items: center; justify-content: flex-end }
 #compose:has(textarea[readonly][hidden]) { padding: 0; background: none; border: 0 }
 #compose .primary[data-action="chat"] { width: auto; padding-inline: 24px }
 #compose textarea[readonly] { flex-basis: 240px; border-radius: var(--small) }
 #messages p { white-space: pre-wrap; max-width: 90%; overflow-wrap: anywhere; margin-bottom: 24px }
+#messages:has(.waiting) { display: grid; place-items: center }
+#messages:has(.waiting):has(+ .chat-status:not([hidden])) { visibility: hidden }
+#messages .waiting { margin: 0 }
 #messages .bullet { display: inline-grid; width: 100%; vertical-align: top; grid-template-columns: 16px minmax(0,1fr) }
 #messages .bullet.nested { padding-inline-start: 16px }
 #messages .mine:has(+ .delivery) { margin-bottom: 8px }
 #messages .delivery { margin-left: auto; text-align: right; font-size: 14px; color: var(--fault) }
 #messages .mine { margin-left: auto; width: fit-content; padding: 12px 16px; border-radius: var(--large); background: var(--raised); color: var(--ink) }
-#compose { display: flex; align-items: end; gap: 12px; border-radius: var(--large); background: var(--surface); border: 1px solid var(--line); padding: 12px }
+#compose { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; border-radius: var(--large); background: var(--surface); border: 1px solid var(--line); padding: 12px }
 #compose .note { flex-basis: 100% }
+#draft-warning { color: var(--fault) }
 #compose:has(textarea:focus):not(:has([data-action="chat"])) { outline: 2px solid var(--accent); outline-offset: 2px }
 #compose:not(:has([data-action="chat"])) textarea:focus-visible { outline: none }
 #messages pre, #messages code { font: var(--mono); font-size: 14px; background: var(--frame) }
@@ -263,7 +267,7 @@ summary { padding-block: 12px }
 #messages code { padding-inline: 4px }
 #compose .primary { padding: 0; width: 48px; flex-shrink: 0 }
 #compose[inert] button { visibility: hidden }
-#compose textarea { flex: 1; min-width: 0; resize: none }
+#compose textarea { flex: 1; min-width: 0; padding-block: 0; resize: none }
 @media (max-width: 1050px) {
   :root { --gap: 32px }
   .reason { font-size: 16px }

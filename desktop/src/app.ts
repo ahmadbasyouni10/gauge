@@ -401,14 +401,20 @@ async function sampleCurrentView() {
       }
     }
   }
-  if (view === 'chat' && !root.querySelector('#compose button:disabled')) {
+  // While send awaits acknowledgement, keep watching for idle or shutdown.
+  // Once the reply poll takes over, ignore any outstanding monitor reading.
+  const form = view === 'chat' && root.querySelector<HTMLFormElement>('#compose')
+  if (form && form.dataset.delivery !== 'reply') {
     const turn = epoch
+    const phase = form.dataset.delivery
+    const current = () => turn === epoch && view === 'chat' && form.dataset.delivery === phase
     try {
       const st = await api.status()
-      if (turn === epoch && st.stage === 'idle') await refresh()
-      if (turn === epoch && st.stage === 'failed') return workerFailed(st)
-      if (turn === epoch && view === 'chat') chatConnection(true,st.interruption==='game')
-    } catch { if (turn === epoch && view === 'chat') chatConnection(false) }
+      if (!current()) return
+      if (st.stage === 'idle' || st.stage === 'cancelled') return refresh()
+      if (st.stage === 'failed') return workerFailed(st)
+      chatConnection(true,st.interruption==='game')
+    } catch { if (current()) chatConnection(false) }
   }
 }
 
@@ -510,7 +516,10 @@ async function poll(turn: number, job: Job) {
         }
         return
       case 'reply':
-        if (state.replyId === turn && view === 'chat') reply(state.output, false)
+        if (state.replyId === turn && view === 'chat') {
+          chatConnection(true)
+          reply(state.output, false)
+        }
         break
       default: {
         const focus = document.activeElement?.matches('[data-action="cancel"]')
@@ -583,7 +592,9 @@ function endChat(error: string | null, game: boolean) {
   close.disabled = false
   const form = root.querySelector<HTMLFormElement>('#compose')!
   form.inert = false
+  delete form.dataset.delivery
   const field = form.querySelector('textarea')!
+  draftWarning(field, '')
   field.hidden = !field.value
   field.readOnly = true
   field.setAttribute('aria-label','Unsent draft')
@@ -646,16 +657,74 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     log.append(note)
   }
   if (follow) log.scrollTop = log.scrollHeight
-  root.querySelector<HTMLButtonElement>('#compose button')!.disabled = !done
+  if (done) {
+    const field = root.querySelector('textarea')!
+    delete field.form!.dataset.delivery
+    checkDraft(field)
+  }
+}
+
+function draftWarning(field: HTMLTextAreaElement, problem: string, overLimit = false) {
+  const note = field.form!.querySelector<HTMLElement>('#draft-warning')!
+  if (note.textContent === problem) return
+  note.textContent = problem
+  // The description has the current count. Announce only the kind of problem.
+  const alert = overLimit ? 'Message too long. The limit is 4,000 characters.' : problem
+  if (announce.textContent !== alert) announce.textContent = alert
+  if (note.hidden === !problem) return
+  note.hidden = !problem
+  if (problem) {
+    field.setAttribute('aria-invalid','true')
+    field.setAttribute('aria-describedby',note.id)
+  } else {
+    field.removeAttribute('aria-invalid')
+    field.removeAttribute('aria-describedby')
+  }
+}
+
+function checkDraft(field: HTMLTextAreaElement) {
+  const form = field.form!
+  const send = form.querySelector('button')!
+  if (field.hasAttribute('data-composing')) {
+    send.disabled = true
+    return ''
+  }
+  // Match Rust str::trim and chars(). JS trim differs at U+0085 and U+FEFF,
+  // and maxlength counts a supplementary character twice.
+  const value = field.value
+  let start = 0, end = value.length
+  while (start < end && /\p{White_Space}/u.test(value[start]!)) start++
+  while (end > start && /\p{White_Space}/u.test(value[end-1]!)) end--
+  const message = value.slice(start,end)
+  let count = 0
+  for (const _ of message) count++
+  const extra = count - 4000
+  const problem = extra > 0 ?
+    `Remove ${extra.toLocaleString('en-US')} character${extra === 1 ? '' : 's'} to fit the 4,000-character limit.` :
+    /\p{Surrogate}/u.test(message) ? 'Replace the incomplete character before sending.' : ''
+  draftWarning(field, problem, extra > 0)
+  send.disabled = !!problem || !!form.dataset.delivery
+  return send.disabled ? '' : message
+}
+
+for (const type of ['input','compositionstart','compositionend']) {
+  root.addEventListener(type,event=>{
+    const field = event.target
+    if (view !== 'chat' || !(field instanceof HTMLTextAreaElement)) return
+    if (type !== 'input') field.toggleAttribute('data-composing',type === 'compositionstart')
+    checkDraft(field)
+  })
 }
 
 root.addEventListener('submit', async event => {
   event.preventDefault()
-  const field = root.querySelector('textarea')
-  const send = root.querySelector<HTMLButtonElement>('#compose button')
-  if (view !== 'chat' || !field || !send || send.disabled || !field.value.trim()) return
-  const message = field.value.trim()
-  send.disabled = true
+  const form = event.target
+  if (view !== 'chat' || !(form instanceof HTMLFormElement) || form.id !== 'compose' || form.inert) return
+  const field = form.querySelector('textarea')!
+  const message = checkDraft(field)
+  if (!message) return
+  form.dataset.delivery = 'sending'
+  form.querySelector('button')!.disabled = true
   const log = root.querySelector<HTMLElement>('#messages')!
   log.querySelector('.waiting')?.remove()
   const user = messageLine('You')
@@ -671,11 +740,14 @@ root.addEventListener('submit', async event => {
   // Either a rejected message or a lost acknowledgement can reject this
   // promise. Only the matching worker reply can prove delivery.
   try { await api.send(message, turn) } catch { /* Check the turn below. */ }
-  if (turn === epoch) await poll(turn, 'chat')
+  if (turn !== epoch) return
+  form.dataset.delivery = 'reply'
+  await poll(turn, 'chat')
 })
 
 root.addEventListener('keydown', e => {
-  if (view === 'chat' && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (view === 'chat' && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' &&
+      !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !e.target.hasAttribute('data-composing')) {
     e.preventDefault()
     e.target.form?.requestSubmit()
   }
