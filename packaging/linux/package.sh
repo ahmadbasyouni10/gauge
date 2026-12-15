@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build with the target distribution's linker and dependency metadata.
 set -euo pipefail
+# Debian control directories need 0755 even on a host with a private umask.
+umask 022
 cd "$(dirname "$0")/../.."
 bin=$(realpath "${1:?Pass the absolute release directory}")
 out=$(realpath -m "${2:?Pass a distribution directory}")

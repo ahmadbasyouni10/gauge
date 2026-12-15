@@ -102,9 +102,10 @@ jobs:
         if: runner.os == 'Linux'
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+          WEBKIT_FORCE_SANDBOX: '1'
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
         run: |
-          bash packaging/linux/package.sh "$GAUGE_BIN" "$GAUGE_DIST"
+          (umask 077 && bash packaging/linux/package.sh "$GAUGE_BIN" "$GAUGE_DIST")
           sudo apt-get install -y --no-install-recommends "$GAUGE_DIST"/*.deb
           dpkg --verify gauge-desktop
           cmp "$GAUGE_BIN/gauge-desktop" /usr/bin/gauge-desktop
