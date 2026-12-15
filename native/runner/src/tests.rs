@@ -236,10 +236,42 @@ fn a_timed_request_without_per_token_data_keeps_real_deltas() {
     assert!(times.tokens.is_none());
     assert_eq!(answer.output, 2);
     assert_eq!(times.deltas.len(), 1);
+    assert!(times.deltas[0] <= times.finished && times.finished <= Instant::now());
     assert_eq!(
         times.deltas[0].duration_since(times.request).as_millis(),
         answer.first_ms as u128
     );
+}
+
+#[test]
+fn response_end_precedes_a_queued_progress_callback_finishing() {
+    let cancel = AtomicBool::new(false);
+    let mut server = start_fixture("normal", &cancel, &|_| ()).unwrap();
+    let mut request = body();
+    request["timings_per_token"] = json!(true);
+    let payload = server.endpoint.payload(request).unwrap();
+    let (done, parsed) = mpsc::sync_channel(1);
+    let handled = Cell::new(None);
+    let answer = server
+        .exchange(
+            || Ok(()),
+            &|event| {
+                assert!(matches!(event, Event::Token(_)));
+                // Hold the session thread until the worker has read [DONE].
+                parsed.recv_timeout(LIMIT).unwrap();
+                handled.set(Some(Instant::now()));
+            },
+            5,
+            move |endpoint, send| {
+                let response = endpoint.chat(payload, send)?;
+                done.send(()).unwrap();
+                Ok(response)
+            },
+        )
+        .unwrap();
+    let times = answer.arrivals.unwrap();
+    assert!(times.deltas[0] <= times.finished);
+    assert!(times.finished <= handled.get().unwrap());
 }
 
 #[test]

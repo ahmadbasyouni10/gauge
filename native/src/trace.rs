@@ -1,5 +1,8 @@
 //! A replay of one writing trial. Only numbers and flags survive capture.
 //! All offsets share one monotonic clock, anchored to the preflight sample.
+mod energy;
+use energy::{Counter, Energy};
+
 use crate::conditions::Observation;
 use crate::session::Job;
 use gauge_runner::{Arrivals, Event, Launch, MAX_ARRIVALS};
@@ -26,6 +29,11 @@ pub struct Trace {
     /// Offsets of the HTTP request and final reading before release.
     pub prompt_ms: u64,
     pub done_ms: u64,
+    /// Receipt of the final stream marker, before the last machine poll.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy: Option<Energy>,
     pub ram_total: Option<u64>,
     pub vram_total: Option<u64>,
     pub unified: bool,
@@ -75,6 +83,10 @@ pub struct Sample {
     pub utilization: Option<f64>,
     pub fan: Option<f64>,
     pub watts: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal_slowdown: Option<bool>,
+    #[serde(skip)]
+    counter: Option<Counter>,
     /// Machine-wide activity hint. This can include the trial itself.
     pub busy: bool,
     /// Whether the same categories were visible. No process names enter a recording.
@@ -135,7 +147,7 @@ impl Trace {
                 && a.len() <= MAX_ARRIVALS
                 && a.is_sorted()
                 && a[0] >= self.prompt_ms
-                && a[a.len() - 1] <= self.done_ms
+                && a[a.len() - 1] <= self.finished_ms.unwrap_or(self.done_ms)
         };
         self.started_at > 0
             && self.ram_total != Some(0)
@@ -145,6 +157,10 @@ impl Trace {
                 .is_none_or(|c| (1.0..=200.0).contains(&c))
             && (!self.unified || self.vram_total.is_none())
             && self.prompt_ms <= self.done_ms
+            && self
+                .finished_ms
+                .is_none_or(|end| (self.prompt_ms..=self.done_ms).contains(&end))
+            && self.energy.as_ref().is_none_or(|e| e.valid(self))
             && arrivals(&self.delta_ms)
             && self.token_ms.as_deref().is_none_or(arrivals)
             && (3..=MAX_SAMPLES).contains(&self.samples.len())
@@ -154,7 +170,8 @@ impl Trace {
             && self.samples.iter().map(|s| s.ms).is_sorted()
             && self.samples.iter().all(|s| {
                 let percent = |n| (0.0..=100.0).contains(&n);
-                s.temperature.is_none_or(|c| (-50.0..=200.0).contains(&c))
+                (!s.unavailable || s.thermal_slowdown.is_none())
+                    && s.temperature.is_none_or(|c| (-50.0..=200.0).contains(&c))
                     && s.utilization.is_none_or(percent)
                     && s.fan.is_none_or(|n| {
                         percent(n) || (self.fan_target && n >= 0. && n < f64::from(u32::MAX))
@@ -212,6 +229,8 @@ impl Target {
             utilization: card.and_then(|g| g.utilization),
             fan: card.and_then(|g| g.fan),
             watts: card.and_then(|g| g.watts),
+            thermal_slowdown: card.and_then(energy::thermal_slowdown),
+            counter: dedicated.and_then(Counter::read),
             busy: m.busy,
             observation: None,
             unavailable: m.unavailable,
@@ -247,7 +266,11 @@ impl Sampler {
                     match rx.recv_timeout(delay) {
                         Ok(Signal::Loaded(ack)) => {
                             ready = true;
-                            samples.push(read(true));
+                            let mut sample = read(true);
+                            if let Some(counter) = &mut sample.counter {
+                                counter.before_prompt = true;
+                            }
+                            samples.push(sample);
                             let _ = ack.send(());
                         }
                         Err(RecvTimeoutError::Timeout) => samples.push(read(ready)),
@@ -289,6 +312,7 @@ pub(crate) struct Recorder {
     sampler: Sampler,
     // Runner callbacks run on the session thread, independently of the sampler.
     trace: RefCell<Trace>,
+    before_prompt: std::cell::Cell<Option<u64>>,
 }
 
 fn enabled(job: Job, setting: Option<&OsStr>) -> bool {
@@ -332,6 +356,8 @@ impl Recorder {
             started_at: before.at,
             prompt_ms: 0,
             done_ms: 0,
+            finished_ms: None,
+            energy: None,
             ram_total: (before.ram_total > 0).then_some(before.ram_total),
             vram_total: gpu.filter(|_| !before.unified).and_then(|g| g.total),
             unified: before.unified,
@@ -349,11 +375,14 @@ impl Recorder {
             target,
             sampler,
             trace: RefCell::new(trace),
+            before_prompt: std::cell::Cell::new(None),
         }
     }
 
     /// Run after launch timing and before HTTP timing, even on very fast models.
     pub fn loaded(&self) {
+        self.before_prompt
+            .set(Some(self.start.elapsed().as_millis() as u64));
         self.sampler.loaded();
     }
 
@@ -401,6 +430,7 @@ impl Recorder {
         let mut trace = self.trace.into_inner();
         trace.done_ms = ms(Instant::now());
         trace.prompt_ms = ms(arrivals.request);
+        trace.finished_ms = Some(ms(arrivals.finished));
         trace.delta_ms = arrivals.deltas.into_iter().map(ms).collect();
         trace.token_ms = arrivals
             .tokens
@@ -412,6 +442,13 @@ impl Recorder {
         let mut last = self.target.read(after, trace.done_ms);
         last.observation = Some(Observation::read(after, apps, true));
         trace.samples.push(last);
+        trace.energy = self
+            .before_prompt
+            .get()
+            .and_then(|from| Energy::capture(&trace, from));
+        for sample in &mut trace.samples {
+            sample.counter = None;
+        }
         trace.valid().then_some(trace)
     }
 }
@@ -548,6 +585,7 @@ mod tests {
         let times = Arrivals {
             request,
             deltas: vec![request, Instant::now()],
+            finished: Instant::now(),
             tokens: None,
         };
         let mut after = before.clone();

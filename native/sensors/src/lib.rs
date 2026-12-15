@@ -79,9 +79,18 @@ pub struct Gpu {
     pub temperature: Option<f64>,
     /// Driver-reported slowdown or critical temperature, in degrees Celsius.
     pub thermal_limit: Option<f64>,
+    /// Hardware thermal clock slowdown at this sample, if supported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hw_thermal_slowdown: Option<bool>,
+    /// Software thermal clock slowdown at this sample, if supported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sw_thermal_slowdown: Option<bool>,
     /// Fan speed, in percent.
     pub fan: Option<f64>,
     pub watts: Option<f64>,
+    /// Whole-GPU millijoules since the last driver reload. Live reads only.
+    #[serde(skip)]
+    pub total_energy_mj: Option<u64>,
     /// Candidate runtime family. Does not imply an installed runtime.
     pub backend: String,
     pub driver: Option<String>,

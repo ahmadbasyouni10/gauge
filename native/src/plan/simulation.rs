@@ -16,6 +16,9 @@ fn device(vendor: &str, name: &str, backend: &str, total: u64, free: u64) -> Gpu
         thermal_limit: None,
         fan: None,
         watts: None,
+        total_energy_mj: None,
+        hw_thermal_slowdown: None,
+        sw_thermal_slowdown: None,
         driver: None,
     }
 }

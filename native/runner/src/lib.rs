@@ -63,6 +63,8 @@ pub enum Event {
 #[derive(Debug)]
 pub struct Arrivals {
     pub request: Instant,
+    /// When the HTTP worker parsed the `[DONE]` event.
+    pub finished: Instant,
     pub deltas: Vec<Instant>,
     pub tokens: Option<Vec<Instant>>,
 }

@@ -155,10 +155,14 @@ fn rate(v: &Value) -> Result<f64> {
         .context("Missing runtime speed measurement.")
 }
 
-impl Arrivals {
-    fn new(request: Instant) -> Self {
+struct PendingArrivals {
+    deltas: Vec<Instant>,
+    tokens: Option<Vec<Instant>>,
+}
+
+impl PendingArrivals {
+    fn new() -> Self {
         Self {
-            request,
             deltas: Vec::with_capacity(128),
             tokens: Some(Vec::with_capacity(128)),
         }
@@ -192,7 +196,7 @@ pub(super) fn completion(
     let mut text = String::new();
     let mut reasoning = String::new();
     let mut first_ms = None;
-    let mut arrivals = timed.then(|| Arrivals::new(start));
+    let mut arrivals = timed.then(PendingArrivals::new);
     let mut calls = BTreeMap::<u32, Call>::new();
     let mut finish = None;
     let mut timings = None;
@@ -258,6 +262,14 @@ pub(super) fn completion(
             timings = Some(v["timings"].take());
         }
     }
+    // The HTTP worker has read [DONE]. The session thread can still be
+    // draining queued events, so returning from Server::stream is later.
+    let mut arrivals = arrivals.map(|times| Arrivals {
+        request: start,
+        finished: Instant::now(),
+        deltas: times.deltas,
+        tokens: times.tokens,
+    });
     let t = timings.context("The local runtime did not report final timings.")?;
     let prompt = count(&t["prompt_n"])?;
     let output = count(&t["predicted_n"])?;
@@ -443,6 +455,7 @@ mod tests {
         assert_eq!(times.tokens.as_ref(), Some(&times.deltas));
         assert_eq!(times.deltas.len(), 3);
         assert!(times.deltas.is_sorted() && times.deltas[0] >= times.request);
+        assert!(times.deltas[2] <= times.finished);
         for counters in [&[1, 3][..], &[1, 1, 3], &[1, 2], &[1, 2, 3, 4]] {
             let times = timed(counters).unwrap();
             assert!(times.tokens.is_none());
@@ -458,7 +471,14 @@ mod tests {
         let finish = frame(json!({"choices":[{"delta":{},"finish_reason":"stop"}]}));
         let usage = frame(json!({"choices":[],"timings":timings()}));
         let valid = format!("{first}{finish}{usage}{done}");
-        assert!(completion(valid.as_bytes(), Instant::now(), true, &|_| ()).is_ok());
+        let last_output = std::cell::Cell::new(None);
+        let response = completion(valid.as_bytes(), Instant::now(), true, &|_| {
+            last_output.set(Some(Instant::now()))
+        })
+        .unwrap();
+        let times = response.arrivals.unwrap();
+        assert!(times.deltas[0] <= last_output.get().unwrap());
+        assert!(last_output.get().unwrap() <= times.finished);
         for body in [
             format!("{first}{done}"),
             format!("{first}{finish}{done}"),

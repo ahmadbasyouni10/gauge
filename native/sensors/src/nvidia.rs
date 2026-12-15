@@ -2,6 +2,7 @@
 use crate::{Gpu, gpu::Adapter};
 use nvml_wrapper::{
     Nvml,
+    bitmasks::device::ThrottleReasons,
     enum_wrappers::device::{TemperatureSensor, TemperatureThreshold},
 };
 use std::{
@@ -87,6 +88,7 @@ impl Probe {
         if let Some(nvml) = &self.nvml {
             if let Ok(count) = nvml.device_count() {
                 devices = read_nvml(nvml, count);
+                reject_partial_counters(&mut devices, count);
                 if devices.len() == count as usize && devices.iter().all(|a| a.gpu.total.is_some())
                 {
                     return devices;
@@ -107,6 +109,18 @@ impl Probe {
             fill_gaps(&mut devices, rows);
         }
         devices
+    }
+}
+
+// A missing device could be a second card with the same name. The command
+// fallback cannot recover the identity of an earlier counter observation.
+fn reject_partial_counters(devices: &mut [Adapter], expected: u32) {
+    if devices.len() != expected as usize {
+        for item in devices {
+            item.gpu.total_energy_mj = None;
+            item.gpu.hw_thermal_slowdown = None;
+            item.gpu.sw_thermal_slowdown = None;
+        }
     }
 }
 
@@ -155,6 +169,11 @@ fn read_nvml(nvml: &Nvml, count: u32) -> Vec<Adapter> {
                 .map(f64::from);
             gpu.fan = device.fan_speed(0).ok().map(f64::from);
             gpu.watts = device.power_usage().ok().map(|mw| mw as f64 / 1000.0);
+            gpu.total_energy_mj = device.total_energy_consumption().ok();
+            (gpu.hw_thermal_slowdown, gpu.sw_thermal_slowdown) =
+                thermal_slowdowns(device.supported_throttle_reasons().ok(), || {
+                    device.current_throttle_reasons().ok()
+                });
             let product = device
                 .pci_info()
                 .ok()
@@ -162,6 +181,23 @@ fn read_nvml(nvml: &Nvml, count: u32) -> Vec<Adapter> {
             Some(Adapter { gpu, product })
         })
         .collect()
+}
+
+fn thermal_slowdowns(
+    supported: Option<ThrottleReasons>,
+    current: impl FnOnce() -> Option<ThrottleReasons>,
+) -> (Option<bool>, Option<bool>) {
+    // Generic HW_SLOWDOWN can also mean a power brake or clock change.
+    let hw = ThrottleReasons::HW_THERMAL_SLOWDOWN;
+    let sw = ThrottleReasons::SW_THERMAL_SLOWDOWN;
+    let Some(supported) = supported.filter(|flags| flags.intersects(hw | sw)) else {
+        return (None, None);
+    };
+    let Some(active) = current() else {
+        return (None, None);
+    };
+    let observed = |flag| supported.contains(flag).then(|| active.contains(flag));
+    (observed(hw), observed(sw))
 }
 
 const QUERY: &str = "--query-gpu=index,pci.device_id,name,driver_version,memory.total,memory.free,memory.used,utilization.gpu,temperature.gpu,fan.speed,power.draw";
@@ -256,6 +292,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn counters_require_a_complete_device_list() {
+        let mut gpu = Gpu::new("Card".into(), "nvidia", "cuda", 0);
+        gpu.total_energy_mj = Some(80);
+        gpu.sw_thermal_slowdown = Some(false);
+        gpu.hw_thermal_slowdown = Some(true);
+        let mut cards = [Adapter { gpu, product: None }];
+        reject_partial_counters(&mut cards, 1);
+        assert_eq!(cards[0].gpu.total_energy_mj, Some(80));
+        reject_partial_counters(&mut cards, 2);
+        assert!(cards[0].gpu.total_energy_mj.is_none());
+        assert!(cards[0].gpu.hw_thermal_slowdown.is_none());
+        assert!(cards[0].gpu.sw_thermal_slowdown.is_none());
+    }
+
+    #[test]
+    fn only_supported_thermal_reasons_can_be_active_or_inactive() {
+        let hw = ThrottleReasons::HW_THERMAL_SLOWDOWN;
+        let sw = ThrottleReasons::SW_THERMAL_SLOWDOWN;
+        let other = ThrottleReasons::HW_SLOWDOWN | ThrottleReasons::SW_POWER_CAP;
+        for mask in [None, Some(other)] {
+            let unread = thermal_slowdowns(mask, || panic!("unneeded read"));
+            assert_eq!(unread, (None, None));
+        }
+        let both = Some(hw | sw);
+        for (supported, current, expected) in [
+            (both, None, (None, None)),
+            (both, Some(other), (Some(false), Some(false))),
+            (both, Some(hw), (Some(true), Some(false))),
+            (both, both, (Some(true), Some(true))),
+            (Some(sw), both, (None, Some(true))),
+            (Some(hw), Some(sw), (Some(false), None)),
+        ] {
+            assert_eq!(thermal_slowdowns(supported, || current), expected);
+        }
+    }
+
+    #[test]
     fn fallback_retains_reported_free_bytes_and_independent_missing_counters() {
         let row = parse_row(
             "1, 0x248710DE, NVIDIA GPU, 600.01, 12288, 10897, 1212, 37, 52.25, [N/A], 26.01",
@@ -270,6 +343,9 @@ mod tests {
         assert_eq!(gpu.fan, None);
         assert_eq!(gpu.temperature, Some(52.25));
         assert_eq!(gpu.watts, Some(26.01));
+        assert_eq!(gpu.total_energy_mj, None);
+        assert!(gpu.hw_thermal_slowdown.is_none());
+        assert!(gpu.sw_thermal_slowdown.is_none());
         let incomplete = parse_row("0, -, GPU, N/A, 8192, N/A, 0, 120, -, No, NaN")
             .unwrap()
             .gpu

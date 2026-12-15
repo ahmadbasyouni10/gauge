@@ -13,8 +13,11 @@ impl Gpu {
             utilization: None,
             temperature: None,
             thermal_limit: None,
+            hw_thermal_slowdown: None,
+            sw_thermal_slowdown: None,
             fan: None,
             watts: None,
+            total_energy_mj: None,
             driver: None,
         }
     }
@@ -145,6 +148,35 @@ mod tests {
         let card = gpu.checked();
         assert_eq!(card.fan, Some(105.));
         assert!(card.utilization.is_none());
+    }
+
+    #[test]
+    fn thermal_observations_round_trip_but_cumulative_energy_stays_local() {
+        let mut gpu: Gpu = serde_json::from_value(serde_json::json!({
+            "name": "GPU", "vendor": "nvidia", "backend": "cuda", "index": 0
+        }))
+        .unwrap();
+        assert_eq!(gpu.total_energy_mj, None);
+        assert!(gpu.hw_thermal_slowdown.is_none());
+        assert!(gpu.sw_thermal_slowdown.is_none());
+        let old = serde_json::to_value(&gpu).unwrap();
+        assert!(old.get("hwThermalSlowdown").is_none());
+        assert!(old.get("swThermalSlowdown").is_none());
+
+        gpu.total_energy_mj = Some(0);
+        gpu.hw_thermal_slowdown = Some(false);
+        gpu.sw_thermal_slowdown = Some(true);
+        let gpu = gpu.checked();
+        assert_eq!(gpu.total_energy_mj, Some(0));
+        let mut json = serde_json::to_value(gpu).unwrap();
+        assert_eq!(json["hwThermalSlowdown"], false);
+        assert_eq!(json["swThermalSlowdown"], true);
+        assert!(json.get("totalEnergyMj").is_none());
+        json["totalEnergyMj"] = 123.into();
+        let restored: Gpu = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.total_energy_mj, None);
+        assert_eq!(restored.hw_thermal_slowdown, Some(false));
+        assert_eq!(restored.sw_thermal_slowdown, Some(true));
     }
 
     #[test]

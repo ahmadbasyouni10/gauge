@@ -4,7 +4,7 @@ Call `gauge_sensors::sample(&model_directory)` on a worker thread. The result in
 
 ## Interpreting a snapshot
 
-All capacities are bytes. A missing optional counter is `null` in JSON. A reported zero remains zero. If the OS cannot identify the CPU or report RAM, the required fields use an empty CPU label or zero total RAM. A zero thread count means the process could not query parallelism.
+All capacities are bytes. A missing optional counter is `null` in JSON unless marked as omitted below. A reported zero remains zero. If the OS cannot identify the CPU or report RAM, the required fields use an empty CPU label or zero total RAM. A zero thread count means the process could not query parallelism.
 
 - RAM starts with physical availability from `sysinfo`. WSL exposes the Linux VM. On Linux, [cgroup hard limits](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files) also constrain total RAM and available headroom. A parent group can be tighter than a child. The calculation makes no allowance for reclaiming charged cache or using swap.
 - Disk space comes from `GetDiskFreeSpaceExW` on Windows or `statvfs` on Unix. For a new directory the probe uses the nearest existing directory on the path. An unreadable or broken path can leave space unknown.
@@ -20,6 +20,12 @@ All capacities are bytes. A missing optional counter is `null` in JSON. A report
 | Windows DXGI | Dedicated capacity and, where supported, adapter-wide PDH dedicated usage. Free is their difference. [DXGI process usage](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/ns-dxgi1_4-dxgi_query_video_memory_info) would only cover this application. Shared system memory is excluded. |
 | Linux DRM | Device-local counters where the driver exposes them. Free is reported [VRAM capacity minus usage](https://docs.kernel.org/gpu/amdgpu/driver-misc.html#gpu-memory-usage-information). The [hardware monitor](https://docs.kernel.org/gpu/amdgpu/thermal.html#hwmon-interfaces) supplies temperature, critical temperature, power and fan RPM as a percentage of maximum RPM. APU power can include the CPU. |
 | macOS Metal | Metal enumerates devices and reports [unified memory](https://developer.apple.com/documentation/metal/mtldevice/hasunifiedmemory). On Apple silicon use available RAM once. Per-device free, used and total remain unknown. |
+
+### NVIDIA energy and heat
+
+On Windows and Linux, `Gpu::total_energy_mj` holds the [NVML energy counter](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) for the whole GPU since the last driver reload. It stays in memory and never enters JSON. A difference includes all work on that GPU. Discard the interval if the counter goes backwards or the device changes.
+
+`hwThermalSlowdown` and `swThermalSlowdown` report the [thermal clock events](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlClocksEventReasons.html) active at the instant of the read. A supported flag can be true or false. Missing or unsupported flags are omitted. A sample can miss a short slowdown between reads. The command fallback supplies none of these three readings.
 
 ## Checking the crate
 
