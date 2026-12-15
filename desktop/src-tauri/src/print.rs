@@ -59,7 +59,7 @@ impl Ticket {
             return Err(PREVIEW);
         }
         let mut rgb = Vec::with_capacity(height * WIDTH * 3);
-        for pixel in rgba.chunks_exact(4) {
+        for pixel in rgba.as_chunks::<4>().0 {
             if pixel[3] != 255 {
                 return Err(PREVIEW);
             }

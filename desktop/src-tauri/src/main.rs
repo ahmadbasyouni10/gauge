@@ -16,6 +16,7 @@ use tauri_plugin_dialog::DialogExt;
 mod coding;
 mod display;
 mod explore;
+mod print;
 
 const SMOKE_MODEL: &str = "q25-05";
 
@@ -81,6 +82,20 @@ impl Measurement {
 #[tauri::command]
 fn simulate(profile: String, choices: Choices) -> Result<Home, String> {
     plan::simulate(&profile, &choices).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn preview_ticket(
+    app: State<'_, Desktop>,
+    source: gauge_local::ticket::Source,
+) -> Result<gauge_local::ticket::Ticket, String> {
+    let dir = app.profile.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        gauge_local::ticket::preview(&dir, source)
+            .map_err(|_| "Couldn’t verify this result.".to_string())
+    })
+    .await
+    .map_err(|_| "Ticket preview was interrupted.".to_string())?
 }
 
 #[tauri::command]
@@ -431,6 +446,8 @@ fn main() {
             coding::edit_status,
             replay,
             compare_apps,
+            preview_ticket,
+            print::save_ticket,
             simulate
         ])
         .setup(move |app| {
