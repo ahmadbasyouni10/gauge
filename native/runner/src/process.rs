@@ -14,7 +14,32 @@ pub struct Owned {
 
 impl Owned {
     pub fn launch(cmd: &mut Command) -> Result<Self> {
-        cmd.stdin(Stdio::null());
+        Self::spawn(cmd.stdin(Stdio::null()))
+    }
+
+    /// Send a single private request through a pipe. Do not put credentials on
+    /// the command line or in an environment inherited by tools.
+    pub fn with_input(cmd: &mut Command, request: &[u8]) -> Result<Self> {
+        use std::io::Write;
+        ensure!(
+            request.len() <= 32 * 1024,
+            "The study request is too large."
+        );
+        let mut handle = Self::spawn(cmd.stdin(Stdio::piped()))?;
+        let mut pipe = handle
+            .child
+            .stdin
+            .take()
+            .context("Cannot open the study pipe.")?;
+        let data = request.to_vec();
+        std::thread::Builder::new().spawn(move || {
+            // Closing an incomplete request makes the adapter reject it.
+            let _ = pipe.write_all(&data);
+        })?;
+        Ok(handle)
+    }
+
+    fn spawn(cmd: &mut Command) -> Result<Self> {
         let (child, guard) = platform::launch(cmd).context("Cannot start the local runtime.")?;
         Ok(Self {
             child,

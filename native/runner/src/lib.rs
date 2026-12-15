@@ -11,6 +11,7 @@ mod stream;
 use anyhow::{Result, anyhow, ensure};
 use http::Endpoint;
 use launch::Diagnostics;
+pub use launch::select_device;
 use process::{Deadline, Owned};
 use serde_json::Value;
 use std::{
@@ -89,6 +90,7 @@ pub struct Server {
     child: Owned,
     endpoint: Endpoint,
     diagnostics: Diagnostics,
+    device: String,
 }
 
 // A monitor failure or callback panic must wake the worker before the
@@ -140,13 +142,14 @@ fn launch_server(
     check_cancel(cancel)?;
     let key = nonce()?;
     let alias = format!("gauge-{}", nonce()?);
-    let mut cmd = launch::command(spec, cancel, &key, &alias, placement)?;
+    let (mut cmd, device) = launch::command(spec, cancel, &key, &alias, placement)?;
     check_cancel(cancel)?;
     let mut child = Owned::launch(&mut cmd)?;
     let diagnostics = Diagnostics::attach(&mut child)?;
     let port = diagnostics.wait_for_port(&mut child, cancel, progress)?;
     let mut server = Server {
         child,
+        device,
         endpoint: Endpoint { port, key, alias },
         diagnostics,
     };
@@ -168,6 +171,25 @@ impl Server {
         self.exchange(cancel, progress, 900, move |endpoint, send| {
             endpoint.chat(payload, send)
         })
+    }
+
+    pub fn device(&self) -> &str {
+        &self.device
+    }
+
+    /// Only the local CLI can start this operator-supplied adapter. The
+    /// desktop never accepts a command or hands connection data to the UI.
+    pub fn study_adapter(
+        &self,
+        cmd: &mut std::process::Command,
+        mut request: Value,
+    ) -> Result<Owned> {
+        request["connection"] = serde_json::json!({
+            "port": self.endpoint.port,
+            "alias": self.endpoint.alias,
+            "key": self.endpoint.key,
+        });
+        Owned::with_input(cmd, &serde_json::to_vec(&request)?)
     }
 
     pub fn alive(&mut self) -> bool {

@@ -293,7 +293,15 @@ pub fn lease(root: &Path) -> Result<File> {
     Ok(lock)
 }
 
-fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
+pub(crate) fn installed_launch(lib: &Library, s: &Setup) -> Result<Launch> {
+    ensure!(
+        s.installed && s.model_bytes == 0 && s.runtime_bytes == 0,
+        "Install the verified model and runtime first."
+    );
+    files(lib, s, &Progress::default(), crate::process::interruption())
+}
+
+fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<Launch> {
     p.check()?;
     p.stage(Stage::Runtime, None);
     let dir = if s.runtime_bytes == 0 {
@@ -305,7 +313,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
             .context("The local runtime failed verification. Check the original installation.")?;
         path
     } else {
-        ensure_runtime(&lib.root, &s.backend, &p.cancelled, &|done, total| {
+        ensure_runtime(&lib.root, &s.backend, cancel, &|done, total| {
             p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
         })?
     };
@@ -317,7 +325,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
         let progress = |done| Some((before + done) as f64 / total as f64);
         if s.installed {
             p.stage(Stage::Verify, progress(0));
-            let actual = hash_file(path, &p.cancelled, &|done, _| {
+            let actual = hash_file(path, cancel, &|done, _| {
                 p.stage(Stage::Verify, progress(done))
             })
             .context("Cannot read the model. Check that its folder is still available.")?;
@@ -332,7 +340,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress) -> Result<Launch> {
                 bytes: part.bytes,
                 sha256: part.sha256.clone(),
             };
-            ensure_file(&asset, path, &p.cancelled, &|done, _| {
+            ensure_file(&asset, path, cancel, &|done, _| {
                 if done == part.bytes {
                     p.stage(Stage::Verify, None)
                 } else {
@@ -369,7 +377,7 @@ fn execute(
     choices.selected = Some(offer.model.clone());
     let (h, library) = plan::build(root, &choices)?;
     offer.check(&h)?;
-    let launch = files(&library, &h.setup, p)?;
+    let launch = files(&library, &h.setup, p, &p.cancelled)?;
     p.check()?;
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();

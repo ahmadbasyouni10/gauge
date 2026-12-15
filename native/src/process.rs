@@ -16,6 +16,10 @@ pub fn listen() -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn interruption() -> &'static AtomicBool {
+    &INTERRUPTED
+}
+
 pub fn check_cancel() -> Result<()> {
     ensure!(!INTERRUPTED.load(Ordering::Relaxed), "cancelled");
     Ok(())

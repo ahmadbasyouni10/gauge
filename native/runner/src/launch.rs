@@ -88,7 +88,8 @@ fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&
     Ok(id)
 }
 
-fn select_device(spec: &Launch, cancel: &AtomicBool) -> Result<String> {
+/// Probe the verified runtime and resolve the unique device by name.
+pub fn select_device(spec: &Launch, cancel: &AtomicBool) -> Result<String> {
     if spec.layers == 0 {
         return Ok("none".into());
     }
@@ -132,7 +133,7 @@ pub(super) fn command(
     key: &str,
     alias: &str,
     placement: bool,
-) -> Result<Command> {
+) -> Result<(Command, String)> {
     ensure!(spec.model.is_file(), "The verified model is missing.");
     ensure!(
         matches!(spec.backend.as_str(), "cpu" | "cuda" | "vulkan" | "metal"),
@@ -212,7 +213,7 @@ pub(super) fn command(
     if spec.cache.starts_with('q') {
         cmd.args(["--flash-attn", "on"]);
     }
-    Ok(cmd)
+    Ok((cmd, device))
 }
 
 #[derive(Debug, PartialEq)]
@@ -445,11 +446,12 @@ mod tests {
             gpu: None,
         };
         let cancel = AtomicBool::new(false);
-        let cmd = command(&spec, &cancel, "fixture-key", "alias", false).unwrap();
+        let (cmd, device) = command(&spec, &cancel, "fixture-key", "alias", false).unwrap();
+        assert_eq!(device, "none");
         let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
         assert!(!args.contains(&"fixture-key"));
         assert!(!args.contains(&"--verbosity"));
-        let traced = command(&spec, &cancel, "fixture-key", "alias", true).unwrap();
+        let (traced, _) = command(&spec, &cancel, "fixture-key", "alias", true).unwrap();
         let traced_args: Vec<_> = traced.get_args().map(|v| v.to_str().unwrap()).collect();
         assert!(
             traced_args

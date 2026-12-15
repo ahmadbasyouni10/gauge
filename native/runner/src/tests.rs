@@ -149,6 +149,7 @@ fn start_fixture(mode: &str, cancel: &AtomicBool, progress: &dyn Fn(Event)) -> R
         alias: "fixture".into(),
     };
     let mut server = Server {
+        device: "none".to_owned(),
         child,
         endpoint,
         diagnostics,
