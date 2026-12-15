@@ -17,6 +17,8 @@ A pass requires the named checks in the original order and one 128-token `llama-
 
 The [planner](../../native/src/plan/evidence.rs) first checks fit. Among setups that fit, passed checks outrank unknown results, which outrank failed checks. For equal evidence, it avoids a measured rate below 3 tokens/s when another option is available. Speed comparisons require matching foreground app categories.
 
-Answer evidence follows the same file hashes, quantization, hardware, runtime, test method, threads, cache, context and placement across app changes. Only a strictly newer complete pass at the same level or deeper clears a failure. A later Quick pass can earn its own verdict while Home still warns about an earlier Deep failure. The latest speed and the decisive answer check can come from different runs. Neither can fill gaps in the other's verdict.
+Answer evidence follows the same file hashes, quantization, hardware, runtime, test method, threads, cache, context and placement across app changes. Only a strictly newer complete pass at the same level or deeper clears a failure. When several failures remain, Home shows the deepest one. At that level it shows the newest failure. If Deep fails, Quick fails and then Quick passes, Home still points to the Deep test.
+
+The [history list](../../native/src/history.rs) covers the latest 500 tests. The planner also reads older answer checks and grades them again. If an older test decides the recommendation, Home includes that record so you can open it. Speed comparisons and the placement slider still use the recent list. Each test keeps its own verdict.
 
 From `native/`, run `cargo test --locked -p gauge-local --lib verdict::` and `cargo test --locked -p gauge-local --lib plan::tests` to repeat the [boundary](../../native/src/verdict.rs) and [ranking tests](../../native/src/plan/tests.rs) with synthetic records.

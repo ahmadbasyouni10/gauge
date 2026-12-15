@@ -209,8 +209,7 @@ pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
     let db = History::open(root)?;
     let catalog = Catalog::bundled()?;
     let lib = Library::scan(root, &db.links()?, &catalog);
-    let history = db.list()?;
-    let home = choose(machine, &catalog, &lib, history, choices)?;
+    let home = choose(machine, &catalog, &lib, &db, choices)?;
     Ok((home, lib))
 }
 
@@ -226,7 +225,7 @@ pub(crate) fn choose(
     machine: Machine,
     cat: &Catalog,
     lib: &Library,
-    history: Vec<Run>,
+    history: impl evidence::Source,
     choices: &Choices,
 ) -> Result<Home> {
     choices.validate(cat)?;
@@ -297,7 +296,7 @@ fn check_disk(s: &mut Setup, available: Option<u64>) {
 fn select(
     machine: Machine,
     cat: &Catalog,
-    history: Vec<Run>,
+    history: impl evidence::Source,
     choices: &Choices,
     plans: Vec<Setup>,
 ) -> Result<Home> {
@@ -308,11 +307,13 @@ fn select(
             .and_modify(|b: &mut u64| *b = (*b).min(m.bytes()))
             .or_insert(m.bytes());
     }
+    let (mut history, mut proofs) = evidence::read(history, &machine, &plans)?;
     let evidence = evidence::Archive::new(&history, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
     let candidates = plans.into_iter().map(|mut s| {
-        let record = evidence.for_setup(&mut s, &machine.apps);
+        let proof = proofs.get(&s.model.id);
+        let record = evidence.for_setup(&mut s, &machine.apps, proof);
         measured += usize::from(s.last.is_some());
         let compact = compact[&s.model.source] == s.model.bytes();
         evidence::Candidate::new(s, record, compact, &machine)
@@ -329,9 +330,16 @@ fn select(
         .max_by(|a, b| a.compare(b, &choices.priority))
         .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?
         .setup;
+    let projection = Projection::new(&machine, cat, choices, &setup.model, &evidence);
+    // Keep the history page bounded and every decision inspectable by ID.
+    if let Some(proof) = proofs.remove(&setup.model.id)
+        && !history.iter().any(|r| r.id == proof.id)
+    {
+        history.push(proof);
+    }
     Ok(Home {
         coding: None,
-        projection: Projection::new(&machine, cat, choices, &setup.model, &evidence),
+        projection,
         machine,
         setup,
         choices: choices.clone(),

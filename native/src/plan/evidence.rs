@@ -1,13 +1,96 @@
 //! Compare fit before correctness, then apply the requested preference.
 //! A speed measurement cannot override a known failure.
-use super::{Machine, Priority, Run, Setup, adapter};
+use super::{History, Machine, Priority, Run, Setup, adapter};
 use crate::verdict::{
     Grade, MIN_RATE, OUTPUT, Reason, WRITING, chat, complete_sample, placement_matches,
 };
+use anyhow::Result;
 use std::{
-    cmp::{Ordering, Reverse},
-    collections::HashMap,
+    cmp::Ordering,
+    collections::{BTreeMap, HashMap},
 };
+
+/// Simulations and study quotes supply rows directly. Only a saved history
+/// can have checks beyond the visible page.
+pub(crate) trait Source {
+    fn page(self, older: impl FnMut(Run)) -> Result<Vec<Run>>;
+}
+
+impl Source for &History {
+    fn page(self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
+        self.for_plan(older)
+    }
+}
+
+impl Source for Vec<Run> {
+    fn page(self, _: impl FnMut(Run)) -> Result<Vec<Run>> {
+        Ok(self)
+    }
+}
+
+pub(super) fn read(
+    source: impl Source,
+    machine: &Machine,
+    plans: &[Setup],
+) -> Result<(Vec<Run>, HashMap<String, Run>)> {
+    let setups: HashMap<_, _> = plans.iter().map(|s| (s.model.identity(), s)).collect();
+    let mut answers = HashMap::<_, Answers>::new();
+    let mut inspect = |r: &Run| {
+        if !r.checks.is_empty()
+            && let Some(s) = setups.get(&r.identity)
+            && r.on(machine)
+            && same_setup(r, s)
+        {
+            answers.entry(&s.model.id).or_default().record(r);
+        }
+    };
+    let recent = source.page(|r| inspect(&r))?;
+    recent.iter().for_each(inspect);
+    let decisive = answers
+        .into_iter()
+        .filter_map(|(id, trials)| trials.decisive().map(|r| (id.clone(), r)))
+        .collect();
+    Ok((recent, decisive))
+}
+
+// At each depth only its latest graded attempt can still matter. A later
+// pass that covers this attempt also covers every earlier one at this depth.
+#[derive(Default)]
+struct Answers(BTreeMap<u32, (bool, Run)>);
+
+impl Answers {
+    fn record(&mut self, r: &Run) {
+        let v = chat(r);
+        if v.grade == Grade::Ungraded {
+            return;
+        }
+        let failed = v.reason == Reason::Failed;
+        if self
+            .0
+            .get(&v.expected)
+            .is_none_or(|(was_failed, old)| (r.at, failed, &r.id) > (old.at, *was_failed, &old.id))
+        {
+            let mut proof = r.clone();
+            proof.verdict = Some(v);
+            self.0.insert(v.expected, (failed, proof));
+        }
+    }
+
+    fn decisive(self) -> Option<Run> {
+        let mut latest_pass: Option<Run> = None;
+        for (failed, run) in self.0.into_values().rev() {
+            if failed {
+                // Only a strictly newer pass at this depth or deeper clears it.
+                if latest_pass.as_ref().is_none_or(|pass| pass.at <= run.at) {
+                    return Some(run);
+                }
+            } else if latest_pass.as_ref().is_none_or(|pass| pass.at < run.at) {
+                latest_pass = Some(run);
+            }
+        }
+        latest_pass
+    }
+}
 
 pub(super) struct Archive<'a>(HashMap<&'a str, Vec<&'a Run>>);
 
@@ -36,58 +119,38 @@ impl<'a> Archive<'a> {
             .filter(move |r| r.apps == apps && complete_sample(r) && same_setup(r, setup))
     }
 
-    pub(super) fn for_setup(&self, s: &mut Setup, apps: &[String]) -> Evidence {
-        let Some(runs) = self.0.get(s.model.identity().as_str()) else {
-            return Evidence::default();
-        };
+    pub(super) fn for_setup(
+        &self,
+        s: &mut Setup,
+        apps: &[String],
+        proof: Option<&Run>,
+    ) -> Evidence {
+        let runs = self
+            .0
+            .get(s.model.identity().as_str())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
         let exact = self.matches(s, apps).max_by_key(|r| r.at);
         let rate = exact.map_or(0.0, |r| r.decode);
         let last = exact
-            .or_else(|| {
-                matching
-                    .clone()
-                    .filter(|r| complete_sample(r))
-                    .max_by_key(|r| r.at)
-            })
+            .or_else(|| matching.filter(|r| complete_sample(r)).max_by_key(|r| r.at))
+            .or(proof)
             .or_else(|| {
                 runs.iter()
                     .copied()
                     .max_by_key(|r| (r.output == OUTPUT, r.at))
             })
             .cloned();
-        let (checks, id) = check_evidence(matching);
+        let checks = match proof.and_then(|r| r.verdict) {
+            Some(v) if v.reason == Reason::Failed => Checks::Failed,
+            Some(_) => Checks::Passed,
+            None => Checks::Unknown,
+        };
         s.failed_checks = checks == Checks::Failed;
-        s.check_run_id = id.map(str::to_owned);
+        s.check_run_id = proof.map(|r| r.id.clone());
         s.last = last;
         Evidence { checks, rate }
-    }
-}
-
-fn check_evidence<'a>(runs: impl Iterator<Item = &'a Run>) -> (Checks, Option<&'a str>) {
-    let mut trials: Vec<_> = runs
-        .filter(|r| !r.checks.is_empty())
-        .map(|r| (r, chat(r)))
-        .collect();
-    // A pass clears only older failures at its own level or below. Look at
-    // failures first on a timestamp tie so only a strictly newer pass counts.
-    trials.sort_by_key(|(r, v)| Reverse((r.at, v.reason == Reason::Failed, v.expected)));
-    let mut cleared = None;
-    let mut latest_pass = None;
-    for (r, v) in trials {
-        if v.reason == Reason::Failed {
-            if cleared.is_none_or(|n| n < v.expected) {
-                return (Checks::Failed, Some(&r.id));
-            }
-        } else if v.grade != Grade::Ungraded {
-            // Even a very slow run can demonstrate that its answers were right.
-            cleared = cleared.max(Some(v.expected));
-            latest_pass.get_or_insert(r.id.as_str());
-        }
-    }
-    match latest_pass {
-        Some(id) => (Checks::Passed, Some(id)),
-        None => (Checks::Unknown, None),
     }
 }
 
@@ -107,15 +170,13 @@ fn same_setup(r: &Run, s: &Setup) -> bool {
         && r.quant == s.model.quant
 }
 
-#[derive(Default, PartialOrd, Ord, PartialEq, Eq)]
+#[derive(PartialOrd, Ord, PartialEq, Eq)]
 enum Checks {
     Failed,
-    #[default]
     Unknown,
     Passed,
 }
 
-#[derive(Default)]
 pub(super) struct Evidence {
     checks: Checks,
     rate: f64,

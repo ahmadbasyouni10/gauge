@@ -85,7 +85,7 @@ fn set_checks(trial: &mut Run, level: Level, passed: bool) {
     trial.checks.last_mut().unwrap().passed = passed;
 }
 
-fn pick(m: Machine, setups: Vec<Setup>, history: Vec<Run>, p: Priority) -> Home {
+fn pick(m: Machine, setups: Vec<Setup>, history: impl evidence::Source, p: Priority) -> Home {
     let cat = Catalog {
         as_of: "2026-01-01T00:00:00Z".into(),
         models: setups.iter().map(|s| s.model.clone()).collect(),
@@ -481,6 +481,128 @@ fn a_deep_failure_survives_faster_shallower_and_incomplete_retests() {
     assert_eq!(home.setup.model.id, "q35-9");
     assert!(!home.setup.failed_checks);
     assert_eq!(home.setup.check_run_id.as_deref(), Some("test-8"));
+}
+
+#[test]
+fn the_deepest_open_failure_names_the_retest_even_after_a_newer_failure() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let pick_one = |rows| pick(m.clone(), vec![file.clone()], rows, Priority::Balanced).setup;
+    let mut older = run(&file, 1, 50., None);
+    set_checks(&mut older, Level::Deep, false);
+    let mut deeper = run(&file, 2, 49., None);
+    set_checks(&mut deeper, Level::Deep, false);
+    let mut tied = deeper.clone();
+    tied.id.push_str("-second");
+    let mut rows = vec![older, tied, deeper, run(&file, 3, 51., Some(false))];
+    for quick_pass in [None, Some(run(&file, 4, 48., Some(true)))] {
+        rows.extend(quick_pass);
+        for order in [rows.clone(), rows.iter().rev().cloned().collect()] {
+            let s = pick_one(order);
+            assert!(s.failed_checks);
+            assert_eq!(s.check_run_id.as_deref(), Some("test-2-second"));
+        }
+    }
+}
+
+#[test]
+fn a_quick_pass_at_the_history_boundary_cannot_erase_a_deep_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let other = auto(&m, "q35-4");
+    let mut deep = run(&file, 1, 50., None);
+    set_checks(&mut deep, Level::Deep, false);
+    deep.apps.push("browser".into());
+    db.store(&deep).unwrap();
+    for at in 2..=500 {
+        db.store(&run(&other, at, 20., None)).unwrap();
+    }
+    db.store(&run(&file, 501, 52., Some(true))).unwrap();
+    drop(db);
+    let db = History::open(root.path()).unwrap();
+    let recent = db.list().unwrap();
+    assert_eq!(recent.len(), 500);
+    assert!(!recent.iter().any(|r| r.id == deep.id));
+    let home = pick(m.clone(), vec![file.clone()], &db, Priority::Balanced);
+    assert!(home.setup.failed_checks);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+    assert_eq!(home.setup.last.unwrap().id, "test-501");
+    assert_eq!(home.history.len(), 501);
+    assert_eq!(home.history.last().unwrap().id, deep.id);
+    let auto = pick(m.clone(), vec![file.clone(), other], &db, Priority::Speed);
+    assert_eq!(auto.setup.model.id, "q35-4");
+    assert_eq!(auto.history.len(), 500);
+
+    let mut complete = run(&file, 502, 40., None);
+    set_checks(&mut complete, Level::Deep, true);
+    db.store(&complete).unwrap();
+    let home = pick(m, vec![file], &db, Priority::Balanced);
+    assert!(!home.setup.failed_checks);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-502"));
+    assert_eq!(home.history.len(), 500);
+}
+
+#[test]
+fn only_a_complete_matching_retest_can_supersede_an_archived_check() {
+    use crate::verdict::{Reason, chat};
+    use rusqlite::Connection;
+
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let mut trial = run(&file, 1, 50., None);
+    set_checks(&mut trial, Level::Deep, false);
+    db.store(&trial).unwrap();
+    let mut retest = run(&file, 2, 51., None);
+    set_checks(&mut retest, Level::Deep, true);
+    db.store_observed(&retest, Some(0)).unwrap(); // Wrong placement, no replay.
+    retest.at = 3;
+    retest.id = "test-3".into();
+    retest.context = Some(8192);
+    db.store(&retest).unwrap();
+
+    // An old summary lacks optional fields and carries a stale passing grade.
+    // A thousand complete Deep passes with different settings can't clear it.
+    let sql = Connection::open(root.path().join("gauge.sqlite3")).unwrap();
+    sql.execute(
+        "UPDATE measurements SET payload=json_set(
+             json_remove(payload, '$.hasTrace', '$.elapsedMs'), '$.verdict', json(?1))
+         WHERE id='test-1'",
+        [serde_json::to_string(&chat(&retest)).unwrap()],
+    )
+    .unwrap();
+    sql.execute_batch(
+        "WITH RECURSIVE times(t) AS (VALUES(4) UNION ALL SELECT t+1 FROM times WHERE t<1004)
+         INSERT INTO measurements
+         SELECT 'test-'||t, t, identity, json_set(payload, '$.id', 'test-'||t, '$.at', t)
+         FROM times, measurements WHERE id='test-3';",
+    )
+    .unwrap();
+    drop(sql);
+    drop(db);
+    let db = History::open(root.path()).unwrap();
+    let home = pick(m.clone(), vec![file.clone()], &db, Priority::Balanced);
+    assert!(home.setup.failed_checks);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+    assert_eq!(home.history.len(), 501);
+    let decisive = home.history.last().unwrap();
+    assert_eq!(decisive.id, trial.id);
+    assert_eq!(decisive.verdict.unwrap().reason, Reason::Failed);
+    assert!(!decisive.has_trace && decisive.trace.is_none());
+    assert_eq!(home.setup.last.unwrap().id, trial.id);
+
+    retest.context = Some(file.context);
+    retest.id = "test-1005".into();
+    retest.at = 1005;
+    retest.checks.pop();
+    db.store(&retest).unwrap();
+    let home = pick(m, vec![file], &db, Priority::Balanced);
+    assert_eq!(home.setup.last.unwrap().id, retest.id);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+    assert!(home.setup.failed_checks);
 }
 
 #[test]
