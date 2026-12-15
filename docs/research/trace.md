@@ -1,0 +1,26 @@
+# What a replay can show
+
+[One writing test](../../native/src/session.rs) records the model loading, reading the fixed prompt and writing a response. Chat has no recorder. A cancelled or failed run has no completed measurement. An old speed result remains usable without a replay.
+
+[The recorder](../../native/src/trace.rs) anchors its clock at the last preflight reading. `startedAt` is Unix time in milliseconds. All other times in the trace are monotonic millisecond offsets. They include the cost of starting the local server. Downloading the weights and verifying the files happen earlier.
+
+| Trace field | Source and scope |
+| --- | --- |
+| `samples` | Before loading, just after the server is ready, roughly every 750 ms and once more before release. The sampler waits between reads. Use each observed `ms` even when the driver stalls. |
+| `ramTotal`, `ramAvailable` | Effective host or container memory in bytes. Shared memory has one pool. |
+| `vramTotal`, `vramFree`, `vramUsed` | Bytes on the selected dedicated adapter. A driver may reserve additional memory. Other programs also affect the counters. |
+| `temperature`, `thermalLimit`, `fan`, `utilization`, `watts` | [GPU readings](../../native/sensors/src/lib.rs) in degrees Celsius, percent and watts. The limit is a driver threshold. Reaching it alone does not prove throttling. A zero fan reading is a reported percentage. Missing counters stay null. |
+| `busy` | A game was detected or any GPU reported at least 70% activity. The test itself can produce this reading. |
+| `load` | Changes in [text-model progress](../../native/runner/src/stream.rs) reported by llama.cpp. These fractions give no information about disk or PCIe throughput. An empty list means the runtime sent no usable loading events. |
+| `placement` | The [reported offload count](https://github.com/ggml-org/llama.cpp/blob/b13171/src/llama-model.cpp#L2022-L2034) and layer total, when available. The parent measurement records requested GPU layers in `layers` and requested CPU expert layers in `cpuExperts`. Neither identifies the location of an individual tensor. |
+| `promptMs`, `doneMs` | HTTP submission and the last sensor sample with the model loaded. A wait for the first output includes request handling as well as prefill. The server supplies the separate prompt and generation rates. |
+| `deltaMs` | One arrival for each nonempty output chunk observed by the local client. Text never enters this array. |
+| `tokenMs` | Available only when the [streamed timings](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/server-task.cpp#L1054-L1104) cover every [generated token count](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/server-common.cpp#L140-L153) from one through the final total. These are client arrival times. If any count is missing, repeated or out of order, use `deltaMs` and label pulses as chunks. |
+
+The [SQLite transaction](../../native/src/history.rs) saves a small summary and a separate replay under the same test ID. The immediate CLI result and completed desktop status can carry `trace`. A history list carries only `hasTrace`. Request one saved trace with `History::trace(id)`. Each replay is limited to 3,072 sensor samples, 512 loading events, 512 output arrivals per series and 1 MiB of JSON. No prompt, response, path, process name or log line is stored in the replay.
+
+## Measuring the observer
+
+Set `GAUGE_TRACE=0` for the control process. This skips the sampler, replay storage and [per-token timing request](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md#L558). Set `GAUGE_TRACE=1` or leave it unset for a recorded trial. Both use the same fixed prompt, seed, token limit, cache policy and final llama.cpp rates.
+
+Pin the model, device, runtime, context, cache, threads and placement. Hold foreground load and desktop view constant. Alternate control and recorded order across pairs. Report each rate and the relative change in generation speed, including uncertainty. Check the GUI separately from a CLI-only comparison. A replay that plays smoothly after a run cannot establish the cost of measurement during the run.

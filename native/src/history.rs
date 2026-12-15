@@ -2,10 +2,11 @@
 use crate::{
     catalog::{Catalog, Variant},
     report::{Measurements, read_json},
+    trace::Trace,
 };
 use anyhow::{Context, Result, ensure};
 use gauge_sensors::Machine;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -13,6 +14,8 @@ use std::{
     time::Duration,
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+const MAX_TRACE_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +49,10 @@ pub struct Run {
     pub apps: Vec<String>,
     #[serde(default)]
     pub checks: Vec<Check>,
+    #[serde(default)]
+    pub has_trace: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<Trace>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -112,6 +119,9 @@ impl History {
                 id TEXT PRIMARY KEY, recorded_at INTEGER NOT NULL, identity TEXT NOT NULL,
                 payload TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS newest ON measurements(recorded_at DESC);
+            CREATE TABLE IF NOT EXISTS traces (
+                measurement_id TEXT PRIMARY KEY REFERENCES measurements(id) ON DELETE CASCADE,
+                payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS links (folder TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
@@ -142,23 +152,64 @@ impl History {
 
     pub fn store(&self, run: &Run) -> Result<bool> {
         ensure!(run.valid(), "This test has no complete measurements.");
-        let encoded = serde_json::to_string(run)?;
-        Ok(self.0.execute(
-            "INSERT OR IGNORE INTO measurements VALUES (?1,?2,?3,?4)",
+        let mut summary = run.clone();
+        let trace = summary.trace.take();
+        summary.has_trace = trace.is_some();
+        let encoded = serde_json::to_string(&summary)?;
+        let tx = self.0.unchecked_transaction()?;
+        let added = tx.execute(
+            "INSERT INTO measurements VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING",
             params![run.id, i64::try_from(run.at)?, run.identity, encoded],
-        )? == 1)
+        )? == 1;
+        if added && let Some(trace) = trace {
+            ensure!(trace.valid(), "Invalid replay measurements.");
+            let payload = serde_json::to_string(&trace)?;
+            ensure!(
+                payload.len() <= MAX_TRACE_BYTES,
+                "Replay exceeds the size limit."
+            );
+            tx.execute(
+                "INSERT INTO traces VALUES (?1,?2)",
+                params![run.id, payload],
+            )?;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    pub fn trace(&self, id: &str) -> Result<Option<Trace>> {
+        ensure!(!id.is_empty() && id.len() <= 280, "Invalid test ID.");
+        let payload: Option<String> = self.0.query_row(
+            "SELECT payload FROM traces WHERE measurement_id=?1 AND length(CAST(payload AS BLOB)) <= ?2",
+            params![id, MAX_TRACE_BYTES as i64],
+            |row| row.get(0),
+        ).optional()?;
+        payload
+            .map(|data| {
+                let trace: Trace = serde_json::from_str(&data)
+                    .map_err(|_| anyhow::anyhow!("Cannot read this replay."))?;
+                ensure!(trace.valid(), "Invalid replay measurements.");
+                Ok(trace)
+            })
+            .transpose()
     }
 
     pub fn list(&self) -> Result<Vec<Run>> {
         let mut stmt = self.0.prepare(
-            "SELECT payload FROM measurements ORDER BY recorded_at DESC, id DESC LIMIT 500",
+            "SELECT payload, EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id)
+             FROM measurements ORDER BY recorded_at DESC, id DESC LIMIT 500",
         )?;
-        let items = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let items = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+        })?;
         let mut out = Vec::new();
         for data in items {
-            if let Ok(r) = serde_json::from_str::<Run>(&data?)
+            let (data, has_trace) = data?;
+            if let Ok(mut r) = serde_json::from_str::<Run>(&data)
                 && r.valid()
             {
+                r.trace = None;
+                r.has_trace = has_trace;
                 out.push(r)
             }
         }
@@ -317,6 +368,8 @@ fn legacy(v: Value, cat: &Catalog) -> Result<Vec<Run>> {
             temperature: None,
             apps: vec![],
             checks: vec![],
+            has_trace: false,
+            trace: None,
         })
     }
     Ok(runs)
@@ -327,7 +380,58 @@ use sha2::Digest;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn replay_is_atomic_private_and_loaded_only_on_demand() {
+        let root = tempfile::tempdir().unwrap();
+        let db = History::open(root.path()).unwrap();
+        let report = serde_json::from_str(include_str!("../../Baseline.json")).unwrap();
+        let mut run = legacy(report, &Catalog::bundled().unwrap())
+            .unwrap()
+            .remove(0);
+        assert!(!run.has_trace && run.trace.is_none());
+        let sample = |ms| json!({"ms":ms,"busy":false});
+        let trace: Trace = serde_json::from_value(json!({
+            "startedAt":1,"promptMs":25,"doneMs":30,"unified":false,"load":[],
+            "samples":[sample(0),sample(20),sample(30)],"deltaMs":[26,29],
+        }))
+        .unwrap();
+        run.trace = Some(trace.clone());
+        assert!(db.store(&run).unwrap());
+        run.trace = None;
+        assert!(!db.store(&run).unwrap());
+        drop(db);
+
+        let db = History::open(root.path()).unwrap();
+        let listed = db.list().unwrap().remove(0);
+        assert!(listed.has_trace && listed.trace.is_none());
+        let packed = serde_json::to_value(&listed).unwrap();
+        assert_eq!(packed["hasTrace"], true);
+        assert!(packed.get("trace").is_none());
+        let summary: String =
+            db.0.query_row("SELECT payload FROM measurements", [], |r| r.get(0))
+                .unwrap();
+        assert!(!summary.contains("deltaMs"));
+        assert_eq!(db.trace(&run.id).unwrap().unwrap().delta_ms, [26, 29]);
+        assert!(db.trace("missing").unwrap().is_none());
+
+        run.id.push_str("-invalid");
+        run.trace = Some(Trace {
+            delta_ms: vec![29, 26],
+            ..trace
+        });
+        assert!(db.store(&run).is_err());
+        assert_eq!(db.list().unwrap().len(), 1);
+        assert!(db.trace(&run.id).unwrap().is_none());
+
+        db.0.execute("UPDATE traces SET payload='{}'", []).unwrap();
+        assert!(db.trace(&listed.id).is_err());
+        assert_eq!(db.list().unwrap().len(), 1);
+        db.0.execute("DELETE FROM measurements", []).unwrap();
+        assert!(db.trace(&listed.id).unwrap().is_none());
+    }
 
     #[test]
     fn archive_import_is_explicit_atomic_and_repeatable() {
@@ -344,10 +448,10 @@ mod tests {
         assert_eq!(h.import(&folder, &cat).unwrap().duplicates, 4);
         let rows = h.list().unwrap();
         assert_eq!(rows.len(), 4);
-        assert!(
-            rows.iter()
-                .all(|r| r.checks.is_empty() && r.method == "llama-bench")
-        );
+        assert!(rows.iter().all(|r| r.checks.is_empty()
+            && !r.has_trace
+            && r.trace.is_none()
+            && r.method == "llama-bench"));
         assert!(rows.iter().any(|r| r.depth == 0 && r.decode > 0.0));
         let mut wrong: Value = serde_json::from_str(json).unwrap();
         wrong["meta"]["sha256"] = Value::String("f".repeat(64));

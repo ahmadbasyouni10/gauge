@@ -4,6 +4,7 @@ use crate::{
     history::{History, Run},
     library::Library,
     plan::{self, Choices, Home, Setup},
+    trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::{Artifact, ensure_file, ensure_runtime, hash_file, validate_runtime};
@@ -345,6 +346,7 @@ fn execute(
     let launch = files(&library, &h.setup, p)?;
     p.check()?;
     let m = gauge_sensors::preflight(root);
+    let sampled_at = Instant::now();
     ensure!(
         !m.busy,
         "Graphics became busy while preparing the model. Try again when the other app finishes."
@@ -355,8 +357,12 @@ fn execute(
         "Available memory changed. Check the recommendation again."
     );
     p.stage(Stage::Load, None);
+    let recorder = Recorder::start(offer.job, sampled_at, root, &m, &launch);
     let start = Instant::now();
     let mut server = gauge_runner::start(&launch, &p.cancelled, &|event| {
+        if let Some(record) = &recorder {
+            record.event(&event);
+        }
         if let Event::Load(f) = event {
             p.stage(Stage::Load, Some(f))
         }
@@ -366,7 +372,7 @@ fn execute(
         converse(&mut server, p, inbox)?;
         return Ok(None);
     }
-    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p)?;
+    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;
     drop(server);
     p.stage(Stage::Saving, None);
     p.check()?;
@@ -388,15 +394,25 @@ fn measure(
     server: &mut Server,
     load_ms: u64,
     p: &Progress,
+    recorder: Option<Recorder>,
 ) -> Result<Run> {
+    if let Some(record) = &recorder {
+        p.check()?;
+        record.loaded();
+    }
+    p.check()?;
     p.stage(Stage::Prompt, None);
     let answer = server.stream(
         json!({
             "messages": [{"role":"user", "content":WRITING_PROMPT}],
-            "temperature":0, "seed":123, "max_tokens":128, "cache_prompt":false
+            "temperature":0, "seed":123, "max_tokens":128, "cache_prompt":false,
+            "timings_per_token": recorder.is_some()
         }),
         &p.cancelled,
         &|event| {
+            if let Some(record) = &recorder {
+                record.event(&event);
+            }
             if matches!(event, Event::Token(_) | Event::Thinking(_)) {
                 p.stage(Stage::Generate, None)
             }
@@ -406,7 +422,11 @@ fn measure(
         answer.output >= 2 && answer.decode > 0. && answer.prompt > 0 && answer.prefill > 0.,
         "The model stopped before a speed measurement was possible."
     );
+    p.check()?;
     let after = gauge_sensors::sample(root);
+    let trace = recorder
+        .zip(answer.arrivals)
+        .and_then(|(r, times)| r.finish(times, &after));
     let gpu = if s.layers > 0 {
         s.gpu.clone().unwrap_or_default()
     } else {
@@ -449,6 +469,8 @@ fn measure(
         temperature,
         apps: machine.apps,
         checks: Vec::new(),
+        has_trace: trace.is_some(),
+        trace,
     })
 }
 

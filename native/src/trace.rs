@@ -1,0 +1,453 @@
+//! A replay of one writing trial. Only numbers and flags survive capture.
+//! All offsets share one monotonic clock, anchored to the preflight sample.
+use crate::session::Job;
+use gauge_runner::{Arrivals, Event, Launch, MAX_ARRIVALS};
+use gauge_sensors::{Gpu, Machine};
+use serde::{Deserialize, Serialize};
+use std::{
+    cell::RefCell,
+    ffi::OsStr,
+    path::Path,
+    sync::mpsc::{self, RecvTimeoutError, SyncSender},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+const INTERVAL: Duration = Duration::from_millis(750);
+const MAX_SAMPLES: usize = 3072;
+const MAX_LOAD: usize = 512;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Trace {
+    /// Unix milliseconds of the preflight reading.
+    pub started_at: u64,
+    /// Offsets of the HTTP request and final reading before release.
+    pub prompt_ms: u64,
+    pub done_ms: u64,
+    pub ram_total: Option<u64>,
+    pub vram_total: Option<u64>,
+    pub unified: bool,
+    pub thermal_limit: Option<f64>,
+    pub placement: Option<Placement>,
+    pub load: Vec<Load>,
+    pub samples: Vec<Sample>,
+    pub delta_ms: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_ms: Option<Vec<u64>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Placement {
+    pub ms: u64,
+    pub gpu_layers: u32,
+    pub total_layers: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Load {
+    pub ms: u64,
+    pub fraction: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Sample {
+    pub ms: u64,
+    pub ram_available: Option<u64>,
+    pub vram_free: Option<u64>,
+    pub vram_used: Option<u64>,
+    pub temperature: Option<f64>,
+    pub utilization: Option<f64>,
+    pub fan: Option<f64>,
+    pub watts: Option<f64>,
+    /// Machine-wide activity hint. This can include the trial itself.
+    pub busy: bool,
+}
+
+impl Trace {
+    pub(crate) fn valid(&self) -> bool {
+        let arrivals = |a: &[u64]| {
+            !a.is_empty()
+                && a.len() <= MAX_ARRIVALS
+                && a.is_sorted()
+                && a[0] >= self.prompt_ms
+                && a[a.len() - 1] <= self.done_ms
+        };
+        self.started_at > 0
+            && self.ram_total != Some(0)
+            && self.vram_total != Some(0)
+            && self
+                .thermal_limit
+                .is_none_or(|c| (1.0..=200.0).contains(&c))
+            && (!self.unified || self.vram_total.is_none())
+            && self.prompt_ms <= self.done_ms
+            && arrivals(&self.delta_ms)
+            && self.token_ms.as_deref().is_none_or(arrivals)
+            && (3..=MAX_SAMPLES).contains(&self.samples.len())
+            && self.samples[0].ms == 0
+            && self.samples[1].ms <= self.prompt_ms
+            && self.samples.last().is_some_and(|s| s.ms == self.done_ms)
+            && self.samples.iter().map(|s| s.ms).is_sorted()
+            && self.samples.iter().all(|s| {
+                let percent = |n| (0.0..=100.0).contains(&n);
+                s.temperature.is_none_or(|c| (-50.0..=200.0).contains(&c))
+                    && s.utilization.is_none_or(percent)
+                    && s.fan.is_none_or(percent)
+                    && s.watts.is_none_or(|w| w.is_finite() && w >= 0.0)
+                    && self
+                        .ram_total
+                        .zip(s.ram_available)
+                        .is_none_or(|(total, free)| free <= total)
+                    && (!self.unified || (s.vram_used.is_none() && s.vram_free.is_none()))
+                    && self.vram_total.is_none_or(|total| {
+                        let used = s.vram_used.unwrap_or(0);
+                        used <= total && s.vram_free.is_none_or(|free| free <= total - used)
+                    })
+            })
+            && self.load.len() <= MAX_LOAD
+            && self.load.iter().map(|e| e.ms).is_sorted()
+            && self
+                .load
+                .iter()
+                .all(|e| e.ms <= self.prompt_ms && (0.0..=1.0).contains(&e.fraction))
+            && self.placement.as_ref().is_none_or(|p| {
+                p.ms <= self.done_ms && p.total_layers > 0 && p.gpu_layers <= p.total_layers
+            })
+    }
+}
+
+#[derive(Clone)]
+struct Target {
+    name: Option<String>,
+    backend: String,
+}
+
+impl Target {
+    fn gpu<'a>(&self, m: &'a Machine) -> Option<&'a Gpu> {
+        let name = self.name.as_deref()?;
+        let mut matches = m
+            .gpus
+            .iter()
+            .filter(|g| g.name == name && g.backend == self.backend);
+        let card = matches.next()?;
+        matches.next().is_none().then_some(card)
+    }
+
+    fn read(&self, m: &Machine, ms: u64) -> Sample {
+        let card = self.gpu(m);
+        let dedicated = card.filter(|_| !m.unified);
+        Sample {
+            ms,
+            ram_available: m.ram_available,
+            vram_free: dedicated.and_then(|g| g.free),
+            vram_used: dedicated.and_then(|g| g.used),
+            temperature: card.and_then(|g| g.temperature),
+            utilization: card.and_then(|g| g.utilization),
+            fan: card.and_then(|g| g.fan),
+            watts: card.and_then(|g| g.watts),
+            busy: m.busy,
+        }
+    }
+}
+
+enum Signal {
+    Loaded(SyncSender<()>),
+    Stop,
+}
+
+// There is exactly one writer. It wakes on stop, even mid-interval, and
+// never queues catch-up reads when a driver is slow.
+struct Sampler {
+    signal: SyncSender<Signal>,
+    worker: Option<JoinHandle<Vec<Sample>>>,
+}
+
+impl Sampler {
+    fn start(delay: Duration, mut read: impl FnMut() -> Sample + Send + 'static) -> Option<Self> {
+        let (signal, rx) = mpsc::sync_channel(1);
+        let worker = thread::Builder::new()
+            .name("gauge-sampler".into())
+            .spawn(move || {
+                let mut samples = Vec::new();
+                // Reserve the first and last positions for the caller's two reads.
+                while samples.len() < MAX_SAMPLES - 2 {
+                    match rx.recv_timeout(delay) {
+                        Ok(Signal::Loaded(ack)) => {
+                            samples.push(read());
+                            let _ = ack.send(());
+                        }
+                        Err(RecvTimeoutError::Timeout) => samples.push(read()),
+                        _ => break,
+                    }
+                }
+                samples
+            })
+            .ok()?;
+        Some(Self {
+            signal,
+            worker: Some(worker),
+        })
+    }
+
+    fn loaded(&self) {
+        let (ack, ready) = mpsc::sync_channel(1);
+        if self.signal.send(Signal::Loaded(ack)).is_ok() {
+            let _ = ready.recv();
+        }
+    }
+
+    fn stop(&mut self) -> Option<Vec<Sample>> {
+        let worker = self.worker.take()?;
+        let _ = self.signal.send(Signal::Stop);
+        worker.join().ok()
+    }
+}
+
+impl Drop for Sampler {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+pub(crate) struct Recorder {
+    start: Instant,
+    target: Target,
+    sampler: Sampler,
+    // Runner callbacks run on the session thread, independently of the sampler.
+    trace: RefCell<Trace>,
+}
+
+fn enabled(job: Job, setting: Option<&OsStr>) -> bool {
+    job == Job::Test && setting != Some(OsStr::new("0"))
+}
+
+impl Recorder {
+    pub fn start(
+        job: Job,
+        start: Instant,
+        root: &Path,
+        before: &Machine,
+        launch: &Launch,
+    ) -> Option<Self> {
+        if !enabled(job, std::env::var_os("GAUGE_TRACE").as_deref()) {
+            return None;
+        }
+        let target = Target {
+            name: launch.gpu.clone().filter(|_| launch.layers > 0),
+            backend: launch.backend.clone(),
+        };
+        let root = root.to_path_buf();
+        let sensor = target.clone();
+        let sampler = Sampler::start(INTERVAL, move || {
+            let snapshot = gauge_sensors::sample(&root);
+            sensor.read(&snapshot, start.elapsed().as_millis() as u64)
+        })?;
+        Some(Self::new(start, before, target, sampler))
+    }
+
+    fn new(start: Instant, before: &Machine, target: Target, sampler: Sampler) -> Self {
+        let gpu = target.gpu(before);
+        let trace = Trace {
+            started_at: before.at,
+            prompt_ms: 0,
+            done_ms: 0,
+            ram_total: (before.ram_total > 0).then_some(before.ram_total),
+            vram_total: gpu.filter(|_| !before.unified).and_then(|g| g.total),
+            unified: before.unified,
+            thermal_limit: gpu.and_then(|g| g.thermal_limit),
+            placement: None,
+            load: Vec::new(),
+            samples: vec![target.read(before, 0)],
+            delta_ms: Vec::new(),
+            token_ms: None,
+        };
+        Self {
+            start,
+            target,
+            sampler,
+            trace: RefCell::new(trace),
+        }
+    }
+
+    /// Run after launch timing and before HTTP timing, even on very fast models.
+    pub fn loaded(&self) {
+        self.sampler.loaded();
+    }
+
+    pub fn event(&self, event: &Event) {
+        match *event {
+            Event::Load(fraction) => {
+                let ms = self.start.elapsed().as_millis() as u64;
+                let mut trace = self.trace.borrow_mut();
+                if trace.load.len() == MAX_LOAD {
+                    // Preserve both endpoints without manufacturing a fraction.
+                    trace.load.pop();
+                }
+                trace.load.push(Load { ms, fraction });
+            }
+            Event::Placement {
+                gpu_layers,
+                total_layers,
+            } => {
+                self.trace.borrow_mut().placement = Some(Placement {
+                    ms: self.start.elapsed().as_millis() as u64,
+                    gpu_layers,
+                    total_layers,
+                });
+            }
+            Event::Thinking(_) | Event::Token(_) => {}
+        }
+    }
+
+    pub fn finish(mut self, arrivals: Arrivals, after: &Machine) -> Option<Trace> {
+        let ms = |stamp: Instant| stamp.duration_since(self.start).as_millis() as u64;
+        let mut trace = self.trace.into_inner();
+        trace.done_ms = ms(Instant::now());
+        trace.prompt_ms = ms(arrivals.request);
+        trace.delta_ms = arrivals.deltas.into_iter().map(ms).collect();
+        trace.token_ms = arrivals
+            .tokens
+            .map(|tokens| tokens.into_iter().map(ms).collect());
+        let samples = self.sampler.stop()?;
+        trace
+            .samples
+            .extend(samples.into_iter().filter(|s| s.ms <= trace.done_ms));
+        trace.samples.push(self.target.read(after, trace.done_ms));
+        trace.valid().then_some(trace)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture() -> Machine {
+        serde_json::from_value(json!({
+            "platform":"fixture","arch":"fixture","cpu":"redacted","threads":2,
+            "ramTotal":4096,"ramAvailable":2048,"unified":false,"at":123456,
+            "apps":["redacted"],"busy":false,"gpus":[
+              {"name":"other","vendor":"test","backend":"cuda","index":0,"temperature":47.0},
+              {"name":"redacted","vendor":"test","backend":"cuda","index":1,
+               "total":2048,"free":1024,"used":960,"temperature":39.0,"thermalLimit":90.0,
+               "fan":0.0,"utilization":0.0,"watts":7.0}
+            ]
+        }))
+        .unwrap()
+    }
+
+    fn target() -> Target {
+        Target {
+            name: Some("redacted".to_owned()),
+            backend: "cuda".to_owned(),
+        }
+    }
+
+    #[test]
+    fn chat_and_the_control_trial_never_record() {
+        for value in [None, Some(OsStr::new("0")), Some(OsStr::new("1"))] {
+            assert!(!enabled(Job::Chat, value));
+        }
+        assert!(!enabled(Job::Test, Some(OsStr::new("0"))));
+        assert!(enabled(Job::Test, None));
+        assert!(enabled(Job::Test, Some(OsStr::new("1"))));
+    }
+
+    #[test]
+    fn missing_or_ambiguous_sensors_do_not_borrow_another_cards_values() {
+        let mut m = fixture();
+        let card = target();
+        let sample = card.read(&m, 0);
+        assert_eq!(sample.temperature, Some(39.0));
+        assert_eq!(sample.fan, Some(0.0));
+        assert_eq!(
+            (sample.vram_free, sample.vram_used),
+            (Some(1024), Some(960))
+        );
+        m.unified = true;
+        assert!(card.read(&m, 1).vram_used.is_none());
+        m.gpus.push(m.gpus[1].clone());
+        assert!(card.read(&m, 2).temperature.is_none());
+        m.gpus.truncate(1);
+        m.ram_available = None;
+        let missing = card.read(&m, 3);
+        assert!(missing.fan.is_none() && missing.ram_available.is_none());
+        assert!(missing.temperature.is_none());
+    }
+
+    #[test]
+    fn short_trials_get_three_real_readings_and_no_text() {
+        let start = Instant::now() - Duration::from_secs(1);
+        let before = fixture();
+        let mut active = before.clone();
+        active.gpus[1].utilization = Some(84.);
+        active.gpus[1].fan = None;
+        active.busy = true;
+        let sampler = Sampler::start(Duration::from_secs(60), move || {
+            target().read(&active, start.elapsed().as_millis() as u64)
+        })
+        .unwrap();
+        let recorder = Recorder::new(start, &before, target(), sampler);
+        recorder.event(&Event::Placement {
+            gpu_layers: 5,
+            total_layers: 9,
+        });
+        for i in 0..=MAX_LOAD {
+            recorder.event(&Event::Load(0.8 * i as f64 / MAX_LOAD as f64));
+        }
+        recorder.loaded();
+        let request = Instant::now();
+        recorder.event(&Event::Token("redacted".into()));
+        recorder.event(&Event::Thinking("redacted".into()));
+        let times = Arrivals {
+            request,
+            deltas: vec![request, Instant::now()],
+            tokens: None,
+        };
+        let mut after = before.clone();
+        after.gpus[1].temperature = Some(55.);
+        let trace = recorder.finish(times, &after).unwrap();
+        assert_eq!(trace.started_at, before.at);
+        assert_eq!(trace.samples.len(), 3);
+        assert!(trace.samples[1].busy && trace.samples[1].fan.is_none());
+        assert_eq!(trace.samples[1].utilization, Some(84.));
+        assert_eq!(trace.samples[2].temperature, Some(55.));
+        assert!(trace.samples[1].ms <= trace.prompt_ms && trace.prompt_ms >= 1000);
+        assert_eq!(trace.load.len(), MAX_LOAD);
+        assert_eq!(trace.load.last().unwrap().fraction, 0.8);
+        let encoded = serde_json::to_string(&trace).unwrap();
+        assert!(!encoded.contains("redacted"));
+        let decoded: Trace = serde_json::from_str(&encoded).unwrap();
+        assert!(decoded.valid() && decoded.token_ms.is_none());
+        assert_eq!(decoded.placement.as_ref().unwrap().gpu_layers, 5);
+        let mut bad = decoded.clone();
+        bad.samples[1].fan = Some(105.);
+        assert!(!bad.valid());
+        bad.samples[1].fan = None;
+        bad.samples[0].vram_used = Some(u64::MAX);
+        assert!(!bad.valid());
+        bad = decoded;
+        bad.delta_ms = vec![bad.done_ms + 1];
+        assert!(!bad.valid());
+    }
+
+    #[test]
+    fn periodic_sampling_stops_on_drop_and_failure_does_not_unwind_the_trial() {
+        let (signal, first) = mpsc::sync_channel(1);
+        let sampler = Sampler::start(Duration::from_millis(1), move || {
+            let _ = signal.try_send(());
+            target().read(&fixture(), 100)
+        })
+        .unwrap();
+        first.recv_timeout(Duration::from_secs(2)).unwrap();
+        drop(sampler);
+        assert!(first.into_iter().count() <= 1);
+
+        let mut failed = Sampler::start(Duration::from_secs(60), || panic!("fixture")).unwrap();
+        failed.loaded();
+        assert!(failed.stop().is_none());
+    }
+}
