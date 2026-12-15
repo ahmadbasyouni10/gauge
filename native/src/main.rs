@@ -63,6 +63,9 @@ enum Command {
     Recommend {
         #[arg(long)]
         model: Option<String>,
+        /// Quote a separate verified engine without replacing the original.
+        #[arg(long, requires = "model")]
+        repair_engine: bool,
         #[arg(long, requires = "model")]
         layers: Option<u32>,
         #[arg(long, default_value_t = 4096)]
@@ -74,6 +77,9 @@ enum Command {
     Test {
         #[arg(long)]
         model: Option<String>,
+        /// Use the separate engine location from a --repair-engine quote.
+        #[arg(long, requires = "model")]
+        repair_engine: bool,
         /// Approve the download or temporary copy in this exact recommendation.
         #[arg(long, value_name = "QUOTE")]
         accept: Option<String>,
@@ -291,6 +297,7 @@ fn execute(command: Command) -> Result<Value> {
         }
         Command::Recommend {
             model,
+            repair_engine,
             layers,
             context,
             level,
@@ -298,6 +305,7 @@ fn execute(command: Command) -> Result<Value> {
             let root = gauge_local::library::app_dir()?;
             let opts = gauge_local::plan::Choices {
                 selected: model,
+                repair_engine,
                 layers,
                 context,
                 level,
@@ -312,18 +320,24 @@ fn execute(command: Command) -> Result<Value> {
         }
         Command::Test {
             model,
+            repair_engine,
             accept,
             level,
             speed_only,
             layers,
             context,
         } => run_session(
-            model,
-            layers,
-            context,
+            gauge_local::plan::Choices {
+                selected: model,
+                layers,
+                context,
+                level: level.unwrap_or_default(),
+                repair_engine,
+                ..Default::default()
+            },
             accept.as_deref(),
             gauge_local::session::Job::Test,
-            (!speed_only).then(|| level.unwrap_or_default()),
+            speed_only,
         ),
         Command::Xray {
             model,
@@ -331,12 +345,15 @@ fn execute(command: Command) -> Result<Value> {
             context,
             accept,
         } => run_session(
-            Some(model),
-            layers,
-            context,
+            gauge_local::plan::Choices {
+                selected: Some(model),
+                layers,
+                context,
+                ..Default::default()
+            },
             accept.as_deref(),
             gauge_local::session::Job::Xray,
-            None,
+            false,
         ),
         Command::Replay { id } => {
             let root = gauge_local::library::app_dir()?;
@@ -475,22 +492,13 @@ fn check_consent(home: &gauge_local::plan::Home, accept: Option<&str>) -> Result
 }
 
 fn run_session(
-    model: Option<String>,
-    layers: Option<u32>,
-    context: u32,
+    opts: gauge_local::plan::Choices,
     accept: Option<&str>,
     job: gauge_local::session::Job,
-    level: Option<gauge_local::checks::Level>,
+    speed_only: bool,
 ) -> Result<Value> {
     use gauge_local::session::{Controller, Offer, Stage};
     let root = gauge_local::library::app_dir()?;
-    let opts = gauge_local::plan::Choices {
-        level: level.unwrap_or_default(),
-        selected: model,
-        layers,
-        context,
-        ..Default::default()
-    };
     let (home, _) = gauge_local::plan::build(&root, &opts)?;
     let offer = Offer::from_home(&home, job);
     offer.check(&home)?;
@@ -498,7 +506,7 @@ fn run_session(
     let controller = Controller::default();
     controller.start(
         root,
-        if level.is_none() {
+        if speed_only {
             offer.speed_only()
         } else {
             offer

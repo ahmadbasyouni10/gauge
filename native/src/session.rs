@@ -8,7 +8,8 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::{
-    Artifact, check_file_in, ensure_file_in, ensure_runtime, validate_runtime_cancellable,
+    Artifact, RuntimeConflict, check_file_in, ensure_engine, ensure_file_in,
+    validate_runtime_cancellable,
 };
 use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,8 @@ pub struct Offer {
     layers: u32,
     threads: u32,
     runtime: String,
+    #[serde(default)]
+    alternate_engine: bool,
     model_bytes: u64,
     runtime_bytes: u64,
     disk_needed: u64,
@@ -80,6 +83,7 @@ impl Offer {
             layers: s.layers,
             threads: s.threads,
             runtime: s.runtime_id.clone(),
+            alternate_engine: s.alternate_engine,
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
             disk_needed: s.disk_needed,
@@ -146,12 +150,14 @@ impl Offer {
                 && h.choices.level == self.choices.level
                 && h.choices.priority == self.choices.priority
                 && h.choices.reserve == self.choices.reserve
+                && h.choices.repair_engine == self.choices.repair_engine
                 && s.model.identity() == self.identity
                 && s.backend == self.backend
                 && s.gpu == self.gpu
                 && s.layers == self.layers
                 && s.threads == self.threads
                 && s.runtime_id == self.runtime
+                && s.alternate_engine == self.alternate_engine
                 && s.model_bytes <= self.model_bytes
                 && s.disk_needed <= self.disk_needed
                 && s.local_copy_bytes <= self.local_copy_bytes
@@ -168,6 +174,9 @@ impl Offer {
         if let Some(block) = s.blocked.as_deref() {
             if block == "modelCopy" {
                 return Err(crate::library::ModelMismatch.into());
+            }
+            if block == "runtimeCopy" {
+                return Err(RuntimeConflict.into());
             }
             if let Some(package) = plan::linux_package(block) {
                 bail!("Missing {block}. On Ubuntu, install {package} and check again.");
@@ -223,6 +232,7 @@ impl Stage {
 pub enum Interruption {
     Game,
     ModelCopy,
+    RuntimeCopy,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -326,6 +336,8 @@ impl Progress {
                 s.stage = Stage::Failed;
                 if e.is::<crate::library::ModelMismatch>() {
                     s.interruption = Some(Interruption::ModelCopy);
+                } else if e.is::<RuntimeConflict>() {
+                    s.interruption = Some(Interruption::RuntimeCopy);
                 }
                 s.retry_download =
                     s.job == Some(Job::Test) && e.is::<gauge_acquire::TransferError>();
@@ -460,14 +472,27 @@ fn engine(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result
             plan::bundled::validate(s, &path, cancel)
                 .context("The CPU engine failed verification. Reinstall Gauge before retrying.")?;
         } else {
-            validate_runtime_cancellable(&path, &s.backend, cancel).context(
-                "The local runtime failed verification. Check the original installation.",
-            )?;
+            validate_runtime_cancellable(&path, &s.backend, cancel)
+                .context(RuntimeConflict)
+                .context(
+                    "The engine failed verification. Review a separate copy before testing.",
+                )?;
         }
         Ok(path)
     } else {
-        ensure_runtime(&lib.root, &s.backend, cancel, &|done, total| {
-            p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
+        ensure_engine(
+            &lib.root,
+            &s.backend,
+            s.alternate_engine,
+            cancel,
+            &|done, total| p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64)),
+        )
+        .map_err(|error| {
+            if error.is::<gauge_acquire::ExistingFileMismatch>() {
+                error.context(RuntimeConflict)
+            } else {
+                error
+            }
         })
     }
 }
@@ -845,11 +870,26 @@ mod tests {
         p.finish(Err(anyhow::anyhow!(gauge_acquire::ExistingFileMismatch)));
         assert!(p.lock().interruption.is_none());
         let p = Progress::default();
+        p.finish(Err(anyhow::anyhow!(RuntimeConflict)));
+        assert_eq!(p.lock().interruption, Some(Interruption::RuntimeCopy));
+        let p = Progress::default();
         p.lock().job = Some(Job::Test);
         p.finish(Err(anyhow::anyhow!(gauge_acquire::ExistingFileMismatch)
             .context(crate::library::ModelMismatch)));
         assert_eq!(p.lock().interruption, Some(Interruption::ModelCopy));
         assert!(!p.lock().retry_download);
+    }
+
+    #[test]
+    fn an_engine_repair_requires_a_new_quote_even_at_the_same_price() {
+        let mut home = fixture();
+        let original = Offer::from_home(&home, Job::Test);
+        home.choices.repair_engine = true;
+        assert!(original.check(&home).is_err());
+        home.choices.repair_engine = false;
+        home.setup.alternate_engine = !home.setup.alternate_engine;
+        assert!(original.check(&home).is_err());
+        Offer::from_home(&home, Job::Test).check(&home).unwrap();
     }
 
     #[test]

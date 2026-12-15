@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{Result, ensure};
 #[cfg(test)]
 use gauge_acquire::runtime_plan;
-use gauge_acquire::{planned_file_bytes, resolve_runtime};
+use gauge_acquire::{planned_file_bytes, resolve_engine};
 use gauge_sensors::{Gpu, Machine};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -56,6 +56,7 @@ pub struct Choices {
     pub context: u32,
     pub selected: Option<String>,
     pub layers: Option<u32>,
+    pub repair_engine: bool,
 }
 
 impl Default for Choices {
@@ -67,6 +68,7 @@ impl Default for Choices {
             context: 4096,
             selected: None,
             layers: None,
+            repair_engine: false,
         }
     }
 }
@@ -94,6 +96,10 @@ impl Choices {
             );
         } else {
             ensure!(
+                !self.repair_engine,
+                "Choose a model before reviewing a separate engine."
+            );
+            ensure!(
                 self.layers.is_none(),
                 "Choose the model before setting layers."
             );
@@ -115,11 +121,14 @@ pub struct Setup {
     pub cache: String,
     pub installed: bool,
     pub model_bytes: u64,
+    /// Full or partial managed file bytes already on disk, pending verification.
+    pub resumable_bytes: u64,
     /// Temporary local staging for noncanonical split files. Never network bytes.
     pub local_copy_bytes: u64,
     pub runtime_bytes: u64,
     pub runtime_id: String,
     pub bundled_cpu: bool,
+    pub alternate_engine: bool,
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
@@ -196,16 +205,18 @@ pub fn adapter(machine: &Machine) -> Option<&Gpu> {
 
 struct Runtime {
     id: String,
+    alternate: bool,
     transfer: u64,
     space: u64,
     local: Option<PathBuf>,
 }
 
 impl Runtime {
-    fn resolve(lib: &Library, backend: &str) -> Result<Self> {
-        let (spec, local) = resolve_runtime(&lib.root, backend, &lib.locations)?;
+    fn resolve(lib: &Library, backend: &str, fresh: bool) -> Result<Self> {
+        let (spec, local, alternate) = resolve_engine(&lib.root, backend, &lib.locations, fresh)?;
         Ok(Self {
             id: spec.id,
+            alternate,
             transfer: if spec.installed { 0 } else { spec.bytes },
             space: spec.storage_bytes,
             local,
@@ -278,17 +289,26 @@ fn proposals(
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
         setup.local_copy_bytes = lib.local_copy_bytes(model);
+        let fresh = choices.repair_engine && choices.selected.as_ref() == Some(&model.id);
         let runtime = if let Some(package) = windows.bundled.as_ref().filter(|_| setup.bundled_cpu)
         {
-            package.as_ref().map_err(|_| "cpuPackage")
+            if fresh {
+                Err("cpuPackage")
+            } else {
+                package.as_ref().map_err(|_| "cpuPackage")
+            }
         } else {
             runtimes
-                .entry(setup.backend.clone())
-                .or_insert_with(|| Runtime::resolve(lib, &setup.backend))
+                .entry((setup.backend.clone(), fresh))
+                .or_insert_with(|| Runtime::resolve(lib, &setup.backend, fresh))
                 .as_ref()
                 .map_err(|e| {
                     if e.is::<gauge_acquire::RuntimeConflict>() {
-                        "runtimeCopy"
+                        if fresh {
+                            "repairBlocked"
+                        } else {
+                            "runtimeCopy"
+                        }
                     } else {
                         "runtimeUnavailable"
                     }
@@ -296,6 +316,7 @@ fn proposals(
         };
         if let Ok(runtime) = runtime {
             setup.runtime_bytes = runtime.transfer;
+            setup.alternate_engine = runtime.alternate;
             setup.runtime_id.clone_from(&runtime.id);
             setup.local_runtime.clone_from(&runtime.local);
             // A retry can still transfer the whole object if Range is ignored.
@@ -316,6 +337,7 @@ fn proposals(
                     }
                 }
             }
+            setup.resumable_bytes = setup.model_bytes.saturating_sub(model_space);
             setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
             if let Some(name) = linux {
@@ -537,6 +559,8 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         local_copy_bytes: 0,
         runtime_bytes: 0,
         runtime_id: String::new(),
+        resumable_bytes: 0,
+        alternate_engine: false,
         bundled_cpu: false,
         disk_needed: 0,
         gpu_needed,

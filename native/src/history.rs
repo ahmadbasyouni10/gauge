@@ -846,7 +846,7 @@ mod tests {
         );
         drop(db);
         let active = History::open(root.path())?.links()?;
-        assert_eq!(active.models, [first.clone()]);
+        assert_eq!(active.models.as_slice(), std::slice::from_ref(&first));
         assert_eq!(active.runtimes, [first]);
         Ok(())
     }

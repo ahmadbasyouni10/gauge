@@ -23,7 +23,7 @@ pub(crate) struct ModelMismatch;
 impl std::fmt::Display for ModelMismatch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(
-            "This copy failed the file size or published hash check. Gauge kept the file and stopped. \
+            "Gauge couldn’t check this copy against the published hash. It left the file alone. \
              Choose another model folder in Setup details or run gauge link FOLDER.",
         )
     }

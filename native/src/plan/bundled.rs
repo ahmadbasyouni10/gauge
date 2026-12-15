@@ -82,6 +82,7 @@ pub(super) fn runtime() -> Result<Runtime> {
     layout(&dir)?;
     Ok(Runtime {
         id,
+        alternate: false,
         space: 0,
         transfer: 0,
         local: Some(dir),

@@ -63,6 +63,7 @@ fn retry_requires_only_remaining_space_but_keeps_full_consent_and_rechecks_under
     let retry = quote(root, &cat, available)?;
     assert!(!retry.setup.installed);
     assert_eq!(retry.setup.disk_needed, fixed + 20);
+    assert_eq!(retry.setup.resumable_bytes, 108);
     assert_eq!(retry.setup.blocked, None);
     let offer = Offer::from_home(&retry, Job::Test);
     let consent = serde_json::to_value(&offer)?;
@@ -110,6 +111,7 @@ fn retry_requires_only_remaining_space_but_keeps_full_consent_and_rechecks_under
     let complete = quote(root, &cat, Some(fixed))?;
     assert!(complete.setup.installed);
     assert_eq!(complete.setup.model_bytes, 0);
+    assert_eq!(complete.setup.resumable_bytes, 0);
     assert_eq!(complete.setup.disk_needed, fixed);
     Ok(())
 }

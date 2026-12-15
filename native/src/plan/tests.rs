@@ -334,6 +334,7 @@ fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
     ];
     win.bundled = Some(Ok(Runtime {
         id: "static-fixture".into(),
+        alternate: false,
         transfer: 0,
         space: 0,
         local: Some(dir.path().join("cpu")),
@@ -1137,9 +1138,32 @@ fn an_occupied_runtime_folder_cannot_authorize_a_replacement_download() {
     std::fs::create_dir_all(&conflicting).unwrap();
     std::fs::write(conflicting.join("other"), b"leave it alone").unwrap();
     let lib = Library::from_dirs(dir.path(), vec![], &[], &cat);
-    let h = choose(machine(32, 24), &cat, &lib, vec![], &Choices::default()).unwrap();
+    let mut host = machine(32, 24);
+    // Model the same host across all three quotes. Native system libraries
+    // belong to the separate dependency checks, not this folder fixture.
+    host.platform = "fixture".into();
+    let quote = |choices: &Choices| choose(host.clone(), &cat, &lib, vec![], choices).unwrap();
+    let h = quote(&Choices::default());
     assert_eq!(h.setup.blocked.as_deref(), Some("runtimeCopy"));
     assert_eq!(h.fits, 0);
+    let recovery = Choices {
+        repair_engine: true,
+        selected: Some(h.setup.model.id.clone()),
+        ..Default::default()
+    };
+    let reviewed = quote(&recovery);
+    assert_eq!(reviewed.setup.blocked, None);
+    assert_eq!(reviewed.fits, 1);
+    assert_eq!(reviewed.setup.runtime_bytes, cpu.bytes);
+    assert!(reviewed.setup.alternate_engine);
+    assert!(!dir.path().join("repair").exists());
+    std::fs::write(dir.path().join("repair"), b"occupied").unwrap();
+    let obstructed = quote(&recovery);
+    assert_eq!(obstructed.setup.blocked.as_deref(), Some("repairBlocked"));
+    assert_eq!(
+        std::fs::read(dir.path().join("repair")).unwrap(),
+        b"occupied"
+    );
     assert_eq!(
         std::fs::read(conflicting.join("other")).unwrap(),
         b"leave it alone"
