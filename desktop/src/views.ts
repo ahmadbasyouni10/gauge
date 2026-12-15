@@ -261,7 +261,7 @@ export function recommendation(h: Home, repeat?:string): string {
     <div>
       ${purpose(h)}
       ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
-        failedHere?.id ?? (measuredChat && explanation === measuredChat ? proof?.id : undefined))}
+        failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}
       ${local ? existingCopy(local) : ''}
       ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}
     </div>
