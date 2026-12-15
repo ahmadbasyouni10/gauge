@@ -40,9 +40,86 @@ fn planning_and_pre_cancel_make_no_changes() -> Result<()> {
     let root = temp.path().join("empty");
     let plan = runtime_plan(&root, "cpu")?;
     assert!(!plan.installed);
+    assert_eq!(plan.storage_bytes, runtime_storage_bytes("cpu")?);
     assert!(plan.bytes < runtime_storage_bytes("cpu")?);
     assert!(ensure_runtime(&root, "cpu", &AtomicBool::new(true), &|_, _| panic!()).is_err());
     assert!(!root.exists());
+    Ok(())
+}
+
+#[test]
+fn pinned_cache_only_reduces_space_for_the_matching_release() -> Result<()> {
+    let temp = tempdir()?;
+    let root = temp.path();
+    let cache = root.join("runtimes/.downloads");
+    fs::create_dir_all(&cache)?;
+    let bundle = select(OS, ARCH, "cpu")?;
+    let pin = &bundle.archives[0];
+    let partial = format!(".gauge-{}.part", pin.sha256);
+    let fresh = runtime_storage_bytes("cpu")?;
+    fs::write(root.join(&partial), b"abc")?;
+    assert_eq!(runtime_plan(root, "cpu")?.storage_bytes, fresh);
+    fs::write(cache.join(&partial), b"abc")?;
+    let plan = runtime_plan(root, "cpu")?;
+    assert_eq!(plan.storage_bytes, fresh - 3);
+    assert_eq!(plan.bytes, bundle.bytes());
+    fs::write(cache.join(pin.name), b"conflict")?;
+    assert_eq!(runtime_plan(root, "cpu")?.storage_bytes, fresh);
+    assert_eq!(fs::read(cache.join(&partial))?, b"abc");
+    Ok(())
+}
+
+#[test]
+fn two_archives_keep_the_expansion_allowance_and_count_each_prefix_once() -> Result<()> {
+    let temp = tempdir()?;
+    let root = temp.path();
+    let cache = root.join("runtimes/.downloads");
+    fs::create_dir_all(&cache)?;
+    let bundle = Bundle {
+        id: "fixture",
+        archives: &[
+            Pin {
+                name: "one.zip",
+                bytes: 3,
+                sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            },
+            Pin {
+                name: "two.zip",
+                bytes: 3,
+                sha256: "cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34",
+            },
+        ],
+        expanded: 100,
+        layout: "",
+        files: "",
+    };
+    let part = |i: usize| cache.join(format!(".gauge-{}.part", bundle.archives[i].sha256));
+    fs::write(cache.join("one.zip"), b"abc")?;
+    fs::write(part(0), b"a")?;
+    fs::write(part(1), b"de")?;
+    assert_eq!(bundle.storage_bytes(root), 101);
+    fs::write(part(1), b"def")?;
+    assert_eq!(bundle.storage_bytes(root), 100);
+    fs::write(part(1), b"oversized")?;
+    assert_eq!(bundle.storage_bytes(root), 103);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_runtime_cache_neither_reduces_space_nor_receives_writes() -> Result<()> {
+    let app = tempdir()?;
+    let root = app.path();
+    let user = tempdir()?;
+    let pin = &select(OS, ARCH, "cpu")?.archives[0];
+    let part = user.path().join(format!(".gauge-{}.part", pin.sha256));
+    fs::write(&part, b"user")?;
+    fs::create_dir(root.join("runtimes"))?;
+    std::os::unix::fs::symlink(user.path(), root.join("runtimes/.downloads"))?;
+    let plan = runtime_plan(root, "cpu")?;
+    assert_eq!(plan.storage_bytes, runtime_storage_bytes("cpu")?);
+    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert_eq!(fs::read(&part)?, b"user");
     Ok(())
 }
 

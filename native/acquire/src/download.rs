@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::{ErrorKind, Read, Seek, SeekFrom, Write},
-    path::Path,
+    path::{Component, Path, PathBuf},
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
@@ -82,6 +82,37 @@ pub(crate) fn linked(meta: &Metadata) -> bool {
     meta.is_symlink()
 }
 
+// Check from the app root down before looking up a child. Missing folders
+// can be created during acquisition but contain no bytes to count now.
+pub(crate) fn check_parent(root: &Path, dest: &Path) -> Result<bool> {
+    const OUTSIDE: &str = "Choose a file inside the storage folder.";
+    let parent = dest
+        .parent()
+        .and_then(|dir| dir.strip_prefix(root).ok())
+        .context(OUTSIDE)?;
+    ensure!(
+        parent
+            .components()
+            .all(|c| matches!(c, Component::Normal(_))),
+        OUTSIDE
+    );
+    let mut dir = root.to_owned();
+    let mut components = parent.components();
+    loop {
+        let Some(meta) = info(&dir)? else {
+            return Ok(false);
+        };
+        ensure!(
+            meta.is_dir() && !linked(&meta),
+            "Choose a storage folder without links."
+        );
+        let Some(component) = components.next() else {
+            return Ok(true);
+        };
+        dir.push(component);
+    }
+}
+
 pub(crate) fn owned_dir(dir: &Path) -> Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -107,18 +138,22 @@ pub(crate) fn check_space(dir: &Path, needed: u64) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn partial(path: &Path) -> Result<File> {
+fn private_file(path: &Path, write: bool) -> Result<File> {
     if let Some(meta) = info(path)? {
         ensure!(meta.is_file() && !linked(&meta), "Unsafe partial download.");
     }
     let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
+    options
+        .read(true)
+        .write(write)
+        .create(write)
+        .truncate(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options
-            .mode(0o600)
-            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+        options.mode(0o600).custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
+        );
     }
     #[cfg(windows)]
     {
@@ -126,8 +161,10 @@ pub(crate) fn partial(path: &Path) -> Result<File> {
         options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
     }
     let file = options.open(path)?;
-    file.try_lock()
-        .context("This download is already in use.")?;
+    if write {
+        file.try_lock()
+            .context("This download is already in use.")?;
+    }
     let meta = file.metadata()?;
     #[cfg(unix)]
     let links = std::os::unix::fs::MetadataExt::nlink(&meta);
@@ -138,6 +175,72 @@ pub(crate) fn partial(path: &Path) -> Result<File> {
         "Unsafe partial download."
     );
     Ok(file)
+}
+
+pub(crate) fn partial(path: &Path) -> Result<File> {
+    private_file(path, true)
+}
+
+fn target<'a>(dest: &'a Path, total: u64, sha256: &str) -> Result<(&'a Path, String)> {
+    let digest = sha256.to_ascii_lowercase();
+    ensure!(
+        total > 0 && digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit()),
+        "The catalog needs a valid file size and SHA-256."
+    );
+    let parent = dest.parent().context("Choose a file destination.")?;
+    let name = dest
+        .file_name()
+        .context("Choose a file name.")?
+        .to_string_lossy();
+    ensure!(
+        !name.to_ascii_lowercase().starts_with(".gauge-") && !name.contains(':'),
+        "Choose a different file name."
+    );
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    Ok((parent, digest))
+}
+
+fn part_path(parent: &Path, digest: &str) -> PathBuf {
+    parent.join(format!(".gauge-{digest}.part"))
+}
+
+/// Additional bytes on disk, never a transfer limit or proof of integrity.
+/// Only one file can count. A conflicting destination prevents resumption.
+pub fn file_storage_bytes(root: &Path, dest: &Path, total: u64, sha256: &str) -> u64 {
+    let existing = || -> Option<u64> {
+        let (parent, digest) = target(dest, total, sha256).ok()?;
+        if !check_parent(root, dest).ok()? {
+            return None;
+        }
+        if info(dest).ok()?.is_some() {
+            let len = private_file(dest, false).ok()?.metadata().ok()?.len();
+            return (len == total).then_some(len);
+        }
+        let part = part_path(parent, &digest);
+        let file = private_file(&part, false).ok()?;
+        file.try_lock_shared().ok()?;
+        let meta = file.metadata().ok()?;
+        (!meta.permissions().readonly() && meta.len() <= total).then_some(meta.len())
+    };
+    total - existing().unwrap_or(0)
+}
+
+/// Acquire inside the app root. Refuse links in intermediate directories,
+/// including a redirected models folder above a per-model destination.
+pub fn ensure_file_in(
+    root: &Path,
+    artifact: &Artifact,
+    dest: &Path,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64, u64),
+) -> Result<()> {
+    check_cancel(cancel)?;
+    check_parent(root, dest)?;
+    ensure_file(artifact, dest, cancel, progress)
 }
 
 /// Verify an existing file or fetch it into private storage. Existing destination
@@ -162,35 +265,17 @@ fn download(
 ) -> Result<()> {
     check_cancel(cancel)?;
     let total = artifact.bytes;
-    let digest = artifact.sha256.to_ascii_lowercase();
-    ensure!(
-        total > 0 && digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit()),
-        "The catalog needs a valid file size and SHA-256."
-    );
+    let (parent, digest) = target(dest, total, &artifact.sha256)?;
     http::source(&artifact.url)?;
-    let parent = dest.parent().context("Choose a file destination.")?;
-    let parent = if parent.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        parent
-    };
-    let name = dest
-        .file_name()
-        .context("Choose a file name.")?
-        .to_string_lossy();
-    ensure!(
-        !name.to_ascii_lowercase().starts_with(".gauge-") && !name.contains(':'),
-        "Choose a different file name."
-    );
     owned_dir(parent)?;
-    let part = parent.join(format!(".gauge-{digest}.part"));
+    let part = part_path(parent, &digest);
     if let Some(meta) = info(dest)? {
         ensure!(
             meta.is_file()
                 && !linked(&meta)
                 && meta.len() == total
                 && hash_file(dest, cancel, progress)? == digest,
-            "The existing file doesn't match the catalog. Choose a different destination."
+            crate::ExistingFileMismatch
         );
         return Ok(());
     }
@@ -210,6 +295,8 @@ fn download(
         if start == 0 && done != 0 {
             // A server that ignored Range sent the complete object.
             file.set_len(0)?;
+            // A sparse or compressed prefix may free fewer bytes than its length.
+            check_space(parent, total)?;
             done = 0;
             progress(0, total);
         }

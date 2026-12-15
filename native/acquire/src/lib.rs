@@ -1,6 +1,6 @@
 //! Verified, resumable downloads and offline validation of pinned llama.cpp releases.
 //!
-//! Planning never opens a network connection. Only call the two ensure functions
+//! Planning never opens a network connection. Only call the ensure functions
 //! after showing transfer costs and obtaining consent. Use an app-owned root.
 
 mod download;
@@ -9,7 +9,7 @@ mod http;
 mod pins;
 mod runtime;
 
-pub use download::{ensure_file, hash_file};
+pub use download::{ensure_file, ensure_file_in, file_storage_bytes, hash_file};
 pub use http::repository_data;
 pub use runtime::{
     ensure_runtime, runtime_candidate, runtime_id, runtime_plan, runtime_storage_bytes,
@@ -46,6 +46,19 @@ impl std::fmt::Display for TransferError {
 
 impl std::error::Error for TransferError {}
 
+/// A conflicting destination must stay intact. Another transfer to the
+/// same location cannot repair it.
+#[derive(Debug)]
+pub struct ExistingFileMismatch;
+
+impl std::fmt::Display for ExistingFileMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The existing file doesn't match the catalog. Choose a different destination.")
+    }
+}
+
+impl std::error::Error for ExistingFileMismatch {}
+
 #[derive(Clone, Debug)]
 pub struct Artifact {
     pub url: String,
@@ -58,6 +71,8 @@ pub struct RuntimePlan {
     pub id: String,
     /// Compressed size of the complete release, including CUDA libraries.
     pub bytes: u64,
+    /// Additional disk space for archives and extraction, before the reserve.
+    pub storage_bytes: u64,
     /// A fast layout check. Always use ensure_runtime before running a binary.
     pub installed: bool,
 }

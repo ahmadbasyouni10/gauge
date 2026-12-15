@@ -1,7 +1,7 @@
 use crate::{
     Artifact, Bundle, Pin, RuntimePlan, check_cancel,
-    download::{check_space, hash, info, linked, owned_dir, partial},
-    ensure_file, extract,
+    download::{check_parent, check_space, hash, info, linked, owned_dir, partial},
+    ensure_file_in, extract, file_storage_bytes,
     pins::BUNDLES,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -29,6 +29,16 @@ impl Pin {
 impl Bundle {
     fn bytes(&self) -> u64 {
         self.archives.iter().map(|p| p.bytes).sum()
+    }
+
+    fn storage_bytes(&self, root: &Path) -> u64 {
+        let cache = root.join("runtimes").join(".downloads");
+        self.expanded
+            + self
+                .archives
+                .iter()
+                .map(|pin| file_storage_bytes(root, &cache.join(pin.name), pin.bytes, pin.sha256))
+                .sum::<u64>()
     }
 }
 
@@ -65,10 +75,16 @@ pub fn runtime_id(backend: &str) -> Result<&'static str> {
 pub fn runtime_plan(root: &Path, backend: &str) -> Result<RuntimePlan> {
     let bundle = select(OS, ARCH, backend)?;
     let dir = root.join("runtimes").join(bundle.id);
+    let installed = check_parent(root, &dir)? && inspect(bundle, &dir, false, None).is_ok();
     Ok(RuntimePlan {
         id: bundle.id.to_owned(),
         bytes: bundle.bytes(),
-        installed: inspect(bundle, &dir, false, None).is_ok(),
+        storage_bytes: if installed {
+            0
+        } else {
+            bundle.storage_bytes(root)
+        },
+        installed,
     })
 }
 
@@ -224,27 +240,19 @@ fn install(
     }
     let cache = runtimes.join(".downloads");
     owned_dir(&cache)?;
-    let mut needed = bundle.expanded;
+    check_space(&runtimes, bundle.storage_bytes(root))?;
     let mut archives = Vec::new();
     let mut created = Vec::new();
+    let mut done = 0;
     for pin in bundle.archives {
         let path = cache.join(pin.name);
         if info(&path)?.is_none() {
-            let part = cache.join(format!(".gauge-{}.part", pin.sha256));
-            let have = info(&part)?
-                .filter(|m| m.is_file() && !linked(m))
-                .map_or(0, |m| m.len());
-            needed += pin.bytes.saturating_sub(have);
             created.push(path.clone());
         }
-        archives.push(path);
-    }
-    check_space(&runtimes, needed)?;
-    let mut done = 0;
-    for (pin, path) in bundle.archives.iter().zip(&archives) {
-        ensure_file(&pin.artifact(), path, cancel, &|n, _| {
+        ensure_file_in(root, &pin.artifact(), &path, cancel, &|n, _| {
             progress(done + n, total)
         })?;
+        archives.push(path);
         done += pin.bytes;
     }
     check_space(&runtimes, bundle.expanded)?;

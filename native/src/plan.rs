@@ -5,7 +5,7 @@ use crate::{
     library::Library,
 };
 use anyhow::{Result, ensure};
-use gauge_acquire::{runtime_candidate, runtime_plan, runtime_storage_bytes};
+use gauge_acquire::{file_storage_bytes, runtime_candidate, runtime_plan};
 use gauge_sensors::{Gpu, Machine};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -27,6 +27,8 @@ pub use bundled::check_cpu_package_if_requested;
 pub use prerequisites::linux_package;
 pub use projection::Projection;
 pub use simulation::simulate;
+#[cfg(test)]
+mod retry;
 #[cfg(test)]
 mod tests;
 
@@ -221,11 +223,7 @@ impl Runtime {
         Ok(Self {
             id: spec.id,
             transfer: if have { 0 } else { spec.bytes },
-            space: if have {
-                0
-            } else {
-                runtime_storage_bytes(backend)?
-            },
+            space: if have { 0 } else { spec.storage_bytes },
             local,
         })
     }
@@ -308,8 +306,21 @@ fn proposals(
             setup.runtime_bytes = runtime.transfer;
             setup.runtime_id.clone_from(&runtime.id);
             setup.local_runtime.clone_from(&runtime.local);
-            setup.disk_needed =
-                setup.model_bytes + setup.local_copy_bytes + runtime.space + 64 * MIB;
+            // A retry can still transfer the whole object if Range is ignored.
+            // Recompute only disk use, including when rebuilding under the lease.
+            let model_space = if setup.installed {
+                0
+            } else {
+                model
+                    .files
+                    .iter()
+                    .zip(lib.paths(model))
+                    .map(|(part, path)| {
+                        file_storage_bytes(&lib.root, &path, part.bytes, &part.sha256)
+                    })
+                    .sum::<u64>()
+            };
+            setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
             if let Some(name) = linux {
                 // Explicit mapped-expert runs can override memory limits.
