@@ -1,6 +1,8 @@
 import { esc, findGpu, memorySize, number, rate, size, time } from './format.js'
 import { icon } from './icons.js'
 import { grades } from './results.js'
+import { rigView } from './rigs.js'
+import type { Run } from './types.js'
 import { tests } from './prediction.js'
 import { age, day, days, list, pairs, purpose, purposes, sections, status, toolList, trend, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
@@ -11,6 +13,7 @@ const about = {
   benchmark: 'See which questions each benchmark asks. Published scores don’t grade your file.',
 }
 function why(data: Index, f: Filters) {
+  if (f.section === 'rigs') return ''
   const models = f.section === 'models'
   if (f.view === 'hot') {
     const {through,since} = data.trends
@@ -162,21 +165,21 @@ export function entries(data: Index, f: Filters) {
   return items.join('') || empty(data,f)
 }
 
-export function catalogView(data: Index, f: Filters) {
+export function catalogView(data: Index, f: Filters, history: Run[]) {
   const models = f.section === 'models'
   const task = models && (f.view==='personal' || f.view==='top')
   const study = task && f.job==='code' ? data.coding?.report.study : null
   const noRepairs = study && !list(data,{...f,search:''}).length
   const measured = data.rows.filter(r=>r.setup.last||r.answer).length
   const fits = data.rows.filter(r=>!r.setup.blocked).length
-  const date = models ? data.catalogDate : data.directory.asOf
+  const date = f.section==='rigs' ? data.rigs.asOf : models ? data.catalogDate : data.directory.asOf
   const stamp = age(date)>30*days ? 'Older index' : 'Index'
   const label = models ? 'Find a model' : 'Find a '+f.section
   const select = `<select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || data.coding).map(([key,v])=>
       `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>`
   const modes = models ? views : { all:'All '+sections[f.section].toLowerCase(), hot:'Hot' }
-  return `<section class="catalog">
+  const heading = `<section class="catalog">
     <div class="catalog-menu">
       <h1>Explore</h1>
       <div role="group" aria-label="Explore by" class="catalog-sections">
@@ -188,7 +191,9 @@ export function catalogView(data: Index, f: Filters) {
       <div class="catalog-head"><h2>${sections[f.section]}</h2>
         <select aria-label="Explore by" data-filter="section">
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
-        </select>
+        </select>`
+  if (f.section === 'rigs') return `${heading}${rigView(data,history)}</div></section>`
+  return `${heading}
         <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${label}" value="${esc(f.search)}"></label>
       </div>
       <div class="catalog-controls">

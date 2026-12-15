@@ -4,7 +4,8 @@ import { catalogView, entries } from './explore-view.js'
 import { eligible, matches, purpose, purposes, reviewLevel, type Browse, type Entry, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
 import { esc } from './format.js'
-import type { Choices } from './types.js'
+import { previewSheet, reportSheet } from './rigs.js'
+import type { Choices, Run } from './types.js'
 
 type Pick = (choices: Choices, entry: Entry) => void
 type Mode = 'read' | 'refresh'
@@ -19,7 +20,7 @@ export class Explorer {
   private message = ''
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, private defaults: Choices,
-    private choose: Pick, private compare: () => void) {
+    private history: Run[], private choose: Pick, private compare: () => void) {
     const signal = this.lifetime.signal
     document.addEventListener('click',e => this.click(e),{signal})
     root.addEventListener('input', e => this.search(e),{signal})
@@ -123,7 +124,7 @@ export class Explorer {
 
   private render(focus?: string) {
     if (!this.data) return
-    this.root.innerHTML = catalogView(this.data,this.filters)
+    this.root.innerHTML = catalogView(this.data,this.filters,this.history)
     if (this.sheet.open) return
     if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
     else this.root.focus({preventScroll:true})
@@ -164,6 +165,8 @@ export class Explorer {
     if (!data) return
     const f = this.filters
     switch (index) {
+      case 'report': reportSheet(data,Number(id)); return
+      case 'preview': previewSheet(data,this.history,this.sheet); return
       case 'section':
         f.section = id as Section
         f.search = ''

@@ -1,10 +1,9 @@
 import { keyFor, repository } from '../web/library.mjs'
+import { providerSession } from './provider-session.mjs'
 
 const maxBytes = 256 * 1024
 const minute = 60_000
-const cache = new Map()
-const pending = new Map()
-const cooldown = new Map()
+const dashboard = providerSession()
 
 const failure = (error) => ({ revision: null, updated: null, error })
 
@@ -43,7 +42,7 @@ async function metadata(response, { kind, id }) {
   return { revision, updated, error: null }
 }
 
-function backoff(host, headers) {
+function backoff(cooldown, host, headers) {
   const now = Date.now()
   const value = headers.get('retry-after')
   const retry = value && /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value)
@@ -53,15 +52,15 @@ function backoff(host, headers) {
   cooldown.set(host, Math.max(capped, cooldown.get(host) ?? 0))
 }
 
-function limited(host) {
+function limited(cooldown, host) {
   const seconds = Math.max(1, Math.ceil((cooldown.get(host) - Date.now()) / 1000))
   return failure(`Rate limit reached. Retry in ${seconds}s.`)
 }
 
-async function request(url, row) {
+async function request(url, row, { cooldown, send = fetch }) {
   const signal = AbortSignal.timeout(4500)
   try {
-    const response = await fetch(url, {
+    const response = await send(url, {
       signal,
       credentials: 'omit',
       redirect: 'error',
@@ -73,10 +72,10 @@ async function request(url, row) {
     const blocked =
       status === 429 ||
       (status === 403 && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0'))
-    if (blocked || headers.get('x-ratelimit-remaining') === '0') backoff(url.host, headers)
+    if (blocked || headers.get('x-ratelimit-remaining') === '0') backoff(cooldown, url.host, headers)
     if (!response.ok) {
       await response.body?.cancel()
-      if (blocked) return limited(url.host)
+      if (blocked) return limited(cooldown, url.host)
       return failure(`Repository unavailable (HTTP ${status}).`)
     }
     const result = await metadata(response, row)
@@ -87,16 +86,17 @@ async function request(url, row) {
   }
 }
 
-function lookup(row) {
+function lookup(row, session) {
+  const { cache, pending, cooldown } = session
   const key = keyFor(row)
   const entry = cache.get(key)
   const age = entry ? Date.now() - entry.time : Infinity
   if (age >= 0 && age < minute) return entry.result
   if (pending.has(key)) return pending.get(key)
   const url = endpoint(row)
-  if (cooldown.get(url.host) > Date.now()) return limited(url.host)
+  if (cooldown.get(url.host) > Date.now()) return limited(cooldown, url.host)
   if (pending.size >= 4) return failure('Several checks are running. Retry in a few seconds.')
-  const job = request(url, row)
+  const job = request(url, row, session)
     .then((result) => {
       if (!result.error) {
         cache.delete(key)
@@ -110,7 +110,7 @@ function lookup(row) {
   return job
 }
 
-export async function checkRevisions(input) {
+export async function checkRevisions(input, { session = dashboard } = {}) {
   const items = input?.items
   if (!Array.isArray(items) || !items.length || items.length > 5)
     throw Error('Choose one to five repositories.')
@@ -120,7 +120,7 @@ export async function checkRevisions(input) {
   // Two workers share one iterator. Preserve the original labels and order for the UI.
   const jobs = unique.entries()
   async function worker() {
-    for (const [key, row] of jobs) results.set(key, await lookup(row))
+    for (const [key, row] of jobs) results.set(key, await lookup(row, session))
   }
   await Promise.all([worker(), worker()])
   return {

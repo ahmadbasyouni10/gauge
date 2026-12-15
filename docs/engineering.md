@@ -2,7 +2,13 @@
 
 Which model and coding client can finish a representative change while your normal apps stay open? Record the edits, tests passed, elapsed time and memory use so you can repeat the comparison after an upgrade.
 
-## Follow one edit
+## Start with the current study
+
+In the [15 December Windows study](research/paired-results.md), Qwen4 35B A3B with OpenCode solved three of five repairs twice. It failed the other two both times. No pair passed the unattended gate. Compare that with the [separate Linux study](research/linux-repairs.md) before transferring a recommendation between systems.
+
+The [desktop study](../coding/README.md) reads matching local receipts. The [walkthrough](../Inside-Will-It-Cook.html#coding/0) shows how the file, tool and driver must line up before a recommendation can appear. The original browser study below used an earlier suite. Its call counts, results and controls refer to that study alone.
+
+## Follow one edit in the 13 December study
 
 1. Read [the timeline bug](../coding/tasks/intervals/task.json) and [its existing code](../coding/tasks/intervals/fixture/ranges.mjs). Predict what happens when a short meeting fits inside a longer one. In the Gauge directory, run `node --test coding/tasks/intervals/fixture/public.mjs`. Two failures are intentional.
 2. Read [the clients](../coding/client.mjs). A coding harness chooses what the model sees and how its reply changes files. Aider receives the files up front and requests complete replacements. OpenCode can request reads and edits. Neither gets a test-and-retry loop here. A tool call costs input, output and time, even if it makes no edit.
@@ -11,7 +17,7 @@ Which model and coding client can finish a representative change while your norm
 
 ## Connect the right client
 
-### Interpreting this workstation
+### Interpreting the earlier measurements
 
 Both clients used one llama.cpp server slot on Windows, CUDA and local WSL2 workspaces. The 9B model fit on the GPU. The larger MoE put 29 layers of experts on the CPU. The Qwen4 runtime logged 30 unused tensors in block 40, including next-token prediction tensors. We measured the loaded configuration and did not validate its logits against a reference implementation. Model family, quantization and placement change together. Treat this as an end-to-end recommendation for these files and this build.
 
@@ -21,7 +27,7 @@ The report limits client permissions to file operations. It cannot establish whi
 
 ### Client versions
 
-Check `opencode --version` and `aider --version` inside the environment where you installed them. On this Windows setup, 9B chat uses `http://127.0.0.1:8080/v1` with ID `local-qwen`. The [35B launcher](../qwen4/README.md) uses port 8081 and ID `local-qwen4`. Verify the running ID with `curl.exe http://127.0.0.1:8080/v1/models`, adjusting the port. The benchmark uses its own local bridge and separate settings. A WSL shell may have a different loopback interface.
+Check `opencode --version` and `aider --version` inside the environment where you installed them. The legacy Windows launchers used `http://127.0.0.1:8080/v1` with ID `local-qwen` and [port 8081](../qwen4/README.md) with ID `local-qwen4`. Verify the running ID with `curl.exe http://127.0.0.1:8080/v1/models`, adjusting the port. The desktop app manages its own server. A WSL shell may have a different loopback interface.
 
 | Client | What to check |
 |---|---|

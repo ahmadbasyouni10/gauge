@@ -20,6 +20,7 @@ fn file(url: &str) -> Result<String> {
         "models.json" => include_str!("../../data/models.json").to_owned(),
         "families.json" => include_str!("../../data/families.json").to_owned(),
         "directory.json" => include_str!("../../data/directory.json").to_owned(),
+        "rigs.json" => include_str!("../../data/rigs.json").to_owned(),
         "activity.json" => samples().to_string(),
         "main" => head(1),
         _ => anyhow::bail!("Unexpected request"),
@@ -53,6 +54,7 @@ fn cancelling_while_another_writer_holds_sqlite_preserves_the_previous_copy() ->
     let stop = AtomicBool::new(false);
     update(&db, &stop, |url, _| file(url))?;
     let saved = db.read_index(CACHE)?.unwrap();
+    let rigs = db.read_index(crate::rigs::CACHE)?.unwrap();
     let writer = rusqlite::Connection::open(dir.path().join("gauge.sqlite3"))?;
     writer.execute_batch("BEGIN IMMEDIATE")?;
     thread::scope(|scope| -> Result<()> {
@@ -64,7 +66,7 @@ fn cancelling_while_another_writer_holds_sqlite_preserves_the_previous_copy() ->
                 if url == MAIN {
                     return Ok(head(2));
                 }
-                if url.ends_with("activity.json") {
+                if url.ends_with("rigs.json") {
                     last_get.send(())?;
                 }
                 file(url)
@@ -82,6 +84,10 @@ fn cancelling_while_another_writer_holds_sqlite_preserves_the_previous_copy() ->
         Ok(())
     })?;
     assert_eq!(History::open(dir.path())?.read_index(CACHE)?, Some(saved));
+    assert_eq!(
+        History::open(dir.path())?.read_index(crate::rigs::CACHE)?,
+        Some(rigs)
+    );
     Ok(())
 }
 
@@ -100,7 +106,8 @@ fn follow_the_commit_not_the_branch_and_reuse_checked_files() {
         file(url)
     })
     .unwrap();
-    assert_eq!(count.get(), 5);
+    assert_eq!(count.get(), 6);
+    assert!(db.read_index(crate::rigs::CACHE).unwrap().is_some());
     assert!(saved.cache.activity_current);
     let second = History::open(dir.path()).unwrap();
     let local = current(&second).unwrap();

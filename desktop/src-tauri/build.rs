@@ -5,6 +5,7 @@ fn main() {
         "reserve_refresh",
         "cancel_refresh",
         "open_source",
+        "preview_rig",
         "sample",
         "start",
         "status",

@@ -11,6 +11,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. "$PSScriptRoot\test-path.ps1"
 if ($DownloadTest -and -not $Launch) { throw 'A CPU trial requires the installed application launch check.' }
 $Installer = (Get-Item -LiteralPath $Installer).FullName
 $DesktopExe = (Get-Item -LiteralPath $DesktopExe).FullName
@@ -33,7 +34,9 @@ $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.g
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Gauge.lnk'
 
 function Invoke-GaugeSetupTest([string]$File, [string]$Arguments, [int]$Expected = 0) {
-    $process = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru -Wait -WindowStyle Hidden
+    $process = Invoke-GaugeSystemPath {
+        Start-Process -FilePath $File -ArgumentList $Arguments -PassThru -Wait -WindowStyle Hidden
+    }
     if ($process.ExitCode -ne $Expected) {
         throw "Expected exit $Expected from $([IO.Path]::GetFileName($File)), got $($process.ExitCode)."
     }

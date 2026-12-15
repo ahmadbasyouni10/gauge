@@ -89,7 +89,7 @@ fn repo(value: &str) -> bool {
         })
 }
 
-fn date(value: &str) -> Result<OffsetDateTime> {
+pub(crate) fn date(value: &str) -> Result<OffsetDateTime> {
     let result = OffsetDateTime::parse(value, &Rfc3339)?;
     ensure!(
         result.year() >= 2000 && result.offset().is_utc(),

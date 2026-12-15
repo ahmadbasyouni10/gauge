@@ -1,0 +1,19 @@
+name: Share a Gauge result
+description: Offer one local chat test for review in Rigs like yours.
+title: Gauge chat test for Rigs
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Anyone can see your GitHub account, issue activity and report, even if we decline it. Only share your own result if it can be copied into Gauge’s public dataset and distributed with the app.
+
+        In **Explore → Rigs like yours → Preview my result**, read the full report, then choose **Copy report**. Leave the title unchanged. [How review and removal work](https://github.com/ahmadbasyouni10/gauge/blob/main/docs/rigs.md).
+  - type: textarea
+    id: report
+    attributes:
+      label: Gauge report
+      description: |
+        Paste only the unchanged JSON preview. No extra text, files, screenshots, logs or chat history. Stop if you see a username, hostname, serial number, path, key or other identifying detail.
+      render: json
+    validations:
+      required: true

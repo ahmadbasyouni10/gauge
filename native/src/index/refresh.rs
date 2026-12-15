@@ -190,6 +190,7 @@ fn update(
         .and_then(|body| serde_json::from_str::<Activity>(&body).ok())
         .filter(|a| a.trends(OffsetDateTime::now_utc()).is_ok())
         .filter(|a| previous.as_ref().is_none_or(|prior| a.extends(prior)));
+    let reports = crate::rigs::update(db, &reviewed.catalog, &rev, read)?;
     let next = Stored {
         bindings,
         cache: Cache {
@@ -202,7 +203,11 @@ fn update(
     };
     let payload = serde_json::to_string(&next)?;
     check()?;
-    db.write_index(CACHE, &payload, check)?;
+    if let Some(reports) = reports {
+        db.write_indexes(&[(CACHE, &payload), (crate::rigs::CACHE, &reports)], check)?;
+    } else {
+        db.write_index(CACHE, &payload, check)?;
+    }
     Ok(next.snapshot())
 }
 

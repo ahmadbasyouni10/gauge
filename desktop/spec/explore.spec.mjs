@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { catalog, indexFixture, read } from './catalog-fixture.mjs'
 import { test, before, after } from 'node:test'
 import { fixture, launch, open } from './browser.mjs'
 import { data as codingFixture } from './coding-fixture.mjs'
@@ -8,22 +8,7 @@ let browser
 before(async () => { browser = await launch() })
 after(async () => { await browser?.close() })
 
-const read = name => JSON.parse(readFileSync(new URL(`../../native/data/${name}.json`,import.meta.url)))
-const catalog = read('models')
 const GiB = 1024 ** 3
-
-// Only the catalog metadata is real. These fabricated results exercise the UI.
-function indexFixture() {
-  const {machine,choices,setup} = fixture()
-  const rows = catalog.models.map(model => {
-    const installed = model.id === setup.model.id
-    const modelBytes = installed ? 0 : model.files.reduce((sum,f)=>sum+f.bytes,0)
-    return {setup:{...setup,model,installed,modelBytes,last:installed ? setup.last : null},answer:null,ruledOut:false}
-  })
-  return {rows, machine, choices, catalogDate:catalog.asOf, directory:read('directory'), families:read('families'),
-    trends:{captures:0,since:null,through:null,likes:{},stars:{}},
-    cache:{revision:null,checkedAt:null,activityCurrent:false},coding:null}
-}
 
 const entry = (data,id) => data.rows.find(r=>r.setup.model.id===id)
 function answer(data,id,failed = false,decode = 21) {

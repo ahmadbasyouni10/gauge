@@ -17,7 +17,7 @@ assert(!trial || windows, 'The optional CPU download test is scoped to Windows')
 const app = resolve(installed)
 const cli = join(dirname(app), windows ? 'gauge.exe' : 'gauge')
 const profile = mkdtempSync(join(tmpdir(), 'Gauge Ω '))
-const env = { ...process.env, GAUGE_HOME: profile }
+const env = { ...process.env, GAUGE_HOME: profile, GAUGE_RECORD_FIRST_OFFER: '1' }
 for (const key of Object.keys(env)) {
   if (/^(GAUGE_LIBRARY|PATH|NODE_.*|CARGO_.*|GITHUB_.*|ACTIONS_.*|RUNNER_.*)$/i.test(key)) delete env[key]
 }
@@ -45,10 +45,14 @@ function launch(file, arg, timeout, expected = 0) {
 }
 
 const limit = trial ? 720_000 : 60_000
+const launchedAt = Date.now()
 const start = performance.now()
 launch(app, automatic ? '--smoke-default' : mode, limit)
 const elapsed = Math.ceil(performance.now() - start)
 assert(elapsed <= limit, 'Installed app exceeded its startup budget')
+const ready = Number(readFileSync(join(profile, 'first-offer-ms'), 'ascii')) - launchedAt
+assert(Number.isSafeInteger(ready) && ready >= 0 && ready <= 60_000 && ready <= elapsed + 100,
+  'Expected a visible test action within 60 seconds in this launch')
 assert(statSync(join(profile, 'gauge.sqlite3')).size >= 512, 'GUI did not initialize SQLite')
 
 const runs = JSON.parse(launch(cli, 'history', 30_000))
@@ -120,6 +124,7 @@ if (windows && mode === '--smoke' && process.env.GAUGE_CPU_SHA256) {
 
 const step = automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result'
   : explore ? 'offline Explore selection and fresh Home quote' : 'first recommendation'
-const message = 'Installed ' + process.platform + ' ' + process.arch + ' · ' + step + ', launch through exit in ' + elapsed + ' ms'
+const message = 'Installed ' + process.platform + ' ' + process.arch + ' · ' + step +
+  ', first offer in ' + ready + ' ms, launch through exit in ' + elapsed + ' ms'
 console.log(message)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n')

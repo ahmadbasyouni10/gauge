@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-dvYV4xferrRevuw9wKfgjFCcqHN1fnCjcKYGCE9GN78='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-EsF63VBVVFXpgNt0eBw2UMz7QhkdqaX0+UjIrSBgmiU='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -633,7 +633,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 49,
+        "line": 51,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    choices: h.choices, apps: h.machine.apps, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
       },
       "note": "A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation."
@@ -793,7 +793,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 49,
+        "line": 51,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    choices: h.choices, apps: h.machine.apps, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
       },
       "note": "A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation."
@@ -1580,7 +1580,7 @@ const book = {
       "why": "Defaults start in Rust. The desktop can also supply remembered preferences, so compare matching choices when you compare the two entry points.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 267,
+        "line": 284,
         "code": "        Command::Recommend {\n            model,\n            layers,\n            context,\n            level,\n        } => {\n            let root = gauge_local::library::app_dir()?;\n            let opts = gauge_local::plan::Choices {\n                selected: model,\n                layers,\n                context,\n                level,\n                ..Default::default()\n            };\n            let home = gauge_local::plan::recommend(&root, &opts, false)?;\n            let mut report = serde_json::to_value(&home)?;\n            if home.setup.blocked.is_none() && !home.machine.busy {\n                report[\"quote\"] = Value::String(quote(&home)?);\n            }\n            Ok(report)"
       },
       "note": "The command reads the profile and machine, then calls the same plan builder as Home. It does not start the model."
@@ -1592,7 +1592,7 @@ const book = {
       "why": "The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 470,
+        "line": 487,
         "code": "    let offer = Offer::from_home(&home, job);\n    offer.check(&home)?;\n    check_consent(&home, accept)?;\n    let controller = Controller::default();\n    controller.start("
       },
       "note": "Run gauge recommend with the same options first. Review the transfer and pass its quote to --accept. A different file, publisher revision, configuration or cost requires a new decision."
@@ -1604,7 +1604,7 @@ const book = {
       "why": "Every part of the original model must match the catalog in order. Skipping an unknown file set is safer than assigning another model’s timing.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 429,
+        "line": 446,
         "code": "    let identity = hashes.join(\".\");\n    let model = cat\n        .models\n        .iter()\n        .find(|v| v.identity() == identity)\n        .context(\"File set is unknown or incomplete.\")?;"
       },
       "note": "Use “gauge import” with the old results folder to bring in compatible tests. Use “gauge link” with the weights folder to find model files."
@@ -1617,7 +1617,7 @@ const book = {
       "what": "Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 52,
+        "line": 60,
         "code": "    /// Choose a model from available memory, installed weights and local evidence.\n    Recommend {\n        #[arg(long)]\n        model: Option\u003cString>,\n        #[arg(long, requires = \"model\")]"
       },
       "edit": "Replace the documentation line above Recommend with this line.",
@@ -1645,7 +1645,7 @@ const book = {
       "what": "An earlier report may have a correct first file but a different set of parts. Check that import matches the entire ordered set.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 820,
+        "line": 837,
         "code": "        let mut wrong: Value = serde_json::from_str(json).unwrap();\n        wrong[\"meta\"][\"sha256\"] = Value::String(\"f\".repeat(64));\n        assert!(legacy(wrong, &cat).is_err());"
       },
       "edit": "Insert these lines immediately before the existing assignment to the wrong hash. The original report has one part.",
@@ -1689,11 +1689,15 @@ const book = {
       "what": "Explore starts with the index on disk. It clears a hand-picked layer count so every file gets its own automatic fit check.",
       "snippet": {
         "file": "native/src/plan/explore.rs",
-        "line": 41,
+        "line": 42,
         "code": "    choices.layers = None;\n    choices.selected = None;\n    choices.validate_context()?;\n    crate::library::recover(root, None);\n    let db = History::open(root)?;\n    let source = match refresh {\n        Some(cancel) => index::refresh(root, cancel)?,\n        None => index::current(&db)?,\n    };\n    let catalog = source.reviewed.catalog;\n    let library = Library::scan(root, &db.links()?, &catalog);\n    let machine = gauge_sensors::preflight(root);"
       },
       "note": "The CLI path is gauge explore. The desktop sends the same request through the browse command.",
-      "why": "One reading keeps the comparison still. Measuring a file requires permission later, on Home."
+      "why": "One reading keeps the comparison still. Measuring a file requires permission later, on Home.",
+      "link": [
+        "#rigs/0",
+        "Compare a public report with this machine"
+      ]
     },
     {
       "id": "plan",
@@ -1701,7 +1705,7 @@ const book = {
       "what": "The list uses the same fit checks as Home. All files puts local copies first, including failed trials. A measured writing speed alone earns no chat verdict.",
       "snippet": {
         "file": "native/src/plan/explore.rs",
-        "line": 61,
+        "line": 62,
         "code": "    let (recent, mut answers) = evidence::read(&db, &machine, &plans, choices.required_checks())?;\n    let archive = evidence::Archive::new(&recent, &machine);\n    let mut ranked =\n        candidates(&machine, &catalog, &choices, plans, &archive, &answers).collect::\u003cVec\u003c_>>();\n    ranked.sort_by(|a, b| b.compare(a, &choices.priority));\n    let rows = ranked\n        .into_iter()\n        .map(|c| Entry {\n            ruled_out: c.ruled_out(),\n            answer: answers.remove(&c.setup.model.id),\n            setup: c.setup,"
       },
       "note": "An answer check belongs to a specific runtime, device, quantization, placement, conversation limit and ordered list of hashes.",
@@ -1713,7 +1717,7 @@ const book = {
       "what": "For you filters by fit and evidence for the selected task. Passing the tool check can qualify a file for that one task even when it failed another question.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 87,
+        "line": 89,
         "code": "export function success(row: Entry, job: string, level: Level) {\n  const a = row.answer\n  if (!a || !a.verdict || a.verdict.grade === 'ungraded') return false\n  const name = purpose(job).check\n  if (name) return a.checks.some(c => c.name === name && c.passed)\n  return !row.ruledOut && ['simmering','cooking'].includes(a.verdict.grade) &&\n    a.verdict.expected >= tests[level].count\n}"
       },
       "note": "The full grade stays on the file. Top sorts passing writing tests by speed with the same app categories open. Code repairs use a different comparison.",
@@ -1726,7 +1730,7 @@ const book = {
     {
       "id": "files",
       "title": "Ask GitHub for one revision",
-      "what": "Check for updates fetches the reviewed index. A commit identifier pins all three files during the check.",
+      "what": "Check for updates fetches the reviewed index. A commit identifier pins the three core files and the optional Rigs file during the check.",
       "snippet": {
         "file": "native/src/index/refresh.rs",
         "line": 151,
@@ -1741,11 +1745,15 @@ const book = {
       "what": "The app checks the model files and their notes together. Popularity observations arrive separately. A missing activity update leaves the earlier data available.",
       "snippet": {
         "file": "native/src/index/refresh.rs",
-        "line": 187,
-        "code": "    let previous = old.activity.filter(|a| a.validate().is_ok());\n    let activity = fetch(&format!(\"{RAW}/gauge-activity/activity.json\"), 768 * KIB)\n        .ok()\n        .and_then(|body| serde_json::from_str::\u003cActivity>(&body).ok())\n        .filter(|a| a.trends(OffsetDateTime::now_utc()).is_ok())\n        .filter(|a| previous.as_ref().is_none_or(|prior| a.extends(prior)));\n    let next = Stored {\n        bindings,\n        cache: Cache {\n            revision: Some(rev),\n            checked_at: Some((OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64),\n            activity_current: activity.is_some(),\n        },\n        reviewed,\n        activity: activity.or(previous),\n    };\n    let payload = serde_json::to_string(&next)?;\n    check()?;\n    db.write_index(CACHE, &payload, check)?;"
+        "line": 193,
+        "code": "    let reports = crate::rigs::update(db, &reviewed.catalog, &rev, read)?;\n    let next = Stored {\n        bindings,\n        cache: Cache {\n            revision: Some(rev),\n            checked_at: Some((OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64),\n            activity_current: activity.is_some(),\n        },\n        reviewed,\n        activity: activity.or(previous),\n    };\n    let payload = serde_json::to_string(&next)?;\n    check()?;\n    if let Some(reports) = reports {\n        db.write_indexes(&[(CACHE, &payload), (crate::rigs::CACHE, &reports)], check)?;\n    } else {\n        db.write_index(CACHE, &payload, check)?;"
       },
       "note": "The update checks cancellation before saving. A later Cancel cannot undo a completed write.",
-      "why": "A failed popularity request should never erase usable measurements or the last valid catalog."
+      "why": "A failed popularity request should never erase usable measurements or the last valid catalog.",
+      "link": [
+        "#rigs/0",
+        "How results from other computers stay separate"
+      ]
     },
     {
       "id": "archive",
@@ -1765,7 +1773,7 @@ const book = {
       "what": "Choosing a file sends the requested test depth back to Home. A failed Deep test prompts a Deep retest. The model is still unloaded.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 96,
+        "line": 98,
         "code": "export function reviewLevel(data: Index, row: Entry): Level {\n  const level = data.choices.level\n  const prior = row.answer\n  if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&\n      tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel\n  return level\n}"
       },
       "note": "Review the new estimate before accepting the test. A changed fingerprint withdraws the action.",
@@ -1774,11 +1782,11 @@ const book = {
         "label": "Two checks at the boundary",
         "sections": [
           {
-            "text": "The browser cannot open an arbitrary source. The requested page must be present in the validated local index.",
+            "text": "A source link must be in the validated local index. The only separate destination is a fixed blank GitHub submission form.",
             "snippet": {
               "file": "desktop/src-tauri/src/explore.rs",
-              "line": 144,
-              "code": "pub(crate) async fn open_source(app: State\u003c'_, Desktop>, url: String) -> Result\u003c(), String> {\n    let dir = app.profile.clone()?;\n    if app.smoke != Smoke::Off || url.len() > 640 {\n        return Err(\"This link is unavailable.\".into());\n    }\n    tauri::async_runtime::spawn_blocking(move || {\n        let snapshot = History::open(&dir)\n            .and_then(|db| index::current(&db))\n            .map_err(|e| e.to_string())?;\n        if !snapshot.reviewed.contains_link(&url) {\n            return Err(\"The source list changed. Reopen Explore.\".into());\n        }\n        open::that_detached(&url)\n            .map_err(|_| \"Could not open your browser. Copy the link instead.\".to_string())\n    })"
+              "line": 163,
+              "code": "pub(crate) async fn open_source(app: State\u003c'_, Desktop>, url: String) -> Result\u003c(), String> {\n    let dir = app.profile.clone()?;\n    if app.smoke != Smoke::Off || url.len() > 640 {\n        return Err(\"This link is unavailable.\".into());\n    }\n    tauri::async_runtime::spawn_blocking(move || {\n        let snapshot = History::open(&dir)\n            .and_then(|db| index::current(&db))\n            .map_err(|e| e.to_string())?;\n        if url != FORM && !snapshot.reviewed.contains_link(&url) {\n            return Err(\"The source list changed. Reopen Explore.\".into());\n        }\n        open::that_detached(&url)\n            .map_err(|_| \"Could not open your browser. Copy the link instead.\".to_string())\n    })"
             }
           },
           {
@@ -1791,6 +1799,110 @@ const book = {
           }
         ]
       }
+    }
+  ],
+  "rigs": [
+    {
+      "id": "archive",
+      "title": "Keep public evidence in its own collection",
+      "what": "The five Windows reports started as published project trials. They can guide a choice without turning into five community users or five runs in your history.",
+      "snippet": {
+        "file": "native/src/rigs/store.rs",
+        "line": 28,
+        "code": "fn trusted(next: &Archive, bundled: &Archive, catalog: &Catalog) -> bool {\n    let Ok(day) = next.validate(catalog) else {\n        return false;\n    };\n    let project = |r: &&super::Row| r.source == Source::Project;\n    next.as_of >= bundled.as_of\n        && day \u003c= OffsetDateTime::now_utc().date()\n        && next.reports.iter().filter(project).count()\n            == bundled.reports.iter().filter(project).count()\n        && bundled.reports.iter().filter(project).all(|seed| {\n            next.reports\n                .iter()\n                .any(|row| row.source == Source::Project && row.report == seed.report)\n        })\n}"
+      },
+      "note": "The reviewed JSON pins the file hashes and approach to testing. A project trial cannot be relabeled as a community submission during refresh.",
+      "why": "A changed label would make the same result look like independent corroboration. A later withdrawal can remove a community row."
+    },
+    {
+      "id": "plan",
+      "title": "Ask what actually matches",
+      "what": "A 12 GiB graphics card and a computer with 12 GiB of system memory can place very different files. Match the kind of memory first.",
+      "snippet": {
+        "file": "native/src/rigs/hardware.rs",
+        "line": 130,
+        "code": "pub fn similarity(hw: &Hardware, machine: &Machine) -> Match {\n    let Some(reported) = hw.memory_gib else {\n        return Match::Other;\n    };\n    if machine.unavailable || machine.unified != (hw.pool == \"shared\") || !valid(hw) {\n        return Match::Other;\n    }\n    let near = |local: u32| local.abs_diff(reported) \u003c= local.min(reported) / 8;\n    if hw.family == \"CPU\" {\n        return if rounded(Some(machine.ram_total)).is_some_and(near) {\n            Match::Capacity\n        } else {\n            Match::Other"
+      },
+      "note": "For example, a 12 GiB card and a 13 GiB card are close in capacity. The difference is within one eighth of the smaller total. A 16 GiB card misses that cutoff.",
+      "why": "Summing multiple cards assumes that the loader can place the model across all of them. This planner uses one.",
+      "deeper": {
+        "label": "When a model name also matches",
+        "sections": [
+          {
+            "text": "An approved chip family and equal rounded capacity give a closer match. Check the driver and open apps separately.",
+            "snippet": {
+              "file": "native/src/rigs/hardware.rs",
+              "line": 145,
+              "code": "    let mut best = Match::Other;\n    for card in &machine.gpus {\n        if !matches!(\n            (machine.unified, card.backend.as_str()),\n            (true, \"metal\") | (false, \"cuda\" | \"vulkan\")\n        ) || plan::reading(machine, &card.name, &card.backend).is_none()\n        {\n            continue;\n        }\n        let total = if machine.unified {\n            Some(machine.ram_total)\n        } else {\n            card.total\n        };\n        if let Some(local) = rounded(total).filter(|&n| near(n)) {\n            if local == reported && hw.family != \"GPU\" && gpu(&card.name) == hw.family {\n                return Match::Model;\n            }\n            best = Match::Capacity;"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "archive",
+      "title": "Notice a suspicious reading",
+      "what": "Outliers sit apart from normal comparisons. Start with basic bounds. For a group of at least five other matching measurements, compare the speed with the median.",
+      "snippet": {
+        "file": "native/src/rigs.rs",
+        "line": 133,
+        "code": "        let mut rates: Vec\u003c_> = self\n            .reports\n            .iter()\n            .map(|r| &r.report)\n            .filter(|&r| r != report && r.same_setup(report))\n            .map(|r| u64::from(r.decode_milli))\n            .collect();\n        if rates.len() \u003c 5 {\n            return None;\n        }\n        rates.sort_unstable();\n        let n = rates.len();\n        let twice_median = rates[n / 2] + rates[(n - 1) / 2];\n        let twice_speed = 2 * u64::from(report.decode_milli);\n        (twice_speed > twice_median * 4 || twice_speed * 4 \u003c twice_median)\n            .then_some(Flag::OutsidePeers)\n    }"
+      },
+      "note": "A rate under a quarter or over four times the median deserves another look. Reports count trials, so they may come from one person.",
+      "why": "A faster computer is a poor reason to call a report wrong. Use a review flag and keep all shared results out of local grades."
+    },
+    {
+      "id": "guard",
+      "title": "Start from one recording",
+      "what": "Preview my result sends a test identifier to Rust. It reads the checked result and its separate recording, including older trials that still matter on Home.",
+      "snippet": {
+        "file": "native/src/rigs.rs",
+        "line": 202,
+        "code": "pub fn preview(root: &Path, id: &str) -> Result\u003cPreview> {\n    ensure!(\n        id.starts_with(\"local-\") && id.len() \u003c= 64,\n        \"Choose a completed local chat test.\"\n    );\n    let db = History::open(root)?;\n    let catalog = db.catalog()?;\n    let run = db.by_id(id)?.context(\"Could not read this saved test.\")?;\n    let trace = db\n        .trace(id)?\n        .context(\"The saved test has no machine recording.\")?;\n    let report = Report::from_run(&run, &trace, &catalog)?;\n    let (archive, _) = store::current(&db, &catalog)?;\n    let review = archive.review(report);\n    // The CLI emits a JSON Value. Use the same field order in the desktop preview.\n    let payload = serde_json::to_string_pretty(&serde_json::to_value(&review.report)?)? + \"\\n\";\n    ensure!(payload.len() \u003c= MAX_REPORT, \"Report size limit exceeded.\");"
+      },
+      "note": "The local command gauge rig --preview ID produces the same JSON. The identifier is only used for lookup.",
+      "why": "Using the text on screen would lose the exact file and could round the measurements twice.",
+      "deeper": {
+        "label": "Check timing before sharing",
+        "sections": [
+          {
+            "text": "The recorded first reply and the summary come from the same event. Flooring two separate offsets can introduce a millisecond of difference.",
+            "snippet": {
+              "file": "native/src/rigs/report.rs",
+              "line": 139,
+              "code": "        let first = trace.delta_ms[0] - trace.prompt_ms;\n        ensure!(\n            run.first_ms.is_none_or(|n| n.abs_diff(first) \u003c= 1)\n                && trace\n                    .started_at\n                    .checked_add(trace.done_ms)\n                    .is_some_and(|at| at.abs_diff(run.at) \u003c= 10_000),\n            \"The saved measurements and playback times disagree.\"\n        );\n        ensure!("
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "files",
+      "title": "Choose every public field",
+      "what": "Rust constructs a smaller object with the UTC day, rounded hardware, file, engine, settings, timings and pass or miss for each attempted check.",
+      "snippet": {
+        "file": "native/src/rigs/report.rs",
+        "line": 179,
+        "code": "        let report = Self {\n            schema: 1,\n            day: day.to_string(),\n            model: model.id.clone(),\n            identity: model.identity(),\n            build,\n            hardware: hardware::describe(run, trace)?,\n            threads: run.threads,\n            context: run\n                .context\n                .context(\"No conversation length was recorded.\")?,\n            layers,\n            cpu_experts: run.cpu_experts.context(\"Unknown expert placement.\")?,\n            cache: run.cache.clone(),\n            prompt: run.prompt,\n            output: run.output,\n            decode_milli: (run.decode * 1000.).round() as u32,\n            first_ms: run.first_ms,\n            level,\n            checks: run.checks.iter().map(|check| check.passed).collect(),\n        };\n        ensure!("
+      },
+      "note": "The report can still distinguish a rare setup. Read it before copying. A skipped answer has no entry in checks.",
+      "why": "Removing private fields from a full record would expose new fields by default. Building the report from an explicit list avoids that.",
+      "link": [
+        "#concepts/trials",
+        "Compare the actual misses in the Windows study"
+      ]
+    },
+    {
+      "id": "screen",
+      "title": "Stop at the clipboard",
+      "what": "Copy report writes the exact preview to the clipboard. The GitHub button opens a blank form. Posting there exposes the report and your GitHub account.",
+      "snippet": {
+        "file": "desktop/src/rigs.ts",
+        "line": 190,
+        "code": "      await navigator.clipboard.writeText(payload)\n      note.textContent = 'Copied. Nothing has been submitted.'\n    } catch {\n      if (field.closest('dialog[open]')) {\n        field.focus()\n        field.select()\n        note.textContent = 'Clipboard access is off. Use your keyboard to copy the selected report.'\n      }\n    } finally { button.disabled = false }\n  })\n}"
+      },
+      "note": "A maintainer can check consistency and duplicates with gauge rig --check FILE, built from the current catalog. A reviewed change to the repository makes the result available to others.",
+      "why": "Review can catch impossible settings or a broken test sequence. It cannot prove a stranger ran the test or independently grade a reply without the answer text."
     }
   ],
   "machine": [
@@ -6375,7 +6487,8 @@ const walkthroughs = {
   machine: ['Memory slider', 'See how moving a layer changes the liquid.', '#concepts/offload', 'Try a split'],
   xray: ['X-ray', 'Follow a forward pass through the untimed worker.', '#concepts/xray', 'Shapes'],
   cli: ['Command line', 'Start from a terminal and follow the shared Rust code.', '#system', 'Finish'],
-  explore: ['Explore', 'Follow one file from the catalog to a fresh decision.', '#test/0', 'Trace a test'],
+  explore: ['Explore', 'Follow one file from the catalog to a fresh decision.', '#rigs/0', 'Compare rigs'],
+  rigs: ['Rigs like yours', 'What a result from another computer can tell you.', '#test/0', 'Trace a test'],
   coding: ['Coding study', 'Follow five repairs from the CLI to a measured pick.', '#concepts/repairs','Results'],
   edit: ['JavaScript snippet', 'Follow a pasted function through the optional coding client.', '#concepts/repairs','Results']
 }

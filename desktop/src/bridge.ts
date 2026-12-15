@@ -1,6 +1,7 @@
 import type { EditStatus, Proposal, Snippet, Target } from './coding-types.js'
 import type { GraphTrace } from './xray.js'
 import type { Index } from './explore-data.js'
+import type { Preview } from './rigs.js'
 import type { measureDisplay } from './display.js'
 import type { Choices, Home, Machine, Run, Trace } from './types.js'
 
@@ -36,6 +37,7 @@ export const api = {
   reserveRefresh: () => call<string>('reserve_refresh'),
   cancelRefresh: (id: string) => call<void>('cancel_refresh', {id}),
   openSource: (url: string) => call<void>('open_source', {url}),
+  previewRig: (id: string) => call<Preview>('preview_rig', {id}),
   rendered: (ready: boolean, completed = false, reason?: string, display?: Awaited<ReturnType<typeof measureDisplay>>) =>
     call<'trial' | 'defaultTrial' | 'display' | 'explore' | null>('rendered', { ready, completed, reason, display }),
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),

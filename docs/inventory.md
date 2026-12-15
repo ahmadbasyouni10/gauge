@@ -8,6 +8,8 @@ Open **Explore** to compare files at one conversation length. **For you** needs 
 
 Open the index date to check for updates. The [daily source review](research/freshness.md) runs separately. No app version can infer quality for an untested file from another model’s score.
 
+[Rigs like yours](rigs.md) compares the kind of memory, rounded capacity and recognized GPU family on this computer with the reports stored alongside the index. Each row shows the test date and whether it came from the project or a submission. Unknown devices and unusual readings stay separate. Checking a reported file opens its estimate for this computer. The reported grade can never replace a local test.
+
 ## Comparing in the earlier browser dashboard
 
 1. Open **Home** with your everyday apps running. Choose Coding or Agents and a realistic context. Leave enough room for an editor, browser and tests.

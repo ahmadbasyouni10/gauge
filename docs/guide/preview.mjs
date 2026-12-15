@@ -249,9 +249,10 @@ async function inspect(width, height, thorough) {
       assert(code.length > 0 && code.every(text => text.trim().length > 0))
       assert.equal(await page.locator('.source a[href*="#L"]').count(),code.length)
     }
-    for (const flow of ['test','sensor','cli','machine','xray','coding','edit','explore']) {
+    for (const flow of ['test','sensor','cli','machine','xray','coding','edit','explore','rigs']) {
       if (flow === 'machine') await visit('concepts/offload')
       if (flow === 'xray') await visit('concepts/xray')
+      if (flow === 'rigs') await visit('explore/0')
       await visit(flow+'/0')
       await check(flow,true)
       await checkSources(page.locator('article'))
@@ -289,6 +290,7 @@ async function inspect(width, height, thorough) {
         if (flow==='test' && index===20) assert.match(await panel.innerText(),/result\(last,previousFailure,home\.setup\.localCopyBytes\)/)
         if (flow==='explore' && index===5) assert.match(await panel.innerText(),/Duration::days\(7\)/)
         if (flow==='explore' && index===count-1) assert.match(await panel.innerText(),/reviewLevel.*checkLevel/s)
+        if (flow==='rigs' && index===count-1) assert.match(await panel.innerText(),/clipboard\.writeText\(payload\)/)
         if (flow==='test' && index===count-1) {
           assert.match(await panel.innerText(),/Cooked.*Follow instructions.*Extract JSON/s)
           assert.equal(await panel.locator('.branch').getAttribute('href'),'#concepts/trials')

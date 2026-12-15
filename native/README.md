@@ -45,6 +45,12 @@ gauge xray --model q35-9 --output graph.json
 
 The profile uses `gauge.sqlite3` under the local Gauge data directory. If you override `GAUGE_HOME`, give the CLI and desktop the same absolute host directory. Treat saved data and exported reports as private until you have reviewed them.
 
+## Compare other machines
+
+`gauge explore` returns current fits, your measurements and reviewed reports in separate fields. `gauge explore --refresh` checks the index on GitHub. This never submits a measurement. The optional `rigs` collection uses the same model hashes. Each report describes one run. A similar memory size does not imply similar speed.
+
+`gauge rig --preview ID --output report.json` writes the public subset of one saved local chat test to a new file. Review its contents before any [manual submission](../docs/rigs.md). `gauge rig --check report.json` checks it against the catalog and reports built into this CLI. For review, use a fresh build of main. A duplicate or flagged submission returns a review with the reason even if its structure is valid.
+
 ## Compare coding clients
 
 ```sh

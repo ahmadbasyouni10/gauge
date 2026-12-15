@@ -1,0 +1,226 @@
+import { api } from './bridge.js'
+import { day, type Index } from './explore-data.js'
+import { sources } from './explore-detail.js'
+import { duration, esc, number, rate, time } from './format.js'
+import { icon } from './icons.js'
+import { rows, sheet } from './panels.js'
+import { tests } from './prediction.js'
+import type { Level, Run } from './types.js'
+
+interface Report {
+  day: string
+  model: string
+  identity: string
+  build: string
+  hardware: {family:string, pool:'system'|'shared'|'graphics', memoryGiB:number|null}
+  threads: number
+  context: number
+  layers: number
+  cpuExperts: number
+  cache: string
+  output: number
+  prompt: number
+  decodeMilli: number
+  firstMs: number | null
+  level: Level
+  checks: boolean[]
+}
+const warnings = {
+  unusualRate:'The writing speed is outside the review range.',
+  unusualDelay:'The first token took over five minutes.',
+  outsidePeers:'Speed differs by more than four times from the middle of comparable reports.',
+}
+type Flag = keyof typeof warnings | null
+interface Observation {
+  report: Report
+  source: 'project'|'community'
+  similarity: 'model'|'capacity'|'other'
+  flag: Flag
+}
+export interface Reports {
+  asOf: string, revision: string|null, checkNames: string[], reports: Observation[]
+}
+export interface Preview {payload:string, flag:Flag, duplicate:boolean}
+
+function hardware(r: Report) {
+  const {family,pool,memoryGiB} = r.hardware
+  const amount = memoryGiB === null ? 'Capacity unknown' : `${number(memoryGiB)}\u00a0GiB ${pool} memory`
+  return `${family} · ${amount}`
+}
+
+function exactFile(data: Index, r: Report) {
+  const model = data.rows.find(e=>e.setup.model.id === r.model)?.setup.model
+  return model?.files.map(f=>f.sha256).join('.') === r.identity ? model : undefined
+}
+
+function tried(r: Report) {
+  return `${r.checks.filter(Boolean).length} of ${r.checks.length} passed`
+}
+
+function group(data: Index, items: Observation[], source: Observation['source']) {
+  const selected = items.filter(item => item.source === source)
+  if (!selected.length) return ''
+  const title = source === 'project' ? 'Gauge tests' : 'Community reports'
+  const same = selected.every(i=>hardware(i.report)===hardware(selected[0]!.report))
+  const when = selected.every(i=>i.report.day===selected[0]!.report.day)
+  const first = selected[0]!.report
+  const sharedLimit = selected.every(i=>i.report.context===first.context)
+  return `<section class="rig-group"><div class="catalog-summary"><h3>${title}</h3>
+    ${when?`<span class="rig-day">${day(first.day)} UTC</span>`:''}
+    ${same?`<span>${esc(hardware(first))}</span>`:''}
+    ${sharedLimit?`<span>${number(first.context)}-token limit</span>`:''}
+    </div>
+    <div class="catalog-results">${selected.map(item=>{
+      const r = item.report
+      const model = exactFile(data,r)
+      if (!model) return ''
+      const t = tests[r.level]
+      const missed = t.count - r.checks.length
+      const match = item.similarity==='capacity' ? 'Similar capacity' : ''
+      const notes = [same?'':hardware(r),when?'':day(r.day)+' UTC',match,item.flag?warnings[item.flag]:''].filter(Boolean)
+      return `<button class="catalog-row rig-row" data-index="report" data-id="${data.rigs.reports.indexOf(item)}" aria-haspopup="dialog">
+        <span><strong>${esc(model.title)}</strong><small>${esc(model.quant)}${sharedLimit?'':` · ${number(r.context)}&nbsp;tokens`}</small>
+          ${notes.length ? `<small>${esc(notes.join(' · '))}</small>` : ''}</span>
+        <span>${rate(r.decodeMilli/1000)} tokens/s<small>${r.firstMs===null?'Start time unknown':duration(r.firstMs)+' to first token'}</small></span>
+        <span class="reading">${tried(r)}<small>${t.title} · ${missed?missed+' skipped':'All attempted'}</small></span>${icon('next')}</button>`
+    }).join('')}</div></section>`
+}
+
+function groups(data: Index, items: Observation[]) {
+  return group(data,items,'community') + group(data,items,'project')
+}
+
+function candidates(data: Index, history: Run[]) {
+  return history.filter(r=>r.id.startsWith('local-') && r.hasTrace && r.checkLevel &&
+    r.verdict && r.verdict.grade!=='ungraded' &&
+    data.rows.some(({setup:{model}})=>model.files.map(f=>f.sha256).join('.')===r.identity))
+}
+
+export function rigView(data: Index, history: Run[]) {
+  const all = data.rigs.reports
+  const regular = all.filter(i=>!i.flag)
+  const matches = regular.filter(i=>i.similarity!=='other')
+  const exact = matches.filter(i=>i.similarity==='model').length
+  const others = regular.filter(i=>i.similarity==='other')
+  const flagged = all.filter(i=>i.flag)
+  const only = others[0]?.report
+  const missing = only && others.every(i=>hardware(i.report)===hardware(only)) ?
+    `No close match yet. Reports so far cover ${esc(hardware(only))}.` :
+    'No close match yet. A comparison needs the same kind of memory and a similar capacity.'
+  const intro = !all.length ? 'No reviewed reports yet. Your test could be the first.' :
+    data.machine.unavailable ? 'Couldn’t read this computer. You can still look at the reported results.' :
+    !regular.length ? 'All reports need a closer look before comparison.' :
+    !matches.length ? missing :
+    exact===matches.length ? 'The GPU model and memory size match yours. Your speed may differ.' :
+    'These tests used a similar amount of the same kind of memory. The processors can differ.'
+  const share = candidates(data,history).length > 0
+  const extra = (title:string, rows:Observation[])=>rows.length ?
+    `<details class="rig-more"><summary>${title} · ${number(rows.length)}</summary>${groups(data,rows)}</details>` : ''
+  return `${share?'<button class="secondary" data-index="preview" aria-haspopup="dialog">Preview my result</button>':''}</div>
+    <p class="catalog-why">${intro}</p>
+    ${data.rigs.revision!==data.cache.revision?`<p class="rig-note">No updated reports. Showing the copy from ${day(data.rigs.asOf)}.</p>`:''}
+    ${groups(data,matches)}
+    ${extra('Other hardware',others)}
+    ${extra('Unusual readings kept separate',flagged)}
+    <p class="rig-note">${!all.some(i=>i.source==='community') && all.length?'No community reports yet. ':''}${share ?
+      'Only your own tests count toward your verdict.' :
+      'Run a chat test on Home to preview a report. Sharing is optional.'}</p>
+    ${share?'':`<button class="link" data-action="home">Back to Home ${icon('next')}</button>`}`
+}
+
+export function reportSheet(data: Index, index: number) {
+  const item = data.rigs.reports[index]
+  if (!item) return
+  const r = item.report
+  const model = exactFile(data,r)
+  if (!model) return
+  const t = tests[r.level]
+  const from = item.source==='project' ? 'Gauge test' : 'Community report'
+  const reason = item.similarity==='model' ? 'Same GPU model and rounded capacity. Drivers and open apps can change the result.' :
+    item.similarity==='capacity' ? 'Memory sizes are within one eighth of the smaller total. The processor may differ.' :
+    'We couldn’t match this hardware to your computer.'
+  const count = t.count - r.checks.length
+  const next = data.choices.context===r.context ? 'Check the fit on your computer before testing.' :
+    `Your estimate uses your current limit of ${number(data.choices.context)}\u00a0tokens.`
+  sheet(model.title,`<p>${from} · ${day(r.day)} UTC</p>
+    <h3>${esc(hardware(r))}</h3>
+    <p>${item.flag?warnings[item.flag]:reason}</p>
+    ${rows([['Writing speed',rate(r.decodeMilli/1000)+' tokens/s'],['First token',duration(r.firstMs)],['Conversation limit',number(r.context)+' tokens']])}
+    <h3>${t.title} checks · ${tried(r)}</h3>
+    ${count?`<p>Testing stopped after two misses. ${count} skipped.</p>`:''}
+    ${item.flag?'':`<p>This report won’t count toward your verdict. ${next}</p>
+    <div class="actions"><button class="primary" data-index="model" data-id="${esc(r.model)}">Check fit here ${icon('next')}</button></div>`}
+    <dl>${data.rigs.checkNames.slice(0,t.count).map((name,i)=>`<div><dt>${esc(name)}</dt>
+      <dd${r.checks[i]===false?' class="obstacle"':''}>${i>=r.checks.length?'Skipped':r.checks[i]?'Passed':'Missed'}</dd></div>`).join('')}</dl>
+    <details><summary>Test settings and file hash</summary>
+      ${rows([['llama.cpp',r.build],['Processor threads',String(r.threads)],['GPU layers',String(r.layers)],
+        ['CPU expert layers',String(r.cpuExperts)],['Cache',r.cache.toUpperCase()],
+        ['Writing sample',`${r.prompt} tokens in · ${r.output} out`]])}
+      <p class="hash">${esc(r.identity)}</p>
+    </details>`, model.quant)
+}
+
+const form = 'https://github.com/ahmadbasyouni10/gauge/issues/new?template=rig.yml'
+
+function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run) {
+  const {payload,duplicate,flag} = preview
+  const r: Report = JSON.parse(payload)
+  const m = exactFile(data,r)
+  if (!m || r.identity!==run.identity || r.level!==run.checkLevel || r.decodeMilli!==Math.round(run.decode*1000) ||
+      r.day!==new Date(run.at).toISOString().slice(0,10) || r.checks.length!==run.checks.length ||
+      r.checks.some((pass,i)=>pass!==run.checks[i]?.passed)) {
+    throw new Error('This test changed. Reopen Explore before sharing.')
+  }
+  const warning = duplicate ? 'This exact report is already in the index.' : flag ? warnings[flag]+' Check the measurement before sharing.' : ''
+  area.innerHTML = `<h3>${esc(m.title)} · ${esc(m.quant)}</h3>
+    <p>${time(run.at)} local<br>${tests[r.level].title} · ${tried(r)} · ${rate(r.decodeMilli/1000)} tokens/s</p>
+    <p>Includes hardware, settings, speed and checks. No usernames, paths or chat text. Nothing is sent.</p>
+    <textarea readonly spellcheck="false" aria-label="Exact report in JSON"></textarea>
+    ${warning?`<p>${warning}</p>`:`<div class="actions"><button class="primary">${icon('copy')} Copy report</button></div>
+      <p role="status" class="folder-status"></p>
+      <h3>To submit for review</h3><p>Paste just this report into the blank form. Posting makes your GitHub account and the report public.</p>
+      ${sources([{title:'Open GitHub form',url:form}])}`}`
+  const field = area.querySelector('textarea')!
+  field.value = payload
+  const button = area.querySelector<HTMLButtonElement>('.primary')
+  button?.addEventListener('click',async ()=>{
+    const note = area.querySelector<HTMLElement>('.folder-status')!
+    button.disabled = true
+    try {
+      await navigator.clipboard.writeText(payload)
+      note.textContent = 'Copied. Nothing has been submitted.'
+    } catch {
+      if (field.closest('dialog[open]')) {
+        field.focus()
+        field.select()
+        note.textContent = 'Clipboard access is off. Use your keyboard to copy the selected report.'
+      }
+    } finally { button.disabled = false }
+  })
+}
+
+export function previewSheet(data: Index, history: Run[], dialog: HTMLDialogElement) {
+  const runs = candidates(data,history)
+  if (!runs.length) return
+  sheet('Preview my result',`<label class="rig-pick">Completed test
+    <select>${runs.map((r,i)=>`<option value="${i}">${i+1} · ${esc(r.title)} · ${esc(r.quant)}</option>`).join('')}</select></label>
+    <div class="rig-preview"></div>`)
+  const select = dialog.querySelector('select')!
+  const area = dialog.querySelector<HTMLElement>('.rig-preview')!
+  let serial = 0
+  const load = async ()=>{
+    const run = runs[select.selectedIndex]
+    if (!run) return
+    const turn = ++serial
+    const active = () => turn === serial && dialog.open && area.isConnected
+    area.innerHTML = '<p role="status">Checking this test against the recording…</p>'
+    try {
+      const preview = await api.previewRig(run.id)
+      if (active()) showPreview(area,preview,data,run)
+    } catch (e) {
+      if (active()) area.innerHTML = `<p role="alert">${esc(e)}</p>`
+    }
+  }
+  select.addEventListener('change',load)
+  void load()
+}

@@ -34,7 +34,11 @@ Use comments for notes. The workflow owns the issue body and skips identical upd
 
 ## Boundaries
 
-The source scan permits at most 450 requests in five minutes, with a ten-second request timeout, at most four requests in flight and a 2 MiB JSON response limit. A rate-limited host stops receiving new probes. The [transport](../../tools/catalog/network.mjs) permits only the reviewed public sites. A documentation redirect stays on the same HTTPS origin for at most two hops. API redirects are rejected. The Actions token goes only to GitHub’s API. Fetched descriptions, release notes, commands, attachments and model files never run.
+The source scan permits at most 450 requests in five minutes, with a ten-second request timeout, at most four requests in flight and a 2 MiB JSON response limit. The [transport](../../tools/catalog/network.mjs) permits only the reviewed public sites. A documentation redirect stays on the same HTTPS origin for at most two hops. API redirects are rejected. The Actions token goes only to GitHub’s API. Fetched descriptions, release notes, commands, attachments and model files never run.
+
+[A hosted check](https://github.com/ahmadbasyouni10/gauge/actions/runs/49527804946) verified the 20 model files and hit rate limits on GitHub search and vLLM documentation. The separate dashboard check uses a read-only Actions token and can wait for one short GitHub search reset. The desktop and dashboard never receive this token.
+
+The source scan stops new requests to a rate-limited host. The three vLLM documentation checks take turns. One HTTP 429 on that site can spend one additional anonymous HEAD request within the original budget. Honor a valid Retry-After of at most a minute or wait one minute if absent. A malformed or longer wait, exhausted quota, second refusal or expired budget stops the check for that host.
 
 Only the publication job in the original repository’s main workflow has contents and issues write access. Runs serialize. The [publisher](../../tools/catalog/publish.mjs) creates a [root commit](https://docs.github.com/en/rest/git/commits#create-a-commit) containing only the two JSON files, then uses [fast-forward-only updates](https://docs.github.com/en/rest/git/refs#update-a-reference) on that branch. A missing history file, unexpected tree, corrupt blob or competing update stops publication before a new baseline can replace known observations. The reviewed branch remains untouched.
 

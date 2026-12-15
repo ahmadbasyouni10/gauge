@@ -226,6 +226,18 @@ fn send(app: State<'_, Desktop>, text: String, reply_id: u32) -> Result<(), Stri
     app.worker.send(text, reply_id).map_err(|e| e.to_string())
 }
 
+// Record the first enabled offer in the very process that will click it.
+// Only the package harness requests this marker in a fresh test profile.
+fn mark_ready(app: &Desktop) -> Option<()> {
+    use std::{io::Write, time::SystemTime};
+    let dir = app.profile.as_ref().ok()?;
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()?;
+    let mut file = std::fs::File::create_new(dir.join("first-offer-ms")).ok()?;
+    write!(&mut file, "{}", stamp.as_millis()).ok()
+}
+
 #[tauri::command]
 fn rendered(
     handle: AppHandle,
@@ -269,6 +281,14 @@ fn rendered(
                 }
             }
             handle.exit(code)
+        }
+        Smoke::Home | Smoke::Explore | Smoke::Trial | Smoke::DefaultTrial
+            if !completed
+                && std::env::var_os("GAUGE_RECORD_FIRST_OFFER").is_some_and(|v| v == "1")
+                && std::env::var_os("GAUGE_HOME").is_some_and(|v| !v.is_empty())
+                && mark_ready(&app).is_none() =>
+        {
+            handle.exit(20)
         }
         Smoke::Home => handle.exit(0),
         Smoke::Explore if !completed => return Some("explore"),
@@ -367,6 +387,7 @@ fn main() {
             explore::reserve_refresh,
             explore::cancel_refresh,
             explore::open_source,
+            explore::preview_rig,
             sample,
             start,
             status,

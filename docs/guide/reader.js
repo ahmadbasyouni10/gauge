@@ -49,7 +49,8 @@ const walkthroughs = {
   machine: ['Memory slider', 'See how moving a layer changes the liquid.', '#concepts/offload', 'Try a split'],
   xray: ['X-ray', 'Follow a forward pass through the untimed worker.', '#concepts/xray', 'Shapes'],
   cli: ['Command line', 'Start from a terminal and follow the shared Rust code.', '#system', 'Finish'],
-  explore: ['Explore', 'Follow one file from the catalog to a fresh decision.', '#test/0', 'Trace a test'],
+  explore: ['Explore', 'Follow one file from the catalog to a fresh decision.', '#rigs/0', 'Compare rigs'],
+  rigs: ['Rigs like yours', 'What a result from another computer can tell you.', '#test/0', 'Trace a test'],
   coding: ['Coding study', 'Follow five repairs from the CLI to a measured pick.', '#concepts/repairs','Results'],
   edit: ['JavaScript snippet', 'Follow a pasted function through the optional coding client.', '#concepts/repairs','Results']
 }

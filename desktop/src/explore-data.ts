@@ -1,4 +1,5 @@
 import type { Comparison, Pairing } from './coding-types.js'
+import type { Reports } from './rigs.js'
 import type { Choices, Level, Machine, Run, Setup } from './types.js'
 import { changes, sampleWarning, tests } from './prediction.js'
 
@@ -35,10 +36,11 @@ export interface Index {
   trends: { captures: number, through: string | null, since: string | null,
     likes: Record<string, Change>, stars: Record<string, Change> }
   rows: Entry[]
+  rigs: Reports
   coding: Comparison | null
 }
 
-export const sections = { models:'Models', harness:'Harnesses', runtime:'Runtimes', benchmark:'Benchmarks' }
+export const sections = { models:'Models', harness:'Harnesses', runtime:'Runtimes', benchmark:'Benchmarks', rigs:'Rigs like yours' }
 export type Section = keyof typeof sections
 export const views = { personal:'For you', top:'Top', hot:'Hot', new:'New', all:'All files' }
 export type Browse = keyof typeof views

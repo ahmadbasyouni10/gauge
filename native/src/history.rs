@@ -264,10 +264,22 @@ impl History {
         self.recent(&mut remaining)
     }
 
+    /// A decisive older trial can still appear on Home after it leaves the
+    /// newest page. Apply the same checks to a single row by primary key.
+    pub(crate) fn by_id(&self, id: &str) -> Result<Option<Run>> {
+        let mut result = None;
+        let mut remaining = 1;
+        self.summaries("WHERE id=?2", Some(id), &mut remaining, |run| {
+            result = Some(run)
+        })?;
+        Ok(result)
+    }
+
     fn recent(&self, remaining: &mut usize) -> Result<Vec<Run>> {
         let mut out = Vec::new();
         self.summaries(
             &format!("ORDER BY recorded_at DESC, id DESC LIMIT {RECENT}"),
+            None,
             remaining,
             |run| out.push(run),
         )?;
@@ -289,6 +301,7 @@ impl History {
                 has_checks(),
                 RECENT - 1,
             ),
+            None,
             &mut remaining,
             older,
         )?;
@@ -299,6 +312,7 @@ impl History {
     fn summaries(
         &self,
         scope: &str,
+        id: Option<&str>,
         remaining: &mut usize,
         mut accept: impl FnMut(Run),
     ) -> Result<()> {
@@ -308,7 +322,10 @@ impl History {
                     EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id)
              FROM measurements {scope}",
         ))?;
-        let mut items = stmt.query([MAX_SUMMARY_BYTES as i64])?;
+        let mut items = match id {
+            Some(id) => stmt.query(params![MAX_SUMMARY_BYTES as i64, id])?,
+            None => stmt.query([MAX_SUMMARY_BYTES as i64])?,
+        };
         while let Some(row) = items.next()? {
             if let Ok(data) = row.get_ref(0)?.as_str()
                 && let Ok(mut r) = serde_json::from_str::<Run>(data)
