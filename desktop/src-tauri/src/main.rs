@@ -194,9 +194,11 @@ fn start(app: State<'_, Desktop>, offer: Offer) -> Result<(), String> {
     } else {
         offer
     };
-    app.worker
-        .start(app.profile.clone()?, offer)
-        .map_err(|e| e.to_string())
+    app.access.start(|| {
+        app.worker
+            .start(app.profile.clone()?, offer)
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command]
@@ -206,7 +208,6 @@ fn status(app: State<'_, Desktop>) -> Status {
 
 #[tauri::command]
 fn stop(app: State<'_, Desktop>) {
-    app.access.stop();
     app.worker.stop()
 }
 
@@ -320,7 +321,10 @@ fn main() {
             send,
             rendered,
             choose_folder,
+            coding::reserve_edit,
             coding::suggest,
+            coding::stop_edit,
+            coding::edit_status,
             replay,
             simulate
         ])
@@ -346,7 +350,7 @@ fn main() {
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
             ) {
                 let state = window.state::<Desktop>();
-                state.access.stop();
+                state.access.close();
                 state.worker.stop();
                 if state.smoke != Smoke::Off
                     && let tauri::WindowEvent::CloseRequested { api, .. } = event
