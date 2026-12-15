@@ -4,9 +4,13 @@ The goal is to decide what to test next. A new repository can appear in search w
 
 ## In the installed desktop app
 
-Open **Explore** to compare files at one conversation length. **For you** needs local evidence. **Top** compares like tests and **New** uses the original release date. **Hot** needs two activity readings seven days apart. Open a model to see which file, source, runtime and results the row refers to. Choosing a file takes it to Home for a new estimate. That step spends no bytes.
+Open **Explore → Models** and choose a task and conversation length. **All files** includes failed and untested setups. Open a file to see its source, runtime and local results. Send it to Home for a fresh estimate without starting a download.
 
-Open the index date to check for updates. The [daily source review](research/freshness.md) runs separately. No app version can infer quality for an untested file from another model’s score.
+**For you** lists files that fit and passed at least the selected chat level when you choose **Chat**. For a [specific job](research/checks.md), fitting files that passed the three-question test come first. A file with no matching test can appear with the label **One chat question** if it passed the last time chat asked that question. A skipped question gives no answer. A later chat answer cannot replace a focused result.
+
+**Top** ranks qualifying results by writing speed with matching settings and app categories. For a focused job, it uses one chat question only if no file has a matching three-question result. Once any file has one, only full passes qualify, even if the list is empty. [Code repairs](../coding/README.md) compare solved repairs by model and tool.
+
+**New** uses the original release date. **Hot** needs two activity readings seven days apart. Open the index date to check for updates. The [daily source review](research/freshness.md) runs separately.
 
 [Rigs like yours](rigs.md) compares the kind of memory, rounded capacity and recognized GPU family on this computer with the reports stored alongside the index. Each row shows the test date and whether it came from the project or a submission. Unknown devices and unusual readings stay separate. Checking a reported file opens its estimate for this computer. The reported grade can never replace a local test.
 
