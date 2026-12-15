@@ -76,6 +76,7 @@ div.pair-line .client { color: inherit; font-weight: 440 }
   #top:has([data-action="coding"]) [data-action="history"] { width: 44px }
   #top:has([data-action="coding"]) [data-action="history"] span { display: none }
   .pair-line { gap: 0 8px; grid-template-columns: minmax(0,1fr) 56px 48px 16px }
+  .pair-line small { display: block }
   .pair-line .tally { text-align: right }
   div.pair-line { font-size: 13px }
 }
@@ -98,6 +99,8 @@ div.pair-line .client { color: inherit; font-weight: 440 }
 .editor .check input { flex-shrink: 0 }
 .editor .check span { color: var(--soft) }
 .editor-note:not(:empty) { margin-top: 16px; color: var(--accent) }
+.editor-note.cancelled:not(:empty) { color: var(--soft) }
+.editor-note.failed:not(:empty) { color: var(--fault) }
 .editor-note textarea { margin-top: 12px; color: var(--ink) }
 .change { max-height: 48vh; overflow-y: auto; color: var(--soft); tab-size: 2 }
 .change del { color: var(--fault); text-decoration: none }

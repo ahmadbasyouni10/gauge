@@ -111,7 +111,7 @@ function detail(task: Repair, attempt: Attempt): string {
     : (attempt.calls
       ? `${attempt.calls} completed ${attempt.calls === 1 ? 'call' : 'calls'} · ${number(attempt.output)} output tokens before interruption. `
       : '') + `One call interrupted after ${duration(interrupted)}. Its token count is unknown.`
-  return `<div class="attempt"><span>Try ${attempt.round} · <span${attempt.solved ? '' : ' class="loss"'}>${outcome(attempt)}</span></span><span>${duration(attempt.wallMs)}</span></div>
+  return `<div class="attempt"><span>Try ${attempt.round} · <span${attempt.solved ? '' : ' class="loss"'}>${outcome(attempt)}</span></span><span>${duration(attempt.wallMs)}${interrupted == null ? '' : ' total'}</span></div>
     ${graded ? `<p>${attempt.publicPassed}/${task.publicTotal} visible checks · ${attempt.hiddenPassed}/${task.hiddenTotal} hidden</p>` : ''}
     <p>${time(attempt.at)} · ${requests}</p>`
 }

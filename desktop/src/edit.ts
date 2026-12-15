@@ -153,7 +153,7 @@ export function reconnect(root: HTMLElement, status: EditStatus, done: (released
   void poll()
 }
 
-export function editor(root: HTMLElement, c: Comparison, done: () => void, draft = example, notice = '') {
+export function editor(root: HTMLElement, c: Comparison, done: () => void, draft = example, issue?: { message: string, cancelled: boolean }) {
   const row = pick(c)
   if (!row || !c.clients || c.blocked) return done()
   root.innerHTML = form(c)
@@ -163,7 +163,10 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
   const request = el.querySelector<HTMLTextAreaElement>('#instruction')!
   const allow = el.querySelector<HTMLInputElement>('#allow')
   const note = el.querySelector<HTMLElement>('[role="status"]')!
-  note.textContent = notice
+  if (issue) {
+    note.classList.add(issue.cancelled ? 'cancelled' : 'failed')
+    note.textContent = issue.message
+  }
   source.value = draft.source
   request.value = draft.instruction
   function check(input: HTMLTextAreaElement, id: string, limit: number) {
@@ -188,7 +191,7 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
       cancelled = true
       if (id) void api.stopEdit(id).then(controls.confirm, controls.failed)
     })
-    const retry = (message: string) => editor(root,c,done,snippet,message)
+    const retry = (message: string) => editor(root,c,done,snippet,{message,cancelled})
     try {
       id = await api.reserveEdit()
       if (cancelled) {
@@ -217,7 +220,7 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
       retry(cancelled ? 'Edit cancelled. No suggestion was kept.' : String(e))
     }
   }
-  if (notice) {
+  if (issue) {
     note.tabIndex = -1
     note.focus()
   } else root.focus()
