@@ -8,6 +8,8 @@ On 15 December 2026 the installed Windows desktop sustained 165 animation callba
 
 At 06:15:02.837 UTC, the desktop was focused with both WebGL2 vessels on the NVIDIA D3D11 device, 1220 × 820 CSS pixels, device scale 1, motion enabled. After a three-second settle, 1,650 intervals in 10,000.1 ms gave **164.998 callbacks/s**. The median and 95th percentile were 6.1 ms. The 99th percentile and longest were 6.2 ms. Six sensor readings appeared. No interval exceeded 25 ms. This was a live session without an inference job. The JSON identifies the installer by SHA-256.
 
+A second installation at [af95730](https://github.com/ahmadbasyouni10/gauge/tree/af95730) included the spray fix and fresh placement request. At 06:40:22.069 UTC it recorded 1,650 intervals over 10,003.024 ms, **164.950 callbacks/s**, six distinct readings, 6.1 ms median and p95, 6.2 ms p99 and 10.724 ms maximum. The second trace preserves 0.001 ms resolution. Neither trial lost focus.
+
 Run the installed `gauge-desktop.exe --measure-display` with `GAUGE_HOME` set to an existing, isolated profile directory and `GAUGE_REPORT` set to a fresh JSON path in a writable directory. Use absolute paths for both. Keep the window focused and unobstructed until it exits. Keyboard, pointer, focus, visibility, sensor and graphics failures invalidate the test. This mode uses the regular inspector and measures `requestAnimationFrame`. A callback does not certify a unique frame reached the display. At rest the liquid can stop consuming draw calls.
 
 ## Slider, separate process

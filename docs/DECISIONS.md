@@ -40,3 +40,11 @@ The first sample does not pretend to be a utilization graph. The view waits for 
 [Manual placement](research/local-splits.md) is available inside Inspect memory. It cannot launch a download. The automatic plan remains the default. A failed memory budget spills and disables the proposed setup. Keep the GPU on the right of the slider to match the direction an increasing slider moves.
 
 Keep [X-ray](research/xray.md) separate from timing. A callback can stall every operation. It also loads native code, so it runs in a child, checks the release and emits only shape, operation and location metadata. A buffer location is not a kernel profile. There is no reason to keep tens of thousands of callback records in a speed result.
+
+## What the memory estimate leaves out
+
+System memory for processing can be much less than the amount Windows uses to load a file. A [9B recording](research/placement.md) showed 5.45 GiB less system memory available at the lowest point than at the start. Explain the extra file-cache case and show the observed change separately. Charging all those pages permanently would also be misleading. Reject partial outputs and contradictory loader reports from the [slider estimate](research/local-splits.md). Preserve both in history.
+
+The first render path used automatic acceleration for droplets. [Independent pointer sweeps](research/cadence.md) caught stalls longer than 130 ms. Keep the WebGL2 vessel and ask for a CPU-backed spray overlay. Skip WebGPU. It would add another renderer to test without solving that first-spill pause.
+
+The machine milestone removed a replay clock for X-ray, repeated buffer captions, opaque rate predictions beyond tested splits, GPU percentages across missing readings and hidden motion after seeking. Counts, hashes and configuration remain in details. Trial controls never move into the replay.
