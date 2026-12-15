@@ -34,7 +34,7 @@ export function summary(r: Run): string {
     return `${count}. Missed ${list}.`
   }
   return v.passed === v.expected
-    ? `All ${v.expected} ${r.checkLevel ? tests[r.checkLevel].title + ' ' : ''}checks passed.`
+    ? `All ${v.expected} ${r.checkLevel && isChat(r.checkLevel) ? tests[r.checkLevel].title + ' ' : ''}checks passed.`
     : `${count}. The check was incomplete.`
 }
 
@@ -44,11 +44,11 @@ function explanation(r: Run): string {
   const pace = `At this speed a 500-token reply would take about ${writing(r)} after startup.`
   switch (r.verdict?.reason) {
     case 'failed': return summary(r)
-    case 'passed': return `It passed all ${r.verdict.expected} checks and started replying within two seconds.`
-    case 'late': return `The answers passed. It took ${duration(r.firstMs)} to start replying.`
+    case 'passed': return `It passed all ${r.verdict.expected} checks. The writing sample started within two seconds.`
+    case 'late': return `The answers passed. The writing sample started after ${duration(r.firstMs)}.`
     case 'firstUnknown': return 'All answers passed. The time to start replying wasn’t recorded.'
     case 'slow': return `The answers passed. ${pace}`
-    case 'verySlow': return `${pace} Try a smaller model for conversation.`
+    case 'verySlow': return `${pace} Try a smaller model.`
     case 'incomplete': return 'There wasn’t enough evidence to judge this reply. Review the details before trying again.'
     case 'placement': return 'The model loaded differently from the plan. Check the recorded setup before trying again.'
     default: return `${pace} This test only measured speed.`
@@ -91,7 +91,7 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
         <p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${label}</p>
         <h1>${chatMiss && passed ? 'Task passed' : missedLevel ? 'More to check' : title}</h1>
         <p class="reason">${chatMiss && task
-          ? `${passed ? `All 3 ${tests[task].title} checks passed.` : esc(explanation(r))} The ${chatMiss} chat test failed.`
+          ? `${passed ? `All 3 ${{json:'JSON extraction',tools:'tool request',math:'arithmetic',recall:'record lookup'}[task]} checks passed.` : esc(explanation(r))} The ${chatMiss} chat test failed.`
           : missedLevel
           ? (clockConflict
             ? 'A failed test has the same or a later date. Check the computer clock before retesting.'

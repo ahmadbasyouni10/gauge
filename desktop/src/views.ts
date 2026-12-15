@@ -1,5 +1,5 @@
 import type { Home, Run } from './types.js'
-import type { Status } from './bridge.js'
+import type { Job, Status } from './bridge.js'
 import { allowance, blocked, esc, number, rate, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { grades, summary, tryLabel } from './results.js'
@@ -82,11 +82,23 @@ function evidence(h: Home, next: boolean): string {
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
   const verdict = r.verdict && !changed && r.id === h.setup.checkRunId && !(h.chatFailureId && r.verdict.grade === 'cooking')
     ? grades[r.verdict.grade] + ' · ' : ''
+  const stamp = `${record} · <time>${time(r.at, !r.checkLevel)}</time>${conditions}`
+  const pace = `${rate(r.decode)} tokens/s`
+  const warning = sampleWarning(r)
+  if (detail && !h.noGoodChat && !warning) {
+    return `${detail}<button class="evidence brief" data-action="record" data-id="${esc(r.id)}">
+      <span><span>${stamp}</span><span><b>${pace}</b> · ${esc(summary(r))}</span></span>
+      ${icon('next')}</button>`
+  }
+  const described = !isChat(level) && r.checkLevel === level && !h.noGoodChat && r.id === h.setup.checkRunId &&
+    (r.verdict?.grade === 'cooking' || r.verdict?.grade === 'simmering')
   return `${detail}<button class="evidence" data-action="record" data-id="${esc(r.id)}">
-    <span>${record} · ${time(r.at, !r.checkLevel)}${conditions}</span>
-    <strong>${verdict}${rate(r.decode)} tokens/s</strong>
-    <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
-    <span>${esc(summary(r))}</span>
+    <span>
+      <span>${stamp}</span>
+      <strong>${verdict}<span>${pace}</span></strong>
+      <span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
+      ${described ? '' : `<span>${esc(summary(r))}</span>`}
+    </span>
     ${icon('next')}</button>`
 }
 
@@ -179,7 +191,9 @@ export function recommendation(h: Home, repeat?:string): string {
   </section>`
 }
 
-export function working(h: Home, job: Status, xray = false): string {
+export function working(h: Home, job: Status, kind: Job): string {
+  const xray = kind === 'xray'
+  const label = xray ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
   const stage = xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
     file: 'Downloading the model', verify: h.setup.localCopyBytes ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
@@ -188,7 +202,7 @@ export function working(h: Home, job: Status, xray = false): string {
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
   const note = waitReason(job.stage)
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}${xray ? ' · Untimed X-ray' : ''}</p><h1 class="stage">${stage}</h1>
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
     <p class="reason">${job.fraction === null ? note : progress(h,job)}</p>
     ${job.stage === 'saving' || job.stage === 'stopping' ? '' : '<button class="secondary" data-action="cancel">Cancel</button>'}</section>`

@@ -13,9 +13,10 @@ import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
 import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { result } from './results.js'
+import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
-import type { Choices, Home, Level, Priority, Run } from './types.js'
+import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
 import { chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
@@ -32,6 +33,7 @@ let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
+let selectedFile: FileKey | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
 let previousFailure: Run | undefined
@@ -53,7 +55,7 @@ function rememberLevel(level: Level) {
   if (isChat(level)) localStorage.setItem('chatDepth',level)
 }
 
-function chatDepth(): Level {
+function chatDepth(): ChatLevel {
   const saved = localStorage.getItem('chatDepth') as Level | null
   return saved && isChat(saved) ? saved : 'quick'
 }
@@ -95,13 +97,37 @@ function fail(error: unknown, retry = false) {
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   if (sheet.open) sheet.close()
   home = h
+  selectedFile = h.choices.selected ? fileKey(h.setup.model) : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
   panel = instrumentPanel()
   panel.readings(h.machine, h.setup)
 }
 
-async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'quant'>) {
+// Quoting replaces Home and its header. Respect a Tab press made while Rust was reading the machine.
+function focusAfterOffer(fallback: string): string {
+  const el = document.activeElement
+  if (!(el instanceof HTMLElement) || !(root.contains(el) || top.contains(el))) return fallback
+  if (el.id === 'task') return '#task'
+  if (!el.dataset.action) return fallback
+  return ['action','value','id'].map(key => {
+    const value = el.dataset[key]
+    return value === undefined ? '' : `[data-${key}="${CSS.escape(value)}"]`
+  }).join('')
+}
+
+function fileChanged() {
+  selectedFile = undefined
+  choices.selected = choices.layers = null
+  choices.repairEngine = false
+  if (sheet.open) sheet.close()
+  show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
+}
+
+async function refresh(restoreFocus?: string, reviewed?: FileKey) {
   const turn = ++epoch
+  // A retry or an overlapping preference change still means this exact file.
+  selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
+  const expected = selectedFile
   if (inspector || explorer || view === 'chat' || view === 'ended') {
     show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   }
@@ -111,12 +137,8 @@ async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'qu
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
-    if (reviewed && (reviewed.quant !== h.setup.model.quant ||
-      reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {
-      choices.selected = choices.layers = null
-      choices.repairEngine = false
-      return show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
-    }
+    if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()
+    const focus = restoreFocus && focusAfterOffer(restoreFocus)
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
     if (turn === 1) {
       await document.fonts.ready
@@ -152,8 +174,9 @@ async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'qu
         })
       }))
     }
-    if (restoreFocus) {
-      root.querySelector<HTMLElement>(restoreFocus)?.focus({preventScroll: true})
+    if (focus) {
+      const target = top.querySelector<HTMLElement>(focus) ?? root.querySelector<HTMLElement>(focus)
+      target?.focus({preventScroll:true})
       announce.textContent = `Recommendation updated. ${h.setup.model.title}. ${testName(h.choices.level)}.`
     }
   } catch (e) {
@@ -183,8 +206,9 @@ function motionPanel() {
     const turn = ++epoch
     try {
       const spec = {...home.choices, selected:home.setup.model.id, layers:null}
-      const data = profile ? await api.simulate(profile,spec) : await api.home(home.choices)
+      const data = profile ? await api.simulate(profile,spec) : await api.home({...home.choices,selected:spec.selected})
       if (turn !== epoch || !tuner || inspector !== current) return
+      if (!profile && !matchesFile(fileKey(home.setup.model),data.setup.model)) return fileChanged()
       inspect(data, profile === 'hot' || current.live, '', profile)
     } catch {
       if (turn === epoch && tuner) {
@@ -216,7 +240,9 @@ async function openInspector(h: Home) {
     // Home samples the driver without recalculating all possible placements.
     // Take a fresh, fixed baseline for the file the person chose to inspect.
     const quote = await api.home({...h.choices, selected:h.setup.model.id})
-    if (turn === epoch) inspect(quote)
+    if (turn !== epoch) return
+    if (!matchesFile(fileKey(h.setup.model),quote.setup.model)) return fileChanged()
+    inspect(quote)
   } catch (e) {
     if (turn === epoch) fail(e, true)
   }
@@ -229,7 +255,7 @@ function inspect(h: Home, live = false, focus = '', profile = '') {
     if (profile) return
     choices.selected = h.setup.model.id
     choices.layers = n
-    void refresh()
+    void refresh(undefined,fileKey(h.setup.model))
   },settings,profile)
   if (profile) tools()
   if (tuner) motionPanel()
@@ -368,7 +394,7 @@ async function start(job: Job) {
   active = job
   displayed = initial.stage
   if (sheet.open) sheet.close()
-  show('test', working(home, initial, job === 'xray'))
+  show('test', working(home, initial, job))
   try {
     await api.start(home, job)
     if (turn === epoch) await poll(turn, job)
@@ -424,6 +450,11 @@ async function poll(turn: number, job: Job) {
         }
         home.history.unshift(last)
         home.setup.last = last
+        for (const record of [last,previousFailure]) {
+          if (!record || !matchesFile(record,home.setup.model)) continue
+          home.reviewable ??= {}
+          home.reviewable[record.id] = home.setup.model.id
+        }
         show('result', result(last,previousFailure,home.setup.localCopyBytes))
         if (smokeTrial) requestAnimationFrame(() => {
           const visible = !!root.querySelector<HTMLButtonElement>('[data-action="chat"]')?.offsetHeight
@@ -451,10 +482,10 @@ async function poll(turn: number, job: Job) {
         }
         if (view === 'chat') {
           displayed = state.stage
-          show('test', working(home, state, false))
+          show('test', working(home, state, job))
         } else if (state.stage !== displayed) {
           displayed = state.stage
-          root.innerHTML = working(home, state, job === 'xray')
+          root.innerHTML = working(home, state, job)
           announce.textContent = root.querySelector('h1')?.textContent || ''
           if (focus) root.querySelector<HTMLElement>('[data-action="cancel"]')?.focus()
         } else if (state.fraction !== null) {
@@ -665,6 +696,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       const updated = await api.home(choices)
       if (epoch !== turn || root.hasAttribute('aria-busy')) return
       if (view === 'home') {
+        if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
         home = updated
         panel?.dispose()
         root.innerHTML = recommendation(home)
@@ -672,6 +704,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
         panel.readings(home.machine, home.setup)
       } else {
         home.history = updated.history
+        home.reviewable = updated.reviewable
       }
       if (sheet.open && sheet.contains(button)) {
         if (source === 'results') history(home)
@@ -728,8 +761,8 @@ document.addEventListener('click', async event => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
         const model = entry.setup.model
-        void refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
-      },()=>void openCoding(),tools ? 'harness' : 'models')
+        void refresh(undefined,fileKey(model))
+      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth()})
       break
     }
     case 'coding': {
@@ -811,7 +844,7 @@ document.addEventListener('click', async event => {
       choices.selected = home.setup.model.id
       choices.layers = home.setup.layers
       rememberLevel(value as Level)
-      await refresh()
+      await refresh(undefined,fileKey(home.setup.model))
       break
     case 'level':
       if (!sheet.open || view !== 'home' || !value || !Object.hasOwn(tests,value)) break
@@ -824,7 +857,7 @@ document.addEventListener('click', async event => {
       const {model,layers} = home.setup
       Object.assign(choices,home.choices,{selected:model.id,layers,repairEngine:true})
       show('loading','<p class="waiting" role="status">Checking space for a separate engine…</p>')
-      await refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
+      await refresh(undefined,fileKey(model))
       break
     }
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
@@ -878,7 +911,7 @@ document.addEventListener('click', async event => {
       // even if automatic shutdown won the race on the other side of the bridge.
       if (view === 'chat' && home) {
         displayed = 'stopping'
-        show('test', working(home, {...initial, stage:'stopping'}))
+        show('test', working(home, {...initial, stage:'stopping'}, job))
       }
       try {
         await api.stop()

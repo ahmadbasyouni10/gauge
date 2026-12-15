@@ -24,9 +24,10 @@ export class Explorer {
   private readingStudy = false
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
-    private history: Run[], private choose: Pick, private compare: () => void, section: Section = 'models') {
-    this.chatLevel = isChat(defaults.level) ? defaults.level : 'quick'
-    this.filters.section = section
+    private history: Run[], private choose: Pick, private compare: () => void,
+    initial: {section?: Section, chat?: ChatLevel} = {}) {
+    this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
+    this.filters.section = initial.section ?? 'models'
     const signal = this.lifetime.signal
     document.addEventListener('click',e => this.click(e),{signal})
     root.addEventListener('input', e => this.search(e),{signal})

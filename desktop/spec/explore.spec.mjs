@@ -608,7 +608,7 @@ test('a direct Harnesses visit starts with the full directory and keeps Tool req
     const {Explorer} = await import('./explore.js')
     const root = document.getElementById('workspace')
     const sheet = document.getElementById('sheet')
-    new Explorer(root,sheet,{...window.index.choices,level:'tools'},[],spec=>{window.selected=spec},()=>{},'harness')
+    new Explorer(root,sheet,{...window.index.choices,level:'tools'},[],spec=>{window.selected=spec},()=>{},{section:'harness'})
   })
   const pressed = page.locator('.catalog-tabs [aria-pressed="true"]')
   assert.equal(await pressed.getAttribute('data-id'),'all')
