@@ -80,7 +80,7 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   assert.equal(await models.first().getAttribute('data-id'),'q35-9')
   assert.match(await page.locator('.catalog-summary').innerText(),/1 measured/)
   assert.match(await page.locator('.catalog-summary').innerText(),/10\.0\sGiB GPU budget/)
-  assert.match(await button('model','q35-9').innerText(),/Earlier test/)
+  assert.match(await button('model','q35-9').innerText(),/Speed only/)
   assert.equal((await calls('browse'))[0].refreshId,null)
   await capture('explore-first-fixture')
   await button('view','personal').press('Enter')

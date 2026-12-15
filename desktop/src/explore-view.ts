@@ -87,7 +87,7 @@ function reason(row: Entry, data: Index, filters: Filters): [reading:string, not
   }
   const sample = setup.last
   if (sample) {
-    const source = sample.checkLevel ? tests[sample.checkLevel].title + (isChat(sample.checkLevel) ? ' chat' : '') : 'Earlier test'
+    const source = sample.checkLevel ? tests[sample.checkLevel].title + (isChat(sample.checkLevel) ? ' chat' : '') : 'Speed only'
     return [`${rate(sample.decode)} tokens/s`, source, time(sample.at,true)]
   }
   const download = setup.modelBytes + setup.runtimeBytes
@@ -272,7 +272,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       ${explanation ? `<p class="catalog-why">${esc(explanation)}</p>` : ''}
       ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
-        models ? `<div class="catalog-summary"><span>${number(data.rows.length)} files · ${fits} estimated fits · ${measured} measured</span>
+        models ? `<div class="catalog-summary"><span>${number(data.rows.length)} indexed · ${fits} estimated fits · ${measured} measured</span>
         ${explanation ? budgetNote(data) : ''}
         <label>Conversation length <select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
           `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select></label></div>`:''}
