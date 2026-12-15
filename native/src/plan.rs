@@ -209,15 +209,34 @@ pub(crate) fn reading<'a>(machine: &'a Machine, name: &str, backend: &str) -> Op
     matches.next().is_none().then_some(gpu)
 }
 
+/// The offer owns these fields. A recorder can compare them by reference
+/// without copying driver strings on every sample. Name and backend are
+/// already bound by the setup and must resolve uniquely through reading().
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AdapterDetails<S = String> {
+    index: u32,
+    vendor: S,
+    driver: Option<S>,
+    total: Option<u64>,
+}
+
+impl<'a, S: From<&'a str>> From<&'a Gpu> for AdapterDetails<S> {
+    fn from(gpu: &'a Gpu) -> Self {
+        Self {
+            index: gpu.index,
+            vendor: gpu.vendor.as_str().into(),
+            driver: gpu.driver.as_deref().map(Into::into),
+            total: gpu.total,
+        }
+    }
+}
+
 /// Require a unique match to the visible device details from preflight.
 /// Cards identical in every reported field remain indistinguishable.
 pub(crate) fn same_device<'a>(machine: &'a Machine, origin: &Gpu) -> Option<&'a Gpu> {
-    reading(machine, &origin.name, &origin.backend).filter(|next| {
-        next.index == origin.index
-            && next.vendor == origin.vendor
-            && next.driver == origin.driver
-            && next.total == origin.total
-    })
+    reading(machine, &origin.name, &origin.backend)
+        .filter(|next| AdapterDetails::<&str>::from(*next) == AdapterDetails::from(origin))
 }
 
 pub fn adapter(machine: &Machine) -> Option<&Gpu> {
