@@ -107,7 +107,9 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'libssl.so.3':
     case 'libcrypto.so.3': return missingLibrary(s.blocked, 'libssl3 or libssl3t64')
     case 'cpuPackage': return 'The included CPU engine is missing or damaged. Reinstall Gauge before testing.'
-    case 'vcRuntime': return 'Install the Microsoft Visual C++ v14 x64 Redistributable, then check again. No files have been downloaded.'
+    case 'vcRuntime': return s.graphicsIssue === 'vcRuntime'
+      ? 'The graphics engine needs extra Windows software. The included processor engine may be slower.'
+      : 'Install the Microsoft Visual C++ v14 Redistributable for this PC, then check again. No files have been downloaded.'
     case 'libvulkan.so.1': return 'Gauge couldn’t find the Vulkan library for your graphics card. Your processor may be slower.'
     case 'libcuda.so.1': return 'Gauge couldn’t find the NVIDIA driver library. Your processor may be slower.'
     case 'vulkanDriver': return 'The Vulkan driver is missing. You can update the graphics driver or check your processor. Replies may be slower.'

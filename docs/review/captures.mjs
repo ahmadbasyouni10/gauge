@@ -117,6 +117,8 @@ export const supplemental = {
   'repeat-test': { 'app-capacity': 'Capacity changed before the repeat' },
   'inspect-memory-with-model': {
     'processor-inspect-fixture': 'Graphics readings with no GPU placement available',
+    'processor-lost-driver-fixture': 'Keep a manual split visible after losing the driver',
+    'processor-lost-device-fixture': 'Review a processor estimate after the card disappears',
     'checking-preview': 'Checking another file',
     'preview-over': 'Split over budget',
     'limit-940': 'Usable limit at 940 px',

@@ -370,6 +370,8 @@ fn linux_gpu_library_blocks_only_the_affected_proposals() {
         m.disk_available = Some(128 * GIB);
         m.ram_available = Some(0);
         assert_eq!(quote(&m, None, missing).blocked.as_deref(), Some(name));
+        m.disk_available = Some(0);
+        assert_eq!(quote(&m, Some(1), missing).blocked.as_deref(), Some("disk"));
     }
 
     let path = library.paths(cat.get("q35-9").unwrap()).remove(0);
@@ -377,6 +379,13 @@ fn linux_gpu_library_blocks_only_the_affected_proposals() {
     std::fs::write(&path, b"short").unwrap();
     assert_eq!(
         quote(&desktop(), None, Cuda).blocked.as_deref(),
+        Some("modelCopy")
+    );
+    let mut full = desktop();
+    full.ram_available = Some(0);
+    full.disk_available = Some(0);
+    assert_eq!(
+        quote(&full, Some(1), Cuda).blocked.as_deref(),
         Some("modelCopy")
     );
     assert_eq!(std::fs::read(path).unwrap(), b"short");
@@ -417,6 +426,16 @@ fn auto_prices_the_available_processor_before_ranking_and_never_moves_an_authori
     assert_eq!(auto.projection.points.len(), 1);
     assert_eq!(auto.projection.gpu.as_ref(), Some(&pc.gpus[0].name));
     assert_eq!(auto.projection.points[0].gpu_needed, 0);
+    let explicit_cpu = quote(
+        &Choices {
+            selected: Some(auto.setup.model.id.clone()),
+            layers: Some(0),
+            ..Choices::default()
+        },
+        Some(Cuda),
+    );
+    assert_eq!(explicit_cpu.projection.auto, 0);
+    assert_eq!(explicit_cpu.projection.points.len(), 1);
     let pinned = Choices {
         selected: Some(auto.setup.model.id.clone()),
         ..Choices::default()
@@ -435,7 +454,14 @@ fn auto_prices_the_available_processor_before_ranking_and_never_moves_an_authori
         Some(Cuda),
     );
     assert_eq!(gpu.setup.layers, 1);
-    assert!(gpu.setup.blocked.is_some() && gpu.setup.graphics_issue.is_none());
+    assert!(gpu.setup.blocked.is_some());
+    assert_eq!(gpu.setup.graphics_issue, Some("libcuda.so.1"));
+    assert_eq!(gpu.projection.auto, 0);
+    assert_eq!(
+        gpu.projection.points[1].blocked.as_deref(),
+        Some("libcuda.so.1")
+    );
+    assert!(gpu.projection.points[0].blocked.is_none());
 }
 
 #[test]
@@ -501,6 +527,15 @@ fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
     assert!(!gpu.bundled_cpu);
     assert_eq!(gpu.layers, 2);
     assert!(gpu.blocked.is_some());
+    let plans = quotes(&pc, &cat, &lib, &explicit, &win, None);
+    let manual = select(pc.clone(), &cat, vec![], &explicit, plans).unwrap();
+    assert_eq!(manual.setup.layers, 2);
+    assert_eq!(manual.projection.auto, 0);
+    assert_eq!(
+        manual.projection.points[2].blocked.as_deref(),
+        Some("vcRuntime")
+    );
+    assert!(manual.projection.points[0].blocked.is_none());
     win.bundled = Some(Err(anyhow::anyhow!("absent")));
     let broken = quoted(&win, &options, vec![]);
     assert_eq!(broken.fits, 0);

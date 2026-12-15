@@ -1,7 +1,7 @@
 //! Check for common missing runtime files without loading any libraries.
 //! Neither a filename nor NVML proves the model can run. The device probe and
 //! the real load remain authoritative.
-use super::{Choices, Machine, Setup};
+use super::{Machine, Setup};
 use std::{
     fs::File,
     io::Read,
@@ -66,18 +66,16 @@ pub fn linux_package(name: &str) -> Option<&'static str> {
         .find_map(|&(lib, package)| (lib == name).then_some(package))
 }
 
-pub(super) fn linux(m: &Machine, choices: &Choices) -> Option<LinuxLibrary> {
+pub(super) fn linux(m: &Machine) -> Option<LinuxLibrary> {
     if !cfg!(all(target_os = "linux", target_env = "gnu"))
         || m.platform != "linux"
         || m.arch != std::env::consts::ARCH
     {
         return None;
     }
-    let backend = if choices.layers == Some(0) {
-        "cpu"
-    } else {
-        super::adapter(m).map_or("cpu", |gpu| gpu.backend.as_str())
-    };
+    // The placement preview also needs to know what Auto would select
+    // when the current choice explicitly requests a processor.
+    let backend = super::adapter(m).map_or("cpu", |gpu| gpu.backend.as_str());
     linux_missing(Path::new("/"), &m.arch, backend)
 }
 

@@ -50,9 +50,9 @@ export function details(h: Home) {
   const explanation = s.gpu && s.layers === model.layers + 1
     ? `All ${model.layers} transformer blocks and the output layer fit on the graphics processor by estimate.`
     : s.gpu && s.layers ? `${s.layers} of ${model.layers+1} layers go on the graphics card, including the output. The rest use your processor.`
-      : 'Your processor will run the model using system memory.'
+      : 'The estimate uses system memory only.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
-    <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
+    <p>${esc(blocked(h) ?? explanation + ' Gauge checks free memory again before loading.')}</p>
     ${driver ? `<p>${driver}</p>` : ''}
     ${writingComparison(h)}
     ${rows([

@@ -49,7 +49,7 @@ impl Projection {
             setup.graphics_issue.is_some()
                 || !setup.package.as_ref().is_some_and(|p| p.processor_only)
         });
-        let max = if device.is_some() && setup.graphics_issue.is_none() {
+        let max = if device.is_some() && (setup.graphics_issue.is_none() || setup.layers > 0) {
             file.layers + 1
         } else {
             0
@@ -57,6 +57,11 @@ impl Projection {
         let points = (0..=max)
             .map(|layers| {
                 let mut s = placement(m, file, c, Some(layers));
+                if layers > 0
+                    && let Some(issue) = setup.graphics_issue
+                {
+                    s.blocked = Some(issue.into());
+                }
                 let mut runs = Vec::new();
                 let runtime = if let Some(p) = setup.package.as_ref().filter(|_| layers == 0) {
                     p.id.as_deref()
@@ -97,7 +102,11 @@ impl Projection {
         Self {
             gpu: device.map(|g| g.name.clone()),
             backend: device.map(|g| g.backend.clone()),
-            auto: placement(m, file, c, None).layers.min(max),
+            auto: if setup.graphics_issue.is_some() {
+                0
+            } else {
+                placement(m, file, c, None).layers.min(max)
+            },
             points,
             files,
         }

@@ -139,7 +139,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const warning = loadWarning(h)
   const modelConflict = s.blocked === 'modelCopy'
   const engineConflict = s.blocked === 'runtimeCopy'
-  const canSwitch = !h.machine.busy && graphicsBlocked(s.blocked)
+  const canSwitch = !h.machine.busy && (graphicsBlocked(s.blocked) || (s.blocked === 'vcRuntime' && s.graphicsIssue === 'vcRuntime'))
   const repair = h.choices.repairEngine && s.alternateEngine && s.runtimeBytes > 0
   const download = s.modelBytes + s.runtimeBytes > 0
   const engineOnly = !s.modelBytes && s.runtimeBytes > 0
@@ -200,7 +200,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : exhausted ? `Local ${job}`
     : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
-    : (h.choices.layers === 0 || s.graphicsIssue) && !next ? 'On your processor' : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
+    : (h.choices.layers === 0 || s.graphicsIssue) && !next ? `${job} on your processor` : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
       !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
   const scope = !chat && (repeat || s.failedChecks || tooSlow || checkSpeed || h.choices.selected || repair || error) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`

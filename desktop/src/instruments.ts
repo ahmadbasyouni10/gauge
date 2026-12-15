@@ -75,21 +75,23 @@ export class Part {
     this.stats = this.breakdown.querySelectorAll('dd')
   }
 
-  read(data: Reading, impulse?: number) {
+  read(data: Reading, impulse?: number, unavailable = false) {
     this.meter.update(data, impulse)
     const c = capacity(data)
     this.figure.dataset.over = String(!!c?.deficit)
     this.meter.limit(c?.deficit && c.usable != null && data.total ? c.usable/data.total : undefined)
     const preview = data.add !== undefined
     this.usable.hidden = !preview
-    this.usable.textContent = preview && c?.usable != null ? memorySize(c.usable)+' usable' : ''
+    this.usable.textContent = unavailable && c ? c.total+' total' :
+      preview && c?.usable != null ? memorySize(c.usable)+' usable' : ''
     if (!c) this.amount.textContent = 'Usage unknown'
     else {
       const used = document.createElement('span')
       used.textContent = c.amount
-      this.amount.replaceChildren(used, preview ? ' GiB needed' : ' / ' + c.total)
+      this.amount.replaceChildren(used, preview ? data.add === 0 ? ' GiB in use' : ' GiB combined' : ' / ' + c.total)
     }
-    this.available.textContent = c?.detail ?? (data.free != null ? memorySize(data.free)+' free' : '')
+    const free = data.free != null ? memorySize(data.free)+' free' : 'Free space unknown'
+    this.available.textContent = unavailable ? free : c?.detail ?? (data.free != null ? free : '')
     this.breakdown.hidden = !c || data.add === undefined
     const residual = c?.residual || 0
     this.explain.hidden = !!c && (data.add !== undefined || residual === 0)

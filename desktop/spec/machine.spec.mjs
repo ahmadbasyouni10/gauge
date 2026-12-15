@@ -261,8 +261,10 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
     await slider.press('Home')
     assert.deepEqual(await columns(),atRight,'Memory legend moved at '+width+' px')
     assert.equal(await page.locator('#video .breakdown dd').nth(1).textContent(),'0.0\u00a0GiB')
+    assert.match(await page.locator('#video .amount').innerText(),/GiB in use/)
     assert.equal(await page.locator('output').textContent(),'Processor only')
     await slider.press('End')
+    assert.match(await page.locator('#video .amount').innerText(),/GiB combined/)
     assert.match(await page.locator('output').textContent(),/33 of 33/)
     const next = await slider.boundingBox()
     assert.equal(first.y,next.y)
@@ -301,6 +303,61 @@ test('manual placement stays explicit even when it happens to equal Auto',async(
   await page.locator('#auto').click()
   assert.equal(await apply(),null)
   await close()
+})
+
+for (const failure of ['driver','device']) test(`a lost ${failure} preserves the GPU choice until the processor is accepted`,async t=>{
+  const {page,capture:shot,close} = await open(browser,{data:capture()})
+  t.after(close)
+  const layers = page.locator('#layers')
+  const applied = () => page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.layers)
+  await page.getByRole('button',{name:'Inspect memory'}).click()
+  await layers.press('Home')
+  await layers.press('ArrowRight')
+  await layers.press('ArrowRight')
+  await page.evaluate(failure=>{
+    const {setup,projection,machine} = window.data
+    setup.layers = 2
+    projection.auto = 0
+    if (failure === 'driver') {
+      machine.platform = 'linux'
+      setup.graphicsIssue = setup.blocked = 'libcuda.so.1'
+      for (const p of projection.points.slice(1)) p.blocked = setup.graphicsIssue
+    } else {
+      machine.gpus = []
+      setup.blocked = 'gpuUnknown'
+      setup.backend = 'cpu'
+      projection.gpu = projection.backend = setup.gpu = null
+      projection.points.length = 1
+    }
+  },failure)
+  for (let i=0;i<2;i++) {
+    await page.locator('[data-mode="live"]').press('Enter')
+    await page.locator('[data-live="true"]').waitFor()
+    assert.equal(await applied(),2)
+    await page.locator('[data-mode="preview"]').press('Enter')
+    await page.locator('[data-live="false"]').waitFor()
+    assert.equal(await applied(),2)
+  }
+  await shot(`processor-lost-${failure}-fixture`)
+  if (failure === 'driver') {
+    assert.equal(await layers.inputValue(),'2')
+    assert.equal(await page.locator('#speed').innerText(),'GPU blocked')
+    assert.match(await page.locator('#speed-note').innerText(),/Choose Auto/)
+    assert.equal(await page.locator('#apply').isEnabled(),false)
+    await page.locator('#auto').press('Enter')
+    assert.equal(await layers.inputValue(),'0')
+  } else {
+    assert.equal(await layers.count(),0)
+    assert.equal(await page.locator('#apply').innerText(),'Review processor')
+    assert.match(await page.locator('.no-split').innerText(),/estimate shows the same model on your processor/)
+  }
+  await page.evaluate(()=>{
+    Object.assign(window.data.setup,{layers:0,backend:'cpu',gpu:null,blocked:null,gpuNeeded:0,last:null})
+  })
+  await page.locator('#apply').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal(await applied(),failure === 'driver' ? null : 0)
+  assert.ok(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
 
 test('an oversized split spills without becoming an offer or a launch',async()=>{

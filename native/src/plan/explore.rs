@@ -170,7 +170,7 @@ pub fn explore(
         &library,
         &choices,
         &prerequisites::Windows::inspect(&machine),
-        prerequisites::linux(&machine, &choices),
+        prerequisites::linux(&machine),
     );
     let rows = entries(&db, &machine, &catalog, &choices, plans)?;
     let coding = crate::compare::latest(root, &machine, &library, clients)?;

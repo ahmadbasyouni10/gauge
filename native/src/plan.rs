@@ -152,8 +152,8 @@ pub struct Setup {
     pub reserve_gpu: u64,
     pub reserve_ram: u64,
     pub blocked: Option<String>,
-    /// A graphics dependency that ruled out the card before Auto ranked
-    /// processor options. This does not block the quoted CPU engine.
+    /// Why Auto cannot use a graphics card, including while inspecting
+    /// a manual placement. This does not block a CPU engine.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graphics_issue: Option<&'static str>,
     pub last: Option<Run>,
@@ -334,7 +334,7 @@ pub(crate) fn choose(
 ) -> Result<Home> {
     choices.validate(cat)?;
     let windows = prerequisites::Windows::inspect(&machine);
-    let linux = prerequisites::linux(&machine, choices);
+    let linux = prerequisites::linux(&machine);
     let plans = quotes(&machine, cat, lib, choices, &windows, linux);
     select(machine, cat, history, choices, plans)
 }
@@ -350,22 +350,16 @@ fn quotes(
     // A known missing driver would leave every GPU plan blocked. Rank
     // complete processor quotes instead, including their own file costs,
     // memory and evidence. Keep an explicit placement or repair unchanged.
-    if choices.layers.is_none()
-        && !choices.repair_engine
-        && let Some(issue) = prerequisites::graphics_issue(machine, windows, linux)
-    {
-        let cpu = Choices {
-            layers: Some(0),
-            ..choices.clone()
-        };
-        let mut plans = proposals(machine, cat, lib, &cpu, windows, linux);
-        for setup in &mut plans {
-            setup.graphics_issue = Some(issue);
-        }
-        plans
-    } else {
-        proposals(machine, cat, lib, choices, windows, linux)
+    let issue = prerequisites::graphics_issue(machine, windows, linux);
+    let mut placement = choices.clone();
+    if issue.is_some() && choices.layers.is_none() && !choices.repair_engine {
+        placement.layers = Some(0);
     }
+    let mut plans = proposals(machine, cat, lib, &placement, windows, linux);
+    for setup in &mut plans {
+        setup.graphics_issue = issue;
+    }
+    plans
 }
 
 fn proposals(
@@ -406,6 +400,15 @@ fn proposals(
         };
         let manual = manual.or(processor_only.then_some(0));
         let mut setup = placement(machine, model, choices, manual);
+        // A mapped-expert run may waive a RAM estimate. It still cannot
+        // waive a missing driver, broken model path or disk check.
+        if setup.layers > 0
+            && matches!(setup.blocked.as_deref(), Some("memory" | "gpu"))
+            && (linux.and_then(|lib| lib.missing(&setup)).is_some()
+                || windows.missing(&setup, machine).is_some())
+        {
+            setup.blocked = None;
+        }
         let fresh = choices.repair_engine && choices.selected.as_ref() == Some(&model.id);
         if !fresh || processor_only || setup.backend != "cpu" {
             setup.package.clone_from(&package);
