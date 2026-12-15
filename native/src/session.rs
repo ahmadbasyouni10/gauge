@@ -34,6 +34,7 @@ pub enum Job {
 pub struct Offer {
     choices: Choices,
     model: String,
+    identity: String,
     backend: String,
     gpu: Option<String>,
     layers: u32,
@@ -49,6 +50,7 @@ impl Offer {
         Self {
             choices: h.choices.clone(),
             model: s.model.id.clone(),
+            identity: s.model.identity(),
             backend: s.backend.clone(),
             gpu: s.gpu.clone(),
             layers: s.layers,
@@ -63,6 +65,7 @@ impl Offer {
         let s = &h.setup;
         ensure!(
             s.model.id == self.model
+                && s.model.identity() == self.identity
                 && s.backend == self.backend
                 && s.gpu == self.gpu
                 && s.layers == self.layers
@@ -488,5 +491,94 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
         messages.push(json!({"role":"assistant","content":response.text}));
         idle = Instant::now();
         p.stage(Stage::Ready, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> Home {
+        let temp = tempfile::tempdir().unwrap();
+        let mut home = plan::build(temp.path(), &Choices::default()).unwrap().0;
+        home.machine.busy = false;
+        home.setup.blocked = None;
+        home
+    }
+
+    #[test]
+    fn a_changed_device_file_or_transfer_voids_the_offer() {
+        let mut h = fixture();
+        let terms = Offer::from_home(&h, Job::Test);
+        assert!(terms.check(&h).is_ok());
+        h.machine.busy = true;
+        assert!(terms.check(&h).is_err());
+        h.machine.busy = false;
+        h.setup.runtime_bytes += 1;
+        assert!(terms.check(&h).is_err());
+        h.setup.runtime_bytes = 0;
+        h.setup.model_bytes += 1;
+        assert!(terms.check(&h).is_err());
+        h.setup.model_bytes = 0;
+        h.setup.gpu = Some("Other device".into());
+        assert!(terms.check(&h).is_err());
+        h.setup.gpu = terms.gpu.clone();
+        assert!(terms.check(&h).is_ok());
+        h.setup.model.files[0].sha256.clear();
+        assert!(terms.check(&h).is_err());
+    }
+
+    #[test]
+    fn chat_never_downloads() {
+        let mut h = fixture();
+        h.setup.installed = false;
+        h.setup.model_bytes = h.setup.model.bytes();
+        h.setup.runtime_bytes = 0;
+        assert!(Offer::from_home(&h, Job::Chat).check(&h).is_err());
+        h.setup.installed = true;
+        h.setup.model_bytes = 0;
+        h.setup.runtime_bytes = 1;
+        assert!(Offer::from_home(&h, Job::Chat).check(&h).is_err());
+        h.setup.runtime_bytes = 0;
+        assert!(Offer::from_home(&h, Job::Chat).check(&h).is_ok());
+    }
+
+    #[test]
+    fn profile_lock_tracks_lifetime_not_a_stale_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = lease(dir.path()).unwrap();
+        assert!(lease(dir.path()).is_err());
+        drop(first);
+        assert!(lease(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn cancellation_cannot_turn_into_a_result_or_accept_a_new_message() {
+        let controller = Controller::default();
+        let progress = Arc::new(Progress::default());
+        progress.stage(Stage::Verify, Some(0.25));
+        let (messages, _receiver) = mpsc::sync_channel(1);
+        *controller.0.lock().unwrap() = Some(Task {
+            progress: progress.clone(),
+            messages,
+        });
+        assert!(controller.send("hello".to_string()).is_err());
+        controller.stop();
+        progress.stage(Stage::Load, Some(1.));
+        assert_eq!(controller.status().stage, Stage::Stopping);
+        progress.finish(Err(anyhow::anyhow!("test")));
+        assert_eq!(controller.status().stage, Stage::Cancelled);
+        assert!(controller.status().run.is_none());
+    }
+
+    #[test]
+    fn unknown_instructions_never_reach_the_worker() {
+        let raw = json!({
+            "choices": {}, "model":"q35-9","identity":"x","gpu":null, "backend":"cpu",
+            "layers":0, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "job":"test",
+            "path":"not allowed"
+        });
+        assert!(serde_json::from_value::<Offer>(raw).is_err());
+        assert!(serde_json::from_value::<Choices>(json!({"url":"https://example.org"})).is_err());
     }
 }

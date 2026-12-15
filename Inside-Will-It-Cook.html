@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3ZT3wCFHvsnH4vL3WlCzGId0RY1Hi8YXRhTPrvVbOl4='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qFilZBEAfQXrMnx5KSCPm2pfeC3F060NOOSR/9qop08='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · A local AI field guide</title>
   <style>
@@ -478,7 +478,7 @@ const book = {
       "snippet": {
         "file": "desktop/src/bridge.ts",
         "line": 27,
-        "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,\n    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
+        "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
       },
       "note": "The offer includes a job. A test measures output. Chat is a separate request to keep a model available."
     },
@@ -564,7 +564,7 @@ const book = {
       "snippet": {
         "file": "desktop/src/bridge.ts",
         "line": 27,
-        "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,\n    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
+        "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    choices: h.choices, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    gpu: h.setup.gpu, layers: h.setup.layers, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
       },
       "note": "The offer includes a job. A test measures output. Chat is a separate request to keep a model available."
     },
@@ -587,7 +587,7 @@ const book = {
       "why": "Concurrent inference can distort both measurements. A lock in a single browser tab would miss the CLI.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 335,
+        "line": 338,
         "code": "    let _lock = lease(root)?;\n    p.check()?;\n    // Pin the chosen file. A preference change must never authorize a different download.\n    let mut choices = offer.choices.clone();\n    choices.selected = Some(offer.model.clone());\n    let (h, library) = plan::build(root, &choices)?;\n    offer.check(&h)?;"
       },
       "note": "The code pins the selected file, rebuilds the plan against fresh readings and compares it with the offer."
@@ -599,8 +599,8 @@ const book = {
       "why": "An app can occupy GPU memory or a model can disappear between the recommendation and the click. A silent settings change would invalidate the comparison.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 65,
-        "code": "            s.model.id == self.model\n                && s.backend == self.backend\n                && s.gpu == self.gpu\n                && s.layers == self.layers\n                && s.runtime_id == self.runtime\n                && s.model_bytes \u003c= self.model_bytes\n                && s.runtime_bytes \u003c= self.runtime_bytes,"
+        "line": 67,
+        "code": "            s.model.id == self.model\n                && s.model.identity() == self.identity\n                && s.backend == self.backend\n                && s.gpu == self.gpu\n                && s.layers == self.layers\n                && s.runtime_id == self.runtime\n                && s.model_bytes \u003c= self.model_bytes\n                && s.runtime_bytes \u003c= self.runtime_bytes,"
       },
       "note": "The following checks also reject a busy machine or insufficient space."
     },
@@ -637,7 +637,7 @@ const book = {
       "why": "A game launched during a download could have claimed the memory reserved for the test.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 344,
+        "line": 347,
         "code": "    let m = gauge_sensors::sample(root);\n    ensure!(\n        !m.busy,\n        \"Graphics became busy while preparing the model. Try again when the other app finishes.\"\n    );\n    let check = plan::placement(&m, &h.setup.model, &choices, Some(launch.layers));"
       },
       "note": "A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes."
@@ -661,7 +661,7 @@ const book = {
       "why": "Holding the prompt and generation settings fixed makes a repeat easier to interpret. Different tokenizers may still break the text into different pieces.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 390,
+        "line": 393,
         "code": "    let answer = server.stream(\n        json!({\n            \"messages\": [{\"role\":\"user\", \"content\":WRITING_PROMPT}],\n            \"temperature\":0, \"seed\":123, \"max_tokens\":128, \"cache_prompt\":false\n        }),\n        &p.cancelled,"
       },
       "note": "The cap limits generated tokens. It does not guarantee that the model will finish the explanation or give a correct one."
@@ -687,7 +687,7 @@ const book = {
       "why": "The model need not occupy graphics memory while someone reads a result. Starting a chat is a separate action.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 366,
+        "line": 369,
         "code": "    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p)?;\n    drop(server);\n    p.stage(Stage::Saving, None);\n    p.check()?;\n    if h.setup.runtime_bytes + h.setup.model_bytes == 0 {\n        run.elapsed_ms = Some(began.elapsed().as_millis() as u64);\n    }\n    run.id = format!(\"local-{}-{}\", run.at, &run.identity[..12]);\n    let db = History::open(root)?;\n    ensure!(db.store(&run)?, \"This result is already saved.\");"
       },
       "note": "An error or cancellation before saving returns through the cleanup path. Incomplete timings cannot become a completed result."

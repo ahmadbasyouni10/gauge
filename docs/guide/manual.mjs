@@ -47,7 +47,7 @@ export function manual(excerpt) {
       what: 'A typed message carries the file choice, device, runtime, settings and download sizes across the desktop boundary.',
       why: 'The native side can check the offer against current conditions. The user may have opened a game since the recommendation.',
       reject: 'Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.',
-      snippet: excerpt(bridge, 'start: (h: Home', 5),
+      snippet: excerpt(bridge, 'start: (h: Home', 6),
       note: 'The offer includes a job. A test measures output. Chat is a separate request to keep a model available.'
     },
     {
@@ -105,7 +105,7 @@ export function manual(excerpt) {
       id: 'plan', title: 'Did anything change?',
       what: 'The new plan must agree on file, compute backend, device, layer count and runtime. A smaller download is fine. A larger one requires a new decision.',
       why: 'An app can occupy GPU memory or a model can disappear between the recommendation and the click. A silent settings change would invalidate the comparison.',
-      snippet: excerpt(session, 's.model.id == self.model', 7),
+      snippet: excerpt(session, 's.model.id == self.model', 8),
       note: 'The following checks also reject a busy machine or insufficient space.'
     },
     {
