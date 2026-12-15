@@ -63,7 +63,7 @@ fn discover(root: &Path, dir: &Path, model: &Variant) -> Option<Vec<Source>> {
         return None;
     }
     let find = |name: fn(&Part) -> String, stage: bool| {
-        model
+        let mut parts = model
             .files
             .iter()
             .map(|part| {
@@ -73,14 +73,20 @@ fn discover(root: &Path, dir: &Path, model: &Variant) -> Option<Vec<Source>> {
                 }
                 let access = if !stage {
                     Access::Direct
-                } else if staging::can_link(root, &path) {
+                } else if staging::link_candidate(root, &path) {
                     Access::Link
                 } else {
                     Access::Copy
                 };
                 Some(Source { path, access })
             })
-            .collect::<Option<Vec<_>>>()
+            .collect::<Option<Vec<_>>>()?;
+        if stage && staging::needs_copy(root, &parts.first()?.path) {
+            for part in &mut parts {
+                part.access = Access::Copy;
+            }
+        }
+        Some(parts)
     };
     let split = model.files.len() > 1;
     find(|part| part.name.clone(), false)
@@ -184,13 +190,14 @@ impl Library {
                 let Some(parts) = discover(root, &dir, m) else {
                     continue;
                 };
+                if parts.iter().all(|p| p.access == Access::Direct) {
+                    found.insert(m.id.clone(), parts);
+                    break;
+                }
                 let cost = copy_bytes(&parts, m);
                 if cost < best {
                     best = cost;
                     found.insert(m.id.clone(), parts);
-                    if best == 0 {
-                        break;
-                    }
                 }
             }
         }

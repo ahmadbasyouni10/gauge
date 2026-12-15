@@ -67,6 +67,122 @@ fn no_stage(root: &Path) -> bool {
 }
 
 #[test]
+fn loader_ready_shards_win_even_after_a_complete_zero_copy_cache() {
+    let (root, cat) = fixture();
+    let root = root.path();
+    let m = &cat.models[0];
+    sources(root, m);
+    let numbered = root.join("numbered");
+    for (i, part) in m.files.iter().enumerate() {
+        write(&numbered.join(&part.name), i);
+    }
+    let lib = Library::from_dirs(root, vec![snapshot(root, m), numbered.clone()], &[], &cat);
+    let prepared = lib
+        .prepare(m, 0, &AtomicBool::new(false), &|_, _| {})
+        .unwrap();
+    assert_eq!(prepared.first, numbered.join(&m.files[0].name));
+    assert!(no_stage(root));
+}
+
+#[test]
+fn a_failed_link_requires_a_new_quote_in_the_same_profile_for_that_source() {
+    let (root, cat) = fixture();
+    let root = root.path();
+    let m = &cat.models[0];
+    let paths = sources(root, m);
+    let first = &paths[0];
+    assert!(!staging::needs_copy(root, first));
+    let unsupported = Err(std::io::Error::from(std::io::ErrorKind::Unsupported));
+    assert!(staging::link_result(unsupported, root, first).is_err());
+    assert!(!staging::needs_copy(&root.join("other"), first));
+    assert!(!staging::needs_copy(root, &root.join("other")));
+    let denied = Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+    assert!(staging::link_result(denied, root, &root.join("other")).is_err());
+    let lib = collect(root, &cat);
+    assert_eq!(lib.local_copy_bytes(m), m.bytes());
+    let stop = AtomicBool::new(false);
+    assert!(lib.prepare(m, 0, &stop, &|_, _| {}).is_err());
+    assert!(no_stage(root));
+    let prepared = lib.prepare(m, m.bytes(), &stop, &|_, _| {}).unwrap();
+    assert_eq!(fs::read(&prepared.first).unwrap(), bytes(0));
+    drop(prepared);
+    assert!(no_stage(root));
+}
+
+#[test]
+fn downloaded_files_keep_the_first_shard_and_guard_every_path_on_windows() {
+    let (root, cat) = fixture();
+    let paths = sources(root.path(), &cat.models[0]);
+    assert!(Prepared::direct(&[]).is_err());
+    for files in [&paths[..1], &paths[..]] {
+        let prepared = Prepared::direct(files).unwrap();
+        assert_eq!(prepared.first, files[0]);
+        #[cfg(windows)]
+        for path in files {
+            assert!(fs::File::options().write(true).open(path).is_err());
+        }
+        drop(prepared);
+        for path in files {
+            assert!(fs::File::options().write(true).open(path).is_ok());
+        }
+    }
+}
+
+#[test]
+fn a_verified_earlier_shard_cannot_be_changed_unnoticed_while_hashing_the_next() {
+    for direct in [true, false] {
+        let (root, cat) = fixture();
+        let root = root.path();
+        let m = &cat.models[0];
+        if direct {
+            for (i, part) in m.files.iter().enumerate() {
+                write(&root.join("models").join(&part.name), i);
+            }
+        } else {
+            sources(root, m);
+        }
+        let lib = collect(root, &cat);
+        let first = &lib.paths(m)[0];
+        let attempted = Cell::new(false);
+        let result = lib.prepare(m, 0, &AtomicBool::new(false), &|n, _| {
+            if n <= m.files[0].bytes || attempted.replace(true) {
+                return;
+            }
+            let writer = fs::File::options().write(true).open(first);
+            #[cfg(windows)]
+            assert!(writer.is_err());
+            #[cfg(unix)]
+            {
+                use std::io::{Seek, SeekFrom, Write};
+                let mut file = writer.unwrap();
+                file.seek(SeekFrom::Start(63)).unwrap();
+                file.write_all(&[99]).unwrap();
+                // Make even a coarse timestamp change deterministic.
+                file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+                    .unwrap();
+            }
+        });
+        assert!(attempted.get());
+        #[cfg(windows)]
+        {
+            let prepared = result.unwrap();
+            assert!(fs::File::options().write(true).open(first).is_err());
+            drop(prepared);
+            assert!(fs::File::options().write(true).open(first).is_ok());
+        }
+        #[cfg(unix)]
+        assert!(
+            result
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("changed during verification")
+        );
+        assert!(no_stage(root));
+    }
+}
+
+#[test]
 fn provider_shards_and_blobs_get_private_ordered_names_until_shutdown() {
     for layout in ["snapshot", "blobs", "ollama"] {
         let (root, cat) = fixture();

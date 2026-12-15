@@ -453,7 +453,7 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
             })?;
             before += part.bytes;
         }
-        Prepared::direct(paths[0].clone())
+        Prepared::direct(&paths)?
     };
     let spec = Launch {
         dir,

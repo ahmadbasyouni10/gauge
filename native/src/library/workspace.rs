@@ -9,7 +9,10 @@ use std::{
 };
 
 pub(super) const PREFIX: &str = ".gauge-split-";
-const RECORD: &str = ".gauge-split-v1.pending";
+const EXT: &str = "pending";
+const RANDOM: usize = 16;
+// Journal and directory seals, then up to 128 hash + space + filename + LF lines.
+const LIMIT: usize = 130 + 128 * (64 + 1 + 170 + 1);
 
 pub(super) fn ordinary(path: &Path) -> io::Result<fs::Metadata> {
     let m = path.symlink_metadata()?;
@@ -26,7 +29,7 @@ pub(super) fn ordinary(path: &Path) -> io::Result<fs::Metadata> {
     Ok(m)
 }
 
-fn identity(file: &File) -> Result<(u64, u64)> {
+pub(super) fn identity(file: &File) -> Result<(u64, u64)> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -50,6 +53,17 @@ fn seal(journal: &File, file: &File, path: &Path) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(key.as_bytes())))
 }
 
+fn directory_seal(journal: &File, dir: &Path) -> Result<String> {
+    ensure!(ordinary(dir)?.is_dir(), "Unexpected split directory.");
+    let mut options = File::options();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0200_0000); // FILE_FLAG_BACKUP_SEMANTICS
+    }
+    seal(journal, &options.read(true).open(dir)?, dir)
+}
+
 pub(super) struct Workspace {
     pub dir: PathBuf,
     journal: Option<File>,
@@ -58,18 +72,24 @@ pub(super) struct Workspace {
 impl Workspace {
     pub fn new(root: &Path) -> Result<Self> {
         ensure!(ordinary(root)?.is_dir(), "Choose a regular profile folder.");
+        // The launch already holds the profile lease. Retry cleanup of any
+        // files that were still open when the app first started.
+        for dir in pending(root) {
+            let _ = reclaim(&dir);
+        }
         let mut stage = tempfile::Builder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             stage.permissions(fs::Permissions::from_mode(0o700));
         }
-        let temp = stage.prefix(PREFIX).rand_bytes(16).tempdir_in(root)?;
-        let mut journal = File::create_new(root.join(RECORD))
-            .context("Check the pending split files in the Gauge profile before trying again.")?;
-        let folder = temp.path().file_name().unwrap().to_string_lossy();
+        let temp = stage.prefix(PREFIX).rand_bytes(RANDOM).tempdir_in(root)?;
+        let mut journal = File::create_new(temp.path().with_extension(EXT))
+            .context("Could not record temporary model files. Check the profile folder.")?;
         let proof = seal(&journal, &journal, temp.path())?;
+        let folder = directory_seal(&journal, temp.path())?;
         writeln!(journal, "{proof} {folder}")?;
+        journal.sync_data()?;
         Ok(Self {
             dir: temp.keep(),
             journal: Some(journal),
@@ -77,7 +97,10 @@ impl Workspace {
     }
 
     pub fn register(&self, path: &Path, file: &File) -> Result<()> {
-        ensure!(ordinary(path)?.is_file(), "Expected a regular model file.");
+        ensure!(
+            path.parent() == Some(self.dir.as_path()) && ordinary(path)?.is_file(),
+            "Expected a regular model file."
+        );
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -92,57 +115,73 @@ impl Workspace {
 
 impl Drop for Workspace {
     fn drop(&mut self) {
-        if let Some(journal) = self.journal.take()
-            && let Some(root) = self.dir.parent()
-        {
+        if let Some(journal) = self.journal.take() {
             drop(journal);
-            let _ = reclaim(root);
+            let _ = reclaim(&self.dir);
         }
     }
 }
 
 // Never scan linked libraries or remove a directory recursively. If a path
 // was changed or the record is damaged, leave it for manual recovery.
-fn reclaim(root: &Path) -> Result<()> {
-    let path = root.join(RECORD);
+fn reclaim(dir: &Path) -> Result<()> {
+    let root = dir.parent().context("Missing profile folder.")?;
+    let path = dir.with_extension(EXT);
     ensure!(
         ordinary(root)?.is_dir() && ordinary(&path)?.is_file(),
         "Unexpected profile layout."
     );
     let journal = File::open(&path)?;
     let mut text = String::new();
-    (&journal).take(32 * 1024 + 1).read_to_string(&mut text)?;
+    (&journal)
+        .take(LIMIT as u64 + 1)
+        .read_to_string(&mut text)?;
     ensure!(
-        text.len() <= 32 * 1024 && text.ends_with('\n'),
+        text.len() <= LIMIT && text.ends_with('\n'),
         "Incomplete split record."
     );
     let mut lines = text.lines();
     let (proof, folder) = lines
         .next()
-        .and_then(|line| line.split_once(' '))
+        .and_then(|s| s.split_once(' '))
         .context("Missing split directory.")?;
     ensure!(
-        folder
-            .strip_prefix(PREFIX)
-            .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_alphanumeric())),
-        "Unexpected split directory."
-    );
-    let dir = root.join(folder);
-    ensure!(
-        seal(&journal, &journal, &dir)? == proof && ordinary(&dir)?.is_dir(),
+        seal(&journal, &journal, dir)? == proof,
         "Unexpected split folder."
     );
-    let mut owned = Vec::new();
-    for line in lines {
+    let remove_journal = || -> Result<()> {
+        ensure!(
+            ordinary(root)?.is_dir()
+                && ordinary(&path)?.is_file()
+                && identity(&File::open(&path)?)? == identity(&journal)?,
+            "Split journal changed."
+        );
+        fs::remove_file(&path)?;
+        Ok(())
+    };
+    if matches!(ordinary(dir), Err(e) if e.kind() == ErrorKind::NotFound) {
+        // A kill after directory removal leaves only the original journal.
+        return remove_journal();
+    }
+    let check_dir = || -> Result<()> {
+        ensure!(
+            ordinary(root)?.is_dir() && directory_seal(&journal, dir)? == folder,
+            "Split directory changed."
+        );
+        Ok(())
+    };
+    for (index, line) in lines.enumerate() {
         let (proof, name) = line.split_once(' ').context("Invalid split record.")?;
         ensure!(
-            name.ends_with(".gguf")
+            index < 128
+                && name.ends_with(".gguf")
                 && name.len() <= 170
                 && name
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b)),
             "Unexpected split path."
         );
+        check_dir()?;
         let file = dir.join(name);
         match ordinary(&file) {
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
@@ -152,23 +191,48 @@ fn reclaim(root: &Path) -> Result<()> {
             seal(&journal, &File::open(&file)?, &file)? == proof,
             "Split file changed."
         );
-        owned.push(file);
-    }
-    for file in owned {
         fs::remove_file(file)?;
     }
+    check_dir()?;
     fs::remove_dir(dir)?;
-    drop(journal);
-    fs::remove_file(path)?;
-    Ok(())
+    remove_journal()
+}
+
+fn pending(root: &Path) -> Vec<PathBuf> {
+    if !ordinary(root).is_ok_and(|m| m.is_dir()) {
+        return vec![];
+    }
+    let Ok(entries) = root.read_dir() else {
+        return vec![];
+    };
+    // Only direct journal siblings in the app profile. A damaged record
+    // cannot block cleanup of another job or creation of a fresh workspace.
+    entries
+        .take(256)
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().is_some_and(|ext| ext == EXT)
+                && p.file_stem()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.strip_prefix(PREFIX))
+                    .is_some_and(|s| {
+                        s.len() == RANDOM && s.bytes().all(|b| b.is_ascii_alphanumeric())
+                    })
+        })
+        .take(16)
+        .map(|path| path.with_extension(""))
+        .collect()
 }
 
 pub(super) fn recover(root: &Path) {
-    if ordinary(root).is_ok_and(|m| m.is_dir())
-        && ordinary(&root.join(RECORD)).is_ok_and(|m| m.is_file())
+    let dirs = pending(root);
+    if !dirs.is_empty()
         && let Ok(_lease) = crate::session::lease(root)
     {
-        let _ = reclaim(root);
+        for dir in dirs {
+            let _ = reclaim(&dir);
+        }
     }
 }
 
@@ -188,11 +252,100 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_or_interrupted_workspace_never_blocks_a_fresh_job() {
+        for stop in ["empty", "torn", "unregistered", "removed"] {
+            let root = tempfile::tempdir().unwrap();
+            let root = root.path();
+            let _lease = crate::session::lease(root).unwrap();
+            let mut previous = Workspace::new(root).unwrap();
+            let dir = previous.dir.clone();
+            let record = dir.with_extension(EXT);
+            drop(previous.journal.take());
+            let unknown = dir.join("unregistered.gguf");
+            match stop {
+                "empty" => fs::write(&record, b"").unwrap(),
+                "torn" => File::options()
+                    .append(true)
+                    .open(&record)
+                    .unwrap()
+                    .write_all(b"half")
+                    .unwrap(),
+                "unregistered" => fs::write(&unknown, b"untouched").unwrap(),
+                "removed" => fs::remove_dir(&dir).unwrap(),
+                _ => unreachable!(),
+            }
+            // Also exercise retry under an already held lease.
+            let recoverable = interrupted(root);
+            let fresh = Workspace::new(root).unwrap();
+            let fresh_dir = fresh.dir.clone();
+            assert_ne!(fresh_dir, dir);
+            assert!(!recoverable.exists());
+            assert_eq!(record.exists(), stop != "removed");
+            assert_eq!(dir.exists(), stop != "removed");
+            if stop == "unregistered" {
+                assert_eq!(fs::read(unknown).unwrap(), b"untouched");
+            }
+            drop(fresh);
+            assert!(!fresh_dir.exists());
+            assert!(!fresh_dir.with_extension(EXT).exists());
+        }
+    }
+
+    #[test]
+    fn every_permitted_split_name_fits_in_the_bounded_journal() {
+        let root = tempfile::tempdir().unwrap();
+        let mut stage = Workspace::new(root.path()).unwrap();
+        for i in 1..=128 {
+            let name = format!("{}-{i:05}-of-00128.gguf", "x".repeat(150));
+            assert_eq!(name.len(), 170);
+            let path = stage.dir.join(name);
+            stage
+                .register(&path, &File::create_new(&path).unwrap())
+                .unwrap();
+        }
+        let record = stage.dir.with_extension(EXT);
+        assert_eq!(fs::metadata(&record).unwrap().len(), LIMIT as u64);
+        drop(stage.journal.take());
+        recover(root.path());
+        assert!(!record.exists());
+        assert!(!stage.dir.exists());
+    }
+
+    #[test]
+    fn even_the_original_shard_cannot_be_removed_from_a_replacement_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let path = interrupted(root);
+        let dir = path.parent().unwrap();
+        let moved = root.join("moved");
+        fs::rename(dir, &moved).unwrap();
+        fs::create_dir(dir).unwrap();
+        fs::rename(moved.join(path.file_name().unwrap()), &path).unwrap();
+        recover(root);
+        assert_eq!(fs::read(path).unwrap(), b"partial");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_redirected_journal_cannot_authorize_recovery() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let path = interrupted(root);
+        let record = path.parent().unwrap().with_extension(EXT);
+        let moved = root.join("moved");
+        fs::rename(&record, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &record).unwrap();
+        recover(root);
+        assert_eq!(fs::read(path).unwrap(), b"partial");
+        assert!(record.is_symlink());
+    }
+
+    #[test]
     fn a_replaced_record_cannot_claim_an_existing_workspace() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         let path = interrupted(root);
-        let journal = root.join(RECORD);
+        let journal = path.parent().unwrap().with_extension(EXT);
         fs::rename(&journal, root.join("previous")).unwrap();
         fs::copy(root.join("previous"), &journal).unwrap();
         recover(root);
@@ -210,7 +363,7 @@ mod tests {
         drop(lease);
         recover(root);
         assert!(!path.parent().unwrap().exists());
-        assert!(!root.join(RECORD).exists());
+        assert!(!path.parent().unwrap().with_extension(EXT).exists());
 
         let path = interrupted(root);
         fs::rename(&path, root.join("moved")).unwrap();

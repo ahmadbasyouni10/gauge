@@ -3,24 +3,86 @@
 //! blobs. Keep temporary loader names private and scoped to the running job.
 use super::{
     Access, Library, Variant, exact_file,
-    workspace::{Workspace, ordinary},
+    workspace::{Workspace, identity, ordinary},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::SystemTime,
 };
 
+// Equal volume IDs alone cannot prove hard links are supported. A failed
+// attempt affects later quotes for this source set in this process only.
+// Remember multiple sets so a snapshot and its blobs cannot alternate.
+static FAILED_LINKS: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+
+pub(super) fn needs_copy(root: &Path, first: &Path) -> bool {
+    FAILED_LINKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|(profile, source)| profile == root && source == first)
+}
+
+pub(super) fn link_result(result: std::io::Result<()>, root: &Path, first: &Path) -> Result<()> {
+    if let Err(error) = result {
+        if matches!(
+            error.kind(),
+            std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::NotFound
+        ) {
+            anyhow::bail!("The split model files changed. Check the folder again.");
+        }
+        let mut failed = FAILED_LINKS.lock().unwrap_or_else(|e| e.into_inner());
+        if failed.len() == 128 {
+            failed.remove(0);
+        }
+        failed.push((root.to_owned(), first.to_owned()));
+        anyhow::bail!(
+            "Cannot link these files. In the desktop app, recheck the setup in the same session for a temporary copy estimate. You can also choose a folder with numbered split files."
+        );
+    }
+    Ok(())
+}
+
+// The first part can change while a later part is being hashed. This catches
+// observed changes at the final check, without claiming immutable Unix files.
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    id: (u64, u64),
+    bytes: u64,
+    modified: SystemTime,
+    #[cfg(unix)]
+    change: (i64, i64),
+}
+
+fn stamp(path: &Path) -> Result<Stamp> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let file = File::open(path)?;
+    let meta = file.metadata()?;
+    Ok(Stamp {
+        id: identity(&file)?,
+        bytes: meta.len(),
+        modified: meta.modified()?,
+        #[cfg(unix)]
+        change: (meta.ctime(), meta.ctime_nsec()),
+    })
+}
+
 #[cfg(unix)]
-pub(super) fn can_link(root: &Path, path: &Path) -> bool {
+pub(super) fn link_candidate(root: &Path, path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     matches!((root.metadata(), path.metadata()), (Ok(a), Ok(b)) if a.dev() == b.dev())
 }
 
 #[cfg(windows)]
-pub(super) fn can_link(root: &Path, path: &Path) -> bool {
+pub(super) fn link_candidate(root: &Path, path: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt;
     let volume = |p: &Path| -> Option<u64> {
         let file = File::options()
@@ -49,14 +111,25 @@ pub(crate) struct Prepared {
     _stage: Option<Workspace>,
 }
 
+// Keep writes and replacement through either name out until server shutdown.
+// Readers drop before the workspace so they cannot block alias cleanup.
+#[cfg(windows)]
+fn reader(path: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    File::options().read(true).share_mode(1).open(path)
+}
+
 impl Prepared {
-    pub(crate) fn direct(first: PathBuf) -> Self {
-        Self {
-            first,
+    pub(crate) fn direct(paths: &[PathBuf]) -> Result<Self> {
+        Ok(Self {
+            first: paths.first().context("Missing model file.")?.clone(),
             #[cfg(windows)]
-            _readers: Vec::new(),
+            _readers: paths
+                .iter()
+                .map(|p| reader(p))
+                .collect::<std::io::Result<_>>()?,
             _stage: None,
-        }
+        })
     }
 }
 
@@ -147,6 +220,7 @@ impl Library {
         let mut before = 0;
         #[cfg(windows)]
         let mut readers = Vec::new();
+        let mut stamps = Vec::new();
         for ((part, source), path) in model.files.iter().zip(sources).zip(&paths) {
             check(cancel)?;
             if let Some(stage) = &stage {
@@ -161,11 +235,10 @@ impl Library {
                 match source.access {
                     Access::Link => {
                         ensure!(
-                            can_link(&self.root, &origin),
+                            link_candidate(&self.root, &origin),
                             "Check the local copy cost again."
                         );
-                        fs::hard_link(&origin, path)
-                            .context("Cannot link the cached shards. Choose a folder with the original split filenames.")?;
+                        link_result(fs::hard_link(&origin, path), &self.root, &sources[0].path)?;
                         ensure!(ordinary(path)?.is_file(), "Expected a regular model file.");
                         stage.register(path, &File::open(path)?)?;
                     }
@@ -177,13 +250,11 @@ impl Library {
                     }
                     Access::Direct => anyhow::bail!("Incomplete split layout."),
                 }
-                #[cfg(windows)]
-                {
-                    // Deny writes and replacement through both names until the
-                    // server exits. Release these handles before deleting aliases.
-                    use std::os::windows::fs::OpenOptionsExt;
-                    readers.push(File::options().read(true).share_mode(1).open(path)?);
-                }
+            }
+            #[cfg(windows)]
+            readers.push(reader(path)?);
+            if paths.len() > 1 {
+                stamps.push(stamp(path)?);
             }
             ensure!(
                 exact_file(path, part.bytes),
@@ -204,6 +275,12 @@ impl Library {
                 crate::model::inspect(&paths[0])?.files == paths,
                 "The split model is incomplete."
             );
+            for (path, before) in paths.iter().zip(stamps) {
+                ensure!(
+                    stamp(path)? == before,
+                    "A model shard changed during verification."
+                );
+            }
         }
         Ok(Prepared {
             first: paths[0].clone(),
