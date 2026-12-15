@@ -18,7 +18,7 @@ test('preview permits metadata but rejects runtime controls even with a valid se
       body: '{}',
     })
   assert.equal((await post('tools')).status, 200)
-  for (const name of ['run', 'cancel', 'stop', 'start', 'ask', 'unknown']) {
+  for (const name of ['run', 'series', 'cancel', 'stop', 'start', 'ask', 'unknown']) {
     assert.equal((await post(name)).status, 403)
   }
 })
@@ -46,6 +46,9 @@ test('live dashboard loads local assets and confines metadata actions to the bro
   assert.equal((await post('tools', {}, { 'X-Gauge': '' })).status, 403)
   assert.equal((await post('discover', { kind: 'invalid' })).status, 400)
   assert.equal((await post('revisions', { items: [] })).status, 400)
+  assert.equal((await post('cancel', { id: 'stale' })).status, 400)
+  assert.equal((await post('series', { trials: [] })).status, 400)
+  assert.equal((await post('series', { extra: '型'.repeat(8100) })).status, 413)
   const tools = await post('tools', {})
   assert.equal(tools.status, 200)
   const rows = await tools.json()

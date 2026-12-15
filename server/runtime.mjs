@@ -30,7 +30,7 @@ const probe = { windowsHide: true, timeout: 3500 }
 let chatAction = null
 let benchmark = null
 
-async function chatState() {
+export async function chatState() {
   try {
     const response = await fetch(chatURL + '/v1/models', {
       signal: AbortSignal.timeout(1800),

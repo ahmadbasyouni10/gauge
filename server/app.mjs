@@ -8,7 +8,19 @@ import { toolInventory } from './tools.mjs'
 import { installedModel } from './installed.mjs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { status, startChat, stopChat, runBench, cancelBench, getProgress } from './runtime.mjs'
+import {
+  status,
+  startChat,
+  stopChat,
+  runBench,
+  cancelBench,
+  getProgress,
+  chatState,
+} from './runtime.mjs'
+import { createSeries } from './series.mjs'
+import { engineAvailable, measure } from './engine.mjs'
+import { scanInventory } from './inventory.mjs'
+import { parseArgs } from 'node:util'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const token = randomBytes(32).toString('hex')
@@ -21,7 +33,20 @@ const types = {
 }
 let task = { state: 'idle' }
 let busy = false
+let closing = false
+let legacy
 let lastStatus, pending
+const series = createSeries({
+  folder: join(root, 'runs'),
+  measure,
+  inventory: async () => (await scanInventory(join(root, '../LocalAI'), false)).inventory,
+  async ready() {
+    if (!engineAvailable()) throw Error('Install a trusted llama-bench build in LocalAI first.')
+    if (['running', 'starting'].includes(await chatState()))
+      throw Error('Stop local chat on port 8080 before benchmarking.')
+  },
+})
+const progress = () => series.progress() ?? getProgress()
 
 async function machine() {
   if (!pending && (!lastStatus || Date.now() - lastStatus.time > 3000)) {
@@ -68,6 +93,7 @@ async function ask({ question, sources }) {
 }
 
 async function action(path, data, signal) {
+  if (closing) throw Error('Server is shutting down.')
   if (path === '/api/tools') return toolInventory()
   if (path === '/api/discover') return discoverFeed(data, { signal })
   if (path === '/api/revisions') return checkRevisions(data)
@@ -81,12 +107,20 @@ async function action(path, data, signal) {
       busy = false
     }
   }
-  if (path === '/api/cancel') return { cancelled: await cancelBench() }
-  if (path === '/api/ask') return ask(data)
+  if (path === '/api/cancel') {
+    if (!task.id || task.state !== 'running' || data?.id !== task.id)
+      throw Error('This benchmark is no longer active. Refresh the status.')
+    return { cancelled: series.progress() ? series.cancel() : await cancelBench() }
+  }
   if (busy || task.state === 'running') throw Error('Another action is in progress.')
+  if (path === '/api/ask') return ask(data)
+  if (path === '/api/series') {
+    task = series.start(data)
+    return task
+  }
   if (path === '/api/run') {
-    task = { state: 'running', start: Date.now() }
-    runBench(data)
+    task = { state: 'running', start: Date.now(), id: randomBytes(16).toString('hex') }
+    legacy = runBench(data)
       .then(() => (task = { state: 'done' }))
       .catch((error) => (task = { state: 'failed', message: error.message }))
     return task
@@ -124,9 +158,10 @@ async function handle(req, res, preview) {
     if (req.headers.host !== origin.slice(7)) return send(403, { error: 'Loopback only' })
     const path = new URL(req.url, origin).pathname
     if (req.method === 'GET') {
-      if (path === '/api/progress') return send(200, getProgress())
+      if (path === '/api/progress') return send(200, progress())
       if (path === '/api/state' || path === '/api/status') {
-        const state = { ...(await machine()), busy, task, progress: getProgress(), preview }
+        const state = { ...(await machine()), busy, task, progress: progress(), preview }
+        state.capabilities = { ...state.capabilities, series: !preview && engineAvailable() }
         if (preview) state.capabilities = { ...state.capabilities, chat: false, benchmark: false }
         return send(200, state)
       }
@@ -142,11 +177,14 @@ async function handle(req, res, preview) {
       return send(403, { error: 'Session expired. Reload this page.' })
     if (preview && !['/api/tools', '/api/inspect', '/api/discover', '/api/revisions'].includes(path))
       return send(403, { error: 'Preview mode disables chat and benchmark controls.' })
-    let body = ''
+    const chunks = []
+    let bytes = 0
     for await (const piece of req) {
-      body += piece
-      if (body.length > 24000) return send(413, { error: 'Request too large' })
+      bytes += piece.length
+      if (bytes > 24000) return send(413, { error: 'Request too large' })
+      chunks.push(piece)
     }
+    const body = Buffer.concat(chunks).toString('utf8')
     const controller = new AbortController()
     res.once('close', () => {
       if (!res.writableEnded) controller.abort()
@@ -158,7 +196,28 @@ async function handle(req, res, preview) {
 }
 
 if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
-  const preview = process.argv.includes('--preview')
-  const port = preview ? 4318 : 4317
-  dashboard({ preview }).listen(port, '127.0.0.1', () => console.log('Gauge  http://127.0.0.1:' + port))
+  const { values } = parseArgs({ options: { preview: { type: 'boolean' }, port: { type: 'string' } } })
+  const preview = values.preview ?? false
+  const port = Number(values.port ?? (preview ? 4318 : 4317))
+  if (!Number.isInteger(port) || port < 1024 || port > 65535)
+    throw Error('Choose a port from 1024 to 65535.')
+  const server = dashboard({ preview })
+  server.on('error', (error) => {
+    console.error(
+      error.code === 'EADDRINUSE'
+        ? 'Gauge port is in use. Close the other server or choose a different --port.'
+        : error.message,
+    )
+    process.exitCode = 1
+  })
+  server.listen(port, '127.0.0.1', () => console.log('Gauge  http://127.0.0.1:' + port))
+  async function shutdown() {
+    closing = true
+    server.close()
+    series.cancel()
+    await cancelBench().catch((error) => console.error(error.message))
+    await Promise.allSettled([series.settled(), legacy])
+  }
+  process.once('SIGINT', shutdown)
+  process.once('SIGTERM', shutdown)
 }
