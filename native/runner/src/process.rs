@@ -14,7 +14,7 @@ pub struct Owned {
 
 impl Owned {
     pub fn launch(cmd: &mut Command) -> Result<Self> {
-        Self::spawn(cmd.stdin(Stdio::null()))
+        Self::spawn(cmd.stdin(Stdio::null()), None)
     }
 
     /// Send a single private request through a pipe. Do not put credentials on
@@ -25,7 +25,7 @@ impl Owned {
             request.len() <= 32 * 1024,
             "The study request is too large."
         );
-        let mut handle = Self::spawn(cmd.stdin(Stdio::piped()))?;
+        let mut handle = Self::spawn(cmd.stdin(Stdio::piped()), None)?;
         let mut pipe = handle
             .child
             .stdin
@@ -39,12 +39,17 @@ impl Owned {
         Ok(handle)
     }
 
-    fn spawn(cmd: &mut Command) -> Result<Self> {
-        let (child, guard) = platform::launch(cmd).context("Cannot start the local runtime.")?;
+    fn spawn(cmd: &mut Command, resident: Option<usize>) -> Result<Self> {
+        let (child, guard) =
+            platform::launch(cmd, resident).context("Cannot start the local runtime.")?;
         Ok(Self {
             child,
             _guard: guard,
         })
+    }
+
+    pub(super) fn server(cmd: &mut Command, resident: Option<usize>) -> Result<Self> {
+        Self::spawn(cmd.stdin(Stdio::null()), resident)
     }
 
     pub fn alive(&mut self) -> bool {
@@ -119,7 +124,13 @@ mod platform {
         }
     }
 
-    pub fn launch(cmd: &mut Command) -> std::io::Result<(Child, Guard)> {
+    pub fn launch(cmd: &mut Command, resident: Option<usize>) -> std::io::Result<(Child, Guard)> {
+        if resident.is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "Working set controls require Windows.",
+            ));
+        }
         let guard = Guard(
             Command::new("/bin/sh")
                 .env_clear()
@@ -156,7 +167,33 @@ mod platform {
 
     pub type Guard = OwnedHandle;
 
-    pub fn launch(cmd: &mut Command) -> io::Result<(Child, Guard)> {
+    fn limit(child: &Child, bytes: usize) -> io::Result<()> {
+        use windows_sys::Win32::System::Memory::{
+            GetProcessWorkingSetSizeEx, QUOTA_LIMITS_HARDWS_MAX_ENABLE, SetProcessWorkingSetSizeEx,
+        };
+        let mut min = 0;
+        let mut max = 0;
+        let mut flags = 0;
+        // SAFETY: this is our own suspended process. Keep its current minimum.
+        // All output pointers are valid until both synchronous reads finish.
+        let handle = child.as_raw_handle();
+        if unsafe {
+            GetProcessWorkingSetSizeEx(handle, &mut min, &mut max, &mut flags) == 0
+                || SetProcessWorkingSetSizeEx(handle, min, bytes, QUOTA_LIMITS_HARDWS_MAX_ENABLE)
+                    == 0
+                || GetProcessWorkingSetSizeEx(handle, &mut min, &mut max, &mut flags) == 0
+        } {
+            return Err(io::Error::last_os_error());
+        }
+        if max != bytes || flags & QUOTA_LIMITS_HARDWS_MAX_ENABLE == 0 {
+            return Err(io::Error::other(
+                "Cannot verify the server working set limit.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn launch(cmd: &mut Command, resident: Option<usize>) -> io::Result<(Child, Guard)> {
         // SAFETY: unnamed, non-inheritable job. The non-null handle returned
         // by CreateJobObjectW is transferred to OwnedHandle exactly once.
         let raw = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
@@ -186,12 +223,24 @@ mod platform {
             .spawn()?;
         // SAFETY: borrowed handles for our own suspended child. If job nesting
         // is refused, fail closed and reap the still-suspended process.
-        let ready = unsafe {
-            AssignProcessToJobObject(raw, child.as_raw_handle()) != 0
-                && ResumeThread(child.main_thread_handle().as_raw_handle()) != u32::MAX
+        let assigned = unsafe { AssignProcessToJobObject(raw, child.as_raw_handle()) } != 0;
+        let ready = if !assigned {
+            Err(io::Error::last_os_error())
+        } else {
+            resident
+                .map_or(Ok(()), |bytes| limit(&child, bytes))
+                .and_then(|()| {
+                    // SAFETY: the borrowed main thread belongs to this suspended child.
+                    if unsafe { ResumeThread(child.main_thread_handle().as_raw_handle()) }
+                        == u32::MAX
+                    {
+                        Err(io::Error::last_os_error())
+                    } else {
+                        Ok(())
+                    }
+                })
         };
-        if !ready {
-            let err = io::Error::last_os_error();
+        if let Err(err) = ready {
             let _ = child.kill();
             let _ = child.wait();
             return Err(err);

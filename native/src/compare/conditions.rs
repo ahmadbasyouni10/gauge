@@ -145,6 +145,10 @@ impl Block {
         }
         // This block owns one live llama-server. That coarse category is
         // expected while running and must be absent between blocks.
+        ensure!(
+            m.apps.iter().any(|app| app == "inference"),
+            "The running server was absent from the process sample."
+        );
         let mut desktop = m.clone();
         desktop.apps.retain(|app| app != "inference");
         match_host(first, &desktop, s)?;

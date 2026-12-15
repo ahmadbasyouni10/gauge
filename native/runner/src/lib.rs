@@ -120,7 +120,7 @@ fn nonce() -> Result<String> {
 }
 
 pub fn start(spec: &Launch, cancel: &AtomicBool, progress: &dyn Fn(Event)) -> Result<Server> {
-    launch_server(spec, cancel, progress, false)
+    launch_server(spec, cancel, progress, false, None)
 }
 
 /// Request the loader's offload report for an instrumented writing test.
@@ -130,7 +130,18 @@ pub fn start_with_placement(
     cancel: &AtomicBool,
     progress: &dyn Fn(Event),
 ) -> Result<Server> {
-    launch_server(spec, cancel, progress, true)
+    launch_server(spec, cancel, progress, true, None)
+}
+
+/// Optional per-process Windows working set limit, in bytes. Applied before
+/// the first instruction. This does not limit commit size or device memory.
+pub fn start_study(
+    spec: &Launch,
+    cancel: &AtomicBool,
+    resident: Option<usize>,
+    progress: &dyn Fn(Event),
+) -> Result<Server> {
+    launch_server(spec, cancel, progress, true, resident)
 }
 
 fn launch_server(
@@ -138,13 +149,14 @@ fn launch_server(
     cancel: &AtomicBool,
     progress: &dyn Fn(Event),
     placement: bool,
+    resident: Option<usize>,
 ) -> Result<Server> {
     check_cancel(cancel)?;
     let key = nonce()?;
     let alias = format!("gauge-{}", nonce()?);
     let (mut cmd, device) = launch::command(spec, cancel, &key, &alias, placement)?;
     check_cancel(cancel)?;
-    let mut child = Owned::launch(&mut cmd)?;
+    let mut child = Owned::server(&mut cmd, resident)?;
     let diagnostics = Diagnostics::attach(&mut child)?;
     let port = diagnostics.wait_for_port(&mut child, cancel, progress)?;
     let mut server = Server {

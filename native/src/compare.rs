@@ -3,6 +3,7 @@
 //! Linux clients and held-out graders. No code from an imported study runs.
 mod adapter;
 mod conditions;
+mod protocol;
 mod recipe;
 
 use crate::{
@@ -15,7 +16,7 @@ use crate::{
 use adapter::Adapter;
 use anyhow::{Context, Result, ensure};
 use conditions::{Block, admit, match_host};
-use gauge_runner::{Event, Launch, select_device, start_with_placement};
+use gauge_runner::{Event, Launch, select_device, start_study};
 use recipe::{Pick, Recipe};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -48,6 +49,10 @@ pub struct Options {
     /// It can page heavily or run out of memory.
     #[arg(long)]
     allow_mapped: bool,
+    /// Windows only. Bound the resident set of every server to this many MiB.
+    /// Mapped pages may be reread. GPU allocations and commit are separate.
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1024..=1048576))]
+    working_set_mib: Option<u32>,
 }
 
 struct Study<'a> {
@@ -99,7 +104,7 @@ impl Study<'_> {
             "models":files,"tasks":self.recipe.tasks,"clients":self.recipe.clients,
             "context":self.recipe.context,"threads":self.recipe.threads,"cache":"q8_0",
             "rounds":self.recipe.rounds,"attempts":self.recipe.attempts(),
-            "downloadBytes":0,"clientTimeLimitSeconds":self.recipe.attempts()*180,
+            "workingSetMiB":self.options.working_set_mib,"downloadBytes":0,"clientTimeLimitSeconds":self.recipe.attempts()*180,
             "scope":"Loading, file verification and grading take extra time. No study started."
         }))
     }
@@ -162,6 +167,7 @@ impl Study<'_> {
             "schema":"gauge.coding-host.v1","sha256":digest,
             "machine":host, "backend":h.setup.backend,"gpu":h.setup.gpu,"build":h.setup.runtime_id,
             "device":device,"threads":self.recipe.threads,"blocks":blocks,
+            "workingSetMiB":self.options.working_set_mib,"protocol":adapter.protocol,
         });
         save(folder, "conditions.json", &stamp)?;
         Ok(json!({"attempts":self.recipe.attempts(),"sha256":digest,"complete":true}))
@@ -186,7 +192,21 @@ impl Study<'_> {
         let mut record = Block::new(&fresh.machine, &h.setup, round)?;
         let sample = RefCell::new(&mut record);
         let start = Instant::now();
-        let mut server = start_with_placement(&spec, process::interruption(), &|event| {
+        let resident = self
+            .options
+            .working_set_mib
+            .map(|n| usize::try_from(u64::from(n) * crate::plan::MIB))
+            .transpose()?;
+        if let Some(bytes) = resident {
+            ensure!(
+                fresh
+                    .machine
+                    .ram_available
+                    .is_some_and(|free| free >= bytes as u64 + 2_048 * crate::plan::MIB),
+                "Leave at least 2 GiB available above the server's working set."
+            );
+        }
+        let mut server = start_study(&spec, process::interruption(), resident, &|event| {
             let mut b = sample.borrow_mut();
             match event {
                 Event::Placement {
@@ -255,6 +275,10 @@ fn same_backend(first: &Home, next: &Home) -> Result<()> {
 }
 
 pub fn compare(options: Options) -> Result<Value> {
+    ensure!(
+        options.working_set_mib.is_none() || cfg!(windows),
+        "Working set controls require Windows."
+    );
     let root = library::app_dir()?;
     let catalog = Catalog::bundled()?;
     let recipe = Recipe::load(&options.recipe, &catalog)?;
@@ -276,6 +300,7 @@ pub fn compare(options: Options) -> Result<Value> {
             .adapter
             .as_deref()
             .context("Supply the Gauge adapter.")?,
+        &recipe.tasks,
     )?;
     let dir = std::path::absolute(
         options

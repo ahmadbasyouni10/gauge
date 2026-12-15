@@ -18,10 +18,12 @@ use std::{
 pub(super) struct Adapter {
     node: PathBuf,
     script: PathBuf,
+    tasks: Vec<String>,
+    pub(super) protocol: String,
 }
 
 impl Adapter {
-    pub fn new(node: &Path, script: &Path) -> Result<Self> {
+    pub fn new(node: &Path, script: &Path, tasks: &[String]) -> Result<Self> {
         let node = std::path::absolute(node)?;
         let script = std::path::absolute(script)?;
         ensure!(
@@ -40,7 +42,21 @@ impl Adapter {
             env::var_os("GAUGE_TOOLS").is_some_and(|v| !v.is_empty()),
             "Set GAUGE_TOOLS to the isolated Linux client installation."
         );
-        Ok(Self { node, script })
+        let protocol = super::protocol::fingerprint(&script, tasks)?;
+        Ok(Self {
+            node,
+            script,
+            protocol,
+            tasks: tasks.to_vec(),
+        })
+    }
+
+    fn check(&self) -> Result<()> {
+        ensure!(
+            self.protocol == super::protocol::fingerprint(&self.script, &self.tasks)?,
+            "Study scripts or fixtures changed during the comparison."
+        );
+        Ok(())
     }
 
     fn command(&self) -> Result<Command> {
@@ -87,6 +103,7 @@ impl Adapter {
         mut check: impl FnMut() -> Result<()>,
     ) -> Result<()> {
         process::check_cancel()?;
+        self.check()?;
         let mut cmd = self.command()?;
         let mut adapter = match server.as_ref() {
             Some(s) => s.study_adapter(&mut cmd, message)?,
@@ -113,6 +130,6 @@ impl Adapter {
             }
             thread::sleep(Duration::from_millis(80));
         }
-        Ok(())
+        self.check()
     }
 }
