@@ -139,7 +139,7 @@ progress { display: block; appearance: none; width: 100%; height: 8px; border: n
 progress::-webkit-progress-bar { background: var(--raised) }
 progress::-webkit-progress-value { background: var(--accent) }
 progress:indeterminate { opacity: .5 }
-dialog { margin: 0 0 0 auto; height: 100%; max-height: 100%; width: min(480px,100%); max-width: 100%; padding: 0; background: var(--canvas); color: var(--ink); border: none; border-left: 1px solid var(--line) }
+dialog { scroll-padding-block: 80px 16px; margin: 0 0 0 auto; height: 100%; max-height: 100%; width: min(480px,100%); max-width: 100%; padding: 0; background: var(--canvas); color: var(--ink); border: none; border-left: 1px solid var(--line) }
 dialog::backdrop { background: var(--veil) }
 body:has(dialog[open]) { overflow: hidden }
 .sheet-head { position: sticky; top: 0; background: var(--frame); display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 8px var(--gutter); border-bottom: 1px solid var(--line) }

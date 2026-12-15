@@ -1,4 +1,4 @@
-import { checkList, grades } from './results.js'
+import { checkList, grades, totals } from './results.js'
 import { changes, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { blocked, device, duration, esc, number, size, time, writing } from './format.js'
@@ -25,8 +25,8 @@ export function levels(h: Home) {
       const t = tests[level]
       const selected = level === h.choices.level
       return `<button class="depth" data-action="level" data-value="${level}" aria-pressed="${selected}">
-        <strong>${t.title} · ${t.count} checks</strong><span>${estimate(h.setup,level).short}</span>
-        <span>${t.detail}</span>${selected ? icon('check') : ''}
+        <strong>${t.title} · ${t.count} checks${selected ? icon('check') : ''}</strong><span>${estimate(h.setup,level).short}</span>
+        <span>${t.detail}</span>
       </button>`
     }).join('')}</div>
     <p>Times are estimates${transfer ? ' after download' : ''}. Testing stops early after two misses once the first three answers are in.</p>
@@ -96,6 +96,15 @@ export function record(r: Run, comparison?: Home) {
     </div>
     ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
     <p>Measured ${time(r.at)} with ${esc(r.method)}. ${sampleWarning(r) ?? `At that speed, writing 500 tokens would take about ${writing(r)}, after loading and reading the prompt.`}</p>
+    <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
+    ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${totals(r)}${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
+    ${checkList(r)}
+    ${r.checkLevel ? `<details><summary>How the verdict works</summary>
+      <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
+      <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
+      <p>These are small chat tasks. They don’t measure coding skill. A token is a piece of text, sometimes part of a word.</p>
+      </details>` : ''}
+    <h3>Timing</h3>
     ${rows([
       ['Writing', number(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
@@ -103,14 +112,6 @@ export function record(r: Run, comparison?: Home) {
       ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU after writing' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
     ])}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
-    <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
-    ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${r.verdict.passed} of ${r.verdict.expected} passed${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
-    ${checkList(r)}
-    ${r.checkLevel ? `<details><summary>How the verdict works</summary>
-      <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
-      <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
-      <p>These are small chat tasks. They don’t measure coding skill. A token is a piece of text, sometimes part of a word.</p>
-      </details>` : ''}
     <h3>Measured setup</h3>
     ${rows([
       ['Processor', r.cpu], ['Graphics', r.gpu || 'CPU only'], ['Runtime', r.backend + ' · ' + r.build],

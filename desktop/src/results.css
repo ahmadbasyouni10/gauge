@@ -14,10 +14,10 @@
 .depth[aria-pressed=true] { background: var(--surface) }
 .depth[aria-pressed=true] strong, .depth .icon { color: var(--accent) }
 .depth:hover { background: var(--raised) }
-.depth strong { font-size: 16px }
+.depth strong { font-size: 16px; display: flex; gap: 8px; align-items: center }
 .depth span { color: var(--soft); font-weight: 440 }
-.depth span:last-of-type { grid-column: 1/-1; padding-right: 32px }
-.depth .icon { grid-column: 2; grid-row: 2; justify-self: end }
+.depth span:last-of-type { grid-column: 1/-1 }
+.depth .icon { width: 16px; height: 16px }
 
 .result { padding: 32px 0 64px }
 .result-body {
@@ -68,7 +68,6 @@
   .test-cost .link { margin-block: 0 }
   .depth { grid-template-columns: minmax(0,1fr) auto; gap: 4px }
   .depth span { grid-column: 1/-1 }
-  .depth span:last-of-type { margin-top: 4px; padding-right: 0 }
-  .depth .icon { grid-row: 1 }
+  .depth span:last-of-type { margin-top: 4px }
   .pace strong { font-size: 20px }
 }

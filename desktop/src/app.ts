@@ -28,6 +28,7 @@ let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
+let previousFailure: Run | undefined
 let view: 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
@@ -339,9 +340,12 @@ async function poll(turn: number, job: Job) {
         }
         if (!state.run) return fail('The test finished without a measurement.')
         last = state.run
+        previousFailure = home.setup.failedChecks
+          ? home.history.find(run => run.id === home?.setup.checkRunId)
+          : undefined
         home.history.unshift(last)
         home.setup.last = last
-        show('result', result(last))
+        show('result', result(last,previousFailure))
         if (smokeTrial) requestAnimationFrame(() => {
           const visible = !!root.querySelector<HTMLButtonElement>('[data-action="chat"]')?.offsetHeight
           void api.rendered(visible, true, 'result')
@@ -470,7 +474,7 @@ document.addEventListener('click', async event => {
       break
     }
     case 'result':
-      if (last) show('result',result(last))
+      if (last) show('result',result(last,previousFailure))
       break
     case 'machine':
       if (home && view === 'home' && !root.hasAttribute('aria-busy')) await openInspector(home)
