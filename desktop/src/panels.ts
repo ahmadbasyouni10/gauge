@@ -22,7 +22,7 @@ export function levels(h: Home) {
   const transfer = h.setup.modelBytes + h.setup.runtimeBytes > 0
   const list = chatLevels
   const previous = checkedRun(h)
-  sheet('Choose a test', `<p>Each test times a short reply, then checks the answers below. Choosing one updates the estimate on Home.</p>
+  sheet('Choose a test', `<p>Each test times a short reply, then checks the tasks below. Choosing one updates the estimate on Home.</p>
     <div class="levels">${list.map(level => {
       const t = tests[level]
       const selected = level === h.choices.level
@@ -42,13 +42,13 @@ export function details(h: Home) {
   const model = s.model
   const transfer = s.modelBytes + s.runtimeBytes
   const engine = !s.runtimeId ? 'Unavailable' : s.bundledCpu ? 'Included CPU engine' : s.runtimeId
-  const driver = graphicsDetail(s.graphicsIssue ?? s.blocked)
+  const driver = graphicsDetail(s.graphicsIssue ?? (s.blocked === 'vcRuntime' ? null : s.blocked))
   const space = s.runtimeId ? allowance(s.diskNeeded) : 'Unknown'
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const duration = estimate(s,h.choices.level,h.machine,checkedRun(h))
   const destination = h.machine.unified ? 'Shared memory' : s.gpu && s.layers ? device(s.gpu) : 'Processor'
   const explanation = s.gpu && s.layers === model.layers + 1
-    ? `All ${model.layers} transformer blocks and the output layer fit on the graphics processor by estimate.`
+    ? `Gauge estimates that all ${model.layers} blocks and the output layer fit on the graphics card.`
     : s.gpu && s.layers ? `${s.layers} of ${model.layers+1} layers go on the graphics card, including the output. The rest use your processor.`
       : 'The estimate uses system memory only.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
@@ -96,7 +96,7 @@ function scope(r: Run) {
 }
 
 export function history(h: Home) {
-  const results = h.history.length ? `<p>Completed tests saved here. Open a row to check its hardware, file, settings and date.</p>
+  const results = h.history.length ? `<p>Open a row to check its hardware, file, settings and date.</p>
     <div class="history">${h.history.map(r => `<button data-action="record" data-id="${esc(r.id)}">
       <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${scope(r)}</small></span>
       <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`

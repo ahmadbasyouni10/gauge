@@ -54,7 +54,7 @@ test('check the earlier settings, refresh costs, then wait for explicit approval
   await capture('app-no-change')
   await page.evaluate(()=>{window.data.machine.apps=['music']})
   await tap('repeat-apps')
-  await dialog.getByText(/Only add/).waitFor()
+  await dialog.getByText(/close one without adding another/).waitFor()
   await page.evaluate(()=>{window.data.machine.apps=['browser','music'];window.data.setup.modelBytes=2**30})
   await tap('repeat-apps')
   await page.locator('.decision .kicker').filter({hasText:/Repeat test/}).waitFor()
@@ -124,6 +124,7 @@ test('driver changes, games and unverified activity block the repeat offer',asyn
   await page.evaluate(()=>Object.assign(window.data.machine,{appsKnown:true,apps:['game'],busy:true}))
   await tap('repeat-apps')
   await dialog.getByText(/game or heavy/).waitFor()
+  assert.equal(await dialog.locator('[data-repeat-hint]:visible').count(),0)
   await capture('app-game')
   await page.evaluate(()=>{
     Object.assign(window.data.machine,{apps:[],busy:false})

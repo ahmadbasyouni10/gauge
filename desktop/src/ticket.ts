@@ -210,7 +210,7 @@ function saveError(error:unknown):string {
     case 'location': return 'Choose a local file name ending in .png.'
     case 'write': return 'Check free space or choose another folder.'
     case 'conflict': return 'That name is taken. Choose a new name.'
-    default: return 'Couldn’t save. Try again or choose another folder.'
+    default: return 'Couldn’t save the PNG. Try again or choose another folder.'
   }
 }
 
@@ -275,7 +275,7 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
     }
   } catch {
     if (current()) {
-      status.textContent = 'Couldn’t prepare this result. Go back and reopen the ticket.'
+      status.textContent = 'Couldn’t prepare the ticket preview. Go back and reopen the ticket.'
       save.remove()
     }
   }

@@ -58,7 +58,7 @@ function explanation(r: Run): string {
     case 'firstUnknown': return 'All answers passed. The time to start replying wasn’t recorded.'
     case 'slow': return `The answers passed. ${pace}`
     case 'verySlow': return `${pace} Try a smaller model.`
-    case 'incomplete': return 'There wasn’t enough evidence to judge this reply. Review the details before trying again.'
+    case 'incomplete': return 'The test record is incomplete. Check the details before testing again.'
     case 'placement': return 'The model loaded differently from the plan. Check the recorded setup before trying again.'
     default: return `${pace} This test only measured speed.`
   }
@@ -88,7 +88,7 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
   const clockConflict = missedLevel && previousFailure && previousFailure.at >= r.at
   const retest = missedLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)
   const chatLabel = task && !tools && passed ? tryLabel(task)
-    : passed && !missedLevel ? 'Use this model' : 'Try it in chat'
+    : passed && !missedLevel ? 'Open chat' : 'Try it in chat'
   const speedOnly = !r.checks.length && !r.checkLevel
   const title = speedOnly ? rate(r.decode) + ' tokens/s' : grades[verdict?.grade ?? 'ungraded']
   const label = r.checkLevel ? testName(r.checkLevel) : 'Writing speed'

@@ -932,7 +932,9 @@ async function openCoding() {
     home = h
     if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
     show('coding',coding(h.coding,h.machine))
-  } catch (e) { if (turn === epoch) fail(e,true) }
+  } catch (e) {
+    if (turn === epoch) show('message',notice('Couldn’t check the coding study',String(e),true))
+  }
 }
 
 root.addEventListener('change', async event => {

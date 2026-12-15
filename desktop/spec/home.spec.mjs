@@ -43,6 +43,19 @@ test('a damaged included engine cannot start a download',async t=>{
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
+test('a missing Windows library never promises an engine outside the package',async t=>{
+  const data = fixture()
+  Object.assign(data.setup,{blocked:'vcRuntime',bundledCpu:false,backend:'cpu',gpu:null,layers:0,last:null})
+  const {page,action,close} = await open(browser,{data})
+  t.after(close)
+  await action('setup').press('Enter')
+  const text = await page.getByRole('dialog').innerText()
+  assert.match(text,/Visual C\+\+ v14 Redistributable/)
+  assert.doesNotMatch(text,/included processor engine/i)
+  assert.equal(await action('processor').count(),0)
+  assert.equal(await action('test').count(),0)
+})
+
 test('one answer from local readings before questions, with the right prior evidence', async () => {
   const {page, action, capture, close} = await open(browser, {hold:true})
   await page.getByRole('status').filter({hasText:'Checking available memory'}).waitFor()
@@ -398,7 +411,7 @@ test('missing sensors leave a reachable memory check on a narrow Home',async t=>
 })
 
 test('missing sensors, low storage, busy desktop and incomplete records stay explicit', async () => {
-  for (const [kind, text] of [['disk',/disk space/],['memory',/Close other apps/],['busy',/workload is running/],['gpuUnknown',/unavailable/]]) {
+  for (const [kind, text] of [['disk',/disk space/],['memory',/Close other apps/],['busy',/workload is running/],['gpuUnknown',/can’t confirm the graphics card is ready/]]) {
     const data = fixture()
     if (kind === 'busy') data.machine.busy = true
     else data.setup.blocked = kind

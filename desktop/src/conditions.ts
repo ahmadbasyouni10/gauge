@@ -184,6 +184,8 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
     const {setup:s,machine:m}=next
     const device = s.gpu ? findGpu(m,s) : undefined
     const reason=blocked(next)
+    const pause = !!reason || !m.appsKnown || m.unavailable || m.apps.includes('inference')
+    dialog.querySelectorAll<HTMLElement>('[data-repeat-hint]').forEach(el=>el.hidden=pause)
     if (reason && graphicsBlocked(s.blocked)) unavailable(reason,true)
     else if (reason) message.textContent=reason
     else if (!m.appsKnown || m.unavailable) message.textContent='Gauge can’t check open apps right now.'
@@ -195,7 +197,7 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
     } else if (sameGroups(m.apps,r.apps)) {
       message.textContent=`Still the same app groups. Open or close one kind of app and check again.`
     } else if (!subset(m.apps,r.apps) && !subset(r.apps,m.apps)) {
-      message.textContent=`${names(m.apps)} now. Only add groups or remove them in one step.`
+      message.textContent=`${names(m.apps)} now. Keep the earlier groups open and add one, or close one without adding another.`
     } else return {...next,repeatOf:r.id}
   } catch {
     if (current()) message.textContent='Couldn’t check the setup again. Reopen Home to check the available models.'

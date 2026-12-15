@@ -55,7 +55,7 @@ function purpose(h: Home) {
   </div>`
 }
 
-function evidence(h: Home, next: boolean, describedFailure?: string): string {
+function evidence(h: Home, next: boolean, describedRun?: string): string {
   const proof = checkedRun(h)
   const latest = h.setup.last
   const r = proof ?? latest
@@ -100,7 +100,7 @@ function evidence(h: Home, next: boolean, describedFailure?: string): string {
       <span><span>${stamp}</span><span><b>${pace}</b> · ${esc(finding)}</span></span>
       ${icon('next')}</button>`
   }
-  const described = r.id === describedFailure || (!isChat(level) && r.checkLevel === level &&
+  const described = r.id === describedRun || (!isChat(level) && r.checkLevel === level &&
     !h.noGoodChat && r.id === h.setup.checkRunId && (r.verdict?.grade === 'cooking' || r.verdict?.grade === 'simmering'))
   return `${detail}<button class="evidence" data-action="record" data-id="${esc(r.id)}">
     <span>
@@ -260,7 +260,8 @@ export function recommendation(h: Home, repeat?:string): string {
   <section class="support">
     <div>
       ${purpose(h)}
-      ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,failedHere?.id)}
+      ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
+        failedHere?.id ?? (measuredChat && explanation === measuredChat ? proof?.id : undefined))}
       ${local ? existingCopy(local) : ''}
       ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}
     </div>
@@ -296,10 +297,10 @@ function waitReason(stage: Status['stage'], layers?: number): string {
     case 'runtime': return 'Checking the local engine and its files.'
     case 'device': return layers ? 'Gauge checks that the engine can see the selected graphics card.'
       : 'Gauge checks that the engine starts without loading the model.'
-    case 'file': return 'The transfer can resume if the connection drops.'
+    case 'file': return 'If the connection drops, Gauge will try to resume.'
     case 'verify': return 'Checking the file against its published fingerprint.'
     case 'load': return 'The engine is opening the model in memory.'
-    case 'prompt': case 'generate': return 'Graphics pause during timing to keep the measurement clean.'
+    case 'prompt': case 'generate': return 'Gauge pauses its animations while it times the reply.'
     case 'check': return 'The model is answering short questions on this computer.'
     case 'saving': return 'The model is unloaded. History keeps the results without the replies.'
     case 'stopping': return 'Waiting for the local engine to stop.'

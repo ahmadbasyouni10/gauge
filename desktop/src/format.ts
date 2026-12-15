@@ -71,7 +71,9 @@ export function duration(ms: number | null): string {
 }
 export function writing(run: Run): string {
   const s = 500 / run.decode
-  return s < 90 ? `${Math.max(1, Math.round(s))} seconds` : `${number(s / 60)} minutes`
+  if (s < 1) return 'under a second'
+  if (s < 1.5) return '1 second'
+  return s < 90 ? `${Math.round(s)} seconds` : `${number(s / 60)} minutes`
 }
 
 function missingLibrary(name: string, ubuntu: string): string {

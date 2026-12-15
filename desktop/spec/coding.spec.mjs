@@ -142,7 +142,7 @@ test('a failed study refresh keeps the previous choice out of the editor',async 
   assert.equal(await action('edit').count(),0)
   await capture('coding-study-loading-fixture')
   await page.evaluate(()=>window.rejectStudy('Cannot open saved tests.'))
-  await page.getByRole('heading',{name:'Could not check this computer'}).waitFor()
+  await page.getByRole('heading',{name:'Couldn’t check the coding study'}).waitFor()
   assert.equal(await action('edit').count(),0)
   await capture('coding-study-error-fixture')
   await action('refresh').click()
