@@ -851,7 +851,9 @@ fn checking_alternatives_does_not_recommend_the_same_cooked_setup() {
         let h = select(m.clone(), vec![slow.clone()]);
         assert_eq!(h.setup.model.id, "q35-4");
         assert!(!h.no_good_chat);
+        assert_eq!(h.ruled_out_chat, 1);
         let h = select(m.clone(), vec![slow.clone(), miss.clone()]);
+        assert_eq!(h.ruled_out_chat, 2);
         assert_eq!(h.setup.model.id, "q35-9");
         assert!(h.no_good_chat);
         let mut fewer = m.clone();
@@ -986,6 +988,29 @@ fn previous_settings_are_visible_without_reusing_their_checks() {
         assert!(h.setup.check_run_id.is_none());
         assert!(!h.setup.failed_checks);
     }
+}
+
+#[test]
+fn only_exact_catalog_files_can_be_reviewed_again() {
+    let machine = desktop();
+    let file = auto(&machine, "q35-9");
+    let original = run(&file, 1, 30., Some(false));
+    let mut renamed = run(&file, 2, 31., None);
+    renamed.title = "Earlier display name".into();
+    let mut other_quant = run(&file, 3, 32., None);
+    other_quant.quant = "Q8_0".into();
+    let mut other_file = run(&file, 4, 33., None);
+    other_file.identity = "a".repeat(64);
+    let result = pick(
+        machine,
+        vec![file],
+        vec![original, renamed, other_quant, other_file],
+        Priority::Balanced,
+    );
+    assert_eq!(result.reviewable.len(), 2);
+    assert_eq!(result.reviewable["test-1"], "q35-9");
+    assert_eq!(result.reviewable["test-2"], "q35-9");
+    assert_eq!(result.ruled_out_chat, 1);
 }
 
 #[test]

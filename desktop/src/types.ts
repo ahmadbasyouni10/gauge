@@ -186,6 +186,8 @@ export interface Home {
   indexed: number
   fits: number
   noGoodChat?: boolean
+  ruledOutChat?: number
+  reviewable?: Record<string,string>
   measured: number
   catalogDate: string
   history: Run[]

@@ -132,6 +132,9 @@ pub struct Home {
     pub fits: usize,
     /// Auto found fits, but every one failed an answer or was measured too slow.
     pub no_good_chat: bool,
+    pub ruled_out_chat: usize,
+    /// Saved result ID to catalog ID. A title alone never identifies a file.
+    pub reviewable: HashMap<String, String>,
     pub measured: usize,
     pub catalog_date: String,
     pub history: Vec<Run>,
@@ -332,12 +335,17 @@ fn select(
     let evidence = evidence::Archive::new(&history, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
+    let mut ruled_out_chat = 0;
     let candidates = plans.into_iter().map(|mut s| {
         let proof = proofs.get(&s.model.id);
         let record = evidence.for_setup(&mut s, &machine.apps, proof, required);
         measured += usize::from(s.last.is_some());
         let compact = compact[&s.model.source] == s.model.bytes();
-        evidence::Candidate::new(s, record, compact, &machine)
+        let candidate = evidence::Candidate::new(s, record, compact, &machine);
+        if candidate.setup.model.family == "chat" && candidate.ruled_out() {
+            ruled_out_chat += 1;
+        }
+        candidate
     });
     let best = candidates
         .filter(|c| {
@@ -359,8 +367,18 @@ fn select(
     {
         history.push(proof);
     }
+    let variants: HashMap<_, _> = cat.models.iter().map(|m| (m.identity(), m)).collect();
+    let reviewable = history
+        .iter()
+        .filter_map(|r| {
+            let model = variants.get(&r.identity)?;
+            (r.quant == model.quant).then(|| (r.id.clone(), model.id.clone()))
+        })
+        .collect();
     Ok(Home {
         coding: None,
+        ruled_out_chat,
+        reviewable,
         projection,
         machine,
         setup,

@@ -1,4 +1,4 @@
-.coding { padding: 24px 0 48px; overflow-wrap: anywhere }
+.coding { padding: 24px 0 32px; overflow-wrap: anywhere }
 .return { display: flex; justify-content: space-between; align-items: center; gap: 12px }
 .return .link { flex-shrink: 0 }
 .return span { color: var(--muted); font-size: 14px; text-align: right }

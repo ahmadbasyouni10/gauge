@@ -462,6 +462,62 @@ test('Saving has no Cancel button once the worker owns the write', async () => {
   await close()
 })
 
+test('a different unproven file is a next test and history can recover a known file without starting', async t => {
+  const data = fixture()
+  const known = checked('cooked','deep')
+  const saved = structuredClone(data.setup)
+  saved.last = known
+  saved.failedChecks = true
+  saved.checkRunId = known.id
+  data.reviewable = {[known.id]:saved.model.id}
+  data.history = [known]
+  data.ruledOutChat = 2
+  data.setup.last = null
+  data.setup.installed = false
+  data.setup.modelBytes = 536870912
+  data.setup.model.id = 'other'
+  data.setup.model.title = 'Another model'
+  data.setup.model.files[0].sha256 = 'f'.repeat(64)
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  assert.match(await page.locator('.decision').innerText(),/2 other setups missed a check/)
+  assert.doesNotMatch(await page.locator('.kicker').first().innerText(),/recommended/i)
+  await capture('next-chat-test')
+  await page.getByRole('button',{name:'Review past tests'}).click()
+  await page.locator('.history button').first().click()
+  await capture('review-record')
+  await page.evaluate(setup => { window.data.setup = setup }, saved)
+  await action('review').click()
+  await page.locator('main h1').filter({hasText:known.title}).waitFor()
+  const commands = await page.evaluate(()=>window.commands)
+  const {choices} = commands.filter(c=>c.name==='home').at(-1).args
+  assert.equal(choices.selected,saved.model.id)
+  assert.equal(choices.level,'deep')
+  assert.equal(choices.layers,null)
+  assert.equal(commands.filter(c=>c.name==='start').length,0)
+  assert.equal(await action('chat').count(),1)
+  assert.match(await page.locator('.evidence').innerText(),/Cooked/)
+  await capture('review-return')
+})
+
+test('history never substitutes different bytes for the same model name', async t => {
+  const data = fixture()
+  const known = data.history[0]
+  data.reviewable = {[known.id]:data.setup.model.id}
+  const {page,action,close} = await open(browser,{data})
+  t.after(close)
+  await action('history').click()
+  await page.locator('.history button').nth(1).click()
+  assert.equal(await action('review').count(),0)
+  await page.getByRole('button',{name:'All tests'}).click()
+  await page.locator('.history button').first().click()
+  await page.evaluate(()=>{ window.data.setup.model.files[0].sha256 = '9'.repeat(64) })
+  await action('review').click()
+  await page.getByRole('heading',{name:'File changed'}).waitFor()
+  assert.equal(await action('test').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})
+
 test('a fitting list with only failed options leads to evidence and cannot suggest chat', async () => {
   const data = fixture()
   const failed = checked('cooked','deep')

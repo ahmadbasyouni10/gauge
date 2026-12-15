@@ -1,6 +1,6 @@
 import type { Home, Run } from './types.js'
 import type { Status } from './bridge.js'
-import { blocked, esc, rate, reason, size, time, transfer, writing } from './format.js'
+import { blocked, esc, number, rate, reason, size, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { grades, summary } from './results.js'
 import { changes, estimate, loadWarning, sampleWarning, tests } from './prediction.js'
@@ -41,9 +41,13 @@ function checkedRun(h: Home): Run | undefined {
   return last?.id === checkRunId ? last : h.history.find(row => row.id === checkRunId)
 }
 
-function evidence(h: Home): string {
+function evidence(h: Home, next: boolean): string {
   // When the current reading is too slow, show the sample that rules it out.
   const r = h.noGoodChat && !h.setup.failedChecks ? h.setup.last : checkedRun(h) ?? h.setup.last
+  if (!r && next) return `<div class="unmeasured">
+    <h2>Before you download</h2>
+    <p>Check whether a file you’ve already tested can run without another download.</p>
+    <button class="link" data-action="history">Review past tests ${icon('next')}</button></div>`
   if (!r) return `<div class="unmeasured"><h2>What the test does</h2>
     <p>Gauge times a short reply and checks ${tests[h.choices.level].count} answers. It unloads the model afterward.</p></div>`
   const changed = changes(h.setup,r).length
@@ -68,6 +72,8 @@ export function recommendation(h: Home): string {
   const proof = checkedRun(h)
   const prior = proof ?? s.last
   const exhausted = !error && h.noGoodChat
+  const ruledOut = h.ruledOutChat ?? 0
+  const next = !error && !exhausted && !proof && !h.choices.selected && ruledOut > 0
   const canChat = !error && !download && !exhausted && prior && !changes(s, prior).length
   const level = h.choices.level
   const tested = canChat && !s.failedChecks && proof?.verdict &&
@@ -85,10 +91,12 @@ export function recommendation(h: Home): string {
     : error ? 'Setup unavailable'
     : exhausted ? 'Local chat'
     : s.failedChecks ? 'Failed a check'
-    : h.choices.selected ? 'Your selection' : 'Recommended for chat'
+    : h.choices.selected ? 'Your selection' : next ? 'Next to test for chat' : 'Recommended for chat'
+  const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const explanation = error || (exhausted
     ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
-    : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.' : warning || reason(h))
+    : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
+    : warning || (next ? `${earlier} missed a check or wrote too slowly. ${reason(h)}` : reason(h)))
   const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']
   const retest = deeper
@@ -112,7 +120,7 @@ export function recommendation(h: Home): string {
     ${instrument(h)}
   </section>
   <section class="support">
-    <div>${evidence(h)}</div>
+    <div>${evidence(h,next && download && Object.keys(h.reviewable ?? {}).length > 0)}</div>
     ${preferences(h)}
   </section>`
 }

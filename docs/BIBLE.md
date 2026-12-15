@@ -69,3 +69,7 @@ A lost connection and a confirmed stop are different states. Preserve the chat l
 When one model comes in several sizes or precisions, keep its file type with the decision, the row and the repair. Use the existing 12 px caption for the quantization, including narrow windows. It must remain readable without color, hover or a trip to another page.
 
 Check a visible control in the region where the user will find it. If a live announcement repeats its text, check the words separately. When a screen can disappear on its own, wait for the durable outcome. A screenshot of a blocked button cannot certify an install.
+
+## After an unsuccessful test
+
+Show the next file as a candidate to test. An estimate can’t overturn a failed answer. Say when earlier choices fell short. Put the reason in the existing 20 px explanation and the link to the tested alternatives on the existing evidence line. Avoid a second primary button or a repeated download prompt. A saved result can take the user back to Home with the same ordered file hashes, current Auto placement and a fresh cost check. It never initiates a transfer. If the file no longer matches, keep the record readable and make no offer for it.

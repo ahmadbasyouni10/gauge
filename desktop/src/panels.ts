@@ -88,13 +88,15 @@ export function history(h: Home) {
     <p role="status" class="folder-status"></p>${results}`)
 }
 
-export function record(r: Run, comparison?: Home) {
+export function record(r: Run, comparison?: Home, canReview = false) {
   const compare = comparison ? changes(comparison.setup, r) : []
   const observed = memoryObservation(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     </div>
+    ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">Choose this file on Home ${icon('next')}</button>
+      <p>Gauge will check the fit and download size again before you decide.</p>` : ''}
     ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
     <p>Measured ${time(r.at)} with ${esc(r.method)}. ${sampleWarning(r) ?? `At that speed, writing 500 tokens would take about ${writing(r)}, after loading and reading the prompt.`}</p>
     <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>

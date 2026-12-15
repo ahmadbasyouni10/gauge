@@ -75,7 +75,7 @@ function fail(error: unknown, retry = false) {
   show('message', notice(retry ? 'Could not check this computer' : 'Could not finish', String(error), retry))
 }
 
-async function refresh(restoreFocus?: string) {
+async function refresh(restoreFocus?: string, reviewed?: Run) {
   const turn = ++epoch
   if (inspector) show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   root.setAttribute('aria-busy', 'true')
@@ -84,6 +84,11 @@ async function refresh(restoreFocus?: string) {
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
+    if (reviewed && (reviewed.quant !== h.setup.model.quant ||
+      reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {
+      choices.selected = choices.layers = null
+      return show('message', notice('File changed','The catalog no longer has the same file. Your saved test is still in history.'))
+    }
     if (sheet.open) sheet.close()
     home = h
     show('home', recommendation(h), !restoreFocus && turn !== 1, !!restoreFocus)
@@ -657,7 +662,21 @@ document.addEventListener('click', async event => {
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
       const run = id === undefined ? last : home?.history.find(r => r.id === id)
-      if (run) record(run, run.identity === home?.setup.last?.identity ? home : undefined)
+      if (run && home) {
+        const canReview = !!home.reviewable && Object.hasOwn(home.reviewable,run.id)
+        record(run, run.identity === home.setup.last?.identity ? home : undefined, canReview)
+      }
+      break
+    }
+    case 'review': {
+      if (!sheet.open || !home?.reviewable || !id || !Object.hasOwn(home.reviewable,id) || root.hasAttribute('aria-busy')) break
+      const run = home.history.find(r => r.id === id)
+      const model = home.reviewable[id]
+      if (!run || !model) break
+      choices.selected = model
+      choices.layers = null
+      if (run.checkLevel) choices.level = run.checkLevel
+      await refresh(undefined,run)
       break
     }
     case 'priority':
