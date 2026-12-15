@@ -136,6 +136,29 @@ fn levels_are_nested_bounded_and_dont_record_conversations() {
 }
 
 #[test]
+fn fixed_hints_explain_wrong_answers_without_echoing_them() {
+    let wrong = [
+        (Task::Chat, "maple", "oak"),
+        (Task::Instructions, "tea/rice", "tea/water"),
+        (
+            Task::Math,
+            r#"{"packs":15,"loose":4}"#,
+            "10 packs of 8 with 5 left over",
+        ),
+        (
+            Task::Extract,
+            r#"{"color":"orange","count":32,"labeled":true}"#,
+            "17 green folders with no labels",
+        ),
+    ];
+    for (task, answer, hint) in wrong {
+        let reason = grade::answer(task, &reply(answer), 4096).unwrap_err();
+        assert!(reason.contains(hint));
+        assert!(!reason.contains(answer));
+    }
+}
+
+#[test]
 fn exact_text_rejects_refusals_echoes_and_wrong_format() {
     assert!(passes(Task::Chat, &reply("\n oak \r\n")));
     for text in [

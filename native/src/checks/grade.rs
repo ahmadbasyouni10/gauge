@@ -61,19 +61,19 @@ pub(super) fn answer(task: Task, reply: &Response, context: u32) -> Grade {
         Task::Chat => check(
             text == "oak",
             "Named the right shelf after another book moved.",
-            "Expected the wood name alone, in lowercase.",
+            "The atlas stayed on the oak shelf. The answer should be “oak”.",
         ),
         Task::Instructions => check(
             text == "tea/water",
             "Returned both words in the requested order and format.",
-            "The words, order or formatting did not match.",
+            "The second and fourth words should read “tea/water”.",
         ),
         Task::Extract => {
             let fields: Folders = object(&reply.text)?;
             check(
                 fields.color == "green" && fields.count == 17 && !fields.labeled,
                 "All three fields matched the packing note.",
-                "At least one field disagreed with the packing note.",
+                "The note lists 17 green folders with no labels.",
             )
         }
         Task::Tool => tool(reply),
@@ -83,7 +83,7 @@ pub(super) fn answer(task: Task, reply: &Response, context: u32) -> Grade {
             check(
                 fields.packs == cards / 8 && fields.loose == cards % 8,
                 "Counted the full packs and leftover cards correctly.",
-                "The pack count or leftover count was wrong.",
+                "The 85 undamaged cards make 10 packs of 8 with 5 left over.",
             )
         }
         Task::Recall => {
@@ -120,6 +120,6 @@ fn tool(reply: &Response) -> Grade {
     check(
         fields.item == "pencils" && fields.shelf == 27,
         "Requested the right item and shelf. Nothing was executed.",
-        "The tool requested the wrong item or shelf.",
+        "The call should ask for pencils on shelf 27.",
     )
 }
