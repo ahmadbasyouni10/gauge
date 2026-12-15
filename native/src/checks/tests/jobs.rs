@@ -91,7 +91,7 @@ fn all_chat_outcomes_keep_the_original_stopping_rule() {
 fn jobs_have_distinct_names_and_limits_and_reuse_the_exact_chat_request() {
     for level in [Level::Quick, Level::Standard, Level::Deep] {
         assert!(level.is_chat());
-        assert_eq!(level.anchor(), None);
+        assert_eq!(names(level).next(), Some("Chat follow-up"));
     }
     let mut unique: HashSet<_> = names(Level::Deep).collect();
     for (level, key, anchor, labels, limits, budget) in [
@@ -137,7 +137,7 @@ fn jobs_have_distinct_names_and_limits_and_reuse_the_exact_chat_request() {
         assert_eq!(serde_json::from_value::<Level>(json!(key)).unwrap(), level);
         assert_eq!(Level::from_str(key, false).unwrap(), level);
         assert_eq!(expected(level), 3);
-        assert_eq!(level.anchor(), Some(labels[0]));
+        assert_eq!(names(Level::Deep).nth(anchor), Some(labels[0]));
         assert_eq!(names(level).collect::<Vec<_>>(), labels);
         assert!(unique.insert(labels[1]) && unique.insert(labels[2]));
 

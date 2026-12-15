@@ -46,11 +46,6 @@ impl Level {
         matches!(self, Self::Quick | Self::Standard | Self::Deep)
     }
 
-    /// The one question a focused test shares with the chat suite.
-    pub fn anchor(self) -> Option<&'static str> {
-        (!self.is_chat()).then(|| self.suite()[0].1)
-    }
-
     fn suite(self) -> &'static [(Task, &'static str, u32)] {
         match self {
             Self::Quick => &SUITE[..3],

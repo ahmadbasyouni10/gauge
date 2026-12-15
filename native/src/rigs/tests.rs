@@ -41,7 +41,9 @@ fn every_focused_report_carries_the_job_but_no_prompt_or_answer() -> Result<()> 
         assert_eq!(report.level, level);
         assert_eq!(report.checks, [true, false, true]);
         assert!(!copy.payload.contains("SECRET"));
-        assert!(!copy.payload.contains(level.anchor().unwrap()));
+        for name in checks::names(level) {
+            assert!(!copy.payload.contains(name));
+        }
     }
     Ok(())
 }
