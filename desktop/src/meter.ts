@@ -128,7 +128,9 @@ export class Meter {
     this.rotor = [...element.querySelectorAll<SVGGElement>('.rotor')]
     this.chamber = element.querySelector('.chamber')!
     this.canvas = element.querySelector<HTMLCanvasElement>('.medium')!
-    this.spray = element.querySelector<HTMLCanvasElement>('.spray')!.getContext('2d')
+    // Keep the sparse overlay on the CPU. On D3D11 the first accelerated
+    // paths stalled the slider for >130 ms. The vessel itself stays on WebGL.
+    this.spray = element.querySelector<HTMLCanvasElement>('.spray')!.getContext('2d', {willReadFrequently:true})
     this.vessel = new Vessel({...bevel(shape), ...tuning, reduced: this.motion.matches})
     this.existing = new Vessel({...bevel(shape), reduced: true})
     this.observer = new ResizeObserver(this.resize)

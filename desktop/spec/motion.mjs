@@ -86,7 +86,17 @@ async function prepare(page, light, values) {
       const info = gl?.getExtension('WEBGL_debug_renderer_info')
       return {api: 'webgl2', device: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null}
     })
-    const stats = window.motionStats = {hidden: false, contextLost: false, input: []}
+    const stats = window.motionStats = {hidden: false, contextLost: false, input: [], stalls: []}
+    // Observe the main thread without recording script URLs or call sites.
+    for (const type of ['longtask', 'long-animation-frame']) {
+      if (!PerformanceObserver.supportedEntryTypes.includes(type)) continue
+      new PerformanceObserver(list => {
+        for (const e of list.getEntries()) {
+          stats.stalls.push({type, start:e.startTime, ms:e.duration,
+            scriptMs:e.scripts?.map(s=>s.duration), renderStart:e.renderStart})
+        }
+      }).observe({type})
+    }
     document.addEventListener('visibilitychange', () => { stats.hidden ||= document.hidden })
     for (const canvas of canvases) canvas.addEventListener('webglcontextlost', () => { stats.contextLost = true })
     slider.addEventListener('input', event => {
@@ -200,11 +210,14 @@ async function run({data, out, frames, record, light, headed, tune}) {
       report.drag = await phase(page, drag)
       report.settle = await phase(page, () => sleep(4300))
     }
-    const {hidden, contextLost, input} = await page.evaluate(() => window.motionStats)
+    const {hidden, contextLost, input, stalls} = await page.evaluate(() => window.motionStats)
     check(!hidden && !contextLost, 'Visibility or graphics context was lost. The sample cannot be compared.')
     report.visibleThroughout = true
     const layers = new Set(input.map(([,n]) => n))
     check(layers.has(0) && layers.has(rail.max) && input.at(-1)?.[1] === auto, 'The pointer missed a slider endpoint.')
+    report.stalls = stalls.filter(e=>e.start+e.ms>=input[0][0])
+      .map(e=>({type:e.type, ms:e.start-input[0][0], duration:e.ms, scripts:e.scriptMs,
+        rendering:e.renderStart ? e.start+e.ms-e.renderStart : undefined}))
     report.inputs = input.map(([ms, layer]) => ({ms: ms - input[0][0], layer}))
     report.overBudget = [...layers].some(n => ['gpu', 'memory'].includes(points[n].blocked))
     await close()
