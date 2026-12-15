@@ -23,14 +23,16 @@ Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system pro
 ## Try one model
 
 1. Review the download on Home. To reuse a matching model, open **Setup details → Choose model folder**.
-2. Choose **Download & test** or **Test this model**. The [Quick test](docs/research/checks.md) times a reply and checks three answers.
-3. Read the [verdict](docs/research/verdict.md). Choose **Use this model** to chat or **Check alternatives** if the test fails.
+2. Choose **Test this model** if everything is on disk. Otherwise, **Download & test** gets the missing files. **Download engine & test** means you already have the model. The [Quick test](docs/research/checks.md) times a reply and checks three answers.
+3. Read the [verdict](docs/research/verdict.md). Choose **Use this model** to chat. If an answer failed, **Check alternatives** shows another option when available. You can also [try the saved copy](docs/research/handoff.md) with the missed questions in view.
+
+Coming from the browser version? In **Test history → Import earlier Gauge results**, choose your original `runs` folder. A speed test tells you how fast the file wrote. It can’t tell you if an answer was right.
 
 To test one job, change **What do you need?** under the first recommendation. Try JSON extraction, tool requests, arithmetic or record lookup. Each asks [three questions](docs/research/checks.md). A tool test checks what the model would request. Nothing runs on its behalf. [Inspect the answers](Inside-Will-It-Cook.html#concepts/jobs) from five measured files in the offline guide.
 
-Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Copy any replies you need. Chat clears when you stop it or after ten idle minutes.
+Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Stop clears the conversation and draft. They also clear ten minutes after opening chat or receiving the last reply, even if you’re typing.
 
-Open **Inspect memory** to see how a different split would fit before starting anything. After a test, **Replay test** shows the actual readings. On supported NVIDIA GPUs it also shows [energy during one reply](docs/research/energy.md).
+Open **Inspect memory** to see how a different split would fit before starting anything. In a result, **Replay writing test** shows the recorded readings. In Test history, choose **Replay test**. On supported NVIDIA GPUs the recording also shows [energy during one reply](docs/research/energy.md).
 
 Want to keep a browser or editor open? Choose **Compare open apps** in a result to repeat the test under different conditions. The [Windows and Linux measurements](docs/research/apps.md) show how much a background video encode changed writing time.
 

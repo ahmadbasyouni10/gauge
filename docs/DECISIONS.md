@@ -156,3 +156,13 @@ On Linux, the graphics context had the right pixels while the displayed card ret
 Use [energy from the board counter](research/energy.md) only with a bounded interval, a full writing sample and a verified GPU split. Keep power in watts at the cursor. The same file gave materially different energy readings on two runs. Never choose a setup on that basis. The later [recording study](research/observer.md) tests the cost of these measurements under WSL separately from the installed Windows result.
 
 **Removed** an opacity change and shadow at the over-budget boundary, a misleading initial 0% load report, a waiting message on a paused replay, screen-reader announcements on each clock tick and the assumption that a missing GPU reading belongs to the last card. Stopped opening every interrupted recording while listing history. Missing placement and old memory peaks get independent, bounded checks.
+
+## A failed test is still a file someone owns · 15 December
+
+After a miss, Auto can offer the next file. On the [offline CPU trial](research/handoff.md), that would have cost another 5.3 GiB. Keep a route to the file on disk and show which question went wrong. Choose it again only after checking the ordered fingerprints, precision, memory and costs. An explicit test or chat starts work. An overlapping second click on a new control does not. An interrupted download can lead directly to the saved copy or the local index.
+
+Keep a historical writing sample visible even when other files occupy the last 500 rows. A [sparse SQLite index](../native/src/history.rs) can recover an old baseline without decoding every recording. Keep these rows out of the ranking. Importing while Explore is open must update the same filtered list. A speed-only row says what it measured. It has no answer grade.
+
+Never drop the end of a pasted question or retry it silently. The window checks the same trimmed Unicode code points as Rust and warns before an idle chat closes. Each message and shutdown request belongs to one worker. If the worker returned the matching reply, losing the first delivery acknowledgement cannot block the next question. Check the final state before offering another launch.
+
+**Removed** the textarea length cutoff, a second copy of the missed questions on Home, a zero-depth label that obscured speed-only evidence, unresponsive controls while rechecking a local file, and Stop during an irreversible save. A settings-storage error no longer takes down Home. The [offline screen review](review/README.md) belongs beside the project, outside the app.

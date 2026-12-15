@@ -159,3 +159,12 @@ Next, check how the machine shows heat, placement and measured memory during a r
 - Reviewed the narrow preview and replay. Put both reserve shortages in the same units, separated loading from writing, and identified the exact precision. Removed two causes of the hitch, stale peak readings, a redundant zero, and frame-by-frame clock announcements. The [guide](../Inside-Will-It-Cook.html#conversation/0) follows a successful test into local chat.
 
 Next, fix the handoff when a test fails and when a person pastes a long note. Show exactly what the current file can still do before offering another download.
+
+## Keep the installed file in reach · 15 December 2026 UTC
+
+- In the [installed Ubuntu app](research/handoff.md), the 2B missed one instruction check. Reviewed that copy instead of spending another 5.3 GiB, asked a real question and received 5 for the difference between 9 am and 2 pm. A 4,602-character draft stayed intact. Observed both an explicit stop and a real ten-minute shutdown. The server exited, the lock was free and only the test was saved.
+- Reproduced the missing 9B on two paths. Newer measurements pushed a speed-only import off the visible page. Importing inside Explore also left the current search unchanged. Fixed both, retained the file and date, and kept the imported sample out of answer rankings.
+- The design review separated the file that failed from the new offer, restored a clear date at 320 px and removed an unusable suggestion to send an oversized draft. Reviewed the recovery screens after fixing their stop action. The [screen gallery](review/README.md) identifies simulated computer profiles and shared views. Keyboard checks used Edge’s accessibility tree and visible focus. No live screen reader was involved.
+- A new reader followed [the offline guide](../Inside-Will-It-Cook.html#review/4) to the precise memory-error branch, made an isolated one-line change and opened the resulting screen in Edge. The reader had to infer the verification commands. Added the commands and a narrow browser check, and exposed the click handler and grade cutoffs in the walkthrough.
+
+Next, check engine compatibility before a model transfer, especially when a graphics driver or library is missing.
