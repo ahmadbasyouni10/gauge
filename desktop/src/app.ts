@@ -1,4 +1,5 @@
 import { attempts, coding, method } from './coding.js'
+import { ticket } from './ticket.js'
 import { editor, reconnect } from './edit.js'
 import { Explorer } from './explore.js'
 import { Xray, xrayView } from './xray.js'
@@ -641,6 +642,17 @@ document.addEventListener('click', async event => {
     case 'attempts':
       if (view === 'coding' && home?.coding) attempts(home.coding,Number(value))
       break
+    case 'ticket': {
+      if (!sheet.open || !sheet.contains(button) || !home) break
+      if (id && home.history.some(r => r.id === id)) {
+        await ticket(sheet, {kind:'run',id})
+      } else if (view === 'coding' && home.coding && value !== undefined) {
+        const study = home.coding.report.study
+        const row = Number(value)
+        if (study.rows[row]) await ticket(sheet, {kind:'coding',id:study.id,row})
+      }
+      break
+    }
     case 'edit':
       if (view === 'coding' && home?.coding && !sheet.open) {
         ++epoch

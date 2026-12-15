@@ -121,7 +121,10 @@ export function record(r: Run, comparison?: Home, canReview = false) {
       ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU after writing' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
     ])}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
-    <h3>Measured setup</h3>
+    <div class="record-actions timing">
+      <h3>Measured setup</h3>
+      <button class="link" data-action="ticket" data-id="${esc(r.id)}">Kitchen ticket ${icon('next')}</button>
+    </div>
     ${rows([
       ['Processor', r.cpu], ['Graphics', r.gpu || 'CPU only'], ['Runtime', r.backend + ' · ' + r.build],
       ['File format', r.quant], ['GPU layers requested', r.layers === 99 ? 'All (legacy request)' : String(r.layers)],
