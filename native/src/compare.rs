@@ -330,7 +330,7 @@ pub(crate) fn latest(
     if ids.is_empty() {
         return Ok(None);
     }
-    let catalog = Catalog::bundled()?;
+    let catalog = history.catalog()?;
     for id in ids {
         let Ok(Some(report)) = history.study(&id) else {
             continue;
@@ -375,7 +375,7 @@ pub fn compare(options: Options) -> Result<Value> {
         "Working set controls require Windows."
     );
     let root = library::app_dir()?;
-    let catalog = Catalog::bundled()?;
+    let catalog = History::open(&root)?.catalog()?;
     let recipe = Recipe::load(&options.recipe, &catalog)?;
     let study = Study {
         measured: None,

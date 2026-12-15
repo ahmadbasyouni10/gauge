@@ -38,6 +38,15 @@ enum Command {
         #[arg(long)]
         import: Option<PathBuf>,
     },
+    /// Inspect model fits, local evidence and tools. Refresh checks GitHub without downloading models.
+    Explore {
+        #[arg(long)]
+        refresh: bool,
+        #[arg(long, default_value_t = 4096)]
+        context: u32,
+        #[arg(long, value_enum, default_value = "quick")]
+        level: gauge_local::checks::Level,
+    },
     /// Choose a model from available memory, installed weights and local evidence.
     Recommend {
         #[arg(long)]
@@ -218,10 +227,9 @@ fn execute(command: Command) -> Result<Value> {
             let root = gauge_local::library::app_dir()?;
             let db = gauge_local::history::History::open(&root)?;
             if let Some(file) = import {
-                return Ok(serde_json::to_value(db.import_study(
-                    &file,
-                    &gauge_local::catalog::Catalog::bundled()?,
-                )?)?);
+                return Ok(serde_json::to_value(
+                    db.import_study(&file, &db.catalog()?)?,
+                )?);
             }
             if let Some(id) = id {
                 return Ok(serde_json::to_value(
@@ -229,6 +237,25 @@ fn execute(command: Command) -> Result<Value> {
                 )?);
             }
             Ok(serde_json::to_value(db.studies()?)?)
+        }
+        Command::Explore {
+            refresh,
+            context,
+            level,
+        } => {
+            let root = gauge_local::library::app_dir()?;
+            let opts = gauge_local::plan::Choices {
+                context,
+                level,
+                ..Default::default()
+            };
+            let index = gauge_local::plan::explore(
+                &root,
+                opts,
+                false,
+                refresh.then(process::interruption),
+            )?;
+            Ok(serde_json::to_value(index)?)
         }
         Command::Recommend {
             model,
@@ -283,7 +310,7 @@ fn execute(command: Command) -> Result<Value> {
         Command::Import { path } => {
             let root = gauge_local::library::app_dir()?;
             let mut db = gauge_local::history::History::open(&root)?;
-            let catalog = gauge_local::catalog::Catalog::bundled()?;
+            let catalog = db.catalog()?;
             Ok(serde_json::to_value(db.import(&path, &catalog)?)?)
         }
         Command::Link { path } => {

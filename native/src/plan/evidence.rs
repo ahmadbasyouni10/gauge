@@ -147,6 +147,7 @@ impl<'a> Archive<'a> {
             .or_else(|| {
                 runs.iter()
                     .copied()
+                    .filter(|r| r.quant == s.model.quant)
                     .max_by_key(|r| (r.output == OUTPUT, r.at))
             })
             .cloned();

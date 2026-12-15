@@ -15,6 +15,8 @@ use std::{
 
 pub(crate) mod bundled;
 mod evidence;
+mod explore;
+pub use explore::{Explore, explore};
 mod prerequisites;
 mod projection;
 mod simulation;
@@ -219,7 +221,7 @@ impl Runtime {
 pub fn build(root: &Path, choices: &Choices) -> Result<(Home, Library)> {
     let machine = gauge_sensors::preflight(root);
     let db = History::open(root)?;
-    let catalog = Catalog::bundled()?;
+    let catalog = db.catalog()?;
     let lib = Library::scan(root, &db.links()?, &catalog);
     let home = choose(machine, &catalog, &lib, &db, choices)?;
     Ok((home, lib))
@@ -316,13 +318,14 @@ fn check_disk(s: &mut Setup, available: Option<u64>) {
     }
 }
 
-fn select(
-    machine: Machine,
-    cat: &Catalog,
-    history: impl evidence::Source,
-    choices: &Choices,
+fn candidates<'a, 'b>(
+    machine: &'a Machine,
+    cat: &'a Catalog,
+    choices: &'a Choices,
     plans: Vec<Setup>,
-) -> Result<Home> {
+    evidence: &'a evidence::Archive<'b>,
+    proofs: &'a HashMap<String, Run>,
+) -> impl Iterator<Item = evidence::Candidate> {
     let mut compact = HashMap::new();
     for m in &cat.models {
         compact
@@ -331,22 +334,34 @@ fn select(
             .or_insert(m.bytes());
     }
     let required = choices.required_checks();
-    let (mut history, mut proofs) = evidence::read(history, &machine, &plans, required)?;
+    plans.into_iter().map(move |mut s| {
+        let proof = proofs.get(&s.model.id);
+        let record = evidence.for_setup(&mut s, &machine.apps, proof, required);
+        let compact = compact[&s.model.source] == s.model.bytes();
+        evidence::Candidate::new(s, record, compact, machine)
+    })
+}
+
+fn select(
+    machine: Machine,
+    cat: &Catalog,
+    history: impl evidence::Source,
+    choices: &Choices,
+    plans: Vec<Setup>,
+) -> Result<Home> {
+    let (mut history, mut proofs) =
+        evidence::read(history, &machine, &plans, choices.required_checks())?;
     let evidence = evidence::Archive::new(&history, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
     let mut ruled_out_chat = 0;
-    let candidates = plans.into_iter().map(|mut s| {
-        let proof = proofs.get(&s.model.id);
-        let record = evidence.for_setup(&mut s, &machine.apps, proof, required);
-        measured += usize::from(s.last.is_some());
-        let compact = compact[&s.model.source] == s.model.bytes();
-        let candidate = evidence::Candidate::new(s, record, compact, &machine);
-        if candidate.setup.model.family == "chat" && candidate.ruled_out() {
-            ruled_out_chat += 1;
-        }
-        candidate
-    });
+    let candidates =
+        candidates(&machine, cat, choices, plans, &evidence, &proofs).inspect(|candidate| {
+            measured += usize::from(candidate.setup.last.is_some());
+            if candidate.setup.model.family == "chat" && candidate.ruled_out() {
+                ruled_out_chat += 1;
+            }
+        });
     let best = candidates
         .filter(|c| {
             choices
