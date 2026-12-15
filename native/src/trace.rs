@@ -29,6 +29,8 @@ pub struct Trace {
     pub vram_total: Option<u64>,
     pub unified: bool,
     pub thermal_limit: Option<f64>,
+    #[serde(default)]
+    pub fan_target: bool,
     pub placement: Option<Placement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_buffers: Option<ModelBuffers>,
@@ -104,7 +106,9 @@ impl Trace {
                 let percent = |n| (0.0..=100.0).contains(&n);
                 s.temperature.is_none_or(|c| (-50.0..=200.0).contains(&c))
                     && s.utilization.is_none_or(percent)
-                    && s.fan.is_none_or(percent)
+                    && s.fan.is_none_or(|n| {
+                        percent(n) || (self.fan_target && n >= 0. && n < f64::from(u32::MAX))
+                    })
                     && s.watts.is_none_or(|w| w.is_finite() && w >= 0.0)
                     && self
                         .ram_total
@@ -274,6 +278,7 @@ impl Recorder {
             vram_total: gpu.filter(|_| !before.unified).and_then(|g| g.total),
             unified: before.unified,
             thermal_limit: gpu.and_then(|g| g.thermal_limit),
+            fan_target: gpu.is_some_and(|g| g.vendor == "nvidia" && g.backend == "cuda"),
             placement: None,
             model_buffers: None,
             load: Vec::new(),
@@ -464,6 +469,10 @@ mod tests {
         );
         let mut bad = decoded.clone();
         bad.samples[1].fan = Some(105.);
+        assert!(!bad.valid());
+        bad.fan_target = true;
+        assert!(bad.valid());
+        bad.samples[1].fan = Some(-1.);
         assert!(!bad.valid());
         bad.samples[1].fan = None;
         bad.samples[0].vram_used = Some(u64::MAX);
