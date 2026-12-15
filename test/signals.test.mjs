@@ -1,0 +1,534 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { readFileSync } from 'node:fs'
+import { pageURL, transport, github, hub, project } from '../tools/catalog/network.mjs'
+import { collect } from '../tools/catalog/signals.mjs'
+import { marker, sample, validateActivity, validateState } from '../tools/catalog/history.mjs'
+import { findIssue } from '../tools/catalog/publish.mjs'
+import { refresh } from '../tools/catalog/refresh.mjs'
+
+const a = 'a'.repeat(40)
+const b = 'b'.repeat(40)
+const now = '2026-04-19T10:00:00.000Z'
+const later = '2026-04-20T10:00:00.000Z'
+const weights = 'pack/model-GGUF'
+const family = 'source/model'
+const tool = 'vendor/tool'
+const other = 'pack/other'
+const first = { name: 'first.gguf', source: 'one.gguf', bytes: 120, sha256: 'c'.repeat(64) }
+const second = { name: 'second.gguf', source: 'dir/two.gguf', bytes: 320, sha256: 'd'.repeat(64) }
+const entry = { repo: weights, revision: a, source: family, files: [first, second] }
+const card = 'https://huggingface.co/' + family
+const doc = 'https://aider.chat/guide'
+const link = (url) => ({ title: 'Official', url })
+const data = {
+  models: [entry],
+  families: [{ source: family, links: [link(card), link(doc + '#part')] }],
+  tools: [{ id: 'test', repo: tool, links: [link(doc)] }, { id: 'other', repo: null, links: [link(doc)] }],
+}
+const metadata = (id) => ({ id, sha: a, private: false, gated: false, disabled: false })
+const file = ({ source, bytes, sha256 }) => ({ rfilename: source, size: bytes, lfs: { size: bytes, sha256 } })
+const candidate = {
+  ...metadata(other), downloads: 300, likes: 40, tags: ['gguf'], pipeline_tag: 'text-generation',
+}
+const own = github + project + '/'
+const environment = {
+  GITHUB_ACTIONS: 'true', GITHUB_SERVER_URL: 'https://github.com', GITHUB_API_URL: 'https://api.github.com',
+  GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'schedule', GITHUB_SHA: a,
+  GITHUB_REPOSITORY: project, GITHUB_REPOSITORY_OWNER: project.split('/')[0],
+  GITHUB_WORKFLOW_REF: project + '/.github/workflows/providers.yml@refs/heads/main',
+  GAUGE_PROVIDER_CHECK: 'success', GITHUB_TOKEN: 'test-only-token',
+}
+const response = (status, headers) => new Response(null, { status, headers })
+const ok = (value) => Response.json(value)
+const hash = (value) => createHash('sha1').update(value).digest('hex')
+const ref = (sha) => ({ ref: 'refs/heads/gauge-activity', object: { type: 'commit', sha } })
+
+// Memory-only REST fixture. Every URL is routed here, including dry runs.
+function fixture() {
+  const calls = []
+  const blobs = new Map()
+  const log = []
+  const db = {
+    calls, log, blobs, issues: [], sources: {
+      [family]: { ...metadata(family), likes: 0 },
+      [weights]: metadata(weights),
+      [weights + '/revision/' + a]: { ...metadata(weights), siblings: [file(second), file(first)] },
+      [other + '/revision/' + a]: { ...metadata(other), siblings: [file(first)] },
+    },
+    tool: { full_name: tool, stargazers_count: 123, private: false, disabled: false, archived: false },
+    release: { tag_name: 'v1.0', id: 23, prerelease: false, draft: false },
+    candidates: [candidate],
+    writes: () => calls.filter(c => ['POST', 'PATCH'].includes(c.method)),
+  }
+  function repository(path, method, body) {
+    if (path === 'git/ref/heads/gauge-activity') return db.head ? ok(ref(db.head)) : response(404)
+    if (path === 'git/commits/' + db.head) return ok({ sha: db.head, tree: { sha: db.treeID } })
+    if (path === 'git/trees/' + db.treeID) return ok({ sha: db.treeID, truncated: false, tree: db.tree })
+    if (path.startsWith('git/blobs/')) return ok(blobs.get(path.slice('git/blobs/'.length)))
+    if (path === 'git/blobs' && method === 'POST') {
+      const bytes = Buffer.from(body.content)
+      const sha = hash('blob ' + bytes.length + '\0' + body.content)
+      blobs.set(sha, { sha, encoding: 'base64', size: bytes.length, content: bytes.toString('base64') })
+      return ok({ sha })
+    }
+    if (path === 'git/trees' && method === 'POST') {
+      db.tree = body.tree.map(item => ({ ...item, size: blobs.get(item.sha).size }))
+      db.treeID = hash(JSON.stringify(db.tree))
+      return ok({ sha: db.treeID })
+    }
+    if (path === 'git/commits' && method === 'POST') return ok({ sha: hash(JSON.stringify(body)) })
+    if (path === 'git/refs' || path === 'git/refs/heads/gauge-activity') {
+      db.head = body.sha
+      return ok(ref(db.head))
+    }
+    if (path.startsWith('issues?')) return ok(db.issues)
+    if (path === 'issues' && method === 'POST') {
+      const issue = {
+        ...body, number: 5, repository_url: github + project, state: 'open',
+        user: { login: 'github-actions[bot]', type: 'Bot' },
+      }
+      db.issues.push(issue)
+      return ok(issue)
+    }
+    if (path === 'issues/5' && method === 'PATCH') return ok(Object.assign(db.issues[0], body))
+    return response(500)
+  }
+  const send = async (url, options) => {
+    const { method, headers } = options
+    const body = options.body && JSON.parse(options.body)
+    calls.push({ url, method, headers, body, redirect: options.redirect, credentials: options.credentials })
+    const override = db.override?.(url, options)
+    if (override) return override
+    if (method === 'HEAD') return response(200, { 'last-modified': 'Wed, 01 Apr 2026 12:00:00 GMT' })
+    if (url.startsWith(own)) return repository(url.slice(own.length), method, body)
+    if (url.startsWith(hub + '?')) return ok(db.candidates)
+    if (url.startsWith(hub + '/')) {
+      const source = db.sources[url.slice(hub.length + 1).split('?')[0]]
+      return source ? ok(source) : response(404)
+    }
+    if (url === github + tool) return ok(db.tool)
+    if (url === github + tool + '/releases/latest') return ok(db.release)
+    return response(500)
+  }
+  db.send = send
+  db.run = (options = {}) => refresh(data, {
+    mode: '--publish', env: environment, send, now: () => now, pause: async () => {},
+    log: line => log.push(line), ...options,
+  })
+  return db
+}
+
+test('dry run checks source identities, remote shard paths, deduplicated links and counts', async () => {
+  const db = fixture()
+  const { report, notice, activity } = await db.run({ mode: undefined, env: { GITHUB_TOKEN: 'ignore-local' } })
+  assert.deepEqual(report.stats, {
+    weights: 1, revisions: 1, files: 2, verified: 2, sources: 1, tools: 1, links: 2,
+  })
+  assert.deepEqual(report.candidates, [other])
+  assert.deepEqual(report.issues, [])
+  assert.equal(notice.active, false)
+  assert.deepEqual(activity, { schema: 1, asOf: now, days: [
+    { day: '2026-04-19', likes: { [family]: 0 }, stars: { [tool]: 123 } },
+  ] })
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 2)
+  assert.equal(db.calls.filter(c => c.url === github + tool + '/releases/latest').length, 1)
+  assert.equal(db.calls.filter(c => c.url === hub + '/' + weights + '/revision/' + a + '?blobs=true').length, 1)
+  for (const c of db.calls) {
+    assert.equal(c.redirect, 'manual')
+    assert.equal(c.credentials, 'omit')
+    assert.equal(c.headers.Authorization, undefined)
+    assert.doesNotMatch(c.url, /resolve|\.gguf|#part/)
+    assert.match(c.method, /^(?:GET|HEAD)$/)
+  }
+})
+
+test('all reviewed files and official links have coverage without any network calls', async () => {
+  const load = name => JSON.parse(readFileSync(new URL('../native/data/' + name + '.json', import.meta.url)))
+  const { models } = load('models')
+  const { tools } = load('directory')
+  const { families } = load('families')
+  const pending = new Set([...families, ...tools].flatMap(row => row.links.map(l => pageURL(l.url))))
+  const current = new Map()
+  for (const row of models) {
+    const key = row.repo + '/revision/' + row.revision
+    if (!current.has(key)) current.set(key, new Map())
+    for (const part of row.files) current.get(key).set(part.source, file(part))
+  }
+  const send = async (url, { method }) => {
+    if (method === 'HEAD') return response(pending.delete(url) ? 200 : 500)
+    if (url.startsWith(hub + '?')) return ok([candidate])
+    if (url.startsWith(hub + '/')) {
+      const path = url.slice(hub.length + 1).split('?')[0]
+      const [id, sha] = path.split('/revision/')
+      if (!sha) return ok({ ...metadata(id), likes: 5 })
+      if (!current.has(path) || !url.endsWith('?blobs=true')) return response(404)
+      return ok({ ...metadata(id), sha, siblings: [...current.get(path).values()] })
+    }
+    if (url.endsWith('/releases/latest')) return response(404)
+    return ok({ ...fixture().tool, full_name: url.slice(github.length) })
+  }
+  const report = await collect({ models, tools, families }, transport({ send }))
+  assert.deepEqual(report.issues, [])
+  assert.equal(report.stats.verified, models.flatMap(row => row.files).length)
+  assert.equal(report.stats.revisions, current.size)
+  assert.equal(Object.keys(report.likes).length, new Set(models.map(row => row.source)).size)
+  assert.equal(Object.keys(report.stars).length, new Set(tools.map(row => row.repo).filter(Boolean)).size)
+  assert.equal(pending.size, 0)
+})
+
+test('missing, duplicate, substituted or damaged pin metadata cannot verify both files', async () => {
+  for (const edit of [
+    info => info.siblings.pop(),
+    info => info.siblings.push(file(first)),
+    info => { info.siblings[0].rfilename = second.name },
+    info => { info.siblings[0].size++ },
+    info => { info.siblings[0].lfs.size++ },
+    info => { info.siblings[0].lfs.sha256 = first.sha256 },
+    info => { info.sha = b },
+    info => { info.id = other },
+    info => { info.gated = true },
+    info => { info.private = true },
+  ]) {
+    const db = fixture()
+    edit(db.sources[weights + '/revision/' + a])
+    const { report, notice } = await db.run({ mode: '--dry' })
+    assert.ok(report.stats.verified < 2)
+    assert.match(notice.body, /Pin pack\/model-GGUF/)
+    assert.equal(report.likes[family], 0)
+  }
+})
+
+test('invalid catalog inputs fail before visiting public sources', async () => {
+  for (const edit of [
+    data => { data.models[0].repo = 'host/../../secrets' },
+    data => { data.models[0].source = 'absent/family' },
+    data => { data.models[0].revision = '../main' },
+    data => { data.models[0].files[0].source = '../file.gguf' },
+    data => { data.tools[0].repo = 'owner/repo?malformed' },
+    data => { data.tools[0].links[0].url = 'http://localhost/' },
+    data => { data.families[0].links[0].url = 'https://github.com/repo/resolve/main/weights' },
+  ]) {
+    const input = structuredClone(data)
+    edit(input)
+    const db = fixture()
+    await assert.rejects(collect(input, transport({ send: db.send })))
+    assert.equal(db.calls.length, 0)
+  }
+})
+
+test('untrusted URLs, redirects, large payloads, invalid JSON and timeouts fail closed', async () => {
+  for (const url of [
+    'file:///tmp/file', 'http://github.com/', 'https://github.com.evil.invalid/path',
+    'https://github.com:444/path', 'https://user:pw@github.com/path', 'https://github.com/path?token=123',
+    'https://github.com/../x', 'https://github.com/%2e%2e', 'https://github.com/weights.gguf',
+    'https://github.com/x/releases/download/v1/asset', 'https://127.0.0.1/',
+  ]) assert.throws(() => pageURL(url))
+  const seen = []
+  const net = transport({ token: 'fixture', send: async url => {
+    seen.push(url)
+    return response(302, { location: 'https://github.com/different' })
+  } })
+  await assert.rejects(net.page(doc), /redirect/)
+  await assert.rejects(net.request(github + tool), /HTTP 302/)
+  await assert.rejects(net.request(github + project + '/issues', 'POST', {}), /Write refused/)
+  assert.deepEqual(seen, [doc, github + tool])
+  for (const body of [
+    new Response('{}', { headers: { 'content-length': '99999999' } }),
+    new Response(' '.repeat(2 * 1024 * 1024 + 1)),
+    new Response('<html>'), new Response(Uint8Array.of(0xff)),
+  ]) await assert.rejects(transport({ send: async () => body }).request(github + tool), /response/)
+  const slow = transport({ timeout: 1, send: (_, { signal }) => delay(500, null, { signal }) })
+  await assert.rejects(slow.request(github + tool), /Timed out/)
+})
+
+test('same-day retries merge genuine counts, retain gaps and evict the oldest of 36 observed dates', () => {
+  let current = sample(null, { likes: { [family]: 25 }, stars: {} }, now)
+  current = sample(current, { likes: {}, stars: { [tool]: 0 } }, now)
+  assert.deepEqual(current.days, [{ day: now.slice(0, 10), likes: { [family]: 25 }, stars: { [tool]: 0 } }])
+  assert.equal(sample(current, { likes: {}, stars: {} }, later), current)
+  const next = sample(current, { likes: {}, stars: { [tool]: 10 } }, later)
+  assert.deepEqual(next.days[1].likes, {})
+  assert.throws(() => sample(next, { likes: {}, stars: { [tool]: 15 } }, now), /backdate/)
+  for (let day = 1; day <= 35; day++) {
+    current = sample(current, { likes: { [family]: day }, stars: {} },
+      new Date(Date.parse(now) + day * 2 * 86_400_000).toISOString())
+  }
+  assert.equal(current.days.length, 35)
+  assert.equal(current.days[0].day, '2026-04-21')
+  assert.equal(current.days.at(-1).likes[family], 35)
+})
+
+test('corrupt history, impossible dates, unsafe counts and injected state are rejected', () => {
+  const row = { day: '2026-04-19', likes: { [family]: 5 }, stars: {} }
+  const history = { schema: 1, asOf: now, days: [row] }
+  validateActivity(history)
+  for (const bad of [
+    { ...history, schema: 2 }, { ...history, private: 'extra' }, { ...history, asOf: later },
+    { ...history, days: [row, row] }, { ...history, days: [{ ...row, day: '2026-02-31' }, row] },
+    { ...history, days: [{ ...row, day: '2026-04-20' }, row] },
+    ...[-1, 3.2, 1e30, null, '0'].map(value => ({ ...history, days: [{ ...row, stars: { [tool]: value } }] })),
+  ]) assert.throws(() => validateActivity(bad))
+  const state = { schema: 1, seen: [], pending: [], changes: {}, last: {} }
+  validateState(state)
+  for (const bad of [
+    { ...state, pending: ['attacker/name\n@team'] },
+    { ...state, last: { ['release/' + tool]: '<img src="unsafe">' } },
+    { ...state, last: { ['family/' + family]: 'not-a-revision' } },
+  ]) assert.throws(() => validateState(bad))
+})
+
+test('publishing is bound to the main workflow on the exact repository and fixed API', async () => {
+  for (const override of [
+    { GITHUB_ACTIONS: undefined }, { GITHUB_REPOSITORY_OWNER: 'fork' }, { GITHUB_REPOSITORY: 'fork/gauge' },
+    { GITHUB_EVENT_NAME: 'pull_request_target' }, { GITHUB_REF: 'refs/heads/dev' },
+    { GITHUB_WORKFLOW_REF: 'other.yml' }, { GITHUB_API_URL: 'https://example.invalid' },
+    { GITHUB_SERVER_URL: 'https://example.invalid' }, { GITHUB_TOKEN: '' }, { GITHUB_SHA: 'main' },
+  ]) {
+    const db = fixture()
+    await assert.rejects(db.run({ env: { ...environment, ...override } }), /main catalog workflow/)
+    assert.equal(db.calls.length, 0)
+  }
+  const net = transport({ token: 'fixture', publish: true, send: async () => response(500) })
+  await assert.rejects(net.request(github + tool + '/issues', 'POST', {}), /Write refused/)
+  await assert.rejects(net.own('git/refs/heads/main', 'PATCH', {}), /Write refused/)
+  await assert.rejects(net.own('contents/anything', 'PUT', {}), /Write refused/)
+  await assert.rejects(net.own('git/refs', 'POST', { ref: 'refs/heads/main' }), /Write refused/)
+  await assert.rejects(net.own('git/refs/heads/gauge-activity', 'PATCH', { force: true }), /Write refused/)
+})
+
+test('initial publication is an orphaned two-file tree and another day fast-forwards that branch only', async () => {
+  const db = fixture()
+  await db.run()
+  const parent = db.head
+  assert.equal(db.issues.length, 0)
+  assert.deepEqual(db.writes().map(c => c.url.slice(own.length)),
+    ['git/blobs', 'git/blobs', 'git/trees', 'git/commits', 'git/refs'])
+  assert.deepEqual(db.writes().at(-2).body.parents, [])
+  assert.deepEqual(db.writes().at(-1).body, { ref: 'refs/heads/gauge-activity', sha: parent })
+  assert.deepEqual(db.tree.map(item => item.path), ['activity.json', 'state.json'])
+  assert.equal(db.writes()[2].body.base_tree, undefined)
+  const activity = JSON.parse(db.writes()[0].body.content)
+  assert.deepEqual(Object.keys(activity), ['schema', 'asOf', 'days'])
+  assert.doesNotMatch(JSON.stringify(activity), /candidate|token|error|release|message|path/)
+  assert.equal(db.writes().length, 5)
+  await db.run()
+  assert.equal(db.writes().length, 5, 'A no-op rerun does not create a commit')
+  db.tool.stargazers_count++
+  const { activity: next } = await db.run({ now: () => later })
+  assert.deepEqual(db.writes().at(-2).body.parents, [parent])
+  assert.deepEqual(db.writes().at(-1).body, { sha: db.head, force: false })
+  assert.equal(db.writes().at(-1).url, own + 'git/refs/heads/gauge-activity')
+  assert.equal(next.days[0].stars[tool], 123)
+  assert.equal(next.days[1].stars[tool], 124)
+  assert.equal(db.issues.length, 0)
+  for (const call of db.calls) {
+    if (call.url.startsWith(github)) assert.equal(call.headers.Authorization, 'Bearer test-only-token')
+    else assert.equal(call.headers.Authorization, undefined)
+  }
+  assert.ok(db.writes().every(c => c.url.startsWith(own)))
+  assert.doesNotMatch(JSON.stringify(db.writes().map(c => c.body)) + db.log.join(), /test-only-token/)
+})
+
+test('changed family and weight revisions, edited release tag and new GGUF share one durable issue', async () => {
+  const db = fixture()
+  await db.run()
+  db.sources[family].sha = b
+  db.sources[weights].sha = b
+  db.release.tag_name = 'v1.1'
+  db.candidates = [{ ...candidate, id: 'pack/new' }]
+  db.sources['pack/new/revision/' + a] = { ...metadata('pack/new'), siblings: [file(first)] }
+  const { notice } = await db.run({ now: () => later })
+  assert.equal(db.issues.length, 1)
+  assert.equal(notice.changed.length, 3)
+  assert.match(notice.body, /v1\.0 \(23\) to v1\.1 \(23\)/)
+  assert.match(notice.body, /pack\/new/)
+  const before = db.writes().length
+  await db.run({ now: () => later })
+  assert.equal(db.writes().length, before, 'No daily rewrite when the findings have not changed')
+  db.override = url => url === github + tool + '/releases/latest' && response(503)
+  const failed = await db.run({ now: () => later })
+  assert.match(failed.notice.body, /HTTP 503/)
+  assert.match(failed.notice.body, /v1\.0 \(23\) to v1\.1 \(23\)/)
+  db.override = undefined
+  db.issues[0].state = 'closed'
+  const reviewed = await db.run({ now: () => later })
+  assert.equal(reviewed.notice.active, false)
+  assert.equal(db.issues[0].state, 'closed')
+  db.release.tag_name = 'v1.2'
+  await db.run({ now: () => later })
+  assert.equal(db.issues.length, 1)
+  assert.equal(db.issues[0].state, 'open')
+  assert.match(db.issues[0].body, /v1\.1 \(23\) to v1\.2 \(23\)/)
+  assert.equal(db.writes().filter(c => c.url === own + 'issues').length, 1)
+})
+
+test('release absence requires an accessible repository, and an outage cannot supply a count', async () => {
+  const db = fixture()
+  db.override = url => url.endsWith('/releases/latest') && response(404)
+  const initial = await db.run()
+  assert.equal(initial.notice.active, false)
+  assert.equal(initial.notice.state.last['release/' + tool], 'No stable release')
+  db.override = url => url.startsWith(github + tool) && response(404)
+  const failure = await db.run({ now: () => later })
+  assert.equal(failure.report.issues.length, 2)
+  assert.deepEqual(failure.activity.days[1].stars, {})
+  db.override = undefined
+  const retry = await db.run({ now: () => later })
+  assert.match(retry.notice.body, /No stable release to v1\.0/)
+  assert.equal(retry.activity.days[1].stars[tool], 123)
+})
+
+test('rate limits stop calls to that host, keep old days intact and recover without fake zeroes', async () => {
+  const db = fixture()
+  const initial = await db.run()
+  db.override = url => {
+    if (url.startsWith(hub)) return response(429)
+    if (url.startsWith(github + tool)) return response(403, { 'x-ratelimit-remaining': '0' })
+  }
+  db.calls.length = 0
+  const failed = await db.run({ now: () => later })
+  assert.deepEqual(failed.activity, initial.activity)
+  assert.match(failed.notice.body, /Rate limited/)
+  assert.equal(db.calls.filter(c => c.url.startsWith(hub)).length, 1)
+  assert.equal(db.calls.filter(c => c.url.startsWith(github + tool)).length, 1)
+  assert.equal(db.issues.length, 1)
+  assert.equal(db.writes().length, 1)
+  db.override = undefined
+  const result = await db.run({ now: () => later })
+  assert.equal(result.activity.days.length, 2)
+  assert.equal(db.issues.length, 1)
+  assert.equal(db.issues[0].state, 'closed')
+})
+
+test('midnight, legacy failures and malformed counts generate a review without an empty branch', async () => {
+  const db = fixture()
+  const times = [now, later]
+  const result = await db.run({ now: () => times.shift(), env: {
+    ...environment, GAUGE_PROVIDER_CHECK: 'failure', GITHUB_EVENT_NAME: 'workflow_dispatch',
+  } })
+  assert.match(result.notice.body, /crossed UTC midnight/)
+  assert.match(result.notice.body, /dashboard provider/)
+  assert.equal(db.head, undefined)
+  db.sources[family].likes = -1
+  db.tool.stargazers_count = '7'
+  const empty = await db.run()
+  assert.equal(empty.activity, undefined)
+  assert.equal(db.issues.length, 1)
+  assert.match(db.issues[0].body, /missing like count/)
+  assert.match(db.issues[0].body, /missing star count/)
+  assert.equal(db.head, undefined)
+})
+
+test('malicious tags, candidate names and network errors cannot appear in public writes or logs', async () => {
+  const db = fixture()
+  const bad = 'attacker\n::warning::@everyone'
+  db.release.tag_name = bad
+  db.sources[family].likes = bad
+  db.candidates = [
+    { ...candidate, id: 'pack/' + bad }, { ...candidate, id: 'unreviewed/other' },
+    { ...candidate, gated: true }, { ...candidate, likes: 0 }, { ...candidate, downloads: -1 },
+    { ...candidate, pipeline_tag: 'image-generation' }, { ...candidate, id: weights },
+  ]
+  db.override = url => { if (url === doc) throw new Error(bad) }
+  const { report, notice } = await db.run()
+  assert.deepEqual(report.candidates, [])
+  assert.match(notice.body, /Invalid release metadata/)
+  assert.match(notice.body, /Connection failed/)
+  assert.doesNotMatch(JSON.stringify(db.writes()) + db.log.join(), /attacker|::warning|@everyone/)
+})
+
+test('issue detection ignores spoofed authors and pull requests and stops on ambiguous matches', async () => {
+  const valid = {
+    title: 'Review catalog sources', body: marker, state: 'closed', number: 5,
+    repository_url: github + project, user: { login: 'github-actions[bot]', type: 'Bot' },
+  }
+  const impostor = { ...valid, user: { type: 'User', login: 'stranger' } }
+  const found = await findIssue(async path => path.endsWith('page=1')
+    ? Array(20).fill(impostor) : [{ ...valid, pull_request: {} }, valid])
+  assert.equal(found.number, 5)
+  for (const list of [
+    [valid, valid], [{ ...valid, number: -3 }], [{ ...valid, repository_url: github + 'fork/gauge' }],
+    [{ ...valid, body: 'manually replaced' }], Array(20).fill(impostor),
+  ]) await assert.rejects(findIssue(async () => list))
+})
+
+test('a foreign tree or corrupt stored blob never resets the history', async () => {
+  for (const alter of [
+    db => db.tree.push({ type: 'blob', path: 'README.md' }),
+    db => { db.tree[0].mode = '120000' },
+    db => { db.blobs.get(db.tree[0].sha).content = 'e30=' },
+    db => { db.tree[0].size = 1024 * 1024 },
+  ]) {
+    const db = fixture()
+    await db.run()
+    alter(db)
+    db.calls.length = 0
+    await assert.rejects(db.run({ now: () => later }))
+    assert.equal(db.writes().length, 0)
+  }
+})
+
+test('a concurrent ref change, non-fast-forward or issue failure stops publication without a forced retry', async () => {
+  const db = fixture()
+  await db.run()
+  const saved = db.head
+  db.calls.length = 0
+  let checked = 0
+  db.override = url => url.endsWith('/git/ref/heads/gauge-activity') && ++checked > 1 && ok(ref(b))
+  await assert.rejects(db.run({ now: () => later }), /changed during/)
+  assert.equal(db.writes().length, 0)
+  db.override = url => url.endsWith('/git/refs/heads/gauge-activity') && response(422)
+  await assert.rejects(db.run({ now: () => later }), /HTTP 422/)
+  assert.equal(db.writes().filter(c => c.method === 'PATCH').length, 1)
+  assert.equal(db.writes().at(-1).body.force, false)
+  assert.equal(db.head, saved)
+
+  const denied = fixture()
+  denied.tool.archived = true
+  denied.override = url => url.endsWith('/issues') && response(403)
+  await assert.rejects(denied.run(), /HTTP 403/)
+  assert.equal(denied.head, undefined)
+})
+
+test('a changed official page date prompts review and redirect chains cannot escape the approved origin', async () => {
+  const db = fixture()
+  await db.run()
+  db.override = url => url === doc && response(200, { 'last-modified': 'Wed, 15 Apr 2026 12:00:00 GMT' })
+  const result = await db.run({ now: () => later })
+  assert.equal(result.notice.changed.length, 1)
+  assert.match(result.notice.body, /aider\.chat.*2026-04-15/)
+  const calls = []
+  const net = transport({ send: async url => {
+    calls.push(url)
+    if (url === doc) return response(301, { location: '/manual' })
+    return response(302, { location: '//example.invalid/weights' })
+  } })
+  await assert.rejects(net.page(doc), /Cross-site redirect/)
+  assert.deepEqual(calls, [doc, 'https://aider.chat/manual'])
+  const loop = transport({ send: async () => response(302, { location: '/loop' }) })
+  await assert.rejects(loop.page(doc), /Too many redirects/)
+})
+
+test('the scan leaves request capacity for publication and stops at a hard budget', async () => {
+  const calls = []
+  const net = transport({ token: 'fixture', reserve: 25, budget: 2, send: async url => {
+    calls.push(url)
+    return Response.json({}, { headers: { 'x-ratelimit-remaining': '24' } })
+  } })
+  await net.request(github + tool)
+  await assert.rejects(net.request(github + tool), /Rate limited/)
+  await net.request(hub + '/' + family)
+  await assert.rejects(net.request(hub + '/' + family), /budget exhausted/)
+  assert.deepEqual(calls, [github + tool, hub + '/' + family])
+})
+
+test('the activity file remains bounded even when every individual map is valid', () => {
+  const likes = Object.fromEntries(Array.from({ length: 250 }, (_, n) => ['publisher/' + 'x'.repeat(90) + n, n]))
+  const days = Array.from({ length: 35 }, (_, i) => ({
+    day: new Date(Date.parse(now) - (34 - i) * 86_400_000).toISOString().slice(0, 10), likes, stars: {},
+  }))
+  assert.throws(() => validateActivity({ schema: 1, asOf: now, days }), /768 KiB/)
+})

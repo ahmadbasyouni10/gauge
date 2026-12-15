@@ -1,0 +1,43 @@
+# Keeping Explore current
+
+The [catalog workflow](../../.github/workflows/providers.yml) checks the reviewed sources every day at 11:17 UTC. It records public popularity counts on the separate `gauge-activity` branch. A changed release or a new file still needs a person to review it. The workflow cannot change the app’s file pins, choose a model or authorize a transfer.
+
+## Running a check
+
+- `node --test test/signals.test.mjs` runs offline. An in-memory GitHub service exercises first publication, retries, bad inputs, concurrent changes and issue handling. The coverage test uses every reviewed row.
+- `node tools/catalog/refresh.mjs --dry` checks live public metadata and compares it with the existing branch. Omitting the flag does the same thing. Local checks are anonymous and can exhaust GitHub’s shared request allowance. The separate `node server/check-providers.mjs` checks public searches in the older dashboard.
+- In Actions, choose **Check catalog sources**, select **main** and check **dry** for the read-only path. Leave **dry** clear to run the same `--publish` step as the schedule. Both paths run the offline tests and the dashboard check first. A source failure makes the run fail after it reports the problem. Successful counts can still be saved.
+
+## What the workflow observes
+
+| Input | Check | What can change |
+| --- | --- | --- |
+| [models.json](../../native/data/models.json) | Read [Hub file metadata](https://huggingface.co/docs/huggingface_hub/package_reference/hf_api#huggingface_hub.HfApi.model_info) at each exact revision. Compare each remote `source` path, both byte counts and the LFS SHA-256. | A broken pin needs attention immediately. A changed repository head prompts review even when the pinned files still match. The check reads metadata only. Verification of downloaded bytes still happens locally. |
+| [families.json](../../native/data/families.json) | Check each original public model identity, revision and like count. | A new family revision can change a claim. Likes describe the original model across its file variants. |
+| [directory.json](../../native/data/directory.json) | Check public GitHub repository identity, availability, star count and [latest stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). | A new release ID or edited tag prompts review. A repository with no stable release can still have stars. An entry without a repository has no star observation. |
+| Official links in both files | Send HTTPS HEAD requests to each distinct page, dropping fragment identifiers. Check the Last-Modified date when available. | A failed page or changed date needs review. A successful HEAD cannot verify a particular anchor or the truth of the page. A site rebuild can change the date. |
+| Public GGUF discovery | Consider the first 50 trending Hub results. Require a publisher already represented in the index, public ungated text-capable GGUF metadata, at least 20 likes and 100 downloads. Inspect at most five candidate revisions for a real GGUF file entry with LFS metadata. | Up to three unindexed repositories go into the review sample. These editorial filters limit review volume. They do not measure fit, safety or answer quality. |
+
+## Reading the feed
+
+The public file is [activity.json](https://raw.githubusercontent.com/ahmadbasyouni10/gauge/gauge-activity/activity.json). It exists after the first publication with a valid count. Schema 1 has an ISO UTC `asOf` timestamp and up to 35 observed UTC `days`, oldest first. Each row has a `day` in YYYY-MM-DD form, a `likes` map keyed by the original Hub source and a `stars` map keyed by the GitHub repository.
+
+Only observed unsigned integer totals enter the maps. A reported zero counts. A missing value stays absent. Retries may replace or fill counts on that same UTC day. A failed day stays missing, a run crossing UTC midnight skips the sample and an all-failed check retains the previous timestamp. Older measurements are never backfilled. Hot needs the same key on two dates exactly seven UTC days apart. One successful day cannot establish growth.
+
+The workflow warns above 80% of the 768 KiB feed limit and refuses to replace the feed with an oversized file. Earlier commits can retain older public observations. The separate `state.json` stores comparison values and a bounded list of GGUF candidates. The app never needs it.
+
+## Handling a review
+
+The first observation establishes a baseline. Broken sources, limited requests and pin failures are reported immediately. Later upstream changes and new candidates share one [bot-owned issue](https://docs.github.com/en/rest/issues/issues#list-repository-issues) titled **Review catalog sources**. Ordinary changes in like and star counts do not open an issue.
+
+Use comments for notes. The workflow owns the issue body and skips identical updates. Close the issue to acknowledge the current changes. A new change or persistent failure reopens the same issue. A temporary outage that clears with no pending changes closes automatically. Recovery keeps the last good comparison for each failed source. If the issue is ambiguous or a publication fails, inspect the run log before retrying.
+
+## Boundaries
+
+The source scan has a five-minute budget, a ten-second request timeout, at most four requests in flight and a 2 MiB JSON response limit. A rate-limited host stops receiving new probes. The [transport](../../tools/catalog/network.mjs) permits only the reviewed public sites. A documentation redirect stays on the same HTTPS origin for at most two hops. API redirects are rejected. The Actions token goes only to GitHub’s API. Fetched descriptions, release notes, commands, attachments and model files never run.
+
+Only the publication job in the original repository’s main workflow has contents and issues write access. Runs serialize. The [publisher](../../tools/catalog/publish.mjs) creates a [root commit](https://docs.github.com/en/rest/git/commits#create-a-commit) containing only the two JSON files, then uses [fast-forward-only updates](https://docs.github.com/en/rest/git/refs#update-a-reference) on that branch. An unexpected tree, corrupt blob or competing update stops publication. The reviewed branch remains untouched.
+
+## Evidence
+
+On 15 December 2026 UTC the anonymous collector checked the initial 15-variant draft. All 16 remote file entries matched across nine pinned revisions, including the second Qwen4 shard whose remote and local names differ. It retrieved nine family like totals and 20 GitHub star totals, checked the release endpoint for each repository and reached 72 distinct official pages. The revised Terminal-Bench repository and links were checked separately. This local pass wrote no history. The first real publication requires the merged workflow on main.

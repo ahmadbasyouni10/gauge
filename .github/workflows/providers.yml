@@ -1,18 +1,30 @@
-name: Check public catalog providers
+name: Check catalog sources
 
 on:
   workflow_dispatch:
+    inputs:
+      dry:
+        description: Check sources without updating the activity feed or review issue
+        type: boolean
+        default: false
   schedule:
-    - cron: '17 11 * * 2'
+    - cron: '17 11 * * *'
 
 permissions:
   contents: read
+  issues: read
+
+concurrency:
+  group: gauge-activity
+  cancel-in-progress: false
 
 jobs:
   check:
-    if: github.event_name == 'workflow_dispatch' || vars.GAUGE_PROVIDER_CHECKS == 'true'
+    if: github.repository == 'ahmadbasyouni10/gauge' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
+    outputs:
+      providers: ${{ steps.providers.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,4 +33,40 @@ jobs:
         with:
           node-version: '24.24.0'
           package-manager-cache: false
-      - run: node server/check-providers.mjs
+      - name: Exercise the catalog and publication safeguards offline
+        run: node --test test/signals.test.mjs
+      - name: Check the public dashboard feeds
+        id: providers
+        continue-on-error: true
+        run: node server/check-providers.mjs
+      - name: Check sources without publishing
+        if: inputs.dry
+        env:
+          GAUGE_PROVIDER_CHECK: ${{ steps.providers.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/catalog/refresh.mjs --dry
+
+  publish:
+    needs: check
+    if: github.repository == 'ahmadbasyouni10/gauge' && github.ref == 'refs/heads/main' && !inputs.dry
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            native/data
+            tools/catalog
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Record observations and update the review issue
+        env:
+          GAUGE_PROVIDER_CHECK: ${{ needs.check.outputs.providers }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/catalog/refresh.mjs --publish

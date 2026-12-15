@@ -1,0 +1,210 @@
+import { createHash } from 'node:crypto'
+import { check, github, hub, pageURL, Problem } from './network.mjs'
+
+const matches = (value, pattern) => typeof value === 'string' && pattern.test(value)
+export const count = (n) => Number.isSafeInteger(n) && n >= 0
+export const sha = (s) => matches(s, /^[a-f0-9]{40}$/)
+export const repo = (s) => matches(s, /^[a-zA-Z0-9_-][\w.-]{0,95}\/[a-zA-Z0-9_-][\w.-]{0,95}$/) && !s.includes('..')
+export const tag = (s) => matches(s, /^[a-zA-Z0-9_][a-zA-Z0-9_+./-]{0,95}$/)
+const digest = (value) => createHash('sha256').update(value).digest('hex')
+const validList = (list, limit) => Array.isArray(list) && list.length && list.length <= limit
+
+function plan({ models, families, tools }) {
+  check(validList(models, 256) && validList(families, 64) && validList(tools, 64),
+    'Invalid catalog lists')
+  const pins = new Map()
+  const pages = new Map()
+  const weights = new Set()
+  const sources = new Set()
+  const toolsByRepo = new Set()
+  const publishers = new Set()
+  function links(row, id) {
+    check(validList(row.links, 16), 'Missing official links')
+    for (const [i, link] of row.links.entries()) {
+      const url = pageURL(link?.url)
+      if (!pages.has(url)) pages.set(url, id + ' link ' + (i + 1) + ' (' + new URL(url).host + ')')
+    }
+  }
+  for (const row of families) {
+    check(repo(row?.source) && !sources.has(row.source), 'Invalid or duplicate family source')
+    sources.add(row.source)
+    publishers.add(row.source.split('/')[0].toLowerCase())
+    links(row, row.source)
+  }
+  for (const row of models) {
+    check(repo(row?.repo) && sources.has(row.source) && sha(row.revision) &&
+      validList(row.files, 32), 'Invalid model pin or missing family')
+    const key = row.repo + '/revision/' + row.revision
+    if (!pins.has(key)) pins.set(key, { repo: row.repo, revision: row.revision, files: [] })
+    for (const file of row.files) {
+      check(matches(file?.source, /^[a-zA-Z0-9_][\w+./-]{0,254}\.gguf$/i) &&
+        !file.source.includes('..') && count(file.bytes) && file.bytes > 0 &&
+        matches(file.sha256, /^[a-f0-9]{64}$/), 'Invalid model file')
+      pins.get(key).files.push(file)
+    }
+    weights.add(row.repo)
+    publishers.add(row.repo.split('/')[0].toLowerCase())
+  }
+  for (const row of tools) {
+    check(matches(row?.id, /^[\w.-]{1,64}$/) && (row.repo === null || repo(row.repo)),
+      'Invalid tool repository')
+    if (row.repo) toolsByRepo.add(row.repo)
+    links(row, row.id)
+  }
+  check(pins.size + weights.size + sources.size + toolsByRepo.size * 2 + pages.size * 3 <= 390,
+    'Catalog exceeds the request budget')
+  return { pins, pages, weights, sources, toolsByRepo, publishers }
+}
+
+const fields = ['sha', 'private', 'disabled', 'gated', 'likes']
+const expand = (names) => new URLSearchParams(names.map(name => ['expand[]', name])).toString()
+const available = (row) => row?.private === false && row.disabled === false && row.gated === false
+
+function model(data, id, revision) {
+  check(data?.id === id && sha(data.sha) && (!revision || data.sha === revision),
+    'Unexpected repository or revision')
+  check(available(data), 'Repository unavailable or gated')
+  return data
+}
+
+function validBlob(item) {
+  return count(item?.size) && item.size > 0 && item.lfs?.size === item.size &&
+    matches(item.lfs.sha256, /^[a-f0-9]{64}$/)
+}
+
+async function discover({ weights, publishers }, request) {
+  const url = hub + '?filter=gguf&gated=false&sort=trendingScore&direction=-1&limit=50&' +
+    expand([...fields, 'tags', 'pipeline_tag', 'downloads'])
+  const rows = await request(url)
+  check(validList(rows, 50), 'Missing or invalid discovery results')
+  const known = new Set(Array.from(weights, id => id.toLowerCase()))
+  const found = []
+  for (const item of rows) {
+    if (!repo(item?.id) || !publishers.has(item.id.split('/')[0].toLowerCase()) ||
+      known.has(item.id.toLowerCase()) || !available(item) || !sha(item.sha) ||
+      !['text-generation', 'image-text-to-text'].includes(item.pipeline_tag) ||
+      !Array.isArray(item.tags) || !item.tags.includes('gguf') ||
+      !count(item.likes) || item.likes < 20 || !count(item.downloads) || item.downloads < 100)
+      continue
+    known.add(item.id.toLowerCase())
+    found.push(item)
+    if (found.length === 5) break
+  }
+  return found
+}
+
+async function verifyCandidate({ id, sha }, request) {
+  const data = model(await request(hub + '/' + id + '/revision/' + sha + '?blobs=true'), id, sha)
+  check(Array.isArray(data.siblings) && data.siblings.some(file =>
+    matches(file?.rfilename, /\.gguf$/i) && validBlob(file)), 'No GGUF with public file metadata')
+}
+
+// Each queue is serial. Independent hosts can proceed during a slow request.
+export async function collect(data, { request, page }) {
+  const work = plan(data)
+  const likes = {}
+  const stars = {}
+  const issues = []
+  const candidates = []
+  const watches = {}
+  const stats = {
+    weights: work.weights.size, revisions: work.pins.size,
+    files: Array.from(work.pins.values()).reduce((n, group) => n + group.files.length, 0),
+    verified: 0, sources: work.sources.size, tools: work.toolsByRepo.size, links: work.pages.size,
+  }
+  async function probe(label, read, key) {
+    if (key) watches[key] = { label, value: null }
+    try {
+      const result = await read()
+      if (key) watches[key].value = result
+      return result
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error
+      issues.push(label + ' — ' + error.message)
+    }
+  }
+
+  async function models() {
+    for (const id of work.sources) {
+      await probe('Family ' + id, async () => {
+        const info = model(await request(hub + '/' + id + '?' + expand(fields)), id)
+        if (count(info.likes)) likes[id] = info.likes
+        else issues.push('Family ' + id + ' — missing like count')
+        return info.sha
+      }, 'family/' + id)
+    }
+    for (const [key, group] of work.pins) {
+      const label = 'Pin ' + group.repo + ' at ' + group.revision.slice(0, 12)
+      await probe(label, async () => {
+        const info = model(await request(hub + '/' + key + '?blobs=true'), group.repo, group.revision)
+        check(Array.isArray(info.siblings), 'File metadata unavailable')
+        const index = new Map()
+        for (const item of info.siblings) {
+          check(typeof item?.rfilename === 'string' && !index.has(item.rfilename),
+            'Invalid or duplicate file metadata')
+          index.set(item.rfilename, item)
+        }
+        for (const file of group.files) {
+          const item = index.get(file.source)
+          if (validBlob(item) && item.size === file.bytes && item.lfs.sha256 === file.sha256)
+            stats.verified++
+          else issues.push(label + ', ' + file.source + ' — missing or mismatched size or SHA-256')
+        }
+      })
+    }
+    for (const id of work.weights) {
+      await probe('Weights ' + id, async () => {
+        const info = model(await request(hub + '/' + id + '?' + expand(fields)), id)
+        return info.sha
+      }, 'weights/' + id)
+    }
+    const found = await probe('GGUF discovery', () => discover(work, request))
+    for (const item of found ?? []) {
+      await probe('GGUF candidate ' + item.id, async () => {
+        await verifyCandidate(item, request)
+        candidates.push(item.id)
+      })
+      if (candidates.length === 3) break
+    }
+  }
+
+  async function tools() {
+    for (const id of work.toolsByRepo) {
+      const ok = await probe('Tool ' + id, async () => {
+        const info = await request(github + id)
+        check(repo(info?.full_name) && info.full_name.toLowerCase() === id.toLowerCase() &&
+          info.private === false && info.disabled === false && info.archived === false,
+          'Unexpected, archived or unavailable repository')
+        if (count(info.stargazers_count)) stars[id] = info.stargazers_count
+        else issues.push('Tool ' + id + ' — missing star count')
+        return true
+      })
+      await probe('Release ' + id, async () => {
+        try {
+          const release = await request(github + id + '/releases/latest')
+          check(tag(release?.tag_name) && count(release.id) && release.id > 0 &&
+            release.draft === false && release.prerelease === false, 'Invalid release metadata')
+          return release.tag_name + ' (' + release.id + ')'
+        } catch (error) {
+          // An accessible repository need not have any stable releases.
+          if (ok && error.status === 404) return 'No stable release'
+          throw error
+        }
+      }, 'release/' + id)
+    }
+  }
+
+  async function links(entries) {
+    for (const [url, label] of entries) {
+      await probe(label, async () => {
+        const headers = await page(url)
+        const time = Date.parse(headers.get('last-modified'))
+        return Number.isFinite(time) ? new Date(time).toISOString() : null
+      }, 'page/' + digest(url))
+    }
+  }
+
+  const entries = work.pages.entries()
+  await Promise.all([models(), tools(), links(entries), links(entries)])
+  return { likes, stars, stats, candidates, watches, indexed: [...work.weights], issues: issues.sort() }
+}
