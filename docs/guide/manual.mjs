@@ -90,7 +90,7 @@ export function manual(excerpt, example) {
     },
     {
       id: 'screen', label: 'Desktop', title: 'Click “Test this model”',
-      what: 'The desktop switches to a progress view and sends the displayed setup to the native app. This guide steps through the code without running a model.',
+      what: 'The button carries data-action="test". The click handler in app.ts passes that value to start. It shows progress and sends the displayed setup to the native app. This guide runs no model.',
       why: 'TypeScript handles the interaction. Tauri hosts it in the system webview, so a user can start without a terminal or a separate web server.',
       reject: 'A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.',
       snippet: excerpt(app, 'async function start(job:', 'await poll(turn, job)'),
@@ -100,7 +100,11 @@ export function manual(excerpt, example) {
         sections: [
           {
             text: 'A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.',
-            snippet: excerpt('desktop/src/views.ts', 'const main = modelConflict ?', 'data-action="${main[0]}')
+            snippet: excerpt('desktop/src/views.ts', 'const main = modelConflict ?', "'Test this model']")
+          },
+          {
+            text: 'The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.',
+            snippet: excerpt('desktop/src/views.ts', 'data-action="${main[0]}', 1)
           },
           {
             text: 'Selecting a job requests a new offer. Returning to Chat restores your last chat depth. A successful tool test opens the harness directory because built-in chat can only answer in text.',
@@ -109,6 +113,10 @@ export function manual(excerpt, example) {
           {
             text: 'The click handler reads data-action. This branch passes the action to start as a job.',
             snippet: excerpt(app, "case 'test': case 'chat': case 'xray':", 1)
+          },
+          {
+            text: 'On a narrow screen the next download can appear under the pointer after a click on Check alternatives. Ignore the second half of a double click, even if the browser replaced the button and reset the click count. Keyboard and Stop still work immediately.',
+            snippet: excerpt('desktop/src/activation.ts','const {clientX:x','  }, true)')
           },
           {
             text: 'Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.',
@@ -165,6 +173,14 @@ export function manual(excerpt, example) {
             snippet: excerpt(history, 'if added && let Some(trace) = trace', 'tx.commit()?')
           },
           {
+            text: 'The first 500 rows can hide a file measured long ago. Gauge also asks the SQLite index for older samples of each missing file and device. It can display a speed from the archive without ranking the file by that speed.',
+            snippet: excerpt(history, 'fn latest_baselines()', 'ORDER BY recorded_at DESC, id DESC LIMIT 2')
+          },
+          {
+            text: 'Import while Explore is open and the old search should immediately see the new measurement. The local index read keeps your filters, cancels any stale view of the old history and does not request a catalog update.',
+            snippet: excerpt('desktop/src/explore.ts', 'historyChanged(history:', '    if (choices) void this.load')
+          },
+          {
             text: 'A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.',
             snippet: excerpt(app, 'const trace = run.trace ||', "show('replay', replayView")
           },
@@ -191,7 +207,7 @@ export function manual(excerpt, example) {
   const stamp = new Date(example.trace.startedAt).toISOString().slice(0,10)
   const test = [
     {...screen,
-      what: 'Home starts with Quick chat and remembers your choice. For this trace, select Chat. Choose Deep and click “Test this model” for the installed file.',
+      what: 'Select Chat, choose Deep and click “Test this model” on the installed file. The button carries data-action="test". The click handler in app.ts passes that value to start. A previous failure can change the label to “Test again”.',
       note: 'This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.'
     },
     command,
@@ -224,7 +240,9 @@ export function manual(excerpt, example) {
       note: 'The following checks also compare download origins, reject a busy machine and enforce free space.',
       deeper: {label: 'Why disk and download costs can differ', sections:[
         {text: 'A partial download already uses some disk space. The publisher may ignore a resume request and send the entire file. The download limit stays high while the extra disk allowance shrinks.', snippet: excerpt(plan, 'setup.resumable_bytes =', 'check_disk(&mut setup')},
-        {text: 'Gauge compares the approved sources and engine download size. Even if the same filename exists on a different host, a changed URL needs another review.',snippet:excerpt(session, 's.local_copy_bytes <= self.local_copy_bytes', 's.runtime_bytes <= self.runtime_bytes')}
+        {text: 'Gauge compares the approved sources and engine download size. Even if the same filename exists on a different host, a changed URL needs another review.',snippet:excerpt(session, 's.local_copy_bytes <= self.local_copy_bytes', 's.runtime_bytes <= self.runtime_bytes')},
+        {text: 'If a failed setup still fits and needs no download, Home can offer a review beside the next candidate. The planner checks the model and engine are both present and uses the failure for the selected job.',snippet:excerpt(plan,'let file = others','proofs.remove(&file.model.id)')},
+        {text: 'Clicking Review asks for a fresh quote. The window compares the ordered file hashes again. If a copy has gone missing, review stops here and no test starts.',snippet:excerpt(app,'if (expected && !matchesFile', 'showOffer(h,!restoreFocus')}
       ]}
     },
     {
@@ -234,9 +252,10 @@ export function manual(excerpt, example) {
       snippet: excerpt('native/src/session/activity.rs', 'pub(super) fn check_game', 'self.check()'),
       note: 'A stop during testing discards that incomplete measurement. Saving an already completed result is a short, non-interruptible step. An automatic chat interruption leaves text in the window to copy.',
       deeper: {label:'What happens to a draft?', sections:[
-        {text:'An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.',snippet:excerpt(app,'const field = form.querySelector(\'textarea\')!', 'form.prepend(label)')},
+        {text:'An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.',snippet:excerpt(app,'field.hidden = !field.value', 'form.prepend(label)', -2)},
         {text:'When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.',snippet:excerpt(app,"case 'cancel': {",'await poll(turn, job)')},
-        {text:'If a request to launch is still in transit, the first stop can reach an idle worker. Ask it to stop immediately, then confirm again after the launch request settles. Only then check the actual worker status.',snippet:excerpt(app,'async function stopWorker(', '  await api.stop()')}
+        {text:'A stop can arrive before the launch request. Ask the current worker to stop now and check again once the launch request settles. Every stop from the window carries the worker’s own session number.',snippet:excerpt(app,'async function requestStop(', '  await requestStop(turn)')},
+        {text:'A late request from an earlier session cannot stop a new one. The controller holds the same lock across the check and the stop.',snippet:excerpt(session,'fn stop_matching(', 'job.progress.stop(None)')}
       ]}
     },
     {
@@ -398,10 +417,10 @@ export function manual(excerpt, example) {
     },
     {
       id: 'verdict', title: 'Grade this run',
-      what: 'The synthetic Deep test earns Cooked. A wrong answer still counts when the worker deliberately stops early.',
+      what: 'The synthetic Deep test earns Cooked because an answer was wrong. A speed test alone earns no grade. Missing evidence can also prevent a verdict.',
       snippet: excerpt(session, 'run.check_ms = Some(', 'run.grade();'),
       why: decision.why,
-      note: 'Check time is separate from writing speed. No other run can supply a missing check or first-token time.',
+      note: 'After a complete pass, under 3 tokens/s means Cooked. At least 15 tokens/s with first output in 2 seconds or less earns Cooking. Other complete passes earn Simmering. Check time is separate. Never borrow a missing answer or time from another run.',
       deeper: {label: 'Follow the Rust verdict rules', sections: [
         {text: 'Run.grade checks the questions for the selected test. Speed-only history has no stored verdict.', snippet: excerpt(history, 'pub(crate) fn grade(&mut self)', '.then(|| crate::verdict::assess(self))')},
         {text: decision.note, snippet: decision.snippet},
@@ -443,7 +462,7 @@ export function manual(excerpt, example) {
     {
       id: 'verdict', title: 'Cooked · Two answers failed',
       what: 'This synthetic Deep result opens the two misses, “Follow instructions” and “Extract JSON”, and offers “Check alternatives”.',
-      snippet: excerpt(results, 'const missed = r.checks.filter', 'return `${count}. Missed'),
+      snippet: excerpt(results, 'export function summary(r:', 'return `${count}. Missed'),
       why: 'A named failure gives you a reason to choose another setup. A writing rate alone cannot answer this question.',
       note: `Separate recording · ${stamp} UTC. Qwen3.5 9B Q4_K_M on an RTX 3060 wrote ${measured.toFixed(1)} tokens/s, about ${Math.round(500/measured)} seconds for 500 tokens after startup. This older test measured speed only. It has no verdict.`,
       deeper: {label: 'Check the example against the desktop test', sections: [
@@ -605,10 +624,10 @@ export function manual(excerpt, example) {
       label: 'Memory estimate', title: 'Explain a missing memory reading',
       what: 'Make the blocked state actionable without promising that a retry will fix a driver problem.',
       snippet: excerpt('desktop/src/format.ts', "case 'memoryUnknown':", 1),
-      edit: 'Replace only the message for this case. Leave the condition intact.',
-      patch: "    case 'memoryUnknown': return 'Gauge could not read free memory. Check available RAM in your system monitor, then choose Check again.'",
-      check: 'pnpm --dir desktop run check',
-      expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
+      edit: 'Replace this message. Keep the condition. Run these commands from the repository root in PowerShell with Node 24, pnpm and Microsoft Edge. Run pnpm --dir desktop install --frozen-lockfile first on a new checkout.',
+      patch: "    case 'memoryUnknown': return 'Gauge can’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
+      check: "pnpm --dir desktop run check\npnpm --dir desktop run build\n$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop/spec/home.spec.mjs",
+      expect: 'The first command checks types. The build copies your change into the app. The browser check opens Home at 320 px with a missing reading. It checks the system monitor advice, the visible “Check again” button and the absence of a launch. To pin the new wording too, add /available RAM/ to the copy checks in that test. The inspector uses different text.'
     }
   ]
   system[3].link = ['#conversation/0', 'Open chat after a test']

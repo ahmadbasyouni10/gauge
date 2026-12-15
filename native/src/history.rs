@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -43,6 +44,72 @@ fn has_checks() -> String {
               WHEN json_valid(payload) THEN json_array_length(payload, '$.checks') > 0
               ELSE 0 END"
     )
+}
+
+// A legacy report can contain many later context depths. Seek its baseline
+// directly, including on profiles created before Gauge recorded answers.
+fn baseline() -> String {
+    format!(
+        "CASE WHEN octet_length(payload) > {MAX_SUMMARY_BYTES} THEN 0
+              WHEN json_valid(payload) THEN
+                json_extract(payload, '$.depth') = 0
+                AND json_extract(payload, '$.method') IN ('{}', 'llama-bench')
+                AND json_extract(payload, '$.id') = id
+                AND json_extract(payload, '$.identity') = identity
+                AND json_extract(payload, '$.at') = recorded_at
+              ELSE 0 END",
+        crate::verdict::WRITING
+    )
+}
+
+// Preserve word boundaries in padded hardware names. SQLite folds ASCII
+// only, so Run::on remains the final check of the two original labels.
+fn baseline_fields() -> String {
+    let label = |field: &str| {
+        let mut text = format!("json_extract(payload, '$.{field}')");
+        for c in 9..=13 {
+            text = format!("replace({text}, char({c}), ' ')");
+        }
+        // Each pass halves repeated spaces. Legacy labels are at most 512 bytes.
+        for _ in 0..9 {
+            text = format!("replace({text}, '  ', ' ')");
+        }
+        format!("lower(trim({text}))")
+    };
+    format!(
+        "identity, json_extract(payload, '$.quant'), {},
+         CASE WHEN json_extract(payload, '$.backend') = 'cpu' THEN '' ELSE {} END",
+        label("cpu"),
+        label("gpu")
+    )
+}
+
+fn latest_baselines() -> String {
+    // Read a bounded spare if the newest JSON has a damaged summary shape.
+    format!(
+        "WHERE rowid IN (
+            SELECT candidate.value
+            FROM json_each(?2, '$.devices') device CROSS JOIN json_each(?2, '$.files') file
+            CROSS JOIN json_each((
+                SELECT json_group_array(sample) FROM (
+                    SELECT rowid AS sample FROM measurements INDEXED BY file_baselines
+                    WHERE ({}) = (file.key, file.value, json_extract(?2, '$.cpu'), device.value)
+                      AND {}
+                    ORDER BY recorded_at DESC, id DESC LIMIT 2
+                )
+            )) candidate
+         ) ORDER BY recorded_at DESC, id DESC",
+        baseline_fields(),
+        baseline()
+    )
+}
+
+fn baseline_request(machine: &Machine, files: &HashMap<&str, &str>) -> String {
+    let key = |s: &str| words(s).to_ascii_lowercase();
+    let devices = std::iter::once(String::new())
+        .chain(machine.gpus.iter().map(|g| key(&g.name)))
+        .collect::<Vec<_>>();
+    serde_json::json!({"cpu": key(&machine.cpu), "devices": devices, "files": files}).to_string()
 }
 
 // Keep a sparse index so listing history never opens every recording to
@@ -117,14 +184,13 @@ pub struct Check {
     pub detail: String,
 }
 
+fn words(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Run {
     pub fn on(&self, m: &Machine) -> bool {
-        let norm = |s: &str| {
-            s.split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .to_lowercase()
-        };
+        let norm = |s: &str| words(s).to_lowercase();
         !self.cpu.is_empty()
             && norm(&self.cpu) == norm(&m.cpu)
             && (self.backend == "cpu"
@@ -135,6 +201,16 @@ impl Run {
 
     pub fn for_variant(&self, v: &Variant) -> bool {
         self.identity == v.identity()
+    }
+
+    pub(crate) fn baseline_on(&self, machine: &Machine) -> bool {
+        matches!(
+            self.method.as_str(),
+            crate::verdict::WRITING | "llama-bench"
+        ) && self.depth == 0
+            && self.decode.is_finite()
+            && self.decode > 0.0
+            && self.on(machine)
     }
 
     pub(crate) fn grade(&mut self) {
@@ -196,6 +272,14 @@ impl Run {
 }
 
 pub struct History(Connection);
+
+#[derive(Default)]
+pub(crate) struct Page {
+    pub recent: Vec<Run>,
+    /// Display only. A single baseline cannot establish comparable conditions.
+    pub fallback: HashMap<String, Run>,
+}
+
 mod index;
 pub mod studies;
 
@@ -256,9 +340,13 @@ impl History {
         db.execute_batch(&format!(
             "CREATE INDEX IF NOT EXISTS answer_checks ON measurements(recorded_at DESC, id DESC)
              WHERE {};
+             CREATE INDEX IF NOT EXISTS file_baselines ON measurements({}, recorded_at DESC, id DESC)
+             WHERE {};
              CREATE INDEX IF NOT EXISTS interrupted_traces ON traces(measurement_id)
              WHERE {}",
             has_checks(),
+            baseline_fields(),
+            baseline(),
             interrupted_trace()
         ))?;
         Ok(Self(db))
@@ -462,7 +550,12 @@ impl History {
     /// Keep older checks and any subsequent writing samples in the same
     /// snapshot. A later speed-only run may have changed the measured rate.
     /// Use the database boundary even if a damaged summary was skipped.
-    pub(crate) fn for_plan(&self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
+    pub(crate) fn for_plan<'a>(
+        &self,
+        machine: &Machine,
+        files: impl IntoIterator<Item = (&'a str, &'a str)>,
+        older: impl FnMut(Run),
+    ) -> Result<Page> {
         let tx = self.0.unchecked_transaction()?;
         let mut remaining = ReplayBudget::new(LEGACY_REPLAY_LIMIT);
         let recent = self.recent(&mut remaining)?;
@@ -487,8 +580,47 @@ impl History {
             &mut remaining,
             older,
         )?;
+        let fallback = self.baselines(machine, files, &recent, &mut remaining)?;
         tx.commit()?;
-        Ok(recent)
+        Ok(Page { recent, fallback })
+    }
+
+    /// Probe just the requested files missing from the visible page. Keep
+    /// the newest baseline across the CPU and this machine's adapters.
+    fn baselines<'a>(
+        &self,
+        machine: &Machine,
+        files: impl IntoIterator<Item = (&'a str, &'a str)>,
+        recent: &[Run],
+        remaining: &mut ReplayBudget,
+    ) -> Result<HashMap<String, Run>> {
+        let mut fallback = HashMap::new();
+        let more = self.0.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM measurements LIMIT 1 OFFSET {RECENT})"),
+            [],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !more {
+            return Ok(fallback);
+        }
+        let mut missing: HashMap<_, _> = files.into_iter().collect();
+        for r in recent {
+            if missing.get(r.identity.as_str()) == Some(&r.quant.as_str()) && r.baseline_on(machine)
+            {
+                missing.remove(r.identity.as_str());
+            }
+        }
+        if !missing.is_empty() {
+            let request = baseline_request(machine, &missing);
+            self.summaries(&latest_baselines(), Some(&request), remaining, |r| {
+                if missing.get(r.identity.as_str()) == Some(&r.quant.as_str())
+                    && r.baseline_on(machine)
+                {
+                    fallback.entry(r.identity.clone()).or_insert(r);
+                }
+            })?;
+        }
+        Ok(fallback)
     }
 
     fn summaries(
@@ -504,16 +636,10 @@ impl History {
         })
     }
 
-    fn visit(
-        &self,
-        scope: &str,
-        id: Option<&str>,
-        remaining: &mut ReplayBudget,
-        mut keep_reading: impl FnMut(Run) -> bool,
-    ) -> Result<()> {
+    fn summary_query(&self, scope: &str) -> rusqlite::Result<rusqlite::Statement<'_>> {
         // Probe the partial index by id. Expanding each trace with json_each
         // would bypass the replay budget on every visit to Home.
-        let mut stmt = self.0.prepare(&format!(
+        self.0.prepare(&format!(
             "SELECT CASE WHEN octet_length(payload) <= ?1 THEN payload END, id,
                     recorded_at, identity,
                     EXISTS(SELECT 1 FROM traces WHERE measurement_id=measurements.id),
@@ -521,7 +647,17 @@ impl History {
                            WHERE t.measurement_id=measurements.id AND {})
              FROM measurements {scope}",
             interrupted_trace()
-        ))?;
+        ))
+    }
+
+    fn visit(
+        &self,
+        scope: &str,
+        id: Option<&str>,
+        remaining: &mut ReplayBudget,
+        mut keep_reading: impl FnMut(Run) -> bool,
+    ) -> Result<()> {
+        let mut stmt = self.summary_query(scope)?;
         let mut items = match id {
             Some(id) => stmt.query(params![MAX_SUMMARY_BYTES as i64, id])?,
             None => stmt.query([MAX_SUMMARY_BYTES as i64])?,
@@ -910,6 +1046,86 @@ mod tests {
         serde_json::from_value(data["setup"]["last"].take()).unwrap()
     }
 
+    fn recorded_machine() -> Machine {
+        let mut data: Value =
+            serde_json::from_str(include_str!("../../desktop/spec/recorded-splits.json")).unwrap();
+        serde_json::from_value(data["machine"].take()).unwrap()
+    }
+
+    #[test]
+    fn archived_speed_only_lookup_seeks_only_requested_files() -> Result<()> {
+        use rusqlite::StatementStatus;
+
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let mut r = recorded();
+        r.trace = None;
+        r.check_level = None;
+        r.checks.clear();
+        r.id = "original".into();
+        r.at = 1;
+        db.store(&r)?;
+        // An old profile with many samples of one file and many unrelated
+        // files. Reopen to exercise index creation over damaged rows too.
+        db.0.execute_batch(
+            "DROP INDEX file_baselines;
+             INSERT INTO measurements VALUES ('bad', 1, 'bad', '{');
+             WITH RECURSIVE times(t) AS (VALUES(2) UNION ALL SELECT t+1 FROM times WHERE t<2000)
+             INSERT INTO measurements
+             SELECT 'test-'||t, t, identity, json_set(payload, '$.id','test-'||t,'$.at',t)
+             FROM times, measurements WHERE id='original';
+             WITH RECURSIVE times(t) AS (VALUES(2001) UNION ALL SELECT t+1 FROM times WHERE t<3000)
+             INSERT INTO measurements
+             SELECT 'test-'||t, t, 'other-'||t, json_set(payload, '$.id','test-'||t,
+                 '$.at',t,'$.identity','other-'||t)
+             FROM times, measurements WHERE id='original';",
+        )?;
+        drop(db);
+        let db = History::open(root.path())?;
+        let m = recorded_machine();
+        let files = [(r.identity.as_str(), r.quant.as_str()), ("absent", "Q4")];
+        let request = baseline_request(&m, &HashMap::from(files));
+        let mut stmt = db.summary_query(&latest_baselines())?;
+        let ids = stmt
+            .query_map(params![MAX_SUMMARY_BYTES as i64, request], |row| {
+                row.get::<_, String>(1)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        assert_eq!(ids, ["test-2000", "test-1999"]);
+        assert_eq!(stmt.get_status(StatementStatus::FullscanStep), 0);
+        let steps = stmt.get_status(StatementStatus::VmStep);
+        assert!(steps < 1000, "expected index seeks, got {steps} VM steps");
+        let page = db.for_plan(&m, files, |_| unreachable!())?;
+        assert_eq!(page.recent.len(), RECENT);
+        assert_eq!(page.fallback.len(), 1);
+        assert_eq!(page.fallback[&r.identity].id, "test-2000");
+
+        // Tab padding is common in older hardware labels. Removing word
+        // boundaries entirely would let the newer, different CPU win the seek.
+        let mut padded = r.clone();
+        padded.at = 2001;
+        padded.id = "padded".into();
+        padded.cpu = r.cpu.to_uppercase().replace(' ', "  \t ");
+        padded.gpu = r.gpu.to_lowercase().replace(' ', "\t");
+        assert!(padded.on(&m));
+        db.store(&padded)?;
+        let mut different = r.clone();
+        different.at = 2002;
+        different.id = "different".into();
+        different.cpu = r.cpu.replace(' ', "");
+        assert!(!different.on(&m));
+        db.store(&different)?;
+        db.0.execute_batch(
+            "INSERT INTO measurements VALUES ('broken', 2003, 'broken', '{');
+             INSERT INTO measurements SELECT 'wrong-shape', 2004, identity,
+                 json_set(payload,'$.id','wrong-shape','$.at',2004,'$.apps','unexpected')
+             FROM measurements WHERE id='original';",
+        )?;
+        let page = db.for_plan(&m, files, |_| unreachable!())?;
+        assert_eq!(page.fallback[&r.identity].id, padded.id);
+        Ok(())
+    }
+
     #[test]
     fn opening_an_old_profile_skips_damaged_checks_even_at_a_tied_page_boundary() {
         let root = tempfile::tempdir().unwrap();
@@ -948,7 +1164,10 @@ mod tests {
         drop(db);
         let db = History::open(root.path()).unwrap();
         let mut older = Vec::new();
-        let recent = db.for_plan(|r| older.push(r.id)).unwrap();
+        let recent = db
+            .for_plan(&recorded_machine(), [], |r| older.push(r.id))
+            .unwrap()
+            .recent;
         assert_eq!(recent.len(), RECENT - 1);
         assert_eq!(older, ["a"]);
         assert_eq!(db.list().unwrap().len(), recent.len());
@@ -1137,7 +1356,12 @@ mod tests {
             [],
         )
         .unwrap();
-        for mut rows in [db.list().unwrap(), db.for_plan(|_| unreachable!()).unwrap()] {
+        for mut rows in [
+            db.list().unwrap(),
+            db.for_plan(&recorded_machine(), [], |_| unreachable!())
+                .unwrap()
+                .recent,
+        ] {
             let old = rows.pop().unwrap();
             assert_eq!(old.id, "wrong-split");
             assert_eq!(old.reported_layers, Some(33));

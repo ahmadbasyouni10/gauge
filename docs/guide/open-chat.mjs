@@ -16,13 +16,16 @@ export function openChatPath(excerpt) {
     },
     {
       id: 'guard', title: 'Match the reply to the question',
-      what: 'The window gives each message a new number. If the worker doesn’t confirm delivery, the window looks for that number on the reply.',
+      what: 'Rust numbers each session. The window numbers each message. If delivery is uncertain, the window checks both numbers before it shows a reply.',
       snippet: excerpt(app, 'Either a rejected message', "await poll(turn, 'chat')", -1),
       note: 'The turn number also changes when you leave the conversation. A late response then belongs to an older screen.',
       why: 'The worker might already be answering. An automatic retry could ask the same question twice.',
       deeper: {label: 'Match the reply on both sides', sections: [
-        {text: 'Rust accepts a new number only when the worker is ready. It clears the previous output and updates the number under the same lock.', snippet: excerpt(session, 'let mut state = t.progress.lock()', 'state.reply_id = Some(reply_id)')},
-        {text: 'The window checks both partial and complete replies. If delivery is uncertain, Gauge says so and leaves the choice to you.', snippet: excerpt(app, "case 'ready':", "reply(state.output, false)")}
+        {text: 'Pasting 4,602 characters used to drop the last 602. The window now keeps the whole draft and counts Unicode code points after trimming outer whitespace, just as the Rust worker does. A character like 𐐀 takes two JavaScript string positions but only one place in this limit. The model has a separate limit in tokens.', snippet: excerpt(app,'Match Rust str::trim','draftWarning(field, problem, extra > 0)')},
+        {text: 'A delayed message could otherwise reach a later chat after you pressed Stop. Rust checks the current session, then accepts a new reply number only when that worker is ready.', snippet: excerpt(session, 'let mut state = t.progress.lock()', '.try_send(text)')},
+        {text: 'Rust clears the previous output and updates the number under the same lock. The worker cannot write new tokens until it gets that lock.', snippet: excerpt(session, 'The worker writes tokens under the same lock', 'state.reply_id = Some(reply_id)')},
+        {text: 'The worker can start answering before the window hears that Send succeeded. When the session and message numbers match, Gauge can use that reply immediately. A later acknowledgement cannot start a second reader.', snippet: excerpt(app, "if (phase === 'sending' && st.replyId", "return poll(turn, 'chat', st)", -2)},
+        {text: 'The window checks both partial and complete replies. If delivery is uncertain, Gauge says so and leaves the choice to you.', snippet: excerpt(app, "case 'ready':", "break")}
       ]}
     },
     {
@@ -44,18 +47,18 @@ export function openChatPath(excerpt) {
       note: 'If the model stops halfway through a code block, the unfinished example still appears as code.',
       why: 'An example image tag should stay visible as code. Treating it as part of the page could make the browser request an image.',
       deeper: {label: 'How partial answers reach the screen', sections: [
-        {text: 'The same renderer draws each update. The window announces the finished reply once. A delivery notice has Gauge’s name on it.', snippet: excerpt(app, 'if (done) {', "else partial.textContent = 'Reading…'")},
+        {text: 'The same renderer draws each update. The window announces the finished reply once. A delivery notice has Gauge’s name on it.', snippet: excerpt(app, 'Announce the completed answer once', "else partial.textContent = 'Reading…'", -1)},
         {text: 'For inline formatting, the renderer chooses emphasis or code. It inserts the surrounding words as plain text.', snippet: excerpt(message, 'function inline(parent:', 'parent.appendChild(document.createTextNode(text.slice(end)))')}
       ]}
     },
     {
       id: 'screen', title: 'Know when the chat ends',
-      what: '“Stop & free memory” clears the conversation from the window immediately. If you leave the model waiting for a message for ten minutes, the worker closes the session.',
-      snippet: excerpt(session, 'if idle.elapsed() >= Duration::from_secs(600)', 3),
+      what: '“Stop & free memory” clears the conversation immediately. The worker waits ten minutes after opening or finishing a reply. Typing a draft does not reset its clock. The window can warn you in the last minute when it has contact with the worker.',
+      snippet: excerpt(session, 'fn chat_idle_expired(', '            return true;'),
       note: 'If the worker fails or a game interrupts chat, the window keeps the visible reply and unsent draft for ten minutes. Copy what you need before closing.',
       why: 'A lost status update alone cannot tell you the worker stopped. Gauge keeps the conversation visible while it tries to reconnect.',
       deeper: {label: 'Two different ten-minute timers', sections: [
-        {text: 'The worker checks the idle clock only while waiting for a message. It also checks whether the local server is still running.', snippet: excerpt(session, 'let text = match inbox.recv_timeout', 'Err(mpsc::RecvTimeoutError::Disconnected)')},
+        {text: 'The worker checks the idle clock only while waiting for a message. If Rust accepted a message just as the timer fired, the slot is no longer Ready. The same lock keeps expiry from discarding that turn.', snippet: excerpt(session, 'let text = match inbox.recv_timeout', 'Err(mpsc::RecvTimeoutError::Disconnected)')},
         {text: 'After a confirmed interruption, a separate timer in the window clears the text only if you are still looking at that conversation.', snippet: excerpt(app, 'clearConversation = window.setTimeout(', '}, 600_000)')}
       ]},
       link: ['#test/5', 'See how a game interrupts the worker']

@@ -128,7 +128,7 @@ function review(index) {
         <p>${esc(page.edit)}</p>
         <pre class="inspect">${esc(page.patch)}</pre>
         <h3>Check the change</h3>
-        <pre class="inspect command">${page.check.split(' ').map(s => `<span>${esc(s)}</span>`).join(' ')}</pre>
+        <pre class="inspect command">${page.check.split('\n').map(line => line.split(' ').map(s => `<span>${esc(s)}</span>`).join(' ')).join('\n')}</pre>
         <p>${esc(page.expect)}</p>
         <p class="muted">If the edit changes a quoted line, rebuild this page with <code>node docs/guide/build.mjs</code>. Verify it with <code>node docs/guide/build.mjs <span class="unit">--check</span></code>.</p>
         ${pager('review', index, book.edits.length, ['#system','Back to map'])}

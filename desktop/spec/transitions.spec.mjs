@@ -2,25 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import {readFileSync} from 'node:fs'
-import {open} from './browser.mjs'
+import {holdNextReply, open} from './browser.mjs'
 import {revisedBlock} from '../dist/prediction.js'
 
 const fixture = () => JSON.parse(readFileSync(new URL('recorded-splits.json', import.meta.url), 'utf8'))
-async function holdNextQuote(page) {
-  await page.evaluate(() => {
-    const bridge = window.__TAURI__.core
-    const invoke = bridge.invoke
-    bridge.invoke = async (name, args) => {
-      if (name === 'home') {
-        bridge.invoke = invoke
-        const result = await invoke(name, args)
-        await new Promise(resolve => { window.continueQuote = resolve })
-        return result
-      }
-      return invoke(name, args)
-    }
-  })
-}
 
 test('a changed budget can withdraw an offer but cannot grant a new one', () => {
   const h = fixture()
@@ -61,33 +46,95 @@ test('Home withdraws a stale offer and the preview quotes the displayed file aga
   await close()
 })
 
-test('a pending priority change cannot open details or launch the older setup', async () => {
-  const {page,action,close} = await open(browser,{data:fixture()})
-  await holdNextQuote(page)
+async function recordXray({page, action, capture}, showEntry = false) {
+  // The generic bridge opens chat for non-test jobs. Keep the untimed
+  // recording pending until the test supplies a stop or a worker failure.
+  await page.evaluate(() => {
+    const bridge = window.__TAURI__.core
+    const invoke = bridge.invoke
+    bridge.invoke = async (name,args) => {
+      const result = await invoke(name,args)
+      if (name === 'start' && args.offer.job === 'xray') {
+        window.stage = {stage:'load', job:'xray', fraction:null}
+      }
+      return result
+    }
+  })
+  await action('setup').click()
+  const dialog = page.getByRole('dialog')
+  const start = dialog.getByRole('button',{name:'Run X-ray'})
+  if (showEntry) {
+    await dialog.getByRole('heading',{name:'Space to run'}).evaluate(el=>el.scrollIntoView({block:'start'}))
+    const button = await start.boundingBox()
+    assert(button.y >= 0 && button.y+button.height <= page.viewportSize().height)
+    await capture('xray-setup-fixture')
+  }
+  await start.click()
+  await page.getByRole('heading',{name:'Recording a forward pass'}).waitFor()
+  await action('cancel').waitFor()
+  assert.equal(await page.locator('progress').getAttribute('value'),null)
+  assert.equal(await page.locator('progress').isVisible(),false)
+  assert.match(await page.locator('.kicker').innerText(),/Untimed X-ray/i)
+  assert.equal(await page.locator('dialog[open], .chat, .xray').count(),0)
+}
+
+test('a pending priority change cannot open details or launch the older setup', async t => {
+  const ui = await open(browser,{data:fixture()})
+  const {page,action,capture} = ui
+  t.after(ui.close)
+  const quote = await holdNextReply(page,'home')
   await page.locator('[data-value=quiet]').click()
-  await page.waitForFunction(()=>window.continueQuote !== undefined)
+  await quote.wait()
   assert.ok(await action('setup').isDisabled())
   assert.ok(await action('test').isDisabled())
+  assert.equal(await page.locator('main').getAttribute('aria-busy'),'true')
+  assert.equal(await page.locator('[data-value=quiet]').getAttribute('aria-pressed'),'true')
+  assert.match(await page.locator('.kicker').innerText(),/Checking quiet mode/i)
+  const color = button => button.evaluate(el=>getComputedStyle(el).backgroundColor)
+  assert.equal(await color(action('test')),await color(page.locator('[data-value="quiet"]')))
+  await capture('preference-pending-fixture')
   await action('setup').dispatchEvent('click')
   assert.equal(await page.locator('dialog[open]').count(),0)
-  await page.evaluate(()=>window.continueQuote())
+  await quote.release()
   await page.locator('[data-value=quiet][aria-pressed=true]').waitFor()
-  await action('setup').click()
-  await action('xray').click()
-  await action('cancel').waitFor()
+  await recordXray(ui,true)
   const launches = await page.evaluate(()=>window.commands.filter(c=>c.name==='start'))
   assert.equal(launches.length,1)
   assert.equal(launches[0].args.offer.job,'xray')
   assert.equal(launches[0].args.offer.choices.priority,'quiet')
-  await close()
+  await capture('xray-recording-fixture')
+  await action('cancel').press('Enter')
+  await page.getByRole('heading',{name:'X-ray cancelled'}).waitFor()
+  assert.match(await page.getByRole('alert').innerText(),/No graph was saved/)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='stop').length),1)
+  await capture('xray-cancelled-fixture')
+  await action('home').click()
+  await page.locator('[data-value=quiet][aria-pressed=true]').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+})
+
+test('a missing X-ray pass returns to Home without opening a partial graph', async t => {
+  const ui = await open(browser,{data:fixture()})
+  const {page,action,capture} = ui
+  t.after(ui.close)
+  await recordXray(ui)
+  const error = "The runtime didn't report both forward passes. No trace was saved."
+  await page.evaluate(error=>{window.stage={stage:'failed',job:'xray',error}},error)
+  await page.getByRole('heading',{name:'Could not finish'}).waitFor()
+  assert.equal(await page.getByRole('alert').innerText(),error)
+  assert.equal(await page.locator('.xray,.result,.chat,[data-action=cancel]').count(),0)
+  await capture('xray-failed-fixture')
+  await action('home').press('Enter')
+  await action('test').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').map(c=>c.args.offer.job)),['xray'])
 })
 
 test('a pending file request cannot apply an old file or supersede a return Home',async()=>{
   const {page,action,capture,close} = await open(browser,{data:fixture()})
   await page.locator('button[data-action=machine]').click()
-  await holdNextQuote(page)
+  const quote = await holdNextReply(page,'home')
   await page.locator('#preview-file').selectOption('q25-05')
-  await page.waitForFunction(()=>window.continueQuote !== undefined)
+  await quote.wait()
   await capture('checking-preview')
   for (const selector of ['#auto','#apply']) {
     assert.equal(await page.locator(selector).isDisabled(),true)
@@ -96,7 +143,7 @@ test('a pending file request cannot apply an old file or supersede a return Home
   assert.equal(await page.locator('#apply').isDisabled(),true)
   await action('home').click()
   await page.locator('.decision').waitFor()
-  await page.evaluate(()=>window.continueQuote())
+  await quote.release()
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
   assert.ok(await page.locator('.decision').isVisible())
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)

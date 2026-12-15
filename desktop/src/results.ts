@@ -23,16 +23,25 @@ export function totals(r: Run): string {
   return `${passed} passed, ${failed} failed, ${skipped} skipped`
 }
 
+function missedNames(r: Run) {
+  return new Intl.ListFormat('en').format(r.checks.filter(c=>!c.passed).map(c=>`“${question(c.name)}”`))
+}
+
+export function chatFailure(r: Run, fromResult = false) {
+  if (!r.checkLevel) return ''
+  const missed = missedNames(r)
+  const label = fromResult ? 'See the chat result' : testName(r.checkLevel)
+  return `<button class="link missed-record" data-action="record" data-id="${esc(r.id)}">
+    <span>${label} · <time>${time(r.at)}</time>${missed ? `<span>Missed ${esc(missed)}.</span>` : ''}</span>${icon('next')}</button>`
+}
+
 export function summary(r: Run): string {
   const v = r.verdict
   if (v?.reason === 'incomplete') return 'The record is incomplete. Run a fresh test for a verdict.'
   if (!v || !v.expected) return 'Answer quality wasn’t tested.'
   const count = totals(r)
-  const missed = r.checks.filter(c => !c.passed)
-  if (missed.length) {
-    const list = new Intl.ListFormat('en').format(missed.map(c => `“${question(c.name)}”`))
-    return `${count}. Missed ${list}.`
-  }
+  const missed = missedNames(r)
+  if (missed) return `${count}. Missed ${missed}.`
   return v.passed === v.expected
     ? `All ${v.expected} ${r.checkLevel && isChat(r.checkLevel) ? tests[r.checkLevel].title + ' ' : ''}checks passed.`
     : `${count}. The check was incomplete.`
@@ -97,7 +106,8 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
             ? 'A failed test has the same or a later date. Check the computer clock before retesting.'
             : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)
           : esc(explanation(r))}</p>
-        ${previousFailure && (chatMiss || missedLevel) ? `<button class="link" data-action="record" data-id="${esc(previousFailure.id)}">${chatMiss ? 'See the chat result' : clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
+        ${previousFailure && chatMiss ? chatFailure(previousFailure,true) : previousFailure && missedLevel
+          ? `<button class="link" data-action="record" data-id="${esc(previousFailure.id)}">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
         ${tools ? '<p class="note">No tools ran. The built-in chat only returns text.</p>' : ''}
         <p class="note">Saved ${time(r.at)}. The model is unloaded.</p>
         ${localCopyBytes && !tools ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}

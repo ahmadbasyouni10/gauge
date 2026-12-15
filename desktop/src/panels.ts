@@ -88,10 +88,15 @@ export function details(h: Home) {
     <p>${h.indexed} files indexed · ${h.fits} estimated fits · ${h.measured} with a speed test on this computer.</p>`)
 }
 
+function scope(r: Run) {
+  if (r.verdict && r.checkLevel) return grades[r.verdict.grade] + ' · ' + tests[r.checkLevel].title
+  return r.depth ? `Speed only · ${number(r.depth)} prior tokens` : 'Speed only'
+}
+
 export function history(h: Home) {
   const results = h.history.length ? `<p>Completed tests saved here. Open a row to check its hardware, file, settings and date.</p>
     <div class="history">${h.history.map(r => `<button data-action="record" data-id="${esc(r.id)}">
-      <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${r.verdict && r.checkLevel ? grades[r.verdict.grade]+` · ${tests[r.checkLevel].title}` : number(r.depth)+` prior tokens`}</small></span>
+      <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${scope(r)}</small></span>
       <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`
     : '<h3>Nothing on the stove.</h3><p>Your first completed test will appear here. Results stay on this computer.</p>'
   sheet('Test history', `<button class="link" data-action="results">Import earlier Gauge results ${icon('next')}</button>

@@ -135,7 +135,7 @@ test('temperature alone cannot show throttling, and a positive flag resets on se
   const samples = r.trace.samples
   samples[0].temperature = r.trace.thermalLimit + 1
   Object.assign(samples.at(-1),{thermalSlowdown:true,temperature:null,utilization:null,watts:null,fan:null})
-  const {page,action,close} = await open(browser,{data:history(r)})
+  const {page,action,capture,close} = await open(browser,{data:history(r)})
   t.after(close)
   await action('record').click()
   await action('replay').click()
@@ -146,6 +146,7 @@ test('temperature alone cannot show throttling, and a positive flag resets on se
   assert.equal(await note.innerText(),'Slowed by heat')
   assert(await note.isVisible())
   assert.equal(await page.locator('#heat').innerText(),'Unavailable')
+  await capture('energy-slowdown-fixture')
   await rail.press('Home')
   assert.match(await note.innerText(),/Limit/)
 })

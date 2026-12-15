@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { open } from './browser.mjs'
+import { fixture, open } from './browser.mjs'
 
 // Synthetic app groups and outcomes. Native tests cover selection and evidence.
 async function setup(t, apps=['browser'], appsKnown=true) {
@@ -132,6 +132,24 @@ test('driver changes, games and unverified activity block the repeat offer',asyn
   await tap('repeat-apps')
   await dialog.getByText(/setup has changed/).waitFor()
   await capture('app-stale')
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
+test('a successful scan with no recognized app groups still explains the first test',async t=>{
+  const data=fixture()
+  Object.assign(data.machine,{appsKnown:true,apps:[]})
+  const {action,capture,page,close}=await open(browser,{data})
+  t.after(close)
+  const dialog=page.getByRole('dialog')
+  await action('open-apps').click()
+  assert.equal(await dialog.locator('h3').innerText(),'No known groups')
+  assert.match(await dialog.locator('.app-status').innerText(),/Test with your usual apps open/)
+  assert.equal(await dialog.getByRole('button',{name:'Refresh Home'}).count(),0)
+  await dialog.getByText('What Gauge can see').click()
+  await dialog.getByText(/detect every program/).waitFor()
+  await capture('app-none-fixture')
+  await dialog.getByRole('button',{name:'Back to the recommendation'}).click()
+  assert(!await dialog.isVisible())
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 

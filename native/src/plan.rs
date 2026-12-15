@@ -187,6 +187,9 @@ pub struct Home {
     /// A failed chat test is still relevant when choosing a narrower job.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat_failure_id: Option<String>,
+    /// A failed test of an installed setup to review before another download.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_review_id: Option<String>,
     /// Saved result ID to catalog ID. A title alone never identifies a file.
     pub reviewable: HashMap<String, String>,
     pub measured: usize,
@@ -455,12 +458,12 @@ fn select(
     plans: Vec<Setup>,
 ) -> Result<Home> {
     let evidence::Snapshot {
-        recent: mut history,
-        mut older_speed,
+        page,
+        older_speed,
         selected: mut proofs,
         mut chat,
     } = evidence::read(history, &machine, &plans, choices.evidence_level())?;
-    let evidence = evidence::Archive::new(history.iter().chain(older_speed.values()), &machine);
+    let evidence = evidence::Archive::new(&page, &older_speed, &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
     let mut ruled_out_chat = 0;
@@ -496,22 +499,26 @@ fn select(
         })
     });
     let peer_id = peer.map(|c| &c.setup.model.id);
+    let local = take_local_failure(&machine, choices, &best, &eligible, &mut proofs);
+    let local_review_id = local.as_ref().map(|r| r.id.clone());
     let setup = best.setup;
     let projection = Projection::new(&machine, cat, choices, &setup, &evidence);
     // Keep the history page bounded and every decision inspectable by ID.
     let failure = chat.remove(&setup.model.id).filter(failed);
     let chat_failure_id = failure.as_ref().map(|r| r.id.clone());
+    let mut history = page.recent;
     let recent = history.len();
     for proof in proofs
-        .remove(&setup.model.id)
+        .get(&setup.model.id)
         .into_iter()
-        .chain(failure)
-        .chain(older_speed.remove(&setup.model.id))
-        .chain(peer_id.and_then(|id| proofs.remove(id)))
-        .chain(peer_id.and_then(|id| older_speed.remove(id)))
+        .chain(failure.as_ref())
+        .chain(local.as_ref())
+        .chain(setup.last.as_ref())
+        .chain(peer_id.and_then(|id| proofs.get(id)))
+        .chain(peer_id.and_then(|id| older_speed.get(id)))
     {
         if !history.iter().any(|r| r.id == proof.id) {
-            history.push(proof);
+            history.push(proof.clone());
         }
     }
     history[recent..].sort_unstable_by(|a, b| (b.at, &b.id).cmp(&(a.at, &a.id)));
@@ -527,6 +534,7 @@ fn select(
         coding: None,
         alternative,
         chat_failure_id,
+        local_review_id,
         ruled_out_chat,
         reviewable,
         projection,
@@ -540,6 +548,45 @@ fn select(
         catalog_date: cat.as_of.clone(),
         history,
     })
+}
+
+/// Auto has already ranked the chat files. Reuse each file's decisive
+/// answer for this job, even if a newer writing sample supplied its speed.
+fn take_local_failure(
+    machine: &Machine,
+    choices: &Choices,
+    best: &evidence::Candidate,
+    others: &[evidence::Candidate],
+    proofs: &mut HashMap<String, Run>,
+) -> Option<Run> {
+    let offer = &best.setup;
+    if choices.selected.is_some()
+        || choices.layers.is_some()
+        || choices.repair_engine
+        || machine.busy
+        || machine.unavailable
+        || !machine.apps_known
+        || offer.blocked.is_some()
+        || best.ruled_out()
+        || offer.check_run_id.is_some()
+        || (offer.model_bytes == 0 && offer.runtime_bytes == 0)
+    {
+        return None;
+    }
+    let file = others
+        .iter()
+        .map(|c| &c.setup)
+        .filter(|s| {
+            s.failed_checks
+                && s.blocked.is_none()
+                && s.installed
+                && s.model_bytes == 0
+                && s.local_copy_bytes == 0
+                && s.runtime_bytes == 0
+                && !s.runtime_id.is_empty()
+        })
+        .max_by_key(|s| proofs.get(&s.model.id).map(|r| (r.at, &r.id)))?;
+    proofs.remove(&file.model.id)
 }
 
 fn failed(r: &Run) -> bool {

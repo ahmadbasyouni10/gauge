@@ -78,6 +78,7 @@ main:focus, h2:focus { outline: none }
 .primary { color: var(--on-fill); background: var(--fill); font-weight: 620 }
 .primary:enabled:hover { background: color-mix(in srgb, var(--fill) 82%, white) }
 .primary:enabled:active { background: var(--pressed) }
+.primary:disabled { color: var(--muted); background: var(--raised); opacity: 1 }
 .secondary { border: 1px solid var(--line) }
 .secondary:hover, .icon-only:hover { background: var(--raised) }
 .link, .icon-only, summary { color: var(--soft) }
@@ -104,6 +105,8 @@ nav { gap: 24px }
 .test p { text-wrap: balance }
 .unmeasured h2 { font-size: 16px }
 .unmeasured p { margin-top: 8px; font-size: 14px }
+.test .on-disk, .focus > .actions + .link { margin-top: 8px; text-align: left; overflow-wrap: anywhere }
+main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 .stage { font-size: clamp(26px, 4vw, 48px); min-height: 1.1em }
 .test p, .note, .preferences p { font-size: 14px; color: var(--muted) }
 .actions { margin-top: 12px; gap: 12px 24px; flex-wrap: wrap }
@@ -124,7 +127,7 @@ nav { gap: 24px }
 .legend strong { display: block; font-size: 16px; color: var(--ink); letter-spacing: -.02em; font-weight: 550 }
 #temperature { gap: 4px; align-self: end; justify-content: end; min-width: 80px }
 #temperature .icon { color: var(--soft) }
-.support { border-top: 1px solid var(--line); padding-block: 32px 24px; align-items: start }
+.support { border-top: 1px solid var(--line); padding-block: 24px; align-items: start }
 .support > div { min-width: 0 }
 .evidence { width: 100%; display: grid; grid-template-columns: 1fr auto; justify-items: start; gap: 4px 16px; text-align: left; color: var(--soft); font-weight: 440 }
 .evidence strong { color: var(--ink); font-size: 26px; letter-spacing: -.04em }
@@ -231,6 +234,7 @@ dd { text-align: right; min-width: 0; max-width: 62%; overflow-wrap: anywhere }
 summary { padding-block: 12px }
 .hash { font: var(--mono) }
 .folder-status:not(:empty) { color: var(--accent) }
+.actions + .folder-status:not(:empty) { margin-top: 12px }
 .folder-status:empty { display: none }
 .history button { width: 100%; align-items: center; text-align: left; border-radius: 0 }
 .history button:hover { color: var(--accent) }
@@ -242,18 +246,22 @@ summary { padding-block: 12px }
 .chat-bar p { font-size: 14px; margin-top: 4px }
 #messages { overflow: auto; flex: 1 1 auto; min-height: 96px }
 .chat-status { font-size: 14px; width: fit-content; max-width: 100%; border-radius: var(--small); overflow-wrap: anywhere; color: var(--fault) }
-#compose:has(textarea[readonly]) { align-items: center; flex-wrap: wrap; justify-content: flex-end }
+#compose[data-ended] { align-items: center; justify-content: flex-end }
 #compose:has(textarea[readonly][hidden]) { padding: 0; background: none; border: 0 }
 #compose .primary[data-action="chat"] { width: auto; padding-inline: 24px }
-#compose textarea[readonly] { flex-basis: 240px; border-radius: var(--small) }
+#compose[data-ended] textarea { flex-basis: 240px; border-radius: var(--small) }
 #messages p { white-space: pre-wrap; max-width: 90%; overflow-wrap: anywhere; margin-bottom: 24px }
+#messages:has(.waiting) { display: grid; place-items: center }
+#messages:has(.waiting):has(+ .chat-status:not([hidden])) { visibility: hidden }
+#messages .waiting { margin: 0 }
 #messages .bullet { display: inline-grid; width: 100%; vertical-align: top; grid-template-columns: 16px minmax(0,1fr) }
 #messages .bullet.nested { padding-inline-start: 16px }
 #messages .mine:has(+ .delivery) { margin-bottom: 8px }
 #messages .delivery { margin-left: auto; text-align: right; font-size: 14px; color: var(--fault) }
 #messages .mine { margin-left: auto; width: fit-content; padding: 12px 16px; border-radius: var(--large); background: var(--raised); color: var(--ink) }
-#compose { display: flex; align-items: end; gap: 12px; border-radius: var(--large); background: var(--surface); border: 1px solid var(--line); padding: 12px }
+#compose { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; border-radius: var(--large); background: var(--surface); border: 1px solid var(--line); padding: 12px }
 #compose .note { flex-basis: 100% }
+#draft-warning { color: var(--fault) }
 #compose:has(textarea:focus):not(:has([data-action="chat"])) { outline: 2px solid var(--accent); outline-offset: 2px }
 #compose:not(:has([data-action="chat"])) textarea:focus-visible { outline: none }
 #messages pre, #messages code { font: var(--mono); font-size: 14px; background: var(--frame) }
@@ -261,7 +269,7 @@ summary { padding-block: 12px }
 #messages code { padding-inline: 4px }
 #compose .primary { padding: 0; width: 48px; flex-shrink: 0 }
 #compose[inert] button { visibility: hidden }
-#compose textarea { flex: 1; min-width: 0; resize: none }
+#compose textarea { flex: 1; min-width: 0; padding-block: 0; resize: none }
 @media (max-width: 1050px) {
   :root { --gap: 32px }
   .reason { font-size: 16px }
@@ -281,7 +289,7 @@ summary { padding-block: 12px }
   .pace-pair strong { grid-column: 1 / 3; margin-left: 0 }
   .pace-pair .icon { grid-row: 1 / span 2 }
   .evidence .separator { display: none }
-  .evidence time, .evidence strong span:last-child { display: block }
+  .evidence time, .evidence strong span:last-child, .evidence .saved-test > span:not(.separator) { display: block }
   .app-pair, .app-pair thead, .app-pair tbody { display: block }
   .app-pair tr {
     display: grid;

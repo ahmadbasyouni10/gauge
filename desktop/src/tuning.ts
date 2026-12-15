@@ -43,7 +43,7 @@ export function tuningPanel(current: Tuning, profile: string): string {
   return `<div class="frame">
     <div class="tune-title">
       <h2>Motion controls</h2>
-      <p role="status">${profile ? 'Simulation only. Tests and downloads are disabled.' : 'Adjust how the liquid reacts to a change in memory.'}
+      <p role="status"><span data-status>${profile ? 'Simulation only. Tests and downloads are disabled.' : 'Adjust how the liquid reacts to a change in memory.'}</span>
         <span class="tune-reduced">Reduced motion is on.</span>
       </p>
       <button type="button" class="link" data-reset>Reset motion</button>

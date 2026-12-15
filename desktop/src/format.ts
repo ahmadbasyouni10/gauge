@@ -111,7 +111,7 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       if (free == null) return `${estimate} Check free memory and try again.`
       return `${estimate} ${size(free)} is free. Close other apps and check again.`
     }
-    case 'memoryUnknown': return 'Free memory is unreadable. Check your system monitor and try again.'
+    case 'memoryUnknown': return 'Gauge can’t read free system memory. Check your system monitor and try again.'
     case 'disk': {
       const missing = m.diskAvailable == null || m.diskAvailable >= s.diskNeeded ? '' :
         ` Free at least ${allowance(s.diskNeeded-m.diskAvailable)} more and check again.`

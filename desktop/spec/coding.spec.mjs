@@ -125,6 +125,33 @@ test('the selected pair retains graded misses, ungraded timeouts and local test 
   await capture('coding-method-small-fixture')
 })
 
+test('a failed study refresh keeps the previous choice out of the editor',async t=>{
+  const {page,action,capture,close} = await open(browser,{data:data()})
+  t.after(close)
+  await page.evaluate(()=>{
+    const bridge = window.__TAURI__.core
+    const invoke = bridge.invoke
+    bridge.invoke = (name,args)=>{
+      if (name!=='home') return invoke(name,args)
+      bridge.invoke = invoke
+      return new Promise((_,reject)=>{window.rejectStudy=reject})
+    }
+  })
+  await action('coding').click()
+  await page.getByRole('status').filter({hasText:'Checking the measured setup'}).waitFor()
+  assert.equal(await action('edit').count(),0)
+  await capture('coding-study-loading-fixture')
+  await page.evaluate(()=>window.rejectStudy('Cannot open saved tests.'))
+  await page.getByRole('heading',{name:'Could not check this computer'}).waitFor()
+  assert.equal(await action('edit').count(),0)
+  await capture('coding-study-error-fixture')
+  await action('refresh').click()
+  await action('coding').click()
+  await page.locator('.ranking').waitFor()
+  assert.deepEqual(await calls(page,'reserve_edit'),[])
+  assert.deepEqual(await calls(page,'start'),[])
+})
+
 test('review remains available without local clients, admission or a current winner', async t => {
   const home = data()
   const {page,action,capture,close} = await open(browser,{data:home})
@@ -180,6 +207,8 @@ test('review remains available without local clients, admission or a current win
   await page.evaluate(()=>{window.data.coding=null})
   await action('coding').click()
   await page.getByRole('heading',{name:'No matching study'}).waitFor()
+  assert.equal(await action('edit').count(),0)
+  await capture('coding-study-missing-fixture')
   assert.deepEqual(await calls(page,'reserve_edit'),[])
   assert.deepEqual(await calls(page,'start'),[])
 })
@@ -237,6 +266,7 @@ test('reload retries a lost edit status before offering Home and follows the act
   await cancel.click()
   await reply('stop_edit','Connection lost',true)
   await page.getByText(/Couldn’t confirm the stop/).waitFor()
+  await capture('coding-stop-unconfirmed-fixture')
   await cancel.click()
   await reply('stop_edit','Lost acknowledgement',true)
   await page.getByText(/Couldn’t confirm the stop/).waitFor()
@@ -274,6 +304,7 @@ test('edit progress follows the real reservation and a stop overrides late phase
   const pairing = await page.locator('.editor .kicker').textContent()
   await submit.click()
   await page.getByRole('heading',{name:'Checking the setup'}).waitFor()
+  await capture('coding-checking-fixture')
   await page.evaluate(()=>{window.pendingEdit={editId:'edit-stage',phase:'verifying',stopping:false}})
   await reply('reserve_edit','edit-stage')
   const positions = []
@@ -294,9 +325,27 @@ test('edit progress follows the real reservation and a stop overrides late phase
   await page.evaluate(()=>{window.pendingEdit.phase='loading'})
   await page.waitForFunction(()=>window.commands.filter(c=>c.name==='edit_status').length>=6)
   assert.equal(await cancel.count(),0)
+  await capture('coding-stopping-fixture')
   await reply('suggest',proposal('unusable'))
   await page.getByText('Edit cancelled. The reply was discarded.').waitFor()
   assert.equal(await page.locator('.change').count(),0)
+})
+
+test('clearing the example requires both code and an instruction before reserving an edit', async t => {
+  const {page,capture,source,request,submit} = await editor(t)
+  const example = await source.inputValue()
+  await source.fill('')
+  await request.fill('')
+  assert.equal(await page.locator('#source-count.invalid').innerText(),'0 / 4,096 bytes')
+  assert.equal(await page.locator('#request-count.invalid').innerText(),'0 / 600 bytes')
+  await capture('coding-editor-empty-fixture')
+  await submit.click()
+  assert(await source.evaluate(el=>el.validity.valueMissing && el===document.activeElement))
+  await source.fill(example)
+  await submit.click()
+  assert(await request.evaluate(el=>el.validity.valueMissing && el===document.activeElement))
+  assert.deepEqual(await calls(page,'reserve_edit'),[])
+  assert.deepEqual(await calls(page,'suggest'),[])
 })
 
 test('mapped memory needs fresh consent and both limits count UTF-8 bytes', async t => {
@@ -362,6 +411,8 @@ test('review treats both versions as text and copies only the complete suggestio
   assert.equal(await page.evaluate(()=>window.copied),undefined)
   await copy.press('Enter')
   assert.equal(await page.evaluate(()=>window.copied),after)
+  await page.getByText(/Copied the complete function/).waitFor()
+  await capture('coding-copied-fixture')
   await page.evaluate(()=>{window.refuse=true})
   await action('theme').click()
   await copy.click()
@@ -389,6 +440,7 @@ test('cancelling before reservation sends no code, cancelling after dispatch dro
   await page.getByText(/Cancelled before sending/).waitFor()
   assert.deepEqual(await calls(page,'suggest'),[])
   assert.equal(await source.inputValue(),draft)
+  await capture('coding-edit-cancelled-before-send-fixture')
   await submit.click()
   await reply('reserve_edit','edit-2')
   await page.waitForFunction(()=>!!window.waiting.suggest)
@@ -420,13 +472,14 @@ test('a stale pairing or failed client never becomes a proposed edit', async t =
   await reply('reserve_edit','Stop the current local session first.',true)
   await page.getByText(/Stop the current local session/).waitFor()
   assert.deepEqual(await calls(page,'suggest'),[])
+  await capture('coding-edit-busy-fixture')
   const foreign = proposal('not for this edit')
-  for (const [id,result,notice] of [
-    ['a',{...foreign,pair:{...pair,client:'opencode'}},/pairing changed/],
+  for (const [id,result,notice,shot] of [
+    ['a',{...foreign,pair:{...pair,client:'opencode'}},/pairing changed/,'coding-edit-stale-fixture'],
     ['b',{...foreign,pair:{...pair,model:'small'}},/pairing changed/],
-    ['c',proposal(null,'unchanged'),/unchanged/],
-    ['d',proposal(null,'timeout'),/out of time/],
-    ['e',proposal(null,'out of scope'),/single usable file/],
+    ['c',proposal(null,'unchanged'),/unchanged/,'coding-edit-unchanged-fixture'],
+    ['d',proposal(null,'timeout'),/out of time/,'coding-edit-timeout-fixture'],
+    ['e',proposal(null,'out of scope'),/single usable file/,'coding-edit-scope-fixture'],
     ['f','The local editor stopped unexpectedly.',/stopped unexpectedly/],
   ]) {
     await submit.click()
@@ -435,12 +488,13 @@ test('a stale pairing or failed client never becomes a proposed edit', async t =
     await page.getByText(notice).waitFor()
     assert.equal(await page.locator('.change').count(),0)
     assert.equal(await source.inputValue(),draft)
+    if (shot) await capture(shot)
   }
   await capture('coding-edit-error-fixture')
 })
 
 test('a lost reply restores this edit’s draft only after release and needs fresh consent', async t => {
-  const {page,source,request,submit,reply} = await editor(t,true)
+  const {page,source,request,submit,reply,capture} = await editor(t,true)
   const allow = page.getByRole('checkbox')
   const storage = () => page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))
   const before = await storage()
@@ -463,6 +517,7 @@ test('a lost reply restores this edit’s draft only after release and needs fre
   assert.equal(await allow.isChecked(),false)
   assert.equal(await page.locator('.change').count(),0)
   assert.equal(await storage(),before)
+  await capture('coding-edit-restored-fixture')
   await submit.click()
   assert(await allow.evaluate(el=>el.validity.valueMissing))
   assert.equal((await calls(page,'reserve_edit')).length,1)

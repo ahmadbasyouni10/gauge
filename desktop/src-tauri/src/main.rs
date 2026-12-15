@@ -296,13 +296,20 @@ fn status(app: State<'_, Desktop>) -> Status {
 }
 
 #[tauri::command]
-fn stop(app: State<'_, Desktop>) {
-    app.worker.stop()
+fn stop(app: State<'_, Desktop>, session_id: String) {
+    app.worker.stop_session(&session_id)
 }
 
 #[tauri::command]
-fn send(app: State<'_, Desktop>, text: String, reply_id: u32) -> Result<(), String> {
-    app.worker.send(text, reply_id).map_err(|e| e.to_string())
+fn send(
+    app: State<'_, Desktop>,
+    session_id: String,
+    text: String,
+    reply_id: u32,
+) -> Result<(), String> {
+    app.worker
+        .send(&session_id, text, reply_id)
+        .map_err(|e| e.to_string())
 }
 
 // Record the first enabled offer in the very process that will click it.

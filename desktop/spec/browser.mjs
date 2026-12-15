@@ -34,12 +34,42 @@ export const launch = () => chromium.launch({
   args: process.env.GAUGE_HARDWARE_RENDER ? [] : ['--disable-gpu'],
 })
 
+// Run the normal fixture command and hold only its reply. Other calls, including
+// a second request for the same command, stay free to overtake it.
+export async function holdNextReply(page, command) {
+  const gate = await page.evaluateHandle(command => {
+    const bridge = window.__TAURI__.core
+    const invoke = bridge.invoke
+    const pending = {}
+    bridge.invoke = async (name, args) => {
+      if (name !== command) return invoke(name, args)
+      bridge.invoke = invoke
+      const result = await invoke(name, args)
+      return new Promise((resolve, reject) => {
+        pending.release = (value = result) => resolve(value)
+        pending.fail = reject
+      })
+    }
+    return pending
+  }, command)
+  return {
+    wait: () => page.waitForFunction(pending => !!pending.release, gate),
+    release: value => gate.evaluate((pending, value) => pending.release(value), value),
+    fail: reason => gate.evaluate((pending, reason) => pending.fail(reason), reason),
+  }
+}
+
 export async function open(browser, options = {}) {
   const home = options.data || fixture()
   const page = await browser.newPage({
     viewport: {width: 1220, height: 820}, reducedMotion: options.motion || 'reduce',
     timezoneId: 'America/New_York', locale: 'en-US',
   })
+  // Start at the recorded time and advance polls only when the test asks.
+  if (options.manualClock) {
+    await page.clock.install({time:new Date(home.machine.at-60000)})
+    await page.clock.pauseAt(new Date(home.machine.at))
+  }
   page.setDefaultTimeout(4500)
   const errors = []
   const external = []
@@ -59,6 +89,8 @@ export async function open(browser, options = {}) {
     window.data = home
     window.index = options.index
     window.stage = options.initial || {stage: 'idle'}
+    let worker = 0
+    const activeId = () => window.stage.sessionId ?? String(worker)
     window.__TAURI__ = {core: {invoke: async (name, args) => {
       window.commands.push({name,args:structuredClone(args)})
       if (options.smoke === 'display' && (name === 'home' || name === 'sample')) home.machine.at = Date.now()
@@ -89,15 +121,21 @@ export async function open(browser, options = {}) {
         }
         case 'start': {
           if (options.refusal) throw new Error(options.refusal)
+          worker++
           window.stage = args.offer.job === 'test'
             ? {stage: 'verify', fraction: 0.25} : {stage: 'ready', output: ''}
           return
         }
-        case 'stop': window.stage = {stage:'cancelled'}; return
+        case 'stop':
+          if (args?.sessionId === activeId()) window.stage = {stage:'cancelled'}
+          return
         case 'status':
           if (window.disconnected) throw new Error('Transport stopped')
-          return structuredClone(window.stage)
-        case 'send': window.stage = {stage: 'ready', output: args.text, replyId: args.replyId}; return
+          return structuredClone({sessionId:activeId(),...window.stage})
+        case 'send':
+          if (args.sessionId !== activeId()) throw new Error('This chat has ended.')
+          window.stage = {stage: 'ready', sessionId:activeId(), output: args.text, replyId: args.replyId}
+          return
         case 'choose_folder': return {added:0, duplicates:1, skipped:0}
         default: throw new Error('Unexpected command ' + name)
       }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
-import { fixture, open, checked } from './browser.mjs'
+import { fixture, open, checked, holdNextReply } from './browser.mjs'
 
 test('choosing a level changes the offer without running it', async () => {
   const {page,action,capture,close} = await open(browser)
@@ -112,7 +112,10 @@ test('Home preserves the decisive deeper failure alongside a newer short pass', 
   data.history = [quick,deep]
   const {page,action,close} = await open(browser,{data})
   assert.doesNotMatch(await page.locator('main').innerText(),/Cooking/)
-  assert.match(await page.locator('.evidence').innerText(),/Follow instructions/)
+  assert.match(await page.locator('.reason').innerText(),/Follow instructions/)
+  assert.match(await page.locator('.evidence').innerText(),/Earlier Deep chat test[\s\S]*Cooked/)
+  assert.doesNotMatch(await page.locator('.evidence').innerText(),/Follow instructions/)
+  assert.equal(await action('record').getAttribute('data-id'),deep.id)
   await action('record').click()
   await page.getByText('Deep answer checks').waitFor()
   await page.keyboard.press('Escape')
@@ -257,6 +260,32 @@ test('no endorsement follows an incomplete sample or mismatched placement', asyn
   }
 })
 
+test('chat waits for the selected model to load before opening the composer', async t => {
+  const data = fixture()
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  const launch = await holdNextReply(page,'start')
+  await action('chat').press('Enter')
+  await launch.wait()
+  await page.evaluate(()=>{window.stage={stage:'load',job:'chat',fraction:null}})
+  await launch.release()
+  await page.getByRole('heading',{name:'Loading the model'}).waitFor()
+  const {title,quant} = data.setup.model
+  assert.equal(await page.locator('.focus .kicker').textContent(),`${title} · ${quant} · Chat`)
+  assert.equal(await page.locator('progress').getAttribute('value'),null)
+  assert(await action('cancel').isEnabled())
+  const field = page.getByRole('textbox',{name:'Message'})
+  assert.equal(await field.count(),0)
+  await capture('chat-loading-fixture')
+  await page.evaluate(()=>{window.stage={stage:'ready',job:'chat',output:''}})
+  await field.waitFor()
+  assert(await field.evaluate(el=>el===document.activeElement))
+  const launches = await page.evaluate(()=>window.commands.filter(c=>c.name==='start').map(c=>c.args.offer))
+  assert.equal(launches.length,1)
+  assert.equal(launches[0].job,'chat')
+  assert.equal(launches[0].model,data.setup.model.id)
+})
+
 test('a cut-off chat reply keeps its text and lets the user continue', async () => {
   const {page,action,capture,close} = await open(browser)
   await action('chat').click()
@@ -273,6 +302,8 @@ test('a cut-off chat reply keeps its text and lets the user continue', async () 
   await field.fill('long')
   await page.keyboard.press('Enter')
   await page.getByText('Part one',{exact:true}).waitFor()
+  assert(await page.getByRole('button',{name:'Send message'}).isDisabled())
+  assert.equal(await page.locator('#messages > :last-child').getAttribute('aria-hidden'),'true')
   await page.evaluate(() => { window.stage = {...window.stage, stage:'ready', output:'Part one ended', truncated:true} })
   await page.getByText(/reply reached its limit/).waitFor()
   await page.getByText('Part one ended',{exact:true}).waitFor()
@@ -369,10 +400,18 @@ for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n   * 
         if(name!=='send') return invoke(name,args)
         window.stage={stage:'reply',output:part,replyId:args.replyId}
       }
-    },part)
+    },part.split('\n```')[0])
     await page.keyboard.press('Enter')
     const line=page.locator('#messages [aria-hidden]')
     await line.filter({hasText:part.startsWith('*')?'At noon':'Reading…'}).waitFor()
+    if (part.startsWith('*')) {
+      await line.locator('.bullet.nested').waitFor()
+      assert.equal(await line.locator('pre').count(),0)
+      assert(await page.getByRole('button',{name:'Send message'}).isDisabled())
+      await capture('chat-streaming-fixture')
+      await page.evaluate(text=>{window.stage.output=text},part)
+      await line.locator('pre').waitFor()
+    }
     await page.evaluate(()=>{window.stage={stage:'failed',error:'The local model stopped.'}})
     await page.getByRole('button',{name:'New chat'}).waitFor()
     const log=page.locator('#messages')
@@ -556,6 +595,10 @@ test('a slow stop across monitor ticks releases chat and restores live sampling'
     const invoke = window.__TAURI__.core.invoke
     window.__TAURI__.core.invoke = async (name,args) => {
       if (name === 'stop') { window.stage = {stage:'stopping',job:'chat',fraction:null}; return }
+      if (name === 'sample') {
+        window.data.machine.at += 2000
+        window.data.machine.gpus[0].temperature = 47
+      }
       return invoke(name,args)
     }
   })
@@ -573,6 +616,10 @@ test('a slow stop across monitor ticks releases chat and restores live sampling'
   })
   await action('test').waitFor()
   await page.waitForFunction(()=>window.commands.some(c=>c.name==='sample'),null,{timeout:6000})
+  await page.locator('#degrees').filter({hasText:'47 °C'}).waitFor()
+  assert.equal(await page.locator('#messages,textarea,.chat-status').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await capture('chat-stopped-home-fixture')
 })
 
 test('Saving has no Cancel button once the worker owns the write', async () => {
@@ -630,18 +677,23 @@ test('history never substitutes different bytes for the same model name', async 
   const data = fixture()
   const known = data.history[0]
   data.reviewable = {[known.id]:data.setup.model.id}
-  const {page,action,close} = await open(browser,{data})
+  const {page,action,capture,close} = await open(browser,{data})
   t.after(close)
   await action('history').click()
   await page.locator('.history button').nth(1).click()
   assert.equal(await action('review').count(),0)
+  await page.getByRole('dialog').getByText('Measured setup').waitFor()
+  await capture('history-unavailable-file-fixture')
   await page.getByRole('button',{name:'All tests'}).click()
   await page.locator('.history button').first().click()
   await page.evaluate(()=>{ window.data.setup.model.files[0].sha256 = '9'.repeat(64) })
   await action('review').click()
   await page.getByRole('heading',{name:'File changed'}).waitFor()
   assert.equal(await action('test').count(),0)
+  assert.equal(await action('refresh').count(),0)
+  assert.equal(await action('home').innerText(),'Back to Home')
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+  await capture('history-file-changed-fixture')
 })
 
 test('a fitting list with only failed options leads to evidence and cannot suggest chat', async () => {

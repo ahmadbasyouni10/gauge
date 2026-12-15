@@ -16,18 +16,20 @@ export class Explorer {
   private data?: Index
   private filters: Filters = { section:'models', view:'all', search:'', job:'chat' }
   private readonly chatLevel: ChatLevel
-  private retry?: Choices
+  private pending?: Choices
   private lifetime = new AbortController()
   private serial = 0
   private update?: Refresh
   private message = ''
   private readingStudy = false
+  private readonly allFiles: boolean
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
-    initial: {section?: Section, chat?: ChatLevel} = {}) {
+    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean} = {}) {
     this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
     this.filters.section = initial.section ?? 'models'
+    this.allFiles = !!initial.allFiles
     const signal = this.lifetime.signal
     document.addEventListener('click',e => this.click(e),{signal})
     root.addEventListener('input', e => this.search(e),{signal})
@@ -40,6 +42,13 @@ export class Explorer {
 
   get coding() {
     return this.data?.coding
+  }
+
+  historyChanged(history: Run[]) {
+    this.history = history
+    // Supersede even an unfinished task or context change with a local read.
+    const choices = this.pending ?? this.data?.choices
+    if (choices) void this.load('read',choices)
   }
 
   dispose() {
@@ -73,6 +82,7 @@ export class Explorer {
       button.textContent = 'Cancel update'
       this.feedback('Checking the published index on GitHub…')
     } else {
+      this.pending = choices
       this.root.innerHTML = '<p class="waiting" role="status">Checking which files fit…</p>'
     }
     try {
@@ -88,11 +98,10 @@ export class Explorer {
       const data = await api.browse(choices,request?.id ?? null)
       if (!active()) return
       if (data.choices.level !== choices.level) throw 'The index returned a different test. Try again.'
-      this.retry = undefined
       this.data = data
       if (!isChat(choices.level)) this.filters.job = choices.level
       else if (!data.coding || this.filters.job !== 'code') this.filters.job = 'chat'
-      if (first && this.filters.section === 'models' &&
+      if (first && !this.allFiles && this.filters.section === 'models' &&
           (!isChat(choices.level) || data.rows.some(r=>eligible(data,r,'chat',false)))) this.filters.view = 'personal'
       if (request) {
         this.message = request.cancelled ? 'The index was saved before the stop reached it.' :
@@ -101,13 +110,15 @@ export class Explorer {
         if (this.sheet.open && this.sheet.querySelector('.refresh-note')) indexSheet(data,this.message)
       }
       this.render(focus)
+      this.pending = undefined
     } catch (error) {
       if (!active()) return
       if (!request) {
-        this.retry = choices
         this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>
           <p class="reason">${esc(error)}</p><button class="secondary" data-index="retry">Try again</button></section>`
-        this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
+        if (!this.sheet.open && !document.activeElement?.closest('header')) {
+          this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
+        }
         return
       }
       this.message = `${error} You can still browse your local copy.`
@@ -143,7 +154,7 @@ export class Explorer {
     if (!this.data) return
     if (this.filters.job === 'code' && !['personal','top'].includes(this.filters.view)) this.filters.job = 'chat'
     this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy)
-    if (this.sheet.open) return
+    if (this.sheet.open || document.activeElement?.closest('header')) return
     if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
     else this.root.focus({preventScroll:true})
   }
@@ -179,7 +190,7 @@ export class Explorer {
     const button = (e.target as Element).closest<HTMLButtonElement>('button[data-index]')
     if (!button || !(this.root.contains(button) || this.sheet.contains(button))) return
     const {index,id} = button.dataset
-    if (index === 'retry' && this.retry) return void this.load('read',this.retry)
+    if (index === 'retry' && this.pending) return void this.load('read',this.pending)
     const data = this.data
     if (!data) return
     const f = this.filters

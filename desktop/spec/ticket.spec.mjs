@@ -94,6 +94,8 @@ test('only the reviewed saved record reaches image and keyboard save',async t=>{
   await page.waitForFunction(()=>window.resume)
   assert(await save.isDisabled())
   assert(await page.evaluate(()=>window.same))
+  await page.getByText('Choose a new file name.').waitFor()
+  await capture('ticket-save-pending-fixture')
   await page.evaluate(()=>window.resume())
   await page.getByText('Ticket saved.').waitFor()
   await capture('ticket-saved')
@@ -199,6 +201,9 @@ test('picker cancellation and failure allow another try without leaking native e
     await page.evaluate(code=>window.reject=code,code)
     await save.click()
     await dialog.getByText(message).waitFor()
+    assert(await save.isEnabled())
+    assert.doesNotMatch(await dialog.innerText(),/PRIVATE|Ticket saved/)
+    await capture('ticket-save-'+code+'-fixture')
   }
   await back.click()
   await page.evaluate(()=>window.record=null)

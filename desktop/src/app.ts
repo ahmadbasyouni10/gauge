@@ -12,12 +12,15 @@ import { Playback, replayFailure, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
 import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
+import { preference, savedLevel, savedPriority, savePreference } from './preferences.js'
 import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
+import { localReview } from './choice.js'
+import { protectActivation } from './activation.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -28,13 +31,15 @@ let settings: Tuning = {...defaults}
 const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
 let graph: Xray | undefined
 let active: Job | undefined
+let sessionId: string | undefined
 let launching: Promise<void> | undefined
 let playback: Playback | undefined
 let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
-let selectedFile: FileKey | undefined
+type Selection = FileKey & {localOnly?: boolean}
+let selectedFile: Selection | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
 let previousFailure: Run | undefined
@@ -42,22 +47,21 @@ let clearConversation: number | undefined
 let view: 'explore' | 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
-let light = localStorage.getItem('theme') === 'light'
-const savedLevel = localStorage.getItem('level')
+let light = preference('theme') === 'light'
 const choices: Choices = {
-  level: savedLevel && Object.hasOwn(tests,savedLevel) ? savedLevel as Level : 'quick',
-  priority: (['balanced', 'speed', 'quality', 'quiet'].find(v => v === localStorage.getItem('priority')) || 'balanced') as Priority,
-  reserve: localStorage.getItem('reserve') === 'true', context: 4096, selected: null, layers: null,
+  level: savedLevel(),
+  priority: savedPriority(),
+  reserve: preference('reserve') === 'true', context: 4096, selected: null, layers: null,
 }
 
 function rememberLevel(level: Level) {
   choices.level = level
-  localStorage.setItem('level',level)
-  if (isChat(level)) localStorage.setItem('chatDepth',level)
+  savePreference('level',level)
+  if (isChat(level)) savePreference('chatDepth',level)
 }
 
 function chatDepth(): ChatLevel {
-  const saved = localStorage.getItem('chatDepth') as Level | null
+  const saved = preference('chatDepth') as Level | null
   return saved && isChat(saved) ? saved : 'quick'
 }
 
@@ -80,7 +84,10 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   inspector?.dispose()
   inspector = undefined
   if (page !== 'machine' && tuner) closePanel()
-  if (page !== 'test' && page !== 'chat' && page !== 'unknown') active = undefined
+  if (page !== 'test' && page !== 'chat' && page !== 'unknown') {
+    active = undefined
+    sessionId = undefined
+  }
   view = page
   announce.textContent = ''
   tools()
@@ -104,16 +111,35 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   panel.readings(h.machine, h.setup)
 }
 
+// Describe the resolved offer, never the one a late reply tried to replace.
+// When opening chat comes first, the duration belongs to the separate retest.
+function announceOffer(h: Home) {
+  const primary = root.querySelector<HTMLButtonElement>('.decision .primary')!
+  const test = root.querySelector('#offer-test')?.textContent
+  const detail = primary.dataset.action === 'test' ? test :
+    primary.dataset.action === 'chat' || primary.dataset.action === 'harnesses'
+      ? `${root.querySelector('#offer-answers')!.textContent} Retest. ${test}`
+      : test ? `Retest. ${test}` : `${testName(h.choices.level)}. No test is ready.`
+  const {title, quant} = h.setup.model
+  announce.textContent = `Recommendation updated. ${title}, ${quant}. ${primary.textContent}. ${detail}`
+}
+
 // Quoting replaces Home and its header. Respect a Tab press made while Rust was reading the machine.
 function focusAfterOffer(fallback: string): string {
   const el = document.activeElement
   if (!(el instanceof HTMLElement) || !(root.contains(el) || top.contains(el))) return fallback
   if (el.id === 'task') return '#task'
   if (!el.dataset.action || el.matches(':disabled')) return fallback
-  return ['action','value','id'].map(key => {
+  return el.localName + ['action','value','id'].map(key => {
     const value = el.dataset[key]
     return value === undefined ? '' : `[data-${key}="${CSS.escape(value)}"]`
   }).join('')
+}
+
+function restoreOfferFocus(selector: string, fallback: string) {
+  const target = top.querySelector<HTMLElement>(selector) ?? root.querySelector<HTMLElement>(selector)
+    ?? (fallback ? root.querySelector<HTMLElement>(fallback) : null) ?? root
+  target.focus()
 }
 
 function fileChanged() {
@@ -124,22 +150,48 @@ function fileChanged() {
   show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
 }
 
-async function refresh(restoreFocus?: string, reviewed?: FileKey) {
+function pendingChoice() {
+  const label = root.querySelector<HTMLElement>('.decision .kicker')
+  if (!home || !label) return
+  const previous = home.choices
+  const updated = choices.priority !== previous.priority
+  const what = choices.level !== previous.level ? testName(choices.level)
+    : updated ? choices.priority + ' mode'
+    : choices.reserve !== previous.reserve ? 'memory for other apps' : 'this setup'
+  label.textContent = `Checking ${what}…`
+  announce.textContent = label.textContent
+  for (const el of root.querySelectorAll('[data-action="priority"]')) {
+    el.setAttribute('aria-pressed', String(el.getAttribute('data-value') === choices.priority))
+  }
+  const note = root.querySelector('#priority-note')
+  if (note && updated) note.textContent = 'Checking which files fit with this preference…'
+}
+
+async function refresh(restoreFocus?: string, reviewed?: Selection) {
   const turn = ++epoch
   // A retry or an overlapping preference change still means this exact file.
   selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
   const expected = selectedFile
   const origin = document.activeElement
-  if (inspector || explorer || view === 'chat' || view === 'ended') {
-    show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
+  if (view !== 'home' && view !== 'loading') {
+    show('loading', expected?.localOnly
+      ? '<p class="focus" role="status">Checking the saved copy…</p>'
+      : '<p class="waiting" role="status">Checking this setup…</p>')
   }
   root.setAttribute('aria-busy', 'true')
+  if (view === 'home') pendingChoice()
   if (sheet.open) sheet.close()
-  for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence')) el.disabled = true
+  for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')) el.disabled = true
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
     if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()
+    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {
+      selectedFile = undefined
+      choices.selected = choices.layers = null
+      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))
+      return
+    }
     const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
     if (turn === 1) {
@@ -177,11 +229,9 @@ async function refresh(restoreFocus?: string, reviewed?: FileKey) {
       }))
     }
     if (focus && restoreFocus) {
-      const target = top.querySelector<HTMLElement>(focus) ?? root.querySelector<HTMLElement>(focus)
-        ?? root.querySelector<HTMLElement>(restoreFocus) ?? root
-      target.focus({preventScroll:true})
-      announce.textContent = `Recommendation updated. ${h.setup.model.title}. ${testName(h.choices.level)}.`
+      restoreOfferFocus(focus,restoreFocus)
     }
+    if (restoreFocus || reviewed) announceOffer(h)
   } catch (e) {
     if (turn === epoch) fail(e, true)
     if (turn === 1 && window.__TAURI__) void api.rendered(false, false, 'profile')
@@ -215,8 +265,11 @@ function motionPanel() {
       inspect(data, profile === 'hot' || current.live, '', profile)
     } catch {
       if (turn === epoch && tuner) {
-        tuning.querySelector('select')!.value = current.profile
-        tuning.querySelector('[role="status"]')!.textContent = 'Could not load this profile.'
+        const picker = tuning.querySelector('select')!
+        picker.value = current.profile
+        const shown = picker.selectedOptions[0]?.text
+        tuning.querySelector('[data-status]')!.textContent = 'Could not load this profile.' +
+          (shown ? ` Still showing “${shown}”.` : '')
       }
     }
   }, () => {
@@ -283,10 +336,10 @@ async function replay(run: Run) {
 
 const terminal = (s: Status) => ['idle','complete','failed','cancelled'].includes(s.stage)
 
-function recover() {
+function recover(confirmed?: Status) {
   epoch++
   if (smokeTrial) void api.rendered(false,true,'test')
-  show('unknown',disconnected())
+  show('unknown',disconnected(confirmed))
 }
 
 // An edit holds a separate reservation. An idle chat worker alone cannot
@@ -308,7 +361,8 @@ async function boot() {
     const status = await api.status()
     if (!terminal(status)) {
       active = status.job ?? undefined
-      return recover()
+      sessionId = status.sessionId
+      return recover(status)
     }
   } catch { return recover() }
   await refresh()
@@ -322,14 +376,25 @@ async function checkSession() {
     if (turn !== epoch) return
     if (st.stage === 'failed') return workerFailed(st)
     if (terminal(st)) return refresh()
-    const job = st.job ?? active
-    const message = root.querySelector<HTMLElement>('[role="status"]')
-    if (message) message.textContent = job === 'chat' ? 'Local chat is still using memory. Stop it before starting another session.' :
-      job === 'xray' ? 'The untimed X-ray is still running.' : 'A test is still running. Completed tests will appear in Test history.'
+    sessionId = st.sessionId
+    updateRecovery(st)
   } catch {
-    const message = root.querySelector<HTMLElement>('[role="status"]')
-    if (turn === epoch && message) message.textContent = 'Still trying to reach the worker. You can close the app to stop the local session.'
+    if (turn === epoch) updateRecovery(undefined, 'Gauge is checking whether the model is still running. If Stop doesn’t respond, close Gauge.')
   }
+}
+
+function updateRecovery(status?: Status, warning?: string) {
+  const [title,reason,action] = sessionCopy(status)
+  const heading = root.querySelector('h1')
+  const message = root.querySelector<HTMLElement>('[role="status"]')
+  const stop = root.querySelector<HTMLButtonElement>('[data-action="end-session"]')
+  if (stop && (status || !stop.hidden)) {
+    stop.hidden = !action
+    if (stop.textContent !== action) stop.textContent = action
+  }
+  if (!status && stop?.hidden) warning = 'Waiting for confirmation from the worker.'
+  if (heading && heading.textContent !== title) heading.textContent = title
+  if (message && message.textContent !== (warning ?? reason)) message.textContent = warning ?? reason
 }
 
 async function monitor() {
@@ -357,12 +422,13 @@ async function sampleCurrentView() {
         const changed = revisedBlock(snapshot, machine)
         if (changed) {
           // Withdraw an outdated offer without switching to a different file.
-          const focus = root.querySelector('.decision')?.contains(document.activeElement)
+          const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
+          const focus = focusAfterOffer(fallback)
           home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
           show('home', recommendation(home), false, true)
           panel = instrumentPanel(snapshot.machine)
           announce.textContent = root.querySelector('.reason')!.textContent
-          if (focus) root.querySelector<HTMLElement>('.decision .primary')?.focus({preventScroll:true})
+          if (focus) restoreOfferFocus(focus,fallback)
         }
         panel?.pause(false)
         panel?.readings(machine,snapshot.setup)
@@ -375,14 +441,25 @@ async function sampleCurrentView() {
       }
     }
   }
-  if (view === 'chat' && !root.querySelector('#compose button:disabled')) {
+  // A matching worker reply can arrive before send returns. Whichever sees
+  // delivery first owns the reply poll, even if the other call stalls.
+  const form = view === 'chat' && root.querySelector<HTMLFormElement>('#compose')
+  if (form && form.dataset.delivery !== 'reply') {
     const turn = epoch
+    const phase = form.dataset.delivery
+    const current = () => turn === epoch && view === 'chat' && form.dataset.delivery === phase
     try {
       const st = await api.status()
-      if (turn === epoch && st.stage === 'idle') await refresh()
-      if (turn === epoch && st.stage === 'failed') return workerFailed(st)
-      if (turn === epoch && view === 'chat') chatConnection(true,st.interruption==='game')
-    } catch { if (turn === epoch && view === 'chat') chatConnection(false) }
+      if (!current()) return
+      if (st.stage === 'idle' || st.stage === 'cancelled') return refresh()
+      if (st.sessionId !== sessionId) return recover()
+      if (st.stage === 'failed') return workerFailed(st)
+      if (phase === 'sending' && st.replyId === turn && (st.stage === 'reply' || st.stage === 'ready')) {
+        form.dataset.delivery = 'reply'
+        return poll(turn, 'chat', st)
+      }
+      chatConnection(true,st.interruption==='game',st.stage==='ready' && st.idleWarning)
+    } catch { if (current()) chatConnection(false) }
   }
 }
 
@@ -392,6 +469,7 @@ async function start(job: Job) {
   if (job === 'xray' && (!sheet.open || detailOffer !== home)) return
   const turn = ++epoch
   active = job
+  sessionId = undefined
   displayed = initial.stage
   if (sheet.open) sheet.close()
   show('test', working(home, initial, job))
@@ -405,10 +483,15 @@ async function start(job: Job) {
       const state = await api.status()
       if (turn === epoch) {
         if (terminal(state)) fail(e)
-        else recover()
+        else recover(state)
       }
     } catch { if (turn === epoch) recover() }
   }
+}
+
+async function requestStop(turn: number) {
+  const id = sessionId ?? (await api.status()).sessionId
+  if (turn === epoch && id) await api.stop(id)
 }
 
 async function stopWorker(turn: number) {
@@ -416,10 +499,10 @@ async function stopWorker(turn: number) {
   if (pending) {
     // A stop can reach Rust before a queued start. Ask now, then once more
     // after dispatch. An idle slot in between cannot confirm cancellation.
-    await Promise.allSettled([pending,api.stop()])
+    await Promise.allSettled([pending,requestStop(turn)])
     if (turn !== epoch) return
   }
-  await api.stop()
+  await requestStop(turn)
 }
 
 function workerFailed(state: Status) {
@@ -436,11 +519,15 @@ function workerFailed(state: Status) {
   return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
 }
 
-async function poll(turn: number, job: Job) {
+async function poll(turn: number, job: Job, observed?: Status) {
   if (turn !== epoch || !home) return
   try {
-    const state = await api.status()
+    const state = observed ?? await api.status()
     if (turn !== epoch) return
+    if (!terminal(state)) {
+      if (!state.sessionId || (sessionId && sessionId !== state.sessionId)) return recover()
+      sessionId = state.sessionId
+    }
     switch (state.stage) {
       case 'failed': return workerFailed(state)
       case 'idle': case 'cancelled':
@@ -476,7 +563,9 @@ async function poll(turn: number, job: Job) {
       case 'ready':
         if (view !== 'chat') {
           show('chat', chat(home))
-          root.querySelector('textarea')?.focus()
+          const draft = root.querySelector('textarea')!
+          draft.focus()
+          keepDraftVisible(draft)
         } else {
           chatConnection(true)
           if (state.replyId === turn) reply(state.output, true, state.truncated)
@@ -484,7 +573,10 @@ async function poll(turn: number, job: Job) {
         }
         return
       case 'reply':
-        if (state.replyId === turn && view === 'chat') reply(state.output, false)
+        if (state.replyId === turn && view === 'chat') {
+          chatConnection(true)
+          reply(state.output, false)
+        }
         break
       default: {
         const focus = document.activeElement?.matches('[data-action="cancel"]')
@@ -515,15 +607,20 @@ async function poll(turn: number, job: Job) {
   }
 }
 
-function chatConnection(connected: boolean, stopping = false) {
+function chatConnection(connected: boolean, stopping = false, expiring = false) {
   const status = root.querySelector<HTMLElement>('.chat-status')!
   const message = stopping ? 'Game detected. Stopping the model…' :
+    expiring ? 'Chat and drafts clear within a minute. Copy anything you need.' :
     connected ? '' : 'Lost contact with the model. Reconnecting…'
   if (status.textContent === message && status.hidden === !message) return
   status.hidden = !message
   status.textContent = message
   const form = root.querySelector<HTMLFormElement>('#compose')!
-  form.inert = !!message
+  form.inert = stopping
+  const field = form.querySelector('textarea')!
+  field.readOnly = !connected || stopping
+  checkDraft(field)
+  keepDraftVisible(field)
   if (stopping) {
     const bar = root.querySelector<HTMLElement>('.chat-bar')!
     bar.querySelector('p')!.textContent = 'Stopping · Your messages stay here to copy.'
@@ -557,7 +654,10 @@ function endChat(error: string | null, game: boolean) {
   close.disabled = false
   const form = root.querySelector<HTMLFormElement>('#compose')!
   form.inert = false
+  form.dataset.ended = ''
+  delete form.dataset.delivery
   const field = form.querySelector('textarea')!
+  draftWarning(field, '')
   field.hidden = !field.value
   field.readOnly = true
   field.setAttribute('aria-label','Unsent draft')
@@ -620,16 +720,79 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     log.append(note)
   }
   if (follow) log.scrollTop = log.scrollHeight
-  root.querySelector<HTMLButtonElement>('#compose button')!.disabled = !done
+  if (done) {
+    const field = root.querySelector('textarea')!
+    delete field.form!.dataset.delivery
+    checkDraft(field)
+  }
+}
+
+// A warning can push the focused draft below a short window. Leave the
+// conversation in place if the reader has moved to the log or Stop.
+function keepDraftVisible(field: HTMLTextAreaElement) {
+  const notes = [...root.querySelectorAll('#chat-status:not([hidden]), #draft-warning:not([hidden])')]
+  if (notes.length) field.setAttribute('aria-describedby',notes.map(note=>note.id).join(' '))
+  else field.removeAttribute('aria-describedby')
+  if (document.activeElement === field) field.form!.scrollIntoView({block:'nearest'})
+}
+
+function draftWarning(field: HTMLTextAreaElement, problem: string, overLimit = false) {
+  const note = field.form!.querySelector<HTMLElement>('#draft-warning')!
+  if (note.textContent === problem) return
+  note.textContent = problem
+  // The description has the current count. Announce only the kind of problem.
+  const alert = overLimit ? 'Message too long. The limit is 4,000 characters.' : problem
+  if (announce.textContent !== alert) announce.textContent = alert
+  if (note.hidden === !problem) return
+  note.hidden = !problem
+  if (problem) field.setAttribute('aria-invalid','true')
+  else field.removeAttribute('aria-invalid')
+  keepDraftVisible(field)
+}
+
+function checkDraft(field: HTMLTextAreaElement) {
+  const form = field.form!
+  const send = form.querySelector('button')!
+  if (field.hasAttribute('data-composing')) {
+    send.disabled = true
+    return ''
+  }
+  // Match Rust str::trim and chars(). JS trim differs at U+0085 and U+FEFF,
+  // and maxlength counts a supplementary character twice.
+  const value = field.value
+  let start = 0, end = value.length
+  while (start < end && /\p{White_Space}/u.test(value[start]!)) start++
+  while (end > start && /\p{White_Space}/u.test(value[end-1]!)) end--
+  const message = value.slice(start,end)
+  let count = 0
+  for (const _ of message) count++
+  const extra = count - 4000
+  const problem = extra > 0 ?
+    `Remove ${extra.toLocaleString('en-US')} character${extra === 1 ? '' : 's'} to fit the 4,000-character limit.` :
+    /\p{Surrogate}/u.test(message) ? 'Replace the incomplete character before sending.' : ''
+  draftWarning(field, problem, extra > 0)
+  send.disabled = !message || !!problem || field.readOnly || !!form.dataset.delivery
+  return send.disabled ? '' : message
+}
+
+for (const type of ['input','compositionstart','compositionend']) {
+  root.addEventListener(type,event=>{
+    const field = event.target
+    if (view !== 'chat' || !(field instanceof HTMLTextAreaElement)) return
+    if (type !== 'input') field.toggleAttribute('data-composing',type === 'compositionstart')
+    checkDraft(field)
+  })
 }
 
 root.addEventListener('submit', async event => {
   event.preventDefault()
-  const field = root.querySelector('textarea')
-  const send = root.querySelector<HTMLButtonElement>('#compose button')
-  if (view !== 'chat' || !field || !send || send.disabled || !field.value.trim()) return
-  const message = field.value.trim()
-  send.disabled = true
+  const form = event.target
+  if (view !== 'chat' || !sessionId || !(form instanceof HTMLFormElement) || form.id !== 'compose' || form.inert) return
+  const field = form.querySelector('textarea')!
+  const message = checkDraft(field)
+  if (!message) return
+  form.dataset.delivery = 'sending'
+  form.querySelector('button')!.disabled = true
   const log = root.querySelector<HTMLElement>('#messages')!
   log.querySelector('.waiting')?.remove()
   const user = messageLine('You')
@@ -644,12 +807,15 @@ root.addEventListener('submit', async event => {
   const turn = ++epoch
   // Either a rejected message or a lost acknowledgement can reject this
   // promise. Only the matching worker reply can prove delivery.
-  try { await api.send(message, turn) } catch { /* Check the turn below. */ }
-  if (turn === epoch) await poll(turn, 'chat')
+  try { await api.send(sessionId, message, turn) } catch { /* Check the turn below. */ }
+  if (turn !== epoch || form.dataset.delivery !== 'sending') return
+  form.dataset.delivery = 'reply'
+  await poll(turn, 'chat')
 })
 
 root.addEventListener('keydown', e => {
-  if (view === 'chat' && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (view === 'chat' && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' &&
+      !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !e.target.hasAttribute('data-composing')) {
     e.preventDefault()
     e.target.form?.requestSubmit()
   }
@@ -690,6 +856,16 @@ async function replaceCopy(button: HTMLButtonElement) {
   }
 }
 
+// Reopening the sheet can start a second read without leaving the page.
+let folderRead = 0
+function reportSummary(added: number, duplicates: number, skipped: number) {
+  const lines = []
+  if (added) lines.push(`${added} measurement${added === 1 ? '' : 's'} added`)
+  if (duplicates) lines.push(`${duplicates} already saved`)
+  if (skipped) lines.push(`${skipped} incomplete or unknown report${skipped === 1 ? '' : 's'}`)
+  return lines.length ? `${lines.join(' · ')}.` : 'No Gauge reports found in this folder.'
+}
+
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
   const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
@@ -700,13 +876,14 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     if (!response) { status.textContent = ''; return }
     const {added, duplicates, skipped} = response
     const feedback = source === 'results'
-      ? `${added} measurements added · ${duplicates} already saved · ${skipped} incomplete or unknown reports.`
+      ? reportSummary(added,duplicates,skipped)
       : added ? `Found ${added} matching file set${added === 1 ? '' : 's'}. Home has been updated.`
         : 'No complete file matches. Choose the folder that contains the GGUF files.'
     status.textContent = feedback
-    if (added > 0 && home) {
+    if (added > 0 && home && turn === epoch) {
+      const read = ++folderRead
       const updated = await api.home(choices)
-      if (epoch !== turn || root.hasAttribute('aria-busy')) return
+      if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
       if (view === 'home') {
         if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
         home = updated
@@ -717,6 +894,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       } else {
         home.history = updated.history
         home.reviewable = updated.reviewable
+        explorer?.historyChanged(home.history)
       }
       if (sheet.open && sheet.contains(button)) {
         if (source === 'results') history(home)
@@ -749,7 +927,7 @@ root.addEventListener('change', async event => {
   if (view !== 'home' || sheet.open || !home || !(select instanceof HTMLSelectElement) || select.id !== 'task') return
   const level = select.value === 'chat' ? chatDepth() : tasks.find(t=>t===select.value)
   if (!level || level === choices.level) return
-  if (isChat(choices.level)) localStorage.setItem('chatDepth', choices.level)
+  if (isChat(choices.level)) savePreference('chatDepth', choices.level)
   rememberLevel(level)
   choices.repairEngine = false
   choices.selected = choices.layers = null
@@ -762,10 +940,13 @@ document.addEventListener('click', async event => {
   const { action, value, id } = button.dataset
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
+    case 'files':
     case 'explore':
     case 'harnesses': {
       const tools = action === 'harnesses'
-      if (!home || root.hasAttribute('aria-busy') || (view !== 'home' && !(tools && view === 'result'))) return
+      const files = action === 'files'
+      if (!home || root.hasAttribute('aria-busy')) return
+      if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
       ++epoch
       show('explore','')
       choices.repairEngine = false
@@ -774,7 +955,7 @@ document.addEventListener('click', async event => {
         rememberLevel(spec.level)
         const model = entry.setup.model
         void refresh(undefined,fileKey(model))
-      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth()})
+      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files})
       break
     }
     case 'coding': {
@@ -824,7 +1005,7 @@ document.addEventListener('click', async event => {
       break
     case 'theme':
       light = !light
-      localStorage.setItem('theme', light ? 'light' : 'dark')
+      savePreference('theme', light ? 'light' : 'dark')
       tools()
       top.querySelector<HTMLButtonElement>('[data-action="theme"]')?.focus()
       break
@@ -881,16 +1062,19 @@ document.addEventListener('click', async event => {
       }
       break
     }
+    case 'local-review':
     case 'review': {
-      if (!sheet.open || !home?.reviewable || !id || !Object.hasOwn(home.reviewable,id) || root.hasAttribute('aria-busy')) break
-      const run = home.history.find(r => r.id === id)
+      const localOnly = action === 'local-review'
+      if (!home?.reviewable || !id || !Object.hasOwn(home.reviewable,id) || root.hasAttribute('aria-busy')) break
+      if (localOnly ? (view !== 'home' && view !== 'message') || sheet.open || !root.contains(button) : !sheet.open || !sheet.contains(button)) break
+      const run = localOnly ? localReview(home) : home.history.find(r => r.id === id)
       const model = home.reviewable[id]
-      if (!run || !model) break
+      if (run?.id !== id || !model) break
       choices.selected = model
       choices.layers = null
       choices.repairEngine = false
       if (run.checkLevel) choices.level = run.checkLevel
-      await refresh(undefined,run)
+      await refresh(undefined,{identity:run.identity,quant:run.quant,localOnly})
       break
     }
     case 'priority':
@@ -898,12 +1082,12 @@ document.addEventListener('click', async event => {
       choices.repairEngine = false
       choices.selected = choices.layers = null
       choices.priority = value as Priority
-      localStorage.setItem('priority', choices.priority)
+      savePreference('priority', choices.priority)
       await refresh(`[data-value="${choices.priority}"]`)
       break
     case 'reserve':
       choices.reserve = (button as HTMLInputElement).checked
-      localStorage.setItem('reserve', String(choices.reserve))
+      savePreference('reserve', String(choices.reserve))
       await refresh('[data-action="reserve"]')
       break
     case 'home': case 'refresh': await refresh(); break
@@ -911,7 +1095,7 @@ document.addEventListener('click', async event => {
     case 'end-session':
       if (view !== 'unknown') break
       button.setAttribute('disabled','')
-      try { await api.stop() } catch { /* Retry below. */ }
+      try { await requestStop(epoch) } catch { /* Retry below. */ }
       button.removeAttribute('disabled')
       if (view === 'unknown') await checkSession()
       break
@@ -934,6 +1118,7 @@ document.addEventListener('click', async event => {
   }
 })
 
+protectActivation()
 tools()
 void boot()
 void monitor()
