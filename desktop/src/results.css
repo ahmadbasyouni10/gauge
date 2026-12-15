@@ -6,6 +6,12 @@
 .test-cost.retest { margin-top: 16px }
 .test-cost.retest .link { margin-block: 0 }
 .test .engine-cost { margin-bottom: 8px; text-wrap: pretty }
+.load-note { margin-top: 12px; max-width: 52ch }
+.load-note + .test { margin-top: 16px }
+.missed-record { margin-top: 8px; text-align: left; overflow-wrap: anywhere }
+.support .missed-record { width: 100%; justify-content: space-between }
+.missed-record span span { display: block; font-weight: 440; color: var(--soft) }
+.missed-record:hover span span { color: inherit }
 .test-cost .link .icon { color: var(--muted) }
 .test-cost .link:hover, .test-cost .link:hover .icon { color: var(--accent) }
 .levels { margin-block: 24px; border-block: 1px solid var(--line) }

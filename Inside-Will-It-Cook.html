@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-10oKnKvOi3c9ZeuWDFg6zhbJvTXwEBMdbl6CWIJ2T6k='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WEgsDElK6RKHGQRMO3N0+kRmJfBXTfcc/HHcubICNjQ='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -609,7 +609,7 @@ const book = {
             "text": "The first estimate allows time for file checks, startup, writing and answer checks. Deep budgets one longer prompt. Record lookup budgets three. Downloads take extra time. To use a previous duration, check for a complete graded test at this level with matching settings, app groups and device information.",
             "snippet": {
               "file": "desktop/src/prediction.ts",
-              "line": 114,
+              "line": 117,
               "code": "  const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)\n  const assumed = s.gpu && s.layers > s.model.layers ? 15 : 3\n  const rate = measured && measured \u003c assumed ? measured : assumed\n  const setup = 15\n  const tokens = output + test.tokens\n  const documents = level === 'recall' ? 3 : level === 'deep' ? 1 : 0\n  const prompt = documents * Math.min(20_480, s.context)\n  const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125\n  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)"
             }
           }
@@ -641,7 +641,7 @@ const book = {
             "snippet": {
               "file": "desktop/src/views.ts",
               "line": 201,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `\u003cp>${transfer(s)}\u003c/p>` : ''}\n        \u003cdiv class=\"actions${canChat && !tested ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      ${!error && !exhausted && warning ? `\u003cp class=\"note load-note\">${esc(warning)}\u003c/p>` : ''}\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `\u003cp>${transfer(s)}\u003c/p>` : ''}\n        \u003cdiv class=\"actions${canChat && !tested ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
             }
           },
           {
@@ -831,7 +831,7 @@ const book = {
             "snippet": {
               "file": "desktop/src/views.ts",
               "line": 201,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `\u003cp>${transfer(s)}\u003c/p>` : ''}\n        \u003cdiv class=\"actions${canChat && !tested ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
+              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : 'Test this model']\n  const retest = deeper && !repeat\n    ? `\u003cbutton class=\"link\" data-action=\"retest\" data-value=\"${deeper}\">Review ${tests[deeper].title} retest\u003c/button>`\n    : ''\n  return `\u003csection class=\"hero\">\n    \u003carticle class=\"decision\">\n      \u003cp class=\"kicker\">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}\u003c/p>\n      \u003ch1>${exhausted ? 'Don’t bother' : esc(s.model.title)}\u003c/h1>\n      \u003cp class=\"reason\">${esc(explanation)}\u003c/p>\n      ${!error && !exhausted && warning ? `\u003cp class=\"note load-note\">${esc(warning)}\u003c/p>` : ''}\n      \u003cdiv class=\"test\">\n        ${exhausted ? `\u003cp class=\"note\">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}\u003c/p>` : ''}\n        ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `\u003cp>${transfer(s)}\u003c/p>` : ''}\n        \u003cdiv class=\"actions${canChat && !tested ? ' has-chat' : ''}\">\n          \u003cbutton class=\"primary\" data-action=\"${main[0]}\">${main[1]}\u003c/button>"
             }
           },
           {
@@ -1652,7 +1652,7 @@ const book = {
             "text": "For a shorter chat test, “More to check” leads to the earlier miss. A successful test for one job cannot settle an earlier chat failure. The result names both. A tie in time keeps the failure. Check the clock before repeating the test.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 76,
+              "line": 85,
               "code": "  const earlier = previousFailure?.checkLevel\n  const chatMiss = task && earlier && isChat(earlier) ? tests[earlier].title : undefined\n  const missedLevel = passed && earlier && !chatMiss ? earlier : undefined\n  const clockConflict = missedLevel && previousFailure && previousFailure.at >= r.at\n  const retest = missedLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)"
             }
           },
@@ -1660,8 +1660,8 @@ const book = {
             "text": "This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 96,
-              "code": "          ? (clockConflict\n            ? 'A failed test has the same or a later date. Check the computer clock before retesting.'\n            : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)\n          : esc(explanation(r))}\u003c/p>\n        ${previousFailure && (chatMiss || missedLevel) ? `\u003cbutton class=\"link\" data-action=\"record\" data-id=\"${esc(previousFailure.id)}\">${chatMiss ? 'See the chat result' : clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}\u003c/button>` : ''}"
+              "line": 105,
+              "code": "          ? (clockConflict\n            ? 'A failed test has the same or a later date. Check the computer clock before retesting.'\n            : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)\n          : esc(explanation(r))}\u003c/p>\n        ${previousFailure && chatMiss ? chatFailure(previousFailure,true) : previousFailure && missedLevel\n          ? `\u003cbutton class=\"link\" data-action=\"record\" data-id=\"${esc(previousFailure.id)}\">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}\u003c/button>` : ''}"
             }
           }
         ]
@@ -1673,8 +1673,8 @@ const book = {
       "what": "This synthetic Deep result opens the two misses, “Follow instructions” and “Extract JSON”, and offers “Check alternatives”.",
       "snippet": {
         "file": "desktop/src/results.ts",
-        "line": 31,
-        "code": "  const missed = r.checks.filter(c => !c.passed)\n  if (missed.length) {\n    const list = new Intl.ListFormat('en').format(missed.map(c => `“${question(c.name)}”`))\n    return `${count}. Missed ${list}.`"
+        "line": 38,
+        "code": "export function summary(r: Run): string {\n  const v = r.verdict\n  if (v?.reason === 'incomplete') return 'The record is incomplete. Run a fresh test for a verdict.'\n  if (!v || !v.expected) return 'Answer quality wasn’t tested.'\n  const count = totals(r)\n  const missed = missedNames(r)\n  if (missed) return `${count}. Missed ${missed}.`"
       },
       "why": "A named failure gives you a reason to choose another setup. A writing rate alone cannot answer this question.",
       "note": "Separate recording · 2026-12-15 UTC. Qwen3.5 9B Q4_K_M on an RTX 3060 wrote 52.4 tokens/s, about 10 seconds for 500 tokens after startup. This older test measured speed only. It has no verdict.",
@@ -2028,7 +2028,7 @@ const book = {
             "text": "If a shorter test leaves an earlier failure unresolved, the result puts a retest first. You can still try the model in chat.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 81,
+              "line": 90,
               "code": "  const chatLabel = task && !tools && passed ? tryLabel(task)\n    : passed && !missedLevel ? 'Use this model' : 'Try it in chat'"
             }
           },

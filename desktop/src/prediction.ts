@@ -41,6 +41,9 @@ export function loadWarning(h: Home): string | null {
   const {loadingRam, reserveRam} = h.setup
   const {ramAvailable} = h.machine
   if (!loadingRam || ramAvailable == null || ramAvailable >= loadingRam+reserveRam) return null
+  if (ramAvailable >= loadingRam) {
+    return `Loading may use ${memorySize(loadingRam)} of system memory, leaving less than the ${memorySize(reserveRam)} reserve.`
+  }
   return `Loading may use ${memorySize(loadingRam)} of system memory. Only ${memorySize(ramAvailable)} is free. Closing apps can help.`
 }
 

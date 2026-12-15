@@ -2,7 +2,7 @@ import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
 import { allowance, blocked, esc, number, rate, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
-import { grades, summary, tryLabel } from './results.js'
+import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
 import { checkedRun, comparison, condition, localReview } from './choice.js'
@@ -197,7 +197,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : tested && faster && !otherFailure && !warning ?
       `It wrote faster than ${faster.name}. Both passed all ${tests[level].count} checks.${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : !chat && tested ? `It passed all 3 checks for this task.${otherFailure ? ' It failed the separate chat test.' : ''}${level==='tools' ? ' Local chat can’t run tools.' : ''}`
-    : warning || measuredChat || (next ? `${reason(h)} ${nextReason}` : reason(h)))
+    : measuredChat || (next ? `${reason(h)} ${nextReason}` : reason(h)))
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
@@ -211,6 +211,7 @@ export function recommendation(h: Home, repeat?:string): string {
       <p class="kicker">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
       <h1>${exhausted ? 'Don’t bother' : esc(s.model.title)}</h1>
       <p class="reason">${esc(explanation)}</p>
+      ${!error && !exhausted && warning ? `<p class="note load-note">${esc(warning)}</p>` : ''}
       <div class="test">
         ${exhausted ? `<p class="note">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}</p>` : ''}
         ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `<p>${transfer(s)}</p>` : ''}
@@ -231,8 +232,7 @@ export function recommendation(h: Home, repeat?:string): string {
       ${purpose(h)}
       ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0)}
       ${local ? existingCopy(local) : ''}
-      ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id && otherFailure.checkLevel ?
-        `<button class="link" data-action="record" data-id="${esc(otherFailure.id)}">Missed a ${tests[otherFailure.checkLevel].title} chat check ${icon('next')}</button>` : ''}
+      ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}
     </div>
     ${preferences(h)}
   </section>`

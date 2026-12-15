@@ -39,6 +39,8 @@ export const supplemental = {
   'task-and-preferences': {
     'preference-pending-fixture': 'Checking a change to quiet mode',
     'choice-later-writing': 'Passing answers and a separate writing sample',
+    'choice-memory-chat-fixture': 'Passed chat with a loading warning',
+    'choice-memory-task-fixture': 'Passed arithmetic with less room for other apps',
     'choice-slow': 'A later slow reply affects the offer',
     'job-harnesses-home': 'Browse harnesses from Home',
     'job-math-small': 'Arithmetic in a narrow window',

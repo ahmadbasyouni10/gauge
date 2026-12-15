@@ -450,7 +450,7 @@ export function manual(excerpt, example) {
     {
       id: 'verdict', title: 'Cooked · Two answers failed',
       what: 'This synthetic Deep result opens the two misses, “Follow instructions” and “Extract JSON”, and offers “Check alternatives”.',
-      snippet: excerpt(results, 'const missed = r.checks.filter', 'return `${count}. Missed'),
+      snippet: excerpt(results, 'export function summary(r:', 'return `${count}. Missed'),
       why: 'A named failure gives you a reason to choose another setup. A writing rate alone cannot answer this question.',
       note: `Separate recording · ${stamp} UTC. Qwen3.5 9B Q4_K_M on an RTX 3060 wrote ${measured.toFixed(1)} tokens/s, about ${Math.round(500/measured)} seconds for 500 tokens after startup. This older test measured speed only. It has no verdict.`,
       deeper: {label: 'Check the example against the desktop test', sections: [

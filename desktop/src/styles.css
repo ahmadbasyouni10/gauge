@@ -127,7 +127,7 @@ main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 .legend strong { display: block; font-size: 16px; color: var(--ink); letter-spacing: -.02em; font-weight: 550 }
 #temperature { gap: 4px; align-self: end; justify-content: end; min-width: 80px }
 #temperature .icon { color: var(--soft) }
-.support { border-top: 1px solid var(--line); padding-block: 32px 24px; align-items: start }
+.support { border-top: 1px solid var(--line); padding-block: 24px; align-items: start }
 .support > div { min-width: 0 }
 .evidence { width: 100%; display: grid; grid-template-columns: 1fr auto; justify-items: start; gap: 4px 16px; text-align: left; color: var(--soft); font-weight: 440 }
 .evidence strong { color: var(--ink); font-size: 26px; letter-spacing: -.04em }

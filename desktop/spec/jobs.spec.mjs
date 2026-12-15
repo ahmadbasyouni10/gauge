@@ -92,7 +92,7 @@ test('a narrow pass keeps the failed chat question visible and never offers to f
   assert.equal(await action('retest').count(),0)
   assert.equal(await page.locator('main .primary').count(),1)
   await capture('job-different-result')
-  await page.getByRole('button',{name:'See the chat result'}).click()
+  await page.getByRole('button',{name:/See the chat result.*14 Dec.*Missed.*Follow instructions.*Extract JSON/}).click()
   await page.getByText('Deep answer checks').waitFor()
   await page.keyboard.press('Escape')
   await action('chat').click()
@@ -202,7 +202,7 @@ test('a focused pass and a failed chat test remain separate on Home',async t=>{
     await page.setViewportSize({width,height:820})
     assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight),String(width))
   }
-  await page.getByRole('button',{name:'Missed a Quick chat check'}).click()
+  await page.getByRole('button',{name:/Quick chat test.*14 Dec.*Missed.*Follow instructions.*Extract JSON/}).click()
   await page.getByText('Quick answer checks').waitFor()
 })
 
@@ -230,12 +230,34 @@ test('a writing rate from another job is never a passing chat result',async t=>{
   },failure)
   await picker.selectOption('math')
   await page.getByText(/Arithmetic answers haven’t been checked/).waitFor()
-  const review=page.getByRole('button',{name:'Missed a Deep chat check'})
+  const review=page.getByRole('button',{name:/Deep chat test.*14 Dec.*Missed.*Follow instructions.*Extract JSON/})
   await review.waitFor()
   await capture('choice-unchecked')
   await review.press('Enter')
   await page.getByText('Deep answer checks').waitFor()
   assert.equal(await action('cancel').count(),0)
+})
+
+test('a passing result cannot hide the memory needed while loading, or vice versa',async t=>{
+  const data=fixture()
+  const chat=checked()
+  data.machine.ramAvailable=5*1024**3
+  Object.assign(data.setup,{checkRunId:chat.id,last:chat,loadingRam:Math.round(5.7*1024**3)})
+  data.history=[chat]
+  const {page,picker,capture}=await setup(t,{data})
+  const main=page.locator('.decision')
+  assert.match(await main.innerText(),/passed all 3 Quick chat checks[\s\S]*Loading may use[\s\S]*Closing apps can help/)
+  await capture('choice-memory-chat-fixture')
+  await page.evaluate(run=>{
+    const {data}=window
+    data.machine.ramAvailable=6*1024**3
+    data.history.unshift(run)
+    Object.assign(data.setup,{checkRunId:run.id,last:run})
+  },measured('math'))
+  await picker.selectOption('math')
+  await main.getByText(/passed all 3 checks for this task/).waitFor()
+  assert.match(await main.innerText(),/Loading may use.*less than the .*reserve/)
+  await capture('choice-memory-task-fixture')
 })
 
 test('an earlier full pass and a separate timed reply keep distinct links and estimates',async t=>{
