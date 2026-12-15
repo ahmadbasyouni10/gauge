@@ -72,6 +72,21 @@ test('an empty archive leaves a path back to testing and no invented examples',a
   await page.locator('.decision').waitFor()
 })
 
+test('a report with a different context keeps this computer’s estimate explicit',async t=>{
+  const index = indexFixture()
+  index.rigs.reports[0].report.context = 8192
+  index.rigs.reports[0].similarity = 'capacity'
+  index.rigs.reports[0].source = 'community'
+  const {button,dialog,calls,capture,page} = await visit(t,index)
+  assert.match(await page.locator('.catalog-body').innerText(),/Community reports[\s\S]*Similar capacity[\s\S]*Gauge tests/)
+  await button('report',0).click()
+  assert.match(await dialog.innerText(),/8,192 tokens[\s\S]*current limit of 4,096\s+tokens/)
+  await capture('rigs-different-context-fixture')
+  await button('model','q35-4').click()
+  assert.match(await dialog.innerText(),/Auto · 4,096 tokens/)
+  assert.deepEqual(await calls('start'),[])
+})
+
 async function share(t) {
   const index = indexFixture()
   const data = fixture()

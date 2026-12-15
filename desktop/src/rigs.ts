@@ -44,7 +44,7 @@ export interface Preview {payload:string, flag:Flag, duplicate:boolean}
 
 function hardware(r: Report) {
   const {family,pool,memoryGiB} = r.hardware
-  const amount = memoryGiB === null ? 'Capacity unknown' : `${number(memoryGiB)} GiB ${pool} memory`
+  const amount = memoryGiB === null ? 'Capacity unknown' : `${number(memoryGiB)}\u00a0GiB ${pool} memory`
   return `${family} · ${amount}`
 }
 
@@ -105,13 +105,13 @@ export function rigView(data: Index, history: Run[]) {
   const flagged = all.filter(i=>i.flag)
   const only = others[0]?.report
   const missing = only && others.every(i=>hardware(i.report)===hardware(only)) ?
-    `No close match for this computer yet. The available tests used ${esc(hardware(only))}.` :
+    `No close match yet. Reports so far cover ${esc(hardware(only))}.` :
     'No close match yet. A comparison needs the same kind of memory and a similar capacity.'
   const intro = !all.length ? 'No reviewed reports yet. Your test could be the first.' :
     data.machine.unavailable ? 'Couldn’t read this computer. You can still look at the reported results.' :
     !regular.length ? 'All reports need a closer look before comparison.' :
     !matches.length ? missing :
-    exact===matches.length ? 'These tests used the same graphics chip and memory size. Your speed may differ.' :
+    exact===matches.length ? 'The GPU model and memory size match yours. Your speed may differ.' :
     'These tests used a similar amount of the same kind of memory. The processors can differ.'
   const share = candidates(data,history).length > 0
   const extra = (title:string, rows:Observation[])=>rows.length ?
@@ -136,17 +136,19 @@ export function reportSheet(data: Index, index: number) {
   if (!model) return
   const t = tests[r.level]
   const from = item.source==='project' ? 'Gauge test' : 'Community report'
-  const reason = item.similarity==='model' ? 'Same chip and rounded capacity. Drivers and open apps can change the result.' :
+  const reason = item.similarity==='model' ? 'Same GPU model and rounded capacity. Drivers and open apps can change the result.' :
     item.similarity==='capacity' ? 'Memory sizes are within one eighth of the smaller total. The processor may differ.' :
     'We couldn’t match this hardware to your computer.'
   const count = t.count - r.checks.length
+  const next = data.choices.context===r.context ? 'Check the fit on your computer before testing.' :
+    `Your estimate uses your current limit of ${number(data.choices.context)}\u00a0tokens.`
   sheet(model.title,`<p>${from} · ${day(r.day)} UTC</p>
     <h3>${esc(hardware(r))}</h3>
     <p>${item.flag?warnings[item.flag]:reason}</p>
     ${rows([['Writing speed',rate(r.decodeMilli/1000)+' tokens/s'],['First token',duration(r.firstMs)],['Conversation limit',number(r.context)+' tokens']])}
     <h3>${t.title} checks · ${tried(r)}</h3>
     ${count?`<p>Testing stopped after two misses. ${count} skipped.</p>`:''}
-    ${item.flag?'':`<p>This report won’t count toward your verdict. Check the fit on your computer before testing.</p>
+    ${item.flag?'':`<p>This report won’t count toward your verdict. ${next}</p>
     <div class="actions"><button class="primary" data-index="model" data-id="${esc(r.model)}">Check fit here ${icon('next')}</button></div>`}
     <dl>${data.rigs.checkNames.slice(0,t.count).map((name,i)=>`<div><dt>${esc(name)}</dt>
       <dd${r.checks[i]===false?' class="obstacle"':''}>${i>=r.checks.length?'Skipped':r.checks[i]?'Passed':'Missed'}</dd></div>`).join('')}</dl>
