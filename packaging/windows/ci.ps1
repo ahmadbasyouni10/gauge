@@ -2,7 +2,8 @@
 # Only the disposable GitHub runner may provision a missing WebView2 runtime.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
+    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') {
     throw 'Use package.ps1 and test-installer.ps1 for local builds.'
 }
 function Test-GaugeWebView {
@@ -40,3 +41,6 @@ $previous = & $previousScript -DesktopExe $exe -CliExe (Join-Path $env:GAUGE_BIN
     -Toolchain MSVC -Version '0.2.0' -OutputDirectory $previousOutput -CacheDirectory $cache -RequireInstalledWebView2
 & "$PSScriptRoot\test-installer.ps1" -Installer $package.FullName -DesktopExe $exe `
     -PreviousInstaller $previous.FullName
+
+# This final check exercises the actual current-user install on the disposable runner.
+& "$PSScriptRoot\test-shortcut.ps1" -Installer $package.FullName
