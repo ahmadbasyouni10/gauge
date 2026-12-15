@@ -1,4 +1,5 @@
 import transfer from './transfer-sample.mjs'
+import { pareto } from './tournament.mjs'
 import {
   withinBudget,
   summarize,
@@ -118,19 +119,29 @@ function costs(rows) {
     })
     .join('')
 }
-function conclusion(rows, tasks) {
-  if (!rows.every((r) => r.complete))
-    return 'Collection in progress. Rankings appear when every pairing has the same tasks and repetitions.'
-  const first = rows[0],
-    second = rows[1]
-  const name = label(first)
-  if (!first.solved)
-    return `No pairing solved an entire task in this selection. ${name} passed ${first.held} held-out checks. Review its failed cases before using it.`
-  const tied = second && second.solved === first.solved
-  const rest = tied
-    ? ' Several setups tied on full solves. Check the held-out cases and elapsed times.'
-    : ''
-  return `<b>${name}</b> solved ${first.solved} of ${first.expected} attempts. It passed every repetition on ${first.reliable} of ${tasks.length} tasks.${rest}`
+function conclusion(rows, taskCount, { frontier, reason }) {
+  if (!frontier.length) return html(reason)
+  const first = frontier[0]
+  const solves = first.expected === 1 ? 'the task' : `${first.solved} of ${first.expected} attempts`
+  const totals = (row) => {
+    const consistency =
+      taskCount > 1 && row.expected > taskCount
+        ? `${row.reliable}/${taskCount} tasks every round · `
+        : ''
+    return `${consistency}${secs(row.wall)} total · ${count(row.output)} output tokens`
+  }
+  if (frontier.length > 1) {
+    const choices = frontier
+      .map((row) => `<div class="between wrap"><b>${label(row)}</b><span>${totals(row)}</span></div>`)
+      .join('')
+    return `${frontier.length} pairings share the shortlist. Each solved ${solves}.${choices}`
+  }
+  const tied = rows.filter((r) => r.solved === first.solved).length
+  const summary =
+    tied > 1
+      ? `${tied} pairings solved ${solves}. <b>${label(first)}</b> matched or beat the rest on consistency, total time and output tokens.`
+      : `<b>${label(first)}</b> solved ${solves}.`
+  return `${summary}<div>${totals(first)}</div>`
 }
 
 function download(data) {
@@ -190,7 +201,7 @@ export function coding(root) {
    </section>
    <section class="panel patience">
    <div class="limit">
-    <div class="between"><label for="deadline">How long would you wait?</label><output id="seconds" for="deadline"></output></div>
+    <div class="between"><label for="deadline">Replay a per-attempt deadline</label><output id="seconds" for="deadline"></output></div>
     <input id="deadline" type="range" min="1" max="${report.policy.seconds}" value="${Math.min(20, report.policy.seconds)}" step="1">
     <div class="between"><small>1 s</small><small>${report.policy.seconds} s</small></div>
     <p id="decision" aria-live="polite"></p>
@@ -209,6 +220,7 @@ export function coding(root) {
    <p>${html(report.environment)} · ${html(report.engine)}. Each pairing had a limit of ${count(report.policy.tokens)} generated tokens across ${report.policy.calls} requests and ${report.policy.seconds} seconds per attempt. The clock starts when the CLI launches and ends when it exits. Loading weights and running the grader are outside the clock.</p>
    <p>Each task starts fresh. The first call uses no cached input. Later calls can reuse the same slot. Clients see the issue and may edit the same source files. The public tests are readable. Held-out tests are mounted afterward. The clients cannot run shell commands. Their native prompting and file workflows differ.</p>
    <p>A solve requires an in-scope edit and every test passing. Timeouts, client errors, unfinished edits and budget failures earn zero. Rows sort by solved attempts, tasks passed in every selected round, held-out checks, then median time including failures. Repeated runs with fixed sampling settings measure consistency on the same tasks. They do not expand the set of problems.</p>
+   <p>The shortlist starts with the most solves. Among ties, one pairing can rule out another by improving at least one measure without losing ground on any other. We favor more tasks passed every round, less total time and fewer generated tokens. This is the Pareto frontier. Totals include failures. Token counts depend on the tokenizer.</p>
    <ul>${report.clients.map((c) => `<li>${html(c.title)} ${html(c.version)} · ${html(c.mode)}</li>`).join('')}${report.models.map((m) => `<li>${html(m.title)} · ${html(m.variant)}</li>`).join('')}</ul>
    <p>Use the exported JSON for exact prompts, hashes, token counts and candidate files. <a href="#guide/agents">Study harnesses and run a practice task ↗</a></p></details></div>`
     el('savecoding').onclick = () => download(report)
@@ -256,7 +268,7 @@ export function coding(root) {
       ],
       mode,
     )
-    el('finding').innerHTML = conclusion(rows, tasks)
+    el('finding').innerHTML = conclusion(rows, tasks.length, pareto(report, filter, round))
     if (report.reviewPrompt) {
       const { pairs, repaired, lost, extraMs } = reviewEffects(rows)
       el('effects').innerHTML = pairs.length
