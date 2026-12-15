@@ -1,6 +1,15 @@
 use crate::{Artifact, check_cancel};
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use std::{env, io::Read, sync::atomic::AtomicBool, time::Duration};
+use std::{
+    env,
+    io::Read,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError},
+    },
+    thread,
+    time::Duration,
+};
 use ureq::{
     Agent, Proxy, ProxyProtocol,
     http::{HeaderMap, Uri},
@@ -134,9 +143,44 @@ fn agent() -> Result<Agent> {
         .new_agent())
 }
 
+/// One agent for the whole update. Shutting it down interrupts a pending
+/// socket read, including a partially received response body.
+pub fn repository_data<T>(
+    cancel: &AtomicBool,
+    update: impl FnOnce(&dyn Fn(&str, u64) -> Result<String>) -> Result<T>,
+) -> Result<T> {
+    let client = agent()?;
+    interruptible(&client, cancel, || {
+        update(&|url, limit| repository_get(&client, url, limit))
+    })
+}
+
+fn interruptible<T>(
+    client: &Agent,
+    cancel: &AtomicBool,
+    run: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    thread::scope(|scope| {
+        let (done, wait) = mpsc::channel::<()>();
+        let stop = client.clone();
+        thread::Builder::new().spawn_scoped(scope, move || {
+            while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_millis(40))
+            {
+                if cancel.load(Ordering::Acquire) {
+                    stop.shutdown();
+                    break;
+                }
+            }
+        })?;
+        let result = run();
+        drop(done);
+        result
+    })
+}
+
 /// Catalog updates use public, byte-limited GETs. Never follow redirects or
 /// accept an alternate origin, even if the local cache has been modified.
-pub fn repository_data(url: &str, limit: u64) -> Result<String> {
+fn repository_get(client: &Agent, url: &str, limit: u64) -> Result<String> {
     let uri = parse(url)?;
     ensure!(
         matches!(
@@ -145,9 +189,16 @@ pub fn repository_data(url: &str, limit: u64) -> Result<String> {
         ) && (1..=2_097_152).contains(&limit),
         "Invalid index source."
     );
-    let mut response = agent()?
+    read_index(client, url, limit)
+}
+
+fn read_index(client: &Agent, url: &str, limit: u64) -> Result<String> {
+    let mut response = client
         .get(url)
         .config()
+        // DNS and TCP setup precede the socket that shutdown() can interrupt.
+        .timeout_resolve(Some(Duration::from_secs(2)))
+        .timeout_connect(Some(Duration::from_secs(2)))
         .timeout_global(Some(Duration::from_secs(15)))
         .build()
         .call()
@@ -262,3 +313,32 @@ pub(crate) fn request(
 #[cfg(test)]
 #[path = "http_tests.rs"]
 mod tests;
+
+#[test]
+fn cancelling_stops_a_get_stalled_mid_body() -> Result<()> {
+    use std::{io::Write, net::TcpListener};
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}/", listener.local_addr()?);
+    let client = Agent::config_builder().proxy(None).build().new_agent();
+    let cancel = AtomicBool::new(false);
+    let (tx, rx) = mpsc::channel();
+    thread::scope(|scope| -> Result<()> {
+        let worker = scope.spawn(|| {
+            let result = interruptible(&client, &cancel, || read_index(&client, &url, 100));
+            let _ = tx.send(result);
+        });
+        let (mut socket, _) = listener.accept()?;
+        socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+        let mut request = [0; 4];
+        socket.read_exact(&mut request)?;
+        assert_eq!(&request, b"GET ");
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello")?;
+        // Keep the connection open. A cancellation must wake the body reader.
+        cancel.store(true, Ordering::Release);
+        let result = rx.recv_timeout(Duration::from_secs(1))?;
+        assert!(result.is_err());
+        worker.join().unwrap();
+        Ok(())
+    })
+}

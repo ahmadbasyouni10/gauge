@@ -33,6 +33,59 @@ fn profile() -> (tempfile::TempDir, History) {
 }
 
 #[test]
+fn cancelling_a_failed_read_reports_a_stop_and_skips_the_remaining_requests() {
+    let (_dir, db) = profile();
+    let stop = AtomicBool::new(false);
+    let result = update(&db, &stop, |url, _| {
+        assert_eq!(url, MAIN);
+        stop.store(true, Ordering::Release);
+        anyhow::bail!("Socket closed.")
+    });
+    assert_eq!(result.err().unwrap().to_string(), "Update cancelled.");
+    assert!(db.read_index(CACHE).unwrap().is_none());
+}
+
+#[test]
+fn cancelling_while_another_writer_holds_sqlite_preserves_the_previous_copy() -> Result<()> {
+    use std::{sync::mpsc, thread, time::Duration};
+
+    let (dir, db) = profile();
+    let stop = AtomicBool::new(false);
+    update(&db, &stop, |url, _| file(url))?;
+    let saved = db.read_index(CACHE)?.unwrap();
+    let writer = rusqlite::Connection::open(dir.path().join("gauge.sqlite3"))?;
+    writer.execute_batch("BEGIN IMMEDIATE")?;
+    thread::scope(|scope| -> Result<()> {
+        let (last_get, fetched) = mpsc::channel();
+        let (done, stopped) = mpsc::channel();
+        let token = &stop;
+        let worker = scope.spawn(move || {
+            let result = update(&db, token, |url, _| {
+                if url == MAIN {
+                    return Ok(head(2));
+                }
+                if url.ends_with("activity.json") {
+                    last_get.send(())?;
+                }
+                file(url)
+            });
+            let _ = done.send(result.err().map(|err| err.to_string()));
+        });
+        fetched.recv_timeout(Duration::from_secs(3))?;
+        thread::sleep(Duration::from_millis(120));
+        stop.store(true, Ordering::Release);
+        // The update must exit while the writer still owns the lock.
+        let result = stopped.recv_timeout(Duration::from_secs(1));
+        writer.execute_batch("COMMIT")?;
+        worker.join().unwrap();
+        assert_eq!(result?.as_deref(), Some("Update cancelled."));
+        Ok(())
+    })?;
+    assert_eq!(History::open(dir.path())?.read_index(CACHE)?, Some(saved));
+    Ok(())
+}
+
+#[test]
 fn follow_the_commit_not_the_branch_and_reuse_checked_files() {
     let (dir, db) = profile();
     let token = AtomicBool::new(false);
@@ -189,7 +242,7 @@ fn a_valid_new_file_is_selectable_offline_and_an_invalid_snapshot_reverts_to_emb
         db.catalog().unwrap().models.len(),
         original.models.len() + 1
     );
-    db.write_index(CACHE, "{}").unwrap();
+    db.write_index(CACHE, "{}", || Ok(())).unwrap();
     assert_eq!(db.catalog().unwrap().models.len(), original.models.len());
     assert!(db.catalog().unwrap().get("fixture-new").is_err());
 }

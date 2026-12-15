@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::{ffi::OsString, fs::OpenOptions, io::Write, path::PathBuf};
 
 const SNAPSHOT: &str = "gauge.machine.v1";
+// Explore includes a plan and potentially two saved measurements per indexed file.
+const EXPLORE_LIMIT: usize = 32 * 1024 * 1024;
 
 #[derive(Parser)]
 #[command(
@@ -485,10 +487,15 @@ fn main() -> Result<()> {
         ensure!(!path.try_exists()?, "choose a new --output filename");
     }
     process::listen()?;
-    let graph = matches!(cli.command, Command::Xray { .. });
+    let budget = compact_budget(&cli.command);
+    let refreshing = matches!(cli.command, Command::Explore { refresh: true, .. });
     let output = execute(cli.command)?;
-    process::check_cancel()?;
-    let bytes = encode(&output, graph)?;
+    // A successful refresh already committed its copy. A late Ctrl+C must
+    // not report that update as cancelled.
+    if !refreshing {
+        process::check_cancel()?;
+    }
+    let bytes = encode(&output, budget)?;
     if let Some(path) = cli.output {
         let mut file = OpenOptions::new()
             .write(true)
@@ -503,13 +510,18 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn encode(output: &Value, graph: bool) -> Result<Vec<u8>> {
-    let (mut bytes, limit) = if graph {
+fn compact_budget(command: &Command) -> Option<usize> {
+    match command {
+        Command::Explore { .. } => Some(EXPLORE_LIMIT),
         // The graph has a separate worker limit. Allow a small provenance envelope.
-        (
-            serde_json::to_vec(output)?,
-            gauge_local::xray::MAX_BYTES + 4096,
-        )
+        Command::Xray { .. } => Some(gauge_local::xray::MAX_BYTES + 4096),
+        _ => None,
+    }
+}
+
+fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
+    let (mut bytes, limit) = if let Some(limit) = compact_budget {
+        (serde_json::to_vec(output)?, limit)
     } else {
         (serde_json::to_vec_pretty(output)?, report::LIMIT)
     };
@@ -530,9 +542,24 @@ mod tests {
             "shape":[2048,6,1,1],"device":"CUDA0"});
         let nodes = vec![node; 6000];
         let data = json!({"prefill":{"nodes":nodes},"decode":{"nodes":nodes}});
-        assert!(encode(&data, false).is_err());
-        let bytes = encode(&data, true).unwrap();
+        assert!(encode(&data, compact_budget(&Command::History)).is_err());
+        let graph = Cli::try_parse_from(["gauge", "xray", "--model", "sample"]).unwrap();
+        let bytes = encode(&data, compact_budget(&graph.command)).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), data);
+    }
+
+    #[test]
+    fn explore_can_print_a_large_index_without_raising_the_report_limit() {
+        let cpu = gauge_local::plan::simulate("cpu", &Default::default()).unwrap();
+        let row = json!({"setup": cpu.setup, "answer": null, "ruledOut": false});
+        let data = json!({"rows": vec![row; 2400]});
+        assert!(encode(&data, compact_budget(&Command::History)).is_err());
+        let explore = Cli::try_parse_from(["gauge", "explore"]).unwrap();
+        let budget = compact_budget(&explore.command);
+        let bytes = encode(&data, budget).unwrap();
+        assert!(bytes.len() > report::LIMIT);
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), data);
+        assert!(encode(&Value::String("a".repeat(EXPLORE_LIMIT)), budget).is_err());
     }
 
     #[test]

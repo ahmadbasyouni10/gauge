@@ -130,7 +130,10 @@ fn update(
     };
     let fetch = |url: &str, limit| -> Result<String> {
         check()?;
-        let body = get(url, limit)?;
+        let response = get(url, limit);
+        // A socket interrupted by shutdown can look like a network failure.
+        check()?;
+        let body = response?;
         ensure!(
             body.len() as u64 <= limit,
             "The published index exceeded its size limit."
@@ -193,19 +196,15 @@ fn update(
     };
     let payload = serde_json::to_string(&next)?;
     check()?;
-    db.write_index(CACHE, &payload)
-        .context("Could not save the update. Your previous copy is unchanged.")?;
+    db.write_index(CACHE, &payload, check)?;
     Ok(next.snapshot())
 }
 
 pub fn refresh(root: &Path, cancel: &AtomicBool) -> Result<Snapshot> {
     let _lease = crate::session::lease(root)?;
     space_for_update(gauge_sensors::disk(root))?;
-    update(
-        &History::open(root)?,
-        cancel,
-        gauge_acquire::repository_data,
-    )
+    let db = History::open(root)?;
+    gauge_acquire::repository_data(cancel, |get| update(&db, cancel, get))
 }
 
 fn space_for_update(bytes: Option<u64>) -> Result<()> {
