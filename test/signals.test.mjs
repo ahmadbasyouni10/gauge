@@ -635,3 +635,121 @@ test('the activity file remains bounded even when every individual map is valid'
   }))
   assert.throws(() => validateActivity({ schema: 1, asOf: now, days }), /768 KiB/)
 })
+
+const vllm = 'https://docs.vllm.ai/en/stable/'
+const guides = ['getting_started/quickstart/', 'getting_started/installation/gpu/',
+  'features/quantization/gguf/'].map(path => vllm + path)
+const withGuides = { ...data, tools: [{ id: 'vllm', repo: null, links: guides.map(link) }] }
+
+test('a short vLLM limit pauses one link worker and retries the same anonymous HEAD', async () => {
+  const db = fixture()
+  const gate = Promise.withResolvers()
+  const waits = []
+  const heads = () => db.calls.filter(call => call.url.startsWith(vllm))
+  db.override = url => url === guides[0] && heads().length === 1 && response(429, { 'retry-after': '12' })
+  const scan = collect(withGuides, transport({
+    token: 'fixture', send: db.send, pause: ms => {
+      waits.push(ms)
+      return gate.promise
+    },
+  }))
+  await new Promise(setImmediate)
+  assert.deepEqual(waits, [12_000])
+  assert.deepEqual(heads().map(call => call.url), [guides[0]])
+  assert.ok(db.calls.some(call => call.url === doc))
+  gate.resolve()
+  const report = await scan
+  assert.deepEqual(report.issues, [])
+  assert.equal(report.stats.links, 6)
+  assert.deepEqual(heads().map(call => call.url), [guides[0], ...guides])
+  for (const call of heads()) {
+    assert.equal(call.method, 'HEAD')
+    assert.equal(call.credentials, 'omit')
+    assert.equal(call.redirect, 'manual')
+    assert.equal(call.headers.Authorization, undefined)
+    assert.equal(call.headers['User-Agent'], 'Gauge-catalog')
+  }
+})
+
+test('a persistent vLLM limit stops the host after one wait and leaves all three pages unverified', async () => {
+  const db = fixture()
+  const waits = []
+  db.override = url => url.startsWith(vllm) && response(429)
+  const report = await collect(withGuides, transport({ send: db.send, pause: ms => waits.push(ms) }))
+  assert.deepEqual(waits, [60_000])
+  assert.deepEqual(db.calls.filter(c => c.url.startsWith(vllm)).map(c => c.url), [guides[0], guides[0]])
+  assert.equal(report.stats.verified, 2)
+  assert.deepEqual(report.issues, [
+    'vllm link 1 (docs.vllm.ai) — Rate limited (HTTP 429, retry used)',
+    'vllm link 2 (docs.vllm.ai) — Rate limited (skipped)',
+    'vllm link 3 (docs.vllm.ai) — Rate limited (skipped)',
+  ])
+  const pages = Object.values(report.watches).filter(row => row.label.startsWith('vllm link '))
+  assert.deepEqual(pages.map(row => row.value), [null, null, null])
+})
+
+test('Retry-After dates use the site clock and a successful retry spends the only extra request', async () => {
+  const waits = []
+  const calls = []
+  const net = transport({ pause: ms => waits.push(ms), send: async url => {
+    calls.push(url)
+    return calls.length === 2 ? response(200) : response(429, {
+      date: 'Tue, 15 Dec 2026 11:00:00 GMT', 'retry-after': 'Tue, 15 Dec 2026 11:00:22 GMT',
+    })
+  } })
+  await net.page(guides[0])
+  await assert.rejects(net.page(guides[1]), /Rate limited/)
+  await assert.rejects(net.page(guides[2]), /Rate limited/)
+  assert.deepEqual(waits, [22_000])
+  assert.deepEqual(calls, [guides[0], guides[0], guides[1]])
+})
+
+test('vLLM backoff never overrides hard stops, other sites, the scan budget or the deadline', async () => {
+  const retry = { 'retry-after': '10' }
+  for (const [url, status, headers, limits] of [
+    [guides[0], 429, { 'retry-after': '61' }],
+    [guides[0], 429, { 'retry-after': '1.5' }],
+    [guides[0], 429, { 'retry-after': 'Fri, 31 Feb 2026 00:00:00 GMT' }],
+    [guides[0], 429, { ...retry, 'x-ratelimit-remaining': '0' }],
+    [guides[0], 429, retry, { budget: 1 }],
+    [guides[0], 429, retry, { deadline: 5000 }],
+    [guides[0], 403, retry],
+    [doc, 429, retry], [card, 429, retry], [hub + '/' + family, 429, retry], [github + tool, 429, retry],
+  ]) {
+    const calls = []
+    const net = transport({ ...limits, pause: ms => calls.push(ms), send: async url => {
+      calls.push(url)
+      return response(status, headers)
+    } })
+    const read = () => url.startsWith(hub) || url.startsWith(github) ? net.request(url) : net.page(url)
+    const detail = url.startsWith(vllm)
+    await assert.rejects(read(), { message: detail ? 'Rate limited (HTTP ' + status + ')' : 'Rate limited' })
+    await assert.rejects(read(), { message: detail ? 'Rate limited (skipped)' : 'Rate limited' })
+    assert.deepEqual(calls, [url])
+  }
+})
+
+test('the scan reserves a vLLM retry before contacting a source', async () => {
+  // 147 distinct pages with two redirects each, three model calls and six discovery calls total 450.
+  const tools = Array.from({ length: 9 }, (_, i) => ({
+    id: 'site' + i, repo: null, links: Array.from({ length: 16 }, (_, j) => link(vllm + i + '/' + j)),
+  }))
+  const db = fixture()
+  await assert.rejects(collect({ ...data, tools }, transport({ send: db.send })), /request budget/)
+  assert.equal(db.calls.length, 0)
+})
+
+test('a vLLM retry repeats only the current hop and spends its own request without resetting redirects', async () => {
+  const calls = []
+  const replies = [
+    response(302, { location: guides[1] }), response(429, { 'retry-after': '1' }),
+    response(302, { location: guides[2] }), response(302, { location: guides[0] }),
+  ]
+  const net = transport({ budget: 4, pause: async () => {}, send: async url => {
+    calls.push(url)
+    return replies.shift()
+  } })
+  await assert.rejects(net.page(guides[0]), /Too many redirects/)
+  await assert.rejects(net.page(doc), /budget exhausted/)
+  assert.deepEqual(calls, [guides[0], guides[1], guides[1], guides[2]])
+})

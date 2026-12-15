@@ -4,6 +4,7 @@ export const project = 'ahmadbasyouni10/gauge'
 export const github = 'https://api.github.com/repos/'
 export const hub = 'https://huggingface.co/api/models'
 export const scanBudget = 450
+export const vllmHost = 'docs.vllm.ai'
 const own = github + project + '/'
 const docs = new Set([
   'azure.microsoft.com',
@@ -24,7 +25,7 @@ const docs = new Set([
   'hermesagent.com',
   'docs.openclaw.ai',
   'lmstudio.ai',
-  'docs.vllm.ai',
+  vllmHost,
   'docs.nvidia.com',
   'www.swebench.com',
   'www.tbench.ai',
@@ -57,6 +58,19 @@ export function pageURL(text) {
 }
 
 const maxBytes = 2 * 1024 * 1024
+const maxRetryWait = 60_000
+
+function retryDelay(headers) {
+  const after = headers.get('retry-after')
+  if (after === null) return maxRetryWait
+  if (/^\d+$/.test(after)) return Math.max(1, Number(after)) * 1000
+  // Allow only canonical HTTP dates. Use the server's clock when available.
+  const target = new Date(after)
+  const date = headers.get('date')
+  if (target.toUTCString() !== after || (date !== null && new Date(date).toUTCString() !== date))
+    return Infinity
+  return Math.max(1000, target.getTime() - (date === null ? Date.now() : Date.parse(date)))
+}
 
 async function json(response) {
   if (!response.body || Number(response.headers.get('content-length')) > maxBytes) {
@@ -86,6 +100,9 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
   timeout = 10_000, deadline = 5 * 60_000, budget = scanBudget, reserve = 0 } = {}) {
   const limited = new Set()
   const stop = AbortSignal.timeout(deadline)
+  const end = Date.now() + deadline
+  let retriedVllm = false
+
   async function request(url, method = 'GET', body) {
     const page = method === 'HEAD'
     const api = url.startsWith(github)
@@ -101,7 +118,7 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       await pause(1000)
     }
     const host = new URL(url).host
-    check(!limited.has(host), 'Rate limited')
+    check(!limited.has(host), host === vllmHost ? 'Rate limited (skipped)' : 'Rate limited')
     check(--budget >= 0 && !stop.aborted, 'Check budget exhausted')
     const signal = AbortSignal.any([stop, AbortSignal.timeout(timeout)])
     const headers = {
@@ -127,6 +144,26 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       if (blocked || remaining === '0' ||
         (api && token && remaining !== null && Number(remaining) < reserve)) limited.add(host)
       if (page || !response.ok) await response.body?.cancel()
+      // One extra anonymous HEAD for this documentation host in the entire scan.
+      // Never shorten a long Retry-After or carry the old attempt's timeout into the wait.
+      if (page && host === vllmHost && status === 429 && remaining !== '0' && !retriedVllm && budget > 0) {
+        const wait = retryDelay(response.headers)
+        if (wait <= maxRetryWait && Date.now() + wait < end) {
+          retriedVllm = true
+          await pause(wait, undefined, { signal: stop })
+          limited.delete(host)
+          try {
+            return await request(url, 'HEAD')
+          } catch (error) {
+            limited.add(host)
+            throw error
+          }
+        }
+      }
+      if (blocked && host === vllmHost) {
+        const retry = retriedVllm ? ', retry used' : ''
+        throw new Problem('Rate limited (HTTP ' + status + retry + ')', status)
+      }
       if (page && status >= 300 && status < 400) return response
       if (!response.ok) throw new Problem(blocked ? 'Rate limited' : 'HTTP ' + status, status)
       return page ? response : await json(response)

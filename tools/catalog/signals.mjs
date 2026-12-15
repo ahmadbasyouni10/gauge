@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { check, github, hub, pageURL, Problem, scanBudget } from './network.mjs'
+import { check, github, hub, pageURL, Problem, scanBudget, vllmHost } from './network.mjs'
 
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value)
 export const count = (n) => Number.isSafeInteger(n) && n >= 0
@@ -17,6 +17,7 @@ function plan({ models, families, tools }) {
     'Invalid catalog lists')
   const pins = new Map()
   const pages = new Map()
+  const vllmPages = new Map()
   const weights = new Set()
   const sources = new Set()
   const toolsByRepo = new Set()
@@ -25,7 +26,9 @@ function plan({ models, families, tools }) {
     check(validList(row.links, 16), 'Missing official links')
     for (const [i, link] of row.links.entries()) {
       const url = pageURL(link?.url)
-      if (!pages.has(url)) pages.set(url, id + ' link ' + (i + 1) + ' (' + new URL(url).host + ')')
+      const host = new URL(url).host
+      const queue = host === vllmHost ? vllmPages : pages
+      if (!queue.has(url)) queue.set(url, id + ' link ' + (i + 1) + ' (' + host + ')')
     }
   }
   for (const row of families) {
@@ -59,10 +62,12 @@ function plan({ models, families, tools }) {
     if (row.repo) toolsByRepo.add(row.repo)
     links(row, row.id)
   }
-  // Each page may redirect twice. Reserve one discovery search and five candidate lookups.
-  const requests = pins.size + weights.size + sources.size + toolsByRepo.size * 2 + pages.size * 3 + 6
+  // Allow two redirects per page, one discovery search, five candidate lookups and one vLLM retry.
+  const linkCount = pages.size + vllmPages.size
+  const requests = pins.size + weights.size + sources.size + toolsByRepo.size * 2 +
+    linkCount * 3 + 6 + (vllmPages.size ? 1 : 0)
   check(requests <= scanBudget, 'Catalog exceeds the request budget')
-  return { pins, pages, weights, sources, toolsByRepo, publishers }
+  return { pins, pages, vllmPages, linkCount, weights, sources, toolsByRepo, publishers }
 }
 
 const fields = ['sha', 'private', 'disabled', 'gated', 'likes']
@@ -119,7 +124,7 @@ export async function collect(data, { request, page }) {
   const stats = {
     weights: work.weights.size, revisions: work.pins.size,
     files: Array.from(work.pins.values()).reduce((n, group) => n + group.files.length, 0),
-    verified: 0, sources: work.sources.size, tools: work.toolsByRepo.size, links: work.pages.size,
+    verified: 0, sources: work.sources.size, tools: work.toolsByRepo.size, links: work.linkCount,
   }
   async function probe(label, read, key) {
     if (key) watches[key] = { label, value: null }
@@ -219,7 +224,8 @@ export async function collect(data, { request, page }) {
     }
   }
 
+  // Only one worker visits vLLM. The other can check unrelated sites during a wait.
   const entries = work.pages.entries()
-  await Promise.all([models(), tools(), links(entries), links(entries)])
+  await Promise.all([models(), tools(), links(entries), links(work.vllmPages).then(() => links(entries))])
   return { likes, stars, stats, candidates, watches, indexed: [...work.weights], issues: issues.sort() }
 }
