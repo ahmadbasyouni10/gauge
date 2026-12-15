@@ -1,5 +1,7 @@
 const kinds = ['models', 'harnesses', 'runtimes']
 const capacity = 100
+export const supportsText = (task) =>
+  ['text-generation', 'image-text-to-text', 'text2text-generation', 'any-to-any'].includes(task)
 const idPattern = /^[\w-][\w.-]{0,95}\/[\w-][\w.-]{0,95}$/
 const hubSection =
   /^(models|datasets|spaces|collections|organizations|docs|api|papers|settings|blog|join|login)\//i

@@ -1,3 +1,5 @@
+import { supportsText } from './library.mjs'
+
 const GiB = 2 ** 30
 const runtimeAllowance = GiB
 
@@ -528,12 +530,7 @@ export function compareVariants(
       if (!cache) review.push(cacheIssue)
       if (!maxContext) review.push('Context limit unknown.')
       if (source.gated) review.push('Publisher approval may be required.')
-      if (
-        source.task &&
-        !['text-generation', 'image-text-to-text', 'text2text-generation', 'any-to-any'].includes(
-          source.task,
-        )
-      )
+      if (source.task && !supportsText(source.task))
         review.push('Check the task type.')
       if (estimate != null) {
         if (estimate > budget) blocked.push('Above resident memory budget.')

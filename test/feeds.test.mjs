@@ -61,7 +61,7 @@ test('requests anonymous, fixed-origin metadata and preserves provider order', a
     } = fn.mock.calls.at(-1)
     assert.equal(url.origin + url.pathname, 'https://huggingface.co/api/models')
     assert.equal(url.searchParams.get('filter'), 'gguf')
-    assert.equal(url.searchParams.get('pipeline_tag'), 'text-generation')
+    assert.equal(url.searchParams.has('pipeline_tag'), false)
     assert.equal(url.searchParams.get('gated'), 'false')
     assert.equal(url.searchParams.get('sort'), field)
     assert.equal(url.searchParams.get('search'), 'A+B î')
@@ -80,6 +80,18 @@ test('requests anonymous, fixed-origin metadata and preserves provider order', a
     assert.equal(result.items[0].stars, null)
     assert.equal(result.items[0].likes, 0)
   }
+})
+
+test('includes multimodal GGUF repositories that support text generation', async (t) => {
+  const tasks = ['image-text-to-text', 'any-to-any', 'text2text-generation', 'image-to-image']
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(tasks.map((pipeline_tag) => ({ ...model, id: 'org/' + pipeline_tag, pipeline_tag }))),
+  )
+  const result = await discoverFeed({ ...models, query: 'multimodal' })
+  assert.deepEqual(
+    result.items.map((i) => i.title),
+    tasks.slice(0, 3),
+  )
 })
 
 test('discards invalid IDs, gated and non-GGUF listings, bad SHAs, duplicates and wrong tasks', async (t) => {

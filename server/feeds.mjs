@@ -1,3 +1,5 @@
+import { supportsText } from '../web/library.mjs'
+
 const minute = 60_000
 const day = 24 * 60 * minute
 const pageSize = 30
@@ -27,7 +29,6 @@ function requestFor({ kind, sort = 'trending', query = '' } = {}) {
     const url = new URL('https://huggingface.co/api/models')
     url.search = new URLSearchParams({
       filter: 'gguf',
-      pipeline_tag: 'text-generation',
       gated: false,
       sort: field,
       direction: -1,
@@ -111,14 +112,14 @@ function normalize(data, { kind, query }) {
     if (models) {
       if (
         row.gated ||
-        row.pipeline_tag !== 'text-generation' ||
+        !supportsText(row.pipeline_tag) ||
         !Array.isArray(row.tags) ||
         !row.tags.includes('gguf')
       )
         continue
       if (typeof row.sha !== 'string' || !/^[0-9a-f]{40}$/i.test(row.sha)) continue
     } else if (row.archived || row.fork) continue
-    const description = models ? 'GGUF · Text generation' : clean(row.description, 220)
+    const description = models ? 'GGUF · ' + row.pipeline_tag : clean(row.description, 220)
     if (kind === 'harnesses' && !query && !describesHarness(description)) continue
     seen.add(id.toLowerCase())
     const labels = models ? row.tags : row.topics
