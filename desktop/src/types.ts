@@ -177,6 +177,7 @@ export interface Projection {
 }
 
 export interface Home {
+  coding?: import('./coding-types.js').Comparison
   projection: Projection
   machine: Machine
   choices: Choices

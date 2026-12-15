@@ -1,3 +1,5 @@
+import { attempts, coding, method } from './coding.js'
+import { editor, reconnect } from './edit.js'
 import { Xray, xrayView } from './xray.js'
 import { api } from './bridge.js'
 import type { Job, Status } from './bridge.js'
@@ -29,7 +31,7 @@ let home: Home | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
 let previousFailure: Run | undefined
-let view: 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
+let view: 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
 let light = localStorage.getItem('theme') === 'light'
@@ -42,7 +44,8 @@ const choices: Choices = {
 
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  top.innerHTML = header(light, !home || view === 'test' || view === 'chat' || view === 'unknown' || !!inspector?.profile)
+  top.innerHTML = header(light, !home || view === 'test' || view === 'chat' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
+    view === 'home' && !!home?.coding)
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
@@ -221,6 +224,12 @@ function recover() {
 async function boot() {
   if (!window.__TAURI__) return refresh()
   try {
+    const running = await api.editStatus()
+    if (running) {
+      show('edit', '')
+      reconnect(root, running, () => void refresh())
+      return
+    }
     const status = await api.status()
     if (!terminal(status)) {
       active = status.job ?? undefined
@@ -411,7 +420,7 @@ root.addEventListener('submit', async event => {
 })
 
 root.addEventListener('keydown', e => {
-  if (e.target instanceof HTMLTextAreaElement && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (view === 'chat' && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     e.target.form?.requestSubmit()
   }
@@ -466,8 +475,34 @@ document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
-  if (root.hasAttribute('aria-busy') && ['setup','history','record','xray'].includes(action ?? '')) return
+  if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit'].includes(action ?? '')) return
   switch (action) {
+    case 'coding': {
+      if (!home?.coding || (view !== 'home' && view !== 'edit')) break
+      const turn = ++epoch
+      show('loading','<p class="waiting" role="status">Checking the measured setup…</p>')
+      try {
+        const h = await api.home(choices)
+        if (turn !== epoch) break
+        home = h
+        if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
+        show('coding',coding(h.coding))
+      } catch (e) { if (turn === epoch) fail(e,true) }
+      break
+    }
+    case 'method':
+      if (view === 'coding' && home?.coding) method(home.coding)
+      break
+    case 'attempts':
+      if (view === 'coding' && home?.coding) attempts(home.coding,Number(value))
+      break
+    case 'edit':
+      if (view === 'coding' && home?.coding && !sheet.open) {
+        ++epoch
+        show('edit','')
+        editor(root,home.coding,() => void refresh())
+      }
+      break
     case 'replay': {
       const run = button.dataset.id ? home?.history.find(r => r.id === button.dataset.id) : last
       if (run) await replay(run)

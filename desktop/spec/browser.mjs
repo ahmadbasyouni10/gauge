@@ -50,6 +50,7 @@ export async function open(browser, options = {}) {
           return structuredClone({...home, choices: args.choices})
         }
         case 'rendered': return args.completed ? null : options.smoke ?? null
+        case 'edit_status': return window.pendingEdit ?? null
         case 'sample': return structuredClone(home.machine)
         case 'simulate': {
           if (!options.simulated) throw new Error('No simulation fixture')

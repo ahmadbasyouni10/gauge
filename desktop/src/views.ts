@@ -6,10 +6,11 @@ import { grades, summary } from './results.js'
 import { changes, estimate, loadWarning, sampleWarning, tests } from './prediction.js'
 import { instrument } from './instrument.js'
 
-export function header(light: boolean, busy: boolean): string {
+export function header(light: boolean, busy: boolean, coding = false): string {
   const title = light ? 'Use dark theme' : 'Use light theme'
   return `<div class="brand">${icon('gauge')}Gauge</div><nav aria-label="Tools">
-    <button class="link" data-action="history" ${busy ? 'disabled' : ''}>${icon('clock')}Test history</button>
+    ${coding ? `<button class="link" data-action="coding" ${busy ? 'disabled' : ''}>Coding</button>` : ''}
+    <button class="link" data-action="history" aria-label="Test history" ${busy ? 'disabled' : ''}>${icon('clock')}<span>Test history</span></button>
     <button class="icon-only" aria-label="${title}" title="${title}" data-action="theme">${icon(light ? 'moon' : 'sun')}</button>
   </nav>`
 }
