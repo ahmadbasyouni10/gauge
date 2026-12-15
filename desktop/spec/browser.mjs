@@ -47,7 +47,7 @@ export async function holdNextReply(page, command) {
       const result = await invoke(name, args)
       return new Promise((resolve, reject) => {
         pending.release = (value = result) => resolve(value)
-        pending.fail = reason => reject(new Error(reason))
+        pending.fail = reject
       })
     }
     return pending
@@ -65,6 +65,11 @@ export async function open(browser, options = {}) {
     viewport: {width: 1220, height: 820}, reducedMotion: options.motion || 'reduce',
     timezoneId: 'America/New_York', locale: 'en-US',
   })
+  // Start at the recorded time and advance polls only when the test asks.
+  if (options.manualClock) {
+    await page.clock.install({time:new Date(home.machine.at-60000)})
+    await page.clock.pauseAt(new Date(home.machine.at))
+  }
   page.setDefaultTimeout(4500)
   const errors = []
   const external = []

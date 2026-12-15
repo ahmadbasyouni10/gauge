@@ -56,13 +56,8 @@ test('a missing driver version can match Vulkan or Metal and a CPU setup needs n
 })
 
 async function monitor(t) {
-  const {page,action,capture,close} = await open(browser,{data:fixture()})
+  const {page,action,capture,close} = await open(browser,{data:fixture(),manualClock:true})
   t.after(close)
-  // Install the test clock before the page schedules its first sensor poll.
-  await page.clock.install()
-  await page.reload()
-  await page.locator('.decision').waitFor()
-  await page.evaluate(()=>document.fonts.ready)
   async function poll(patch) {
     await page.evaluate(change => {
       const m = window.data.machine
@@ -93,6 +88,35 @@ test('Home clears the old card and waits for a new quote before adopting the rep
   await action('test').waitFor()
   assert.equal(await page.locator('#degrees').textContent(),'93 °C')
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
+test('a failed Live refresh holds the last reading and breaks the graph on recovery', async t => {
+  const {page,action,poll,capture} = await monitor(t)
+  await action('machine').click()
+  await page.locator('[data-mode=live]').click()
+  await page.locator('.inspector[data-live=true]').waitFor()
+  await poll({temperature:61,utilization:30})
+  const status = page.locator('#monitor-status')
+  const stamp = page.locator('#basis time')
+  const last = await stamp.getAttribute('datetime')
+  const path = () => page.locator('.signal path').getAttribute('d')
+  const history = await path()
+  assert.match(history,/L/)
+  await page.evaluate(()=>window.data.machine.unavailable=true)
+  await poll({temperature:96,utilization:100})
+  assert.equal(await status.innerText(),'Readings paused. Showing the last sample.')
+  assert.equal(await stamp.getAttribute('datetime'),last)
+  assert.equal(await page.locator('#heat').innerText(),'61 °C')
+  assert.equal(await path(),history)
+  await capture('live-paused-fixture')
+  await page.evaluate(()=>window.data.machine.unavailable=false)
+  await poll({temperature:57,utilization:18})
+  assert.equal(await status.textContent(),'')
+  assert.notEqual(await stamp.getAttribute('datetime'),last)
+  assert.equal(await page.locator('#heat').innerText(),'57 °C')
+  assert.doesNotMatch(await path(),/L/)
+  await poll({temperature:55,utilization:10})
+  assert.match(await path(),/L/)
 })
 
 test('the live graph breaks at a changed card while system memory keeps updating', async t => {

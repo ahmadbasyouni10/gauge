@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
-import { fixture, open, checked } from './browser.mjs'
+import { fixture, open, checked, holdNextReply } from './browser.mjs'
 
 test('the included CPU engine has no download or X-ray action',async t => {
   const data = fixture()
@@ -227,7 +227,14 @@ test('an occupied engine folder offers a separate quote without starting work',a
       return result
     }
   })
+  const quote = await holdNextReply(page,'home')
   await action('repair-engine').press('Enter')
+  await quote.wait()
+  assert.equal(await page.locator('main [role=status]').innerText(),'Checking space for a separate engine…')
+  assert.equal(await action('test').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await capture('engine-checking-fixture')
+  await quote.release()
   await action('test').waitFor()
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
   assert.match(await page.locator('.reason').innerText(),/separate copy.*missed an answer/)
