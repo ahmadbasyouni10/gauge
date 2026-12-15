@@ -88,6 +88,7 @@
   background: var(--frame); color: var(--ink); border: 1px solid var(--line);
   border-radius: var(--small); padding: 0 12px; min-height: 44px; font: inherit; width: 100%;
 }
+.rig-pick select { text-overflow: ellipsis }
 .rig-pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .rig-preview { margin-top: 16px }
 .rig-preview textarea {

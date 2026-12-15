@@ -4,6 +4,7 @@ import { sources } from './explore-detail.js'
 import { duration, esc, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
+import { matchesFile } from './matching.js'
 import { isChat, question, tests } from './prediction.js'
 import type { Level, Run } from './types.js'
 
@@ -92,9 +93,9 @@ function groups(data: Index, items: Observation[]) {
 }
 
 function candidates(data: Index, history: Run[]) {
-  return history.filter(r=>r.id.startsWith('local-') && r.hasTrace && r.checkLevel &&
-    r.verdict && r.verdict.grade!=='ungraded' &&
-    data.rows.some(({setup:{model}})=>model.files.map(f=>f.sha256).join('.')===r.identity))
+  return history.filter((r): r is Run & {checkLevel:Level} =>
+    r.id.startsWith('local-') && r.hasTrace === true && !!r.checkLevel && !!r.verdict && r.verdict.grade!=='ungraded' &&
+    data.rows.some(row=>matchesFile(r,row.setup.model)))
 }
 
 export function rigView(data: Index, history: Run[]) {
@@ -206,7 +207,7 @@ export function previewSheet(data: Index, history: Run[], dialog: HTMLDialogElem
   const runs = candidates(data,history)
   if (!runs.length) return
   sheet('Preview my result',`<label class="rig-pick">Completed test
-    <select>${runs.map((r,i)=>`<option value="${i}">${i+1} · ${esc(r.title)} · ${esc(r.quant)}</option>`).join('')}</select></label>
+    <select>${runs.map((r,i)=>`<option value="${i}">${tests[r.checkLevel].title} · ${esc(r.title)} · ${esc(r.quant)} · ${time(r.at)}</option>`).join('')}</select></label>
     <div class="rig-preview"></div>`)
   const select = dialog.querySelector('select')!
   const area = dialog.querySelector<HTMLElement>('.rig-preview')!

@@ -90,7 +90,7 @@ function alternatives(data: Index, row: Entry) {
       const a = trialFor(r,level)
       const writing = a ? ` · ${rate(a.decode)} tokens/s` : ''
       const task = check && a?.checkLevel && isChat(a.checkLevel) && a.checks.find(c => c.name === check)
-      const result = task ? `${task.name} ${task.passed?'passed':'failed'}` : a && totals(a)
+      const result = task ? `${question(task.name)} ${task.passed?'passed':'failed'}` : a && totals(a)
       const summary = a?.checkLevel && a.verdict ? `${task?'One chat question · ':''}${tests[a.checkLevel].title} · ${result} · ${time(a.at,true)}`
         : check ? `No matching ${tests[level].title} result` : 'No matching answer checks'
       return `<button data-index="model" data-id="${esc(m.id)}" aria-pressed="${r===row}">
@@ -129,7 +129,7 @@ export function fileSheet(data: Index, row: Entry) {
       <p>${esc(focused.verdict.reason === 'failed' ? summary(focused) : totals(focused)+'.')}
         It wrote ${focused.verdict.reason === 'verySlow' ? 'only ' : ''}<span class="file-measure">${rate(focused.decode)} tokens/s.</span></p>` :
     !check ? chatQuestions(data,row) : single ? single :
-    skipped(row,level) ? `<p>${depth} chat stopped early. “${esc(check)}” was never asked.</p>` :
+    skipped(row,level) ? `<p>${depth} chat stopped early. “${esc(question(check))}” was never asked.</p>` :
     `<p>No ${test.title} result for these settings.</p>`
   const lead = failed ? `${outcome(depth+' chat',failed)}
     <p>${esc(failed.verdict?.reason==='verySlow' ? `This file wrote only ${rate(failed.decode)} tokens/s.` : summary(failed))}</p>`

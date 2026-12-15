@@ -134,6 +134,8 @@ async function share(t) {
 
 test('copy uses the exact preview and an explicit click opens only the blank issue',async t=>{
   const {page,calls,button,dialog,capture,messages,finish,field} = await share(t)
+  const first = dialog.locator('select option').first()
+  assert.match(await first.textContent(),/^Deep · Qwen3\.5 4B · Q4_K_M · 15 Dec 2026 · 01:25$/)
   await capture('rigs-loading-fixture')
   await finish(0,{payload:messages[0],flag:null,duplicate:false})
   assert.equal(await field.inputValue(),messages[0])
