@@ -100,11 +100,12 @@ export function instrumentPaths(excerpt) {
     },
     {
       id: 'screen', title: 'Draw the same surface two ways',
-      what: 'The TypeScript solver computes the heights. WebGL2 receives those values, heat, the existing level and fan angle. A shader draws the copper and refracts the chassis behind it.',
-      snippet: excerpt('desktop/src/copper.ts', 'values.set(surface)', 'gl.drawArrays('),
+      what: 'The TypeScript solver computes the heights. WebGL2 receives two heights for each column, plus heat and fan angle. A shader draws the copper and refracts the chassis behind it.',
+      snippet: excerpt('desktop/src/copper.ts', 'for (let i = 0; i < surface.length; i++)', 'gl.drawArrays('),
       note: 'If WebGL2 is unavailable or the context is lost, a 2D canvas draws the same heights. Reduced motion shows the resting level without slosh or spinning fans.',
       why: 'One source of heights keeps the memory reading independent of graphics support. A shader needs no access to the runtime or its model weights.',
       deeper: {label:'Check the two drawing paths', sections: [
+        {text:'The darker liquid represents the original allocation. When the surface tips, the boundary moves too. Without this correction a sudden reversal could show over 5 GiB for a model allocation of 0.375 GiB.', snippet:excerpt(solver,'baseline(fraction: number)', 'return seam')},
         {text:'Both renderers receive the same solved levels.', snippet:excerpt(meter, 'if (this.renderer) this.renderer.draw', 2)},
         {text:'A lost WebGL context leaves a canvas that cannot switch to 2D. Replace only the canvas and keep the simulation.', snippet:excerpt(meter, 'const next = this.canvas.cloneNode', "this.plain = this.canvas.getContext('2d')")}
       ]},

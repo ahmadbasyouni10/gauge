@@ -325,9 +325,21 @@ export function manual(excerpt, example) {
       snippet: runtime.snippet,
       why: runtime.why,
       note: 'The recording ends here. The model stays loaded for the answer checks.',
-      deeper: {label: 'Where replay ends', sections: [{
+      deeper: {label: 'When the reply ends and how much energy it took', sections: [{
+        text: 'The HTTP worker stamps the end as soon as it parses the final marker. The window can still be processing a queue of progress updates. That last wait does not extend writing time.',
+        snippet: excerpt('native/runner/src/stream.rs', 'let mut arrivals = arrivals.map', 'tokens: times.tokens')
+      },{
         text: 'The final sample uses whole-machine counters. Finishing the recording consumes the arrival times before the first answer check.',
         snippet: excerpt(session, 'let after = gauge_sensors::sample(root)', '.and_then(|(r, times)|')
+      },{
+        text: 'When supported, NVIDIA reports a cumulative energy counter. Gauge checks one consistent device, takes the difference across the request and discards the raw counters. Delays, a counter reset, a missing sample or an unconfirmed GPU split can suppress the result.',
+        snippet: excerpt('native/src/trace/energy.rs', 'let energy = Self {', 'then_some(energy)')
+      },{
+        text: 'Separate RTX 3060 run, 15 December 2026 UTC. One Qwen3.5 9B reply took 2,550 ms and the counter rose by 403,159 millijoules. Divide by 3,600 and by 128 to get about 0.87 Wh per 1,000 output tokens. The sample includes reading 45 input tokens and other work on that GPU. A short reading can miss a counter update.',
+        snippet: excerpt('desktop/src/playback.ts', 'const wh = t.energy.mj', 'measured: t.energy.mj')
+      },{
+        text: 'These four tests used one prompt and two files in reverse order. The numbers are counter differences for a 128-token writing sample. They never affect the verdict.',
+        snippet: excerpt('docs/research/energy.json', '"mj": 403159', 1)
       }]}
     },
     {
@@ -443,7 +455,11 @@ export function manual(excerpt, example) {
       what: 'Follow one temperature from the graphics card to the desktop. This path uses NVML, NVIDIA’s management library.',
       why: 'The driver reports degrees Celsius. A missing sensor gives None. A stale reading would obscure the failure.',
       snippet: thermal,
-      note: 'The Rust call converts a successful reading to a number. An error takes the empty branch.'
+      note: 'The Rust call converts a successful reading to a number. An error takes the empty branch.',
+      deeper: {label:'Why a hot GPU can still be running at full speed',sections:[
+        {text:'The temperature alone cannot tell us whether the GPU slowed down. Look for active heat-related events that this device reports as supported. A power limit alone does not count.',snippet:excerpt('native/sensors/src/nvidia.rs','fn thermal_slowdowns(','(observed(hw), observed(sw))')},
+        {text:'Either thermal event can confirm a slowdown. To report a negative sample Gauge needs both to be supported and inactive. A brief event could occur between samples.',snippet:excerpt('native/src/trace/energy.rs','pub(super) fn thermal_slowdown',7)}
+      ]}
     },
     {
       id: hardware.id, title: 'Check the unit and range',

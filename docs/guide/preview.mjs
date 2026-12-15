@@ -378,6 +378,9 @@ async function inspect(width, height, thorough) {
         if (flow==='edit' && index===count-1) assert.match(await panel.innerText(),/line\.textContent/)
         if (await panel.locator('.method').count()) {
           await panel.locator('summary').click()
+          if (flow==='test' && index===13) {
+            assert.match(await panel.innerText(),/finished: Instant::now\(\)[\s\S]*403,159 millijoules[\s\S]*"mj": 403159/)
+          }
           if (flow==='test' && index===18) {
             assert.match(await panel.innerText(),/MIN_RATE.*FAST_RATE.*FIRST_MS.*FirstUnknown/s)
           }
