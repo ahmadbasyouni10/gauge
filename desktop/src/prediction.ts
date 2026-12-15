@@ -1,5 +1,23 @@
-import { gib, memorySize, number, time } from './format.js'
-import type { Home, Run, Setup } from './types.js'
+import { findGpu, gib, memorySize, number, time } from './format.js'
+import type { Home, Machine, Run, Setup } from './types.js'
+
+// The planner owns the budget. A later sample can withdraw this exact offer
+// when the promised space is gone. Only a fresh plan can make another offer.
+export function revisedBlock(h: Home, m: Machine): string | null {
+  const s = h.setup
+  if (s.blocked || h.machine.busy || m.unavailable) return null
+  if (m.busy) return 'busy'
+  if (m.ramAvailable == null || m.ramAvailable > m.ramTotal) return 'memoryUnknown'
+  if (s.ramNeeded + s.reserveRam > m.ramAvailable) return 'memory'
+  if (s.gpu) {
+    const adapter = findGpu(m,s)
+    if (!adapter || (s.gpuNeeded && adapter.free == null)) return 'gpuUnknown'
+    if (s.gpuNeeded + s.reserveGpu > (adapter.free ?? 0)) return 'gpu'
+  }
+  if (m.diskAvailable == null) return s.modelBytes || s.runtimeBytes ? 'diskUnknown' : null
+  if (s.diskNeeded > m.diskAvailable) return 'disk'
+  return null
+}
 
 export function sampleWarning(r: Run): string | null {
   if (r.method !== 'llama-server · writing v1') return null

@@ -36,7 +36,7 @@
 .breakdown { display: grid; grid-template-columns: repeat(auto-fit,minmax(10ch,1fr)); max-width: 480px; gap: 12px 16px; margin: 12px 0 0; font-size: 13px }
 .breakdown > div { padding: 0; display: grid; gap: 0; border: 0 }
 .breakdown dd { text-align: left; max-width: none; color: var(--soft); white-space: nowrap }
-.explain, .forecast p, .no-split p, .method, #monitor-status { font-size: 13px; color: var(--muted) }
+.explain, .forecast p, .no-split p, .method { font-size: 13px; color: var(--muted) }
 .explain { max-width: none; min-height: 20px }
 .controls { display: grid; grid-template-columns: 1fr minmax(0, 2.6fr) 1fr; gap: 32px; padding-top: 12px; align-items: center }
 .split, .no-split { grid-area: 1 / 2; min-width: 0 }
@@ -73,7 +73,10 @@
 .method { margin-top: 4px }
 .method summary { width: fit-content; font-size: 13px; font-weight: 440 }
 .method p { margin-bottom: 8px; max-width: 80ch }
-#monitor-status:not(:empty) { margin-top: 8px; color: var(--fault) }
+#monitor-status:empty { display: none }
+#monitor-status:not(:empty) { color: var(--fault); text-align: right; margin-left: auto }
+#monitor-status[data-checking] { color: var(--soft) }
+#monitor-status[data-checking] + #basis { display: none }
 .telemetry { gap: 32px; margin-top: 24px; flex-wrap: wrap }
 .telemetry[hidden], [hidden] { display: none !important }
 .telemetry .no-telemetry { font-size: 14px; color: var(--muted); max-width: none }

@@ -26,7 +26,7 @@ test('one answer from local readings before questions, with the right prior evid
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'record')
   await action('history').click()
   await capture('history')
-  await page.locator('dialog [data-index="2"]').click()
+  await page.locator('dialog .history [data-action="record"]').nth(2).click()
   assert.match(await dialog.innerText(), /cache format/)
   assert.match(await dialog.innerText(), /unknown conversation limit/)
   assert.match(await dialog.innerText(), /52\.4 tokens\/s/)

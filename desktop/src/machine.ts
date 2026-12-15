@@ -69,7 +69,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
         <button data-mode="preview" aria-pressed="${!live}">With model</button>
       </div>
     </div>
-    <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated placement'}<span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
+    <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated placement'}<span id="monitor-status" role="status"></span><span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
     ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
     ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda') : `<div class="controls">
       ${slider(h)}
@@ -81,7 +81,6 @@ export function machineView(h: Home, live: boolean, profile = '') {
     <details class="method"><summary>How this estimate works</summary>
       <p id="memory-observed" hidden></p><p id="method"></p><p id="speed-method"></p>
     </details>`}
-    <p id="monitor-status" role="status"></p>
   </section>`
 }
 
@@ -108,19 +107,27 @@ export class Inspector {
     this.range = host.querySelector<HTMLInputElement>('#layers')
     const select = host.querySelector<HTMLSelectElement>('#preview-file')
     const button = host.querySelector<HTMLButtonElement>('#apply')
+    const auto = host.querySelector<HTMLButtonElement>('#auto')
     let manual = h.choices.layers != null
+    let pending = false
     const load = async (id: string | null, mode: boolean, focus: string) => {
       const turn = ++this.request
+      pending = true
+      this.status.dataset.checking = 'true'
+      if (auto) auto.disabled = true
       this.status.textContent = 'Checking memory…'
       if (this.range) this.range.disabled = true
       if (button) button.disabled = true
       try {
-        const inputs = {...h.choices, selected:id, layers:id === h.choices.selected ? h.choices.layers : null}
+        const inputs = {...h.choices, selected:id, layers:id === h.setup.model.id && manual ? this.current : null}
         const next = await (this.profile ? api.simulate(this.profile,inputs) : api.home(inputs))
         if (turn === this.request) swap(next, mode, focus)
       } catch {
         if (turn !== this.request) return
-        this.status.textContent = 'Readings stopped. Try again or go back to Home.'
+        pending = false
+        delete this.status.dataset.checking
+        if (auto) auto.disabled = false
+        this.status.textContent = 'Update failed. Previous setup shown.'
         if (select) select.value = h.setup.model.id
         if (this.range) this.range.disabled = false
         if (!this.live) this.draw(false)
@@ -129,7 +136,7 @@ export class Inspector {
     for (const mode of host.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
       mode.addEventListener('click', () => {
         const next = mode.dataset.mode === 'live'
-        if (next !== live) void load(h.choices.selected, next, `[data-mode="${mode.dataset.mode}"]`)
+        if (next !== live) void load(select?.value ?? h.setup.model.id, next, `[data-mode="${mode.dataset.mode}"]`)
       }, options)
     }
     if (live) {
@@ -138,23 +145,26 @@ export class Inspector {
     } else {
       select?.addEventListener('change', () => void load(select.value, false, '#preview-file'), options)
       this.range?.addEventListener('input', () => {
+        if (pending) return
         manual = true
         this.draw(true)
       }, options)
-      host.querySelector('#auto')?.addEventListener('click', () => {
-        if (!this.range) return
+      auto?.addEventListener('click', () => {
+        if (!this.range || pending) return
         manual = false
         this.range.value = String(h.projection.auto)
         this.draw(true)
       }, options)
-      button?.addEventListener('click', () => apply(manual ? this.current : null), options)
+      button?.addEventListener('click', () => {
+        if (!pending && !button.disabled) apply(manual ? this.current : null)
+      }, options)
       this.draw(false)
     }
   }
 
   private draw(drag: boolean) {
     const h = this.h
-    const n = this.range?.valueAsNumber ?? h.projection.auto
+    const n = this.range?.valueAsNumber ?? (h.machine.unified ? h.setup.layers : h.projection.auto)
     const p = h.projection.points[n]!
     const max = h.projection.points.length-1
     const {ram,gpu} = memory(h,p)
@@ -176,7 +186,7 @@ export class Inspector {
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
     const fit = h.projection.points.some(point => !point.blocked)
     note.textContent = p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
-      : p.blocked ? !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
+      : p.blocked ? !this.range ? 'Close apps or choose a smaller file.' : !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
       ? 'Move toward the processor.' : 'Move toward the GPU.'
       : speed ? `${speed.measured ? 'Measured' : 'Estimated'} · ${time(speed.when, true)}`
         : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.' : 'Test this split to measure it.'
@@ -203,12 +213,16 @@ export class Inspector {
     this.gpu?.read(gpu ?? {used:null,total:null})
     const device = displayGpu(h)
     if (device) this.signal?.sample({...device, ms:machine.at})
-    else this.signal?.plot([])
+    else {
+      this.signal?.interrupt()
+      this.signal?.plot([])
+    }
     if (!this.profile) this.host.querySelector('#basis')!.innerHTML = stamp(machine.at)
-    this.status.textContent = ''
+    if (!this.status.dataset.checking) this.status.textContent = ''
   }
 
   stale() {
+    this.signal?.interrupt()
     this.status.textContent = 'Readings paused. Showing the last sample.'
     this.gpu?.meter.pause(true)
     this.ram.meter.pause(true)

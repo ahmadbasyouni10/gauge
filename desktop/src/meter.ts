@@ -175,7 +175,7 @@ export class Meter {
 
   private accessibility = () => {
     this.vessel.tune({reduced: this.motion.matches})
-    this.bubbles = []
+    this.clearSpray()
     this.paint(0)
     this.animate()
   }
@@ -187,7 +187,16 @@ export class Meter {
 
   tune(tuning: Tuning) { this.vessel.tune(tuning) }
 
+  private clearSpray() {
+    this.emission = 0
+    this.bubbles.length = 0
+    const ctx = this.spray
+    if (ctx && this.drawnSpray) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+    this.drawnSpray = false
+  }
+
   pause(value: boolean) {
+    if (this.paused === value) return
     this.paused = value
     this.last = 0
     this.animate()
@@ -197,13 +206,13 @@ export class Meter {
     const {used, total, sensor, add, reserve = 0} = reading
     const fraction = ratio(used, total)
     this.heat = warmth(sensor)
+    if (this.paused || !this.heat || fraction === null) this.clearSpray()
     this.fan = sensor?.fan == null || !this.rotor.length ? 0 : clamp(sensor.fan/100)
     this.element.dataset.warm = String(this.heat > .4)
     this.element.dataset.fan = String(sensor?.fan ?? '')
     this.chamber.setAttribute('visibility', fraction === null ? 'hidden' : 'visible')
     if (fraction === null || total == null) {
       this.valid = false
-      this.bubbles = []
       this.vessel.reset(0)
       this.animate()
       return

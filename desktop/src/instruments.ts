@@ -106,7 +106,10 @@ export class Signal {
   private samples: Telemetry[] = []
   constructor(private element: HTMLElement, private simulated = false) {}
 
+  interrupt() { this.samples = [] }
+
   sample(sample: Telemetry) {
+    if (this.samples.length && sample.ms <= this.samples.at(-1)!.ms) this.interrupt()
     this.samples.push(sample)
     this.samples = this.samples.filter(r => r.ms > sample.ms-60000).slice(-64)
     this.plot(this.samples)

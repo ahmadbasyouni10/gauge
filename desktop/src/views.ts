@@ -36,8 +36,7 @@ function preferences(h: Home): string {
 function evidence(r: Run | null, h: Home): string {
   if (!r) return `<div class="unmeasured"><h2>What the test does</h2>
     <p>Gauge checks the files, loads the model and times a short reply. It frees the memory afterward.</p></div>`
-  const ix = h.history.findIndex(v => v.id === r.id)
-  return `<button class="evidence" data-action="record" data-index="${ix}">
+  return `<button class="evidence" data-action="record" data-id="${esc(r.id)}">
     <span>${changes(h.setup, r).length ? 'Same file, different settings' : 'Last speed test'} · ${time(r.at, true)}</span>
     <strong>${number(r.decode)} tokens/s</strong>
     <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
@@ -54,7 +53,7 @@ export function recommendation(h: Home): string {
   const cost = download
     ? `${transfer(s)}<br>${estimate(s).short} for the test after download`
     : `${transfer(s)} · ${estimate(s).short} for the test`
-  const title = error && s.blocked ? 'No safe fit' : s.failedChecks ? 'Failed a check' : h.choices.selected ? 'Your selection' : 'Recommended for chat'
+  const title = s.blocked === 'busy' ? 'Computer busy' : error && s.blocked ? 'Setup unavailable' : s.failedChecks ? 'Failed a check' : h.choices.selected ? 'Your selection' : 'Recommended for chat'
   return `<section class="hero">
     <article class="decision">
       <p class="kicker">${title}</p>

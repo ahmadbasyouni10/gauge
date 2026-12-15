@@ -24,8 +24,12 @@ const foreground = () => document.visibilityState === 'visible' && document.hasF
 
 export async function measureDisplay(root: HTMLElement) {
   root.querySelector<HTMLButtonElement>('button[data-action="machine"]')!.click()
-  root.querySelector<HTMLButtonElement>('button[data-mode="live"][aria-pressed="false"]')?.click()
   const deadline = performance.now() + 10000
+  while (!root.querySelector('.inspector')) {
+    if (performance.now() > deadline) throw new Error('The memory preview did not open.')
+    await wait(50)
+  }
+  root.querySelector<HTMLButtonElement>('button[data-mode="live"][aria-pressed="false"]')?.click()
   const live = () => root.querySelector<HTMLElement>('.inspector[data-live="true"][data-simulated="false"]')
   while (!live() || !foreground()) {
     if (performance.now() > deadline) throw new Error('Live view did not open in the foreground.')

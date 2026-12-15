@@ -1,6 +1,6 @@
 import { changes, estimate, memoryObservation, sampleWarning } from './prediction.js'
 import { icon } from './icons.js'
-import { device, duration, esc, number, size, time, writing } from './format.js'
+import { blocked, device, duration, esc, number, size, time, writing } from './format.js'
 import type { Home, Run } from './types.js'
 
 export function sheet(title: string, body: string) {
@@ -27,7 +27,7 @@ export function details(h: Home) {
     : s.gpu && s.layers ? `${s.layers} of ${model.layers} transformer blocks go on the graphics card. The rest use your processor.`
       : 'Your processor will run the model using system memory.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
-    <p>${esc(explanation)} Gauge leaves room for your system and checks again before starting.</p>
+    <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
     ${rows([
       ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
       ['Runtime', 'llama.cpp · ' + s.runtimeId], ['Chat', 'Built into Gauge'],
@@ -40,7 +40,7 @@ export function details(h: Home) {
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
       [h.machine.unified ? 'Shared memory' : 'System memory for processing', size(s.ramNeeded)],
-      ...(s.loadingRam ? [['If the file stays in memory', size(s.loadingRam)+' total']] as [string,string][] : []),
+      ...(s.loadingRam ? [['System memory with file cached', size(s.loadingRam)+' total']] as [string,string][] : []),
       ['Free disk needed', size(s.diskNeeded)], ['Download', transfer ? size(transfer) : 'None'],
     ])}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
@@ -60,7 +60,7 @@ export function details(h: Home) {
 
 export function history(h: Home) {
   const results = h.history.length ? `<p>Completed tests saved here. Open a row to check its hardware, file, settings and date.</p>
-    <div class="history">${h.history.map((r, i) => `<button data-action="record" data-index="${i}">
+    <div class="history">${h.history.map(r => `<button data-action="record" data-id="${esc(r.id)}">
       <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${number(r.depth)} prior tokens</small></span>
       <strong>${number(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`
     : '<h3>Nothing on the stove.</h3><p>Your first completed test will appear here. Results stay on this computer.</p>'
@@ -81,7 +81,7 @@ export function record(r: Run, comparison?: Home) {
       ['Writing', number(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
-      ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), ['GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
+      ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU temperature at finish' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
     ])}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
     <h3>Correctness</h3>

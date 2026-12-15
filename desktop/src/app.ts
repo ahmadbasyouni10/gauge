@@ -7,6 +7,7 @@ import { Tuner, tuningPanel } from './tuning.js'
 import { Playback, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
+import { revisedBlock } from './prediction.js'
 import { details, history, record } from './panels.js'
 import type { Choices, Home, Priority, Run } from './types.js'
 import { chat, disconnected, header, notice, recommendation, result, working } from './views.js'
@@ -24,6 +25,7 @@ let playback: Playback | undefined
 let inspector: Inspector | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
+let detailOffer: Home | undefined
 let last: Run | null = null
 let view: 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
@@ -66,10 +68,14 @@ function fail(error: unknown, retry = false) {
 
 async function refresh(restoreFocus?: string) {
   const turn = ++epoch
+  if (inspector) show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   root.setAttribute('aria-busy', 'true')
+  if (sheet.open) sheet.close()
+  for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence')) el.disabled = true
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
+    if (sheet.open) sheet.close()
     home = h
     show('home', recommendation(h), !restoreFocus && turn !== 1, !!restoreFocus)
     panel = instrumentPanel()
@@ -138,7 +144,7 @@ function motionPanel() {
     }
   }, () => {
     closePanel()
-    if (inspector?.profile && home) inspect(home)
+    if (inspector?.profile && home) void openInspector(home)
     else root.querySelector<HTMLElement>('#layers, [data-mode][aria-pressed="true"]')?.focus({preventScroll:true})
   })
   tuning.querySelector('select')!.focus({preventScroll:true})
@@ -152,6 +158,19 @@ document.addEventListener('keydown', event => {
   if (tuner) tuning.querySelector<HTMLButtonElement>('[data-close]')!.click()
   else motionPanel()
 })
+
+async function openInspector(h: Home) {
+  const turn = ++epoch
+  show('loading', '<p class="waiting" role="status">Checking memory…</p>')
+  try {
+    // Home samples the driver without recalculating all possible placements.
+    // Take a fresh, fixed baseline for the file the person chose to inspect.
+    const quote = await api.home({...h.choices, selected:h.setup.model.id})
+    if (turn === epoch) inspect(quote)
+  } catch (e) {
+    if (turn === epoch) fail(e, true)
+  }
+}
 
 function inspect(h: Home, live = false, focus = '', profile = '') {
   ++epoch
@@ -234,12 +253,22 @@ async function monitor() {
       if (current === inspector) current.stale()
     }
   }
-  if (home && view === 'home' && !document.hidden && !sheet.open) {
+  if (home && view === 'home' && !document.hidden && !sheet.open && !root.hasAttribute('aria-busy')) {
     const snapshot = home
     try {
       const machine = await api.sample()
-      if (view === 'home' && home === snapshot) {
+      if (view === 'home' && home === snapshot && !root.hasAttribute('aria-busy') && !sheet.open) {
         if (machine.unavailable) throw new Error('Sensor paused')
+        const changed = revisedBlock(snapshot, machine)
+        if (changed) {
+          // Withdraw an outdated offer without switching to a different file.
+          const focus = root.querySelector('.decision')?.contains(document.activeElement)
+          home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
+          show('home', recommendation(home), false, true)
+          panel = instrumentPanel()
+          announce.textContent = root.querySelector('.reason')!.textContent
+          if (focus) root.querySelector<HTMLElement>('.decision .primary')?.focus({preventScroll:true})
+        }
         panel?.pause(false)
         panel?.readings(machine,snapshot.setup)
       }
@@ -265,6 +294,7 @@ async function monitor() {
 const initial: Status = {stage: 'preflight', fraction: null, output: '', run: null, error: null}
 async function start(job: Job) {
   if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return
+  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return
   const turn = ++epoch
   active = job
   displayed = initial.stage
@@ -379,7 +409,13 @@ root.addEventListener('keydown', e => {
   }
 })
 
+function showDetails(h: Home) {
+  detailOffer = h
+  details(h)
+}
+
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
+  const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
   button.disabled = true
   status.textContent = 'Choose a folder…'
@@ -394,6 +430,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     status.textContent = feedback
     if (added > 0 && home) {
       const updated = await api.home(choices)
+      if (epoch !== turn || root.hasAttribute('aria-busy')) return
       if (view === 'home') {
         home = updated
         panel?.dispose()
@@ -405,7 +442,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       }
       if (sheet.open && sheet.contains(button)) {
         if (source === 'results') history(home)
-        else details(home)
+        else showDetails(home)
         sheet.querySelector<HTMLElement>('.folder-status')!.textContent = feedback
         sheet.querySelector<HTMLElement>(`[data-action="${source}"]`)?.focus()
       }
@@ -420,7 +457,8 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
 document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
-  const { action, value, index } = button.dataset
+  const { action, value, id } = button.dataset
+  if (root.hasAttribute('aria-busy') && ['setup','history','record','xray'].includes(action ?? '')) return
   switch (action) {
     case 'replay': {
       const run = button.dataset.id ? home?.history.find(r => r.id === button.dataset.id) : last
@@ -431,7 +469,7 @@ document.addEventListener('click', async event => {
       if (last) show('result',result(last))
       break
     case 'machine':
-      if (home && view === 'home') inspect(home)
+      if (home && view === 'home' && !root.hasAttribute('aria-busy')) await openInspector(home)
       break
     case 'reset':
       choices.selected = choices.layers = null
@@ -445,10 +483,10 @@ document.addEventListener('click', async event => {
       break
     case 'close': sheet.close(); break
     case 'history': if (home) history(home); break
-    case 'setup': if (home) details(home); break
+    case 'setup': if (home) showDetails(home); break
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
-      const run = index === undefined ? last : home?.history[Number(index)]
+      const run = id === undefined ? last : home?.history.find(r => r.id === id)
       if (run) record(run, run.identity === home?.setup.last?.identity ? home : undefined)
       break
     }

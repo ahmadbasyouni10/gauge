@@ -53,7 +53,7 @@ export function replayView(r: Run, t: Trace, fromResult: boolean) {
     <div class="toolbar"><div>
       <button class="link" data-action="${fromResult ? 'result' : 'home'}">${icon('back')}${fromResult ? 'Result' : 'Home'}</button>
       <h1>${esc(r.title)} <small>Replay</small></h1>
-    </div><span class="note">Recorded ${time(t.startedAt)}</span></div>
+    </div><span class="note">Starts at model load · ${time(t.startedAt)}</span></div>
     <div class="sequence">
       <div class="track-controls">
         <button type="button" id="play" class="primary"></button>
