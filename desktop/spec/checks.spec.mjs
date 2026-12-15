@@ -129,3 +129,91 @@ test('Home preserves the decisive deeper failure alongside a newer short pass', 
   await page.getByText('Deep answer checks').waitFor()
   await close()
 })
+
+test('a speed run cannot hide a chat pass or make Quick count as Deep', async () => {
+  const data = fixture()
+  const proof = checked()
+  proof.at -= 60000
+  data.history.unshift(proof)
+  data.setup.checkRunId = proof.id
+  const {page,action,capture,close} = await open(browser,{data})
+  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'chat')
+  assert.match(await page.locator('.evidence').innerText(),/All 3 Quick checks passed/)
+  assert.equal(await action('record').getAttribute('data-id'),proof.id)
+  await capture('pass-before-speed')
+  await action('levels').click()
+  await page.locator('.depth[data-value="deep"]').click()
+  await page.locator('[data-action="levels"]:focus').waitFor()
+  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'test')
+  await close()
+})
+
+test('Home uses a newer full retest even if a past failure has the same open apps', async () => {
+  const data = fixture()
+  const proof = checked('cooking','deep')
+  proof.apps = ['another app']
+  const older = checked('cooked','standard')
+  older.at -= 2000
+  data.setup.last = older
+  data.setup.checkRunId = proof.id
+  data.history = [proof,older]
+  const {page,action,capture,close} = await open(browser,{data})
+  const evidence = await page.locator('.evidence').innerText()
+  assert.match(evidence,/Different apps open/)
+  assert.match(evidence,/All 6 Deep checks passed/)
+  assert.doesNotMatch(evidence,/Cooked/)
+  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'chat')
+  await capture('corrected-deep')
+  await action('record').click()
+  await page.getByText('Deep answer checks').waitFor()
+  await close()
+})
+
+test('rounding cannot put a reading on the wrong side of a verdict threshold', async () => {
+  const data = fixture()
+  const slow = checked('simmering')
+  slow.decode = 14.998
+  const late = {...slow,id:'late',decode:15,firstMs:2001,verdict:{...slow.verdict,reason:'late'}}
+  const tooSlow = {...slow,id:'slow',decode:2.999,verdict:{...slow.verdict,grade:'cooked',reason:'verySlow'}}
+  data.history = [slow,late,tooSlow]
+  data.setup.last = slow
+  data.setup.checkRunId = slow.id
+  const {page,action,capture,close} = await open(browser,{data})
+  assert.match(await page.locator('.evidence').innerText(),/Simmering · under 15 tokens\/s/)
+  await action('history').click()
+  await page.setViewportSize({width:320,height:640})
+  await capture('thresholds')
+  assert.match(await page.locator('.history').innerText(),/under 3/)
+  await page.locator('.history [data-id="late"]').click()
+  await page.getByText('2,001 ms',{exact:true}).waitFor()
+  await close()
+})
+
+test('a cut-off chat reply keeps its text and lets the user continue', async () => {
+  const {page,action,capture,close} = await open(browser)
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.waitFor()
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke = async (name, args) => {
+      const response = await invoke(name,args)
+      if (name === 'send' && args.text === 'long') window.stage = {stage:'reply',output:'Part one'}
+      return response
+    }
+  })
+  await field.fill('long')
+  await page.keyboard.press('Enter')
+  await page.getByText('Part one',{exact:true}).waitFor()
+  await page.evaluate(() => { window.stage = {stage:'ready', output:'Part one ended', truncated:true} })
+  await page.getByText(/reply reached its limit/).waitFor()
+  await page.getByText('Part one ended',{exact:true}).waitFor()
+  await capture('cut-off-chat')
+  await field.fill('continue')
+  await page.keyboard.press('Enter')
+  await page.locator('#messages > :last-child').filter({hasText:'continue'}).waitFor()
+  assert.equal(await page.getByText(/reply reached its limit/).count(),1)
+  await action('cancel').click()
+  await action('test').waitFor()
+  await close()
+})

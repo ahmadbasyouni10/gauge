@@ -1,5 +1,5 @@
 import type { Grade, Run } from './types.js'
-import { duration, esc, number, time, writing } from './format.js'
+import { duration, esc, rate, time, writing } from './format.js'
 import { tests, sampleWarning } from './prediction.js'
 import { icon } from './icons.js'
 
@@ -67,9 +67,9 @@ export function result(r: Run, previousFailure?: Run): string {
     (verdict.grade === 'cooking' || verdict.grade === 'simmering') ? previousFailure : undefined
   const negative = verdict?.grade === 'cooked' || !!unresolved
   const speedOnly = !r.checks.length && !r.checkLevel
-  const title = speedOnly ? number(r.decode) + ' tokens/s' : grades[verdict?.grade ?? 'ungraded']
+  const title = speedOnly ? rate(r.decode) + ' tokens/s' : grades[verdict?.grade ?? 'ungraded']
   const label = r.checkLevel ? tests[r.checkLevel].title + ' chat test' : 'Writing speed'
-  const reply = number(r.decode) + ' tokens/s'
+  const reply = rate(r.decode) + ' tokens/s'
   return `<section class="result">
     <button class="link" data-action="home">${icon('back')}Home</button>
     <div class="result-body">

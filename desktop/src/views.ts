@@ -1,6 +1,6 @@
-import type { Home } from './types.js'
+import type { Home, Run } from './types.js'
 import type { Status } from './bridge.js'
-import { blocked, esc, number, reason, time, transfer, writing } from './format.js'
+import { blocked, esc, rate, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { grades, summary } from './results.js'
 import { changes, estimate, loadWarning, sampleWarning, tests } from './prediction.js'
@@ -35,17 +35,24 @@ function preferences(h: Home): string {
   </div>`
 }
 
+function checkedRun(h: Home): Run | undefined {
+  const {checkRunId, last} = h.setup
+  if (!checkRunId) return
+  return last?.id === checkRunId ? last : h.history.find(row => row.id === checkRunId)
+}
+
 function evidence(h: Home): string {
-  const {last, failedChecks, checkRunId} = h.setup
-  const r = failedChecks && checkRunId ? h.history.find(row => row.id === checkRunId) ?? last : last
+  const r = checkedRun(h) ?? h.setup.last
   if (!r) return `<div class="unmeasured"><h2>What the test does</h2>
     <p>Gauge times a short reply and checks ${tests[h.choices.level].count} answers. It unloads the model afterward.</p></div>`
   const changed = changes(h.setup,r).length
   const label = changed ? 'Same file, different settings' : r.verdict ? 'Chat test' : 'Last speed test'
+  const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
+  const conditions = !changed && apps ? ' · Different apps open' : ''
   const verdict = r.verdict && !changed ? grades[r.verdict.grade] + ' · ' : ''
   return `<button class="evidence" data-action="record" data-id="${esc(r.id)}">
-    <span>${label} · ${time(r.at, true)}</span>
-    <strong>${verdict}${number(r.decode)} tokens/s</strong>
+    <span>${label} · ${time(r.at, true)}${conditions}</span>
+    <strong>${verdict}${rate(r.decode)} tokens/s</strong>
     <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
     <span>${esc(summary(r))}</span>
     ${icon('next')}</button>`
@@ -56,10 +63,13 @@ export function recommendation(h: Home): string {
   const error = blocked(h)
   const warning = loadWarning(h)
   const download = s.modelBytes + s.runtimeBytes > 0
-  const canChat = !error && !download && s.last && !changes(s, s.last).length
+  const proof = checkedRun(h)
+  const prior = proof ?? s.last
+  const canChat = !error && !download && prior && !changes(s, prior).length
   const level = h.choices.level
-  const tested = canChat && !s.failedChecks && s.last && s.last.id === s.checkRunId &&
-    (s.last.verdict?.grade === 'cooking' || s.last.verdict?.grade === 'simmering') && s.last.checkLevel === level
+  const tested = canChat && !s.failedChecks && proof?.verdict &&
+    (proof.verdict.grade === 'cooking' || proof.verdict.grade === 'simmering') &&
+    proof.verdict.expected >= tests[level].count
   const cost = `<div class="test-cost">
     <span>${transfer(s)}</span>
     <button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>

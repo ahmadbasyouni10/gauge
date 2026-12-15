@@ -44,8 +44,18 @@ export function number(n: number): string {
   return n.toLocaleString('en-US', {maximumFractionDigits: 1})
 }
 
+// Don't round a slow sample up to a passing threshold.
+export function rate(n: number): string {
+  for (const limit of [3, 15]) {
+    if (n < limit && n >= limit - 0.05) return `under ${limit}`
+  }
+  return n > 0 && n < 0.05 ? 'under 0.1' : number(n)
+}
+
 export function duration(ms: number | null): string {
-  return ms === null ? 'Not recorded' : ms < 1000 ? `${ms} ms` : `${number(ms/1000)} s`
+  if (ms === null) return 'Not recorded'
+  if (ms < 1000 || (ms > 2000 && ms < 2050)) return `${number(ms)} ms`
+  return `${number(ms/1000)} s`
 }
 export function writing(run: Run): string {
   const s = 500 / run.decode

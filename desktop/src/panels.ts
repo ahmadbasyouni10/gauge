@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { blocked, device, duration, esc, number, size, time, writing } from './format.js'
+import { blocked, device, duration, esc, number, rate, size, time, writing } from './format.js'
 import type { Home, Level, Run } from './types.js'
 
 export function sheet(title: string, body: string) {
@@ -81,7 +81,7 @@ export function history(h: Home) {
   const results = h.history.length ? `<p>Completed tests saved here. Open a row to check its hardware, file, settings and date.</p>
     <div class="history">${h.history.map(r => `<button data-action="record" data-id="${esc(r.id)}">
       <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${r.verdict && r.checkLevel ? grades[r.verdict.grade]+` · ${tests[r.checkLevel].title}` : number(r.depth)+` prior tokens`}</small></span>
-      <strong>${number(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`
+      <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`
     : '<h3>Nothing on the stove.</h3><p>Your first completed test will appear here. Results stay on this computer.</p>'
   sheet('Test history', `<button class="link" data-action="results">Import earlier Gauge results ${icon('next')}</button>
     <p role="status" class="folder-status"></p>${results}`)
@@ -102,11 +102,12 @@ export function record(r: Run, comparison?: Home) {
     ${r.checkLevel ? `<details><summary>How the verdict works</summary>
       <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
       <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
+      <p>The test uses temperature 0, seed 123 and no prompt reuse. Chat uses temperature 0.3, reuses the conversation and writes up to 768 tokens per reply.</p>
       <p>These are small chat tasks. They don’t measure coding skill. A token is a piece of text, sometimes part of a word.</p>
       </details>` : ''}
     <h3>Timing</h3>
     ${rows([
-      ['Writing', number(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
+      ['Writing', rate(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
       ['Repetitions', String(r.repeats)], ...(r.elapsedMs ? [['Total without download', duration(r.elapsedMs)] as [string,string]] : []), [r.method === 'llama-server · writing v1' ? 'GPU after writing' : 'GPU temperature', r.temperature === null ? 'Not recorded' : number(r.temperature) + ' °C'],
