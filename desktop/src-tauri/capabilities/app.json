@@ -4,6 +4,7 @@
   "windows": ["main"],
   "permissions": [
     "allow-home", "allow-sample", "allow-start", "allow-status", "allow-stop", "allow-send", "allow-rendered", "allow-choose-folder", "allow-replay", "allow-simulate",
-    "allow-reserve-edit", "allow-suggest", "allow-stop-edit", "allow-edit-status"
+    "allow-reserve-edit", "allow-suggest", "allow-stop-edit", "allow-edit-status",
+    "allow-browse", "allow-reserve-refresh", "allow-cancel-refresh", "allow-open-source"
   ]
 }

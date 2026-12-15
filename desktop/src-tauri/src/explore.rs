@@ -1,14 +1,47 @@
-use crate::{Desktop, Smoke};
+use crate::{Desktop, SMOKE_MODEL, Smoke};
 use gauge_local::{
     history::History,
     index,
-    plan::{Choices, Explore, explore},
+    plan::{Choices, Explore, Home, explore},
 };
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
 use tauri::State;
+
+// A renderer acknowledgement alone cannot prove the installed IPC path.
+#[derive(Default)]
+pub(super) struct Walk {
+    listed: OnceLock<String>,
+    selected: AtomicBool,
+}
+
+impl Walk {
+    fn list(&self, page: &Explore) {
+        if page.cache.revision.is_none()
+            && !page.machine.busy
+            && let Some(row) = page.rows.iter().find(|r| r.setup.model.id == SMOKE_MODEL)
+            && row.setup.blocked.is_none()
+        {
+            let _ = self.listed.set(row.setup.model.identity());
+        }
+    }
+
+    pub(super) fn quote(&self, home: &Home) {
+        let exact = home.choices.selected.as_deref() == Some(SMOKE_MODEL)
+            && home.choices.layers.is_none()
+            && !home.machine.busy
+            && home.setup.blocked.is_none()
+            && home.setup.model.id == SMOKE_MODEL
+            && self.listed.get() == Some(&home.setup.model.identity());
+        self.selected.store(exact, Ordering::Release);
+    }
+
+    pub(super) fn complete(&self) -> bool {
+        self.selected.load(Ordering::Acquire)
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Updates(Mutex<Gate>);
@@ -100,7 +133,11 @@ pub(crate) async fn browse(
     if refresh_id.is_some() {
         state.gate().running = None;
     }
-    result.map_err(|_| "The catalog check was interrupted.".to_string())?
+    let page = result.map_err(|_| "The catalog check was interrupted.".to_string())??;
+    if app.smoke == Smoke::Explore {
+        app.walk.list(&page);
+    }
+    Ok(page)
 }
 
 #[tauri::command]
@@ -126,6 +163,38 @@ pub(crate) async fn open_source(app: State<'_, Desktop>, url: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_walk_requires_the_same_file_and_an_explicit_auto_quote_after_browsing() {
+        let mut home = gauge_local::plan::simulate(
+            "cpu",
+            &Choices {
+                selected: Some(SMOKE_MODEL.into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        home.setup.blocked = None;
+        let walk = Walk::default();
+        walk.quote(&home);
+        assert!(!walk.complete());
+        walk.listed.set(home.setup.model.identity()).unwrap();
+        assert!(!walk.complete());
+        walk.quote(&home);
+        assert!(walk.complete());
+        home.choices.selected = None;
+        walk.quote(&home);
+        assert!(!walk.complete());
+        home.choices.selected = Some(SMOKE_MODEL.into());
+        home.choices.layers = Some(0);
+        walk.quote(&home);
+        assert!(!walk.complete());
+        home.choices.layers = None;
+        home.setup.model.files[0].sha256.clear();
+        walk.quote(&home);
+        assert!(!walk.complete());
+    }
+
     #[test]
     fn leaving_or_stopping_before_dispatch_cannot_start_a_transfer() {
         let updates = Updates::default();

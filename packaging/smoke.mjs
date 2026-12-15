@@ -1,13 +1,14 @@
 // Run the installed GUI before the installed CLI, using a fresh profile and a narrow search path.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 const [installed, mode = '--smoke'] = process.argv.slice(2)
-assert(installed && ['--smoke', '--smoke-test'].includes(mode), 'Expected an installed app path and smoke mode')
+assert(installed && ['--smoke', '--smoke-explore', '--smoke-test'].includes(mode), 'Expected an installed app path and smoke mode')
 const windows = process.platform === 'win32'
+const explore = mode === '--smoke-explore'
 const trial = mode === '--smoke-test'
 const automatic = trial && process.env.GAUGE_DEFAULT_TEST === 'true'
 const bundled = trial && process.env.GAUGE_CPU_SHA256
@@ -85,6 +86,10 @@ if (trial) {
     : run.decode >= 15 && run.firstMs != null && run.firstMs <= 2000 ? 'cooking' : 'simmering'
   assert.equal(run.verdict.grade, expected)
   if (passed < 3) assert.equal(run.verdict.reason, 'failed')
+} else if (explore) {
+  for (const dir of ['models', 'runtimes']) {
+    assert(!existsSync(join(profile, dir)), 'Offline Explore created a ' + dir + ' directory')
+  }
 } else {
   const h = JSON.parse(launch(cli, 'recommend', 30_000))
   assert(h.setup.model.id && h.indexed > 0 && h.machine.at > 0, 'CLI returned no recommendation')
@@ -92,7 +97,7 @@ if (trial) {
   assert.equal(h.setup.blocked, null, 'Fresh install returned a blocked setup')
   assert(h.fits > 0, 'No available model on this computer')
 }
-if (windows && !trial && process.env.GAUGE_CPU_SHA256) {
+if (windows && mode === '--smoke' && process.env.GAUGE_CPU_SHA256) {
   // Check the actual installed payload with both compiled pins. A passing
   // hash in the installer record alone could mask a stale desktop build.
   delete env.GAUGE_CPU_SHA256
@@ -113,7 +118,8 @@ if (windows && !trial && process.env.GAUGE_CPU_SHA256) {
   }
 }
 
-const step = automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result' : 'first recommendation'
+const step = automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result'
+  : explore ? 'offline Explore selection and fresh Home quote' : 'first recommendation'
 const message = 'Installed ' + process.platform + ' ' + process.arch + ' · ' + step + ', launch through exit in ' + elapsed + ' ms'
 console.log(message)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n')
