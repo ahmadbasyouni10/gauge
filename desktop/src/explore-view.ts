@@ -179,7 +179,8 @@ function empty(data: Index, f: Filters) {
   const none = (title: string, message: string, label = showAll, action = 'all') =>
     `<div class="catalog-empty"><h2>${esc(title)}</h2><p>${esc(message)}</p>
       <button class="secondary" data-index="${action}">${label}</button></div>`
-  if (f.search.trim()) return none('No matches in this list','Try a shorter name or search the full list.','Clear search','clear')
+  if (f.search.trim()) return none('No matches in this list', f.section === 'models'
+    ? 'Try part of a model name or a file type like Q4_K_M.' : 'Try part of the name or repository.', 'Clear search','clear')
   if (f.view === 'hot') {
     const {through,since} = data.trends
     if (!since) return none('Waiting for two readings', through

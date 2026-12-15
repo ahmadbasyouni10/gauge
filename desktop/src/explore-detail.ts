@@ -197,7 +197,8 @@ export function toolSheet(data: Index, tool: Tool) {
     <p>${time(c.report.study.at,true)} · ${esc(measured[0]!.client.version)} · Hidden checks included</p>
     ${rows(measured.map(p => [p.title+' '+p.quant,`${p.solved} of ${p.attempts} attempts passed`]))}
     <button class="link" data-index="comparison">Compare the tools ${icon('next')}</button>` : ''
-  const desc = label === 'Listed' ? 'Listed for reference. Gauge won’t install or start it.' :
+  const desc = tool.id === 'llama-cpp' && label === 'Listed' ? 'If a model needs this engine, Home shows the download size before you agree.' :
+    label === 'Listed' ? 'Gauge won’t install or start it.' :
     tool.kind === 'runtime' ? 'Gauge checks this engine’s files before each launch.' :
     'A local study used this client. Running it again needs the isolated coding tools.'
   sheet(tool.name, `<p class="kicker">${kind} · ${label}</p>
@@ -206,7 +207,7 @@ export function toolSheet(data: Index, tool: Tool) {
     <p>${esc(tool.local)}</p><p>${esc(tool.caveat)}</p><p>${desc}</p>
     ${facts}
     <h3>Sources</h3>
-    <p>Reviewed ${day(data.directory.asOf)}. Published support can change.</p>${sources(tool.links)}`)
+    <p>Reviewed ${day(data.directory.asOf)}.</p>${sources(tool.links)}`)
 }
 
 export function indexSheet(data: Index, note = '') {

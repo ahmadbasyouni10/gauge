@@ -65,7 +65,7 @@ function finding(a: Reading, b: Reading) {
   if (extra < .1) return 'The estimates for 500 tokens differ by less than 0.1 s.'
   const difference = seconds(b) > seconds(a) ? 'longer' : 'less'
   const wait = extra < 90 ? `${number(extra)} s` : `${number(extra/60)} min`
-  return `With more apps open, a 500-token reply would take about ${wait} ${difference}.`
+  return `With more app groups open, a 500-token reply would take about ${wait} ${difference}.`
 }
 
 function pair(p: Extract<Comparison,{kind:'pair'}>, run: Run) {

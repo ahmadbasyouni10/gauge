@@ -392,7 +392,7 @@ export function notice(title: string, message: string, retry = false) {
 
 export function chat(h: Home) {
   const level = h.choices.level
-  const hint = isChat(level) ? 'This model can read what you type here. It has no web or file access.' : ({
+  const hint = isChat(level) ? 'The model sees the messages you send. It can’t browse the web or open files.' : ({
     json: 'Paste a note and name the fields you want back as JSON. Check the values against your note.',
     math: 'Type a calculation here. Check important totals with a calculator.',
     recall: 'Paste a short list and ask for a specific record. This chat can’t open files.',

@@ -196,6 +196,7 @@ export const supplemental = {
     'job-harnesses-list-from-home-fixture': 'Directory opened from Home',
     'job-harnesses-list-from-result-fixture': 'Directory opened from a result',
   },
+  runtimes: { 'explore-engine-pending-fixture': 'An engine available to download from Home' },
   'the-burnt-pile': {
     'burnt-pile-960': 'Study at 960 px',
     'burnt-pile-414': 'Study at 414 px',

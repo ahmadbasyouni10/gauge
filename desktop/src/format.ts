@@ -161,7 +161,7 @@ export function reason(home: Home): string {
     return m.gpus.length ? `${usage} Replies may be slower on your processor.` :
       `${usage} Your processor can do the work without a graphics card.`
   }
-  if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of the model. Sharing the work with your processor will slow replies.`
+  if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of the model. Replies may be slower when your processor shares the work.`
   return `It should fit on your ${device(gpu.name)} with about ${size((gpu.free ?? 0) - s.gpuNeeded)} of graphics memory left after loading.`
 }
 

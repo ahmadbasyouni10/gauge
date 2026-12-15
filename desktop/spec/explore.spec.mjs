@@ -106,6 +106,7 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   await page.getByRole('searchbox').fill('missing file')
   assert.equal(await models.count(),0)
   assert.match(await page.locator('.catalog-empty').innerText(),/No matches in this list/)
+  assert.match(await page.locator('.catalog-empty').innerText(),/Q4_K_M/)
   await capture('explore-search-empty-fixture')
   await button('clear').click()
   assert(await page.getByRole('searchbox').evaluate(el=>el===document.activeElement))
@@ -798,6 +799,22 @@ test('Hot deduplicates upstream models and reports observed gains only',async t=
   assert.equal(await items.count(),1)
   assert.match(await items.first().innerText(),/\+1 star/)
   await capture('explore-harness-hot-fixture')
+})
+
+test('a compatible engine that still needs downloading is listed without denying its install path',async t=>{
+  const data = indexFixture()
+  for (const row of data.rows) {
+    row.setup.runtimeBytes = 25741203
+    row.setup.last = row.answer = row.focused = null
+  }
+  const {button,calls,dialog,capture} = await visit(t,data)
+  await button('section','runtime').click()
+  await button('tool','llama-cpp').press('Enter')
+  assert.equal(await dialog.locator('.kicker').textContent(),'Runtime · Listed')
+  assert.match(await dialog.innerText(),/Home shows the download size/)
+  assert.doesNotMatch(await dialog.innerText(),/won’t install/)
+  assert.deepEqual(await calls('start'),[])
+  await capture('explore-engine-pending-fixture')
 })
 
 test('a model or tool source opens only by deliberate click, leaving a usable link on failure',async t=>{
