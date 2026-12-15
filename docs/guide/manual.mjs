@@ -511,7 +511,7 @@ export function manual(excerpt, example) {
     },
     {
       id: 'guard', title: 'Start the same worker',
-      what: '“gauge test” runs Quick. Choose --level standard or --level deep for more checks. Use --speed-only for a writing trial without a verdict.',
+      what: '“gauge test” runs Quick. Choose --level standard or --level deep for more chat checks. For one job, use --level json, tools, math or recall. Use --speed-only for a writing sample without a verdict.',
       why: 'The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.',
       snippet: excerpt('native/src/main.rs', 'let offer = Offer::from_home(&home, job)', 'controller.start('),
       note: 'Run gauge recommend with the same options first. Review the transfer and pass its quote to --accept. A different file, publisher revision, configuration or cost requires a new decision.'

@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qi2gvoWK0AwyFcihx39DT6uZJN0zN7vrWETnRh//X/E='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-odYoDbzno46SGtBmXDaclZQgD4xHQL5Xp3FwHESwJh8='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -185,15 +185,21 @@ code { color: var(--ink); background: var(--raised); border-radius: 4px; padding
 .attempts th:last-child,.attempts td:last-child { padding-right: 0 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 .experiment .choices { display: contents }
-:is([data-lesson="repairs"],[data-lesson="trials"]) details p { margin-top: 12px }
-:is([data-lesson="repairs"],[data-lesson="trials"]) .experiment label { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; min-width: 0 }
-:is([data-lesson="repairs"],[data-lesson="trials"]) .experiment select { max-width: 100%; width: 100% }
+:is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="jobs"]) details p { margin-top: 12px }
+:is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="jobs"]) .experiment label { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; min-width: 0 }
+:is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="jobs"]) .experiment select { max-width: 100%; width: 100% }
+[data-lesson="jobs"] .attempts tr:has(+ .reason) > * { border-bottom: 0; padding-bottom: 4px }
+[data-lesson="jobs"] .attempts .reason td { padding: 0 0 12px }
+[data-lesson="jobs"] .attempts strong { margin-right: 4px }
+[data-lesson="jobs"] .times tr:not(:last-child) > * { border-bottom: 0; padding-bottom: 4px }
+[data-lesson="jobs"] .times tr + tr > * { padding-top: 4px }
 @media (min-width: 1024px), (min-width: 740px) and (max-width: 900px) {
-  :is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="retests"]) .experiment { gap: 12px 16px }
+  :is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="jobs"],[data-lesson="retests"]) .experiment { gap: 12px 16px }
   [data-lesson="repairs"] .experiment { grid-template-columns: 1fr 1.5fr .8fr }
   [data-lesson="trials"] .experiment { grid-template-columns: 1fr 1.5fr }
+  [data-lesson="jobs"] .experiment { grid-template-columns: 1fr 1fr }
   [data-lesson="retests"] .experiment { grid-template-columns: 1fr 1fr 1.5fr }
-  :is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="retests"]) :is(.experiment>.label,#result) { grid-column: 1 / -1 }
+  :is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="jobs"],[data-lesson="retests"]) :is(.experiment>.label,#result) { grid-column: 1 / -1 }
   [data-lesson="retests"] .experiment label { display: grid; gap: 4px }
   [data-lesson="retests"] .experiment select { max-width: 100%; width: 100% }
   .attempts th,.attempts td { padding-block: 12px }
@@ -204,6 +210,7 @@ code { color: var(--ink); background: var(--raised); border-radius: 4px; padding
 }
 .experiment .range { margin-bottom: -8px }
 #result { display: grid; gap: 12px; border-top: 1px solid var(--rule); padding-top: 16px }
+[data-lesson="jobs"] #result { padding-top: 0; border: 0 }
 .metric { display: grid; gap: 4px; font-size: var(--section); font-weight: 620; letter-spacing: -.04em; line-height: 1.15; color: var(--ink) }
 .metric span { font-size: var(--small); font-weight: 440; letter-spacing: normal; color: var(--second) }
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--body) }
@@ -1170,7 +1177,7 @@ const book = {
             "text": "The worker reports attempted checks out of the original total.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 187,
+              "line": 182,
               "code": "        progress(done, total);\n        if stop {\n            break;"
             }
           },
@@ -1192,7 +1199,7 @@ const book = {
       "why": "Each level repeats the earlier questions in order. The same suite makes a retest comparable. Public questions can be memorized.",
       "snippet": {
         "file": "native/src/checks.rs",
-        "line": 86,
+        "line": 81,
         "code": "const SUITE: [(Task, &str, u32); 6] = [\n    (Task::Chat, \"Chat follow-up\", 24),\n    (Task::Instructions, \"Follow instructions\", 24),\n    (Task::Extract, \"Extract JSON\", 48),\n    (Task::Tool, \"Call a tool\", 80),\n    (Task::Math, \"Calculate totals\", 48),\n    (Task::Recall, \"Find two records\", 32),\n];"
       },
       "note": "The last column limits output tokens. Temperature is zero, the seed is 123 and prompt caching is off. Previous answers never feed the next prompt.",
@@ -1203,7 +1210,7 @@ const book = {
             "text": "The first prompt includes a previous turn. The second asks for just two words.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 202,
+              "line": 197,
               "code": "        Task::Chat => json!({\"messages\":[\n            {\"role\":\"user\",\"content\":\"The atlas is on the oak shelf. The dictionary is on the pine shelf.\"},\n            {\"role\":\"assistant\",\"content\":\"Got it.\"},\n            {\"role\":\"user\",\"content\":\"I moved the dictionary to the maple shelf. Where is the atlas? Reply with only the wood name in lowercase.\"}\n        ]}),\n        Task::Instructions => user(\n            \"From this list, return only the second and fourth words in that order. \\\n             Use lowercase with one slash between the words and no spaces.\\nBread, Tea, Rice, Water\","
             }
           },
@@ -1211,7 +1218,7 @@ const book = {
             "text": "Every request gets the same sampling settings and its own output limit.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 244,
+              "line": 239,
               "code": "    body[\"temperature\"] = json!(0);\n    body[\"seed\"] = json!(123);\n    body[\"cache_prompt\"] = json!(false);\n    body[\"max_tokens\"] = json!(limit);"
             }
           },
@@ -1219,7 +1226,7 @@ const book = {
             "text": "For a single job, the first question comes from chat. Two more target the same skill. Arithmetic checks integer answers in JSON. You can pick it even if the chat test stopped before asking about numbers.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 54,
+              "line": 49,
               "code": "    fn suite(self) -> &'static [(Task, &'static str, u32)] {\n        match self {\n            Self::Quick => &SUITE[..3],\n            Self::Standard => &SUITE[..5],\n            Self::Deep => &SUITE,\n            Self::Json => &focused::JSON,\n            Self::Tools => &focused::TOOLS,\n            Self::Math => &focused::MATH,\n            Self::Recall => &focused::RECALL,"
             }
           },
@@ -1235,7 +1242,7 @@ const book = {
             "text": "Record lookup creates three lists. These are bounded examples, never a claim that the model can use an entire book. The grader records the actual prompt length and row count for each one.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 251,
+              "line": 246,
               "code": "fn record_count(task: Task, context: u32) -> Option\u003cu32> {\n    match task {\n        Task::Recall | Task::LatestBin => Some(rows(context)),\n        Task::Route => Some(focused::roster_rows(context)),\n        _ => None,\n    }"
             }
           }
@@ -1298,7 +1305,7 @@ const book = {
       "why": "Another answer cannot repair a failed check. Keeping the original total makes the skipped questions visible.",
       "snippet": {
         "file": "native/src/checks.rs",
-        "line": 103,
+        "line": 98,
         "code": "fn stop_early(done: usize, total: usize, failures: usize) -> bool {\n    failures >= 2 && done >= expected(Level::Quick) && done \u003c total\n}"
       },
       "deeper": {
@@ -1308,7 +1315,7 @@ const book = {
             "text": "The worker counts misses as they arrive. It records completed questions without adding empty attempts.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 176,
+              "line": 171,
               "code": "        failures += usize::from(!passed);\n        let done = checks.len() + 1;\n        let stop = stop_early(done, total, failures);\n        if stop {\n            detail.push_str(\" Stopped early after multiple failures.\");\n        }"
             }
           },
@@ -1316,7 +1323,7 @@ const book = {
             "text": "On reload, reject a damaged record if the worker would have stopped earlier or the questions came back in the wrong order.",
             "snippet": {
               "file": "native/src/checks.rs",
-              "line": 109,
+              "line": 104,
               "code": "pub(crate) fn valid_sequence(level: Level, checks: &[Check]) -> bool {\n    let total = expected(level);\n    if checks.len() > total {\n        return false;\n    }\n    let mut failures = 0;\n    for (i, (name, row)) in names(level).zip(checks).enumerate() {\n        if name != row.name {\n            return false;\n        }\n        failures += usize::from(!row.passed);\n        if stop_early(i + 1, total, failures) {\n            return checks.len() == i + 1;\n        }\n    }\n    checks.len() == total"
             }
           }
@@ -1742,7 +1749,7 @@ const book = {
     {
       "id": "guard",
       "title": "Start the same worker",
-      "what": "“gauge test” runs Quick. Choose --level standard or --level deep for more checks. Use --speed-only for a writing trial without a verdict.",
+      "what": "“gauge test” runs Quick. Choose --level standard or --level deep for more chat checks. For one job, use --level json, tools, math or recall. Use --speed-only for a writing sample without a verdict.",
       "why": "The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.",
       "snippet": {
         "file": "native/src/main.rs",
@@ -2081,7 +2088,7 @@ const book = {
       "what": "Copy report writes the exact preview to the clipboard. The GitHub button opens a blank form. Posting there exposes the report and your GitHub account.",
       "snippet": {
         "file": "desktop/src/rigs.ts",
-        "line": 193,
+        "line": 194,
         "code": "      await navigator.clipboard.writeText(payload)\n      note.textContent = 'Copied. Nothing has been submitted.'\n    } catch {\n      if (field.closest('dialog[open]')) {\n        field.focus()\n        field.select()\n        note.textContent = 'Clipboard access is off. Use your keyboard to copy the selected report.'\n      }\n    } finally { button.disabled = false }\n  })\n}"
       },
       "note": "A maintainer can check consistency and duplicates with gauge rig --check FILE, built from the current catalog. A reviewed change to the repository makes the result available to others.",
@@ -4124,6 +4131,1180 @@ const book = {
       ]
     }
   ],
+  "jobs": {
+    "file": "docs/research/tasks.json",
+    "day": "2026-12-15",
+    "hardware": {
+      "environment": "Ubuntu under WSL2",
+      "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+      "gpu": "NVIDIA GeForce RTX 3060",
+      "driver": "621.24"
+    },
+    "runtime": {
+      "build": "b13171-linux-cuda",
+      "threads": 8,
+      "cache": "f16",
+      "context": 4096,
+      "method": "llama-server · writing v1",
+      "output": 128,
+      "temperature": 0,
+      "seed": 123,
+      "reasoning": "off",
+      "promptCache": false
+    },
+    "jobs": {
+      "json": [
+        "Extract JSON",
+        "List open orders",
+        "Apply a correction"
+      ],
+      "tools": [
+        "Call a tool",
+        "Choose a lookup",
+        "Skip an unneeded call"
+      ],
+      "math": [
+        "Calculate totals",
+        "Apply a discount",
+        "Split a budget"
+      ],
+      "recall": [
+        "Find two records",
+        "Find the latest bin",
+        "Match route and day"
+      ]
+    },
+    "models": [
+      {
+        "id": "q35-2",
+        "title": "Qwen3.5 2B",
+        "quant": "Q4_K_M",
+        "sha256": [
+          "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+        ],
+        "gpuLayers": 25
+      },
+      {
+        "id": "q35-4",
+        "title": "Qwen3.5 4B",
+        "quant": "Q4_K_M",
+        "sha256": [
+          "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+        ],
+        "gpuLayers": 33
+      },
+      {
+        "id": "q35-9",
+        "title": "Qwen3.5 9B",
+        "quant": "Q4_K_M",
+        "sha256": [
+          "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+        ],
+        "gpuLayers": 33
+      },
+      {
+        "id": "gemma4-e4",
+        "title": "Gemma 4 E4B",
+        "quant": "Q4_K_M",
+        "sha256": [
+          "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+        ],
+        "gpuLayers": 43
+      },
+      {
+        "id": "phi4-mini",
+        "title": "Phi-4 mini",
+        "quant": "Q4_K_M",
+        "sha256": [
+          "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+        ],
+        "gpuLayers": 33
+      }
+    ],
+    "trials": [
+      {
+        "model": "q35-9",
+        "job": "recall",
+        "round": 1,
+        "at": 1797345664051,
+        "firstMs": 173,
+        "prompt": 45,
+        "loadMs": 27871,
+        "elapsedMs": 63753,
+        "decode": 53.4265114128704,
+        "checkMs": 5423,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Found both codes in the requested order. 256 records, 3156 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Found the bin from the item’s last move. 256 records, 3146 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Matched the driver to both the route and the day. 188 records, 2595 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "q35-9",
+        "job": "json",
+        "round": 1,
+        "at": 1797345729813,
+        "firstMs": 157,
+        "prompt": 45,
+        "loadMs": 27604,
+        "elapsedMs": 59911,
+        "decode": 53.01959094759368,
+        "checkMs": 2090,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "All three fields matched the packing note."
+          },
+          {
+            "passed": true,
+            "detail": "Listed both open orders and their quantities in log order."
+          },
+          {
+            "passed": true,
+            "detail": "Updated the room and guest count. Kept the day and projector."
+          }
+        ]
+      },
+      {
+        "model": "q35-9",
+        "job": "tools",
+        "round": 1,
+        "at": 1797345792486,
+        "firstMs": 218,
+        "prompt": 45,
+        "loadMs": 28297,
+        "elapsedMs": 60705,
+        "decode": 52.90346284406516,
+        "checkMs": 2600,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Requested the right item and shelf. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Requested hours for the right branch and day. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "q35-9",
+        "job": "math",
+        "round": 1,
+        "at": 1797345859542,
+        "firstMs": 161,
+        "prompt": 45,
+        "loadMs": 28558,
+        "elapsedMs": 63381,
+        "decode": 53.26153510648113,
+        "checkMs": 1530,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "Both counts were wrong. The 85 undamaged cards make 10 packs of 8 with 5 left over."
+          },
+          {
+            "passed": false,
+            "detail": "The discount saves 135 cents. With shipping, the total is 890 cents."
+          },
+          {
+            "passed": false,
+            "detail": "After expenses, 1775 cents gives each team 221 cents with 7 left over."
+          }
+        ]
+      },
+      {
+        "model": "q35-4",
+        "job": "math",
+        "round": 1,
+        "at": 1797345915414,
+        "firstMs": 149,
+        "prompt": 45,
+        "loadMs": 15163,
+        "elapsedMs": 35385,
+        "decode": 84.29749981580665,
+        "checkMs": 1007,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "Both counts were wrong. The 85 undamaged cards make 10 packs of 8 with 5 left over."
+          },
+          {
+            "passed": false,
+            "detail": "The discount saves 135 cents. With shipping, the total is 890 cents."
+          },
+          {
+            "passed": false,
+            "detail": "After expenses, 1775 cents gives each team 221 cents with 7 left over."
+          }
+        ]
+      },
+      {
+        "model": "gemma4-e4",
+        "job": "tools",
+        "round": 1,
+        "at": 1797345981451,
+        "firstMs": 268,
+        "prompt": 43,
+        "loadMs": 26341,
+        "elapsedMs": 63606,
+        "decode": 73.25897451279897,
+        "checkMs": 853,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Requested the right item and shelf. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Requested hours for the right branch and day. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "q35-2",
+        "job": "json",
+        "round": 1,
+        "at": 1797346002168,
+        "firstMs": 127,
+        "prompt": 45,
+        "loadMs": 6863,
+        "elapsedMs": 17576,
+        "decode": 170.2910501996562,
+        "checkMs": 677,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "All three fields matched the packing note."
+          },
+          {
+            "passed": true,
+            "detail": "Listed both open orders and their quantities in log order."
+          },
+          {
+            "passed": true,
+            "detail": "Updated the room and guest count. Kept the day and projector."
+          }
+        ]
+      },
+      {
+        "model": "phi4-mini",
+        "job": "recall",
+        "round": 1,
+        "at": 1797346035068,
+        "firstMs": 60,
+        "prompt": 34,
+        "loadMs": 12700,
+        "elapsedMs": 31783,
+        "decode": 101.1045875211464,
+        "checkMs": 1852,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The two codes, order or formatting did not match. 256 records, 2183 prompt tokens."
+          },
+          {
+            "passed": false,
+            "detail": "Expected only the bin code from the last move for this item. 256 records, 2156 prompt tokens."
+          },
+          {
+            "passed": false,
+            "detail": "Expected only the driver code for the requested route and day. 188 records, 1910 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "q35-2",
+        "job": "math",
+        "round": 1,
+        "at": 1797346054463,
+        "firstMs": 110,
+        "prompt": 45,
+        "loadMs": 7226,
+        "elapsedMs": 15498,
+        "decode": 166.09340465323098,
+        "checkMs": 534,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "Both counts were wrong. The 85 undamaged cards make 10 packs of 8 with 5 left over."
+          },
+          {
+            "passed": false,
+            "detail": "The discount saves 135 cents. With shipping, the total is 890 cents."
+          },
+          {
+            "passed": false,
+            "detail": "After expenses, 1775 cents gives each team 221 cents with 7 left over."
+          }
+        ]
+      },
+      {
+        "model": "phi4-mini",
+        "job": "tools",
+        "round": 1,
+        "at": 1797346085346,
+        "firstMs": 62,
+        "prompt": 34,
+        "loadMs": 12873,
+        "elapsedMs": 28331,
+        "decode": 101.18643081995268,
+        "checkMs": 558,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "It returned a message instead of calling the stock tool."
+          },
+          {
+            "passed": false,
+            "detail": "It returned a message instead of requesting the opening hours."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "q35-4",
+        "job": "json",
+        "round": 1,
+        "at": 1797346124583,
+        "firstMs": 161,
+        "prompt": 45,
+        "loadMs": 16040,
+        "elapsedMs": 37570,
+        "decode": 83.5779248983245,
+        "checkMs": 1326,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "All three fields matched the packing note."
+          },
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The JSON fields or their types did not match."
+          }
+        ]
+      },
+      {
+        "model": "gemma4-e4",
+        "job": "recall",
+        "round": 1,
+        "at": 1797346198561,
+        "firstMs": 321,
+        "prompt": 43,
+        "loadMs": 31526,
+        "elapsedMs": 72664,
+        "decode": 70.64397826835477,
+        "checkMs": 2456,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Found both codes in the requested order. 256 records, 3146 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Found the bin from the item’s last move. 256 records, 3133 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Matched the driver to both the route and the day. 188 records, 2565 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "phi4-mini",
+        "job": "math",
+        "round": 1,
+        "at": 1797346238272,
+        "firstMs": 70,
+        "prompt": 34,
+        "loadMs": 13808,
+        "elapsedMs": 34876,
+        "decode": 100.80173093240016,
+        "checkMs": 719,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          }
+        ]
+      },
+      {
+        "model": "q35-2",
+        "job": "tools",
+        "round": 1,
+        "at": 1797346257962,
+        "firstMs": 82,
+        "prompt": 45,
+        "loadMs": 6843,
+        "elapsedMs": 17124,
+        "decode": 167.9087951155728,
+        "checkMs": 781,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Requested the right item and shelf. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Requested hours for the right branch and day. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "gemma4-e4",
+        "job": "json",
+        "round": 1,
+        "at": 1797346316067,
+        "firstMs": 319,
+        "prompt": 43,
+        "loadMs": 24704,
+        "elapsedMs": 57053,
+        "decode": 73.56386820830275,
+        "checkMs": 1834,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          }
+        ]
+      },
+      {
+        "model": "q35-4",
+        "job": "recall",
+        "round": 1,
+        "at": 1797346353943,
+        "firstMs": 142,
+        "prompt": 45,
+        "loadMs": 14019,
+        "elapsedMs": 36650,
+        "decode": 85.13342485735123,
+        "checkMs": 3374,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Found both codes in the requested order. 256 records, 3156 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Found the bin from the item’s last move. 256 records, 3146 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Matched the driver to both the route and the day. 188 records, 2595 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "gemma4-e4",
+        "job": "math",
+        "round": 1,
+        "at": 1797346416140,
+        "firstMs": 322,
+        "prompt": 43,
+        "loadMs": 25770,
+        "elapsedMs": 57574,
+        "decode": 73.8543417920785,
+        "checkMs": 1262,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          }
+        ]
+      },
+      {
+        "model": "q35-4",
+        "job": "tools",
+        "round": 1,
+        "at": 1797346453742,
+        "firstMs": 141,
+        "prompt": 45,
+        "loadMs": 14494,
+        "elapsedMs": 35071,
+        "decode": 85.12418076354378,
+        "checkMs": 1642,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Requested the right item and shelf. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Requested hours for the right branch and day. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "phi4-mini",
+        "job": "json",
+        "round": 1,
+        "at": 1797346491032,
+        "firstMs": 63,
+        "prompt": 34,
+        "loadMs": 15216,
+        "elapsedMs": 34068,
+        "decode": 99.99677175776216,
+        "checkMs": 866,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "Expected a single JSON object with no other text."
+          }
+        ]
+      },
+      {
+        "model": "q35-2",
+        "job": "recall",
+        "round": 1,
+        "at": 1797346512455,
+        "firstMs": 93,
+        "prompt": 45,
+        "loadMs": 7869,
+        "elapsedMs": 19385,
+        "decode": 168.0523264661242,
+        "checkMs": 1519,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The two codes, order or formatting did not match. 256 records, 3156 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Found the bin from the item’s last move. 256 records, 3146 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Matched the driver to both the route and the day. 188 records, 2595 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "q35-2",
+        "job": "recall",
+        "round": 2,
+        "at": 1797346664993,
+        "firstMs": 104,
+        "prompt": 45,
+        "loadMs": 7633,
+        "elapsedMs": 17525,
+        "decode": 167.82891493981285,
+        "checkMs": 1491,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The two codes, order or formatting did not match. 256 records, 3156 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Found the bin from the item’s last move. 256 records, 3146 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Matched the driver to both the route and the day. 188 records, 2595 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "phi4-mini",
+        "job": "json",
+        "round": 2,
+        "at": 1797346695640,
+        "firstMs": 60,
+        "prompt": 34,
+        "loadMs": 13165,
+        "elapsedMs": 27755,
+        "decode": 101.61552685250308,
+        "checkMs": 854,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "Expected a single JSON object with no other text."
+          }
+        ]
+      },
+      {
+        "model": "q35-4",
+        "job": "tools",
+        "round": 2,
+        "at": 1797346731015,
+        "firstMs": 144,
+        "prompt": 45,
+        "loadMs": 14477,
+        "elapsedMs": 33855,
+        "decode": 85.17024996462416,
+        "checkMs": 1638,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Requested the right item and shelf. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Requested hours for the right branch and day. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "gemma4-e4",
+        "job": "math",
+        "round": 2,
+        "at": 1797346792363,
+        "firstMs": 324,
+        "prompt": 43,
+        "loadMs": 24928,
+        "elapsedMs": 58612,
+        "decode": 73.23557057429373,
+        "checkMs": 1266,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          }
+        ]
+      },
+      {
+        "model": "q35-4",
+        "job": "recall",
+        "round": 2,
+        "at": 1797346827311,
+        "firstMs": 151,
+        "prompt": 45,
+        "loadMs": 14794,
+        "elapsedMs": 34354,
+        "decode": 84.55488510855315,
+        "checkMs": 3370,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Found both codes in the requested order. 256 records, 3156 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Found the bin from the item’s last move. 256 records, 3146 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Matched the driver to both the route and the day. 188 records, 2595 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "gemma4-e4",
+        "job": "json",
+        "round": 2,
+        "at": 1797346886186,
+        "firstMs": 289,
+        "prompt": 43,
+        "loadMs": 24913,
+        "elapsedMs": 55335,
+        "decode": 73.46905246326692,
+        "checkMs": 1892,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          }
+        ]
+      },
+      {
+        "model": "q35-2",
+        "job": "tools",
+        "round": 2,
+        "at": 1797346910823,
+        "firstMs": 107,
+        "prompt": 45,
+        "loadMs": 8223,
+        "elapsedMs": 20725,
+        "decode": 166.07668034946718,
+        "checkMs": 816,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Requested the right item and shelf. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Requested hours for the right branch and day. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "phi4-mini",
+        "job": "math",
+        "round": 2,
+        "at": 1797346948619,
+        "firstMs": 78,
+        "prompt": 34,
+        "loadMs": 14552,
+        "elapsedMs": 35083,
+        "decode": 100.05822285566168,
+        "checkMs": 726,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The values did not match. The JSON was also inside a code block."
+          }
+        ]
+      },
+      {
+        "model": "gemma4-e4",
+        "job": "recall",
+        "round": 2,
+        "at": 1797347006862,
+        "firstMs": 340,
+        "prompt": 43,
+        "loadMs": 26648,
+        "elapsedMs": 57578,
+        "decode": 72.80957830068176,
+        "checkMs": 2339,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Found both codes in the requested order. 256 records, 3146 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Found the bin from the item’s last move. 256 records, 3133 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Matched the driver to both the route and the day. 188 records, 2565 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "q35-4",
+        "job": "json",
+        "round": 2,
+        "at": 1797347049111,
+        "firstMs": 219,
+        "prompt": 45,
+        "loadMs": 16997,
+        "elapsedMs": 38641,
+        "decode": 80.7063521618499,
+        "checkMs": 1383,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "All three fields matched the packing note."
+          },
+          {
+            "passed": false,
+            "detail": "The values were right. The JSON was inside a code block."
+          },
+          {
+            "passed": false,
+            "detail": "The JSON fields or their types did not match."
+          }
+        ]
+      },
+      {
+        "model": "phi4-mini",
+        "job": "tools",
+        "round": 2,
+        "at": 1797347085024,
+        "firstMs": 63,
+        "prompt": 34,
+        "loadMs": 14181,
+        "elapsedMs": 32628,
+        "decode": 100.9775742324313,
+        "checkMs": 555,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "It returned a message instead of calling the stock tool."
+          },
+          {
+            "passed": false,
+            "detail": "It returned a message instead of requesting the opening hours."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "q35-2",
+        "job": "math",
+        "round": 2,
+        "at": 1797347105052,
+        "firstMs": 121,
+        "prompt": 45,
+        "loadMs": 7614,
+        "elapsedMs": 17486,
+        "decode": 170.86059927673497,
+        "checkMs": 496,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "Both counts were wrong. The 85 undamaged cards make 10 packs of 8 with 5 left over."
+          },
+          {
+            "passed": false,
+            "detail": "The discount saves 135 cents. With shipping, the total is 890 cents."
+          },
+          {
+            "passed": false,
+            "detail": "After expenses, 1775 cents gives each team 221 cents with 7 left over."
+          }
+        ]
+      },
+      {
+        "model": "phi4-mini",
+        "job": "recall",
+        "round": 2,
+        "at": 1797347134654,
+        "firstMs": 62,
+        "prompt": 34,
+        "loadMs": 12942,
+        "elapsedMs": 28645,
+        "decode": 101.14243163926396,
+        "checkMs": 1868,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "The two codes, order or formatting did not match. 256 records, 2183 prompt tokens."
+          },
+          {
+            "passed": false,
+            "detail": "Expected only the bin code from the last move for this item. 256 records, 2156 prompt tokens."
+          },
+          {
+            "passed": false,
+            "detail": "Expected only the driver code for the requested route and day. 188 records, 1910 prompt tokens."
+          }
+        ]
+      },
+      {
+        "model": "q35-2",
+        "job": "json",
+        "round": 2,
+        "at": 1797347153998,
+        "firstMs": 103,
+        "prompt": 45,
+        "loadMs": 6926,
+        "elapsedMs": 15524,
+        "decode": 171.09146927156797,
+        "checkMs": 664,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "All three fields matched the packing note."
+          },
+          {
+            "passed": true,
+            "detail": "Listed both open orders and their quantities in log order."
+          },
+          {
+            "passed": true,
+            "detail": "Updated the room and guest count. Kept the day and projector."
+          }
+        ]
+      },
+      {
+        "model": "gemma4-e4",
+        "job": "tools",
+        "round": 2,
+        "at": 1797347215396,
+        "firstMs": 325,
+        "prompt": 43,
+        "loadMs": 25375,
+        "elapsedMs": 59315,
+        "decode": 73.19872069385472,
+        "checkMs": 844,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Requested the right item and shelf. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Requested hours for the right branch and day. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "q35-4",
+        "job": "math",
+        "round": 2,
+        "at": 1797347252318,
+        "firstMs": 136,
+        "prompt": 45,
+        "loadMs": 14163,
+        "elapsedMs": 34461,
+        "decode": 84.75379356645297,
+        "checkMs": 989,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "Both counts were wrong. The 85 undamaged cards make 10 packs of 8 with 5 left over."
+          },
+          {
+            "passed": false,
+            "detail": "The discount saves 135 cents. With shipping, the total is 890 cents."
+          },
+          {
+            "passed": false,
+            "detail": "After expenses, 1775 cents gives each team 221 cents with 7 left over."
+          }
+        ]
+      },
+      {
+        "model": "q35-9",
+        "job": "math",
+        "round": 2,
+        "at": 1797347321421,
+        "firstMs": 177,
+        "prompt": 45,
+        "loadMs": 29095,
+        "elapsedMs": 67221,
+        "decode": 53.0136374451601,
+        "checkMs": 1547,
+        "grade": "cooked",
+        "checks": [
+          {
+            "passed": false,
+            "detail": "Both counts were wrong. The 85 undamaged cards make 10 packs of 8 with 5 left over."
+          },
+          {
+            "passed": false,
+            "detail": "The discount saves 135 cents. With shipping, the total is 890 cents."
+          },
+          {
+            "passed": false,
+            "detail": "After expenses, 1775 cents gives each team 221 cents with 7 left over."
+          }
+        ]
+      },
+      {
+        "model": "q35-9",
+        "job": "tools",
+        "round": 2,
+        "at": 1797347387520,
+        "firstMs": 237,
+        "prompt": 45,
+        "loadMs": 30160,
+        "elapsedMs": 64454,
+        "decode": 52.95296150903432,
+        "checkMs": 2557,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Requested the right item and shelf. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Requested hours for the right branch and day. Nothing was executed."
+          },
+          {
+            "passed": true,
+            "detail": "Read the Saturday opening time without a tool call."
+          }
+        ]
+      },
+      {
+        "model": "q35-9",
+        "job": "json",
+        "round": 2,
+        "at": 1797347452384,
+        "firstMs": 175,
+        "prompt": 45,
+        "loadMs": 27818,
+        "elapsedMs": 61849,
+        "decode": 53.15976182752377,
+        "checkMs": 2103,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "All three fields matched the packing note."
+          },
+          {
+            "passed": true,
+            "detail": "Listed both open orders and their quantities in log order."
+          },
+          {
+            "passed": true,
+            "detail": "Updated the room and guest count. Kept the day and projector."
+          }
+        ]
+      },
+      {
+        "model": "q35-9",
+        "job": "recall",
+        "round": 2,
+        "at": 1797347517703,
+        "firstMs": 160,
+        "prompt": 45,
+        "loadMs": 27376,
+        "elapsedMs": 65966,
+        "decode": 53.60703594457286,
+        "checkMs": 5444,
+        "grade": "cooking",
+        "checks": [
+          {
+            "passed": true,
+            "detail": "Found both codes in the requested order. 256 records, 3156 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Found the bin from the item’s last move. 256 records, 3146 prompt tokens."
+          },
+          {
+            "passed": true,
+            "detail": "Matched the driver to both the route and the day. 188 records, 2595 prompt tokens."
+          }
+        ]
+      }
+    ],
+    "revision": "fe72f34a882bfec426c3fa7b371d82c169a97aaa"
+  },
   "paired": [
     {
       "recipe": "coding/compare.example.json",
@@ -6438,6 +7619,9 @@ function graphExample(i) {
     `<p>${esc(operationNotes[node.op])}</p>`
 }
 
+// Keep the protocol name in the data and use the same wording as the desktop.
+const questionLabel = name => name === 'Call a tool' ? 'Write a tool request' : name
+
 // This is the two-run matrix in native/src/plan/tests.rs. The failed
 // fixture misses the last question at its level. Both runs are synthetic.
 function retests(names) {
@@ -6452,7 +7636,7 @@ function retests(names) {
       select('when','Pass timestamp', ['After the failure','At the same time','Before the failure']),
     render({ failed, passed, when }) {
       const resolved = when === 0 && passed >= failed
-      const question = names[counts[failed]-1]
+      const question = questionLabel(names[counts[failed]-1])
       const status = (level, i, miss) => i >= counts[level] ? 'Outside test'
         : miss && i === counts[level]-1 ? '<strong class="fault">Failed</strong>' : 'Passed'
       const clock = when === 1 ? 'The timestamps tie. The failure takes precedence in either reading order.'
@@ -6469,7 +7653,7 @@ function retests(names) {
           <th scope="col">${levels[failed]} · ${counts[failed]-1}/${counts[failed]}</th>
           <th scope="col">${levels[passed]} · ${counts[passed]}/${counts[passed]}</th>
         </tr></thead><tbody>${names.slice(0,Math.max(counts[failed],counts[passed])).map((name,i)=>
-          `<tr><th scope="row">${esc(name)}</th><td>${status(failed,i,true)}</td><td>${status(passed,i,false)}</td></tr>`).join('')}</tbody></table>`
+          `<tr><th scope="row">${esc(questionLabel(name))}</th><td>${status(failed,i,true)}</td><td>${status(passed,i,false)}</td></tr>`).join('')}</tbody></table>`
     },
     takeaway: 'Only a strictly newer, complete pass at the same level or deeper clears the failure. A short writing sample, conflicting placement or speed alone cannot clear it. Auto can recommend a different file.',
     refs: '<a href="#test/18">Grading code</a> · <a href="#test/21">History lookup</a> · ' +
@@ -6512,7 +7696,7 @@ function chatTrials(data) {
         `<p>Writing reached ${num(run.tokensPerSecond,1)} tokens/s. First output took ${num(run.firstMs)} ms. The answer checks then took ${num(run.checkMs/1000,3)} s.</p>
         <table class="attempts"><caption>${passed} of ${attempted} attempted checks passed · ${expected-attempted} skipped</caption>
         <thead><tr><th scope="col">Deep check</th><th scope="col">Outcome</th></tr></thead>
-        <tbody>${book.questions.map((name,i) => `<tr><th scope="row">${esc(name)}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
+        <tbody>${book.questions.map((name,i) => `<tr><th scope="row">${esc(questionLabel(name))}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
         <p>${esc(lesson)}</p>
         <details><summary>Measured setup and file</summary>
           <p>${esc(data.environment)}${data.commit ? ' · Installed MSVC CLI '+esc(data.commit.slice(0,7)) : ''} · ${esc(data.build)} · ${data.threads} threads · ${num(data.context)} tokens of context · ${esc(data.cache.toUpperCase())} cache. The loader confirmed ${run.reportedLayers} of ${run.requestedLayers} requested GPU layers.</p>
@@ -6523,6 +7707,51 @@ function chatTrials(data) {
     },
     refs: '<a href="#test/17">Stopping rule</a> · <a href="#concepts/quant">Weight formats</a> · ' +
       link(data.file,'Public measurements')+' · '+link(findings,'Findings')+' · '+link(test,'Validation code'),
+  }
+}
+
+function focusedJobs({file, day, hardware, runtime, jobs, models, trials, revision}) {
+  const labels = ['JSON extraction', 'Tool requests', 'Arithmetic', 'Record lookup']
+  const seconds = ms => num(ms/1000,3)+' s'
+  return {
+    id: 'jobs', label: 'Job trials', title: 'What does one right answer prove?',
+    intro: 'Start with Qwen3.5 4B. Why did its list of open orders fail when the values were right? Try Tool requests on the same file.',
+    source: `Measured · ${date(day)} UTC · ${hardware.gpu} · ${hardware.environment}`,
+    controls: select('file','Model file',models.map(m => m.title+' '+m.quant),models.findIndex(m => m.id === 'q35-4')) +
+      select('job','Job',labels),
+    render({file,job}) {
+      const model = models[file]
+      const key = Object.keys(jobs)[job]
+      const runs = trials.filter(r => r.model === model.id && r.job === key)
+      const row = (name, cell) => `<tr><th scope="row">${esc(name)}</th>${runs.map(r => `<td>${cell(r)}</td>`).join('')}</tr>`
+      const checks = jobs[key].map((name,i) => {
+        const notes = runs.map(run => run.checks[i].detail)
+        const reason = new Set(notes).size === 1 ? esc(notes[0]) :
+          notes.map((note,j) => `Run ${runs[j].round} · ${esc(note)}`).join('<br>')
+        return row(questionLabel(name), run => run.checks[i].passed ? 'Passed' : '<strong class="fault">Failed</strong>') +
+          `<tr class="reason"><td colspan="3">${reason}</td></tr>`
+      }).join('')
+      return `<table class="attempts"><thead><tr><th scope="col">${labels[job]}</th>
+        ${runs.map(r => `<th scope="col">Run ${r.round}</th>`).join('')}</tr></thead>
+        <tbody>${row('Verdict', r => `<strong>${r.grade[0].toUpperCase()+r.grade.slice(1)}</strong> <span class="unit">${r.checks.filter(c => c.passed).length}/3 passed</span>`)}
+        ${checks}
+        </tbody><tbody class="times">
+        ${row('Writing', r => num(r.decode,2)+' tokens/s')}
+        ${row('First output', r => r.firstMs+' ms')}
+        ${row('Answer checks', r => seconds(r.checkMs))}
+        ${row('Whole test', r => seconds(r.elapsedMs))}</tbody></table>
+        <p>Writing speed and first output come from a separate ${runtime.output}-token sample. Gauge then checked three answers.${key === 'tools' ? ' No tool ran.' : ''} The whole test includes file checks and loading.</p>
+        <details><summary>Grading rules and setup</summary>
+          <p>One miss or a rate below 3 tokens/s means Cooked. Cooking takes three passes, at least 15 tokens/s and first output within 2 seconds. Other complete runs would earn Simmering.</p>
+          <p>${esc(model.title)} ${esc(model.quant)} · ${model.gpuLayers} GPU layers · Driver ${esc(hardware.driver)} · llama.cpp ${esc(runtime.build)} · ${runtime.threads} threads · ${num(runtime.context)} tokens of context · ${esc(runtime.cache.toUpperCase())} cache.</p>
+          <p>${runs.map(r => `Run ${r.round} · Writing ended at <span class="unit">${new Date(r.at).toISOString().slice(11,19)} UTC</span> · <span class="unit">Load ${seconds(r.loadMs)}</span>`).join('<br>')}</p>
+          <p>Run 2 reversed the order of the file and job pairs. Other work continued on the PC, so treat the times as a guide. The grader saved explanations and omitted the replies.</p>
+          <p>Gauge ${esc(revision.slice(0,7))} · File SHA-256</p><pre>${model.sha256.join('\n')}</pre>
+        </details>`
+    },
+    takeaway: 'Only the first question comes from Deep chat. Even a perfect run covers just these three checks. It cannot clear a chat failure or count toward another job.',
+    refs: '<a href="#concepts/trials">Deep trials</a> · <a href="#test/15">Question sets</a> · <a href="#test/18">Grading code</a> · ' +
+      link(file,'Public measurements') + ' · ' + link('docs/research/tasks.md','Findings')
   }
 }
 
@@ -6612,7 +7841,7 @@ function evidenceLessons() {
     intro: 'The walkthrough uses a synthetic result. Try both Qwen3.5 9B formats in one measured study. Did the larger file fix a miss?',
     studies: book.chat.map(chatTrials),
     takeaway: 'Deep requires six passes. Every run in this study stopped after at least two misses, before “Find two records”. Retrieval remains untested here. With background load unknown, the timings cannot tell us which operating system was faster.'
-  }, retests(book.questions), {
+  }, focusedJobs(book.jobs), retests(book.questions), {
     id: 'repairs', label: 'Harnesses', title: 'Which pair would you try first?',
     intro: 'A harness controls the prompt and tools. OpenCode can edit in steps. Aider asks for whole files. Switch clients on one file, then compare both 9B formats with OpenCode on Linux.',
     studies: book.paired.map(repairs),

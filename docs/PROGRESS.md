@@ -134,3 +134,11 @@ Next, address interruptions after a worker starts, remaining disk space on retry
 - Dropped redundant engine lookup methods. The [offline guide](../Inside-Will-It-Cook.html#test/1) follows the costs and the interrupted worker. An independent replay found an incorrect hard-coded count when all three opening answers failed. Both the local and shared views now count the actual misses.
 
 Next, let a person reach a specific question even when the chat test stops early. Keep that evidence separate from the overall chat recommendation.
+
+## Choosing a test by the job · 15 December 2026 UTC
+
+- Ran [two rounds in opposite order](research/tasks.md) with five files on the RTX 3060 under WSL2. Same Q4_K_M precision, engine, context and GPU placement. All 20 sets of pass flags repeated. Qwen3.5 2B passed all JSON and tool-request examples but missed the ordered pair of codes. The 4B passed every lookup and missed two extractions. Only the 9B cleared all three jobs. Every file missed all arithmetic questions. The [offline guide](../Inside-Will-It-Cook.html#concepts/jobs) lets readers change the file and the question.
+- The [installed Ubuntu app](research/tasks.png) ran without network or GPU access in a separate profile. The JSON result and earlier chat failure stayed separate. Started a [fresh JSON conversation](research/tasks-chat.png), stopped it, checked the process and lock, then confirmed the tool result could lead straight to the offline directory.
+- Reviewed the first offer, narrow result, conflicting history, alternative files and shared report. Replaced an action that led from a tool test into a text-only chat. Removed the duplicate test-depth picker for focused jobs, redundant pass labels and numbering without the name and date of a test. Checked the shared preview, saved choice, placement and launches delayed past Cancel.
+
+Next, use the speed differences when two installed files pass the same checks. Balanced still preferred the 9B for JSON in this study, even though the 2B matched its answers and wrote more than three times as fast.
