@@ -215,7 +215,7 @@ function save(rows, settings, plan) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
 
-export function mountDiscovery(root, initial = null) {
+export function mountDiscovery(root, initial = null, onPlan) {
   root.style.overflowWrap = 'anywhere'
   root.style.gridTemplateColumns = 'minmax(0,1fr)'
   root.innerHTML = `<div><h2>Find a GGUF model</h2>
@@ -366,6 +366,21 @@ export function mountDiscovery(root, initial = null) {
           save(rows, { ...options, trialLimit: Number($('[data-limit]').value) }, plan),
         ),
       )
+      if (onPlan)
+        trial.append(
+          ' ',
+          button('Check local files →', () =>
+            onPlan(
+              JSON.stringify(
+                candidateReport(
+                  rows,
+                  { ...options, trialLimit: Number($('[data-limit]').value) },
+                  plan,
+                ),
+              ),
+            ),
+          ),
+        )
     }
     download.hidden = !rows.length
     download.onclick = () => save(rows, options)

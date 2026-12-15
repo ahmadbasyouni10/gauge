@@ -6,6 +6,7 @@ node_modules/
 *.log
 __pycache__/
 Report.html
+Comparison.html
 Field-guide.html
 Qwen4.html
 Gauge.html

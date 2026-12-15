@@ -1,6 +1,7 @@
 import { playback } from './playback.mjs'
 import { home, preferences } from './home.mjs'
 import { observeMachine } from './monitor.mjs'
+import { comparisonView, readComparison } from './comparison-view.mjs'
 import { benchmarks, examples } from './workspace.mjs'
 import reference from './reference.mjs'
 import { machineControl } from './machine.mjs'
@@ -56,6 +57,7 @@ let livePage,
   syncing = false
 const primary = ['home', 'discover', 'models', 'benchmarks', 'history']
 const tabs = {
+  compare: ['activity', 'Compare runs'],
   discover: ['globe', 'Discover'],
   home: ['cpu', 'Home'],
   benchmarks: ['activity', 'Benchmarks'],
@@ -200,8 +202,9 @@ async function sync() {
     syncing = false
   }
 }
+let lastTask
 async function readState() {
-  const before = state?.task.state
+  const before = state?.task.state ?? lastTask
   try {
     state = await api('state')
     observeMachine(state)
@@ -215,16 +218,22 @@ async function readState() {
     return
   }
   sidebar()
+  lastTask = state.task.state
   livePage?.(state)
   if (before === 'running' && state.task.state !== 'running') {
-    if (state.task.state === 'done') {
+    if (state.task.state === 'done' || state.task.saved?.length) {
       const fresh = await api('history')
       history = [...fresh.map(validate), ...history.filter((r) => r.imported)]
       current = history[0]
       other = null
-      if (tab === 'benchmarks') go('overview')
+      if (tab === 'benchmarks' && state.task.saved?.length > 1) go('compare/' + state.task.id)
+      else if (tab === 'benchmarks') go('overview')
       else if (tab === 'history' || tab === 'home') route()
-      toast('Benchmark complete · saved to Results')
+      toast(
+        state.task.message
+          ? state.task.message + ' Completed trials are in Results.'
+          : 'Benchmark complete · saved to Results',
+      )
     } else toast(state.task.message)
   }
 }
@@ -371,15 +380,27 @@ function settings() {
   dialog('Run details', details)
 }
 function listRuns() {
+  const groups = new Map()
+  for (const run of history) {
+    const id = run.meta.series?.id
+    if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)) continue
+    if (!groups.has(id)) groups.set(id, [])
+    groups.get(id).push(run)
+  }
+  const sets = [...groups].filter(([, runs]) => runs.length > 1)
   $('page').innerHTML =
     title(
       'Results',
       'Compare recorded measurements. Imported runs stay in this tab.',
-      btn('import', 'Import JSON', 'upload') +
+      (history.length > 1 ? '<a class="btn primary" href="#compare">Compare runs</a>' : '') +
+        btn('import', 'Import JSON', 'upload') +
         (snapshot || !state?.capabilities?.benchmark
           ? ''
           : btn('new', 'New benchmark', 'plus', 'primary')),
     ) +
+    (sets.length
+      ? `<section class="panel"><h2>Saved comparisons</h2>${sets.map(([id, runs]) => `<a class="saved-series" href="#compare/${id}"><span><b>${esc(stamp(runs[0]))} · ${runs.length} runs</b><small>${runs.map(label).join(' / ')}</small></span>${icon('arrow-right')}</a>`).join('')}</section>`
+      : '') +
     `<section class="panel"><h2>${history.length} saved and imported runs</h2><div class="tablewrap"><table><thead><tr><th>Model</th><th>Environment</th><th>Test time</th><th>Decode at 0</th><th>Actions</th></tr></thead><tbody>${history.map((r, i) => `<tr><td>${label(r)}</td><td>${esc(r.meta.profile)} · ${esc(r.meta.suite)}</td><td>${esc(stamp(r))}</td><td>${num(get(r, 0).avg_ts)} tok/s</td><td><div class="row">${btn('view:' + i, 'View')}${r !== current ? btn('versus:' + i, 'Compare to A') : '<span class="badge">A</span>'}</div></td></tr>`).join('')}</tbody></table></div></section>`
 }
 function compare() {
@@ -470,7 +491,16 @@ function modelFinder() {
     <details class="panel stack"><summary id="count"></summary><p>These are starting configurations. Workload hints do not measure correctness.</p><div id="matches"></div></details>`
   $('memlayout').value = layout
   $('use').value = workload
-  discovery = mountDiscovery($('discovery'))
+  discovery = mountDiscovery(
+    $('discovery'),
+    null,
+    state?.capabilities?.series
+      ? (text) => {
+          trialPlan = text
+          go('benchmarks')
+        }
+      : undefined,
+  )
   const scanner = discovery
   function inspect(i) {
     const item = installed[i]
@@ -658,6 +688,15 @@ function go(name) {
   else route()
 }
 let comparison = []
+let trialPlan
+async function startSeries(data) {
+  if (!state || state.busy || state.task.state === 'running')
+    throw Error('Wait for the active operation.')
+  state.task = await api('series', data)
+  trialPlan = undefined
+  route()
+  await sync()
+}
 function route() {
   livePage = null
   discovery?.dispose?.()
@@ -666,7 +705,7 @@ function route() {
   $('tip').hidden = true
   const hash = location.hash.slice(1).split('/')[0] || document.body.dataset.initial
   tab = Object.hasOwn(tabs, hash) ? hash : 'home'
-  const group = tab === 'overview' ? 'history' : tab
+  const group = ['overview', 'compare'].includes(tab) ? 'history' : tab
   document.body.dataset.page = tab
   $('nav').innerHTML = primary
     .map((k) => [k, tabs[k]])
@@ -701,7 +740,9 @@ function route() {
         })
       },
       examples: () => examples($('page'), ctx),
-      benchmarks: () => (livePage = benchmarks($('page'), ctx)),
+      benchmarks: () => (livePage = benchmarks($('page'), { ...ctx, plan: trialPlan, startSeries })),
+      compare: () =>
+        comparisonView($('page'), { ...ctx, stamp, seriesId: location.hash.split('/')[1] }),
       overview,
       coding: () => coding($('page')),
       history: listRuns,
@@ -745,9 +786,18 @@ function importFile(onReplay) {
   f.onchange = async () => {
     try {
       const file = f.files[0]
-      if (file.size > 2e6) throw Error('Max file size is 2 MB.')
+      if (file.size > 8e6) throw Error('Max file size is 8 MB.')
       const data = JSON.parse(await file.text())
       if (onReplay) return onReplay(data)
+      if (data?.schema === 'gauge.comparison.v1') {
+        const id = crypto.randomUUID()
+        const restored = readComparison(data, id)
+        history.unshift(...restored)
+        current = restored[0]
+        other = null
+        if ($('modal').open) $('modal').close()
+        return go('compare/' + id + '/' + data.depth)
+      }
       validate(data)
       data.imported = true
       history.push(data)
@@ -764,7 +814,7 @@ async function control(key) {
   working = true
   sidebar()
   try {
-    await api(key, {})
+    await api(key, key === 'cancel' ? { id: state?.task?.id } : {})
     toast(
       key === 'stop'
         ? 'Qwen stopped. The weights remain on disk.'
@@ -846,8 +896,7 @@ async function action(key, node) {
         model: $('model').value,
       }
       $('modal').close()
-      await api('run', opts)
-      state.task = { state: 'running', start: Date.now() }
+      state.task = await api('run', opts)
       go('benchmarks')
       await sync()
       return

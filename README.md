@@ -30,9 +30,9 @@ For a walkthrough without process controls, run `node server/app.mjs --preview` 
 
 For a tour without model files, open [Examples](http://127.0.0.1:4317/#examples) or [Guide](http://127.0.0.1:4317/#guide). Their recorded results came from a test machine.
 
-## Run a model
+## Run a comparison
 
-The dashboard's benchmark launcher currently targets Windows with PowerShell 7. Place a trusted Windows build of [llama.cpp](https://github.com/ggml-org/llama.cpp/releases), its required libraries and a compatible GGUF file in `LocalAI` **beside** the repository folder.
+Place a trusted native build of [llama.cpp](https://github.com/ggml-org/llama.cpp/releases), its required libraries and compatible GGUF files in `LocalAI` **beside** the repository folder. The queue calls `llama-bench.exe` on Windows and an executable `llama-bench` on Linux or macOS. The older single-run Windows launcher still requires PowerShell 7.
 
 ```text
 workspace/
@@ -44,9 +44,14 @@ workspace/
     model.gguf
 ```
 
-The optional 9B chat preset also requires `llama-server.exe` and `Qwen3.5-9B-Q4_K_M.gguf`. A separate [Qwen4 launcher](qwen4/README.md) handles the split 35B example. Stop chat before benchmarking. Closing a browser tab leaves local processes running. Stop a foreground Gauge server with Ctrl+C in its terminal.
+1. Open **Benchmarks**. Select local models directly or use **Import plan** with the JSON from **Models → Export test plan**. A Hub plan can include expected digests. Missing, ambiguous and mismatched entries stay out of the queue. Review your sources before starting. A match by name and size alone cannot establish file identity.
+2. Choose up to five configurations, one shared desktop profile, prior token schedule, repeat count, CPU threads and KV cache format. Start with zero prior tokens. Larger depths require more memory. Set GPU layers to 0 for CPU only. On a mixture-of-experts model, CPU expert layers controls how many initial layers keep their experts on the CPU.
+3. Close other inference servers. Select **Review trials**, then **Start**. Gauge hashes all parts of each model before invoking the runtime. When an expected digest is provided, a mismatch stops the queue. Only one configuration runs at a time per server. Keep other Gauge instances idle. Cancelling preserves already completed results.
+4. Open **Results → Compare runs**. The [comparison rules](docs/comparison.md) explain checks for mismatched controls and overlapping sample ranges. Export a comparison as JSON to reopen via **Results → Import JSON**. Check filenames, hardware and telemetry before sharing.
 
-On other systems use the [Rust command-line tool](native/README.md) for hardware snapshots and benchmark imports. Testing covers Windows and Ubuntu under WSL2. Native macOS runs still need verification.
+The optional 9B chat preset also requires `llama-server.exe` and `Qwen3.5-9B-Q4_K_M.gguf`. A separate [Qwen4 launcher](qwen4/README.md) handles the split 35B example. Closing a browser tab leaves local processes running. Stop a foreground Gauge server with Ctrl+C in its terminal. Use `node server/app.mjs --port 4319` if the default loopback port is occupied.
+
+The [Rust CLI](native/README.md) also works independently of the dashboard. Live GPU measurements have been checked on Windows with NVIDIA hardware. CI uses fixtures on Windows, Linux and macOS. A green CI job does not establish GPU compatibility.
 
 ## Read a report offline
 
@@ -59,6 +64,8 @@ node server/report.mjs Baseline.json Gauge.html --home
 node server/report.mjs Baseline.json Report.html
 node server/report.mjs Baseline.json Field-guide.html --guide
 ```
+
+Combine saved runs into an offline comparison with `node server/report.mjs first.json Comparison.html --compare second.json`. A report can include up to 60 runs. Choose up to five at once in the chart.
 
 ## Data and review
 

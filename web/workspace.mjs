@@ -1,4 +1,5 @@
 import { instruments } from './monitor.mjs'
+import { trialForm } from './batch.mjs'
 
 export function examples(root, { icon, snapshot }) {
   const cards = [
@@ -62,19 +63,35 @@ export function progressLabel(p) {
     .filter(Boolean)
     .join(' · ')
 }
-export function benchmarks(root, { state, snapshot, icon, esc, launch, newRun }) {
+export function benchmarks(root, ctx) {
+  const { state, snapshot, icon, esc, launch, newRun } = ctx
   let previous = ''
   function draw(machine) {
+    if (!machine && !snapshot) {
+      const scope = root.querySelector('#scope')
+      if (scope) instruments(scope, null)
+      else root.innerHTML = '<h1>Benchmarks</h1><p>Waiting for the local server…</p>'
+      return
+    }
     const running = machine?.task?.state === 'running'
     const support = !snapshot && machine?.capabilities?.benchmark
     const available = machine?.models || []
-    const key = JSON.stringify([running, support, available, machine?.chat])
+    const queue = !snapshot && machine?.capabilities?.series && !running
+    const key = JSON.stringify([
+      running,
+      support,
+      available,
+      queue ? '' : machine?.chat,
+      queue,
+      machine?.task?.state,
+    ])
     if (previous !== key) {
       previous = key
       root.innerHTML = `<div class="workbench"><div class="between wrap workhead"><h1>Benchmarks</h1>
       <a class="btn" href="#history">${icon('history')}Results</a></div>
       ${snapshot ? '' : '<section class="decks" id="scope"></section>'}
-      <div class="bench-layout">
+      <div id="batch" ${queue ? '' : 'hidden'}></div>
+      <div class="bench-layout" ${queue ? 'hidden' : ''}>
       <section class="panel"><div class="between"><h2>${running ? 'Test in progress' : 'Inference speed'}</h2>${running ? '<span class="now"><i></i>Running</span>' : ''}</div>
       ${
         running
@@ -102,6 +119,7 @@ export function benchmarks(root, { state, snapshot, icon, esc, launch, newRun })
       </section></div></div>`
       const button = root.querySelector('#configure')
       if (button) button.onclick = () => newRun(root.querySelector('#targetModel').value)
+      if (queue) trialForm(root.querySelector('#batch'), machine, ctx)
     }
     const progress = machine?.progress
     if (running && progress) {
@@ -114,7 +132,9 @@ export function benchmarks(root, { state, snapshot, icon, esc, launch, newRun })
         bar.style.setProperty('--tested', fraction * 100 + '%')
         bar.title = 'Completed trials out of the scheduled tests. Trial duration varies.'
       }
-      root.querySelector('#phases').textContent = progressLabel(progress)
+      const part = progress.count ? 'Trial ' + progress.index + ' of ' + progress.count + ' · ' : ''
+      root.querySelector('#phases').textContent =
+        part + (progress.phase === 'loading' ? progress.message : progressLabel(progress))
       root.querySelector('#activeFile').textContent = progress.model ?? ''
       const current = progress.phase === 'decode' ? 2 : progress.phase === 'prefill' ? 1 : 0
       root
