@@ -62,6 +62,13 @@ still require a separate launch test.
 | macOS Intel | CPU | The highest deployment target found was macOS 13.3. |
 | macOS Apple Silicon | CPU and Metal share one download | The highest deployment target found was macOS 13.3. The archive links Apple Metal and Accelerate frameworks. |
 
+The [Windows x64 preview installer](../../packaging/windows/README.md)
+also includes a separate [static CPU server](../../packaging/windows/build-cpu.ps1).
+When the VC++ libraries are missing, the app can quote this engine without a
+runtime download. It checks the [compiled fingerprint and directory layout](../src/plan/bundled.rs)
+before use. This path supports inference. X-ray requires the shared libraries
+from the archive. The archive requirements in the table still apply to GPU use.
+
 Vulkan needs a working driver and `vulkan-1.dll` or `libvulkan.so.1`. CUDA
 needs a compatible NVIDIA driver. The second official archive supplies cuBLAS
 and the CUDA runtime. This release uses CUDA 12.4 on Windows x64, 12.8 on

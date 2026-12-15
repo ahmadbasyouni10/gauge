@@ -48,3 +48,13 @@ System memory for processing can be much less than the amount Windows uses to lo
 The first render path used automatic acceleration for droplets. [Independent pointer sweeps](research/cadence.md) caught stalls longer than 130 ms. Keep the WebGL2 vessel and ask for a CPU-backed spray overlay. Skip WebGPU. It would add another renderer to test without solving that first-spill pause.
 
 The machine milestone removed a replay clock for X-ray, repeated buffer captions, opaque rate predictions beyond tested splits, GPU percentages across missing readings and hidden motion after seeking. Counts, hashes and configuration remain in details. Trial controls never move into the replay.
+
+## A correct answer before a fast one
+
+A useful chat trial has two parts. Time a fixed response, then ask questions with independently checkable answers. A correct short answer is not evidence for a longer test it skipped. [The planner](../native/src/plan/evidence.rs) keeps failures until the same setup passes an equally deep or deeper test later. Only speed needs the same desktop load. Give the next candidate a reason to be tested and make the failing file available from history without a new transfer. Remove the recommendation entirely when every fitting choice has evidence against it.
+
+Keep client comparisons separate. [Nineteen visible passes failed hidden checks](research/paired-results.md). Rank clients for supervised use by repairs solved in every round, then total solves. Never convert an ungraded edit into a win. The desktop shows the local comparison only when its hardware and settings can be checked. Keep external clients opt-in, work on a temporary copy and show the change for review. Neither the model nor the app applies the edit to a project.
+
+The Windows archive has a Visual C++ dependency. Asking a first-time user to provision it could end their test. Build a small static CPU fallback for the x64 installer. Pin its exact hash independently in the desktop and CLI. Test the installed bytes, a missing server and a modified copy. Keep the official runtime for acceleration and X-ray. [Build details](../packaging/windows/README.md). No installer acquires weights.
+
+**Cuts.** Replaced the estimate above a failed choice, a misleading Quick price on a Deep retry, a generic wait for an edit and Cancel during final save. Kept the precision visible at the point of choice. A 500 ms poll reads actual worker phases without pretending to know fractional progress. An unexplained disconnection leaves the chat and draft available to copy. An explicit stop clears them.

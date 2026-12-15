@@ -6,7 +6,7 @@
 
 | Host | Install path under test | What would fail the job |
 | --- | --- | --- |
-| Windows x64 | [MSVC release](https://doc.rust-lang.org/reference/linkage.html#static-and-dynamic-c-runtimes) installed by [NSIS](../../packaging/windows/README.md) to a new isolated folder with spaces and a non-ASCII name | Wrong payload bytes, missing WebView2, replacement of locked files, failed launch, changed registration or removal of an unrelated test result |
+| Windows x64 | [MSVC release](https://doc.rust-lang.org/reference/linkage.html#static-and-dynamic-c-runtimes) installed by [NSIS](../../packaging/windows/README.md) to a new isolated folder with spaces and a non-ASCII name | Wrong payload bytes, missing WebView2, replacement of locked files, failed launch, changed registration during an isolated install, broken upgrade, failed Start menu launch or removal of an unrelated test result |
 | Ubuntu x64 | [Debian package](../../packaging/linux/package.sh) installed with apt on the runner. The app launches through D-Bus and Xvfb using software rendering. | [Missing WebKitGTK](https://v2.tauri.app/distribute/debian/), invalid desktop entry, unresolved runtime dependencies, changed executable bytes or a failed launch |
 | macOS Apple silicon | [Application bundle](../../packaging/macos/package.sh) zipped with ditto and unpacked into a fresh Applications folder. The executable runs inside the unpacked app. | Invalid property list, failed ad hoc signature verification after extraction, or a failed launch |
 
@@ -18,18 +18,20 @@ Windows pull requests use the smaller WebView2-required installer if the hosted 
 
 The [smoke driver](../../packaging/smoke.mjs) gives the installed GUI an empty `GAUGE_HOME` and starts it **before** the CLI. The GUI must acknowledge the actual Home rendering to Rust under `--smoke`, initialize SQLite and exit successfully within 60 seconds. The CLI must then read an empty history from that database and produce a local recommendation. The workflow summary records wall time from process launch through exit, including shutdown.
 
-Windows launches with only the system directories on PATH. Git, Node and PowerShell 7 are outside that path. A hosted VM still contains developer software. This check cannot replace a clean, non-admin Windows installation, a Start menu launch or a manual test with assistive technology. On macOS the ad hoc signature checks bundle integrity locally. It conveys no publisher identity or notarization. Native hardware, battery use, GPU drivers and Gatekeeper are separate checks.
+Windows launches with only the system directories on PATH. Git, Node and PowerShell 7 are outside that path. A hosted VM still contains developer software. A separate [current-user install](../../packaging/windows/test-shortcut.ps1) on the disposable runner checks the Start menu shortcut. The [upgrade check](../../packaging/windows/ci.ps1) uses today's binaries with the previous install layout. Neither replaces a clean, non-admin Windows laptop or a manual test with assistive technology. On macOS the ad hoc signature checks bundle integrity locally. It conveys no publisher identity or notarization. Native hardware, battery use, GPU drivers and Gatekeeper are separate checks.
 
 ## First real trial on Windows
 
-From **Actions → Gauge checks → Run workflow**, enable the Windows CPU trial. Leave it off for an offline launch check. The manual trial has a 12-minute limit, uses another fresh profile and explicitly permits the following downloads.
+The Windows x64 installer now carries its own [static CPU engine](../../packaging/windows/build-cpu.ps1) for missing VC++ libraries. The workflow compiles the pinned b13171 source first and embeds the resulting SHA-256 in the app and CLI. Both have to accept the installed server and refuse a changed or incomplete copy. The launch driver explicitly selects that engine for trials. It does not remove any system library.
 
-| Source | Bytes |
-| --- | ---: |
-| [Qwen2.5 0.5B Q4_K_M](../../native/data/models.json), file ID `q25-05` | 397,808,192 |
-| [llama.cpp b13171, Windows CPU](../../native/acquire/src/pins.rs) | 25,741,203 |
+From **Actions → Gauge checks → Run workflow**, leave both download options off for an offline launch. Each manual trial starts in a fresh profile and has a 12-minute limit.
 
-The installed application runs `--smoke-test`. The installed CLI must find one new `local-` result matching the file's ordered hashes and quantization, CPU execution, zero GPU layers, valid token counts and positive reading and writing rates. This proves a specific exercise of the installed workflow. It says nothing about the quality of the model. Do not publish runner measurements as community results.
+| Choice | Workload |
+| --- | --- |
+| Small model | `--smoke-test` chooses [Qwen2.5 0.5B Q4_K_M](../../native/data/models.json), 397,808,192 bytes. |
+| First CPU recommendation | `--smoke-default` takes the first automatic offer under a 6,000,000,000-byte limit. It takes precedence over the small-model switch. |
+
+Both accept the displayed offer through the app. The installed CLI has to find exactly one new result with the ordered file hashes, quantization, compiled engine identity, CPU placement and a 128-token speed sample. The [driver](../../packaging/smoke.mjs) reads all three Quick check outcomes and independently computes the expected verdict. A failed answer must lead to **Cooked** even if generation was fast. Do not publish runner measurements as community results.
 
 The jobs archive only the installer or package, its SHA-256 sidecar and license notices. The [Actions artifacts](https://docs.github.com/en/actions/tutorials/store-and-share-data) expire after one day. Profiles, SQLite files, model weights and hardware snapshots stay off the artifact list. Check the sidecar after transport. A digest cannot authenticate an unsigned publisher.
 

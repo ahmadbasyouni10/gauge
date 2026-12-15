@@ -1,6 +1,6 @@
 # Windows x64 installer
 
-Use the `offline-setup.exe` build for a first install. Double-click it as a standard Windows user, then leave **Open Gauge** selected. Its current-user Start menu shortcut opens the app again. Setup needs no Git, Node, PowerShell, development tools or model weights. A test still needs an inference runtime and a compatible model.
+Use the `offline-setup.exe` build for a first install. Double-click it as a standard Windows user, then leave **Open Gauge** selected. Its current-user Start menu shortcut opens the app again. Setup needs no Git, Node, PowerShell, development tools or model weights. Release builds from 0.3 include a CPU engine. The first test needs a compatible model and may fetch a faster runtime. Check the size on Home before accepting.
 
 ## What changes
 
@@ -18,6 +18,8 @@ $release = 'desktop/src-tauri/target/x86_64-pc-windows-msvc/release'
 $package = .\packaging\windows\package.ps1 -DesktopExe "$release/gauge-desktop.exe" -Toolchain MSVC -FetchTools
 $package.FullName
 ```
+
+To reproduce the release bundle, follow the [Windows build steps](../../.github/workflows/check.yml) in order. [Build the CPU server](build-cpu.ps1) from the pinned commit first. Put its SHA-256 in `GAUGE_CPU_SHA256` **before compiling both Rust binaries** and keep the three hashes, including both notice files, available to the packager. The unsigned local example above omits the server without those inputs. Copying a server next to an existing build cannot enable it.
 
 For a local cross-build, set `$release` to the Windows-accessible Cargo output directory and pass `-Toolchain GNU`. Keep Microsoft's signed `WebView2Loader.dll` beside the executable. MSVC uses a statically linked loader. Packaging reads the PE import table and rejects a target mismatch, known missing compiler libraries and a dynamic SQLite dependency. For MSVC CLI builds that import the compiler runtime, use the [Rust static CRT target feature](https://doc.rust-lang.org/reference/linkage.html#static-and-dynamic-c-runtimes) for that build. Check the imports of each release on a clean machine.
 
@@ -44,7 +46,7 @@ The test installs under a unique temporary path containing spaces and a Greek ch
 
 Use `-Launch` to make the [release check](../../docs/research/ci.md) open the installed app and verify its database with the installed CLI before uninstall. This option needs Node on the **test host**. The application and CLI receive a system-only search path. The default installer test runs neither executable.
 
-The explicit combination `-Launch -DownloadTest` also runs an installed CPU trial from a second, fresh profile. It downloads about 404 MiB of verified model and runtime files. Use this only on a disposable test host. The temporary test profiles survive the installer test so that a failure can be investigated. No model or runtime files go into the package.
+The explicit combination `-Launch -DownloadTest` also runs an installed CPU trial from a second, fresh profile. It downloads a 397,808,192-byte model by default. The release test uses the bundled server. Without it, allow another 25,741,203 bytes for the CPU engine. See the [first-choice variant](../../docs/research/ci.md#first-real-trial-on-windows) before using the larger download. Use only a disposable test host. The temporary test profiles remain for diagnosis. The installer never includes weights.
 
 For manual inspection, add `-KeepInstalled` and capture the returned executable as a file object. Run the adjacent `Uninstall.exe /S` after closing the application.
 
@@ -65,4 +67,4 @@ The underlying [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html) a
 
 The 2026-12-15 UTC spike used a disposable Tauri page on one PC. Its console-subsystem test package installed, launched from the isolated directory, reached the renderer-to-Rust handshake, then exited 0. The uninstaller retained only the synthetic result. The locked update returned 14. A simulated activation conflict returned 18 and restored all previous file hashes. A synthetic newer version marker returned 16.
 
-The production-mode GUI probe compiled into both installers, including a fresh download of the pinned build inputs. Windows Application Control blocked the unsigned GUI probe and both installers on this PC. No security setting was changed. The console probe establishes installer behavior only. It does not prove a released GUI can launch. A clean non-admin account, missing-WebView2 provisioning, a normal Start menu install, the MSVC app, real version upgrades and actual recommendation timing still need separate checks.
+Windows Application Control blocked some early unsigned probes on this PC. Protection stayed on. The later [MSVC application](../../docs/research/windows-checks.md) installed here and ran real trials. [Windows CI](https://github.com/ahmadbasyouni10/gauge/actions/runs/49505298796) checked the current-user shortcut, the move from the 0.2 installer layout to the 0.3 layout, a downgrade refusal and an installed CPU trial. The previous installer contained the current executables. This checks file ownership across versions. It does not cover old database behavior. We still need a retail standard-user machine with WebView2 and the Visual C++ runtime initially absent.
