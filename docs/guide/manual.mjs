@@ -90,7 +90,7 @@ export function manual(excerpt, example) {
     },
     {
       id: 'screen', label: 'Desktop', title: 'Click “Test this model”',
-      what: 'The desktop switches to a progress view and sends the displayed setup to the native app. This guide steps through the code without running a model.',
+      what: 'The button carries data-action="test". The click handler in app.ts passes that value to start. It shows progress and sends the displayed setup to the native app. This guide runs no model.',
       why: 'TypeScript handles the interaction. Tauri hosts it in the system webview, so a user can start without a terminal or a separate web server.',
       reject: 'A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.',
       snippet: excerpt(app, 'async function start(job:', 'await poll(turn, job)'),
@@ -100,7 +100,11 @@ export function manual(excerpt, example) {
         sections: [
           {
             text: 'A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.',
-            snippet: excerpt('desktop/src/views.ts', 'const main = modelConflict ?', 'data-action="${main[0]}')
+            snippet: excerpt('desktop/src/views.ts', 'const main = modelConflict ?', "'Test this model']")
+          },
+          {
+            text: 'The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.',
+            snippet: excerpt('desktop/src/views.ts', 'data-action="${main[0]}', 1)
           },
           {
             text: 'Selecting a job requests a new offer. Returning to Chat restores your last chat depth. A successful tool test opens the harness directory because built-in chat can only answer in text.',
@@ -112,7 +116,7 @@ export function manual(excerpt, example) {
           },
           {
             text: 'On a narrow screen the next download can appear under the pointer after a click on Check alternatives. Ignore the second half of a double click, even if the browser replaced the button and reset the click count. Keyboard and Stop still work immediately.',
-            snippet: excerpt('desktop/src/activation.ts','export function protectActivation()', '  }, true)')
+            snippet: excerpt('desktop/src/activation.ts','const {clientX:x','  }, true)')
           },
           {
             text: 'Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.',
@@ -195,7 +199,7 @@ export function manual(excerpt, example) {
   const stamp = new Date(example.trace.startedAt).toISOString().slice(0,10)
   const test = [
     {...screen,
-      what: 'Home starts with Quick chat and remembers your choice. For this trace, select Chat. Choose Deep and click “Test this model” for the installed file.',
+      what: 'Select Chat, choose Deep and click “Test this model” on the installed file. The button carries data-action="test". The click handler in app.ts passes that value to start. A previous failure can change the label to “Test again”.',
       note: 'This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.'
     },
     command,
@@ -405,10 +409,10 @@ export function manual(excerpt, example) {
     },
     {
       id: 'verdict', title: 'Grade this run',
-      what: 'The synthetic Deep test earns Cooked. A wrong answer still counts when the worker deliberately stops early.',
+      what: 'The synthetic Deep test earns Cooked because an answer was wrong. A speed test alone earns no grade. Missing evidence can also prevent a verdict.',
       snippet: excerpt(session, 'run.check_ms = Some(', 'run.grade();'),
       why: decision.why,
-      note: 'Check time is separate from writing speed. No other run can supply a missing check or first-token time.',
+      note: 'After a complete pass, under 3 tokens/s means Cooked. At least 15 tokens/s with first output in 2 seconds or less earns Cooking. Other complete passes earn Simmering. Check time is separate. Never borrow a missing answer or time from another run.',
       deeper: {label: 'Follow the Rust verdict rules', sections: [
         {text: 'Run.grade checks the questions for the selected test. Speed-only history has no stored verdict.', snippet: excerpt(history, 'pub(crate) fn grade(&mut self)', '.then(|| crate::verdict::assess(self))')},
         {text: decision.note, snippet: decision.snippet},
@@ -612,10 +616,10 @@ export function manual(excerpt, example) {
       label: 'Memory estimate', title: 'Explain a missing memory reading',
       what: 'Make the blocked state actionable without promising that a retry will fix a driver problem.',
       snippet: excerpt('desktop/src/format.ts', "case 'memoryUnknown':", 1),
-      edit: 'Replace only the message for this case. Leave the condition intact.',
-      patch: "    case 'memoryUnknown': return 'Gauge could not read free memory. Check available RAM in your system monitor, then choose Check again.'",
-      check: 'pnpm --dir desktop run check',
-      expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
+      edit: 'Replace this message. Keep the condition. Run these commands from the repository root in PowerShell with Node 24, pnpm and Microsoft Edge. Run pnpm --dir desktop install --frozen-lockfile first on a new checkout.',
+      patch: "    case 'memoryUnknown': return 'Gauge can’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
+      check: "pnpm --dir desktop run check\npnpm --dir desktop run build\n$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop/spec/home.spec.mjs",
+      expect: 'The first command checks types. The build copies your change into the app. The browser check opens Home at 320 px with a missing reading. It checks the system monitor advice, the visible “Check again” button and the absence of a launch. To pin the new wording too, add /available RAM/ to the copy checks in that test. The inspector uses different text.'
     }
   ]
   system[3].link = ['#conversation/0', 'Open chat after a test']

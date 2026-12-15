@@ -52,12 +52,12 @@ export function openChatPath(excerpt) {
     },
     {
       id: 'screen', title: 'Know when the chat ends',
-      what: '“Stop & free memory” clears the conversation from the window immediately. If you leave the model waiting for a message for ten minutes, the worker closes the session.',
-      snippet: excerpt(session, 'if idle.elapsed() >= Duration::from_secs(600)', 3),
+      what: '“Stop & free memory” clears the conversation immediately. The worker waits ten minutes after opening or finishing a reply. Typing a draft does not reset its clock. The window can warn you in the last minute when it has contact with the worker.',
+      snippet: excerpt(session, 'fn chat_idle_expired(', '            return true;'),
       note: 'If the worker fails or a game interrupts chat, the window keeps the visible reply and unsent draft for ten minutes. Copy what you need before closing.',
       why: 'A lost status update alone cannot tell you the worker stopped. Gauge keeps the conversation visible while it tries to reconnect.',
       deeper: {label: 'Two different ten-minute timers', sections: [
-        {text: 'The worker checks the idle clock only while waiting for a message. It also checks whether the local server is still running.', snippet: excerpt(session, 'let text = match inbox.recv_timeout', 'Err(mpsc::RecvTimeoutError::Disconnected)')},
+        {text: 'The worker checks the idle clock only while waiting for a message. If Rust accepted a message just as the timer fired, the slot is no longer Ready. The same lock keeps expiry from discarding that turn.', snippet: excerpt(session, 'let text = match inbox.recv_timeout', 'Err(mpsc::RecvTimeoutError::Disconnected)')},
         {text: 'After a confirmed interruption, a separate timer in the window clears the text only if you are still looking at that conversation.', snippet: excerpt(app, 'clearConversation = window.setTimeout(', '}, 600_000)')}
       ]},
       link: ['#test/5', 'See how a game interrupts the worker']
