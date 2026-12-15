@@ -158,6 +158,16 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
   const message=dialog.querySelector<HTMLElement>('.app-status')
   if (!id || !r.checkLevel || !r.context || !env || !message || button.disabled) return
   const current = ()=>dialog.open && message.isConnected && button.isConnected
+  const unavailable = (reason:string, useAuto=false)=>{
+    const hints=dialog.querySelectorAll('[data-repeat-hint]')
+    if (hints.length) {
+      dialog.querySelector('.app-finding')!.textContent='This test can’t be repeated here.'
+      hints.forEach(el=>el.remove())
+    }
+    message.textContent=reason
+    button.textContent=useAuto ? 'Use Auto on Home' : 'Back to Home'
+    button.dataset.action=useAuto ? 'reset' : 'home'
+  }
   const regular = Math.min(12, Math.ceil(env.threads/2))
   const choices:Choices = {...h.choices, selected:id, layers:r.layers, level:r.checkLevel, context:r.context,
     priority:r.threads===regular ? (h.choices.priority==='quiet' ? 'balanced' : h.choices.priority) : 'quiet'}
@@ -167,26 +177,20 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
     const next=await api.home(choices,r.id)
     if (!current()) return
     if (!next) {
-      const hints=dialog.querySelectorAll('[data-repeat-hint]')
-      if (hints.length) {
-        dialog.querySelector('.app-finding')!.textContent='This test can’t be repeated here.'
-        hints.forEach(el=>el.remove())
-      }
-      message.textContent='Gauge couldn’t verify the same setup. Start a new comparison on Home.'
-      button.textContent='Back to Home'
-      button.dataset.action='home'
+      unavailable('Gauge couldn’t verify the same setup. Start a new comparison on Home.')
       return
     }
     const {setup:s,machine:m}=next
     const device = s.gpu ? findGpu(m,s) : undefined
     const reason=blocked(next)
-    if (reason) message.textContent=reason
+    if (reason && ['gpuUnknown','cudaDriver','vulkanDriver'].includes(s.blocked ?? '')) unavailable(reason,true)
+    else if (reason) message.textContent=reason
     else if (!m.appsKnown || m.unavailable) message.textContent='Gauge can’t check open apps right now.'
     else if (m.apps.includes('inference')) message.textContent='Another AI runtime is open. Wait for it to finish.'
     else if (changes(s,r).length || next.choices.level!==r.checkLevel || m.arch!==env.arch ||
       m.platform!==env.platform || m.cpu!==r.cpu || m.threads!==env.threads ||
       (s.gpu && (!device || device.driver!==env.driver))) {
-      message.textContent='This computer or the setup has changed. Start a new comparison on Home.'
+      unavailable('This computer or the setup has changed. Start a new comparison on Home.')
     } else if (sameGroups(m.apps,r.apps)) {
       message.textContent=`Still the same app groups. Open or close one kind of app and check again.`
     } else if (!subset(m.apps,r.apps) && !subset(r.apps,m.apps)) {
@@ -195,7 +199,10 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
   } catch {
     if (current()) message.textContent='Couldn’t check the setup again. Reopen Home to check the available models.'
   } finally {
-    if (current()) button.disabled=false
+    if (current()) {
+      button.disabled=false
+      if (message.textContent) button.parentElement?.scrollIntoView({block:'nearest'})
+    }
   }
 }
 

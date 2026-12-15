@@ -91,6 +91,33 @@ test('a change of capacity sends the user back to a fresh recommendation',async 
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
+test('a GPU history pair on a CPU-only computer offers Auto without losing the action below the fold',async t=>{
+  const {start,page,dialog,tap,capture,action}=await setup(t)
+  await page.setViewportSize({width:740,height:580})
+  await page.evaluate(()=>{
+    const a=window.comparison.selected
+    window.comparison={kind:'pair',shared:false,driverChecked:true,more:a,
+      fewer:{...a,id:'first',at:a.at-60000,apps:[]}}
+    window.data.machine.gpus=[]
+    window.data.setup.blocked='gpuUnknown'
+  })
+  await start()
+  await tap('repeat-apps')
+  const button=dialog.getByRole('button',{name:'Use Auto on Home'})
+  await button.waitFor()
+  assert.match(await dialog.innerText(),/graphics card is unavailable/)
+  const rect=await button.boundingBox()
+  assert.ok(rect.y>0 && rect.y+rect.height<=580)
+  await capture('app-gpu-gone')
+  await button.click()
+  await action('open-apps').waitFor()
+  const state=await page.evaluate(()=>window.commands)
+  assert.equal(state.some(c=>c.name==='start'),false)
+  const choice=state.findLast(c=>c.name==='home').args.choices
+  assert.equal(choice.layers,null)
+  assert.equal(choice.selected,null)
+})
+
 test('driver changes, games and unverified activity block the repeat offer',async t=>{
   const {start,page,dialog,tap,capture}=await setup(t)
   await start()

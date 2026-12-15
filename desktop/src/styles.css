@@ -140,7 +140,7 @@ nav { gap: 24px }
 .app-pair th[scope="col"]:not(:first-child) { font-size: 16px; font-weight: 550 }
 .app-pair small { display: block; margin-top: 4px }
 .app-status:empty { display: none }
-.app-status + .app-space { margin-top: 16px; justify-content: space-between }
+.app-status + .app-space { margin-top: 16px; scroll-margin-block: 16px; justify-content: space-between }
 .record-actions.timing { margin-top: 24px }
 .app-pair th:first-child { width: 32% }
 .app-pair thead th { vertical-align: top }

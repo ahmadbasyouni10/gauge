@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fDAebHGFy92ZMt/8elE5CPWwddAfWsCVORDnVBWZrYg='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NfhEX1bPX0IxBmhNPF4o543IT7EoEsZe3HlOIZsJJDw='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -2022,8 +2022,8 @@ const book = {
       "what": "After opening or closing a group of apps, choose Review repeat test. Gauge requests the same file and settings with a fresh memory reading and download cost.",
       "snippet": {
         "file": "desktop/src/conditions.ts",
-        "line": 167,
-        "code": "    const next=await api.home(choices,r.id)\n    if (!current()) return\n    if (!next) {\n      const hints=dialog.querySelectorAll('[data-repeat-hint]')\n      if (hints.length) {\n        dialog.querySelector('.app-finding')!.textContent='This test can’t be repeated here.'\n        hints.forEach(el=>el.remove())\n      }\n      message.textContent='Gauge couldn’t verify the same setup. Start a new comparison on Home.'\n      button.textContent='Back to Home'\n      button.dataset.action='home'\n      return\n    }\n    const {setup:s,machine:m}=next\n    const device = s.gpu ? findGpu(m,s) : undefined"
+        "line": 177,
+        "code": "    const next=await api.home(choices,r.id)\n    if (!current()) return\n    if (!next) {\n      unavailable('Gauge couldn’t verify the same setup. Start a new comparison on Home.')\n      return\n    }\n    const {setup:s,machine:m}=next\n    const device = s.gpu ? findGpu(m,s) : undefined\n    const reason=blocked(next)\n    if (reason && ['gpuUnknown','cudaDriver','vulkanDriver'].includes(s.blocked ?? '')) unavailable(reason,true)\n    else if (reason) message.textContent=reason\n    else if (!m.appsKnown || m.unavailable) message.textContent='Gauge can’t check open apps right now.'\n    else if (m.apps.includes('inference')) message.textContent='Another AI runtime is open. Wait for it to finish.'\n    else if (changes(s,r).length || next.choices.level!==r.checkLevel || m.arch!==env.arch ||\n      m.platform!==env.platform || m.cpu!==r.cpu || m.threads!==env.threads ||"
       },
       "note": "On the command line, gauge compare-apps ID reads the two records without starting a test. Use gauge history to find the ID.",
       "why": "Gauge rechecks the memory capacity, hardware, driver and recording before showing a repeat and again before spending any bytes. A saved test cannot authorize a transfer. A missing baseline cannot be silently replaced by a closer result.",
