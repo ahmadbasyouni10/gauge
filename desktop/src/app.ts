@@ -12,6 +12,7 @@ import { Playback, replayFailure, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
 import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
+import { preference, savedLevel, savedPriority, savePreference } from './preferences.js'
 import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview } from './choice.js'
@@ -45,22 +46,21 @@ let clearConversation: number | undefined
 let view: 'explore' | 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
-let light = localStorage.getItem('theme') === 'light'
-const savedLevel = localStorage.getItem('level')
+let light = preference('theme') === 'light'
 const choices: Choices = {
-  level: savedLevel && Object.hasOwn(tests,savedLevel) ? savedLevel as Level : 'quick',
-  priority: (['balanced', 'speed', 'quality', 'quiet'].find(v => v === localStorage.getItem('priority')) || 'balanced') as Priority,
-  reserve: localStorage.getItem('reserve') === 'true', context: 4096, selected: null, layers: null,
+  level: savedLevel(),
+  priority: savedPriority(),
+  reserve: preference('reserve') === 'true', context: 4096, selected: null, layers: null,
 }
 
 function rememberLevel(level: Level) {
   choices.level = level
-  localStorage.setItem('level',level)
-  if (isChat(level)) localStorage.setItem('chatDepth',level)
+  savePreference('level',level)
+  if (isChat(level)) savePreference('chatDepth',level)
 }
 
 function chatDepth(): ChatLevel {
-  const saved = localStorage.getItem('chatDepth') as Level | null
+  const saved = preference('chatDepth') as Level | null
   return saved && isChat(saved) ? saved : 'quick'
 }
 
@@ -852,7 +852,7 @@ root.addEventListener('change', async event => {
   if (view !== 'home' || sheet.open || !home || !(select instanceof HTMLSelectElement) || select.id !== 'task') return
   const level = select.value === 'chat' ? chatDepth() : tasks.find(t=>t===select.value)
   if (!level || level === choices.level) return
-  if (isChat(choices.level)) localStorage.setItem('chatDepth', choices.level)
+  if (isChat(choices.level)) savePreference('chatDepth', choices.level)
   rememberLevel(level)
   choices.repairEngine = false
   choices.selected = choices.layers = null
@@ -927,7 +927,7 @@ document.addEventListener('click', async event => {
       break
     case 'theme':
       light = !light
-      localStorage.setItem('theme', light ? 'light' : 'dark')
+      savePreference('theme', light ? 'light' : 'dark')
       tools()
       top.querySelector<HTMLButtonElement>('[data-action="theme"]')?.focus()
       break
@@ -1004,12 +1004,12 @@ document.addEventListener('click', async event => {
       choices.repairEngine = false
       choices.selected = choices.layers = null
       choices.priority = value as Priority
-      localStorage.setItem('priority', choices.priority)
+      savePreference('priority', choices.priority)
       await refresh(`[data-value="${choices.priority}"]`)
       break
     case 'reserve':
       choices.reserve = (button as HTMLInputElement).checked
-      localStorage.setItem('reserve', String(choices.reserve))
+      savePreference('reserve', String(choices.reserve))
       await refresh('[data-action="reserve"]')
       break
     case 'home': case 'refresh': await refresh(); break
