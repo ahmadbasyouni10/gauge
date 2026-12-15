@@ -1,0 +1,112 @@
+.inspector { padding: 24px 0 32px }
+.toolbar, .toolbar > div, .origin, .part figcaption, .memory-scale, .split > div, .forecast, .controls, .telemetry {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.toolbar > div { min-width: 0; gap: 24px }
+.toolbar > .segments { gap: 4px; flex-shrink: 0 }
+.toolbar h1, .picker { font-size: 26px; font-weight: 620; line-height: 1.3; letter-spacing: -.035em }
+.picker { position: relative; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px }
+.picker small { color: var(--muted); font: var(--mono); letter-spacing: 0 }
+.picker .icon { color: var(--muted) }
+.picker select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; color: var(--ink); background: var(--canvas); font: var(--body) }
+.picker:hover { color: var(--accent) }
+.picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+.origin { margin: 24px 0 16px; color: var(--accent); font: var(--mono); text-transform: uppercase; letter-spacing: .1em }
+.origin span { color: var(--muted); letter-spacing: normal; text-transform: none }
+.parts { display: grid; gap: var(--gap); align-items: end; padding: 20px 0 24px; border-block: 1px solid var(--line) }
+.twin { grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr) }
+.single { max-width: 780px; margin: auto }
+.part { min-width: 0 }
+.part figcaption { color: var(--muted); font-size: 14px }
+.part figcaption strong { font-weight: 550; font-size: 16px; color: var(--ink); text-align: right; overflow-wrap: anywhere }
+.stage-plate { height: clamp(216px, min(38vh, 28vw), 360px); display: grid; align-items: center; justify-items: center }
+.stage-plate .assembly[data-shape="card"], .stage-plate .assembly[data-shape="chip"] { max-width: clamp(410px, 72vh, 680px) }
+.stage-plate .assembly[data-shape="dimm"] { max-width: clamp(310px, 54vh, 516px) }
+.memory-scale { font-size: 14px; color: var(--soft); letter-spacing: -.02em; gap: 8px; align-items: baseline }
+.amount { color: var(--ink); font-size: 20px; font-weight: 550; letter-spacing: -.035em }
+[data-over="true"] .available, [data-fault="true"] { color: var(--fault) }
+.allocation { height: 8px; display: flex; margin: 8px 0; background: var(--raised); overflow: hidden; position: relative; border-radius: var(--small) }
+.allocation i:first-child { background: var(--muted) }
+.allocation i:nth-child(2) { background: var(--accent) }
+.allocation i:last-child { position: absolute; top: 0; right: 0; height: 100%; background: repeating-linear-gradient(125deg, transparent 0 2px, var(--muted) 2px 3px) }
+[data-over="true"] .allocation i:last-child { background-color: var(--surface) }
+.explain, .forecast p, .no-split p, .method, #monitor-status { font-size: 13px; color: var(--muted) }
+.explain { max-width: none; min-height: 20px }
+.controls { gap: var(--gap); padding-top: 16px; align-items: center }
+.split, .no-split { width: calc((100% - var(--gap)) * .57) }
+.split h2, .no-split h2 { font-size: 16px; font-weight: 550; letter-spacing: -.01em }
+.no-split p { margin-top: 8px }
+.rail { position: relative; height: 44px }
+.marks { position: absolute; left: 12px; right: 12px; height: 16px; display: flex; align-items: center; justify-content: space-between; pointer-events: none }
+.marks i { height: 8px; width: 1px; background: var(--muted) }
+.marks i:nth-child(4n+1), .marks i:last-child { height: 16px }
+.marks i[data-measured="true"] { background: var(--accent); width: 2px }
+.marks i[data-ok="false"] { background: var(--fault) }
+.marks i[data-auto="true"]::before { content: ""; display: block; margin: -8px 0 0 -2px; width: 6px; height: 6px; background: var(--ink); border-radius: 50% }
+.rail input { cursor: ew-resize; margin: 0; padding: 0; appearance: none; position: relative; width: 100%; height: 44px; border-radius: var(--small); touch-action: pan-y }
+.rail input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right,var(--accent) calc(12px + (100% - 24px) * var(--ratio)), var(--line) 0) }
+.rail input::-webkit-slider-thumb {
+  appearance: none; width: 24px; height: 32px; margin-top: -14px;
+  border-radius: var(--small); border: 1px solid var(--accent);
+  background: linear-gradient(90deg,transparent 44%, var(--on-fill) 44% 55%, transparent 55%) center/100% 16px no-repeat, var(--fill);
+  box-shadow: 0 2px 4px var(--veil);
+}
+.rail input:active::-webkit-slider-thumb { background-color: var(--pressed) }
+.ends, #auto { font-size: 13px; color: var(--soft) }
+.ends output { color: var(--ink); text-align: center }
+.forecast { flex: 1; gap: 16px; flex-wrap: wrap }
+.forecast .primary { flex-shrink: 0 }
+.forecast strong { font-size: 26px; letter-spacing: -.04em; line-height: 1.3; display: block }
+.forecast p { margin-top: 4px }
+.method { margin-top: 12px }
+.method summary { width: fit-content; font-size: 13px; font-weight: 440 }
+.method p { margin-bottom: 8px; max-width: 80ch }
+#monitor-status:not(:empty) { margin-top: 8px; color: var(--fault) }
+.telemetry { gap: 32px; margin-top: 24px; flex-wrap: wrap }
+.telemetry[hidden], [hidden] { display: none !important }
+.telemetry > div { display: grid; gap: 4px; flex: 1; font-size: 14px; color: var(--soft) }
+.telemetry strong { display: block; font-size: 26px; color: var(--ink); letter-spacing: -.035em }
+.telemetry strong[data-missing="true"] { font-size: 16px; line-height: 40px; font-weight: 440 }
+.telemetry small { font-size: 12px; color: var(--muted) }
+.telemetry[data-warm="true"] #heat { color: var(--hot) }
+.telemetry .signal { grid-template-columns: 100px minmax(0,1fr); align-items: center; flex: 2.5 }
+.signal svg { color: var(--accent); height: 56px; width: 100%; border-bottom: 1px solid var(--line) }
+@media (max-width: 980px) {
+  .part figcaption { display: grid; gap: 4px }
+  .part figcaption strong { text-align: left }
+  .explain { min-height: 40px }
+  .forecast strong { font-size: 20px }
+  .forecast .primary { padding-inline: 16px }
+}
+@media (max-width: 800px) {
+  .inspector { padding-top: 12px }
+  .toolbar { flex-wrap: wrap; row-gap: 12px }
+  .toolbar > div:first-child { gap: 12px }
+  .toolbar h1, .picker { font-size: 20px }
+  .controls { flex-direction: column; gap: 20px }
+  .split, .no-split, .forecast { width: 100% }
+  .telemetry .signal { flex-basis: 100% }
+  .stage-plate { height: min(30vw, 208px) }
+  .amount { font-size: 16px }
+  .parts { gap: 24px }
+  .single .stage-plate { height: auto; max-width: 420px; margin: auto }
+  .memory-scale { flex-direction: column; gap: 0 }
+  .explain { min-height: 60px }
+  .part figcaption strong { font-size: 14px }
+}
+@media (max-width: 580px) {
+  .origin { font-size: 12px; gap: 4px; flex-wrap: wrap; margin-block: 16px 12px }
+  .parts.twin { grid-template-columns: 1fr 1fr; gap: 16px }
+  .memory-scale, .explain { font-size: 12px }
+  .part { height: 100% }
+  .part figcaption { min-height: 64px; align-content: start }
+  .amount { font-size: 14px }
+  .stage-plate { height: 32vw }
+  .allocation { height: 6px }
+  .split > div { gap: 4px }
+  .forecast { gap: 8px }
+  .telemetry { gap: 20px }
+  .telemetry strong { font-size: 20px }
+  .ends { font-size: 12px }
+  .forecast .primary { flex-grow: 1 }
+}

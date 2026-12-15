@@ -19,6 +19,7 @@
   --pressed: #f39a42;
   --on-fill: #211407;
   --fault: #ff8674;
+  --hot: #ff9678;
   --veil: rgb(0 0 0 / 54%);
   --gutter: 32px;
   --gap: 64px;
@@ -42,6 +43,7 @@
   --muted: #606765;
   --accent: #924000;
   --fault: #a83626;
+  --hot: #a33714;
 }
 * { box-sizing: border-box }
 html { font: var(--body); color: var(--ink); background: var(--canvas) }
@@ -100,9 +102,18 @@ nav { gap: 24px }
 .instrument figcaption, .legend, #temperature { display: flex; align-items: center; justify-content: space-between; gap: 8px }
 .instrument figcaption { font-size: 16px; font-weight: 550; color: var(--ink) }
 .instrument time { color: var(--muted); font: var(--mono) }
+.lens { display: block; position: relative; cursor: pointer }
+.instrument:has(.lens:hover) .link { color: var(--accent) }
+.assembly { width: 100%; position: relative; pointer-events: none; overflow: clip; overflow-clip-margin: 16px }
 .device { display: block; width: 100%; overflow: visible }
+.chamber, .chamber canvas { position: absolute; pointer-events: none }
+.chamber[visibility="hidden"] { visibility: hidden }
+.chamber .medium { inset: 0; width: 100%; height: 100% }
+.chamber .spray { left: -25%; top: -50%; width: 150%; height: 175% }
+.assembly[data-warm="true"] ~ .legend #degrees, .instrument:has([data-warm="true"]) #degrees { color: var(--hot) }
+.legend .link { align-self: end; gap: 4px }
 .legend strong { display: block; font-size: 16px; color: var(--ink); letter-spacing: -.02em; font-weight: 550 }
-#temperature { gap: 4px; align-self: end }
+#temperature { gap: 4px; align-self: end; justify-content: end; min-width: 80px }
 #temperature .icon { color: var(--soft) }
 .support { border-top: 1px solid var(--line); padding-block: 32px 24px; align-items: start }
 .support > div { min-width: 0 }
@@ -189,7 +200,9 @@ summary { padding-block: 12px }
   .segments { width: 100%; flex-wrap: wrap }
   .segments button { flex: 1; padding: 0 8px }
   .instrument figcaption, .legend strong { font-size: 14px }
-  .legend { font-size: 13px }
+  .legend { font-size: 13px; flex-wrap: wrap }
+  .legend .link { font-size: 13px; order: 2 }
+  .legend strong { font-size: 13px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::after, *::before { transition: none !important; animation: none !important }

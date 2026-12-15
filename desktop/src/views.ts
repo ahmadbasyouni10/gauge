@@ -17,6 +17,7 @@ function preferences(h: Home): string {
   const c = h.choices
   return `<div class="preferences">
     <div><h2>What matters most?</h2>
+    ${c.selected ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
     <p id="priority-note">${({
       balanced: 'Favors models that already run well on this computer.',
       speed: 'Prefers measured speed, then smaller files.',

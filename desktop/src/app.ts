@@ -1,7 +1,8 @@
 import { api } from './bridge.js'
 import type { Job, Status } from './bridge.js'
 import { answer } from './message.js'
-import { readings } from './instrument.js'
+import { Inspector, machineView } from './machine.js'
+import { instrumentPanel } from './instrument.js'
 import { details, history, record } from './panels.js'
 import type { Choices, Home, Priority, Run } from './types.js'
 import { chat, header, notice, recommendation, result, working } from './views.js'
@@ -10,9 +11,11 @@ const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
 const announce = document.querySelector<HTMLElement>('#announce')!
 const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
+let inspector: Inspector | undefined
+let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
 let last: Run | null = null
-let view: 'loading' | 'home' | 'test' | 'result' | 'chat' | 'message' = 'loading'
+let view: 'loading' | 'home' | 'machine' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial = false
 let light = localStorage.getItem('theme') === 'light'
@@ -27,6 +30,10 @@ function tools() {
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
+  panel?.dispose()
+  panel = undefined
+  inspector?.dispose()
+  inspector = undefined
   view = page
   tools()
   root.innerHTML = content
@@ -48,7 +55,8 @@ async function refresh(restoreFocus?: string) {
     if (epoch !== turn) return
     home = h
     show('home', recommendation(h), !restoreFocus && turn !== 1, !!restoreFocus)
-    readings(h.machine, h.setup)
+    panel = instrumentPanel()
+    panel.readings(h.machine, h.setup)
     if (turn === 1) {
       await document.fonts.ready
       requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -59,7 +67,7 @@ async function refresh(restoreFocus?: string) {
         void api.rendered(visible).then(trial => {
           if (!trial || turn !== epoch) return
           smokeTrial = true
-          if (action?.dataset.action === 'test' && h.setup.model.id === 'q25-05' && h.setup.layers === 0) action.click()
+          if (action?.dataset.action === 'test' && ((h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes))) action.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
       }))
@@ -74,12 +82,32 @@ async function refresh(restoreFocus?: string) {
   }
 }
 
+function inspect(h: Home, live = false, focus = '') {
+  ++epoch
+  show('machine', machineView(h, live))
+  inspector = new Inspector(root,h,live,inspect,n => {
+    choices.selected = h.setup.model.id
+    choices.layers = n
+    void refresh()
+  })
+  if (focus) root.querySelector<HTMLElement>(focus)?.focus({preventScroll: true})
+}
+
 async function monitor() {
+  if (inspector?.live && !document.hidden && !sheet.open) {
+    const current = inspector
+    try {
+      const machine = await api.sample()
+      if (current === inspector) current.sample(machine)
+    } catch {
+      if (current === inspector) current.stale()
+    }
+  }
   if (home && view === 'home' && !document.hidden && !sheet.open) {
     const snapshot = home
     try {
       const machine = await api.sample()
-      if (view === 'home' && home === snapshot) readings(machine, snapshot.setup)
+      if (view === 'home' && home === snapshot) panel?.readings(machine, snapshot.setup)
     } catch {
       const stamp = document.querySelector('#sample')
       if (stamp) stamp.textContent = 'Sensor paused'
@@ -214,8 +242,10 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       const updated = await api.home(choices)
       if (view === 'home') {
         home = updated
+        panel?.dispose()
         root.innerHTML = recommendation(home)
-        readings(home.machine, home.setup)
+        panel = instrumentPanel()
+        panel.readings(home.machine, home.setup)
       } else {
         home.history = updated.history
       }
@@ -238,6 +268,13 @@ document.addEventListener('click', async event => {
   if (!button) return
   const { action, value, index } = button.dataset
   switch (action) {
+    case 'machine':
+      if (home && view === 'home') inspect(home)
+      break
+    case 'reset':
+      choices.selected = choices.layers = null
+      await refresh()
+      break
     case 'theme':
       light = !light
       localStorage.setItem('theme', light ? 'light' : 'dark')
@@ -255,6 +292,7 @@ document.addEventListener('click', async event => {
     }
     case 'priority':
       if (choices.priority === value) break
+      choices.selected = choices.layers = null
       choices.priority = value as Priority
       localStorage.setItem('priority', choices.priority)
       await refresh(`[data-value="${choices.priority}"]`)
