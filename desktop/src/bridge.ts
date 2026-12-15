@@ -71,6 +71,7 @@ export const api = {
     localCopyBytes: h.setup.localCopyBytes ?? 0,
     gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
+    diskNeeded: h.setup.diskNeeded,
   }}),
   folder: (source: 'models' | 'results', replacing?: string) =>
     call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source, replacing:replacing ?? null }),

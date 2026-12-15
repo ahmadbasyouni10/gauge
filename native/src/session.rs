@@ -52,6 +52,7 @@ pub struct Offer {
     runtime: String,
     model_bytes: u64,
     runtime_bytes: u64,
+    disk_needed: u64,
     #[serde(default)]
     local_copy_bytes: u64,
     #[serde(default)]
@@ -79,6 +80,7 @@ impl Offer {
             runtime: s.runtime_id.clone(),
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
+            disk_needed: s.disk_needed,
             local_copy_bytes: s.local_copy_bytes,
             sources: s.model.files.iter().map(|f| s.model.url(f)).collect(),
             job,
@@ -149,6 +151,7 @@ impl Offer {
                 && s.threads == self.threads
                 && s.runtime_id == self.runtime
                 && s.model_bytes <= self.model_bytes
+                && s.disk_needed <= self.disk_needed
                 && s.local_copy_bytes <= self.local_copy_bytes
                 && (s.model_bytes == 0
                     || s.model
@@ -161,6 +164,9 @@ impl Offer {
         );
         self.check_activity(&h.machine)?;
         if let Some(block) = s.blocked.as_deref() {
+            if block == "modelCopy" {
+                return Err(crate::library::ModelMismatch.into());
+            }
             if let Some(package) = plan::linux_package(block) {
                 bail!("Missing {block}. On Ubuntu, install {package} and check again.");
             }
@@ -1069,7 +1075,7 @@ mod tests {
     fn unknown_instructions_never_reach_the_worker() {
         let mut raw = json!({
             "choices": {}, "apps":[], "model":"q35-9","identity":"x","gpu":null, "backend":"cpu",
-            "layers":0, "threads":4, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "job":"test"
+            "layers":0, "threads":4, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "diskNeeded":0, "job":"test"
         });
         assert!(serde_json::from_value::<Offer>(raw.clone()).is_ok());
         let mut extra = raw.clone();

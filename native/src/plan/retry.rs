@@ -67,6 +67,7 @@ fn retry_requires_only_remaining_space_but_keeps_full_consent_and_rechecks_under
     let offer = Offer::from_home(&retry, Job::Test);
     let consent = serde_json::to_value(&offer)?;
     assert_eq!(consent["modelBytes"], model.bytes());
+    assert_eq!(consent["diskNeeded"], fixed + 20);
     assert_eq!(consent["runtimeBytes"], runtime_plan(root, "cpu")?.bytes);
 
     let _lease = lease(root)?;
@@ -80,6 +81,10 @@ fn retry_requires_only_remaining_space_but_keeps_full_consent_and_rechecks_under
     let changed = quote(root, &cat, available)?;
     assert_eq!(changed.setup.disk_needed, fixed + 64);
     assert!(offer.check(&changed).is_err());
+    // Extra disk use needs a fresh quote even if it would fit.
+    let room = quote(root, &cat, Some(fixed + 128))?;
+    assert_eq!(room.setup.blocked, None);
+    assert!(offer.check(&room).is_err());
 
     // A cancellation after the last write still owes verification of both
     // files. Publishing the second one offline makes the set discoverable.
