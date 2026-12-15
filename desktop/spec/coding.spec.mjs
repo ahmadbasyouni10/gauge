@@ -163,9 +163,18 @@ test('review remains available without local clients, admission or a current win
   await action('home').click()
   c.advice.sameDriver = true
   c.advice.sameApps = false
+  c.report.local.machine.apps = ['rendering']
   c.report.study.rows[2] = row('large',opencode,'++++-+++T-',45)
   await check('tie','method',/don’t separate.*Open apps changed/s)
   await action('home').click()
+  delete c.report.local.machine.appsKnown
+  await check('unrecorded-apps','method',/No reliable app reading for this study/)
+  await action('home').click()
+  c.report.local.machine = {...home.machine}
+  await page.evaluate(()=>{window.data.machine.appsKnown=false})
+  await check('unknown-apps','method',/Couldn’t check which apps are open now/)
+  await action('home').click()
+  await page.evaluate(()=>{window.data.machine.appsKnown=true})
   c.advice.sameApps = true
   c.advice.order = [0,1,2,3]
   c.report.study.rows = c.report.study.rows.map(r=>row(r.modelId,r.client,'----------',12))

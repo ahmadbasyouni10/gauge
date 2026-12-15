@@ -1,5 +1,5 @@
 import { api } from './bridge.js'
-import { blocked, duration, esc, findGpu, memorySize, number, rate, time } from './format.js'
+import { blocked, device, duration, esc, findGpu, memorySize, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
 import { changes, tests } from './prediction.js'
@@ -123,7 +123,10 @@ export async function compareApps(h: Home, r: Run, dialog:HTMLDialogElement) {
   try {
     const result = await api.compareApps(r.id)
     if (!dialog.open || !pending.isConnected) return
-    const identity = `<p class="app-caption">${esc(r.title)} · ${esc(r.quant)} · ${tests[r.checkLevel!].title}</p>`
+    const platform = r.environment?.platform
+    const os = platform==='windows'?'Windows':platform==='macos'?'macOS':platform==='linux'?'Linux':''
+    const label = [r.title, r.quant, tests[r.checkLevel!].title, device(r.gpu || r.cpu), os]
+    const identity = `<p class="app-caption">${label.filter(Boolean).map(esc).join(' · ')}</p>`
     if (result.kind === 'unavailable') return sheet(title,`${identity}<p>${reasons[result.reason]}</p>${back}`)
     const selected = result.kind==='single' ? result.selected : [result.fewer,result.more].find(item=>item.id===r.id)
     if (selected?.id !== r.id || selected.at !== r.at || !Number.isFinite(selected.decode) ||

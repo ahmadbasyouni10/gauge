@@ -909,7 +909,10 @@ fn only_a_comparable_driver_can_rule_out_a_slow_setup() {
             env.arch = m.arch.clone();
             env.driver = saved.map(String::from);
             let home = pick(m.clone(), vec![file.clone()], vec![trial], Priority::Speed);
-            assert_eq!(home.no_good_chat, comparable, "{backend} {saved:?} {current:?}");
+            assert_eq!(
+                home.no_good_chat, comparable,
+                "{backend} {saved:?} {current:?}"
+            );
             assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
             assert_eq!(home.setup.last.unwrap().id, "test-1");
         }

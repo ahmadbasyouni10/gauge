@@ -41,6 +41,7 @@ export function row(modelId, client, results, seconds) {
 
 export function data() {
   const home = fixture()
+  home.machine.appsKnown = true
   const rows = [
     row('small',opencode,'+----+----',18), row('small',aider,'----------',12),
     row('large',opencode,'++-+-++---',45), row('large',aider,'++++-+++T-',36),

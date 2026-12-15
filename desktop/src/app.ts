@@ -609,7 +609,7 @@ async function openCoding() {
     if (turn !== epoch) return
     home = h
     if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
-    show('coding',coding(h.coding))
+    show('coding',coding(h.coding,h.machine))
   } catch (e) { if (turn === epoch) fail(e,true) }
 }
 

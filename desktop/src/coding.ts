@@ -1,4 +1,5 @@
 import type { Attempt, Comparison, Pairing, Repair } from './coding-types.js'
+import type { Machine } from './types.js'
 import { duration, esc, number, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
@@ -66,7 +67,16 @@ function next(c: Comparison) {
     <button class="link" data-action="method">How it was tested ${icon('next')}</button>`
 }
 
-export function coding(c: Comparison): string {
+function conditions(c: Comparison, now: Machine): string {
+  const saved = c.report.local.machine
+  if (c.blocked) return c.blocked
+  if (c.advice.sameApps) return ''
+  if (now.unavailable || !now.appsKnown) return 'Couldn’t check which apps are open now. Times may differ.'
+  if (saved.unavailable || !saved.appsKnown) return 'No reliable app reading for this study. Times may differ.'
+  return 'Open apps changed since this study. Times may differ.'
+}
+
+export function coding(c: Comparison, now: Machine): string {
   const {study} = c.report
   const {pick: index, order, grades: verdicts} = c.advice
   const best = pick(c)
@@ -78,7 +88,7 @@ export function coding(c: Comparison): string {
     <p>${esc(reason(c))}</p>
     <p class="note unattended">${grades[verdicts[index]!]} for unattended work. ${best.solved} of ${best.attempts} attempts passed.</p>`
     : `<p>${esc(reason(c))}</p>`
-  const message = c.blocked || (!c.advice.sameApps ? 'Open apps differ or couldn’t be verified. Times may differ.' : '')
+  const message = conditions(c,now)
   return `<section class="coding">
     <div class="return">
       <button class="link" data-action="home">${icon('back')}Home</button>
