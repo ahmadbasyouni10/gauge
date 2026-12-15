@@ -51,6 +51,13 @@ test('the offline study contains only the two dated grades and original writing 
   assert.ok([repairStudy, repairStudy.rows, ...repairStudy.rows].every(Object.isFrozen))
 })
 
+test('the calendar result changed in the second study', () => {
+  const pair = later.results.find(r => r.model==='q35-9' && r.client==='opencode')
+  assert.deepEqual(pair.attempts.intervals.map(a => a.slice(0,3)), [
+    ['changed',3,5], ['changed',3,5],
+  ])
+})
+
 test('only the frozen-input check caught the in-place sort in both OpenCode rounds', () => {
   const task = original.tasks.find(t => t.id === 'intervals')
   assert.equal(task.tests.hidden[3], 'frozen input works even when unsorted')

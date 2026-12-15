@@ -229,7 +229,7 @@ export function list(index: Index, filters: Filters) {
   return rows
 }
 
-function contains(values: string[], search: string) {
+export function contains(values: string[], search: string) {
   const terms = search.toLowerCase().trim().split(/\s+/)
   const text = values.join(' ').toLowerCase()
   return terms.every(term => text.includes(term))
