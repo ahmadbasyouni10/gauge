@@ -91,7 +91,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const cost = `<div class="test-cost">
     <span>${transfer(s)}</span>
     <button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} test ${icon('down')}</button>
-    <span>${estimate(s,level).short}${download ? ' after download' : ''}</span>
+    <span>${estimate(s,level,h.machine).short}${download ? ' after download' : ''}</span>
   </div>`
   const repeated = h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'

@@ -105,7 +105,7 @@ export function fileSheet(data: Index, row: Entry, check?: string) {
   needed.push([machine.unified ? 'Shared memory' : 'System memory',memorySize(s.ramNeeded)])
   needed.push(['Engine','llama.cpp · '+s.backend.toUpperCase()])
   const level = reviewLevel(data,row)
-  const cost = estimate(s,level)
+  const cost = estimate(s,level,machine)
   const familyLinks = [...family.links, {title:'GGUF files at this revision', url:`https://huggingface.co/${m.repo}/tree/${m.revision}`}]
   const failed = row.answer?.verdict?.grade==='cooked' ? row.answer : null
   const result = taskResult(data,row,check)

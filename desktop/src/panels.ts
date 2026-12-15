@@ -25,13 +25,13 @@ export function levels(h: Home) {
       const t = tests[level]
       const selected = level === h.choices.level
       return `<button class="depth" data-action="level" data-value="${level}" aria-pressed="${selected}">
-        <strong>${t.title} · ${t.count} checks${selected ? icon('check') : ''}</strong><span>${estimate(h.setup,level).short}</span>
+        <strong>${t.title} · ${t.count} checks${selected ? icon('check') : ''}</strong><span>${estimate(h.setup,level,h.machine).short}</span>
         <span>${t.detail}</span>
       </button>`
     }).join('')}</div>
     <p>Times are estimates${transfer ? ' after download' : ''}. Testing stops early after two misses once the first three answers are in.</p>
     <details><summary>How the time is estimated</summary>
-      ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level).basis)}</p>`).join('')}
+      ${list.map(level => `<p><b>${tests[level].title}</b> · ${esc(estimate(h.setup,level,h.machine).basis)}</p>`).join('')}
     </details>`)
 }
 
@@ -53,8 +53,8 @@ export function details(h: Home) {
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
     ])}
-    <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level).short)}${transfer ? ' after the download' : ''}</p>
-    <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
+    <h3>${tests[h.choices.level].title} test</h3><p>${esc(estimate(s,h.choices.level,h.machine).short)}${transfer ? ' after the download' : ''}</p>
+    <details><summary>How we estimated this</summary><p>${esc(estimate(s,h.choices.level,h.machine).basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Space to run</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),

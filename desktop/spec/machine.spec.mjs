@@ -63,25 +63,42 @@ test('a short run or a changed placement cannot become a time estimate', () => {
   const h = capture()
   const n = h.setup.layers
   const sample = h.history.find(r=>r.id === h.projection.points[n].measurement)
+  const predict = (level='quick')=>estimate({...h.setup,last:sample},level,h.machine)
   assert.equal(sampleWarning(sample),null)
   assert.equal(memoryObservation(sample),null)
-  assert.match(estimate({...h.setup,last:sample}).short,/Allow/,'a speed-only trial has no answer checks')
+  assert.match(predict().short,/Allow/,'a speed-only trial has no answer checks')
   // Add a synthetic complete suite to the in-memory copy. The recorded
   // measurement cannot estimate a chat test without a matching level.
   sample.checkLevel = 'quick'
   sample.checks = ['Chat follow-up','Follow instructions','Extract JSON']
     .map(name=>({name,passed:true,detail:'Fixture'}))
-  assert.match(estimate({...h.setup,last:sample}).short,/About/)
-  assert.match(estimate({...h.setup,last:sample},'deep').short,/Allow/)
+  sample.verdict = {grade:'cooking',reason:'passed',passed:3,expected:3}
+  h.setup.checkRunId = sample.id
+  const {platform,arch,threads,gpus} = h.machine
+  sample.environment = {status:'stable',platform,arch,threads,driver:gpus[0].driver}
+  assert.match(predict().short,/Allow/,'open apps were not checked')
+  h.machine.appsKnown = true
+  assert.match(predict().short,/About/)
+  assert.match(predict('deep').short,/Allow/)
+  for (const changed of [{status:'changed'},{driver:'earlier'},{platform:'other'},{threads:threads+1}]) {
+    const before = sample.environment
+    sample.environment = {...before,...changed}
+    assert.match(predict().short,/Allow/)
+    sample.environment = before
+  }
+  h.machine.apps.push('video')
+  assert.match(predict().short,/Allow/,'different apps')
+  h.machine.apps.pop()
+  assert.match(predict().short,/About/)
   sample.output = 2
   assert.match(sampleWarning(sample),/shorter/)
-  assert.match(estimate({...h.setup,last:sample}).short,/Allow/)
+  assert.match(predict().short,/Allow/)
   assert.equal(rateAt(h,n),undefined)
   sample.output = 128
   sample.reportedLayers = 8
   assert.match(sampleWarning(sample),/placed 8 layers/)
   assert.equal(rateAt(h,n),undefined)
-  assert.match(estimate({...h.setup,last:sample}).short,/Allow/)
+  assert.match(predict().short,/Allow/)
   h.setup.loadingRam = 6*1024**3
   assert.equal(loadWarning(h),null)
   h.machine.ramAvailable = 6*1024**3
