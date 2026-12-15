@@ -538,13 +538,21 @@ fn run_session(
                 });
                 return Ok(value);
             }
-            let record = state
-                .run
-                .context(state.error.unwrap_or_else(|| "Cancelled.".into()))?;
-            return Ok(serde_json::to_value(record)?);
+            return trial_output(state);
         }
         std::thread::sleep(std::time::Duration::from_millis(80));
     }
+}
+
+fn trial_output(state: gauge_local::session::Status) -> Result<Value> {
+    let record = state
+        .run
+        .context(state.error.unwrap_or_else(|| "Cancelled.".into()))?;
+    let mut value = serde_json::to_value(record)?;
+    if let Some(earlier) = state.previous_failure {
+        value["previousFailure"] = serde_json::to_value(earlier)?;
+    }
+    Ok(value)
 }
 
 fn main() -> Result<()> {
@@ -604,6 +612,30 @@ fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trial_json_preserves_the_flat_run_and_an_optional_previous_failure() -> Result<()> {
+        use gauge_local::{history::Run, session::Status};
+        let mut fixture: Value =
+            serde_json::from_str(include_str!("../../desktop/spec/recorded-splits.json"))?;
+        let mut run: Run = serde_json::from_value(fixture["setup"]["last"].take())?;
+        run.trace = None;
+        let mut state = Status {
+            run: Some(run.clone()),
+            ..Default::default()
+        };
+        assert_eq!(trial_output(state.clone())?, json!(run));
+        let mut previous = run.clone();
+        previous.id = "earlier".into();
+        state.previous_failure = Some(Box::new(previous.clone()));
+        let mut result = trial_output(state)?;
+        assert_eq!(
+            result.as_object_mut().unwrap().remove("previousFailure"),
+            Some(json!(previous))
+        );
+        assert_eq!(result, json!(run));
+        Ok(())
+    }
+
     #[test]
     fn approval_tracks_the_offered_bytes_and_source_across_commands() {
         let mut h = gauge_local::plan::simulate("cpu", &Default::default()).unwrap();

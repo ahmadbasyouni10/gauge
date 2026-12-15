@@ -690,19 +690,23 @@ fn execute(
         db.store_observed(&run, reported.get())?,
         "This result is already saved."
     );
+    let earlier = previous_failure(&db, &h, &run)?;
+    Ok(Outcome::Measured(Box::new(run), earlier))
+}
+
+fn previous_failure(db: &History, h: &Home, run: &Run) -> Result<Option<Box<Run>>> {
     // Another run or a clock change can make the offer's history stale.
     // A shorter pass or a different job cannot repair a chat failure.
-    let earlier = if run.verdict.is_some_and(|v| {
-        use crate::verdict::Grade;
-        matches!(v.grade, Grade::Cooking | Grade::Simmering)
-    }) {
-        plan::unresolved_failure(&db, &h)
-            .context("Saved this test but could not check it against earlier runs. Reopen Home.")?
-            .map(Box::new)
-    } else {
-        None
-    };
-    Ok(Outcome::Measured(Box::new(run), earlier))
+    // Correct answers still count when writing was too slow for this job.
+    if run
+        .verdict
+        .is_none_or(|v| v.grade == crate::verdict::Grade::Ungraded || v.passed != v.expected)
+    {
+        return Ok(None);
+    }
+    Ok(plan::unresolved_failure(db, h)
+        .context("Saved this test but could not check it against earlier runs. Reopen Home.")?
+        .map(Box::new))
 }
 
 const WRITING_PROMPT: &str = "Write a 300-word introduction to how a bicycle turns. Cover steering, leaning and tire grip. Write in complete sentences and begin directly with the explanation.";
@@ -847,6 +851,67 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_focused_pass_keeps_the_earlier_chat_miss() -> Result<()> {
+        use crate::{
+            checks::{self, Level},
+            history::Check,
+            verdict::Reason,
+        };
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let h = plan::simulate(
+            "cpu",
+            &Choices {
+                level: Level::Json,
+                ..Choices::default()
+            },
+        )?;
+        let s = &h.setup;
+        let mut run: Run = serde_json::from_value(json!({
+            "id":"chat", "at":1, "identity":s.model.identity(), "title":s.model.title,
+            "quant":s.model.quant, "method":crate::verdict::WRITING, "build":s.runtime_id,
+            "cpu":h.machine.cpu, "gpu":"", "backend":"cpu", "threads":s.threads,
+            "layers":0, "cpuExperts":0, "cache":s.cache, "context":s.context, "depth":0,
+            "prompt":45, "output":128, "repeats":1, "prefill":50., "decode":30.,
+            "firstMs":100, "apps":[], "checkLevel":"quick"
+        }))?;
+        let checks = |level| {
+            checks::names(level)
+                .map(|name| Check {
+                    name: name.into(),
+                    passed: true,
+                    detail: String::new(),
+                })
+                .collect::<Vec<_>>()
+        };
+        run.checks = checks(Level::Quick);
+        run.checks[1].passed = false;
+        db.store(&run)?;
+        run.id = "focused".into();
+        run.at += 1;
+        run.check_level = Some(Level::Json);
+        run.checks = checks(Level::Json);
+        run.decode = 2.99;
+        run.grade();
+        db.store(&run)?;
+        assert_eq!(run.verdict.unwrap().reason, Reason::VerySlow);
+        let earlier = previous_failure(&db, &h, &run)?.unwrap();
+        assert_eq!(earlier.id, "chat");
+        assert_eq!(earlier.verdict.unwrap().reason, Reason::Failed);
+        run.checks[1].passed = false;
+        run.grade();
+        assert!(previous_failure(&db, &h, &run)?.is_none());
+        run.checks.pop();
+        run.grade();
+        assert!(previous_failure(&db, &h, &run)?.is_none());
+        run.check_level = None;
+        run.checks.clear();
+        run.grade();
+        assert!(previous_failure(&db, &h, &run)?.is_none());
+        Ok(())
+    }
 
     #[test]
     fn only_a_failed_transfer_can_offer_a_same_quote_retry() {
