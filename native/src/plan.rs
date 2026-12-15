@@ -123,6 +123,8 @@ pub struct Home {
     pub setup: Setup,
     pub indexed: usize,
     pub fits: usize,
+    /// Auto found fits, but every one failed an answer or was measured too slow.
+    pub no_good_chat: bool,
     pub measured: usize,
     pub catalog_date: String,
     pub history: Vec<Run>,
@@ -318,7 +320,7 @@ fn select(
         let compact = compact[&s.model.source] == s.model.bytes();
         evidence::Candidate::new(s, record, compact, &machine)
     });
-    let setup = candidates
+    let best = candidates
         .filter(|c| {
             choices
                 .selected
@@ -328,8 +330,9 @@ fn select(
                 })
         })
         .max_by(|a, b| a.compare(b, &choices.priority))
-        .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?
-        .setup;
+        .ok_or_else(|| anyhow::anyhow!("No chat model is available in this catalog."))?;
+    let no_good_chat = choices.selected.is_none() && !machine.busy && best.ruled_out();
+    let setup = best.setup;
     let projection = Projection::new(&machine, cat, choices, &setup.model, &evidence);
     // Keep the history page bounded and every decision inspectable by ID.
     if let Some(proof) = proofs.remove(&setup.model.id)
@@ -345,6 +348,7 @@ fn select(
         choices: choices.clone(),
         indexed: cat.models.len(),
         fits,
+        no_good_chat,
         measured,
         catalog_date: cat.as_of.clone(),
         history,

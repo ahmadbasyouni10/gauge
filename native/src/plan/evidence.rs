@@ -186,6 +186,10 @@ impl Evidence {
     fn too_slow(&self) -> bool {
         self.rate > 0.0 && self.rate < MIN_RATE
     }
+
+    fn viable(&self) -> bool {
+        self.checks != Checks::Failed && !self.too_slow()
+    }
 }
 
 pub(super) struct Candidate {
@@ -221,6 +225,10 @@ impl Candidate {
         }
     }
 
+    pub(super) fn ruled_out(&self) -> bool {
+        self.setup.blocked.is_none() && !self.evidence.viable()
+    }
+
     pub(super) fn compare(&self, other: &Self, priority: &Priority) -> Ordering {
         let a = &self.setup;
         let b = &other.setup;
@@ -230,8 +238,8 @@ impl Candidate {
         a.blocked
             .is_none()
             .cmp(&b.blocked.is_none())
+            .then_with(|| self.evidence.viable().cmp(&other.evidence.viable()))
             .then_with(|| self.evidence.checks.cmp(&other.evidence.checks))
-            .then_with(|| other.evidence.too_slow().cmp(&self.evidence.too_slow()))
             .then(self.loading_room.cmp(&other.loading_room))
             .then_with(|| match priority {
                 Priority::Balanced => self.balanced(other),

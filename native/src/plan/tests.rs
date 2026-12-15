@@ -664,6 +664,61 @@ fn changed_foreground_apps_preserve_answer_failures_but_cannot_supply_speed() {
 }
 
 #[test]
+fn checking_alternatives_does_not_recommend_the_same_cooked_setup() {
+    let m = desktop();
+    let mut large = auto(&m, "q35-9");
+    large.installed = true;
+    let small = auto(&m, "q35-4");
+    let slow = run(&large, 1, 2.999, Some(true));
+    let miss = run(&small, 2, 40., Some(false));
+    for priority in [
+        Priority::Balanced,
+        Priority::Quiet,
+        Priority::Quality,
+        Priority::Speed,
+    ] {
+        let select = |m: Machine, runs| {
+            pick(
+                m,
+                vec![large.clone(), small.clone()],
+                runs,
+                priority.clone(),
+            )
+        };
+        let h = select(m.clone(), vec![slow.clone()]);
+        assert_eq!(h.setup.model.id, "q35-4");
+        assert!(!h.no_good_chat);
+        let h = select(m.clone(), vec![slow.clone(), miss.clone()]);
+        assert_eq!(h.setup.model.id, "q35-9");
+        assert!(h.no_good_chat);
+        let mut fewer = m.clone();
+        fewer.apps.push("browser".into());
+        let h = select(fewer, vec![slow.clone(), miss.clone()]);
+        assert!(!h.no_good_chat, "different apps need a new speed sample");
+    }
+    let mut blocked = small.clone();
+    blocked.blocked = Some("memory".into());
+    let h = pick(m.clone(), vec![blocked], vec![], Priority::Balanced);
+    assert!(!h.no_good_chat, "no fit is not a failed trial");
+    let h = pick(
+        m.clone(),
+        vec![small.clone()],
+        vec![miss.clone()],
+        Priority::Balanced,
+    );
+    assert!(h.no_good_chat);
+    let opts = Choices {
+        selected: Some(small.model.id.clone()),
+        ..Default::default()
+    };
+    let h = select(m, &catalog(), vec![miss], &opts, vec![small]).unwrap();
+    assert!(
+        !h.no_good_chat,
+        "a manual pick says nothing about the other candidates"
+    );
+}
+
+#[test]
 fn a_pass_below_three_tokens_per_second_yields_to_a_usable_pass() {
     let m = desktop();
     let mut large = auto(&m, "q35-9");
