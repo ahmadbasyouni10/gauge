@@ -73,6 +73,7 @@ test('a new download shows the installed alternative, its misses and a single st
   const reviewBox = await action('local-review').boundingBox()
   const gpu = await page.locator('.instrument').boundingBox()
   assert.ok(reviewBox.y+reviewBox.height <= Math.min(gpu.y,640))
+  assert.match(await local.innerText(),/Already downloaded\nDeep chat test\n14 Dec 2026/)
   await capture('local-review-small-fixture')
   await local.click()
   await page.getByText('Deep answer checks').waitFor()

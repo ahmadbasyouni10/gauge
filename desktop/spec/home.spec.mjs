@@ -385,7 +385,7 @@ test('missing sensors leave a reachable memory check on a narrow Home',async t=>
   const {page,action,capture,close} = await open(browser,{data})
   t.after(close)
   await page.setViewportSize({width:320,height:640})
-  assert.match(await page.locator('.reason').innerText(),/system monitor/)
+  assert.match(await page.locator('.reason').innerText(),/free system memory.*system monitor/)
   const retry = action('refresh')
   assert.equal(await retry.innerText(),'Check again')
   assert.ok(await retry.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth))

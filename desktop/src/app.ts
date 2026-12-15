@@ -598,7 +598,7 @@ async function poll(turn: number, job: Job) {
 function chatConnection(connected: boolean, stopping = false, expiring = false) {
   const status = root.querySelector<HTMLElement>('.chat-status')!
   const message = stopping ? 'Game detected. Stopping the model…' :
-    expiring ? 'Chat and drafts clear within a minute. Send a message to keep chatting or copy your draft.' :
+    expiring ? 'Chat and drafts clear within a minute. Copy anything you need.' :
     connected ? '' : 'Lost contact with the model. Reconnecting…'
   if (status.textContent === message && status.hidden === !message) return
   status.hidden = !message

@@ -244,6 +244,7 @@ test('only the worker can warn of expiry and a new reply removes the warning',as
   await page.setViewportSize({width:320,height:640})
   await page.evaluate(()=>{window.stage.idleWarning=true})
   await status.filter({hasText:/within a minute/}).waitFor()
+  assert.doesNotMatch(await status.innerText(),/send a message/i)
   assert.ok(await send.isDisabled())
   assert.equal(await field.inputValue(),long)
   assert.ok(await field.isEditable())

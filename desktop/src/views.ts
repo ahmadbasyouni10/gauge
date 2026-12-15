@@ -117,7 +117,7 @@ function existingCopy(r: Run) {
   return `<button class="evidence brief" data-action="record" data-id="${esc(r.id)}">
     <span>
       <b>${esc(r.title)} · ${esc(r.quant)}</b>
-      <span>Already downloaded · ${esc(testName(r.checkLevel))} · <time>${time(r.at)}</time></span>
+      <span class="saved-test">Already downloaded<span class="separator"> · </span><span>${esc(testName(r.checkLevel))}</span><span class="separator"> · </span><time>${time(r.at)}</time></span>
       <span>${esc(summary(r))}</span>
     </span>${icon('next')}</button>`
 }
