@@ -404,6 +404,17 @@ fn unknown_disk_blocks_transfers_and_full_disk_blocks_new_writes() {
     assert_eq!(s.blocked.as_deref(), Some("diskUnknown"));
     s.blocked = None;
     s.runtime_bytes = 0;
+    s.local_copy_bytes = 3 * GIB;
+    s.disk_needed = s.local_copy_bytes + 64 * MIB;
+    check_disk(&mut s, None);
+    assert_eq!(s.blocked.as_deref(), Some("diskUnknown"));
+    s.blocked = None;
+    check_disk(&mut s, Some(3 * GIB));
+    assert_eq!(s.blocked.as_deref(), Some("disk"));
+    s.blocked = None;
+    check_disk(&mut s, Some(3 * GIB + 64 * MIB));
+    assert_eq!(s.blocked, None);
+    s.local_copy_bytes = 0;
     s.disk_needed = 64 * MIB;
     check_disk(&mut s, None);
     assert_eq!(s.blocked, None);

@@ -108,6 +108,8 @@ pub struct Setup {
     pub cache: String,
     pub installed: bool,
     pub model_bytes: u64,
+    /// Temporary local staging for noncanonical split files. Never network bytes.
+    pub local_copy_bytes: u64,
     pub runtime_bytes: u64,
     pub runtime_id: String,
     pub bundled_cpu: bool,
@@ -276,6 +278,7 @@ fn proposals(
         setup.bundled_cpu = windows.bundled.is_some() && setup.backend == "cpu";
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
+        setup.local_copy_bytes = lib.local_copy_bytes(model);
         let runtime = if setup.bundled_cpu {
             windows.bundled.as_ref().and_then(|r| r.as_ref().ok())
         } else {
@@ -288,7 +291,8 @@ fn proposals(
             setup.runtime_bytes = runtime.transfer;
             setup.runtime_id.clone_from(&runtime.id);
             setup.local_runtime.clone_from(&runtime.local);
-            setup.disk_needed = setup.model_bytes + runtime.space + 64 * MIB;
+            setup.disk_needed =
+                setup.model_bytes + setup.local_copy_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
             if let Some(name) = linux {
                 // Explicit mapped-expert runs can override memory limits.
@@ -315,7 +319,7 @@ fn check_disk(s: &mut Setup, available: Option<u64>) {
     if s.blocked.is_none() {
         match available {
             Some(space) if space < s.disk_needed => s.blocked = Some("disk".into()),
-            None if s.model_bytes != 0 || s.runtime_bytes != 0 => {
+            None if s.model_bytes != 0 || s.runtime_bytes != 0 || s.local_copy_bytes != 0 => {
                 s.blocked = Some("diskUnknown".into())
             }
             _ => {}
@@ -507,6 +511,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         cache: "f16".into(),
         installed: false,
         model_bytes: weights,
+        local_copy_bytes: 0,
         runtime_bytes: 0,
         runtime_id: String::new(),
         bundled_cpu: false,

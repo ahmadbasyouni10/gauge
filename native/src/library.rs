@@ -1,11 +1,15 @@
 //! Only catalogued data files are discoverable. Code must pass separate runtime verification.
-use crate::catalog::{Catalog, Variant};
+use crate::catalog::{Catalog, Part, Variant};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{HashMap, HashSet},
     env, fs,
     path::{Path, PathBuf},
 };
+
+mod staging;
+mod workspace;
+pub(crate) use staging::Prepared;
 
 pub fn app_dir() -> Result<PathBuf> {
     let path = match env::var_os("GAUGE_HOME").filter(|p| !p.is_empty()) {
@@ -16,6 +20,7 @@ pub fn app_dir() -> Result<PathBuf> {
     };
     ensure!(path.is_absolute(), "Use an absolute Gauge data directory.");
     fs::create_dir_all(&path).context("Cannot create the local Gauge folder.")?;
+    workspace::recover(&path);
     Ok(path)
 }
 
@@ -23,7 +28,71 @@ pub fn app_dir() -> Result<PathBuf> {
 pub struct Library {
     pub root: PathBuf,
     pub locations: Vec<PathBuf>,
-    found: HashMap<String, PathBuf>,
+    found: HashMap<String, Vec<Source>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Direct,
+    Link,
+    Copy,
+}
+
+#[derive(Debug, Clone)]
+struct Source {
+    path: PathBuf,
+    access: Access,
+}
+
+fn copy_bytes(parts: &[Source], model: &Variant) -> u64 {
+    parts
+        .iter()
+        .zip(&model.files)
+        .filter(|(file, _)| file.access == Access::Copy)
+        .map(|(_, part)| part.bytes)
+        .sum()
+}
+
+/// Recognize a complete set in one layout. Never fill a gap with a shard
+/// from another snapshot, a loose file or an incomplete download.
+fn discover(root: &Path, dir: &Path, model: &Variant) -> Option<Vec<Source>> {
+    if dir
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with(workspace::PREFIX))
+    {
+        return None;
+    }
+    let find = |name: fn(&Part) -> String, stage: bool| {
+        model
+            .files
+            .iter()
+            .map(|part| {
+                let path = dir.join(name(part));
+                if !exact_file(&path, part.bytes) {
+                    return None;
+                }
+                let access = if !stage {
+                    Access::Direct
+                } else if staging::can_link(root, &path) {
+                    Access::Link
+                } else {
+                    Access::Copy
+                };
+                Some(Source { path, access })
+            })
+            .collect::<Option<Vec<_>>>()
+    };
+    let split = model.files.len() > 1;
+    find(|part| part.name.clone(), false)
+        .or_else(|| {
+            if split && model.files.iter().any(|p| p.source != p.name) {
+                find(|part| part.source.clone(), true)
+            } else {
+                None
+            }
+        })
+        .or_else(|| find(|part| part.sha256.clone(), split))
+        .or_else(|| find(|part| format!("sha256-{}", part.sha256), split))
 }
 
 fn exact_file(path: &Path, bytes: u64) -> bool {
@@ -87,6 +156,8 @@ impl Library {
         catalog: &Catalog,
     ) -> Self {
         let locations = dirs.clone();
+        let owned = root.join("models");
+        let include_owned = locations.contains(&owned);
         for dir in &locations {
             dirs.extend(children(dir, 128));
         }
@@ -94,7 +165,13 @@ impl Library {
         dirs.retain(|p| p.is_dir() && seen.insert(p.to_path_buf()));
         let mut found = HashMap::new();
         for m in &catalog.models {
-            let mut candidates = dirs.clone();
+            let mut candidates = Vec::new();
+            if include_owned {
+                // Gauge knows its own destinations, including those beyond
+                // the bounded scan of unrelated user folders.
+                candidates.push(owned.join(&m.id));
+            }
+            candidates.extend_from_slice(&dirs);
             for base in caches {
                 candidates.push(base.join(&m.repo));
                 let hf = base.join(format!("models--{}", m.repo.replace('/', "--")));
@@ -102,31 +179,19 @@ impl Library {
                 candidates.push(hf.join("blobs"));
                 candidates.push(base.clone());
             }
-            let first = &m.files[0];
+            let mut best = u64::MAX;
             for dir in candidates {
-                let mut path = dir.join(&first.name);
-                if m.files.len() == 1 {
-                    if let Some(file) = [
-                        path.clone(),
-                        dir.join(&first.sha256),
-                        dir.join(format!("sha256-{}", first.sha256)),
-                    ]
-                    .into_iter()
-                    .find(|p| exact_file(p, first.bytes))
-                    {
-                        path = file;
-                    } else {
-                        continue;
-                    }
-                } else if !m
-                    .files
-                    .iter()
-                    .all(|part| exact_file(&dir.join(&part.name), part.bytes))
-                {
+                let Some(parts) = discover(root, &dir, m) else {
                     continue;
+                };
+                let cost = copy_bytes(&parts, m);
+                if cost < best {
+                    best = cost;
+                    found.insert(m.id.clone(), parts);
+                    if best == 0 {
+                        break;
+                    }
                 }
-                found.insert(m.id.clone(), path);
-                break;
             }
         }
         Self {
@@ -147,22 +212,23 @@ impl Library {
         self.found.contains_key(&m.id)
     }
 
-    pub fn paths(&self, m: &Variant) -> Vec<PathBuf> {
-        let first = self
-            .found
+    pub(crate) fn local_copy_bytes(&self, m: &Variant) -> u64 {
+        self.found
             .get(&m.id)
-            .cloned()
-            .unwrap_or_else(|| self.root.join("models").join(&m.id).join(&m.files[0].name));
-        let mut files = vec![first.clone()];
-        files.extend(
-            m.files
-                .iter()
-                .skip(1)
-                .map(|f| first.with_file_name(&f.name)),
-        );
-        files
+            .map_or(0, |parts| copy_bytes(parts, m))
+    }
+
+    pub fn paths(&self, m: &Variant) -> Vec<PathBuf> {
+        if let Some(parts) = self.found.get(&m.id) {
+            return parts.iter().map(|file| file.path.clone()).collect();
+        }
+        let dir = self.root.join("models").join(&m.id);
+        m.files.iter().map(|part| dir.join(&part.name)).collect()
     }
 }
+
+#[cfg(test)]
+mod split_tests;
 
 #[cfg(test)]
 mod tests {

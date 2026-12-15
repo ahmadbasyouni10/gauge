@@ -15,7 +15,6 @@ use crate::history::{
 use crate::{
     catalog::Catalog,
     library::{self, Library},
-    model,
     plan::Home,
     process, session,
 };
@@ -23,7 +22,7 @@ use adapter::Adapter;
 use anyhow::{Context, Result, ensure};
 pub use conditions::Block;
 use conditions::{admit, match_host};
-use gauge_runner::{Event, Launch, select_device, start_study};
+use gauge_runner::{Event, select_device, start_study};
 use measured::Measured;
 use recipe::{Pick, Recipe};
 use serde_json::{Value, json};
@@ -83,17 +82,6 @@ fn save(dir: &Path, name: &str, data: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
-fn verify(h: &Home, library: &Library, cancel: &std::sync::atomic::AtomicBool) -> Result<Launch> {
-    if h.setup.model.files.len() > 1 {
-        let files = library.paths(&h.setup.model);
-        ensure!(
-            model::inspect(&files[0])?.files == files,
-            "The selected split layout does not match the file list."
-        );
-    }
-    session::installed_launch(library, &h.setup, cancel)
-}
-
 impl Study<'_> {
     fn admit(&self, h: &Home) -> Result<()> {
         admit(h, self.allow_mapped, self.working_set_mib)?;
@@ -112,6 +100,7 @@ impl Study<'_> {
             files.push(json!({
                 "id":pick.id,"title":s.model.title,"quant":s.model.quant,
                 "bytes":s.model.bytes(),"installed":s.installed,"build":s.runtime_id,
+                "localCopyBytes":s.local_copy_bytes,
                 "gpu":s.gpu,"gpuLayers":s.layers,"cpuExperts":s.cpu_experts,
                 "readingAt":h.machine.at,"residentEstimate":s.blocked,
                 "mappedExperiment":conditions::mapped(&h),"problem":problem
@@ -136,8 +125,9 @@ impl Study<'_> {
         let (h, lib) = self.recipe.settings(self.root, &self.recipe.models[0])?;
         self.admit(&h)?;
         let host = &h.machine;
-        let probe = verify(&h, &lib, self.cancel)?;
-        let device = select_device(&probe, process::interruption())?;
+        let probe = session::installed_launch(&lib, &h.setup, self.cancel)?;
+        let device = select_device(&probe.spec, process::interruption())?;
+        drop(probe);
         let config = self.recipe.config(self.catalog, host, &h.setup, &device)?;
         for pick in &self.recipe.models[1..] {
             let (candidate, _) = self.recipe.settings(self.root, pick)?;
@@ -209,7 +199,8 @@ impl Study<'_> {
         self.admit(&h)?;
         same_backend(initial, &h)?;
         (self.on_phase)(edit::Phase::Verifying);
-        let spec = verify(&h, &lib, self.cancel)?;
+        let prepared = session::installed_launch(&lib, &h.setup, self.cancel)?;
+        let spec = &prepared.spec;
         let (fresh, _) = self.recipe.settings(self.root, pick)?;
         self.admit(&fresh)?;
         same_backend(initial, &fresh)?;
@@ -247,7 +238,7 @@ impl Study<'_> {
                 .observe_loading(&initial.machine, &read(), &h.setup)
         };
         (self.on_phase)(edit::Phase::Loading);
-        let mut server = start_study(&spec, self.cancel, resident, &progress, &loading)?;
+        let mut server = start_study(spec, self.cancel, resident, &progress, &loading)?;
         record.startup_ms = start.elapsed().as_millis() as u64;
         ensure!(
             server.device() == device,

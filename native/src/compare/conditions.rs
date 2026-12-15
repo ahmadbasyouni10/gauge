@@ -34,6 +34,11 @@ pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) 
         s.installed && !s.runtime_id.is_empty() && s.model_bytes + s.runtime_bytes == 0,
         "Install this model and the pinned runtime before testing."
     );
+    // Studies and edit requests have no separate local-copy consent.
+    ensure!(
+        s.local_copy_bytes == 0,
+        "Coding needs the split model in one folder with numbered filenames. Link that folder to avoid a temporary copy."
+    );
     ensure!(
         m.disk_available.is_some_and(|n| n >= 128 * MIB),
         "Leave at least 128 MiB on the profile drive."
@@ -207,6 +212,19 @@ mod tests {
         let cat = Catalog::bundled().unwrap();
         let setup = plan::placement(&host, cat.get("q35-9").unwrap(), &Choices::default(), None);
         (host, setup)
+    }
+
+    #[test]
+    fn coding_cannot_silently_copy_shards_across_volumes() {
+        let mut h = plan::simulate("cpu", &Choices::default()).unwrap();
+        h.setup.model_bytes = 0;
+        h.setup.installed = true;
+        h.setup.blocked = None;
+        h.machine.disk_available = Some(1024 * MIB);
+        assert!(admit(&h, false, None).is_ok());
+        h.setup.local_copy_bytes = 256 * MIB;
+        let error = admit(&h, true, None).unwrap_err();
+        assert!(error.to_string().contains("temporary copy"));
     }
 
     #[test]

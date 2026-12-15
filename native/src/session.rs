@@ -2,12 +2,12 @@
 //! Files, commands, ports and runtime credentials never cross the page boundary.
 use crate::{
     history::{History, Run},
-    library::Library,
+    library::{Library, Prepared},
     plan::{self, Choices, Home, Setup},
     trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
-use gauge_acquire::{Artifact, ensure_file, ensure_runtime, hash_file, validate_runtime};
+use gauge_acquire::{Artifact, ensure_file, ensure_runtime, validate_runtime};
 use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -362,16 +362,31 @@ pub fn lease(root: &Path) -> Result<File> {
     Ok(lock)
 }
 
-pub(crate) fn installed_launch(lib: &Library, s: &Setup, cancel: &AtomicBool) -> Result<Launch> {
+/// Keep the loader's private split names until the last server handle closes.
+pub(crate) struct PreparedLaunch {
+    pub(crate) spec: Launch,
+    _model: Prepared,
+}
+
+pub(crate) fn installed_launch(
+    lib: &Library,
+    s: &Setup,
+    cancel: &AtomicBool,
+) -> Result<PreparedLaunch> {
     ensure!(
-        s.installed && s.model_bytes == 0 && s.runtime_bytes == 0,
+        s.installed && s.model_bytes == 0 && s.runtime_bytes == 0 && s.local_copy_bytes == 0,
         "Install the verified model and runtime first."
     );
     files(lib, s, &Progress::default(), cancel)
 }
 
-fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<Launch> {
+fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<PreparedLaunch> {
     p.check()?;
+    ensure!(
+        s.installed == lib.installed(&s.model)
+            && s.local_copy_bytes == lib.local_copy_bytes(&s.model),
+        "The local model changed. Check the setup again."
+    );
     p.stage(Stage::Runtime, None);
     let dir = if s.runtime_bytes == 0 {
         let path = s
@@ -392,23 +407,18 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
             p.stage(Stage::Runtime, Some(done as f64 / total.max(1) as f64))
         })?
     };
-    let paths = lib.paths(&s.model);
-    let total = s.model.bytes();
-    let mut before = 0;
-    for (part, path) in s.model.files.iter().zip(&paths) {
-        p.check()?;
-        let progress = |done| Some((before + done) as f64 / total as f64);
-        if s.installed {
-            p.stage(Stage::Verify, progress(0));
-            let actual = hash_file(path, cancel, &|done, _| {
-                p.stage(Stage::Verify, progress(done))
-            })
-            .context("Cannot read the model. Check that its folder is still available.")?;
-            ensure!(
-                actual == part.sha256,
-                "The model does not match its published hash. The existing file was left alone."
-            );
-        } else {
+    let model = if s.installed {
+        p.stage(Stage::Verify, Some(0.0));
+        lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
+            p.stage(Stage::Verify, Some(done as f64 / total as f64))
+        })?
+    } else {
+        let paths = lib.paths(&s.model);
+        let total = s.model.bytes();
+        let mut before = 0;
+        for (part, path) in s.model.files.iter().zip(&paths) {
+            p.check()?;
+            let progress = |done| Some((before + done) as f64 / total as f64);
             p.stage(Stage::File, progress(0));
             let asset = Artifact {
                 url: s.model.url(part),
@@ -422,12 +432,13 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
                     p.stage(Stage::File, progress(done))
                 }
             })?;
+            before += part.bytes;
         }
-        before += part.bytes;
-    }
-    Ok(Launch {
+        Prepared::direct(paths[0].clone())
+    };
+    let spec = Launch {
         dir,
-        model: paths[0].clone(),
+        model: model.first.clone(),
         layers: s.layers,
         cpu_experts: s.cpu_experts,
         threads: s.threads,
@@ -435,6 +446,10 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
         cache: s.cache.clone(),
         backend: s.backend.clone(),
         gpu: s.gpu.clone(),
+    };
+    Ok(PreparedLaunch {
+        spec,
+        _model: model,
     })
 }
 
@@ -452,7 +467,8 @@ fn execute(
     choices.selected = Some(offer.model.clone());
     let (h, library) = plan::build(root, &choices)?;
     offer.check(&h)?;
-    let launch = files(&library, &h.setup, p, &p.cancelled)?;
+    let prepared = files(&library, &h.setup, p, &p.cancelled)?;
+    let launch = &prepared.spec;
     p.check()?;
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
@@ -464,11 +480,11 @@ fn execute(
     );
     p.stage(Stage::Load, None);
     if offer.job == Job::Xray {
-        let graph = gauge_xray::trace(&launch, &p.cancelled)?;
+        let graph = gauge_xray::trace(launch, &p.cancelled)?;
         p.check()?;
         return Ok(Outcome::Graph(Arc::new(graph)));
     }
-    let recorder = Recorder::start(offer.job, sampled_at, root, &m, &launch);
+    let recorder = Recorder::start(offer.job, sampled_at, root, &m, launch);
     let launch_server = if recorder.is_some() && launch.layers > 0 {
         gauge_runner::start_with_placement
     } else {
@@ -476,7 +492,7 @@ fn execute(
     };
     let start = Instant::now();
     let reported = Cell::new(None);
-    let mut server = launch_server(&launch, &p.cancelled, &|event| {
+    let mut server = launch_server(launch, &p.cancelled, &|event| {
         if let Some(record) = &recorder {
             record.event(&event);
         }
