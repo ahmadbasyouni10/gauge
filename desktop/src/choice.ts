@@ -10,6 +10,19 @@ export function checkedRun(h: Home): Run | undefined {
   return last?.id === checkRunId ? last : h.history.find(row => row.id === checkRunId)
 }
 
+// The planner found a tested setup with both files already present. Keep the
+// failed answers in view, even if the file on offer has a prior speed sample.
+export function localReview(h: Home) {
+  const id = h.localReviewId
+  if (!id || !h.reviewable || !Object.hasOwn(h.reviewable,id) || h.choices.selected ||
+      h.choices.layers != null || h.choices.repairEngine || h.noGoodChat || h.machine.busy ||
+      h.setup.blocked || h.setup.checkRunId || !(h.setup.modelBytes || h.setup.runtimeBytes)) return
+  const r = h.history.find(run=>run.id===id)
+  if (!r?.checkLevel || r.verdict?.reason !== 'failed' || !r.checks.some(c=>!c.passed)) return
+  if (r.checkLevel !== h.choices.level && !(isChat(r.checkLevel) && isChat(h.choices.level))) return
+  return r
+}
+
 export function condition(h: Home, r: Run): string {
   if (h.machine.appsKnown && r.environment?.status === 'stable' &&
       (r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app)))) {

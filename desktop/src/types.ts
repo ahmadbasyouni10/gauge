@@ -213,6 +213,7 @@ export interface Home {
   noGoodChat?: boolean
   chatFailureId?: string
   ruledOutChat?: number
+  localReviewId?: string
   reviewable?: Record<string,string>
   measured: number
   catalogDate: string

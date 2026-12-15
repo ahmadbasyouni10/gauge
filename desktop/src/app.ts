@@ -14,6 +14,7 @@ import { instrumentPanel } from './instrument.js'
 import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
+import { localReview } from './choice.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
@@ -34,7 +35,8 @@ let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
-let selectedFile: FileKey | undefined
+type Selection = FileKey & {localOnly?: boolean}
+let selectedFile: Selection | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
 let previousFailure: Run | undefined
@@ -124,7 +126,24 @@ function fileChanged() {
   show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
 }
 
-async function refresh(restoreFocus?: string, reviewed?: FileKey) {
+function pendingChoice() {
+  const label = root.querySelector<HTMLElement>('.decision .kicker')
+  if (!home || !label) return
+  const previous = home.choices
+  const updated = choices.priority !== previous.priority
+  const what = choices.level !== previous.level ? testName(choices.level)
+    : updated ? choices.priority + ' mode'
+    : choices.reserve !== previous.reserve ? 'memory for other apps' : 'this setup'
+  label.textContent = `Checking ${what}…`
+  announce.textContent = label.textContent
+  for (const el of root.querySelectorAll('[data-action="priority"]')) {
+    el.setAttribute('aria-pressed', String(el.getAttribute('data-value') === choices.priority))
+  }
+  const note = root.querySelector('#priority-note')
+  if (note && updated) note.textContent = 'Checking which files fit with this preference…'
+}
+
+async function refresh(restoreFocus?: string, reviewed?: Selection) {
   const turn = ++epoch
   // A retry or an overlapping preference change still means this exact file.
   selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
@@ -134,12 +153,19 @@ async function refresh(restoreFocus?: string, reviewed?: FileKey) {
     show('loading', '<p class="waiting" role="status">Checking this setup…</p>')
   }
   root.setAttribute('aria-busy', 'true')
+  if (view === 'home') pendingChoice()
   if (sheet.open) sheet.close()
-  for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence')) el.disabled = true
+  for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')) el.disabled = true
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
     if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()
+    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {
+      selectedFile = undefined
+      choices.selected = choices.layers = null
+      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))
+      return
+    }
     const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
     if (turn === 1) {
@@ -881,16 +907,19 @@ document.addEventListener('click', async event => {
       }
       break
     }
+    case 'local-review':
     case 'review': {
-      if (!sheet.open || !home?.reviewable || !id || !Object.hasOwn(home.reviewable,id) || root.hasAttribute('aria-busy')) break
-      const run = home.history.find(r => r.id === id)
+      const localOnly = action === 'local-review'
+      if (!home?.reviewable || !id || !Object.hasOwn(home.reviewable,id) || root.hasAttribute('aria-busy')) break
+      if (localOnly ? view !== 'home' || sheet.open || !root.contains(button) : !sheet.open || !sheet.contains(button)) break
+      const run = localOnly ? localReview(home) : home.history.find(r => r.id === id)
       const model = home.reviewable[id]
-      if (!run || !model) break
+      if (run?.id !== id || !model) break
       choices.selected = model
       choices.layers = null
       choices.repairEngine = false
       if (run.checkLevel) choices.level = run.checkLevel
-      await refresh(undefined,run)
+      await refresh(undefined,{identity:run.identity,quant:run.quant,localOnly})
       break
     }
     case 'priority':

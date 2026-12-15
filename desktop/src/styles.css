@@ -104,6 +104,8 @@ nav { gap: 24px }
 .test p { text-wrap: balance }
 .unmeasured h2 { font-size: 16px }
 .unmeasured p { margin-top: 8px; font-size: 14px }
+.evidence[data-action="local-review"] { overflow-wrap: anywhere }
+main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 .stage { font-size: clamp(26px, 4vw, 48px); min-height: 1.1em }
 .test p, .note, .preferences p { font-size: 14px; color: var(--muted) }
 .actions { margin-top: 12px; gap: 12px 24px; flex-wrap: wrap }
