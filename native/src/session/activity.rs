@@ -1,10 +1,16 @@
 use super::{Interruption, Progress};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use std::{
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 impl Progress {
     pub(super) fn check_game(&self, detected: Option<bool>) -> Result<()> {
@@ -16,7 +22,78 @@ impl Progress {
 }
 
 // The GPU can be busy with our own work. Only a positive game observation
-// stops a running session. This check also covers idle chat and untimed X-ray.
+// stops a running session. A faster cancel poll must not increase sensor use.
+fn wait_for_game(
+    stop: mpsc::Receiver<()>,
+    cancel: &AtomicBool,
+    interval: Duration,
+    tick: Duration,
+    mut sample: impl FnMut() -> Option<bool>,
+) -> bool {
+    let mut next = Instant::now() + interval;
+    while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(tick) {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        if Instant::now() >= next {
+            if sample() == Some(true) {
+                return true;
+            }
+            next = Instant::now() + interval;
+        }
+    }
+    false
+}
+
+// The CLI owns a process-wide Ctrl+C flag. Desktop uses its flag to distinguish
+// a deliberate Cancel from a worker error. Neither flag belongs to the probe.
+pub(crate) fn guard_coding<T>(
+    cancel: &AtomicBool,
+    game_message: &'static str,
+    work: impl FnOnce(&AtomicBool) -> Result<T>,
+) -> Result<T> {
+    guard_with_probe(
+        cancel,
+        game_message,
+        work,
+        SAMPLE_INTERVAL,
+        gauge_sensors::game_running,
+    )
+}
+
+fn guard_with_probe<T>(
+    cancel: &AtomicBool,
+    game_message: &'static str,
+    work: impl FnOnce(&AtomicBool) -> Result<T>,
+    interval: Duration,
+    sample: impl FnMut() -> Option<bool> + Send,
+) -> Result<T> {
+    ensure!(!cancel.load(Ordering::Relaxed), "Cancelled.");
+    let stopped = &AtomicBool::new(false);
+    thread::scope(|scope| {
+        let (done, stop) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("gauge-activity".into())
+            .spawn_scoped(scope, move || {
+                let tick = interval.min(Duration::from_millis(40));
+                let game = wait_for_game(stop, cancel, interval, tick, sample);
+                if game || cancel.load(Ordering::Relaxed) {
+                    stopped.store(true, Ordering::Relaxed);
+                }
+                game
+            })
+            .context("Couldn’t watch for a game. Start the coding task again.")?;
+        let result = work(stopped);
+        drop(done);
+        let game = worker
+            .join()
+            .map_err(|_| anyhow::anyhow!("The activity check stopped."))?;
+        ensure!(!cancel.load(Ordering::Relaxed), "Cancelled.");
+        ensure!(!game, game_message);
+        result
+    })
+}
+
 pub(super) struct Watch {
     done: mpsc::Sender<()>,
     worker: Option<JoinHandle<()>>,
@@ -26,7 +103,7 @@ impl Watch {
     pub(super) fn start(progress: &Arc<Progress>) -> Result<Self> {
         Self::with_probe(
             progress.clone(),
-            Duration::from_secs(1),
+            SAMPLE_INTERVAL,
             gauge_sensors::game_running,
         )
     }
@@ -34,16 +111,14 @@ impl Watch {
     fn with_probe(
         progress: Arc<Progress>,
         delay: Duration,
-        mut sample: impl FnMut() -> Option<bool> + Send + 'static,
+        sample: impl FnMut() -> Option<bool> + Send + 'static,
     ) -> Result<Self> {
         let (done, stop) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("gauge-activity".into())
             .spawn(move || {
-                while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(delay) {
-                    if progress.stopped() || progress.check_game(sample()).is_err() {
-                        return;
-                    }
+                if wait_for_game(stop, &progress.cancelled, delay, delay, sample) {
+                    progress.stop(Some(Interruption::Game));
                 }
             })
             .context("Couldn’t watch for a game. Start the test again.")?;
@@ -67,13 +142,80 @@ impl Drop for Watch {
 mod tests {
     use super::*;
     use crate::session::{Job, Outcome, Stage};
-    use std::time::Instant;
 
     fn active(job: Job, stage: Stage) -> Arc<Progress> {
         let progress = Arc::new(Progress::default());
         progress.lock().job = Some(job);
         progress.stage(stage, None);
         progress
+    }
+
+    fn wait_for_stop(stopped: &AtomicBool) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !stopped.load(Ordering::Relaxed) {
+            assert!(Instant::now() < deadline, "worker never received the stop");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn a_game_stops_only_this_coding_job_and_discards_even_a_late_reply() {
+        let caller = AtomicBool::new(false);
+        for reply in [
+            Ok("late suggestion"),
+            Err(anyhow::anyhow!("client stopped")),
+        ] {
+            let mut samples = [None, Some(false), Some(true)].into_iter();
+            let result = guard_with_probe(
+                &caller,
+                "Game detected.",
+                |stopped| {
+                    wait_for_stop(stopped);
+                    reply
+                },
+                Duration::from_millis(1),
+                || samples.next().unwrap(),
+            );
+            assert!(samples.next().is_none());
+            assert_eq!(result.unwrap_err().to_string(), "Game detected.");
+            assert!(!caller.load(Ordering::Relaxed));
+        }
+        assert_eq!(
+            guard_coding(&caller, "Game detected.", |_| Ok(7)).unwrap(),
+            7
+        );
+    }
+
+    #[test]
+    fn coding_cancel_wakes_a_silent_client_and_cannot_start_another_one() {
+        let caller = AtomicBool::new(false);
+        let result = guard_with_probe(
+            &caller,
+            "Game detected.",
+            |stopped| {
+                caller.store(true, Ordering::Relaxed);
+                wait_for_stop(stopped);
+                Ok(())
+            },
+            Duration::from_secs(30),
+            || panic!("cancellation must not wait for the next game probe"),
+        );
+        assert_eq!(result.unwrap_err().to_string(), "Cancelled.");
+        assert!(guard_coding::<()>(&caller, "Game detected.", |_| panic!("started")).is_err());
+    }
+
+    #[test]
+    fn a_coding_error_releases_the_watch_without_waiting_for_a_reading() {
+        let began = Instant::now();
+        let result = guard_with_probe::<()>(
+            &AtomicBool::new(false),
+            "Game detected.",
+            |_| anyhow::bail!("client failed"),
+            Duration::from_secs(30),
+            || panic!("watch did not stop"),
+        );
+        assert_eq!(result.unwrap_err().to_string(), "client failed");
+        assert!(began.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

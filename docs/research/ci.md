@@ -24,6 +24,16 @@ Explore gets a **separate** empty profile. Under `--smoke-explore` the installed
 
 On macOS the ad hoc signature checks bundle integrity locally. It conveys no publisher identity or notarization. Native hardware, battery use, GPU drivers and Gatekeeper are separate checks.
 
+## One small CPU trial per system
+
+Pushes and pull requests run the offline launches. For one additional trial on each installation, choose **Actions → Gauge checks → Run workflow** and select only `installed_cpu_test`. Each host downloads the same [Qwen2.5 0.5B Q4_K_M file](../../native/data/models.json), 397,808,192 bytes. Budget **1,193,424,576 bytes of model weights** for the three hosts. The [pinned b13171 archives](../../native/acquire/src/pins.rs) add 23,947,989 bytes on Ubuntu x64 and 17,281,988 on macOS arm64. Windows uses the packaged server.
+
+The [driver](../../packaging/smoke.mjs) checks the catalog size and SHA-256 before launch. The installed GUI runs `--smoke-test` in a new profile through the Windows shortcut, Ubuntu under Xvfb or the extracted Mac app. Gauge verifies the files and runs Quick on CPU with zero GPU layers. On Apple silicon the CPU and Metal modes share one archive.
+
+The [checks](../../packaging/installed-cpu.mjs) compare the saved placement and build, require exactly one SQLite measurement and verify the installed CLI reads the same 128-token count and check outcomes. The job summary includes the first-offer time, total time and number of checks passed. A wrong answer must yield **Cooked**.
+
+This option rejects reruns and combinations with `windows_default_test` before building. Adding `windows_cpu_test` still runs the Windows trial only once. A new dispatch can download the weights again. Check the remaining budget first.
+
 ## What the Windows checks establish
 
 The installer, uninstaller, app and CLI receive only `System32` and the Windows directory on PATH. Before setup, removal and shortcut launch, the [PowerShell helper](../../packaging/windows/test-path.ps1) requires [where.exe](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/where) to find `cmd.exe` and miss `git.exe`, `node.exe` and `pwsh.exe`. It restores the original PATH even on failure. PowerShell and Node still drive the checks.
@@ -36,12 +46,12 @@ The [hosted image](https://github.com/actions/runner-images/blob/main/images/win
 
 The Windows x64 installer now carries its own [static CPU engine](../../packaging/windows/build-cpu.ps1) for missing VC++ libraries. The workflow compiles the pinned b13171 source first and embeds the resulting SHA-256 in the app and CLI. Both have to accept the installed server and refuse a changed or incomplete copy. The launch driver explicitly selects that engine for trials. It does not remove any system library.
 
-From **Actions → Gauge checks → Run workflow**, leave both download options off for an offline launch. Each manual trial starts in a fresh profile and has a 12-minute limit. The opt-in transfer runs once in the per-user installation. The isolated installer still checks offline Home, Explore, package integrity, upgrade and removal.
+Leave all download options off for an offline launch. The two Windows-only options below each start in a fresh profile and have a 12-minute limit. The opt-in transfer runs once in the per-user installation. The isolated installer still checks offline Home, Explore, package integrity, upgrade and removal.
 
 | Choice | Workload |
 | --- | --- |
-| Small model | `--smoke-test` chooses [Qwen2.5 0.5B Q4_K_M](../../native/data/models.json), 397,808,192 bytes. |
-| First CPU recommendation | `--smoke-default` takes the first automatic offer under a 6,000,000,000-byte limit. It takes precedence over the small-model switch. |
+| `windows_cpu_test` | `--smoke-test` chooses [Qwen2.5 0.5B Q4_K_M](../../native/data/models.json), 397,808,192 bytes. |
+| `windows_default_test` | `--smoke-default` takes the first automatic offer under a 6,000,000,000-byte limit. It takes precedence over `windows_cpu_test`. |
 
 Both accept the displayed offer through the app. The installed CLI has to find exactly one new result with the ordered file hashes, quantization, compiled engine identity, CPU placement and a 128-token speed sample. The [driver](../../packaging/smoke.mjs) reads all three Quick check outcomes and independently computes the expected verdict. A failed answer must lead to **Cooked** even if generation was fast. Do not publish runner measurements as community results.
 

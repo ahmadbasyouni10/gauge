@@ -264,6 +264,7 @@ mod tests {
         let mut b = Block::new(&host, &setup, 1).unwrap();
         assert!(b.observe(&host, &live, &setup).is_err());
         live.apps.push("inference".into());
+        live.busy = true; // Our own server can saturate the GPU.
         live.at += 1;
         b.observe(&host, &live, &setup).unwrap();
         for app in ["game", "another inference app", "rendering"] {

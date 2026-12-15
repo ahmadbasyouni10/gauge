@@ -1,6 +1,6 @@
 //! A single, ungraded suggestion. The operator supplies trusted tools at
 //! launch. An imported report or a webview cannot supply executable paths.
-use super::{Adapter, History, Study, measured::Measured, process, session};
+use super::{Adapter, EDIT_STOPPED, History, Study, measured::Measured, process, session};
 use crate::coding_advice;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -146,6 +146,7 @@ impl Clients {
             .context("This computer has no local receipt for the study.")?;
         let catalog = db.catalog()?;
         let host = gauge_sensors::preflight(root);
+        ensure!(!host.has_game(), EDIT_STOPPED);
         let advice = coding_advice::advise(&report, &host, &catalog);
         let row = advice
             .pick
@@ -165,6 +166,7 @@ impl Clients {
         let recipe = measured.recipe();
         let pick = &recipe.models[0];
         let (h, _) = recipe.settings(root, pick)?;
+        ensure!(!h.machine.has_game(), EDIT_STOPPED);
         let session = Study {
             measured: Some(measured),
             recipe: &recipe,
@@ -177,7 +179,8 @@ impl Clients {
         };
         let request = json!({"action":"edit","client":row.client.id,"context":recipe.context,
             "source":snippet.source,"instruction":snippet.instruction});
-        let (_, bytes) = session.block(&self.0, &h, &receipt.device, pick, 1, request)?;
+        let (_, bytes) = session
+            .guarded(|active| active.block(&self.0, &h, &receipt.device, pick, 1, request))?;
         ensure!(!cancel.load(Ordering::Relaxed), "Cancelled.");
         Ok(Proposal {
             pair: Pair {
