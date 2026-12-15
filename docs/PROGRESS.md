@@ -98,4 +98,17 @@ On this PC the entire 9B Quick test under WSL2 took a median 61.710 seconds read
 
 The [comparison build](https://github.com/ahmadbasyouni10/gauge/pull/7) at `d32d0a3` took 925 and 713 ms to the first offer with two empty Ubuntu profiles in a separate desktop under WSL2. Offline Explore returned to Home and exited in 778 ms. From a copy of the two Linux GPU trials in that CPU-only installation, the saved comparison showed the RTX 3060, the Quick level and 9.1 seconds in both columns. Selecting the repeat correctly failed on the unavailable GPU. Earlier builds clipped the recovery action. Retested **Use Auto on Home** in the installed window. It returned a CPU offer and did not start a download.
 
-Next, save one local result as a phone-sized kitchen ticket.
+## Save one result · 15 December 2026 UTC
+
+From a saved test or a pair in Coding, open **Kitchen ticket** under **Measured setup**. Inspect the [real PNG](research/kitchen-ticket.png) from the [second Linux trial](research/apps.md). The [offline walkthrough](../Inside-Will-It-Cook.html#ticket/0) connects the selected database row to the pixels and the final write.
+
+The [comparison changes](https://github.com/ahmadbasyouni10/gauge/pull/7) merged after the three hosted installations passed. Local Windows Application Control refused that unsigned installer. The [separate Windows measurement](research/apps.md#windows-with-a-browser-open) used the earlier installed build. A browser was present for all eight runs. Sorted medians were 53.68 tokens/s without the added encoder and 53.56 with it. Check the groups directly in [the verification code](../test/app-conditions.test.mjs).
+
+- Installed the Ubuntu package from `50aa387` under WSL2 in an isolated software-rendered display. Opened a copy of an actual RTX 3060 trial with no access to that GPU. The native dialog produced a 1,080 × 1,572 RGB image. Its SHA-256 is `d55f93155f1325fb0f1608b9df98288c2ebbb9610654f25ee0d36a7aa9caaf99`. The header, image data and end marker all passed CRC checks. Cancel wrote no ticket. Accepting Replace on a disposable file kept its original bytes and asked for another name.
+- The first coding design failed independent review. It showed total attempts without saying how many different repairs passed every round. Added both counts and the rule for unattended work. Replaced the jagged preview, tested keyboard scrolling at 320 px, fixed a moving Back button and repeated the comparison against the reference screens. The final preview kept approval. The coding and narrow layout checks used fixtures.
+- Rejected joined or conflicting shard fields before import. Tests keep the Node, PowerShell and Rust file formats distinct. Existing SQLite rows lack the original split fields. Only the original source report can establish them.
+- The hosted catalog check found a [release link timeout](research/freshness.md). Switched to Microsoft’s own release entry. The daily scan still flags changes for review.
+
+**Removed** the one-byte Azure request, generic handling of save conflicts, fixed-position scroll instruction and blanket Windows filename restrictions on Unix. Kept exporting inside the record. No new top-level page, extra permission to choose a path programmatically, posting service or tracking.
+
+Next, explain an actual failed setup alongside its supporting evidence.

@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NfhEX1bPX0IxBmhNPF4o543IT7EoEsZe3HlOIZsJJDw='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hj0A3eqTDs8v1WyQ9UYJK2EY5vzHL9hfrmMzPHWvWag='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -590,7 +590,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 349,
+        "line": 350,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "The turn counter ties the response to this click. An older response must not replace a newer screen.",
@@ -609,7 +609,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 742,
+              "line": 754,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -617,7 +617,7 @@ const book = {
             "text": "Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 55,
+              "line": 56,
               "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  inspector?.dispose()\n  inspector = undefined"
             }
           }
@@ -633,7 +633,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 59,
+        "line": 64,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
       },
       "note": "A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation."
@@ -683,9 +683,15 @@ const book = {
         "code": "        let mut summary = run.clone();\n        let trace = summary.trace.take();\n        summary.has_trace = trace.is_some();\n        // An empty object in storage means the sensors were checked. Only\n        // older recordings omit this key and need a replay lookup on list.\n        summary.memory_change = trace.as_ref().map(Trace::memory_change);\n        summary.reported_layers =\n            loader.or_else(|| trace.as_ref().and_then(Trace::reported_layers));\n        summary.verdict = None;\n        let encoded = serde_json::to_string(&summary)?;"
       },
       "note": "Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.",
-      "link": [
-        "#activity/0",
-        "Compare two tests with different apps open"
+      "links": [
+        [
+          "#activity/0",
+          "Compare tests with different apps open"
+        ],
+        [
+          "#ticket/0",
+          "Save a kitchen ticket"
+        ]
       ],
       "deeper": {
         "label": "What gets saved and what memory changed",
@@ -710,7 +716,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 230,
+              "line": 231,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -754,7 +760,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 349,
+        "line": 350,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job === 'xray'))\n  try {\n    await api.start(home, job)\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.",
@@ -773,7 +779,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 742,
+              "line": 754,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -781,7 +787,7 @@ const book = {
             "text": "Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 55,
+              "line": 56,
               "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  inspector?.dispose()\n  inspector = undefined"
             }
           }
@@ -797,7 +803,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 59,
+        "line": 64,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n  }}),"
       },
       "note": "A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation."
@@ -809,7 +815,7 @@ const book = {
       "why": "The application decides where its data lives. The message can name a catalog entry but cannot pick an arbitrary executable.",
       "snippet": {
         "file": "desktop/src-tauri/src/main.rs",
-        "line": 220,
+        "line": 235,
         "code": "fn start(app: State\u003c'_, Desktop>, offer: Offer) -> Result\u003c(), String> {\n    if app.smoke == Smoke::Explore {\n        return Err(\"Offline launch check.\".into());\n    }\n    if let Some(m) = &app.measurement\n        && m.model.as_ref().is_none_or(|id| !offer.installed_test(id))\n    {\n        return Err(\"The study needs a verified local model and runtime.\".into());\n    }\n    if app.smoke == Smoke::DefaultTrial && !offer.first_cpu_trial() {\n        return Err(\"This is not a fresh default CPU quote within the transfer limit.\".into());\n    }\n    let offer = if app.smoke == Smoke::Measure {\n        offer.speed_only()\n    } else {\n        offer\n    };\n    app.access.start(|| {\n        app.worker\n            .start(app.profile.clone()?, offer)"
       },
       "note": "Only the desktop timing study skips the answer checks. DefaultTrial is an installer test with a download limit. A normal click uses neither mode.",
@@ -1275,9 +1281,15 @@ const book = {
         "code": "        let mut summary = run.clone();\n        let trace = summary.trace.take();\n        summary.has_trace = trace.is_some();\n        // An empty object in storage means the sensors were checked. Only\n        // older recordings omit this key and need a replay lookup on list.\n        summary.memory_change = trace.as_ref().map(Trace::memory_change);\n        summary.reported_layers =\n            loader.or_else(|| trace.as_ref().and_then(Trace::reported_layers));\n        summary.verdict = None;\n        let encoded = serde_json::to_string(&summary)?;"
       },
       "note": "A failed database operation stops the test from claiming a saved result.",
-      "link": [
-        "#activity/0",
-        "Compare two tests with different apps open"
+      "links": [
+        [
+          "#activity/0",
+          "Compare tests with different apps open"
+        ],
+        [
+          "#ticket/0",
+          "Save a kitchen ticket"
+        ]
       ],
       "deeper": {
         "label": "What gets saved and what memory changed",
@@ -1302,7 +1314,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 230,
+              "line": 231,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) {\n      show('message',notice('No recording', 'The original measurement is still in Test history.'))\n      return\n    }\n    show('replay', replayView(run,trace,fromResult))"
             }
           },
@@ -1324,7 +1336,7 @@ const book = {
       "why": "A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 395,
+        "line": 396,
         "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        last = state.run\n        previousFailure = state.previousFailure\n        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {\n          home.history.unshift(previousFailure)\n        }\n        home.history.unshift(last)\n        home.setup.last = last\n        show('result', result(last,previousFailure,home.setup.localCopyBytes))"
       },
       "note": "The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The time on each run marks the end of writing, before the answer checks.",
@@ -1501,7 +1513,7 @@ const book = {
       "why": "A driver may respond slowly. The worker keeps that wait away from rendering and input handling.",
       "snippet": {
         "file": "desktop/src-tauri/src/main.rs",
-        "line": 161,
+        "line": 176,
         "code": "async fn sample(app: State\u003c'_, Desktop>) -> Result\u003cMachine, String> {\n    let dir = app.profile.clone()?;\n    tauri::async_runtime::spawn_blocking(move || sensors::sample(&dir))\n        .await\n        .map_err(|_| \"Sensor unavailable.\".to_string())\n}"
       },
       "note": "The JavaScript side gets serializable fields. It has no need for a driver handle."
@@ -1546,7 +1558,7 @@ const book = {
       "why": "Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 311,
+        "line": 312,
         "code": "    const snapshot = home\n    try {\n      const machine = await api.sample()\n      if (view === 'home' && home === snapshot && !root.hasAttribute('aria-busy') && !sheet.open) {\n        if (machine.unavailable) throw new Error('Sensor paused')\n        const changed = revisedBlock(snapshot, machine)\n        if (changed) {\n          // Withdraw an outdated offer without switching to a different file.\n          const focus = root.querySelector('.decision')?.contains(document.activeElement)\n          home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}\n          show('home', recommendation(home), false, true)\n          panel = instrumentPanel()\n          announce.textContent = root.querySelector('.reason')!.textContent\n          if (focus) root.querySelector\u003cHTMLElement>('.decision .primary')?.focus({preventScroll:true})\n        }\n        panel?.pause(false)\n        panel?.readings(machine,snapshot.setup)"
       },
       "note": "Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now."
@@ -1609,11 +1621,11 @@ const book = {
       "id": "archive",
       "title": "Where did the 9B test go?",
       "what": "The old dashboard looked for runs beside its own checkout. A second copy on the same PC could see the model and still miss its measurements.",
-      "why": "Every part of the original model must match the catalog in order. Skipping an unknown file set is safer than assigning another model’s timing.",
+      "why": "Each file contributes exactly one validated SHA-256 digest. The two lists must match in order and length. Checking a single joined string could mistake a damaged file list for a complete model.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 547,
-        "code": "    let identity = hashes.join(\".\");\n    let model = cat\n        .models\n        .iter()\n        .find(|v| v.identity() == identity)\n        .context(\"File set is unknown or incomplete.\")?;"
+        "line": 572,
+        "code": "    cat.models\n        .iter()\n        .find(|v| v.files.iter().map(|p| &p.sha256).eq(&hashes))\n        .context(\"File set is unknown or incomplete.\")"
       },
       "note": "Use “gauge import” with the old results folder to bring in compatible tests. Use “gauge link” with the weights folder to find model files."
     }
@@ -1653,7 +1665,7 @@ const book = {
       "what": "An earlier report may have a correct first file but a different set of parts. Check that import matches the entire ordered set.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 940,
+        "line": 975,
         "code": "        let mut wrong: Value = serde_json::from_str(json).unwrap();\n        wrong[\"meta\"][\"sha256\"] = Value::String(\"f\".repeat(64));\n        assert!(legacy(wrong, &cat).is_err());"
       },
       "edit": "Insert these lines immediately before the existing assignment to the wrong hash. The original report has one part.",
@@ -1801,7 +1813,7 @@ const book = {
             "text": "Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 100,
+              "line": 101,
               "code": "    if (reviewed && (reviewed.quant !== h.setup.model.quant ||\n      reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {\n      choices.selected = choices.layers = null\n      return show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))\n    }\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
             }
           }
@@ -2034,7 +2046,7 @@ const book = {
             "text": "The repeat uses the earlier test ID. The app sends it only for that offer. Changing the settings asks for an ordinary quote.",
             "snippet": {
               "file": "desktop/src/bridge.ts",
-              "line": 59,
+              "line": 64,
               "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,"
             }
           },
@@ -2050,6 +2062,115 @@ const book = {
       }
     }
   ],
+  "ticket": [
+    {
+      "id": "archive",
+      "title": "Which result did you pick?",
+      "what": "Open Test history, select a result and choose Kitchen ticket under Measured setup. A coding comparison also offers a ticket for each pair.",
+      "snippet": {
+        "file": "native/src/ticket.rs",
+        "line": 80,
+        "code": "pub fn preview(root: &Path, source: Source) -> Result\u003cTicket> {\n    let db = History::open(root)?;\n    match source {\n        Source::Run { id } => {\n            ensure!(!id.is_empty() && id.len() \u003c= 280, \"Invalid test ID.\");\n            let run = db.by_id(&id)?.context(\"Could not read this saved test.\")?;\n            writing(&run, &db.catalog()?)\n        }\n        Source::Coding { id, row } => {\n            let report = db.study(&id)?.context(\"Could not read this saved study.\")?;\n            coding(&report, row, &db.catalog()?)\n        }\n    }"
+      },
+      "note": "The desktop submits a saved test ID or the ID of a local coding study and the original row number. The first row on screen might be the fourth row in storage.",
+      "why": "Sorting by fastest or most accurate changes the display order. Reading the wrong row could put one tool’s results under another tool’s name."
+    },
+    {
+      "id": "files",
+      "title": "Leave personal details out",
+      "what": "The ordered file fingerprints identify a reviewed name and precision. If a file exists only in a newer index, the ticket uses a short public fingerprint.",
+      "snippet": {
+        "file": "native/src/ticket.rs",
+        "line": 101,
+        "code": "fn labels(identity: &str, current: &Catalog) -> Result\u003c(String, Option\u003cString>)> {\n    let matches = |model: &Variant| model.identity() == identity;\n    if let Some(file) = Catalog::bundled()?.models.into_iter().find(matches) {\n        return Ok((file.title, Some(file.quant)));\n    }\n    // Only a public, validated digest may stand in for an unreviewed title.\n    let title = match current.models.iter().find(|m| matches(m)) {\n        Some(file) => {\n            let label = if file.files.len() == 1 {\n                \"File\"\n            } else {\n                \"Shard 1\"\n            };\n            format!(\"{label} {}\", &file.files[0].sha256[..12])\n        }\n        None => \"Unlisted model\".into(),\n    };"
+      },
+      "note": "A completely unknown file becomes “Unlisted model”. A device outside the list of known names loses detail, even when its local label looks harmless.",
+      "why": "A screenshot of the whole settings sheet could include a custom hardware name or a path embedded in an imported result.",
+      "deeper": {
+        "label": "Check one digest per file",
+        "sections": [
+          {
+            "text": "Older tools put the hashes in different fields. Check each entry before comparing the ordered lists. One string with a dot between two hashes cannot stand for two files.",
+            "snippet": {
+              "file": "native/src/history.rs",
+              "line": 532,
+              "code": "    let shards = meta.get(\"shardSha256\");\n    let manifest = meta[\"source\"].get(\"files\");\n    let mut hashes = Vec::new();\n    for (list, plain) in [\n        (meta.get(\"files\"), false),\n        (shards, true),\n        (manifest, false),\n    ] {\n        let Some(list) = list else { continue };\n        let parts = list\n            .as_array()\n            .filter(|a| (1..=128).contains(&a.len()))\n            .context(\"Invalid file list.\")?\n            .iter()\n            .map(|p| hash(if plain { p } else { &p[\"sha256\"] }))\n            .collect::\u003cResult\u003cVec\u003c_>>>()?;"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "verdict",
+      "title": "Preserve what this test proved",
+      "what": "A chat ticket grades that one run again. Imported speed measurements carry the number of prior tokens and repetitions. Speed alone cannot earn a passing grade.",
+      "snippet": {
+        "file": "native/src/ticket.rs",
+        "line": 139,
+        "code": "    let v = verdict::chat(run);\n    let missed = run\n        .check_level\n        .filter(|&level| checks::valid_sequence(level, &run.checks))\n        .into_iter()\n        .flat_map(checks::names)\n        .zip(&run.checks)\n        .filter_map(|(name, check)| (!check.passed).then_some(name))\n        .collect();\n    Ok(Ticket {"
+      },
+      "note": "A ticket describes one observation. Home can still favor a different setup if an earlier, deeper test found a failure that this observation didn’t cover.",
+      "why": "One question can pass on the second attempt. For coding the ticket counts both attempts solved and repairs solved in every round.",
+      "deeper": {
+        "label": "Why can temperature be missing?",
+        "sections": [
+          {
+            "text": "A recorded coding block includes both clients. Its peak temperature cannot be credited to either one. Use the time per attempt including misses, with no invented token rate.",
+            "snippet": {
+              "file": "native/src/ticket.rs",
+              "line": 237,
+              "code": "        // Each recorded temperature peak spans both clients.\n        temperature: None,\n        client: Some(client),\n        median_ms: Some(row.median_ms),\n        sample: None,\n        repairs: Some(Repairs {\n            reliable: row.reliable,\n            tasks: study.tasks.len(),\n            rounds: study.rounds,"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "screen",
+      "title": "Show the exact picture first",
+      "what": "One drawing produces the preview and the image sent to the save dialog. Each line also contributes to a text alternative.",
+      "snippet": {
+        "file": "desktop/src/ticket.ts",
+        "line": 238,
+        "code": "    const {image,alt} = draw(data)\n    // The WebView samples a scaled live canvas without a proper reduction\n    // filter. A static image preserves the same pixels and smooths the text.\n    const preview = new Image()\n    preview.alt = alt\n    preview.src = image.toDataURL()\n    await preview.decode()\n    if (!current()) return\n    paper.append(preview)"
+      },
+      "note": "The master is 1,080 pixels wide. At 360 logical pixels the preview reduces three pixels to one along each axis.",
+      "why": "At this size, reducing a live canvas left jagged letters. A static picture let the web view filter the same pixels. Closing or changing the result discards a late preview."
+    },
+    {
+      "id": "guard",
+      "title": "Choose a new file",
+      "what": "The save command takes opaque pixels. The operating system asks you where to put them. Gauge makes a fresh PNG with no text chunks.",
+      "snippet": {
+        "file": "desktop/src-tauri/src/print.rs",
+        "line": 163,
+        "code": "    let mut image = tempfile::NamedTempFile::new_in(folder).map_err(|_| SaveError::Write)?;\n    write(image.as_file_mut())\n        .and_then(|_| image.as_file().sync_all())\n        .map_err(|_| SaveError::Write)?;\n    image\n        .persist_noclobber(path)\n        .map_err(|err| match err.error.kind() {\n            ErrorKind::AlreadyExists => SaveError::Conflict,\n            _ => SaveError::Write,\n        })?;\n    Ok(true)\n}\n"
+      },
+      "note": "Only a completed image can take the requested name. If another file is already there, choose a different name even if the picker offered to replace it.",
+      "why": "Writing straight to the final file could leave half a ticket when the disk fills. Saving to a synced folder can still send the image to that provider.",
+      "deeper": {
+        "label": "Follow the bytes across the window boundary",
+        "sections": [
+          {
+            "text": "The UI sends four bytes per pixel as a single binary message. Choosing Cancel writes nothing.",
+            "snippet": {
+              "file": "desktop/src/ticket.ts",
+              "line": 267,
+              "code": "        const {data} = image.getContext('2d')!.getImageData(0,0,image.width,image.height)\n        const saved = await api.saveTicket(new Uint8Array(data.buffer,data.byteOffset,data.byteLength))\n        if (current()) status.textContent = saved ? 'Ticket saved.' : 'Save cancelled.'"
+            }
+          },
+          {
+            "text": "The native side checks the total length and every alpha byte. Transparent pixels could otherwise carry invisible information. The encoder keeps just red, green and blue.",
+            "snippet": {
+              "file": "desktop/src-tauri/src/print.rs",
+              "line": 72,
+              "code": "        let InvokeBody::Raw(rgba) = body else {\n            return Err(SaveError::Preview);\n        };\n        let height = rgba.len() / STRIDE;\n        if !(900..=2400).contains(&height) || !rgba.len().is_multiple_of(3 * STRIDE) {\n            return Err(SaveError::Preview);\n        }\n        let mut rgb = Vec::with_capacity(height * WIDTH * 3);\n        for pixel in rgba.as_chunks::\u003c4>().0 {\n            if pixel[3] != 255 {\n                return Err(SaveError::Preview);\n            }\n            rgb.extend_from_slice(&pixel[..3]);\n        }"
+            }
+          }
+        ]
+      }
+    }
+  ],
   "machine": [
     {
       "id": "screen",
@@ -2057,7 +2178,7 @@ const book = {
       "what": "Open “Inspect memory”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 301,
+        "line": 302,
         "code": "  if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {\n    const current = inspector\n    try {\n      const machine = await api.sample()\n      if (current === inspector) current.sample(machine)"
       },
       "note": "Only the Live view asks for periodic updates. A simulated profile never reads your PC through this branch.",
@@ -2069,7 +2190,7 @@ const book = {
             "text": "Inside Inspect memory, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 190,
+              "line": 191,
               "code": "  if (view !== 'machine' || sheet.open || !event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'd') return\n  event.preventDefault()\n  if (event.repeat) return\n  if (tuner) tuning.querySelector\u003cHTMLButtonElement>('[data-close]')!.click()\n  else motionPanel()"
             }
           },
@@ -6635,6 +6756,7 @@ const walkthroughs = {
   explore: ['Explore', 'Follow one file from the catalog to a fresh decision.', '#rigs/0', 'Compare rigs'],
   rigs: ['Rigs like yours', 'What a result from another computer can tell you.', '#test/0', 'Trace a test'],
   activity: ['Open apps', 'How to compare two tests under different desktop loads.', '#test/0', 'Trace a test'],
+  ticket: ['Kitchen ticket', 'Follow one result from local history to an image.', '#system/7', 'History'],
   coding: ['Coding study', 'Follow five repairs from the CLI to a measured pick.', '#concepts/repairs','Results'],
   edit: ['JavaScript snippet', 'Follow a pasted function through the optional coding client.', '#concepts/repairs','Results']
 }
@@ -6644,6 +6766,7 @@ function map(group, index) {
   const page = pages[index]
   const walking = group !== 'system'
   const [caption, description, end, verb] = walkthroughs[group] ?? []
+  const branches = page.links ?? (page.link ? [page.link] : [])
   const parts = book.system.map(({ id, label }, i) => `
     <a href="#system/${i}" class="node" ${id === page.id ? 'aria-current="step"' : ''}>
       ${part(id, i)}<span>${label}</span>
@@ -6681,7 +6804,7 @@ function map(group, index) {
         <p><strong>Why this way?</strong> ${esc(page.why)}</p>
         ${!walking && page.reject ? `<p><strong>Tradeoff</strong> · ${esc(page.reject)}</p>` : ''}
         ${page.deeper ? deeper(page.deeper) : ''}
-        ${page.link ? `<a class="branch" href="${page.link[0]}">${esc(page.link[1])} ${svg('next')}</a>` : ''}
+        ${branches.map(([url,label]) => `<a class="branch" href="${url}">${esc(label)} ${svg('next')}</a>`).join('')}
         ${walking ? '' : progress}
       </article>
     </div>`

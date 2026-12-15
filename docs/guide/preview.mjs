@@ -249,8 +249,8 @@ async function inspect(width, height, thorough) {
       assert(code.length > 0 && code.every(text => text.trim().length > 0))
       assert.equal(await page.locator('.source a[href*="#L"]').count(),code.length)
     }
-    for (const flow of ['test','sensor','cli','machine','xray','coding','edit','explore','rigs','activity']) {
-      if (flow === 'activity') await visit('system/7')
+    for (const flow of ['test','sensor','cli','machine','xray','coding','edit','explore','rigs','activity','ticket']) {
+      if (flow === 'activity' || flow === 'ticket') await visit('system/7')
       if (flow === 'machine') await visit('concepts/offload')
       if (flow === 'xray') await visit('concepts/xray')
       if (flow === 'rigs') await visit('explore/0')
@@ -293,6 +293,7 @@ async function inspect(width, height, thorough) {
         if (flow==='explore' && index===count-1) assert.match(await panel.innerText(),/reviewLevel.*checkLevel/s)
         if (flow==='rigs' && index===count-1) assert.match(await panel.innerText(),/clipboard\.writeText\(payload\)/)
         if (flow==='activity' && index===count-1) assert.match(await panel.innerText(),/await api\.home\(choices,r\.id\)/)
+        if (flow==='ticket' && index===count-1) assert.match(await panel.innerText(),/persist_noclobber/)
         if (flow==='test' && index===count-1) {
           assert.match(await panel.innerText(),/Cooked.*Follow instructions.*Extract JSON/s)
           assert.equal(await panel.locator('.branch').getAttribute('href'),'#concepts/trials')

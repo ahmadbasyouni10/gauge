@@ -2,6 +2,7 @@ import { instrumentPaths } from './instrument.mjs'
 import { codingPaths } from './coding.mjs'
 import { comparisonPath, rigPath } from './explore.mjs'
 import { activityPath } from './activity.mjs'
+import { ticketPath } from './ticket.mjs'
 
 // Name one unambiguous source line and either the last marker or the number of lines.
 export function manual(excerpt, example) {
@@ -127,7 +128,10 @@ export function manual(excerpt, example) {
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
       snippet: excerpt(history, 'let mut summary = run.clone()', 'let encoded ='),
       note: 'Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.',
-      link: ['#activity/0', 'Compare two tests with different apps open'],
+      links: [
+        ['#activity/0', 'Compare tests with different apps open'],
+        ['#ticket/0', 'Save a kitchen ticket']
+      ],
       deeper: {
         label: 'What gets saved and what memory changed',
         sections: [
@@ -485,8 +489,8 @@ export function manual(excerpt, example) {
     {
       id: 'archive', title: 'Where did the 9B test go?',
       what: 'The old dashboard looked for runs beside its own checkout. A second copy on the same PC could see the model and still miss its measurements.',
-      why: 'Every part of the original model must match the catalog in order. Skipping an unknown file set is safer than assigning another model’s timing.',
-      snippet: excerpt(history, 'let identity = hashes.join', '.context('),
+      why: 'Each file contributes exactly one validated SHA-256 digest. The two lists must match in order and length. Checking a single joined string could mistake a damaged file list for a complete model.',
+      snippet: excerpt(history, 'v.files.iter().map(|p| &p.sha256).eq(&hashes)', 4, -2),
       note: 'Use “gauge import” with the old results folder to bring in compatible tests. Use “gauge link” with the weights folder to find model files.'
     }
   ]
@@ -538,5 +542,6 @@ export function manual(excerpt, example) {
       expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
     }
   ]
-  return { system, test, sensor, cli, edits, explore:comparisonPath(excerpt), rigs:rigPath(excerpt), activity:activityPath(excerpt), ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
+  return { system, test, sensor, cli, edits, explore:comparisonPath(excerpt), rigs:rigPath(excerpt),
+    activity:activityPath(excerpt), ticket:ticketPath(excerpt), ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
 }

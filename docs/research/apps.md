@@ -4,6 +4,8 @@ On 15 December 2026 UTC, an RTX 3060 in Ubuntu under WSL2 wrote at a median **54
 
 Every run missed the instruction check. Chat follow-up and JSON extraction passed. [Quick](checks.md) covered three checks. Running more unrelated apps or switching from WSL to Windows could change both memory pressure and latency.
 
+The [exported kitchen ticket](kitchen-ticket.png) is the second Linux trial, recorded at 11:47:40.251 UTC. That result wrote 54.74 tokens/s. The ticket rounds to one decimal place. The runtime confirmed 33 GPU layers and returned its first token in 166 ms after loading. The recorded GPU reading after writing was 60 °C. The image came from the installed Ubuntu desktop using a copy of this result. No fresh model run.
+
 | What the clock included | No recognized group | With rendering |
 | --- | ---: | ---: |
 | Writing, tokens/s | 54.87 | 54.80 |
