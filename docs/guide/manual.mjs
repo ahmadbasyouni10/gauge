@@ -3,6 +3,7 @@ import { codingPaths } from './coding.mjs'
 import { comparisonPath, rigPath } from './explore.mjs'
 import { activityPath } from './activity.mjs'
 import { ticketPath } from './ticket.mjs'
+import { openChatPath } from './open-chat.mjs'
 
 // Name one unambiguous source line and either the last marker or the number of lines.
 export function manual(excerpt, example) {
@@ -60,7 +61,7 @@ export function manual(excerpt, example) {
             snippet: excerpt(evidence, '        a.installed', 'self.bytes.cmp(&other.bytes)')
           },
           {
-            text: 'For a first download on a laptop, try to leave half the available memory after the reserve. When none of the files leaves that much, choose the smallest shortfall. A separate Windows estimate checks the extra memory the file cache could use.',
+            text: 'For untested first downloads using the processor or shared memory, Balanced tries to keep half the available memory free after the reserve. When no file leaves that much, prefer the smallest shortfall. Dedicated graphics gets a different check for memory pressure while loading on Windows.',
             snippet: excerpt(evidence, 'let available = m.ram_available', '        };')
           },
           {
@@ -68,7 +69,7 @@ export function manual(excerpt, example) {
             snippet: excerpt('native/src/plan.rs', 'fn evidence_level(', '            self.level')
           },
           {
-            text: 'One run can supply the most recent matching writing speed and another the answer checks. Both require the same file and setup. Speed also requires matching app groups, system and driver information. A failing answer still counts when the mix of open apps changes.',
+            text: 'Different runs can supply the writing speed and the answer checks. They need the same file and setup. Losing track of the selected GPU during a run disqualifies both for ranking. Speed also needs matching app groups, system and driver information. A failed check still counts when the mix of open apps changes.',
             snippet: excerpt(evidence, 'let matching = runs.iter()', 'let rate = exact')
           },
           {
@@ -119,7 +120,7 @@ export function manual(excerpt, example) {
     {
       id: 'guard', label: 'Command', title: 'What did the user agree to?',
       what: 'A typed message carries the exact file fingerprints, device, runtime, settings and download sizes from TypeScript to Rust.',
-      why: 'The native side can check the offer against current conditions. The user may have opened a game since the recommendation.',
+      why: 'The native side checks before a transfer and again before loading. Even if two cards have the same name, the device index, manufacturer, driver and total memory must still match.',
       reject: 'Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.',
       snippet: excerpt(bridge, 'start: (h: Home', '}}),'),
       note: 'A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation.'
@@ -160,7 +161,7 @@ export function manual(excerpt, example) {
             snippet: excerpt(record,'pub(crate) fn memory_change(&self)', '.map(|(initial, high)|')
           },
           {
-            text: 'Both inserts share one transaction. When there is a trace, its samples go into a second table keyed by the same test ID. New results only need the small summary. Up to eight old recordings can also supply a missing memory summary without rewriting the original files.',
+            text: 'One transaction saves the summary and any recording under the same test ID. The planner can read eight older recordings for missing memory and placement, and eight more to correct peaks after missing readings. A GPU recording with no confirmed split cannot decide the winner. The original rows stay intact.',
             snippet: excerpt(history, 'if added && let Some(trace) = trace', 'tx.commit()?')
           },
           {
@@ -289,6 +290,10 @@ export function manual(excerpt, example) {
           {
             text: 'In the Windows study on 15 December 2026, the RTX 3060 wrote 52.40 tokens/s for A and 52.16 for B. The desktop cost about 0.47%. The interval stayed within one percent on that build. Other PCs, models and releases need their own measurements.',
             snippet: excerpt('docs/research/overhead-3060.json','"geometricTokensPerSecond":', '"verdict":')
+          },
+          {
+            text: 'The later Ubuntu build also recorded GPU energy. In WSL the same card wrote 53.201 tokens/s for A and 53.197 for B. This window used software rendering on a virtual display. It measures the cost of that recording path. It cannot tell us the cost of sharing the GPU with a hardware-rendered window.',
+            snippet: excerpt('docs/research/overhead-wsl.json','"geometricTokensPerSecond":', '"verdict":')
           }
         ]
       }
@@ -423,7 +428,7 @@ export function manual(excerpt, example) {
       what: 'The window polls Rust for progress. This failed test returns its own checks. If all the answers pass, Rust checks for an unresolved failure on the same setup, even when writing was too slow.',
       why: 'A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.',
       snippet: excerpt(app, "if (!state.run) return fail(", "show('result', result(last,"),
-      note: 'The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The time on each run marks the end of writing, before the answer checks.',
+      note: 'The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The saved date comes from the machine reading after the reply, before the answer checks. The recording has its own marker for the end of the reply.',
       deeper: {label: 'How Home keeps an unresolved failure', sections: [
         {text: 'Rust saves this run first. If the grader recognized the test and all answers passed, the desktop and CLI receive any earlier failure that still matters.', snippet: excerpt(session, 'fn previous_failure(', '.map(Box::new))')},
         {text: 'Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.', snippet: excerpt(evidence, 'fn same_setup(', 'r.quant == s.model.quant')},
@@ -511,7 +516,12 @@ export function manual(excerpt, example) {
       what: 'The desktop requests a snapshot while Home is visible. Only the current recommendation gets the update.',
       why: 'Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.',
       snippet: excerpt(app, 'const snapshot = home', 'panel?.readings(machine,snapshot.setup)'),
-      note: 'Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now.'
+      note: 'Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now.',
+      deeper:{label:'What if two cards share a name?',sections:[
+        {text:'Find exactly one matching card. Then compare the same visible device details as the first reading. Free space can change between samples.',snippet:excerpt('desktop/src/format.ts','export function findGpu(', 'origin.unified === machine.unified')},
+        {text:'The app sends the public device fields with the offer. It does not collect a hardware serial number. Two cards identical in every reported field remain indistinguishable.',snippet:excerpt(bridge,'function quotedAdapter(', 'return { index, vendor, driver, total }')},
+        {text:'A late change can happen after the screen refresh. Rust independently checks the offer before a transfer and just before the model loads.',snippet:excerpt('native/src/session.rs','match (&self.gpu, &self.adapter)', 'The graphics device or driver changed.')}
+      ]}
     },
     {
       id: 'screen', title: 'Show a number or a reason',
@@ -601,6 +611,7 @@ export function manual(excerpt, example) {
       expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
     }
   ]
-  return { system, test, sensor, cli, edits, explore:comparisonPath(excerpt), rigs:rigPath(excerpt),
+  system[3].link = ['#conversation/0', 'Open chat after a test']
+  return { system, test, sensor, cli, edits, conversation:openChatPath(excerpt), explore:comparisonPath(excerpt), rigs:rigPath(excerpt),
     activity:activityPath(excerpt), ticket:ticketPath(excerpt), ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
 }

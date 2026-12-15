@@ -28,3 +28,19 @@ The saved intervals use the browser clock’s 0.1 ms precision. Percentiles use 
 Turning off only the particle overlay removed the long pauses in a short diagnostic. Replacing the radial fill with a linear gradient left one long pause. Giving only the small 2D overlay the `willReadFrequently` hint retained the droplet shape and cleared both pauses in the two full retests. This encourages a software backing store. The GPU still shades both main surfaces. These observations isolate a useful change on this driver. They do not identify a particular shader compilation or establish timings on other systems.
 
 Measure the [effect on model generation](observer.md) independently. The GPU-intensive inspector is closed during that test.
+
+## First crossing of the memory limit
+
+In a later review on the same PC, the new dashed limit mark and the disabled action coincided with a hitch. [The seven recordings](cadence-limits.json) use the same pointer driver, browser version, WebGL2 path, display size, profile and solver settings. The last four used a flat two-color line and a solid disabled button. Each drag produced 121 or 122 layer changes including reversals. No test ran the model.
+
+| Start UTC on 15 Dec | Theme | Idle callbacks/s | Drag callbacks/s | Settle callbacks/s | Drag p95 / p99 ms | Worst ms | >25 / >50 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16:18:55 | dark | 165.004 | 164.231 | 164.996 | 6.1 / 6.2 | 30.3 | 1 / 0 |
+| 16:19:59 | dark | 165.005 | 164.228 | 165.000 | 6.1 / 6.2 | 30.3 | 1 / 0 |
+| 16:20:27 | light | 165.006 | 164.227 | 164.998 | 6.1 / 6.2 | 30.3 | 1 / 0 |
+| 16:26:50 | dark | 165.005 | 165.003 | 165.000 | 6.1 / 6.2 | 6.2 | 0 / 0 |
+| 16:27:18 | light | 165.004 | 165.001 | 164.998 | 6.1 / 6.2 | 6.2 | 0 / 0 |
+| 16:27:46 | dark | 165.005 | 164.999 | 165.001 | 6.1 / 6.2 | 6.3 | 0 / 0 |
+| 17:00:02 | dark | 165.005 | 165.001 | 165.000 | 6.1 / 6.2 | 6.2 | 0 / 0 |
+
+The first three slow frames ended 673 to 679 ms into the drag, when the selected split had crossed into the over-budget range. In shorter diagnostic sweeps, turning off the canvas drawing entirely left a 30.3 ms stall. Removing the shadow alone gave a maximum of 18.2 ms. Changing only the disabled button to a solid fill gave 18.3 ms. Together they gave 6.2 ms. The final runs above repeated the full protocol with the diagnostic overrides removed. This is evidence for the CSS change in Edge on this machine. It does not isolate a driver implementation detail.

@@ -150,3 +150,12 @@ Next, use the speed differences when two installed files pass the same checks. B
 - Rechecked the release and the narrow view after the design review. Removed a repeated grade, fixed a clipped disclosure and separated changed settings from a check of a different job. Exercised changed drivers, old failures, the extra-app reserve and the first-download reversal on simulated low-memory machines. [Planning rules](research/placement.md) and the [offline guide](../Inside-Will-It-Cook.html) include the new ordering.
 
 Next, check how the machine shows heat, placement and measured memory during a real run. Keep the live monitor cheap.
+
+## What the GPU did · 15 December 2026 UTC
+
+- [Installed Ubuntu replay](research/energy.png) at `91e7919`. The 9B writing exercise took 2.55 s of a 30.02 s recording. The [driver counter](research/energy.md) rose by 403,159 mJ. The final reading was 58 °C and 169.8 W. The energy rate includes the prompt and other GPU work. The two 2B observations differed by 16.8%, so no energy ranking.
+- Repeated the [paired study](research/observer.md) with the energy recorder, game check and UI polling under WSL. The desktop wrote 53.197 tokens/s and the CLI 53.201. Both 95% bounds stayed within 1%. This window used software rendering. Keep the earlier installed Windows result separate.
+- Tested the installed Ubuntu package offline with fresh profiles and a copy of two historical recordings. First offers took 991 and 749 ms, or 745 ms on the Explore route. Seeking from start to finish twice changed the card in the displayed window each time. [WebKit now checks the visible pixels](../packaging/linux/replay.py). [The latest Windows Edge slider sweep](research/cadence.md) stayed under 6.3 ms between callbacks during 121 changes. The recorded video and timing trials ran separately.
+- Reviewed the narrow preview and replay. Put both reserve shortages in the same units, separated loading from writing, and identified the exact precision. Removed two causes of the hitch, stale peak readings, a redundant zero, and frame-by-frame clock announcements. The [guide](../Inside-Will-It-Cook.html#conversation/0) follows a successful test into local chat.
+
+Next, fix the handoff when a test fails and when a person pastes a long note. Show exactly what the current file can still do before offering another download.

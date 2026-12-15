@@ -107,6 +107,8 @@ export function instrumentPaths(excerpt) {
       deeper: {label:'Check the two drawing paths', sections: [
         {text:'The darker liquid represents the original allocation. When the surface tips, the boundary moves too. Without this correction a sudden reversal could show over 5 GiB for a model allocation of 0.375 GiB.', snippet:excerpt(solver,'baseline(fraction: number)', 'return seam')},
         {text:'Both renderers receive the same solved levels.', snippet:excerpt(meter, 'if (this.renderer) this.renderer.draw', 2)},
+        {text:'In an Ubuntu test the shader had drawn the new level, yet the window still showed the previous frame. On Linux we ask WebGL to retain its buffer while the replay is paused.', snippet:excerpt('desktop/src/copper.ts',"const gl = canvas.getContext('webgl2'", 'powerPreference:')},
+        {text:'The regression check reads a strip from the visible window and compares the copper portion with the recording. It allows for the bright edge and the cut corners.', snippet:excerpt('packaging/linux/replay.py','pixels = Gdk.pixbuf_get_from_window','if abs(fraction-expected)')},
         {text:'A lost WebGL context leaves a canvas that cannot switch to 2D. Replace only the canvas and keep the simulation.', snippet:excerpt(meter, 'const next = this.canvas.cloneNode', "this.plain = this.canvas.getContext('2d')")}
       ]},
       link: ['#sensor/0','Follow a temperature from the driver']

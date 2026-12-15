@@ -20,6 +20,6 @@ The installed CLI came from [MSVC build d7e495b](https://github.com/ahmadbasyoun
 
 [Writing](../../native/src/session.rs) measures generation over 128 tokens. Check time covers only the questions attempted afterward. Each file had the same outcomes in the separate [Linux runs under WSL2](chat-results.md). Background load is unknown. These samples cannot isolate an operating system effect.
 
-The [redacted measurements](windows-checks.json) include SHA-256 digests for the installed CLI, model files and private input records. Timestamps mark the end of writing. In suite order, `null` means skipped. `loadMs` times server startup including model loading. `firstMs` measures the wait for generated content, which can include reasoning. `elapsedMs` covers the local job through server shutdown, before saving.
+The [redacted measurements](windows-checks.json) include SHA-256 digests for the installed CLI, model files and private input records. Timestamps mark the machine reading after writing. In suite order, `null` means skipped. `loadMs` times server startup including model loading. `firstMs` measures the wait for generated content, which can include reasoning. `elapsedMs` covers the local job through server shutdown, before saving.
 
 Run `node --test test/windows-checks.test.mjs` to check the table and public fields. The summary cannot authenticate the private records or regrade replies.

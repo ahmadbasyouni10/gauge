@@ -52,7 +52,7 @@ function replayControls(trace) {
   const mark = (ms,kind) => `<i class="${kind}" style="left:${100*ms/doneMs}%"></i>`
   const stops = [[0,'Start'],[promptMs,'Prompt'],[tokenMs[0],'First token'],[doneMs,'End']]
   return `<div class="plot" aria-hidden="true">
-      <div class="scale"><span>Loading</span><span>Writing · ${num(doneMs/1000,3)} s total</span></div>
+      <div class="scale"><span>Loading</span><span>Recording · ${num(doneMs/1000,3)} s total</span></div>
       <div class="timeline">
         ${load.map(p=>mark(p.ms,'load')).join('')}
         ${tokenMs.map(ms=>mark(ms,'arrival')).join('')}

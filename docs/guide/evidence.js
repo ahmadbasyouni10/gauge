@@ -79,7 +79,7 @@ function chatTrials(data) {
         <p>${esc(lesson)}</p>
         <details><summary>Measured setup and file</summary>
           <p>${esc(data.environment)}${data.commit ? ' · Installed MSVC CLI '+esc(data.commit.slice(0,7)) : ''} · ${esc(data.build)} · ${data.threads} threads · ${num(data.context)} tokens of context · ${esc(data.cache.toUpperCase())} cache. The loader confirmed ${run.reportedLayers} of ${run.requestedLayers} requested GPU layers.</p>
-          <p>The writing sample used ${run.promptTokens} prompt tokens and ${data.output} output tokens. The timestamp marks the end of writing. Background load is unknown.</p>
+          <p>The writing sample used ${run.promptTokens} prompt tokens and ${data.output} output tokens. The timestamp comes from the machine reading after writing. Background load is unknown.</p>
           <p>${link(book.catalogFile,'Catalog file size')} matched by SHA-256</p><pre>${esc(run.modelSha256)}</pre>
           <p>Check the table from the repository root. The export omits replies, so this cannot regrade them.</p><pre>node --test ${test}</pre>
         </details>`
@@ -123,7 +123,7 @@ function focusedJobs({file, day, hardware, runtime, jobs, models, trials, revisi
         <details><summary>Grading rules and setup</summary>
           <p>One miss or a rate below 3 tokens/s means Cooked. Cooking takes three passes, at least 15 tokens/s and first output within 2 seconds. Other complete runs would earn Simmering.</p>
           <p>${esc(model.title)} ${esc(model.quant)} · ${model.gpuLayers} GPU layers · Driver ${esc(hardware.driver)} · llama.cpp ${esc(runtime.build)} · ${runtime.threads} threads · ${num(runtime.context)} tokens of context · ${esc(runtime.cache.toUpperCase())} cache.</p>
-          <p>${runs.map(r => `Run ${r.round} · Writing ended at <span class="unit">${new Date(r.at).toISOString().slice(11,19)} UTC</span> · <span class="unit">Load ${seconds(r.loadMs)}</span>`).join('<br>')}</p>
+          <p>${runs.map(r => `Run ${r.round} · Reading after writing at <span class="unit">${new Date(r.at).toISOString().slice(11,19)} UTC</span> · <span class="unit">Load ${seconds(r.loadMs)}</span>`).join('<br>')}</p>
           <p>Run 2 reversed the order of the file and job pairs. Other work continued on the PC, so treat the times as a guide. The grader saved explanations and omitted the replies.</p>
           <p>Gauge ${esc(revision.slice(0,7))} · File SHA-256</p><pre>${model.sha256.join('\n')}</pre>
         </details>`

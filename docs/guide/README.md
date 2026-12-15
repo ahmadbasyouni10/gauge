@@ -16,6 +16,8 @@ Open [the offline reader](../../Inside-Will-It-Cook.html) directly. Select a par
 
 The History node links to [Open apps](../../Inside-Will-It-Cook.html#activity/0). Follow the two recordings in the [first measured pair](../research/apps.md). The first comparison is between individual trials. The tables summarize separate sets of eight Linux and eight Windows trials.
 
+The Desktop node links to [Open chat](../../Inside-Will-It-Cook.html#conversation/0). Follow a tested file through a new launch, a follow-up question, an interrupted reply and the two ways the window clears chat text.
+
 In [Kitchen ticket](../../Inside-Will-It-Cook.html#ticket/0), follow a local result from the database to an image. Check how the preview handles unknown names, coding temperatures and an occupied file name.
 
 The links below the map use Qwen3.5 9B Q4_K_M on an RTX 3060.
@@ -37,7 +39,7 @@ node docs/guide/build.mjs --check
 
 - Edit [manual.mjs](manual.mjs), [instrument.mjs](instrument.mjs) or [coding.mjs](coding.mjs) when the paths change. Each excerpt names a file, unique anchor, length or end marker and optional offset. Missing or ambiguous anchors stop the build. Keep the steps in execution order and check links to numbered steps.
 - [build.mjs](build.mjs) embeds actual source lines. [examples.mjs](examples.mjs) checks the recording against the file digest, settings, byte estimates and event order. Preserve the original graph digest when replacing the shape excerpt.
-- The lessons pin the four reviewed public records. Check privacy, file identities, recipes and explanations before updating a digest. Run `node --test test/chat-summary.test.mjs test/windows-checks.test.mjs test/paired-summary.test.mjs` to verify the tables. These checks cannot authenticate a private run or regrade a reply.
+- The lessons pin five reviewed study records, including the task study. Check privacy, file identities, recipes and explanations before updating a digest. Run `node --test test/chat-summary.test.mjs test/windows-checks.test.mjs test/paired-summary.test.mjs` to verify the tables. These checks cannot authenticate a private run or regrade a reply.
 - [reader.js](reader.js) handles navigation and [drawing.js](drawing.js) projects the map. [lessons.js](lessons.js), [evidence.js](evidence.js) and [figures.js](figures.js) render the experiments. Label toy examples, measurements and estimates separately. None enters local history.
 - Inspect the generated diff. The check catches a changed excerpt, moved line, asset or example. It cannot tell whether prose still explains new behavior. Review that before committing.
 

@@ -27,7 +27,7 @@ The [offline reader](../../Inside-Will-It-Cook.html#concepts/jobs) lets you chan
 
 ## How to read the times
 
-Every trial verifies and loads the file, measures one 128-token writing sample on the same bicycle prompt and asks three fresh questions. `firstMs` and `decode` refer only to writing. `checkMs` covers all three checks. `elapsedMs` covers the trial through the checks. Use the end of the writing sample for `at` in Unix milliseconds. The prompt field counts input tokens. The answer checks retain only a pass flag and an explanation. No raw answers appear here.
+Every trial verifies and loads the file, measures one 128-token writing sample on the same bicycle prompt and asks three fresh questions. `firstMs` and `decode` refer only to writing. `checkMs` covers all three checks. `elapsedMs` covers the trial through the checks. Use the time of the machine reading after the reply for `at` in Unix milliseconds. The prompt field counts input tokens. The answer checks retain only a pass flag and an explanation. No raw answers appear here.
 
 For example, Qwen3.5 2B wrote 170.3 and 171.1 tokens/s in the two JSON trials. The 9B wrote 53.0 and 53.2 tokens/s. The checks were equally successful on these three prompts. The rate describes the separate bicycle sample. Neither speed predicts success with a new schema.
 

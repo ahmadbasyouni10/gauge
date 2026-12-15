@@ -53,7 +53,9 @@ The speed column compares the revised top two eligible files. [Home](../desktop.
 
 On the [recorded Windows 9B example](../../desktop/spec/recorded-splits.json), system memory available before launch was 17,250,893,824 bytes. At the lowest observed sample it was 11,397,685,248. That is a 5.45 GiB increase in system memory used during the run. The loader also confirmed all 33 layers on the GPU. That combination illustrates why the 384 MiB host workspace estimate alone cannot predict peak memory. The other 5.1 GiB cannot be attributed solely to loading. The OS and all other programs share the counters.
 
-[The recorder](../../native/src/trace.rs) calculates maximum sampled increases in used system and graphics memory from their own preflight baselines. It requires two usable readings per memory pool. A sampled increase cannot be a negative value. The system and GPU peaks may be at different times. Do not add them together. Missing GPU usage cannot be inferred from free bytes. [Local history](../../native/src/history.rs) includes the summaries for new runs and reads up to eight recent legacy traces per listing, without updating the old records.
+[The recorder](../../native/src/trace.rs) calculates maximum sampled increases in used system and graphics memory from their own preflight baselines. It requires two usable readings per memory pool. A sampled increase cannot be a negative value. The system and GPU peaks may be at different times. Do not add them together. Missing GPU usage cannot be inferred from free bytes.
+
+[Local history](../../native/src/history.rs) stores the summaries for new runs. Each listing can open up to eight older recordings to recover missing placement and memory summaries. A separate allowance of eight handles older peaks that may include a failed poll. A partial index finds the gaps without expanding every recording on Home. No repair changes an old row. Beyond these limits, suspect peaks stay hidden and unconfirmed GPU recordings cannot decide a recommendation. Reopening one result requests its recording directly.
 
 ## Before a transfer
 

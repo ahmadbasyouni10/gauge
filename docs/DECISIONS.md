@@ -146,3 +146,13 @@ The same short writing prompt starts every job. Its newest comparable recording 
 Before the first download, an extra quarter GiB of available RAM could perversely change an 8 GiB laptop’s offer from Qwen3.5 0.8B to the smaller Granite 4 350M. Both files crossed different reserve boundaries. Prefer more spare room while all candidates are tight. This stops the reversal in the CPU, shared GPU and Windows loading cases we reproduced. A larger file remains a fallback guess for Quality after actual results tie.
 
 **Removed** the use of file size to settle a measured speed tie, a repeated grade on a speed row, a chevron that clipped on narrow sheets and a label that implied a check of a different job had run with the current settings. Kept the comparison under Setup details. No new screen.
+
+## A recording should survive a second look · 15 December
+
+When a machine has 2 GiB free and the model needs 3, a flat strip can make the last GiB look allocated. [Two moving boundaries](research/fluid.md) now preserve memory already occupied and memory the model could use. The reserve and driver gap stay unavailable. The limit line and the actual shortfall remain readable during a spill. Comparing a model with the budget uses raw bytes, so rounded figures can differ by a tenth. Each reserve shortfall has its own byte counts in the estimate explanation.
+
+On Linux, the graphics context had the right pixels while the displayed card retained the first frame. Read the composited window in the [WebKit regression](../packaging/linux/replay.py) and seek both ways. For the [Windows slider](research/cadence.md), check the single slowest frame crossing the memory limit. An average of 164 frames a second hid a 30 ms pause.
+
+Use [energy from the board counter](research/energy.md) only with a bounded interval, a full writing sample and a verified GPU split. Keep power in watts at the cursor. The same file gave materially different energy readings on two runs. Never choose a setup on that basis. The later [recording study](research/observer.md) tests the cost of these measurements under WSL separately from the installed Windows result.
+
+**Removed** an opacity change and shadow at the over-budget boundary, a misleading initial 0% load report, a waiting message on a paused replay, screen-reader announcements on each clock tick and the assumption that a missing GPU reading belongs to the last card. Stopped opening every interrupted recording while listing history. Missing placement and old memory peaks get independent, bounded checks.

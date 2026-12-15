@@ -53,6 +53,7 @@ const walkthroughs = {
   rigs: ['Rigs like yours', 'What a result from another computer can tell you.', '#test/0', 'Trace a test'],
   activity: ['Open apps', 'How to compare two tests under different desktop loads.', '#test/0', 'Trace a test'],
   ticket: ['Kitchen ticket', 'Follow one result from local history to an image.', '#system/7', 'History'],
+  conversation: ['Open chat', 'Follow a local conversation from a passed test to shutdown.', '#system', 'Finish'],
   coding: ['Coding study', 'Follow five repairs from the CLI to a measured pick.', '#concepts/repairs','Results'],
   edit: ['JavaScript snippet', 'Follow a pasted function through the optional coding client.', '#concepts/repairs','Results']
 }

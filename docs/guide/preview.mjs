@@ -319,7 +319,8 @@ async function inspect(width, height, thorough) {
       assert(code.length > 0 && code.every(text => text.trim().length > 0))
       assert.equal(await page.locator('.source a[href*="#L"]').count(),code.length)
     }
-    for (const flow of ['test','sensor','cli','machine','xray','coding','edit','explore','rigs','activity','ticket']) {
+    for (const flow of ['test','sensor','cli','machine','xray','coding','edit','explore','rigs','activity','ticket','conversation']) {
+      if (flow === 'conversation') await visit('system/3')
       if (flow === 'activity' || flow === 'ticket') await visit('system/7')
       if (flow === 'machine') await visit('concepts/offload')
       if (flow === 'xray') await visit('concepts/xray')

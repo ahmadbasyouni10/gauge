@@ -63,6 +63,6 @@ The driver reported 25 of 25 layers on the same GPU with `b13171-linux-cuda`, 4,
 
 ## Check the measurements
 
-The [release summary](chat-summary.json) and [debug summary](chat-debug.json) pair each private record’s SHA-256 with its [model file](../../native/data/models.json). The debug summary also pins the CLI binary. Timestamps mark the end of writing. Outcomes follow suite order. A `null` means skipped.
+The [release summary](chat-summary.json) and [debug summary](chat-debug.json) pair each private record’s SHA-256 with its [model file](../../native/data/models.json). The debug summary also pins the CLI binary. Timestamps mark the machine reading after writing. Outcomes follow suite order. A `null` means skipped.
 
 Run `node --test test/chat-summary.test.mjs` to check both tables and stopping points. The public data cannot authenticate the inputs or regrade the replies.
