@@ -429,20 +429,29 @@ impl History {
         Ok(result)
     }
 
-    /// The visible page and any older checks must describe a single snapshot.
+    /// Keep older checks and any subsequent writing samples in the same
+    /// snapshot. A later speed-only run may have changed the measured rate.
     /// Use the database boundary even if a damaged summary was skipped.
     pub(crate) fn for_plan(&self, older: impl FnMut(Run)) -> Result<Vec<Run>> {
         let tx = self.0.unchecked_transaction()?;
         let mut remaining = LEGACY_REPLAY_LIMIT;
         let recent = self.recent(&mut remaining)?;
+        // Give the time index a lower bound, too. Profiles can have many
+        // imported benchmarks predating their first local answer check.
         self.summaries(
             &format!(
-                "WHERE {} AND (recorded_at, id) < (
+                "JOIN (
+                    SELECT identity, min(recorded_at) AS first_check
+                    FROM measurements WHERE {checked} GROUP BY identity
+                 ) USING (identity)
+                 WHERE recorded_at >= first_check
+                   AND recorded_at >= (SELECT min(recorded_at) FROM measurements WHERE {checked})
+                   AND (recorded_at, id) < (
                     SELECT recorded_at, id FROM measurements
                     ORDER BY recorded_at DESC, id DESC LIMIT 1 OFFSET {})
                  ORDER BY recorded_at DESC, id DESC",
-                has_checks(),
                 RECENT - 1,
+                checked = has_checks(),
             ),
             None,
             &mut remaining,

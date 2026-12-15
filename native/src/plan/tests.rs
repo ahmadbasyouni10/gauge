@@ -579,6 +579,46 @@ fn focused_failure_needs_a_strictly_newer_pass_in_that_job() {
 }
 
 #[test]
+fn unrelated_history_cannot_resurrect_a_slow_focused_pass() {
+    let root = tempfile::tempdir().unwrap();
+    let db = History::open(root.path()).unwrap();
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let other = auto(&m, "q35-4");
+    let mut slow = run(&file, 1, 2.5, None);
+    set_checks(&mut slow, Level::Math, true);
+    db.store(&slow).unwrap();
+    let choose = || {
+        pick_level(
+            m.clone(),
+            vec![file.clone(), other.clone()],
+            &db,
+            Priority::Balanced,
+            Level::Math,
+        )
+    };
+    assert_eq!(choose().setup.model.id, other.model.id);
+    for at in 4..=503 {
+        db.store(&run(&other, at, 26., None)).unwrap();
+    }
+    assert_eq!(choose().setup.model.id, other.model.id);
+    // A more recent writing sample can revise speed without revising the grade.
+    db.store(&run(&file, 2, 25., None)).unwrap();
+    let mut mismatched = run(&file, 3, 1., None);
+    mismatched.context = Some(8192);
+    db.store(&mismatched).unwrap();
+    let home = choose();
+    assert_eq!(home.setup.model.id, file.model.id);
+    assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+    assert_eq!(home.setup.last.unwrap().id, "test-2");
+    assert_eq!(home.history.len(), 502);
+    assert_eq!(home.history[500].id, "test-2");
+    assert_eq!(home.history[501].id, "test-1");
+    db.store(&run(&file, 504, 1., None)).unwrap();
+    assert_eq!(choose().setup.model.id, other.model.id);
+}
+
+#[test]
 fn a_task_keeps_both_decisions_inspectable_past_the_history_page() {
     let root = tempfile::tempdir().unwrap();
     let db = History::open(root.path()).unwrap();

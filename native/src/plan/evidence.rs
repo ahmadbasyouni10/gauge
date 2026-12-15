@@ -33,6 +33,7 @@ impl Source for Vec<Run> {
 /// length. Only a retest of the same job can change its decision.
 pub(super) struct Snapshot {
     pub recent: Vec<Run>,
+    pub older_speed: HashMap<String, Run>,
     pub selected: HashMap<String, Run>,
     /// Keep the chat decision visible alongside a narrower test.
     pub chat: HashMap<String, Run>,
@@ -79,8 +80,28 @@ pub(super) fn read_with_checks(
             }
         }
     };
-    let recent = source.page(|r| inspect(&r))?;
-    recent.iter().for_each(inspect);
+    let mut older_speed = HashMap::new();
+    let speed_for = |r: &Run| {
+        setups
+            .get(&r.identity)
+            .filter(|s| r.on(machine) && comparable(r, s, machine))
+    };
+    // The archive is newest first. Keep just the latest comparable sample
+    // per file, and only if the visible page doesn't already have one.
+    let recent = source.page(|r| {
+        inspect(&r);
+        if let Some(s) = speed_for(&r) {
+            older_speed.entry(s.model.id.clone()).or_insert(r);
+        }
+    })?;
+    for run in &recent {
+        inspect(run);
+        if !older_speed.is_empty()
+            && let Some(s) = speed_for(run)
+        {
+            older_speed.remove(&s.model.id);
+        }
+    }
     let decisions = |rows: HashMap<&String, Answers>, requested: Level| {
         let required = checks::expected(requested) as u32;
         rows.into_iter()
@@ -94,6 +115,7 @@ pub(super) fn read_with_checks(
     };
     Ok(Snapshot {
         recent,
+        older_speed,
         selected,
         chat,
     })
@@ -142,8 +164,18 @@ impl Answers {
 
 pub(super) struct Archive<'a>(HashMap<&'a str, Vec<&'a Run>>);
 
+fn comparable(r: &Run, setup: &Setup, m: &Machine) -> bool {
+    r.depth == 0
+        && m.apps_known
+        && r.cpu == m.cpu
+        && r.apps == m.apps
+        && r.environment.as_ref().is_some_and(|e| e.matches(m, setup))
+        && complete_sample(r)
+        && same_setup(r, setup)
+}
+
 impl<'a> Archive<'a> {
-    pub(super) fn new(records: &'a [Run], machine: &Machine) -> Self {
+    pub(super) fn new(records: impl IntoIterator<Item = &'a Run>, machine: &Machine) -> Self {
         let mut index = Self(HashMap::new());
         for run in records {
             if matches!(run.method.as_str(), WRITING | "llama-bench")
@@ -164,14 +196,7 @@ impl<'a> Archive<'a> {
             .into_iter()
             .flatten()
             .copied()
-            .filter(move |r| {
-                m.apps_known
-                    && r.cpu == m.cpu
-                    && r.apps == m.apps
-                    && r.environment.as_ref().is_some_and(|e| e.matches(m, setup))
-                    && complete_sample(r)
-                    && same_setup(r, setup)
-            })
+            .filter(move |r| comparable(r, setup, m))
     }
 
     /// Keep dated measurements on older sliders without ranking an

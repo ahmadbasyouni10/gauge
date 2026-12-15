@@ -103,6 +103,7 @@ fn entries(
     let mut attempts = HashMap::<String, Attempts>::new();
     let evidence::Snapshot {
         recent,
+        older_speed,
         mut selected,
         mut chat,
     } = evidence::read_with_checks(
@@ -114,7 +115,7 @@ fn entries(
             attempts.entry(id.into()).or_default().record(run, verdict);
         },
     )?;
-    let archive = evidence::Archive::new(&recent, machine);
+    let archive = evidence::Archive::new(recent.iter().chain(older_speed.values()), machine);
     let mut ranked =
         candidates(machine, catalog, choices, plans, &archive, &selected).collect::<Vec<_>>();
     ranked.sort_by(|a, b| b.compare(a, &choices.priority));

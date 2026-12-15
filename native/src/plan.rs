@@ -403,10 +403,11 @@ fn select(
 ) -> Result<Home> {
     let evidence::Snapshot {
         recent: mut history,
+        mut older_speed,
         selected: mut proofs,
         mut chat,
     } = evidence::read(history, &machine, &plans, choices.level)?;
-    let evidence = evidence::Archive::new(&history, &machine);
+    let evidence = evidence::Archive::new(history.iter().chain(older_speed.values()), &machine);
     let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
     let mut measured = 0;
     let mut ruled_out_chat = 0;
@@ -434,11 +435,18 @@ fn select(
     // Keep the history page bounded and every decision inspectable by ID.
     let failure = chat.remove(&setup.model.id).filter(failed);
     let chat_failure_id = failure.as_ref().map(|r| r.id.clone());
-    for proof in proofs.remove(&setup.model.id).into_iter().chain(failure) {
+    let recent = history.len();
+    for proof in proofs
+        .remove(&setup.model.id)
+        .into_iter()
+        .chain(failure)
+        .chain(older_speed.remove(&setup.model.id))
+    {
         if !history.iter().any(|r| r.id == proof.id) {
             history.push(proof);
         }
     }
+    history[recent..].sort_unstable_by(|a, b| (b.at, &b.id).cmp(&(a.at, &a.id)));
     let variants: HashMap<_, _> = cat.models.iter().map(|m| (m.identity(), m)).collect();
     let reviewable = history
         .iter()
