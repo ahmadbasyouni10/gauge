@@ -110,16 +110,56 @@ test('ranked pairs keep task marks and solved counts in their own columns', asyn
   }
 })
 
+test('two files with the same model name stay distinct through a narrow repair workflow', async t => {
+  const home = data()
+  const pairs = home.coding.report.study.rows
+  for (const pair of pairs.slice(2)) {
+    pair.title = 'Fixture 9B'
+    pair.quant = 'Q5_K_M'
+  }
+  const {page,action,capture} = await comparison(t,home)
+  await page.setViewportSize({width:320,height:680})
+  const labels = page.locator('button.pair-line small')
+  assert.deepEqual(await labels.allInnerTexts(), ['Q5_K_M','Q5_K_M','Q4_K_M','Q4_K_M'])
+  for (const file of await labels.all()) assert(await file.isVisible())
+  assert.equal(await page.locator('#repair-scope').textContent(), 'Small JavaScript repairs · Q5_K_M')
+  assert.equal(await page.locator('h1').getAttribute('aria-describedby'), 'repair-scope')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
+  await capture('coding-files-small-fixture')
+  await page.locator('button.pair-line').first().press('Enter')
+  assert.equal(await page.getByRole('dialog').locator('h2').innerText(),'Aider · Fixture 9B Q5_K_M')
+  await page.keyboard.press('Escape')
+  await action('edit').click()
+  assert.equal(await page.locator('.editor .kicker').textContent(),'Fixture 9B Q5_K_M · Aider')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
+})
+
+test('an interrupted call never presents unknown output as zero tokens', async t => {
+  const home = data()
+  const attempts = home.coding.report.study.rows[3].outcomes
+  Object.assign(attempts[8],{interruptedMs:179000,calls:0,output:0})
+  Object.assign(attempts[9],{status:'timeout',wallMs:180000,interruptedMs:91000})
+  const {page,capture} = await comparison(t,home)
+  await page.locator('button.pair-line').first().click()
+  const misses = page.locator('.repairs .missed')
+  for (const summary of await misses.locator('summary').all()) await summary.click()
+  const first = await misses.first().innerText()
+  assert.doesNotMatch(first,/\b0 calls|\b0 output tokens/)
+  assert.match(first,/One call interrupted after .*Its token count is unknown/)
+  assert.match(await misses.last().innerText(),/1 completed call · 300 output tokens before interruption.*One call interrupted/)
+  await capture('coding-interrupted-request')
+})
+
 test('the selected pair retains graded misses, ungraded timeouts and local test dates', async t => {
   const {page,action,capture} = await comparison(t)
   const sheet = page.getByRole('dialog')
   const rows = page.locator('button.pair-line')
   await rows.last().press('Enter')
-  assert.equal(await sheet.locator('h2').innerText(),'Aider · Fixture 9B')
+  assert.equal(await sheet.locator('h2').innerText(),'Aider · Fixture 9B Q4_K_M')
   assert.match(await sheet.innerText(),/0 of 10 attempts solved/)
   await page.keyboard.press('Escape')
   await rows.first().press('Enter')
-  assert.equal(await sheet.locator('h2').innerText(),'Aider · Fixture 35B A3B')
+  assert.equal(await sheet.locator('h2').innerText(),'Aider · Fixture 35B A3B IQ3_XXS')
   assert.deepEqual(await sheet.locator('.repairs b').allInnerTexts(),['2/2','2/2','2/2','1/2','0/2'])
   const misses = sheet.locator('.repairs .missed')
   for (const summary of await misses.locator('summary').all()) await summary.press('Enter')
@@ -160,7 +200,7 @@ test('review remains available without local clients, admission or a current win
   c.clients = false
   await check('review-only','attempts',/7 of 10/)
   await page.locator('.coding .primary').click()
-  assert.equal(await page.getByRole('dialog').locator('h2').innerText(),'Aider · Fixture 35B A3B')
+  assert.equal(await page.getByRole('dialog').locator('h2').innerText(),'Aider · Fixture 35B A3B IQ3_XXS')
   await page.keyboard.press('Escape')
   await action('method').click()
   assert.match(await page.getByRole('dialog').innerText(),/isolated clients/)

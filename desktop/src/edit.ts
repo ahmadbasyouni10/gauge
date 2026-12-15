@@ -13,7 +13,7 @@ const bytes = (s: string) => new TextEncoder().encode(s).length
 
 function heading(row: Pairing) {
   return `<button class="link" data-action="coding">${icon('back')}Coding</button>
-    <p class="kicker">${esc(row.title)} · ${esc(row.client.title)}</p>`
+    <p class="kicker">${esc(row.title)} ${esc(row.quant)} · ${esc(row.client.title)}</p>`
 }
 
 function form(c: Comparison): string {
@@ -64,7 +64,7 @@ function review(root: HTMLElement, row: Pairing, source: string, reply: Proposal
   root.innerHTML = `<section class="editor">${heading(row)}
     <h1>Review the change</h1>
     <p>Ungraded · ${duration(reply.wallMs)} · ${reply.calls} ${reply.calls === 1 ? 'call' : 'calls'}. The model has stopped. Nothing ran against your files.</p>
-    <pre class="change" aria-label="Proposed edit"></pre>
+    <pre class="change" role="region" tabindex="0" aria-label="Proposed edit"></pre>
     <div class="actions">
       <button class="primary" id="take">${icon('copy')}Copy suggestion</button>
       <button class="link" data-action="coding">Discard</button>

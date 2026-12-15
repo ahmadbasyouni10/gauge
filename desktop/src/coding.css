@@ -61,10 +61,11 @@ div.pair-line .client { color: inherit; font-weight: 440 }
   .pick .actions { margin: 0 }
   .pick { grid-template-columns: minmax(0,1fr); gap: 24px; padding: 24px 0 32px }
   .pair-line { grid-template-columns: 1fr 96px 72px 16px; gap: 0 12px; padding-block: 12px }
+  .pair-line small { display: inline-block }
   .pair-line strong { grid-column: 1; grid-row: 1; display: block }
   .pair-line .client { grid-column: 1; grid-row: 2; font-weight: 440; color: var(--soft) }
   .pair-line > .icon { grid-column: 4; grid-row: 1/3 }
-  div.pair-line .client, .pair-line small, .pair-line .typical, .pair-line .attempt-marks { display: none }
+  div.pair-line .client, .pair-line .typical, .pair-line .attempt-marks { display: none }
   .pair-line .tally { grid-column: 2; grid-row: 1/3 }
   .pair-line .solves { grid-column: 3; grid-row: 1/3 }
 }

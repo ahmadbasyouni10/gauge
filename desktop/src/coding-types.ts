@@ -20,6 +20,7 @@ export interface Attempt {
   hiddenPassed: number
   output: number
   calls: number
+  interruptedMs?: number | null
 }
 
 export interface Pairing {

@@ -65,3 +65,5 @@ Keep the same Home header. A completed local study adds a quiet Coding action. I
 ## Interrupted work
 
 A lost connection and a confirmed stop are different states. Preserve the chat layout on a lost reading. Keep the transcript and draft available to copy when a worker fails. An explicit stop or the idle deadline clears them. Reuse the 14 px status line and the same 48 px action in the composer. Show a specific cause in words. During saving, remove Cancel once the write can no longer be interrupted. If every fitting automatic chat option has a measured reason against it, explain that and lead to the evidence.
+
+When one model comes in several sizes or precisions, keep its file type with the decision, the row and the repair. Use the existing 12 px caption for the quantization, including narrow windows. It must remain readable without color, hover or a trip to another page.

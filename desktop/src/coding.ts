@@ -86,8 +86,8 @@ export function coding(c: Comparison): string {
     </div>
     <div class="pick">
       <div>
-        <p class="kicker">Small JavaScript repairs</p>
-        <h1>${best ? `${esc(best.title)}<br><span>with ${esc(best.client.title)}</span>` : 'No clear pick'}</h1>
+        <p id="repair-scope" class="kicker">Small JavaScript repairs${best ? ` · ${esc(best.quant)}` : ''}</p>
+        <h1 aria-describedby="repair-scope">${best ? `${esc(best.title)}<br><span>with ${esc(best.client.title)}</span>` : 'No clear pick'}</h1>
       </div>
       <div class="trade">${solved}${message ? `<p class="note">${esc(message)}</p>` : ''}</div>
       <div class="actions">${next(c)}</div>
@@ -105,9 +105,15 @@ export function coding(c: Comparison): string {
 
 function detail(task: Repair, attempt: Attempt): string {
   const graded = attempt.status === 'complete'
+  const interrupted = attempt.interruptedMs
+  const requests = interrupted == null
+    ? `${attempt.calls} ${attempt.calls === 1 ? 'call' : 'calls'} · ${number(attempt.output)} output tokens`
+    : (attempt.calls
+      ? `${attempt.calls} completed ${attempt.calls === 1 ? 'call' : 'calls'} · ${number(attempt.output)} output tokens before interruption. `
+      : '') + `One call interrupted after ${duration(interrupted)}. Its token count is unknown.`
   return `<div class="attempt"><span>Try ${attempt.round} · <span${attempt.solved ? '' : ' class="loss"'}>${outcome(attempt)}</span></span><span>${duration(attempt.wallMs)}</span></div>
     ${graded ? `<p>${attempt.publicPassed}/${task.publicTotal} visible checks · ${attempt.hiddenPassed}/${task.hiddenTotal} hidden</p>` : ''}
-    <p>${time(attempt.at)} · ${attempt.calls} ${attempt.calls === 1 ? 'call' : 'calls'} · ${number(attempt.output)} output tokens</p>`
+    <p>${time(attempt.at)} · ${requests}</p>`
 }
 
 export function attempts(c: Comparison, index: number) {
@@ -122,7 +128,7 @@ export function attempts(c: Comparison, index: number) {
       ${runs.map(o => detail(t,o)).join('')}
       </details>`
   }).join('')
-  sheet(row.client.title + ' · ' + row.title, `
+  sheet(row.client.title + ' · ' + row.title + ' ' + row.quant, `
     <p>${row.solved} of ${row.attempts} attempts solved. ${row.reliable} of ${study.tasks.length} repairs passed in every round.</p>
     <div class="checks repairs">${checks}</div>
     <p>Each tool can see the starter files and some tests. The grader runs more tests after it submits. One miss or an unchanged file costs the attempt.</p>
