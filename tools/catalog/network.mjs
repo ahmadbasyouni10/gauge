@@ -132,10 +132,14 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       if (token) headers.Authorization = 'Bearer ' + token
     }
     if (write) headers['Content-Type'] = 'application/json'
+    // The Azure blog stalls on HEAD. Request the first byte only. If the
+    // server ignores Range, cancel the body as soon as headers arrive.
+    const range = page && host === 'azure.microsoft.com' && new URL(url).pathname.startsWith('/en-us/blog/')
+    if (range) headers.Range = 'bytes=0-0'
     let waitingForHeaders = true
     try {
       const response = await send(url, {
-        method, headers, signal, credentials: 'omit', redirect: 'manual',
+        method: range ? 'GET' : method, headers, signal, credentials: 'omit', redirect: 'manual',
         referrerPolicy: 'no-referrer', body: write ? JSON.stringify(body) : undefined,
       })
       waitingForHeaders = false

@@ -160,7 +160,12 @@ test('all reviewed files and official links have coverage without any network ca
     for (const part of row.files) current.get(key).set(part.source, file(part))
   }
   const expectedLinks = pending.size
-  const send = async (url, { method }) => {
+  const send = async (url, { method, headers }) => {
+    if (url.startsWith('https://azure.microsoft.com/en-us/blog/')) {
+      assert.equal(method, 'GET')
+      assert.equal(headers.Range, 'bytes=0-0')
+      return response(pending.delete(url) ? 206 : 500)
+    }
     if (method === 'HEAD') return response(pending.delete(url) ? 200 : 500)
     if (url.startsWith(hub + '?')) return ok([candidate])
     if (url.startsWith(hub + '/')) {
@@ -641,8 +646,30 @@ const guides = ['getting_started/quickstart/', 'getting_started/installation/gpu
   'features/quantization/gguf/'].map(path => vllm + path)
 const withGuides = { ...data, tools: [{ id: 'vllm', repo: null, links: guides.map(link) }] }
 
+test('an Azure release requests one byte and cancels the body even when Range is ignored', async () => {
+  const article = 'https://azure.microsoft.com/en-us/blog/article/'
+  for (const status of [200, 206, 302, 429]) {
+    let cancelled = false
+    const net = transport({ token:'fixture', send: async (url, options) => {
+      assert.equal(url, article)
+      assert.equal(options.method, 'GET')
+      assert.equal(options.headers.Range, 'bytes=0-0')
+      assert.equal(options.headers.Authorization, undefined)
+      assert.equal(options.credentials, 'omit')
+      assert.equal(options.redirect, 'manual')
+      return new Response(new ReadableStream({cancel() {cancelled = true}}), {
+        status, headers: {location:'https://example.org/'},
+      })
+    } })
+    if (status === 302) await assert.rejects(net.page(article), /Cross-site redirect/)
+    else if (status === 429) await assert.rejects(net.page(article), /Rate limited/)
+    else await net.page(article)
+    assert.equal(cancelled,true)
+  }
+})
+
 test('a timed-out documentation HEAD can retry the current hop with a fresh anonymous request', async () => {
-  const azure = 'https://azure.microsoft.com/en-us/blog/'
+  const guide = 'https://aider.chat/guide/'
   const calls = []
   const date = 'Wed, 01 Apr 2026 12:00:00 GMT'
   const net = transport({ token: 'fixture', timeout: 1, budget: 3, send: async (url, options) => {
@@ -651,9 +678,9 @@ test('a timed-out documentation HEAD can retry the current hop with a fresh anon
     if (calls.length === 2) return delay(500, null, { signal: options.signal })
     return response(200, { 'last-modified': date })
   } })
-  const headers = await net.page(azure)
+  const headers = await net.page(guide)
   assert.equal(headers.get('last-modified'), date)
-  assert.deepEqual(calls.map(call => call.url), [azure, azure + 'article/', azure + 'article/'])
+  assert.deepEqual(calls.map(call => call.url), [guide, guide + 'article/', guide + 'article/'])
   assert.equal(calls[1].signal.aborted, true)
   assert.notEqual(calls[1].signal, calls[2].signal)
   for (const call of calls) {

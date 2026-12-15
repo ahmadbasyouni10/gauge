@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "asOf": "2026-12-15T10:21:13.874Z",
+  "asOf": "2026-12-15T12:05:49.000Z",
   "tools": [
     {
       "id": "opencode",
@@ -274,16 +274,16 @@
       "caveat": "GGUF support is experimental and requires the separate vllm-gguf-plugin. Check that your graphics card and model are supported before choosing this runtime.",
       "links": [
         {
-          "title": "Local server guide",
-          "url": "https://docs.vllm.ai/en/stable/getting_started/quickstart/"
+          "title": "Local server · v0.35.0",
+          "url": "https://github.com/vllm-project/vllm/blob/v0.35.0/docs/getting_started/quickstart.md"
         },
         {
-          "title": "GPU requirements",
-          "url": "https://docs.vllm.ai/en/stable/getting_started/installation/gpu/"
+          "title": "System requirements and WSL",
+          "url": "https://github.com/vllm-project/vllm/blob/v0.35.0/docs/getting_started/installation/gpu.md"
         },
         {
           "title": "Experimental GGUF support",
-          "url": "https://docs.vllm.ai/en/stable/features/quantization/gguf/"
+          "url": "https://github.com/vllm-project/vllm/blob/v0.35.0/docs/features/quantization/gguf.md"
         }
       ]
     },
