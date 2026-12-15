@@ -1,23 +1,30 @@
 # Gauge
 
-Find a language model that fits this computer, then measure how well it runs. Gauge opens in a browser and uses a small local server to read hardware counters and start benchmarks.
+[![Gauge checks](https://github.com/ahmadbasyouni10/gauge/actions/workflows/check.yml/badge.svg)](https://github.com/ahmadbasyouni10/gauge/actions/workflows/check.yml) · [MIT](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-A **gauge** is a measuring instrument. A memory estimate helps choose a model to try. A speed test shows how quickly it reads and writes. A task with a known answer checks whether it does useful work.
+**Which local model is worth downloading?** Gauge checks your available memory, compares GGUF files at your chosen context length and builds a small test plan within one download budget. Measure actual speed and compare coding results separately.
+
+![Gauge showing live memory and utilization on an RTX 3060 alongside estimated model placements](docs/dashboard.png)
+
+Gauge runs locally in your browser. A small Node.js server reads hardware counters. The screenshot shows a test machine with an empty model inventory. The starter list is an offline example. **Discover** queries current public repositories.
 
 ## Start with a hardware check
 
-From the repository root, run this with Node.js 24. No package installation, account, model download or coding agent is required for this step.
+Start with Git and Node.js 24. The dashboard has no npm dependencies and works without an account, model or coding agent.
 
 ```sh
+git clone https://github.com/ahmadbasyouni10/gauge.git
+cd gauge
 node server/app.mjs
 ```
 
 Open [Gauge on this computer](http://127.0.0.1:4317/). On Windows, `Gauge.cmd` starts the server and opens the browser.
 
 1. [Home](http://127.0.0.1:4317/#home) shows hardware readings and a shortlist. Keep everyday applications open to measure the memory actually available. Missing readings need a manual estimate or a hardware snapshot.
-2. In [Models](http://127.0.0.1:4317/#models), inspect a local GGUF model file or search public listings. For a model split across several files, inspect all its parts together. A candidate can fit in memory and still lack support in the installed runtime.
-3. Use [Benchmarks](http://127.0.0.1:4317/#benchmarks) to measure how quickly a model processes a prompt and generates text. Begin with a short run. A larger context test shows how speed changes as the conversation grows.
-4. Compare measurements in [Results](http://127.0.0.1:4317/#history). Check the model version, runtime settings, context and desktop conditions before attributing a difference to the model.
+2. [Discover](http://127.0.0.1:4317/#discover) searches Hugging Face for GGUF models and GitHub for coding agents and inference software. Save links from elsewhere, select up to five and check for updates. Results are leads. Gauge never installs a discovered repository.
+3. In [Models](http://127.0.0.1:4317/#models), inspect saved models or open your local GGUF files. Include every shard. Set a total download budget and export a [test plan](docs/selection.md) with one, three or five trial slots. Unknown memory layouts stay under review. Check runtime support and licensing before downloading.
+4. Use [Benchmarks](http://127.0.0.1:4317/#benchmarks) to measure prompt processing and generation. Begin with a short run, then increase the context depth to simulate a longer conversation.
+5. Compare measurements in [Results](http://127.0.0.1:4317/#history). Keep runtime settings, context and desktop load consistent. Use the [coding tasks](coding/README.md) to check whether faster responses solve your problem.
 
 For a tour without model files, open [Examples](http://127.0.0.1:4317/#examples) or [Guide](http://127.0.0.1:4317/#guide). Their recorded results came from a test machine.
 
@@ -53,10 +60,11 @@ node server/report.mjs Baseline.json Field-guide.html --guide
 
 ## Data and review
 
-The server listens on `127.0.0.1:4317`. Public searches send the chosen query to the relevant service. Local benchmark outputs stay in `runs/`. Review model filenames, hardware details and source code before sharing reports.
+The server listens on `127.0.0.1:4317`. Opening a discovery category contacts its provider. Queries and selected public identifiers go to the relevant service. Saved links and default feed snapshots stay in browser storage. Benchmark outputs stay in `runs/`. Review model filenames, hardware details and source code before sharing reports.
 
 - [Product decisions and code walkthrough](docs/product.md) follows one recommendation from hardware readings to a measured result.
+- [Discovery and freshness](docs/inventory.md) covers provider limits, saved links and when to repeat an experiment.
 - [Memory calculations](docs/discovery.md) explain context, model placement and uncertainty.
 - [Optional coding experiments](coding/README.md) compare OpenCode and Aider using tests outside the editable files. Those clients are needed only to repeat the experiments or request edits.
 - [Contributing](CONTRIBUTING.md) covers tests, new task design and responsible sharing.
-- [Inter](web/Inter-LICENSE.txt) and [Lucide](web/Lucide-LICENSE.txt) are bundled locally.
+- [License and notices](NOTICES.md) cover the bundled font, icons and upstream material.

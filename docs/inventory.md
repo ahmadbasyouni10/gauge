@@ -1,0 +1,47 @@
+# Keeping the inventory useful
+
+The goal is to decide what to test next. A new repository can appear in search without a Gauge release. Supporting a new architecture, file format or agent protocol can still require engineering work.
+
+## A five-minute comparison
+
+1. Open **Home** with your everyday apps running. Choose Coding or Agents and a realistic context. Leave enough room for an editor, browser and tests.
+2. In **Discover**, save two model repositories. For links from a post, copy the public GitHub or Hugging Face repository URL into **Save a link**. Gauge drops the path after the repository name, credentials are rejected and query parameters are discarded. A saved identifier alone is unverified.
+3. Open **Saved**, select the models and choose **Compare models**. The planner inspects current public metadata. Open **Memory settings** to adjust the total download cap. Files already on disk cost zero if you include them through the local file picker.
+4. **Export test plan** saves a shortlist with filenames, sources, revisions, hashes where available, settings and reasons. Inspect the model card and runtime compatibility before downloading. Gauge does not download, install or benchmark the file for you from this view.
+5. Compare speed at a fixed context, then run tasks with known answers. Keep one baseline. Change one variable at a time. Repeat close results in reverse order. A short trial can eliminate a poor candidate. It rarely proves a universal winner.
+
+## Where results come from
+
+| List | Source | What the row means |
+| --- | --- | --- |
+| Home starters | Versioned examples in the [planner](../web/planner.mjs) | A starting point that works without the network |
+| Models | [Hugging Face Hub API](https://huggingface.co/docs/hub/en/api) | Public ungated text generation repositories tagged GGUF |
+| Coding agents and runtimes | [GitHub repository search](https://docs.github.com/en/rest/search/search#search-repositories) | Keyword matches from public repositories. A plugin or tutorial can match too |
+| Saved | Local browser storage | Up to 100 links that can be exported or imported as JSON |
+| Installed files | [Directory scan](../server/inventory.mjs) or your file selection | A file can be present without being compatible or executable |
+
+Each discovery request considers up to 30 results before filtering. Search terms narrow the provider query. **Active** uses the Hub trending score or ranks GitHub repositories pushed in the last week by stars. Neither stars nor download counts enter the memory estimate. Other hubs, private projects, package registries and social bookmarks are outside this index.
+
+A **runtime** loads a model and computes tokens. A **harness** gives a model tools, prompts, context management and a stopping rule. Changing either can change results. A GitHub match has no execution privileges. An integrated harness needs a reviewed adapter and a way to score its work. See the [coding protocol](../coding/README.md) before running an agent.
+
+## When to measure again
+
+| Observation | Next action |
+| --- | --- |
+| Model repository revision changed | Compare the selected artifacts' hashes and configuration. A model card edit alone need not trigger a full sweep. |
+| GitHub push date advanced | Inspect the release notes. Retest when your installed version, settings or tool definitions change. A push can be to another branch. |
+| Context, quantization or available memory changed | Recalculate fit. Recheck placement and speed if the change affects the workload. |
+| Agent prompts or tool output changed | Repeat representative tasks. Track verified solves, time and tokens, then test prefix reuse separately. |
+| Unknown cache layout or inaccessible config | Review metadata or inspect a local GGUF. Keep unverified candidates out of the automatic plan. |
+
+**Check updates** requests metadata for at most five saved identifiers and stores the latest successful observation. It refreshes revision and time, leaving discovery descriptions and popularity as originally saved. Export the list first to preserve an older snapshot. GitHub reports push time. The Hub returns a commit SHA. Neither replaces the identity of a specific file or installed binary. This check does not start a benchmark.
+
+## Freshness and failure
+
+The [feed service](../server/feeds.mjs) shares identical concurrent searches, caches up to 32 pages for five minutes and can serve a labeled older page for up to a day after an error. Default page snapshots persist in browser storage until cleared. A last saved browser page can be older. Date labels distinguish it from live results. A custom query stays in the temporary server cache. [Revision checks](../server/revisions.mjs) cache successes for one minute. Rate limits, incomplete responses and timeouts can reduce coverage. The local dashboard and saved reports remain usable when providers fail.
+
+Run `node server/check-providers.mjs` to check the three feeds and a public metadata request from each. The [optional GitHub workflow](../.github/workflows/providers.yml) runs on demand. Set the repository variable `GAUGE_PROVIDER_CHECKS` to `true` to enable Tuesday checks. No keys, downloads, local inventory or private data are needed. Check provider status and anonymous rate limits before treating a failed check as a schema change.
+
+## Code map
+
+Follow a row through [normalization](../web/library.mjs), [discovery UI](../web/catalog.mjs), [memory estimates](discovery.md) and [trial selection](selection.md). For a new source, start with malformed, empty, rate-limited and realistic sample responses. Keep provider hosts fixed and make the data boundary explicit. A new provider should never grant a new way to execute a repository.

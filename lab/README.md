@@ -8,7 +8,7 @@ For measured OpenCode and Aider results, see [the separate coding study](../codi
 
 Finish gaming first. Start **one** local llama.cpp server with one slot and at least 8K context. Finish any active chat before measuring. This replay replaces cached tokens in slot zero and leaves the model loaded. It uses a hardcoded arithmetic test, no private code, and executes no model output.
 
-Double-click **Replay.cmd**. Select the active port and Quick. Or from the Bench folder with Node.js 24 run
+Double-click **Replay.cmd**. Select the active port and Quick. Or from the repository root with Node.js 24 run
 
 ```powershell
 node lab/replay.mjs --dry-run
@@ -20,7 +20,7 @@ The last command is an optional larger experiment for a separate server on 8081.
 
 ## Read the experiment
 
-To reproduce the bundled Qwen4 experiment on Windows, start PowerShell 7 in the Bench folder. Run `.\qwen4\Qwen4.ps1 -Action Replay -CpuExperts 29`. This uses the pinned weights with llama.cpp b13171, Q8_0 KV cache, one slot, 8,192 context tokens and reasoning disabled. Wait for port 8081. In a second terminal run `node lab/replay.mjs --port 8081 --matrix --repeats 3 --save`. Use **Cache lab → Import replay** to load the file. Press Ctrl+C in the server terminal when finished. Running other workloads during the experiment may change the results.
+To reproduce the bundled Qwen4 experiment on Windows, start PowerShell 7 in the repository root. Run `.\qwen4\Qwen4.ps1 -Action Replay -CpuExperts 29`. This uses the pinned weights with llama.cpp b13171, Q8_0 KV cache, one slot, 8,192 context tokens and reasoning disabled. Wait for port 8081. In a second terminal run `node lab/replay.mjs --port 8081 --matrix --repeats 3 --save`. Use **Cache lab → Import replay** to load the file. Press Ctrl+C in the server terminal when finished. Running other workloads during the experiment may change the results.
 
 ```text
 Cold seed → replay with reuse off → grade answer and record times
@@ -61,11 +61,11 @@ The request is a small shipping policy change, graded with eight order examples 
 
 ## Compare third-party harnesses
 
-From the Bench folder run `node lab/checkout.mjs --prepare`. It creates two identical fresh folders under `runs/checkout/<id>/`. Give each program access only to its own folder. These folders separate inputs but provide no OS sandbox. Run the programs in disposable workspaces without credentials or access to the parent repository. Use the same instruction in both.
+From the repository root run `node lab/checkout.mjs --prepare`. It creates two identical fresh folders under `runs/checkout/<id>/`. Give each program access only to its own folder. These folders separate inputs but provide no OS sandbox. Run the programs in disposable workspaces without credentials or access to the parent repository. Use the same instruction in both.
 
 > Read ISSUE.md and edit policy.json to fix the shipping bug. Only modify policy.json.
 
-Use `node lab/checkout.mjs --grade <folder>` on each completed folder from the Bench directory. This grades the saved file. Inspect other changes separately. The recipes below have not been run against installed third-party clients.
+Use `node lab/checkout.mjs --grade <folder>` on each completed folder from the repository root. This grades the saved file. Inspect other changes separately. The recipes below have not been run against installed third-party clients.
 
 For 35B use port 8081 and model ID `local-qwen4`. See [opencode.example.json](opencode.example.json) for the documented `providers` schema. On a matching release place a copy named `opencode.jsonc` in the disposable OpenCode folder. Its endpoint is local. Confirm the selected model in the server logs. For Aider use `openai/local-qwen4` and include `--no-git --read ISSUE.md` with `policy.json` as the editable file. The 9B setup below uses a different port and model ID.
 

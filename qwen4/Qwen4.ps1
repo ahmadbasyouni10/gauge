@@ -102,7 +102,7 @@ function Invoke-QwenBenchmark {
     @{meta=$meta; rows=$rows} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $json -Encoding utf8
     $rows | Format-Table n_depth,n_prompt,n_gen,avg_ts,stddev_ts
     Write-Host "Saved $json"
-    Write-Host 'Refresh Gauge and open Run history to compare against the 9B baseline.'
+    Write-Host 'Refresh Gauge and open Results to compare against the 9B baseline.'
 }
 
 

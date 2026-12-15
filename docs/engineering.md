@@ -1,6 +1,6 @@
 # Choosing a local coding setup
 
-**The decision.** Which model and editor can finish the kinds of changes I make, within my patience and memory budget, while my normal apps stay open? Record exactly what ran, what changed and which tests passed. Give me a way to reproduce the answer after an upgrade.
+Which model and coding client can finish a representative change while your normal apps stay open? Record the edits, tests passed, elapsed time and memory use so you can repeat the comparison after an upgrade.
 
 ## Follow one edit
 

@@ -1,6 +1,6 @@
 # From model files to a shortlist
 
-Start in [Model finder](http://127.0.0.1:4317/#models). The six starter choices work from bundled assumptions. **Inspect more models** can check another publisher or a GGUF already on disk.
+Open [Models](http://127.0.0.1:4317/#models) to inspect a GGUF file on disk or compare variants from a public Hugging Face repository.
 
 ## A five-minute experiment
 

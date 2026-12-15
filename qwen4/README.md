@@ -6,7 +6,7 @@ To recreate the measured setup, run `.\Qwen4.ps1 -Action Bench -CpuExperts 29 -S
 
 1. Open **Qwen4.cmd** and choose **1** to download. Allow 37.30 GB (34.74 GiB) on the SSD plus 2 GiB of headroom. Ctrl+C interrupts a transfer. Choose 1 again to resume. No model starts during download.
 2. Finish the game. Use the power button next to Qwen in Gauge to unload the 9B model. Closing a chat tab leaves its process running.
-3. Reopen **Qwen4.cmd** and choose **3**. Each timed test runs three times with an empty context. Refresh Gauge, open **Run history**, and compare the new run with the 9B baseline at depth zero. Look at both prompt processing and generation. The benchmark exits when finished.
+3. Reopen **Qwen4.cmd** and choose **3**. Each timed test runs three times with an empty context. Refresh Gauge, open **Results**, and compare the new run with the 9B baseline at depth zero. Look at both prompt processing and generation. The benchmark exits when finished.
 4. Choose **4** for a separate interactive test. After the server reports that it is listening, open [Qwen4 chat](http://127.0.0.1:8081/). Stop it with **Ctrl+C in that terminal** before restarting 9B from Gauge. The Gauge chat control and Web tools use the 9B endpoint on port 8080.
 
 ## What the launcher changes
@@ -29,4 +29,4 @@ The 9B baseline used FP16 cache and a different architecture. This compares whol
 [DASLab release and instructions](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/5ad37d0645bfce69cab202c1077fad1243e25bed) · [Benchmark flags, b13171](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/llama-bench/README.md) · [Server flags, b13171](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md)
 ## Use the measured coding preset
 
-Choose **5** in Qwen4.cmd or run `.\Qwen4.ps1 -Action Coding`. This selects 29 CPU expert layers, 16,384 context tokens and one slot, disables reasoning and the auxiliary RAM prompt cache, and listens on 127.0.0.1:8081. Wait until the server is listening. Use **Suggest.cmd** in the Bench folder with model **35b** to request a proposed edit. Do not start two servers on this GPU. Press Ctrl+C in the server terminal after the request finishes.
+Choose **5** in Qwen4.cmd or run `.\Qwen4.ps1 -Action Coding`. This selects 29 CPU expert layers, 16,384 context tokens and one slot, disables reasoning and the auxiliary RAM prompt cache, and listens on 127.0.0.1:8081. Wait until the server is listening. Use **Suggest.cmd** in the repository root with model **35b** to request a proposed edit. Do not start two servers on this GPU. Press Ctrl+C in the server terminal after the request finishes.

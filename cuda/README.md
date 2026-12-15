@@ -6,7 +6,7 @@ This optional experiment reads synthetic vectors in GPU memory and checks the re
 
 Use Python 3.12 on x86-64, an NVIDIA GPU with compute capability 7.5 or newer and a driver compatible with CUDA 12.9 PTX. On WSL, GPU access comes from the Windows driver. Follow [NVIDIA’s WSL guide](https://docs.nvidia.com/cuda/wsl-user-guide/index.html) and leave the Linux display driver alone. The packages below provide Python bindings and the runtime compiler. An installed CUDA toolkit and `nvcc` are unnecessary for this experiment.
 
-From the Bench directory, in Bash, create an isolated environment in a temporary directory. These commands assume Python’s `venv` and pip are available.
+From the repository root, in Bash, create an isolated environment in a temporary directory. These commands assume Python’s `venv` and pip are available.
 
 ```bash
 envdir="$(mktemp -d)"

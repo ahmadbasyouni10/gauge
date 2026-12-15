@@ -4,17 +4,9 @@ A command-line companion to the [Gauge dashboard](../README.md). Discover the lo
 
 ## First five minutes
 
-Commands below start in `Bench/native`. Build with current stable [Rust](https://www.rust-lang.org/tools/install) using `cargo build --release --locked`. On Windows the executable is `target\release\gauge.exe`. On Linux and macOS use `./target/release/gauge`. In the examples, replace `gauge` with your executable path. Use an OS-native llama.cpp release matching the CPU architecture and accelerator. On Windows, [Microsoft documents the Rust build tools](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup).
+Commands below start in `native/`. Build with current stable [Rust](https://www.rust-lang.org/tools/install) using `cargo build --release --locked`. On Windows the executable is `target\release\gauge.exe`. On Linux and macOS use `./target/release/gauge`. In the examples, replace `gauge` with your executable path. Use an OS-native llama.cpp release matching the CPU architecture and accelerator. On Windows, [Microsoft documents the Rust build tools](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup).
 
-For the local handoff, `dist/` contains unsigned binaries built from this checkout. These files are excluded from Git. They do not add anything to PATH or change system settings. In Windows PowerShell verify the release and read a measured run with
-
-```powershell
-Get-FileHash .\dist\gauge.exe -Algorithm SHA256
-.\dist\gauge.exe doctor --runtime-dir ..\..\LocalAI --model ..\..\LocalAI\Qwen3.5-9B-Q4_K_M.gguf
-.\dist\gauge.exe check --input ..\Baseline.json
-```
-
-Match the hash against `dist/SHA256SUMS` to catch accidental corruption. When using WSL from this directory, try `./dist/gauge-linux-x86_64 check --input ../Baseline.json`. The Windows and Linux tools see different runtime filenames and memory limits. The WSL command probes its own VM. An installed Windows `llama-bench.exe` does not satisfy a Linux runtime lookup.
+Use a build for the operating system that runs Gauge. WSL probes its own VM. A Windows llama-bench.exe does not satisfy a Linux runtime lookup.
 
 1. Run `gauge check --input ../Baseline.json`. This recalculates rates and variation from the recorded nanoseconds. It requires no GPU or model. Check that the empty-context row reads about 261 ms and writes in 2.34 s.
 2. Run `gauge doctor --runtime-dir ../../LocalAI`. The runtime booleans indicate file discovery only. Omit the directory to search absolute PATH entries. Pass an explicit path like `--nvidia-smi /usr/bin/nvidia-smi` to read NVIDIA counters. This executes just the named monitoring utility. Without it, GPU data is unknown. AMD, Intel and Apple accelerators are not treated as NVIDIA devices.
@@ -26,7 +18,7 @@ Match the hash against `dist/SHA256SUMS` to catch accidental corruption. When us
 gauge run --runtime-dir /opt/llama/bin --model /models/model.gguf --profile desktop --depths 0,4096 --repeats 3 --threads 4 --gpu-layers 0 --output trial.json
 ```
 
-Open **Run history → Import JSON** in Gauge. To make a standalone HTML report without a running server, run `node ../server/report.mjs trial.json trial.html` from this folder with Node 24. The browser sees model filenames, timings and hardware details. Other source paths and raw command lines are omitted. Review filenames and hardware names before publishing a result.
+Open **Results → Import JSON** in Gauge. To make a standalone HTML report without a running server, run `node ../server/report.mjs trial.json trial.html` from this folder with Node 24. The browser sees model filenames, timings and hardware details. Other source paths and raw command lines are omitted. Review filenames and hardware names before publishing a result.
 
 ## Compare a different setup
 
