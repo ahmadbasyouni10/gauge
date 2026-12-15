@@ -218,7 +218,7 @@ impl Study<'_> {
             .working_set_mib
             .map(|n| usize::try_from(u64::from(n) * crate::plan::MIB))
             .transpose()?;
-        let mut server = start_study(&spec, self.cancel, resident, &|event| {
+        let progress = |event| {
             let mut b = sample.borrow_mut();
             match event {
                 Event::Placement {
@@ -237,7 +237,14 @@ impl Study<'_> {
                 }
                 _ => (),
             }
-        })?;
+        };
+        let read = || gauge_sensors::sample(self.root);
+        let loading = || {
+            sample
+                .borrow_mut()
+                .observe_loading(&initial.machine, &read(), &h.setup)
+        };
+        let mut server = start_study(&spec, self.cancel, resident, &progress, &loading)?;
         record.startup_ms = start.elapsed().as_millis() as u64;
         ensure!(
             server.device() == device,
@@ -265,7 +272,6 @@ impl Study<'_> {
         if !editing {
             request["round"] = json!(round);
         }
-        let read = || gauge_sensors::sample(self.root);
         let mut watch = || record.observe(&initial.machine, &read(), &h.setup);
         watch()?;
         let attempts = self.recipe.tasks.len() * self.recipe.clients.len();

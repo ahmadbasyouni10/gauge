@@ -373,12 +373,12 @@ impl Diagnostics {
     pub fn wait_for_port(
         &self,
         child: &mut Owned,
-        cancel: &AtomicBool,
+        check: &mut impl FnMut() -> Result<()>,
         progress: &dyn Fn(Event),
     ) -> Result<u16> {
         let deadline = Deadline::seconds(600);
         loop {
-            check_cancel(cancel)?;
+            check()?;
             deadline.check()?;
             let reported = self.poll(progress)?;
             ensure!(

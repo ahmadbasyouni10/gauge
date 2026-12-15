@@ -144,6 +144,21 @@ impl Block {
     }
 
     pub fn observe(&mut self, first: &Machine, m: &Machine, s: &Setup) -> Result<()> {
+        ensure!(
+            m.unavailable || m.apps.iter().any(|app| app == "inference"),
+            "The running server was absent from the process sample."
+        );
+        self.observe_loading(first, m, s)
+    }
+
+    /// Before readiness the owned process might not be visible yet. Ignore
+    /// its category when present, retaining any second engine or other app.
+    pub(super) fn observe_loading(
+        &mut self,
+        first: &Machine,
+        m: &Machine,
+        s: &Setup,
+    ) -> Result<()> {
         if m.unavailable {
             self.missed += 1;
             ensure!(
@@ -152,12 +167,6 @@ impl Block {
             );
             return Ok(());
         }
-        // This block owns one live llama-server. That coarse category is
-        // expected while running and must be absent between blocks.
-        ensure!(
-            m.apps.iter().any(|app| app == "inference"),
-            "The running server was absent from the process sample."
-        );
         let mut desktop = m.clone();
         desktop.apps.retain(|app| app != "inference");
         match_host(first, &desktop, s)?;
@@ -189,8 +198,7 @@ mod tests {
     use super::*;
     use crate::{catalog::Catalog, plan::Choices};
 
-    #[test]
-    fn admission_stops_for_a_new_game_second_engine_or_memory_pressure() {
+    fn fixture() -> (Machine, Setup) {
         let data: serde_json::Value =
             serde_json::from_str(include_str!("../../../desktop/spec/recorded-splits.json"))
                 .unwrap();
@@ -198,6 +206,38 @@ mod tests {
         host.apps = vec!["browser".into()];
         let cat = Catalog::bundled().unwrap();
         let setup = plan::placement(&host, cat.get("q35-9").unwrap(), &Choices::default(), None);
+        (host, setup)
+    }
+
+    #[test]
+    fn loading_tracks_memory_and_competitors_even_before_process_discovery() {
+        let (host, setup) = fixture();
+        let mut block = Block::new(&host, &setup, 1).unwrap();
+        let mut loading = host.clone();
+        loading.at += 1;
+        loading.ram_available = Some(512 * MIB);
+        block.observe_loading(&host, &loading, &setup).unwrap();
+        assert_eq!(block.samples, 2);
+        assert_eq!(block.ended_at, loading.at);
+        assert_eq!(block.min_ram_available, 512 * MIB);
+        assert!(block.observe(&host, &loading, &setup).is_err());
+        for app in ["game", "streaming", "rendering"] {
+            let mut changed = loading.clone();
+            changed.apps.push(app.into());
+            assert!(block.observe_loading(&host, &changed, &setup).is_err());
+        }
+        loading.ram_available = Some(256 * MIB);
+        assert!(block.observe_loading(&host, &loading, &setup).is_err());
+        loading.ram_available = host.ram_available;
+        loading.apps.push("inference".into());
+        block.observe_loading(&host, &loading, &setup).unwrap();
+        loading.apps.push("another inference app".into());
+        assert!(block.observe_loading(&host, &loading, &setup).is_err());
+    }
+
+    #[test]
+    fn admission_stops_for_a_new_game_second_engine_or_memory_pressure() {
+        let (host, setup) = fixture();
         let mut live = host.clone();
         let mut b = Block::new(&host, &setup, 1).unwrap();
         assert!(b.observe(&host, &live, &setup).is_err());
