@@ -14,8 +14,13 @@ downloads a file or executes a tool call.
   and tool descriptions stay in memory. Do not log returned model output.
 - Before downloading or copying weights, Gauge checks the pinned engine with
   `--offline --list-devices`. CPU mode needs a successful exit. GPU mode also
-  needs one device matching the selected name and backend. This check cannot
-  prove a model will load. After transfer, Gauge verifies the engine files again.
+  needs one device matching the selected name and backend. A definite shortage
+  of dedicated memory reported by the engine stops the transfer. Its whole-MiB
+  counters cannot settle a fractional difference. A fresh system reading checks
+  the approved split, memory reserves, device, driver, open apps and remaining
+  disk space. Metal uses the shared pool, and a zero total with zero free leaves
+  the engine reading unknown. None of these checks proves a model will load.
+  After transfer, Gauge verifies the engine files again.
 - Zero GPU layers disables offload. GPU launches resolve the device again
   because the engine may renumber devices during a transfer.
 - Windows starts the process suspended, attaches a job that kills its

@@ -3,6 +3,10 @@ use super::*;
 use gauge_runner::{probe_device, select_device};
 use std::{fs, os::unix::fs::PermissionsExt};
 
+fn no_transfer() -> Result<()> {
+    panic!("The worker must not reach the transfer check.")
+}
+
 fn test_engine(root: &Path, script: &str) -> Result<PathBuf> {
     let dir = root.join("check engine");
     fs::create_dir(&dir)?;
@@ -53,21 +57,35 @@ fn a_wrong_device_blocks_the_first_download_and_the_first_split_copy() -> Result
         let p = Progress::begin(Job::Test);
         // The production resolver must reject the fake before execution.
         s.local_runtime = Some(engine.clone());
-        let conflict = files(&lib, &s, &p, &p.cancelled).err().unwrap();
+        let conflict = files(&lib, &s, &p, &p.cancelled, None).err().unwrap();
         assert!(conflict.is::<RuntimeConflict>());
         assert!(!engine.join("checked").exists());
         s.runtime_bytes = 1;
         if copy {
-            let error = prepare(&lib, &s, &p, &p.cancelled, || panic!("engine download"))
-                .err()
-                .unwrap();
+            let error = prepare(
+                &lib,
+                &s,
+                &p,
+                &p.cancelled,
+                || panic!("engine download"),
+                no_transfer,
+            )
+            .err()
+            .unwrap();
             assert!(error.is::<crate::library::ModelMismatch>());
             s.runtime_bytes = 0;
         }
         let p = Progress::begin(if copy { Job::Chat } else { Job::Test });
-        let err = prepare(&lib, &s, &p, &p.cancelled, || Ok(engine.clone()))
-            .err()
-            .unwrap();
+        let err = prepare(
+            &lib,
+            &s,
+            &p,
+            &p.cancelled,
+            || Ok(engine.clone()),
+            no_transfer,
+        )
+        .err()
+        .unwrap();
         assert!(err.is::<GraphicsUnavailable>(), "{err:#}");
         assert!(engine.join("checked").is_file());
         assert_eq!(p.lock().stage, Stage::Device);
@@ -80,6 +98,127 @@ fn a_wrong_device_blocks_the_first_download_and_the_first_split_copy() -> Result
         assert_eq!(state["retryDownload"], false);
         assert!(state["run"].is_null() && state["graph"].is_null());
     }
+    Ok(())
+}
+
+#[test]
+fn the_engine_must_see_room_for_the_model_and_reserve_before_download() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let _lease = lease(root)?;
+    let engine = test_engine(root, "exec /bin/cat devices")?;
+    let cat = crate::catalog::Catalog::bundled()?;
+    let lib = Library::from_dirs(root, vec![], &[], &cat);
+    let mut s = plan::simulate("offline", &Choices::default())?.setup;
+    // Keep network impossible even if acquisition moves ahead of the check.
+    s.model.files[0].bytes = 1 << 60;
+    for free in [0, s.gpu_needed.div_ceil(plan::MIB)] {
+        fs::write(
+            engine.join("devices"),
+            format!("CUDA0: Simulated GPU (12288 MiB, {free} MiB free)"),
+        )?;
+        let p = Progress::begin(Job::Test);
+        let err = prepare(
+            &lib,
+            &s,
+            &p,
+            &p.cancelled,
+            || Ok(engine.clone()),
+            no_transfer,
+        )
+        .err()
+        .unwrap();
+        assert!(err.to_string().contains("free graphics memory"));
+        assert!(!err.is::<GraphicsUnavailable>());
+        assert_eq!(p.lock().stage, Stage::Device);
+        assert!(!root.join("models").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_fresh_system_reading_can_stop_the_first_split_copy_after_a_successful_probe() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("profile");
+    let cache = tmp.path().join("cache");
+    let engine = test_engine(
+        tmp.path(),
+        "echo 'CUDA0: Simulated GPU (0 MiB, 0 MiB free)'",
+    )?;
+    let mut h = plan::simulate("offline", &Choices::default())?;
+    let mut cat = crate::catalog::Catalog::bundled()?;
+    let mut model = cat.get("q4-35")?.clone();
+    fs::create_dir(&cache)?;
+    for part in &mut model.files {
+        part.bytes = 64;
+        fs::write(cache.join(&part.sha256), [7; 64])?;
+    }
+    cat.models = vec![model.clone()];
+    let lib = Library::from_dirs(&root, vec![cache], &[], &cat);
+    h.setup = plan::placement(&h.machine, &model, &h.choices, Some(1));
+    h.setup.installed = true;
+    h.setup.model_bytes = 0;
+    h.setup.local_copy_bytes = lib.local_copy_bytes(&model);
+    assert_eq!(h.setup.local_copy_bytes, model.bytes());
+    fs::create_dir(&root)?;
+    let _lease = lease(&root)?;
+    h.machine.disk_available = Some(64 * plan::MIB + model.bytes());
+    let offer = Offer::from_home(&h, Job::Chat);
+    offer.check(&h)?;
+    offer.check_transfer(&h.machine, &lib, &h.setup)?;
+    let p = Progress::begin(Job::Chat);
+    let err = prepare(
+        &lib,
+        &h.setup,
+        &p,
+        &p.cancelled,
+        || Ok(engine.clone()),
+        || {
+            assert!(engine.join("checked").exists());
+            let mut fresh = h.machine.clone();
+            fresh.ram_available = Some(h.setup.ram_needed + h.setup.reserve_ram - 1);
+            offer.check_transfer(&fresh, &lib, &h.setup)
+        },
+    )
+    .err()
+    .unwrap();
+    assert!(err.to_string().contains("Available memory"));
+    assert_eq!(p.lock().stage, Stage::Device);
+    assert_eq!(fs::read_dir(root)?.count(), 1); // Only the lease.
+    Ok(())
+}
+
+#[test]
+fn a_complete_private_part_needs_no_transfer_or_extra_probe() -> Result<()> {
+    use sha2::{Digest, Sha256};
+
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let _lease = lease(root)?;
+    let cat = crate::catalog::Catalog::bundled()?;
+    let lib = Library::from_dirs(root, vec![], &[], &cat);
+    let mut s = plan::simulate("cpu", &Choices::default())?.setup;
+    s.model = cat.get("q35-2")?.clone();
+    let file = lib.paths(&s.model).remove(0);
+    let dir = file.parent().unwrap();
+    fs::create_dir_all(dir)?;
+    let part = &mut s.model.files[0];
+    part.bytes = 64;
+    part.sha256 = format!("{:x}", Sha256::digest([1; 64]));
+    fs::write(dir.join(format!(".gauge-{}.part", part.sha256)), [1; 64])?;
+    s.model_bytes = part.bytes;
+    s.resumable_bytes = part.bytes;
+    let p = Progress::begin(Job::Test);
+    let prepared = prepare(
+        &lib,
+        &s,
+        &p,
+        &p.cancelled,
+        || Ok(root.to_owned()),
+        no_transfer,
+    )?;
+    assert_eq!(prepared.spec.model, file);
+    assert_eq!(fs::read(file)?, [1; 64]);
     Ok(())
 }
 
@@ -106,7 +245,7 @@ fn a_cached_chat_requires_the_selected_metal_device_at_launch() -> Result<()> {
     s.installed = true;
     s.model_bytes = 0;
     let p = Progress::begin(Job::Chat);
-    let prepared = prepare(&lib, &s, &p, &cancel, || Ok(dir.clone()))?;
+    let prepared = prepare(&lib, &s, &p, &cancel, || Ok(dir.clone()), no_transfer)?;
     assert_eq!(prepared.spec.model, file);
     let discover = || select_device(&prepared.spec, &cancel);
     fs::write(&list, "Available devices:\n")?;
@@ -124,7 +263,7 @@ fn cpu_accepts_an_empty_list_and_closes_an_inherited_output_pipe() -> Result<()>
     let dir = test_engine(temp.path(), "/bin/sleep 10 &\necho 'Available devices:'")?;
     let start = Instant::now();
     assert_eq!(
-        probe_device(&dir, "cpu", None, &AtomicBool::new(false))?,
+        probe_device(&dir, "cpu", None, 0, &AtomicBool::new(false))?,
         "none"
     );
     assert!(start.elapsed() < Duration::from_secs(5));
@@ -140,7 +279,8 @@ fn a_broken_engine_does_not_imply_a_graphics_fault() -> Result<()> {
     ] {
         let temp = tempfile::tempdir()?;
         let engine = test_engine(temp.path(), script)?;
-        let err = probe_device(&engine, "cuda", Some("test"), &AtomicBool::new(false)).unwrap_err();
+        let err =
+            probe_device(&engine, "cuda", Some("test"), 0, &AtomicBool::new(false)).unwrap_err();
         assert!(!err.is::<GraphicsUnavailable>());
         assert!(!err.to_string().contains("private"));
     }
@@ -160,7 +300,16 @@ fn cancelling_a_stalled_engine_check_reaps_the_probe_before_transfer() -> Result
     let p = Progress::begin(Job::Test);
     let start = Instant::now();
     thread::scope(|scope| {
-        let worker = scope.spawn(|| prepare(&lib, &s, &p, &p.cancelled, || Ok(engine.clone())));
+        let worker = scope.spawn(|| {
+            prepare(
+                &lib,
+                &s,
+                &p,
+                &p.cancelled,
+                || Ok(engine.clone()),
+                no_transfer,
+            )
+        });
         while fs::read_to_string(engine.join("checked"))
             .unwrap_or_default()
             .trim()

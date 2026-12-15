@@ -68,7 +68,12 @@ impl std::fmt::Display for GraphicsUnavailable {
 
 impl std::error::Error for GraphicsUnavailable {}
 
-fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&'a str> {
+fn device_id<'a>(
+    devices: &'a str,
+    backend: &str,
+    gpu: Option<&str>,
+    required_bytes: u64,
+) -> Result<&'a str> {
     let family = match backend {
         "cuda" => "CUDA",
         "vulkan" => "Vulkan",
@@ -82,8 +87,8 @@ fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&
         }
         let (name, memory) = detail.rsplit_once(" (")?;
         let (total, free) = memory.strip_suffix(" MiB free)")?.split_once(" MiB, ")?;
-        total.parse::<u64>().ok()?;
-        free.parse::<u64>().ok()?;
+        let total = total.parse::<u64>().ok()?;
+        let free = free.parse::<u64>().ok()?;
         if let Some(wanted) = gpu {
             // Mesa Vulkan descriptions sometimes append the driver.
             let base = name
@@ -96,15 +101,24 @@ fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&
                 return None;
             }
         }
-        Some(id)
+        Some((id, total, free))
     });
-    let id = candidates.next().context(GraphicsUnavailable(
+    let (id, total, free) = candidates.next().context(GraphicsUnavailable(
         "The engine couldn’t find the selected GPU.",
     ))?;
     ensure!(
         candidates.next().is_none(),
         GraphicsUnavailable("The engine found more than one matching GPU.")
     );
+    // The engine truncates to MiB. Reject only a definite deficit, leaving
+    // the last fractional MiB, unknown counters (0/0) and shared memory
+    // to the fresh, byte-accurate host check.
+    if backend != "metal" && total > 0 && free <= total {
+        ensure!(
+            free >= required_bytes / (1024 * 1024),
+            "The engine reported too little free graphics memory. Check the recommendation again."
+        );
+    }
     Ok(id)
 }
 
@@ -115,15 +129,17 @@ pub fn select_device(spec: &Launch, cancel: &AtomicBool) -> Result<String> {
         return Ok("none".into());
     }
     ensure!(spec.backend != "cpu", "CPU mode needs zero GPU layers.");
-    probe_device(&spec.dir, &spec.backend, spec.gpu.as_deref(), cancel)
+    probe_device(&spec.dir, &spec.backend, spec.gpu.as_deref(), 0, cancel)
 }
 
 /// Run the verified executable offline, without a model, listener or key.
 /// CPU mode requires a working process but no visible graphics device.
+/// For a transfer, include the display reserve in `required_gpu_bytes`.
 pub fn probe_device(
     dir: &Path,
     backend: &str,
     gpu: Option<&str>,
+    required_gpu_bytes: u64,
     cancel: &AtomicBool,
 ) -> Result<String> {
     check_cancel(cancel)?;
@@ -167,7 +183,7 @@ pub fn probe_device(
     if backend == "cpu" {
         return Ok("none".into());
     }
-    Ok(device_id(devices, backend, gpu)?.to_owned())
+    Ok(device_id(devices, backend, gpu, required_gpu_bytes)?.to_owned())
 }
 
 pub(super) fn command(
@@ -446,21 +462,21 @@ mod tests {
             Vulkan1,RPC: remote (12 MiB, 12 MiB free)\n\
             MTL0: Apple M3 (16000 MiB, 8000 MiB free)\n";
         assert_eq!(
-            device_id(rows, "cuda", Some("NVIDIA RTX 4090")).unwrap(),
+            device_id(rows, "cuda", Some("NVIDIA RTX 4090"), 0).unwrap(),
             "CUDA1"
         );
         assert_eq!(
-            device_id(rows, "vulkan", Some("AMD Radeon RX 7900")).unwrap(),
+            device_id(rows, "vulkan", Some("AMD Radeon RX 7900"), 0).unwrap(),
             "Vulkan0"
         );
-        assert_eq!(device_id(rows, "metal", None).unwrap(), "MTL0");
-        assert!(device_id(rows, "cuda", None).is_err());
-        assert!(device_id(rows, "vulkan", Some("remote")).is_err());
-        assert!(device_id(rows, "cuda", Some("NVIDIA RTX 409")).is_err());
-        assert!(device_id("CUDA: GPU (12 MiB, 8 MiB free)", "cuda", None).is_err());
+        assert_eq!(device_id(rows, "metal", None, 0).unwrap(), "MTL0");
+        assert!(device_id(rows, "cuda", None, 0).is_err());
+        assert!(device_id(rows, "vulkan", Some("remote"), 0).is_err());
+        assert!(device_id(rows, "cuda", Some("NVIDIA RTX 409"), 0).is_err());
+        assert!(device_id("CUDA: GPU (12 MiB, 8 MiB free)", "cuda", None, 0).is_err());
         let twins = format!("{rows}CUDA2: NVIDIA RTX 4090 (24576 MiB, 500 MiB free)\n");
         assert!(
-            device_id(&twins, "cuda", Some("NVIDIA RTX 4090"))
+            device_id(&twins, "cuda", Some("NVIDIA RTX 4090"), 0)
                 .unwrap_err()
                 .is::<GraphicsUnavailable>()
         );
@@ -469,8 +485,28 @@ mod tests {
             "CUDA0: GPU (RADV Other) (12 MiB, 8 MiB free)",
             "Vulkan0: GPU (12 MiB, 8 MiB free)",
         ] {
-            assert!(device_id(bad, "cuda", Some("GPU")).is_err());
+            assert!(device_id(bad, "cuda", Some("GPU"), 0).is_err());
         }
+    }
+
+    #[test]
+    fn only_a_definite_shortfall_on_the_selected_card_blocks_a_transfer() {
+        const MIB: u64 = 1 << 20;
+        let rows = "CUDA0: Other (12 MiB, 12 MiB free)\nCUDA1: GPU (12 MiB, 8 MiB free)";
+        assert_eq!(
+            device_id(rows, "cuda", Some("GPU"), 9 * MIB - 1).unwrap(),
+            "CUDA1"
+        );
+        let error = device_id(rows, "cuda", Some("GPU"), 9 * MIB).unwrap_err();
+        assert!(!error.is::<GraphicsUnavailable>());
+        for (backend, row) in [
+            ("cuda", "CUDA0: GPU (0 MiB, 0 MiB free)"),
+            ("metal", "MTL0: GPU (12 MiB, 1 MiB free)"),
+            ("vulkan", "Vulkan0: GPU (0 MiB, 0 MiB free)"),
+        ] {
+            assert!(device_id(row, backend, Some("GPU"), 9 * MIB).is_ok());
+        }
+        assert!(device_id("Vulkan0: GPU (12 MiB, 0 MiB free)", "vulkan", None, MIB).is_err());
     }
 
     #[test]
