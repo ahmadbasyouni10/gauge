@@ -70,7 +70,7 @@ export function details(h: Home) {
       <p>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>
-    <p>Choose a folder with GGUF files. Gauge remembers folders that match the catalog and checks each file before running it.</p>
+    <p>Gauge looks in your most recently chosen folder first. It checks each matching GGUF file before running it.</p>
     <button class="link" data-action="models">Choose model folder ${icon('next')}</button>
     <p role="status" class="folder-status"></p>
     <h3>Where it comes from</h3>

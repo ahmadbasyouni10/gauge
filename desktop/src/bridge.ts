@@ -26,7 +26,7 @@ export interface Status {
   replyId?: number | null
   truncated?: boolean
   retryDownload?: boolean
-  interruption?: 'game'
+  interruption?: 'game' | 'modelCopy'
   run: Run | null
   previousFailure?: Run
   error: string | null
@@ -72,7 +72,8 @@ export const api = {
     gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
   }}),
-  folder: (source: 'models' | 'results') => call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source }),
+  folder: (source: 'models' | 'results', replacing?: string) =>
+    call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source, replacing:replacing ?? null }),
   status: () => call<Status>('status'),
   stop: () => call<void>('stop'),
   send: (text: string, replyId: number) => call<void>('send', { text, replyId }),

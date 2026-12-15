@@ -544,6 +544,22 @@ fn a_copy_requires_its_exact_quote_and_is_removed_on_stop_or_failed_launch() {
 }
 
 #[test]
+fn a_replacement_folder_needs_the_exact_set_and_all_of_its_parts() {
+    let (root, cat) = fixture();
+    let root = root.path();
+    let dir = root.join("another copy Ω");
+    let model = &cat.models[0];
+    let matches = |id: &str| Library::matching_sets(root, &dir, &cat, Some(id));
+    for (i, file) in model.files.iter().enumerate() {
+        assert_eq!(matches(&model.identity()), 0);
+        write(&dir.join(&file.name), i);
+    }
+    assert_eq!(matches(&model.identity()), 1);
+    assert_eq!(matches(&model.files[0].sha256), 0);
+    assert_eq!(matches(""), 0);
+}
+
+#[test]
 fn an_owned_model_beyond_the_scan_limit_is_visible_only_in_the_right_folder() {
     let (root, mut cat) = fixture();
     let root = root.path();

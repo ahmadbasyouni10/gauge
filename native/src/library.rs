@@ -20,7 +20,7 @@ pub(crate) struct ModelMismatch;
 impl std::fmt::Display for ModelMismatch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(
-            "This copy failed its published hash check. Gauge kept the file and stopped. \
+            "This copy failed the file size or published hash check. Gauge kept the file and stopped. \
              Choose another model folder in Setup details or run gauge link FOLDER.",
         )
     }
@@ -275,9 +275,26 @@ impl Library {
 
     /// Count complete, recognizable file sets without a full drive search.
     pub fn count_folder(root: &Path, folder: &Path, catalog: &Catalog) -> usize {
-        Self::from_dirs(root, vec![folder.to_path_buf()], &[], catalog)
-            .found
-            .len()
+        Self::matching_sets(root, folder, catalog, None)
+    }
+
+    /// Match the requested variant before remembering a replacement folder.
+    /// Presence here never bypasses the SHA-256 checks before loading.
+    pub fn matching_sets(
+        root: &Path,
+        folder: &Path,
+        catalog: &Catalog,
+        identity: Option<&str>,
+    ) -> usize {
+        let candidates = Self::from_dirs(root, vec![folder.to_path_buf()], &[], catalog);
+        match identity {
+            None => candidates.found.len(),
+            Some(wanted) => catalog
+                .models
+                .iter()
+                .filter(|m| candidates.installed(m) && m.identity() == wanted)
+                .count(),
+        }
     }
 
     pub fn installed(&self, m: &Variant) -> bool {

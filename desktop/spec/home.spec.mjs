@@ -144,6 +144,44 @@ test('fresh profile gets a transfer quote without starting a download', async ()
   await close()
 })
 
+test('replacing a rejected model asks for the same parts and returns to a fresh quote', async t=>{
+  const {page,action,close,capture}=await open(browser)
+  t.after(close)
+  await action('test').click()
+  await action('cancel').waitFor()
+  const {id,identity}=await page.evaluate(()=>{
+    window.stage={stage:'failed',interruption:'modelCopy',error:'Do not leak raw details'}
+    const invoke=window.__TAURI__.core.invoke
+    const responses=[null,{added:0},{added:1}]
+    window.__TAURI__.core.invoke=async(name,args)=>{
+      const reply=await invoke(name,args)
+      if (name==='choose_folder') return responses.shift()
+      return reply
+    }
+    const m=window.data.setup.model
+    return {id:m.id,identity:m.files.map(f=>f.sha256).join('.')}
+  })
+  const replace=action('replace-copy')
+  await replace.waitFor()
+  assert.doesNotMatch(await page.locator('main').innerText(),/raw details/)
+  await capture('wrong-copy')
+  await replace.press('Enter')
+  assert.equal(await page.locator('.folder-status').innerText(),'')
+  await page.setViewportSize({width:320,height:690})
+  await replace.click()
+  await page.getByText(/No complete copy/).waitFor()
+  await capture('wrong-copy-small')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await replace.click()
+  await action('test').waitFor()
+  const calls=await page.evaluate(()=>window.commands)
+  const pick=calls.filter(c=>c.name==='choose_folder')
+  assert.equal(pick.length,3)
+  for (const c of pick) assert.deepEqual(c.args,{source:'models',replacing:identity})
+  assert.equal(calls.filter(c=>c.name==='home').at(-1).args.choices.selected,id)
+  assert.equal(calls.filter(c=>c.name==='start').length,1)
+})
+
 test('a cancelled or failed transfer never becomes measured', async () => {
   const data = fixture()
   data.setup.installed = false

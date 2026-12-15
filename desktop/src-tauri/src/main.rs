@@ -192,6 +192,7 @@ async fn choose_folder(
     handle: AppHandle,
     app: State<'_, Desktop>,
     source: Folder,
+    replacing: Option<String>,
 ) -> Result<Option<Imported>, String> {
     let profile = app.profile.clone()?;
     let title = match source {
@@ -216,7 +217,7 @@ async fn choose_folder(
                 .map(Some)
                 .map_err(|e| e.to_string()),
             Folder::Models => {
-                let added = Library::count_folder(&profile, &path, &catalog);
+                let added = Library::matching_sets(&profile, &path, &catalog, replacing.as_deref());
                 if added > 0 {
                     db.link(&path).map_err(|e| e.to_string())?;
                 }

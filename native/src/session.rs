@@ -7,7 +7,7 @@ use crate::{
     trace::Recorder,
 };
 use anyhow::{Context, Result, bail, ensure};
-use gauge_acquire::{Artifact, ensure_file, ensure_runtime, validate_runtime};
+use gauge_acquire::{Artifact, ensure_file_in, ensure_runtime, validate_runtime};
 use gauge_runner::{Event, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -214,6 +214,7 @@ impl Stage {
 #[serde(rename_all = "camelCase")]
 pub enum Interruption {
     Game,
+    ModelCopy,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -315,6 +316,9 @@ impl Progress {
             Ok(Outcome::Closed) => s.stage = Stage::Idle,
             Err(e) => {
                 s.stage = Stage::Failed;
+                if e.is::<crate::library::ModelMismatch>() {
+                    s.interruption = Some(Interruption::ModelCopy);
+                }
                 s.retry_download =
                     s.job == Some(Job::Test) && e.is::<gauge_acquire::TransferError>();
                 s.error = Some(e.to_string());
@@ -482,11 +486,18 @@ fn files(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result<
                 bytes: part.bytes,
                 sha256: part.sha256.clone(),
             };
-            ensure_file(&asset, path, cancel, &|done, _| {
+            ensure_file_in(&lib.root, &asset, path, cancel, &|done, _| {
                 if done == part.bytes {
                     p.stage(Stage::Verify, None)
                 } else {
                     p.stage(Stage::File, progress(done))
+                }
+            })
+            .map_err(|error| {
+                if error.is::<gauge_acquire::ExistingFileMismatch>() {
+                    error.context(crate::library::ModelMismatch)
+                } else {
+                    error
                 }
             })?;
             verified.hold(path, part.bytes)?;
@@ -792,6 +803,20 @@ mod tests {
         p.finish(Err(anyhow::anyhow!(
             gauge_acquire::TransferError::Interrupted
         )));
+        assert!(!p.lock().retry_download);
+    }
+
+    #[test]
+    fn a_model_mismatch_and_a_conflicting_runtime_are_different_problems() {
+        let p = Progress::default();
+        p.lock().job = Some(Job::Test);
+        p.finish(Err(anyhow::anyhow!(gauge_acquire::ExistingFileMismatch)));
+        assert!(p.lock().interruption.is_none());
+        let p = Progress::default();
+        p.lock().job = Some(Job::Test);
+        p.finish(Err(anyhow::anyhow!(gauge_acquire::ExistingFileMismatch)
+            .context(crate::library::ModelMismatch)));
+        assert_eq!(p.lock().interruption, Some(Interruption::ModelCopy));
         assert!(!p.lock().retry_download);
     }
 

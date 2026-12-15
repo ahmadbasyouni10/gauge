@@ -16,7 +16,7 @@ import { result } from './results.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, header, interrupted, notice, progress, recommendation, working } from './views.js'
+import { chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -376,6 +376,7 @@ function workerFailed(state: Status) {
   if (state.interruption==='game' && state.error) {
     return show('message',notice('Game detected',state.error))
   }
+  if (home && state.interruption==='modelCopy') return show('message',wrongCopy(home))
   if (home && active==='test' && state.retryDownload && state.error) {
     return show('message', interrupted(home, state.error))
   }
@@ -579,6 +580,36 @@ function showDetails(h: Home) {
   details(h)
 }
 
+async function replaceCopy(button: HTMLButtonElement) {
+  if (!home || view!=='message' || button.disabled || !root.contains(button)) return
+  const turn = epoch
+  const {model} = home.setup
+  const identity = model.files.map(f=>f.sha256).join('.')
+  const status = root.querySelector<HTMLElement>('.folder-status')!
+  button.disabled = true
+  status.textContent = 'Choose a folder…'
+  try {
+    const result = await api.folder('models', identity)
+    if (turn!==epoch || !root.contains(button)) return
+    if (!result) {
+      status.textContent = ''
+      return
+    }
+    if (!result.added) {
+      status.textContent = `No complete copy of ${model.title} · ${model.quant} found. Choose a folder with all the files.`
+      return
+    }
+    choices.selected = model.id
+    choices.layers = null
+    await refresh(undefined, {identity,quant:model.quant})
+  } catch (e) {
+    status.textContent = String(e)
+  } finally {
+    button.disabled = false
+    if (turn===epoch && root.contains(button)) button.focus()
+  }
+}
+
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
   const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
@@ -735,6 +766,7 @@ document.addEventListener('click', async event => {
       localStorage.setItem('level',value)
       await refresh('[data-action="levels"]')
       break
+    case 'replace-copy': await replaceCopy(button as HTMLButtonElement); break
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
       const run = id === undefined ? last : home?.history.find(r => r.id === id)

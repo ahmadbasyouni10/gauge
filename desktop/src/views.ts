@@ -177,6 +177,19 @@ export function disconnected() {
     <p class="note">Gauge will check again until the worker stops.</p></section>`
 }
 
+export function wrongCopy(h: Home): string {
+  const {title,quant} = h.setup.model
+  return `<section class="focus"><p class="kicker">${esc(title)} · ${esc(quant)}</p>
+    <h1>This copy didn’t match</h1>
+    <p class="reason" role="alert">The file differs from the publisher’s record. Gauge left it untouched.</p>
+    <p class="note">Choose a folder with another copy of this model. Gauge will check it before use.</p>
+    <div class="actions">
+      <button class="primary" data-action="replace-copy">Choose another folder</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div>
+    <p role="status" class="folder-status"></p></section>`
+}
+
 export function interrupted(h: Home, error: string): string {
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
     <h1>Download stopped</h1>
