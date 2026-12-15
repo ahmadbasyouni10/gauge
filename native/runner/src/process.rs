@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-pub(super) struct Owned {
+pub struct Owned {
     pub child: Child,
     _guard: platform::Guard,
 }
@@ -40,7 +40,7 @@ impl Drop for Owned {
 
 // Wall time can include sleep on platforms where the monotonic clock pauses.
 // Reject suspended measurements instead of diluting a rate with time asleep.
-pub(super) struct Deadline {
+pub struct Deadline {
     start: Instant,
     last_poll: Cell<Instant>,
     wall: SystemTime,

@@ -5,7 +5,7 @@
 mod http;
 mod launch;
 mod port;
-mod process;
+pub mod process;
 mod stream;
 
 use anyhow::{Result, anyhow, ensure};
