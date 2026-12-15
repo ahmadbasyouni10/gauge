@@ -59,11 +59,12 @@ function difference(before: string, after: string): DocumentFragment {
   return result
 }
 
-function review(root: HTMLElement, row: Pairing, source: string, reply: Proposal['suggestion']) {
+function review(root: HTMLElement, row: Pairing, source: string, reply: Proposal['suggestion'], elapsed: number) {
   const text = reply.text!
+  const total = elapsed >= reply.wallMs ? `${duration(elapsed)} including setup.` : 'Setup time excluded.'
   root.innerHTML = `<section class="editor">${heading(row)}
     <h1>Review the change</h1>
-    <p>Ungraded · ${duration(reply.wallMs)} · ${reply.calls} ${reply.calls === 1 ? 'call' : 'calls'}. The model has stopped. Nothing ran against your files.</p>
+    <p>Ungraded · ${duration(reply.wallMs)} · ${reply.calls} ${reply.calls === 1 ? 'call' : 'calls'} after loading. ${total} The model has stopped. Nothing ran against your files.</p>
     <pre class="change" role="region" tabindex="0" aria-label="Proposed edit"></pre>
     <div class="actions">
       <button class="primary" id="take">${icon('copy')}Copy suggestion</button>
@@ -97,16 +98,25 @@ const messages = {
   'out of scope': 'The tool didn’t return a single usable file. No suggestion was kept.',
 }
 
+const steps = {
+  checking: ['Checking the setup','Gauge is checking the saved result, available memory and current load.'],
+  verifying: ['Verifying the files','Reading the model from disk and checking its fingerprint. Larger files take longer.'],
+  loading: ['Loading the model','Starting the local server and checking where the layers run.'],
+  editing: ['Preparing a change','The coding tool has up to three minutes to work on a temporary copy.'],
+} as const
+
 function waiting(root: HTMLElement, cancel: () => void, stopping = false) {
   root.innerHTML = `<section class="focus">
     <p class="kicker">Local coding tool</p>
-    <h1 class="stage">Preparing a suggestion</h1>
-    <p class="reason" role="status">Gauge verifies and loads the model, then gives the tool up to three minutes.</p>
+    <h1 class="stage">${steps.checking[0]}</h1>
+    <p class="reason edit-step" role="status">${steps.checking[1]}</p>
     <button class="secondary" type="button">Cancel edit</button></section>`
   const button = root.querySelector('button')!
   const status = root.querySelector<HTMLElement>('[role="status"]')!
   const heading = root.querySelector('h1')!
+  let stopRequested = false
   const stop = () => {
+    stopRequested = true
     heading.textContent = 'Stopping the edit'
     button.disabled = true
     status.textContent = 'Stopping the local tool and releasing memory…'
@@ -118,6 +128,15 @@ function waiting(root: HTMLElement, cancel: () => void, stopping = false) {
   } else button.focus()
   let confirmed = stopping
   return {
+    update(state: EditStatus) {
+      if (state.stopping) return this.confirm()
+      if (stopRequested || !state.phase) return
+      const [title, detail] = steps[state.phase]
+      if (heading.textContent !== title) {
+        heading.textContent = title
+        status.textContent = detail
+      }
+    },
     confirm() {
       if (!confirmed) stop()
       button.hidden = true
@@ -132,25 +151,33 @@ function waiting(root: HTMLElement, cancel: () => void, stopping = false) {
   }
 }
 
-// Reconnect after the window reloaded or a reply was interrupted. No
-// client text is available through the status channel.
-export function reconnect(root: HTMLElement, status: EditStatus, done: (releasedId: string) => void) {
-  const controls = waiting(root, () => void api.stopEdit(status.editId).then(controls.confirm, controls.failed), status.stopping)
+// Only a recovered window needs a status read to infer completion. When
+// the original request is alive, wait for its own result, even after idle.
+function watch(root: HTMLElement, id: string, controls: ReturnType<typeof waiting>, done?: (releasedId: string) => void) {
   const current = root.firstElementChild
   const poll = async () => {
     if (current !== root.firstElementChild) return
     try {
       const state = await api.editStatus()
       if (current !== root.firstElementChild) return
-      if (!state) { done(status.editId); return }
-      if (state.editId !== status.editId) { reconnect(root, state, done); return }
-      if (state.stopping) controls.confirm()
+      if (!state) { done?.(id); return }
+      if (state.editId !== id) {
+        if (done) reconnect(root, state, done)
+        return
+      }
+      controls.update(state)
     } catch {
       // A missed poll cannot undo a confirmed stop. Keep checking the same ID.
     }
     window.setTimeout(poll, 500)
   }
   void poll()
+}
+
+export function reconnect(root: HTMLElement, status: EditStatus, done: (releasedId: string) => void) {
+  const controls = waiting(root, () => void api.stopEdit(status.editId).then(controls.confirm, controls.failed), status.stopping)
+  controls.update(status)
+  watch(root,status.editId,controls,done)
 }
 
 export function editor(root: HTMLElement, c: Comparison, done: () => void, draft = example, issue?: { message: string, cancelled: boolean }) {
@@ -186,6 +213,7 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
     const pair = {model:row.modelId, client:row.client.id}
     const target = {study:c.report.study.id, pair, allowMapped:allow?.checked ?? false}
     let cancelled = false
+    const started = performance.now()
     let id: string | undefined
     const controls = waiting(root, () => {
       cancelled = true
@@ -198,6 +226,7 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
         await api.stopEdit(id)
         return retry('Cancelled before sending the code.')
       }
+      watch(root,id,controls)
       const reply = await api.suggest(id,target,snippet)
       if (cancelled) return retry('Edit cancelled. The reply was discarded.')
       if (reply.pair.client !== pair.client || reply.pair.model !== pair.model)
@@ -205,7 +234,7 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
       const suggestion = reply.suggestion
       if (suggestion.status !== 'complete') return retry(messages[suggestion.status])
       if (!suggestion.text) return retry('The tool returned an empty answer.')
-      review(root,row,snippet.source,suggestion)
+      review(root,row,snippet.source,suggestion,performance.now() - started)
     } catch (e) {
       // Only this window has the draft, and only for its own reservation.
       const released = (releasedId: string) => releasedId === id
@@ -215,7 +244,7 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
         const running = await api.editStatus()
         if (running) return reconnect(root, running, released)
       } catch {
-        if (id) return reconnect(root, {editId:id,stopping:false}, released)
+        if (id) return reconnect(root, {editId:id,stopping:false,phase:'checking'}, released)
       }
       retry(cancelled ? 'Edit cancelled. No suggestion was kept.' : String(e))
     }

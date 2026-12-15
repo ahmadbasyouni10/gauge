@@ -136,7 +136,8 @@ export function codingPaths(excerpt) {
       deeper: {label: 'Follow a stop or reload', sections: [
         {text: 'Stopping a reservation invalidates it. A running edit gets a cancellation flag.', snippet: excerpt(access,'fn stop(&mut self)', 'Phase::Idle | Phase::Closed')},
         {text: 'A delayed stop only applies to the matching ID.', snippet: excerpt(access,'fn stop(&self, id:',5)},
-        {text: 'After a reload the window asks for status. It follows a replacement ID, or returns Home once no work remains.', snippet: excerpt(form,'const state = await api.editStatus()', 'status.editId) { reconnect(')}
+        {text: 'After a reload the window asks for status. It follows a replacement ID, or returns Home once no work remains. The original caller still waits for the actual suggestion.', snippet: excerpt(form,'const state = await api.editStatus()', 'controls.update(state)')},
+        {text: 'Only the stage, stop flag and edit identifier go into the status reply. A late worker cannot change a newer edit or undo a stop.', snippet: excerpt(access,'fn report(', 10)}
       ]}
     },
     {

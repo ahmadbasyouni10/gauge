@@ -125,6 +125,7 @@ jobs:
         run: |
           cargo build --locked --release --target "$TARGET" --manifest-path native/Cargo.toml --bin gauge
           cargo build --locked --release --target "$TARGET" --manifest-path desktop/src-tauri/Cargo.toml
+          cargo test --locked --release --target "$TARGET" --manifest-path desktop/src-tauri/Cargo.toml
       - name: Install and launch the Debian package
         if: runner.os == 'Linux'
         env:

@@ -318,6 +318,34 @@ async function editor(t, mapped=false) {
 
 const proposal = (text, status='complete') => ({pair,suggestion:{text,status,calls:1,wallMs:12000}})
 
+test('edit progress follows the real reservation and a stop overrides late phases', async t => {
+  const {page,submit,cancel,capture,reply} = await editor(t)
+  await submit.click()
+  await page.getByRole('heading',{name:'Checking the setup'}).waitFor()
+  await page.evaluate(()=>{window.pendingEdit={editId:'edit-stage',phase:'verifying',stopping:false}})
+  await reply('reserve_edit','edit-stage')
+  const positions = []
+  for (const [phase,name] of [
+    ['verifying','Verifying the files'],['loading','Loading the model'],['editing','Preparing a change']
+  ]) {
+    await page.evaluate(value=>{window.pendingEdit.phase=value},phase)
+    await page.getByRole('heading',{name}).waitFor()
+    positions.push((await cancel.boundingBox()).y)
+    assert.equal(await cancel.evaluate(b=>b===document.activeElement),true)
+    await capture('coding-'+phase)
+  }
+  assert.equal(new Set(positions).size,1)
+  await cancel.click()
+  await reply('stop_edit')
+  await page.getByText('Stopping the edit').waitFor()
+  await page.evaluate(()=>{window.pendingEdit.phase='loading'})
+  await page.waitForFunction(()=>window.commands.filter(c=>c.name==='edit_status').length>=6)
+  assert.equal(await cancel.count(),0)
+  await reply('suggest',proposal('unusable'))
+  await page.getByText('Edit cancelled. The reply was discarded.').waitFor()
+  assert.equal(await page.locator('.change').count(),0)
+})
+
 test('mapped memory needs fresh consent and both limits count UTF-8 bytes', async t => {
   const {page,capture,source,request,submit,reply} = await editor(t,true)
   const allow = page.getByRole('checkbox')

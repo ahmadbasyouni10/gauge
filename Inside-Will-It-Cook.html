@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KWoO6slPWtTfW38iZQPe7ihXFE8pRI4LU1PtGEVDKBk='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CLQ1auDHo4sa1zZEwfG8weVfL9aZyiWmCfWEc8qBaMQ='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -184,11 +184,16 @@ code { color: var(--ink); background: var(--raised); border-radius: 4px; padding
 .attempts th:first-child { padding-left: 0 }
 .attempts th:last-child,.attempts td:last-child { padding-right: 0 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
-[data-lesson="repairs"] details p { margin-top: 12px }
+.experiment .choices { display: contents }
+:is([data-lesson="repairs"],[data-lesson="trials"]) details p { margin-top: 12px }
+:is([data-lesson="repairs"],[data-lesson="trials"]) .experiment label { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; min-width: 0 }
+:is([data-lesson="repairs"],[data-lesson="trials"]) .experiment select { max-width: 100%; width: 100% }
 @media (min-width: 1024px), (min-width: 740px) and (max-width: 900px) {
-  :is([data-lesson="repairs"],[data-lesson="retests"]) .experiment { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 24px }
+  :is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="retests"]) .experiment { gap: 12px 16px }
+  [data-lesson="repairs"] .experiment { grid-template-columns: 1fr 1.5fr .8fr }
+  [data-lesson="trials"] .experiment { grid-template-columns: 1fr 1.5fr }
   [data-lesson="retests"] .experiment { grid-template-columns: 1fr 1fr 1.5fr }
-  :is([data-lesson="repairs"],[data-lesson="retests"]) :is(.experiment>.label,#result) { grid-column: 1 / -1 }
+  :is([data-lesson="repairs"],[data-lesson="trials"],[data-lesson="retests"]) :is(.experiment>.label,#result) { grid-column: 1 / -1 }
   [data-lesson="retests"] .experiment label { display: grid; gap: 4px }
   [data-lesson="retests"] .experiment select { max-width: 100%; width: 100% }
   .attempts th,.attempts td { padding-block: 12px }
@@ -1096,8 +1101,8 @@ const book = {
       "why": "A small rule can identify a specific miss. Asking a second model to judge would add another source of uncertainty.",
       "snippet": {
         "file": "native/src/checks/grade.rs",
-        "line": 71,
-        "code": "        Task::Extract => {\n            let fields: Folders = object(&reply.text)?;\n            check(\n                fields.color == \"green\" && fields.count == 17 && !fields.labeled,\n                \"All three fields matched the packing note.\",\n                \"The note lists 17 green folders with no labels.\",\n            )\n        }"
+        "line": 70,
+        "code": "        Task::Extract => {\n            let packing_note = |fields: Folders| {\n                check(\n                    fields.color == \"green\" && fields.count == 17 && !fields.labeled,\n                    \"All three fields matched the packing note.\",\n                    \"The note lists 17 green folders with no labels.\",\n                )\n            };\n            grade_json(&reply.text, packing_note)"
       },
       "note": "This synthetic test passes the shelf question and misses instructions and JSON. It provides outcomes only.",
       "deeper": {
@@ -1108,7 +1113,7 @@ const book = {
             "snippet": {
               "file": "native/src/checks/grade.rs",
               "line": 51,
-              "code": "    if reply.finish == \"length\" {\n        return Err(\"The reply reached the token limit.\");\n    }\n    if task != Task::Tool\n        && (reply.finish != \"stop\" || !reply.tools.as_array().is_some_and(Vec::is_empty))\n    {\n        return Err(\"Expected a direct answer without tool calls.\");\n    }\n    let text = reply.text.trim();\n    match task {\n        Task::Chat => check(\n            text == \"oak\",\n            \"Named the right shelf after another book moved.\",\n            \"The atlas stayed on the oak shelf. The answer should be “oak”.\",\n        ),\n        Task::Instructions => check(\n            text == \"tea/water\","
+              "code": "    if reply.finish == \"length\" {\n        return Err(\"The reply reached the token limit.\");\n    }\n    if task != Task::Tool\n        && (reply.finish != \"stop\" || !reply.tools.as_array().is_some_and(Vec::is_empty))\n    {\n        return Err(\"Expected a direct answer without tool calls.\");\n    }\n    let text = reply.text.trim();\n    match task {\n        Task::Chat => check(\n            text == \"oak\",\n            \"Named the right shelf after another book moved.\",\n            \"The atlas stayed on the oak shelf. The answer should be “oak”.\",\n        ),\n        Task::Instructions if text == \"tea/water\" => {"
             }
           },
           {
@@ -1123,7 +1128,7 @@ const book = {
             "text": "The stock tool is only a declaration. The grader checks the name, shape and arguments without executing the call.",
             "snippet": {
               "file": "native/src/checks/grade.rs",
-              "line": 119,
+              "line": 171,
               "code": "    let fields: Stock = object(raw).map_err(|_| invalid)?;\n    check(\n        fields.item == \"pencils\" && fields.shelf == 27,\n        \"Requested the right item and shelf. Nothing was executed.\","
             }
           }
@@ -1407,7 +1412,7 @@ const book = {
       },
       "link": [
         "#concepts/trials",
-        "Inspect seven measured Deep tests"
+        "Inspect Deep trials on Windows and Linux"
       ]
     }
   ],
@@ -1971,8 +1976,8 @@ const book = {
   "coding": [
     {
       "id": "plan",
-      "title": "Compare six pairs on five repairs",
-      "what": "Three model files, two clients, five JavaScript problems. Each pair tries each problem twice. The recipe below sets the workload.",
+      "title": "Start with the Windows recipe",
+      "what": "Each client tries each JavaScript problem twice per model file. The Windows runtime serves both clients in WSL2.",
       "snippet": {
         "file": "coding/compare.example.json",
         "line": 2,
@@ -2011,7 +2016,7 @@ const book = {
       "why": "The client controls the prompt, tools and edit format. Changing the client changes what the model can do.",
       "link": [
         "#concepts/repairs",
-        "Inspect the 60 recorded attempts"
+        "Inspect the Windows and Linux studies"
       ]
     },
     {
@@ -2032,7 +2037,7 @@ const book = {
             "text": "The adapter checks the clients and grader before the first block. The worker saves each block separately.",
             "snippet": {
               "file": "native/src/compare.rs",
-              "line": 158,
+              "line": 159,
               "code": "        adapter.invoke(None, request(\"prepare\"), 300, self.cancel, || Ok(()))?;\n        let mut blocks = vec![];\n        for (round, pick) in self.recipe.order() {\n            eprintln!(\n                \"Round {round}/{} · {} · verifying files\",\n                self.recipe.rounds, pick.id\n            );\n            let (block, _) = self.block(adapter, &h, &device, pick, round, request(\"block\"))?;"
             }
           },
@@ -2084,6 +2089,14 @@ const book = {
               "line": 356,
               "code": "  await writeFile(join(gradeDir, 'public.mjs'), inputs['public.mjs'])\n  await writeFile(join(gradeDir, 'hidden.mjs'), hidden)\n  for (const suite of ['public', 'hidden']) {\n    const expected = ((suite === 'public' ? inputs['public.mjs'] : hidden).match(/^test\\(/gm) ?? [])\n      .length\n    if (run.status !== 'complete') {\n      run[suite] = { total: expected, passed: 0, ok: false, observed: 0 }\n      continue\n    }\n    const { log, ...score } = grade(gradeDir, suite, expected)"
             }
+          },
+          {
+            "text": "Sorting the input in place fails here. In the separate Linux study, OpenCode passed this case with Qwen3.5 9B Q4_K_M and missed it with Q5_K_M.",
+            "snippet": {
+              "file": "coding/tasks/intervals/hidden.mjs",
+              "line": 18,
+              "code": "test('frozen input works even when unsorted', () => {\n  const source = Object.freeze([[11, 13], [3, 5], [4, 7]].map(Object.freeze))\n  assert.deepEqual(mergeBusy(source), [[3, 7], [11, 13]])\n})"
+            }
           }
         ]
       }
@@ -2094,10 +2107,10 @@ const book = {
       "what": "Rust checks the final report against the recipe. A local receipt records the computer, runtime, protocol digest and observed blocks.",
       "snippet": {
         "file": "native/src/compare.rs",
-        "line": 190,
+        "line": 191,
         "code": "        save(folder, \"conditions.json\", &stamp)?;\n        process::check_cancel()?;\n        History::open(self.root)?.save_study(&study, Some(&stamp))?;"
       },
-      "note": "“gauge studies” lists reports. Imported JSON has no local receipt. The public summary in this guide never enters the app.",
+      "note": "“gauge studies” lists reports. Imported JSON has no local receipt. The guide’s public summaries never enter the app.",
       "why": "Matching file names cannot establish where a study ran. Even the local receipt can detect only some inconsistencies.",
       "deeper": {
         "label": "When Home shows Coding",
@@ -2106,7 +2119,7 @@ const book = {
             "text": "The worker pairs the report digest with actual settings and observed blocks.",
             "snippet": {
               "file": "native/src/compare.rs",
-              "line": 176,
+              "line": 177,
               "code": "        self.recipe.confirm(&study, &blocks, &device)?;\n        let stamp = Receipt {\n            schema: \"gauge.coding-host.v1\".into(),\n            sha256: digest,\n            machine: host.clone(),\n            backend: h.setup.backend.clone(),\n            gpu: h.setup.gpu.clone(),\n            build: h.setup.runtime_id.clone(),\n            device,\n            threads: self.recipe.threads,\n            blocks,\n            working_set_mib: self.working_set_mib,\n            protocol: adapter.protocol.clone(),"
             }
           },
@@ -2114,7 +2127,7 @@ const book = {
             "text": "Gauge skips unrelated studies and different machines. A driver change can leave the comparison readable while withdrawing the pick.",
             "snippet": {
               "file": "native/src/compare.rs",
-              "line": 334,
+              "line": 338,
               "code": "        let advice = crate::coding_advice::advise(&report, machine, &catalog);\n        if !advice.comparable || !advice.same_machine {\n            continue;\n        }\n        let mut mapped = false;"
             }
           },
@@ -2132,7 +2145,7 @@ const book = {
     {
       "id": "plan",
       "title": "Choose a pair for assisted repairs",
-      "what": "Count repairs solved every round, then total solves. On the RTX 3060, Qwen4 35B A3B with OpenCode solved three twice. Aider with that file solved two twice.",
+      "what": "Count repairs solved every round, then total solves. On Windows, Qwen4 35B A3B IQ3_XXS solved one more repair with OpenCode than with Aider.",
       "snippet": {
         "file": "native/src/coding_advice.rs",
         "line": 65,
@@ -2157,7 +2170,7 @@ const book = {
     {
       "id": "verdict",
       "title": "Why the best pair still earned Cooked",
-      "what": "Qwen4 35B A3B with OpenCode solved six of ten attempts. It missed queue cancellation and streamed CSV twice each. Those misses cost 131.9 seconds.",
+      "what": "The Windows pick missed queue cancellation and streamed CSV in both rounds. The Linux study had a different lineup and no server memory cap. Its pick, Gemma 4 E4B Q4_K_M with Aider, also missed paging.",
       "snippet": {
         "file": "native/src/coding_advice.rs",
         "line": 56,
@@ -2190,7 +2203,7 @@ const book = {
             "text": "Set GAUGE_TOOLS for the isolated clients. Launch the desktop with --with-clients followed by absolute paths to Node 24 and the trusted adapter. The webview and saved study cannot choose executables.",
             "snippet": {
               "file": "desktop/src-tauri/src/coding.rs",
-              "line": 67,
+              "line": 73,
               "code": "    pub(super) fn from_launch() -> Self {\n        let mut args = std::env::args_os().skip(1);\n        if args.next().as_deref() != Some(std::ffi::OsStr::new(\"--with-clients\")) {\n            return Self::default();\n        }\n        let (Some(node), Some(script), None) = (args.next(), args.next(), args.next()) else {\n            return Self::default();\n        };\n        let (node, script) = (Path::new(&node), Path::new(&script));\n        if !node.is_absolute() || !script.is_absolute() {\n            return Self::default();\n        }\n        Self {\n            clients: Clients::open(node, script).ok().map(Arc::new),"
             }
           }
@@ -2203,8 +2216,8 @@ const book = {
       "what": "The example asks to keep zero, false and empty strings. Use non-sensitive text. Allow 4,096 bytes for source and 600 bytes for the request.",
       "snippet": {
         "file": "desktop/src/edit.ts",
-        "line": 196,
-        "code": "      id = await api.reserveEdit()\n      if (cancelled) {\n        await api.stopEdit(id)\n        return retry('Cancelled before sending the code.')\n      }\n      const reply = await api.suggest(id,target,snippet)\n      if (cancelled) return retry('Edit cancelled. The reply was discarded.')"
+        "line": 224,
+        "code": "      id = await api.reserveEdit()\n      if (cancelled) {\n        await api.stopEdit(id)\n        return retry('Cancelled before sending the code.')\n      }\n      watch(root,id,controls)\n      const reply = await api.suggest(id,target,snippet)\n      if (cancelled) return retry('Edit cancelled. The reply was discarded.')"
       },
       "note": "A mapped setup also needs permission to load pages from disk. Cancel before the ID arrives and the desktop releases the reservation without sending the snippet.",
       "why": "The ID belongs to one edit. A delayed stop must never cancel the next request.",
@@ -2231,7 +2244,7 @@ const book = {
             "text": "The reservation expires after 30 seconds. A running worker keeps the slot until it finishes.",
             "snippet": {
               "file": "desktop/src-tauri/src/coding.rs",
-              "line": 120,
+              "line": 126,
               "code": "    fn reserve(&self, worker: &Controller) -> Result\u003cString, String> {\n        let mut edits = self.idle()?;\n        if !worker.status().stage.done() {\n            return Err(\"Stop the current local session first.\".into());\n        }\n        edits.generation = edits.generation.checked_add(1).ok_or(\"Restart Gauge.\")?;\n        edits.phase = Phase::Reserved(Instant::now() + RESERVATION);\n        Ok(edits.id())"
             }
           }
@@ -2244,7 +2257,7 @@ const book = {
       "what": "Rust takes the inference lock and looks up the local receipt. It recomputes the pick from a fresh reading and checks the file, runtime, device and placement.",
       "snippet": {
         "file": "native/src/compare/edit.rs",
-        "line": 142,
+        "line": 154,
         "code": "        if let Some(pair) = &target.pair {\n            ensure!(\n                pair.model == row.model_id && pair.client == row.client.id,\n                \"The suggested pairing changed. Check the comparison again.\"\n            );\n        }"
       },
       "note": "No download or silent client switch. Before dispatch, Gauge compares layer counts and GPU buffer size with the saved loader reports. Those reports cannot locate each expert.",
@@ -2318,7 +2331,7 @@ const book = {
       "what": "Cancel edit signals the worker and keeps the slot occupied during cleanup. If the stop arrived first, Rust discards the answer under the same lock.",
       "snippet": {
         "file": "desktop/src-tauri/src/coding.rs",
-        "line": 143,
+        "line": 163,
         "code": "        let mut edits = self.lock();\n        if matches!(edits.phase, Phase::Running(_)) && edits.id() == id {\n            edits.phase = Phase::Idle;\n            if !cancel.load(Ordering::Relaxed) {\n                return Ok(());\n            }\n        }\n        Err(\"Edit cancelled.\".into())"
       },
       "note": "The window also discards late replies. Reloading restores the stop control. Status contains only the ID and stopping flag.",
@@ -2330,24 +2343,32 @@ const book = {
             "text": "Stopping a reservation invalidates it. A running edit gets a cancellation flag.",
             "snippet": {
               "file": "desktop/src-tauri/src/coding.rs",
-              "line": 53,
-              "code": "    fn stop(&mut self) {\n        match &self.phase {\n            Phase::Reserved(_) => self.phase = Phase::Idle,\n            Phase::Running(cancel) => {\n                if let Some(cancel) = cancel.upgrade() {\n                    cancel.store(true, Ordering::Relaxed);\n                }\n            }\n            Phase::Idle | Phase::Closed => (),"
+              "line": 59,
+              "code": "    fn stop(&mut self) {\n        match &self.phase {\n            Phase::Reserved(_) => self.phase = Phase::Idle,\n            Phase::Running(edit) => {\n                if let Some(cancel) = edit.cancel.upgrade() {\n                    cancel.store(true, Ordering::Relaxed);\n                }\n            }\n            Phase::Idle | Phase::Closed => (),"
             }
           },
           {
             "text": "A delayed stop only applies to the matching ID.",
             "snippet": {
               "file": "desktop/src-tauri/src/coding.rs",
-              "line": 153,
+              "line": 173,
               "code": "    fn stop(&self, id: &str) {\n        let mut edits = self.lock();\n        if edits.id() == id {\n            edits.stop();\n        }"
             }
           },
           {
-            "text": "After a reload the window asks for status. It follows a replacement ID, or returns Home once no work remains.",
+            "text": "After a reload the window asks for status. It follows a replacement ID, or returns Home once no work remains. The original caller still waits for the actual suggestion.",
             "snippet": {
               "file": "desktop/src/edit.ts",
-              "line": 143,
-              "code": "      const state = await api.editStatus()\n      if (current !== root.firstElementChild) return\n      if (!state) { done(status.editId); return }\n      if (state.editId !== status.editId) { reconnect(root, state, done); return }"
+              "line": 161,
+              "code": "      const state = await api.editStatus()\n      if (current !== root.firstElementChild) return\n      if (!state) { done?.(id); return }\n      if (state.editId !== id) {\n        if (done) reconnect(root, state, done)\n        return\n      }\n      controls.update(state)"
+            }
+          },
+          {
+            "text": "Only the stage, stop flag and edit identifier go into the status reply. A late worker cannot change a newer edit or undo a stop.",
+            "snippet": {
+              "file": "desktop/src-tauri/src/coding.rs",
+              "line": 149,
+              "code": "    fn report(&self, id: &str, phase: EditPhase) {\n        let mut edits = self.lock();\n        if edits.id() == id\n            && let Phase::Running(edit) = &mut edits.phase\n            && let Some(flag) = edit.cancel.upgrade()\n            && !flag.load(Ordering::Relaxed)\n        {\n            edit.phase = phase;\n        }\n    }"
             }
           }
         ]
@@ -2364,6 +2385,19 @@ const book = {
       },
       "note": "For the example, check that [0, false, \"\", null, undefined] becomes [0, false, \"\"]. Run your own checks before keeping an edit.",
       "why": "The client’s measured success belongs to five fixed problems. A readable suggestion can still be wrong.",
+      "deeper": {
+        "label": "Which clients returned drafts?",
+        "sections": [
+          {
+            "text": "On 15 December 2026 the installed Windows MSVC CLI (d7e495b) returned a draft with Qwen4 35B A3B IQ3_XXS and OpenCode. The Linux CLI (4d2c145) used Gemma 4 E4B Q4_K_M and Aider. Both drafts stayed ungraded and unapplied. These runs exercised the command line only.",
+            "snippet": {
+              "file": "native/src/compare/edit.rs",
+              "line": 229,
+              "code": "    let proposal = clients.suggest(&root, &target, &snippet, process::interruption(), |_| {})?;\n    Ok(json!({\"graded\":false,\"pair\":proposal.pair,\"suggestion\":proposal.suggestion}))"
+            }
+          }
+        ]
+      },
       "link": [
         "#coding/0",
         "See how the pair was chosen"
@@ -3003,241 +3037,1643 @@ const book = {
     "Calculate totals",
     "Find two records"
   ],
-  "chat": {
-    "file": "docs/research/chat-summary.json",
-    "dateUtc": "2026-12-15",
-    "environment": "Ubuntu 26.04.1 LTS under WSL2",
-    "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
-    "gpu": "NVIDIA GeForce RTX 3060",
-    "vramBytes": 12884901888,
-    "build": "b13171-linux-cuda",
-    "threads": 8,
-    "context": 4096,
-    "cache": "f16",
-    "cpuExperts": 0,
-    "method": "llama-server · writing v1",
-    "depth": 0,
-    "output": 128,
-    "repeats": 1,
-    "checkLevel": "deep",
-    "checks": [
-      "Chat follow-up",
-      "Follow instructions",
-      "Extract JSON",
-      "Call a tool",
-      "Calculate totals",
-      "Find two records"
-    ],
-    "files": [
-      {
-        "title": "Qwen3.5 4B",
-        "quant": "Q4_K_M",
-        "filename": "Qwen3.5-4B-Q4_K_M.gguf",
-        "bytes": 2740937888,
-        "modelSha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
-        "requestedLayers": 33,
-        "reportedLayers": 33,
-        "promptTokens": 45,
-        "runs": [
-          {
-            "atUtc": "2026-12-15T08:09:58.833Z",
-            "inputSha256": "033fca289ebf93ecb78361bb481fc30ef68bec2f786a3b259693e9f38e7c1af4",
-            "tokensPerSecond": 89.12887403563612,
-            "firstMs": 121,
-            "checkMs": 1582,
-            "outcomes": [
-              "pass",
-              "wordsOrFormat",
-              "pass",
-              "pass",
-              "wrongCount",
-              null
-            ],
-            "verdict": {
-              "grade": "cooked",
-              "reason": "failed",
-              "passed": 3,
-              "expected": 6
-            }
+  "chat": [
+    {
+      "file": "docs/research/windows-checks.json",
+      "dateUtc": "2026-12-15",
+      "gpu": "NVIDIA GeForce RTX 3060",
+      "environment": "Windows",
+      "build": "b13171-win-cuda",
+      "commit": "d7e495bea582f7b855838799089faee4fb3513c0",
+      "threads": 8,
+      "context": 4096,
+      "cache": "f16",
+      "output": 128,
+      "trials": [
+        {
+          "title": "Qwen3.5 4B",
+          "quant": "Q4_K_M",
+          "modelSha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+          "bytes": 2740937888,
+          "requestedLayers": 33,
+          "reportedLayers": 33,
+          "promptTokens": 45,
+          "atUtc": "2026-12-15T09:13:50.379Z",
+          "tokensPerSecond": 83.66546987713693,
+          "firstMs": 83,
+          "checkMs": 1590,
+          "outcomes": [
+            "pass",
+            "wordsOrFormat",
+            "pass",
+            "pass",
+            "wrongCount",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
           }
-        ]
+        },
+        {
+          "title": "Qwen3.5 9B",
+          "quant": "Q4_K_M",
+          "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+          "bytes": 5680522464,
+          "requestedLayers": 33,
+          "reportedLayers": 33,
+          "promptTokens": 45,
+          "atUtc": "2026-12-15T09:09:14.145Z",
+          "tokensPerSecond": 52.938349332247334,
+          "firstMs": 100,
+          "checkMs": 2356,
+          "outcomes": [
+            "pass",
+            "wordsOrFormat",
+            "pass",
+            "pass",
+            "wrongCount",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Qwen3.5 9B",
+          "quant": "Q5_K_M",
+          "modelSha256": "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c",
+          "bytes": 6577841376,
+          "requestedLayers": 33,
+          "reportedLayers": 33,
+          "promptTokens": 45,
+          "atUtc": "2026-12-15T09:14:03.427Z",
+          "tokensPerSecond": 46.63336481391451,
+          "firstMs": 107,
+          "checkMs": 2650,
+          "outcomes": [
+            "pass",
+            "wordsOrFormat",
+            "pass",
+            "pass",
+            "wrongCount",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Qwen2.5 Coder 7B",
+          "quant": "Q4_K_M",
+          "modelSha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+          "bytes": 4683074336,
+          "requestedLayers": 29,
+          "reportedLayers": 29,
+          "promptTokens": 62,
+          "atUtc": "2026-12-15T09:14:15.213Z",
+          "tokensPerSecond": 60.59128506482075,
+          "firstMs": 54,
+          "checkMs": 1320,
+          "outcomes": [
+            "pass",
+            "pass",
+            "invalidObject",
+            "toolCallCount",
+            null,
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 2,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Gemma 4 E4B",
+          "quant": "Q4_K_M",
+          "modelSha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+          "bytes": 4977171584,
+          "requestedLayers": 43,
+          "reportedLayers": 43,
+          "promptTokens": 43,
+          "atUtc": "2026-12-15T09:13:42.113Z",
+          "tokensPerSecond": 71.00652589110395,
+          "firstMs": 193,
+          "checkMs": 1470,
+          "outcomes": [
+            "pass",
+            "pass",
+            "invalidObject",
+            "pass",
+            "invalidObject",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
+          }
+        }
+      ]
+    },
+    {
+      "file": "docs/research/chat-summary.json",
+      "dateUtc": "2026-12-15",
+      "gpu": "NVIDIA GeForce RTX 3060",
+      "environment": "Ubuntu 26.04.1 LTS under WSL2",
+      "build": "b13171-linux-cuda",
+      "threads": 8,
+      "context": 4096,
+      "cache": "f16",
+      "output": 128,
+      "trials": [
+        {
+          "title": "Qwen3.5 4B",
+          "quant": "Q4_K_M",
+          "modelSha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+          "bytes": 2740937888,
+          "requestedLayers": 33,
+          "reportedLayers": 33,
+          "promptTokens": 45,
+          "atUtc": "2026-12-15T08:09:58.833Z",
+          "tokensPerSecond": 89.12887403563612,
+          "firstMs": 121,
+          "checkMs": 1582,
+          "outcomes": [
+            "pass",
+            "wordsOrFormat",
+            "pass",
+            "pass",
+            "wrongCount",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Qwen3.5 9B",
+          "quant": "Q4_K_M",
+          "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+          "bytes": 5680522464,
+          "requestedLayers": 33,
+          "reportedLayers": 33,
+          "promptTokens": 45,
+          "atUtc": "2026-12-15T07:55:59.752Z",
+          "tokensPerSecond": 54.91357597639149,
+          "firstMs": 177,
+          "checkMs": 2393,
+          "outcomes": [
+            "pass",
+            "wordsOrFormat",
+            "pass",
+            "pass",
+            "wrongCount",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Qwen3.5 9B",
+          "quant": "Q4_K_M",
+          "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+          "bytes": 5680522464,
+          "requestedLayers": 33,
+          "reportedLayers": 33,
+          "promptTokens": 45,
+          "atUtc": "2026-12-15T08:06:38.481Z",
+          "tokensPerSecond": 54.69274520114225,
+          "firstMs": 175,
+          "checkMs": 2455,
+          "outcomes": [
+            "pass",
+            "wordsOrFormat",
+            "pass",
+            "pass",
+            "wrongCount",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Qwen3.5 9B",
+          "quant": "Q5_K_M",
+          "modelSha256": "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c",
+          "bytes": 6577841376,
+          "requestedLayers": 33,
+          "reportedLayers": 33,
+          "promptTokens": 45,
+          "atUtc": "2026-12-15T08:14:10.117Z",
+          "tokensPerSecond": 48.680565031868525,
+          "firstMs": 162,
+          "checkMs": 2654,
+          "outcomes": [
+            "pass",
+            "wordsOrFormat",
+            "pass",
+            "pass",
+            "wrongCount",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Qwen2.5 Coder 7B",
+          "quant": "Q4_K_M",
+          "modelSha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+          "bytes": 4683074336,
+          "requestedLayers": 29,
+          "reportedLayers": 29,
+          "promptTokens": 62,
+          "atUtc": "2026-12-15T08:00:21.277Z",
+          "tokensPerSecond": 62.812082077091695,
+          "firstMs": 95,
+          "checkMs": 1277,
+          "outcomes": [
+            "pass",
+            "pass",
+            "invalidObject",
+            "toolCallCount",
+            null,
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 2,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Qwen2.5 Coder 7B",
+          "quant": "Q4_K_M",
+          "modelSha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+          "bytes": 4683074336,
+          "requestedLayers": 29,
+          "reportedLayers": 29,
+          "promptTokens": 62,
+          "atUtc": "2026-12-15T08:07:34.884Z",
+          "tokensPerSecond": 63.20461324002276,
+          "firstMs": 67,
+          "checkMs": 1265,
+          "outcomes": [
+            "pass",
+            "pass",
+            "invalidObject",
+            "toolCallCount",
+            null,
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 2,
+            "expected": 6
+          }
+        },
+        {
+          "title": "Gemma 4 E4B",
+          "quant": "Q4_K_M",
+          "modelSha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+          "bytes": 4977171584,
+          "requestedLayers": 43,
+          "reportedLayers": 43,
+          "promptTokens": 43,
+          "atUtc": "2026-12-15T08:18:01.884Z",
+          "tokensPerSecond": 74.06888989980287,
+          "firstMs": 334,
+          "checkMs": 1399,
+          "outcomes": [
+            "pass",
+            "pass",
+            "invalidObject",
+            "pass",
+            "invalidObject",
+            null
+          ],
+          "verdict": {
+            "grade": "cooked",
+            "reason": "failed",
+            "passed": 3,
+            "expected": 6
+          }
+        }
+      ]
+    }
+  ],
+  "paired": [
+    {
+      "recipe": "coding/compare.example.json",
+      "file": "docs/research/paired-summary.json",
+      "dateUtc": "2026-12-15",
+      "clients": {
+        "opencode": "1.19.6",
+        "aider": "0.86.2",
+        "node": "24.24.0",
+        "python": "3.12.16"
       },
-      {
-        "title": "Qwen3.5 9B",
-        "quant": "Q4_K_M",
-        "filename": "Qwen3.5-9B-Q4_K_M.gguf",
-        "bytes": 5680522464,
-        "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
-        "requestedLayers": 33,
-        "reportedLayers": 33,
-        "promptTokens": 45,
-        "runs": [
-          {
-            "atUtc": "2026-12-15T07:55:59.752Z",
-            "inputSha256": "ffe1eb6c1650cf009828929a696096b0ade32011620535adfc46e1bc12762b02",
-            "tokensPerSecond": 54.91357597639149,
-            "firstMs": 177,
-            "checkMs": 2393,
-            "outcomes": [
-              "pass",
-              "wordsOrFormat",
-              "pass",
-              "pass",
-              "wrongCount",
-              null
-            ],
-            "verdict": {
-              "grade": "cooked",
-              "reason": "failed",
-              "passed": 3,
-              "expected": 6
-            }
-          },
-          {
-            "atUtc": "2026-12-15T08:06:38.481Z",
-            "inputSha256": "a71faef8b11c7588397854300cbcd5ee85978f5387a6ffed85bb271d9f5806f8",
-            "tokensPerSecond": 54.69274520114225,
-            "firstMs": 175,
-            "checkMs": 2455,
-            "outcomes": [
-              "pass",
-              "wordsOrFormat",
-              "pass",
-              "pass",
-              "wrongCount",
-              null
-            ],
-            "verdict": {
-              "grade": "cooked",
-              "reason": "failed",
-              "passed": 3,
-              "expected": 6
-            }
-          }
-        ]
+      "models": [
+        {
+          "id": "q35-9",
+          "title": "Qwen3.5 9B",
+          "quant": "Q4_K_M",
+          "gpuLayers": 33,
+          "cpuExpertLayers": 0,
+          "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+          "sha256": [
+            "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+          ]
+        },
+        {
+          "id": "q25-coder",
+          "title": "Qwen2.5 Coder 7B",
+          "quant": "Q4_K_M",
+          "gpuLayers": 29,
+          "cpuExpertLayers": 0,
+          "revision": "1f629da0c8bed16b9e50cee91c70693650e66c35",
+          "sha256": [
+            "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6"
+          ]
+        },
+        {
+          "id": "q4-35",
+          "title": "Qwen4 35B A3B",
+          "quant": "IQ3_XXS",
+          "gpuLayers": 42,
+          "cpuExpertLayers": 29,
+          "revision": "5ad37d0645bfce69cab202c1077fad1243e25bed",
+          "sha256": [
+            "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033",
+            "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "id": "intervals",
+          "public": 3,
+          "heldOut": 5,
+          "sha256": "26751afaa64178b264018c32c79bb50a84a4cb25672b394d6c495790a8bdc486"
+        },
+        {
+          "id": "lru",
+          "public": 3,
+          "heldOut": 6,
+          "sha256": "97aa9ea6d3005557ec7380740436965b0487b5bf089d52f8781348acabad88bd"
+        },
+        {
+          "id": "pages",
+          "public": 3,
+          "heldOut": 7,
+          "sha256": "7a9bdd3640385d9c89376c6bcba6c91bda0c936911a553b354e676b111e1688a"
+        },
+        {
+          "id": "pool",
+          "public": 3,
+          "heldOut": 6,
+          "sha256": "25722e4088519258a970f3ee4aac880972de77cdb3ddcc474d7a3d80973eef48"
+        },
+        {
+          "id": "csv",
+          "public": 3,
+          "heldOut": 6,
+          "sha256": "2a7a673a4a72f54c90ec5233688f4706a10550c3ca3be23c85aa450014cd44da"
+        }
+      ],
+      "policy": {
+        "rounds": 2,
+        "temperature": 0,
+        "seed": 42,
+        "maxCalls": 8,
+        "maxGeneratedTokens": 2048,
+        "maxSeconds": 180
       },
-      {
-        "title": "Qwen3.5 9B",
-        "quant": "Q5_K_M",
-        "filename": "Qwen3.5-9B-Q5_K_M.gguf",
-        "bytes": 6577841376,
-        "modelSha256": "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c",
-        "requestedLayers": 33,
-        "reportedLayers": 33,
-        "promptTokens": 45,
-        "runs": [
-          {
-            "atUtc": "2026-12-15T08:14:10.117Z",
-            "inputSha256": "d5c1b31ef7b84ea1709861f7e7f0d5a4c335a18cc9a7a9bb403e9b326f330c62",
-            "tokensPerSecond": 48.680565031868525,
-            "firstMs": 162,
-            "checkMs": 2654,
-            "outcomes": [
-              "pass",
-              "wordsOrFormat",
-              "pass",
-              "pass",
-              "wrongCount",
-              null
+      "results": [
+        {
+          "model": "q35-9",
+          "client": "opencode",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                5,
+                12358
+              ],
+              [
+                "changed",
+                3,
+                5,
+                12470
+              ]
             ],
-            "verdict": {
-              "grade": "cooked",
-              "reason": "failed",
-              "passed": 3,
-              "expected": 6
-            }
+            "lru": [
+              [
+                "changed",
+                3,
+                5,
+                38737
+              ],
+              [
+                "changed",
+                3,
+                5,
+                38576
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                3,
+                3,
+                41865
+              ],
+              [
+                "changed",
+                3,
+                3,
+                41809
+              ]
+            ],
+            "pool": [
+              [
+                "tokenLimit",
+                0,
+                0,
+                46214
+              ],
+              [
+                "tokenLimit",
+                0,
+                0,
+                45943
+              ]
+            ],
+            "csv": [
+              [
+                "tokenLimit",
+                0,
+                0,
+                45317
+              ],
+              [
+                "tokenLimit",
+                0,
+                0,
+                45505
+              ]
+            ]
           }
-        ]
+        },
+        {
+          "model": "q35-9",
+          "client": "aider",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                3,
+                9245
+              ],
+              [
+                "changed",
+                3,
+                3,
+                8714
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                2,
+                2,
+                11492
+              ],
+              [
+                "changed",
+                2,
+                2,
+                11460
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                3,
+                6,
+                12968
+              ],
+              [
+                "changed",
+                2,
+                5,
+                15735
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                3,
+                4,
+                14344
+              ],
+              [
+                "changed",
+                3,
+                4,
+                14005
+              ]
+            ],
+            "csv": [
+              [
+                "changed",
+                1,
+                3,
+                41831
+              ],
+              [
+                "changed",
+                1,
+                3,
+                41649
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q25-coder",
+          "client": "opencode",
+          "attempts": {
+            "intervals": [
+              [
+                "unchanged",
+                1,
+                1,
+                9046
+              ],
+              [
+                "unchanged",
+                1,
+                1,
+                8967
+              ]
+            ],
+            "lru": [
+              [
+                "unchanged",
+                2,
+                3,
+                8110
+              ],
+              [
+                "unchanged",
+                2,
+                3,
+                8162
+              ]
+            ],
+            "pages": [
+              [
+                "unchanged",
+                1,
+                2,
+                8004
+              ],
+              [
+                "unchanged",
+                1,
+                2,
+                8011
+              ]
+            ],
+            "pool": [
+              [
+                "unchanged",
+                1,
+                3,
+                9916
+              ],
+              [
+                "unchanged",
+                1,
+                3,
+                10046
+              ]
+            ],
+            "csv": [
+              [
+                "unchanged",
+                1,
+                2,
+                4238
+              ],
+              [
+                "unchanged",
+                1,
+                2,
+                4226
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q25-coder",
+          "client": "aider",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                4,
+                5500
+              ],
+              [
+                "changed",
+                3,
+                4,
+                5562
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                3,
+                5,
+                7721
+              ],
+              [
+                "changed",
+                3,
+                5,
+                7822
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                3,
+                4,
+                8721
+              ],
+              [
+                "changed",
+                3,
+                4,
+                8648
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                1,
+                1,
+                7221
+              ],
+              [
+                "changed",
+                1,
+                1,
+                7124
+              ]
+            ],
+            "csv": [
+              [
+                "changed",
+                1,
+                1,
+                8390
+              ],
+              [
+                "changed",
+                1,
+                1,
+                8555
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q4-35",
+          "client": "opencode",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                5,
+                26205
+              ],
+              [
+                "changed",
+                3,
+                5,
+                22106
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                3,
+                6,
+                26663
+              ],
+              [
+                "changed",
+                3,
+                6,
+                26102
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                3,
+                7,
+                27994
+              ],
+              [
+                "changed",
+                3,
+                7,
+                27605
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                2,
+                3,
+                30566
+              ],
+              [
+                "changed",
+                2,
+                3,
+                30180
+              ]
+            ],
+            "csv": [
+              [
+                "changed",
+                3,
+                3,
+                36250
+              ],
+              [
+                "changed",
+                3,
+                3,
+                34923
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q4-35",
+          "client": "aider",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                5,
+                10652
+              ],
+              [
+                "changed",
+                3,
+                5,
+                9419
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                3,
+                6,
+                19552
+              ],
+              [
+                "changed",
+                3,
+                6,
+                19149
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                3,
+                6,
+                16307
+              ],
+              [
+                "changed",
+                3,
+                6,
+                16181
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                2,
+                5,
+                14733
+              ],
+              [
+                "changed",
+                2,
+                5,
+                15242
+              ]
+            ],
+            "csv": [
+              [
+                "changed",
+                2,
+                2,
+                20325
+              ],
+              [
+                "changed",
+                2,
+                2,
+                25359
+              ]
+            ]
+          }
+        }
+      ],
+      "windows": true,
+      "revision": "ad04853d93ce7fe0b7ed6972bc6bec9c057987dd",
+      "hardware": {
+        "environment": "Windows x86_64 + WSL2",
+        "gpu": "NVIDIA GeForce RTX 3060",
+        "driver": "621.24"
       },
-      {
-        "title": "Qwen2.5 Coder 7B",
-        "quant": "Q4_K_M",
-        "filename": "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
-        "bytes": 4683074336,
-        "modelSha256": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
-        "requestedLayers": 29,
-        "reportedLayers": 29,
-        "promptTokens": 62,
-        "runs": [
-          {
-            "atUtc": "2026-12-15T08:00:21.277Z",
-            "inputSha256": "77ebe48e0a4bbf134793d0af46983ba1ba84008a8d8d9631a833736b26265318",
-            "tokensPerSecond": 62.812082077091695,
-            "firstMs": 95,
-            "checkMs": 1277,
-            "outcomes": [
-              "pass",
-              "pass",
-              "invalidObject",
-              "toolCallCount",
-              null,
-              null
-            ],
-            "verdict": {
-              "grade": "cooked",
-              "reason": "failed",
-              "passed": 2,
-              "expected": 6
-            }
-          },
-          {
-            "atUtc": "2026-12-15T08:07:34.884Z",
-            "inputSha256": "d6609b36f26c04d2fe9f94ec9775805d294b88f409429514750c9a0c5d845f18",
-            "tokensPerSecond": 63.20461324002276,
-            "firstMs": 67,
-            "checkMs": 1265,
-            "outcomes": [
-              "pass",
-              "pass",
-              "invalidObject",
-              "toolCallCount",
-              null,
-              null
-            ],
-            "verdict": {
-              "grade": "cooked",
-              "reason": "failed",
-              "passed": 2,
-              "expected": 6
-            }
-          }
-        ]
-      },
-      {
-        "title": "Gemma 4 E4B",
-        "quant": "Q4_K_M",
-        "filename": "gemma-4-E4B-it-Q4_K_M.gguf",
-        "bytes": 4977171584,
-        "modelSha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
-        "requestedLayers": 43,
-        "reportedLayers": 43,
-        "promptTokens": 43,
-        "runs": [
-          {
-            "atUtc": "2026-12-15T08:18:01.884Z",
-            "inputSha256": "f5267087173fd27302ac5259f84ef56f9ce5f3437a48587fd0985087e3a762e5",
-            "tokensPerSecond": 74.06888989980287,
-            "firstMs": 334,
-            "checkMs": 1399,
-            "outcomes": [
-              "pass",
-              "pass",
-              "invalidObject",
-              "pass",
-              "invalidObject",
-              null
-            ],
-            "verdict": {
-              "grade": "cooked",
-              "reason": "failed",
-              "passed": 3,
-              "expected": 6
-            }
-          }
-        ]
+      "runtime": {
+        "build": "b13171-win-cuda",
+        "cuda": "12.4",
+        "context": 16384,
+        "threads": 8,
+        "cache": "q8_0",
+        "workingSetMiB": 11264
       }
-    ]
-  },
+    },
+    {
+      "recipe": "coding/variants.example.json",
+      "file": "docs/research/linux-summary.json",
+      "dateUtc": "2026-12-15",
+      "clients": {
+        "opencode": "1.19.6",
+        "aider": "0.86.2",
+        "node": "24.24.0",
+        "python": "3.12.16"
+      },
+      "models": [
+        {
+          "id": "q35-9",
+          "title": "Qwen3.5 9B",
+          "quant": "Q4_K_M",
+          "gpuLayers": 33,
+          "cpuExpertLayers": 0,
+          "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+          "sha256": [
+            "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+          ]
+        },
+        {
+          "id": "q35-4",
+          "title": "Qwen3.5 4B",
+          "quant": "Q4_K_M",
+          "gpuLayers": 33,
+          "cpuExpertLayers": 0,
+          "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+          "sha256": [
+            "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+          ]
+        },
+        {
+          "id": "q35-9-q5_k_m",
+          "title": "Qwen3.5 9B",
+          "quant": "Q5_K_M",
+          "gpuLayers": 33,
+          "cpuExpertLayers": 0,
+          "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+          "sha256": [
+            "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c"
+          ]
+        },
+        {
+          "id": "gemma4-e4",
+          "title": "Gemma 4 E4B",
+          "quant": "Q4_K_M",
+          "gpuLayers": 43,
+          "cpuExpertLayers": 0,
+          "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+          "sha256": [
+            "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "id": "intervals",
+          "public": 3,
+          "heldOut": 5,
+          "sha256": "26751afaa64178b264018c32c79bb50a84a4cb25672b394d6c495790a8bdc486"
+        },
+        {
+          "id": "lru",
+          "public": 3,
+          "heldOut": 6,
+          "sha256": "97aa9ea6d3005557ec7380740436965b0487b5bf089d52f8781348acabad88bd"
+        },
+        {
+          "id": "pages",
+          "public": 3,
+          "heldOut": 7,
+          "sha256": "7a9bdd3640385d9c89376c6bcba6c91bda0c936911a553b354e676b111e1688a"
+        },
+        {
+          "id": "pool",
+          "public": 3,
+          "heldOut": 6,
+          "sha256": "25722e4088519258a970f3ee4aac880972de77cdb3ddcc474d7a3d80973eef48"
+        },
+        {
+          "id": "csv",
+          "public": 3,
+          "heldOut": 6,
+          "sha256": "2a7a673a4a72f54c90ec5233688f4706a10550c3ca3be23c85aa450014cd44da"
+        }
+      ],
+      "policy": {
+        "rounds": 2,
+        "temperature": 0,
+        "seed": 42,
+        "maxCalls": 8,
+        "maxGeneratedTokens": 2048,
+        "maxSeconds": 180
+      },
+      "results": [
+        {
+          "model": "q35-9",
+          "client": "opencode",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                5,
+                12324
+              ],
+              [
+                "changed",
+                3,
+                5,
+                12189
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                3,
+                5,
+                37557
+              ],
+              [
+                "changed",
+                3,
+                5,
+                37522
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                3,
+                3,
+                40596
+              ],
+              [
+                "changed",
+                3,
+                3,
+                40692
+              ]
+            ],
+            "pool": [
+              [
+                "budget",
+                null,
+                null,
+                44459
+              ],
+              [
+                "budget",
+                null,
+                null,
+                44526
+              ]
+            ],
+            "csv": [
+              [
+                "budget",
+                null,
+                null,
+                43598
+              ],
+              [
+                "budget",
+                null,
+                null,
+                43543
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q35-9",
+          "client": "aider",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                3,
+                8598
+              ],
+              [
+                "changed",
+                3,
+                3,
+                8454
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                2,
+                2,
+                11108
+              ],
+              [
+                "changed",
+                2,
+                2,
+                11180
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                2,
+                5,
+                16042
+              ],
+              [
+                "changed",
+                2,
+                5,
+                15263
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                3,
+                4,
+                15022
+              ],
+              [
+                "changed",
+                3,
+                4,
+                13613
+              ]
+            ],
+            "csv": [
+              [
+                "changed",
+                1,
+                3,
+                40248
+              ],
+              [
+                "changed",
+                1,
+                3,
+                40398
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q35-4",
+          "client": "opencode",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                4,
+                7919
+              ],
+              [
+                "changed",
+                3,
+                4,
+                8121
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                1,
+                0,
+                10015
+              ],
+              [
+                "changed",
+                1,
+                0,
+                10077
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                2,
+                4,
+                9809
+              ],
+              [
+                "changed",
+                2,
+                4,
+                9612
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                2,
+                2,
+                21300
+              ],
+              [
+                "changed",
+                2,
+                2,
+                21321
+              ]
+            ],
+            "csv": [
+              [
+                "changed",
+                0,
+                2,
+                24819
+              ],
+              [
+                "changed",
+                0,
+                2,
+                24951
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q35-4",
+          "client": "aider",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                0,
+                1,
+                5173
+              ],
+              [
+                "changed",
+                0,
+                1,
+                5639
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                1,
+                5,
+                10980
+              ],
+              [
+                "changed",
+                1,
+                5,
+                11178
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                2,
+                5,
+                10931
+              ],
+              [
+                "changed",
+                2,
+                4,
+                7024
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                0,
+                0,
+                7246
+              ],
+              [
+                "changed",
+                0,
+                0,
+                7185
+              ]
+            ],
+            "csv": [
+              [
+                "changed",
+                1,
+                1,
+                10809
+              ],
+              [
+                "changed",
+                1,
+                1,
+                10369
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q35-9-q5_k_m",
+          "client": "opencode",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                4,
+                13102
+              ],
+              [
+                "changed",
+                3,
+                4,
+                12799
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                2,
+                2,
+                21729
+              ],
+              [
+                "changed",
+                2,
+                2,
+                21867
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                3,
+                6,
+                26083
+              ],
+              [
+                "changed",
+                3,
+                6,
+                26330
+              ]
+            ],
+            "pool": [
+              [
+                "budget",
+                null,
+                null,
+                48946
+              ],
+              [
+                "budget",
+                null,
+                null,
+                48987
+              ]
+            ],
+            "csv": [
+              [
+                "budget",
+                null,
+                null,
+                48469
+              ],
+              [
+                "budget",
+                null,
+                null,
+                48432
+              ]
+            ]
+          }
+        },
+        {
+          "model": "q35-9-q5_k_m",
+          "client": "aider",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                3,
+                7936
+              ],
+              [
+                "changed",
+                3,
+                3,
+                7919
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                3,
+                5,
+                12862
+              ],
+              [
+                "changed",
+                3,
+                5,
+                12840
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                2,
+                5,
+                17897
+              ],
+              [
+                "changed",
+                2,
+                5,
+                17947
+              ]
+            ],
+            "pool": [
+              [
+                "truncated",
+                null,
+                null,
+                46648
+              ],
+              [
+                "truncated",
+                null,
+                null,
+                46870
+              ]
+            ],
+            "csv": [
+              [
+                "truncated",
+                null,
+                null,
+                47072
+              ],
+              [
+                "truncated",
+                null,
+                null,
+                46721
+              ]
+            ]
+          }
+        },
+        {
+          "model": "gemma4-e4",
+          "client": "opencode",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                2,
+                8164
+              ],
+              [
+                "changed",
+                3,
+                2,
+                8179
+              ]
+            ],
+            "lru": [
+              [
+                "syntaxError",
+                null,
+                null,
+                10594
+              ],
+              [
+                "syntaxError",
+                null,
+                null,
+                10644
+              ]
+            ],
+            "pages": [
+              [
+                "unchanged",
+                1,
+                2,
+                3161
+              ],
+              [
+                "unchanged",
+                1,
+                2,
+                3024
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                3,
+                4,
+                9904
+              ],
+              [
+                "changed",
+                3,
+                4,
+                10000
+              ]
+            ],
+            "csv": [
+              [
+                "changed",
+                2,
+                3,
+                13415
+              ],
+              [
+                "changed",
+                2,
+                3,
+                13287
+              ]
+            ]
+          }
+        },
+        {
+          "model": "gemma4-e4",
+          "client": "aider",
+          "attempts": {
+            "intervals": [
+              [
+                "changed",
+                3,
+                5,
+                13051
+              ],
+              [
+                "changed",
+                3,
+                5,
+                12058
+              ]
+            ],
+            "lru": [
+              [
+                "changed",
+                3,
+                6,
+                11513
+              ],
+              [
+                "changed",
+                3,
+                6,
+                11513
+              ]
+            ],
+            "pages": [
+              [
+                "changed",
+                3,
+                6,
+                10206
+              ],
+              [
+                "changed",
+                3,
+                6,
+                10206
+              ]
+            ],
+            "pool": [
+              [
+                "changed",
+                2,
+                2,
+                8598
+              ],
+              [
+                "changed",
+                2,
+                2,
+                8524
+              ]
+            ],
+            "csv": [
+              [
+                "budget",
+                null,
+                null,
+                33584
+              ],
+              [
+                "budget",
+                null,
+                null,
+                33217
+              ]
+            ]
+          }
+        }
+      ],
+      "windows": false,
+      "revision": "4d2c145e3d102ba5d25c30d63cd7e01c434b4129",
+      "hardware": {
+        "environment": "Ubuntu 26.04.1 LTS x86_64 under WSL2",
+        "gpu": "NVIDIA GeForce RTX 3060",
+        "driver": "621.24"
+      },
+      "runtime": {
+        "build": "b13171-linux-cuda",
+        "cuda": "12.8",
+        "context": 16384,
+        "threads": 8,
+        "cache": "q8_0",
+        "workingSetMiB": null
+      }
+    }
+  ],
   "moe": {
     "title": "Qwen4 35B A3B",
     "quant": "IQ3_XXS",
@@ -4090,591 +5526,6 @@ const book = {
       }
     ],
     "engine": "llama.cpp b13171 · CUDA 12.4"
-  },
-  "paired": {
-    "file": "docs/research/paired-summary.json",
-    "dateUtc": "2026-12-15",
-    "gauge": {
-      "revision": "ad04853d93ce7fe0b7ed6972bc6bec9c057987dd",
-      "windowsExeSha256": "589e329f6e9ca04d4f9f22ec1dbc4eb22b716dc0330ae5935ed7c4a680f48a7c",
-      "protocolSha256": "4b93fc1180829847a72a12b0470c07757c8a8229a7063aad1e928fb9e77b73ad",
-      "bootstrapSha256": "c44597d32f17c0d845555c2aa25a30d346dcf0d6aff1b0430aca4b55cbc7717c"
-    },
-    "hardware": {
-      "environment": "Windows x86_64 + WSL2",
-      "cpu": "AMD Ryzen 7 7700X3D",
-      "usableRamGiB": 31.1,
-      "gpu": "NVIDIA GeForce RTX 3060",
-      "vramGiB": 12,
-      "driver": "621.24",
-      "foregroundCategory": "browser"
-    },
-    "runtime": {
-      "build": "b13171-win-cuda",
-      "cuda": "12.4",
-      "llamaArchiveSha256": "eeb76673d161f9711eccc069628d922ed2e21447f9204908a8b51c48bf07207b",
-      "cudaRuntimeArchiveSha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
-      "device": "CUDA0",
-      "threads": 8,
-      "context": 16384,
-      "cache": "q8_0",
-      "slots": 1,
-      "reasoning": false,
-      "flashAttention": true,
-      "workingSetMiB": 11264
-    },
-    "clients": {
-      "opencode": "1.19.6",
-      "aider": "0.86.2",
-      "node": "24.24.0",
-      "python": "3.12.16"
-    },
-    "policy": {
-      "rounds": 2,
-      "temperature": 0,
-      "seed": 42,
-      "maxCalls": 8,
-      "maxGeneratedTokens": 2048,
-      "maxSeconds": 180
-    },
-    "models": [
-      {
-        "id": "q35-9",
-        "title": "Qwen3.5 9B",
-        "quant": "Q4_K_M",
-        "gpuLayers": 33,
-        "cpuExpertLayers": 0,
-        "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
-        "sha256": [
-          "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
-        ]
-      },
-      {
-        "id": "q25-coder",
-        "title": "Qwen2.5 Coder 7B",
-        "quant": "Q4_K_M",
-        "gpuLayers": 29,
-        "cpuExpertLayers": 0,
-        "revision": "1f629da0c8bed16b9e50cee91c70693650e66c35",
-        "sha256": [
-          "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6"
-        ]
-      },
-      {
-        "id": "q4-35",
-        "title": "Qwen4 35B A3B",
-        "quant": "IQ3_XXS",
-        "gpuLayers": 42,
-        "cpuExpertLayers": 29,
-        "revision": "5ad37d0645bfce69cab202c1077fad1243e25bed",
-        "sha256": [
-          "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033",
-          "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
-        ]
-      }
-    ],
-    "tasks": [
-      {
-        "id": "intervals",
-        "public": 3,
-        "heldOut": 5,
-        "sha256": "26751afaa64178b264018c32c79bb50a84a4cb25672b394d6c495790a8bdc486"
-      },
-      {
-        "id": "lru",
-        "public": 3,
-        "heldOut": 6,
-        "sha256": "97aa9ea6d3005557ec7380740436965b0487b5bf089d52f8781348acabad88bd"
-      },
-      {
-        "id": "pages",
-        "public": 3,
-        "heldOut": 7,
-        "sha256": "7a9bdd3640385d9c89376c6bcba6c91bda0c936911a553b354e676b111e1688a"
-      },
-      {
-        "id": "pool",
-        "public": 3,
-        "heldOut": 6,
-        "sha256": "25722e4088519258a970f3ee4aac880972de77cdb3ddcc474d7a3d80973eef48"
-      },
-      {
-        "id": "csv",
-        "public": 3,
-        "heldOut": 6,
-        "sha256": "2a7a673a4a72f54c90ec5233688f4706a10550c3ca3be23c85aa450014cd44da"
-      }
-    ],
-    "observations": {
-      "samples": 604,
-      "missed": 0,
-      "minAvailableRamBytes": 4686974976,
-      "peakDeviceVramBytes": 7638241280
-    },
-    "attemptFields": [
-      "submission",
-      "publicPassed",
-      "heldOutPassed",
-      "wallMs"
-    ],
-    "results": [
-      {
-        "model": "q35-9",
-        "client": "opencode",
-        "attempts": {
-          "intervals": [
-            [
-              "changed",
-              3,
-              5,
-              12358
-            ],
-            [
-              "changed",
-              3,
-              5,
-              12470
-            ]
-          ],
-          "lru": [
-            [
-              "changed",
-              3,
-              5,
-              38737
-            ],
-            [
-              "changed",
-              3,
-              5,
-              38576
-            ]
-          ],
-          "pages": [
-            [
-              "changed",
-              3,
-              3,
-              41865
-            ],
-            [
-              "changed",
-              3,
-              3,
-              41809
-            ]
-          ],
-          "pool": [
-            [
-              "tokenLimit",
-              0,
-              0,
-              46214
-            ],
-            [
-              "tokenLimit",
-              0,
-              0,
-              45943
-            ]
-          ],
-          "csv": [
-            [
-              "tokenLimit",
-              0,
-              0,
-              45317
-            ],
-            [
-              "tokenLimit",
-              0,
-              0,
-              45505
-            ]
-          ]
-        }
-      },
-      {
-        "model": "q35-9",
-        "client": "aider",
-        "attempts": {
-          "intervals": [
-            [
-              "changed",
-              3,
-              3,
-              9245
-            ],
-            [
-              "changed",
-              3,
-              3,
-              8714
-            ]
-          ],
-          "lru": [
-            [
-              "changed",
-              2,
-              2,
-              11492
-            ],
-            [
-              "changed",
-              2,
-              2,
-              11460
-            ]
-          ],
-          "pages": [
-            [
-              "changed",
-              3,
-              6,
-              12968
-            ],
-            [
-              "changed",
-              2,
-              5,
-              15735
-            ]
-          ],
-          "pool": [
-            [
-              "changed",
-              3,
-              4,
-              14344
-            ],
-            [
-              "changed",
-              3,
-              4,
-              14005
-            ]
-          ],
-          "csv": [
-            [
-              "changed",
-              1,
-              3,
-              41831
-            ],
-            [
-              "changed",
-              1,
-              3,
-              41649
-            ]
-          ]
-        }
-      },
-      {
-        "model": "q25-coder",
-        "client": "opencode",
-        "attempts": {
-          "intervals": [
-            [
-              "unchanged",
-              1,
-              1,
-              9046
-            ],
-            [
-              "unchanged",
-              1,
-              1,
-              8967
-            ]
-          ],
-          "lru": [
-            [
-              "unchanged",
-              2,
-              3,
-              8110
-            ],
-            [
-              "unchanged",
-              2,
-              3,
-              8162
-            ]
-          ],
-          "pages": [
-            [
-              "unchanged",
-              1,
-              2,
-              8004
-            ],
-            [
-              "unchanged",
-              1,
-              2,
-              8011
-            ]
-          ],
-          "pool": [
-            [
-              "unchanged",
-              1,
-              3,
-              9916
-            ],
-            [
-              "unchanged",
-              1,
-              3,
-              10046
-            ]
-          ],
-          "csv": [
-            [
-              "unchanged",
-              1,
-              2,
-              4238
-            ],
-            [
-              "unchanged",
-              1,
-              2,
-              4226
-            ]
-          ]
-        }
-      },
-      {
-        "model": "q25-coder",
-        "client": "aider",
-        "attempts": {
-          "intervals": [
-            [
-              "changed",
-              3,
-              4,
-              5500
-            ],
-            [
-              "changed",
-              3,
-              4,
-              5562
-            ]
-          ],
-          "lru": [
-            [
-              "changed",
-              3,
-              5,
-              7721
-            ],
-            [
-              "changed",
-              3,
-              5,
-              7822
-            ]
-          ],
-          "pages": [
-            [
-              "changed",
-              3,
-              4,
-              8721
-            ],
-            [
-              "changed",
-              3,
-              4,
-              8648
-            ]
-          ],
-          "pool": [
-            [
-              "changed",
-              1,
-              1,
-              7221
-            ],
-            [
-              "changed",
-              1,
-              1,
-              7124
-            ]
-          ],
-          "csv": [
-            [
-              "changed",
-              1,
-              1,
-              8390
-            ],
-            [
-              "changed",
-              1,
-              1,
-              8555
-            ]
-          ]
-        }
-      },
-      {
-        "model": "q4-35",
-        "client": "opencode",
-        "attempts": {
-          "intervals": [
-            [
-              "changed",
-              3,
-              5,
-              26205
-            ],
-            [
-              "changed",
-              3,
-              5,
-              22106
-            ]
-          ],
-          "lru": [
-            [
-              "changed",
-              3,
-              6,
-              26663
-            ],
-            [
-              "changed",
-              3,
-              6,
-              26102
-            ]
-          ],
-          "pages": [
-            [
-              "changed",
-              3,
-              7,
-              27994
-            ],
-            [
-              "changed",
-              3,
-              7,
-              27605
-            ]
-          ],
-          "pool": [
-            [
-              "changed",
-              2,
-              3,
-              30566
-            ],
-            [
-              "changed",
-              2,
-              3,
-              30180
-            ]
-          ],
-          "csv": [
-            [
-              "changed",
-              3,
-              3,
-              36250
-            ],
-            [
-              "changed",
-              3,
-              3,
-              34923
-            ]
-          ]
-        }
-      },
-      {
-        "model": "q4-35",
-        "client": "aider",
-        "attempts": {
-          "intervals": [
-            [
-              "changed",
-              3,
-              5,
-              10652
-            ],
-            [
-              "changed",
-              3,
-              5,
-              9419
-            ]
-          ],
-          "lru": [
-            [
-              "changed",
-              3,
-              6,
-              19552
-            ],
-            [
-              "changed",
-              3,
-              6,
-              19149
-            ]
-          ],
-          "pages": [
-            [
-              "changed",
-              3,
-              6,
-              16307
-            ],
-            [
-              "changed",
-              3,
-              6,
-              16181
-            ]
-          ],
-          "pool": [
-            [
-              "changed",
-              2,
-              5,
-              14733
-            ],
-            [
-              "changed",
-              2,
-              5,
-              15242
-            ]
-          ],
-          "csv": [
-            [
-              "changed",
-              2,
-              2,
-              20325
-            ],
-            [
-              "changed",
-              2,
-              2,
-              25359
-            ]
-          ]
-        }
-      }
-    ]
   }
 }
 const icons = {
@@ -4892,11 +5743,12 @@ function retests(names) {
   }
 }
 
-// This study and the Windows speed recording have different runtimes.
 // A null in the public export is an unasked question, never a failed answer.
 function chatTrials(data) {
-  const trials = data.files.flatMap(file => file.runs.map(run => ({file, run})))
-  const selected = trials.findLastIndex(({file}) => file.modelSha256 === book.variants[0].sha256)
+  const {trials} = data
+  const [q4,q5] = book.variants.slice(0,2).map(v => trials.findLast(run => run.modelSha256 === v.sha256))
+  const test = data.commit ? 'test/windows-checks.test.mjs' : 'test/chat-summary.test.mjs'
+  const findings = data.commit ? 'docs/research/windows-checks.md' : 'docs/research/chat-results.md'
   const reasons = {
     wordsOrFormat: 'Expected “tea/water”.',
     wrongCount: 'Expected 10 full packs and 5 loose cards.',
@@ -4906,32 +5758,37 @@ function chatTrials(data) {
   const outcome = code => code === null ? 'Skipped' : code === 'pass' ? 'Passed'
     : '<strong class="fault">Failed</strong> · '+esc(reasons[code])
   return {
-    id: 'trials', label: 'Deep trials', title: 'Which answers failed in a real test?',
-    intro: 'The walkthrough uses a synthetic result. These seven Deep tests ran on five files. Compare the two Qwen3.5 9B formats. Did the larger file fix a miss?',
-    source: 'Measured · '+date(data.dateUtc)+' UTC · '+data.gpu+' · WSL2',
-    controls: select('trial','Trial',trials.map(({file,run}) =>
-      file.title+' '+file.quant+' · '+run.atUtc.slice(11,19)),selected),
+    label: data.commit ? 'Windows · Installed CLI' : 'Linux under WSL2',
+    source: 'Measured · '+date(data.dateUtc)+' UTC · '+data.gpu+' · '+trials.length+' trials',
+    controls: select('trial','Trial',trials.map(run => {
+      const repeated = trials.some(other => other !== run && other.modelSha256 === run.modelSha256)
+      return run.title+' '+run.quant+(repeated ? ' · '+run.atUtc.slice(11,16) : '')
+    }),trials.indexOf(q4)),
     render({trial}) {
-      const {file,run} = trials[trial]
+      const run = trials[trial]
       const {grade, passed, expected} = run.verdict
       const attempted = run.outcomes.filter(code => code !== null).length
+      const lesson = run === q5 || run.modelSha256 === q4.modelSha256
+        ? `${q5.quant} adds ${size(q5.bytes-q4.bytes)} over ${q4.quant}. Both 9B files missed the same instruction and gave the wrong count.`
+        : run.outcomes[4] === 'invalidObject' ? 'The totals reply failed the JSON check. We cannot tell whether the arithmetic was right.'
+        : run.outcomes[4] === null ? 'The second miss stopped the test before it could ask for totals.'
+        : 'This file wrote fastest in this study. It missed the same two checks as both 9B files.'
       return metric(grade[0].toUpperCase()+grade.slice(1),
-        `${file.title} · ${file.quant} · ${size(file.bytes)} · ${run.atUtc.slice(11,19)} UTC`) +
+        `${run.title} · ${run.quant} · ${size(run.bytes)} · ${run.atUtc.slice(11,19)} UTC`) +
         `<p>Writing reached ${num(run.tokensPerSecond,1)} tokens/s. First output took ${num(run.firstMs)} ms. The answer checks then took ${num(run.checkMs/1000,3)} s.</p>
         <table class="attempts"><caption>${passed} of ${attempted} attempted checks passed · ${expected-attempted} skipped</caption>
         <thead><tr><th scope="col">Deep check</th><th scope="col">Outcome</th></tr></thead>
-        <tbody>${data.checks.map((name,i) => `<tr><th scope="row">${esc(name)}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
+        <tbody>${book.questions.map((name,i) => `<tr><th scope="row">${esc(name)}</th><td>${outcome(run.outcomes[i])}</td></tr>`).join('')}</tbody></table>
+        <p>${esc(lesson)}</p>
         <details><summary>Measured setup and file</summary>
-          <p>${esc(data.environment)} · ${esc(data.build)} · ${data.threads} threads · ${num(data.context)} tokens of context · ${esc(data.cache.toUpperCase())} cache. The loader confirmed ${file.reportedLayers} of ${file.requestedLayers} requested GPU layers.</p>
-          <p>The writing sample used ${file.promptTokens} prompt tokens and ${data.output} output tokens. The timestamp marks the end of writing. Background load is unknown.</p>
-          <p>Model SHA-256</p><pre>${esc(file.modelSha256)}</pre>
-          <p>Check the table from the repository root. The public data contains outcomes only, so this cannot regrade replies.</p><pre>node --test test/chat-summary.test.mjs</pre>
+          <p>${esc(data.environment)}${data.commit ? ' · Installed MSVC CLI '+esc(data.commit.slice(0,7)) : ''} · ${esc(data.build)} · ${data.threads} threads · ${num(data.context)} tokens of context · ${esc(data.cache.toUpperCase())} cache. The loader confirmed ${run.reportedLayers} of ${run.requestedLayers} requested GPU layers.</p>
+          <p>The writing sample used ${run.promptTokens} prompt tokens and ${data.output} output tokens. The timestamp marks the end of writing. Background load is unknown.</p>
+          <p>${link(book.catalogFile,'Catalog file size')} matched by SHA-256</p><pre>${esc(run.modelSha256)}</pre>
+          <p>Check the table from the repository root. The export omits replies, so this cannot regrade them.</p><pre>node --test ${test}</pre>
         </details>`
     },
-    takeaway: 'Deep requires six passes. Every run stopped after two misses. None reached “Find two records”, so retrieval remains untested. The Windows replay is a separate speed test.',
-    refs: '<a href="#test/16">Stopping rule</a> · <a href="#concepts/replay">Windows replay</a> · ' +
-      link(data.file,'Public measurements')+' · '+link('docs/research/chat-results.md','Findings')+' · '+
-      link('test/chat-summary.test.mjs','Validation code'),
+    refs: '<a href="#test/16">Stopping rule</a> · <a href="#concepts/quant">Weight formats</a> · ' +
+      link(data.file,'Public measurements')+' · '+link(findings,'Findings')+' · '+link(test,'Validation code'),
   }
 }
 
@@ -4939,7 +5796,10 @@ function repairs(data) {
   const clients = {opencode: 'OpenCode', aider: 'Aider'}
   const names = {intervals:'Merge intervals', lru:'Expire cache entries', pages:'Sync pages',
     pool:'Cancel queued work', csv:'Parse streamed CSV'}
-  const { policy, runtime, hardware, models, tasks } = data
+  const { policy, runtime, hardware, models, tasks, windows } = data
+  const settings = windows
+    ? `A browser was open. The ${runtime.workingSetMiB/1024} GiB server working set limit could cause disk rereads.`
+    : 'No server working set cap. WSL2 could not see Windows foreground apps. A browser check overlapped some Q5 attempts.'
   const seconds = ms => num(ms/1000,1)+' s'
   const records = data.results.map(pair => {
     const problems = tasks.map(task => {
@@ -4955,7 +5815,7 @@ function repairs(data) {
     return { model:pair.model, client:pair.client, problems,
       both:problems.filter(p => p.tries.every(t => t.solved)).length,
       solved:tries.length-misses.length, count:tries.length,
-      median:(times[4]+times[5])/2, total:times.reduce((a,b) => a+b),
+      median:(times[times.length/2-1]+times[times.length/2])/2, total:times.reduce((a,b) => a+b),
       lost:misses.reduce((ms,t) => ms+t.ms,0) }
   })
   const best = records.toSorted((a,b) => b.both-a.both || b.solved-a.solved || a.total-b.total)[0]
@@ -4964,45 +5824,66 @@ function repairs(data) {
   const missed = cases.flatMap(p => p.tries.filter(t =>
     t.visible === p.task.public && t.hidden < p.task.heldOut)).length
 
+  const stops = {tokenLimit:'Token limit', budget:'Budget spent', truncated:'Cut off', syntaxError:'Syntax error'}
   function outcome(t, task) {
-    const limit = t.state === 'tokenLimit'
-    const label = limit ? 'Token limit' : t.state === 'unchanged' ? 'No edit' : t.solved ? 'Solved' : 'Missed'
-    const score = limit ? 'Ungraded' :
+    const label = stops[t.state] || (t.state === 'unchanged' ? 'No edit' : t.solved ? 'Solved' : 'Missed')
+    const score = stops[t.state] ? 'Ungraded' :
       `${t.visible}/${task.public}<span class="sr-only"> visible</span> · ${t.hidden}/${task.heldOut}<span class="sr-only"> held out</span>`
     return `<td><div><strong>${label}</strong><span>${score}</span><span>${seconds(t.ms)}</span></div></td>`
   }
+  function comparison({model,client}) {
+    if (model === 'q4-35') return 'Both clients passed every visible paging check. Aider finished sooner but missed one hidden case each round.'
+    if (model === 'gemma4-e4') return client === 'aider'
+      ? 'Aider fixed the cache twice. On paging it retried when the flag was “yes”. The task required the Boolean true.'
+      : 'Both cache edits failed to parse. Switch to Aider to see the same file solve this repair twice.'
+    if (model === 'q25-coder') return 'OpenCode left every starter unchanged. Aider changed the files, but every edit missed a hidden check.'
+    if (model === 'q35-4') return 'Switch clients on intervals. OpenCode passed the visible checks but still missed a hidden case.'
+    if (windows) return 'OpenCode fixed intervals twice. It reached the token limit on queue cancellation and CSV in both rounds.'
+    return client === 'opencode'
+      ? 'Frozen, unsorted input separated the 9B files on intervals. Q4_K_M passed twice. Q5_K_M missed twice. One case cannot rank formats in general.'
+      : 'Neither 9B file solved a repair with Aider. Try both with OpenCode on intervals.'
+  }
   return {
-    id: 'repairs', label: 'Harnesses', title: 'Which pair would you try first?',
-    intro: 'A harness chooses the prompt, tools and edit format. Switch the 35B from OpenCode to Aider. What changes on the paging task?',
-    source: 'RTX 3060 · '+date(data.dateUtc)+' UTC · Measured',
-    controls: select('file','Model',models.map(m=>m.title),models.findIndex(m=>m.id===best.model)) +
-      select('tool','Harness',Object.values(clients)),
+    label: windows ? 'Windows + WSL2' : 'Linux under WSL2',
+    source: 'Measured · '+date(data.dateUtc)+' UTC · '+hardware.gpu+' · '+records.length+' pairs',
+    controls: select('file','Model file',models.map(m=>m.title+' '+m.quant),models.findIndex(m=>m.id===best.model)) +
+      select('tool','Harness',Object.values(clients),Object.keys(clients).indexOf(best.client)),
     render({file,tool}) {
       const model = models[file], client = Object.keys(clients)[tool]
       const r = records.find(pair => pair.model === model.id && pair.client === client)
       const unattended = r.solved < r.count ? 'Cooked' : r.median <= 60_000 ? 'Cooking' : 'Simmering'
       return metric(r.both+' / '+tasks.length+' fixed twice', r.solved+' / '+r.count+' attempts solved · '+seconds(r.median)+' median') +
         `<p><strong>${r === best ? 'First for assisted repairs. ' : ''}${unattended} for unattended work.</strong> Misses took <span class="unit">${seconds(r.lost)}</span> of <span class="unit">${seconds(r.total)}</span>.</p>
-        <table class="attempts"><caption>Checks passed · Visible · Held out</caption>
+        <p>${esc(comparison(r))}</p>
+        <table class="attempts"><caption>Checks passed · Visible · Hidden</caption>
         <thead><tr><th scope="col">Repair</th><th scope="col">Round 1</th><th scope="col">Round 2</th></tr></thead>
         <tbody>${r.problems.map(({task,tries}) => `<tr data-task="${task.id}"><th scope="row">${names[task.id]}</th>${tries.map(t=>outcome(t,task)).join('')}</tr>`).join('')}</tbody></table>
-        <p>A solve needs a changed file and every check passing. Across six pairs, ${missed} of ${visible.length} attempts that passed all visible checks failed a held-out case.</p>
+        <p>In this study, ${missed} of ${visible.length} attempts that passed all visible checks failed a hidden case. A solve requires an edit and every check passing. Ungraded attempts count as losses.</p>
         <details><summary>Measured setup · ${esc(model.quant)} · ${clients[client]} ${esc(data.clients[client])}</summary>
           <p>${esc(model.title)} ${esc(model.quant)} · ${model.gpuLayers} GPU layers.${model.cpuExpertLayers ? ' The recipe requested CPU placement for experts in '+model.cpuExpertLayers+' layers. The loader did not confirm individual experts.' : ''} ${client === 'opencode' ? 'OpenCode used Build mode with file tools.' : 'Aider rewrote whole files.'}</p>
-          <p>${esc(hardware.environment)} · ${esc(hardware.gpu)} · Driver ${esc(hardware.driver)} · Browser open. llama.cpp ${esc(runtime.build)}, ${runtime.threads} threads, ${num(runtime.context)} tokens of context, ${esc(runtime.cache.toUpperCase())} cache. The ${runtime.workingSetMiB/1024} GiB server memory limit could cause disk rereads.</p>
-          <p>Each attempt had ${policy.maxCalls} calls, ${num(policy.maxGeneratedTokens)} output tokens and ${policy.maxSeconds} seconds. Temperature ${policy.temperature}, seed ${policy.seed}. Client time includes retries and losses. Verification, loading and grading are separate.</p>
+          <p>${esc(hardware.environment)} · Driver ${esc(hardware.driver)} · llama.cpp ${esc(runtime.build)} · CUDA ${esc(runtime.cuda)} · ${runtime.threads} threads · ${num(runtime.context)} tokens of context · ${esc(runtime.cache.toUpperCase())} cache. ${settings}</p>
+          <p>Each attempt allowed up to ${policy.maxCalls} calls, ${num(policy.maxGeneratedTokens)} output tokens and ${policy.maxSeconds} seconds. Temperature ${policy.temperature}, seed ${policy.seed}. Client time includes retries and losses. Verification, loading and grading are separate.</p>
           <p>File SHA-256 in load order</p><pre>${model.sha256.join('\n')}</pre>
-          <p>Gauge ${esc(data.gauge.revision.slice(0,7))} · ${link('docs/research/coding-protocol.md','Protocol')} · ${link('coding/tasks/README.md','Task definitions')} · ${link('coding/README.md','Run a comparison')} · ${link('coding/INSTALL.md','Install the isolated clients')}</p>
+          <p>Gauge ${esc(data.revision.slice(0,7))} · ${link(data.recipe,'Recipe')} · ${link('docs/research/coding-protocol.md','Protocol')} · ${link('coding/tasks/README.md','Tasks')} · ${link('coding/README.md','Run a comparison')} · ${link('coding/INSTALL.md','Client setup')} · ${link('docs/research/coding-use.md','CLI drafts')}</p>
         </details>`
     },
-    takeaway: 'Assisted work favors repairs solved twice, then total solves. Unattended work requires a perfect record. Five fixed problems cannot predict success on your own code.',
-    refs: '<a href="#coding/0">Trace the study</a> · <a href="#edit/0">Trace an optional edit</a> · ' +
-      link(data.file,'Public measurements') + ' · ' + link('docs/research/paired-results.md','Findings')
+    refs: '<a href="#coding/0">Trace the Windows study</a> · <a href="#edit/0">Trace an edit</a> · ' +
+      link(data.file,'Public measurements') + ' · ' + link(windows ? 'docs/research/paired-results.md' : 'docs/research/linux-repairs.md','Findings')
   }
 }
 
-function evidenceLessons(data, names) {
-  return [chatTrials(book.chat), retests(names), repairs(data)]
+function evidenceLessons() {
+  return [{
+    id: 'trials', label: 'Deep trials', title: 'Which answers failed in a real test?',
+    intro: 'The walkthrough uses a synthetic result. Try both Qwen3.5 9B formats in one measured study. Did the larger file fix a miss?',
+    studies: book.chat.map(chatTrials),
+    takeaway: 'Deep requires six passes. Every run stopped after two misses, before “Find two records”. Retrieval remains untested. With background load unknown, the timings cannot tell us which operating system was faster.'
+  }, retests(book.questions), {
+    id: 'repairs', label: 'Harnesses', title: 'Which pair would you try first?',
+    intro: 'A harness controls the prompt and tools. OpenCode can edit in steps. Aider asks for whole files. Switch clients on one file, then compare both 9B formats with OpenCode on Linux.',
+    studies: book.paired.map(repairs),
+    takeaway: 'Assisted work favors repairs solved twice, then total solves. Unattended work requires a perfect record. Keep the studies separate. The files, runtime and memory limits changed.'
+  }]
 }
 
 const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;')
@@ -5102,7 +5983,7 @@ const lessons = [
         <p>For Q4_K_M, K names a block quantization family and M means Medium. The recipe can mix precisions across tensors. Four bits per parameter alone will not predict the actual file size.</p>`
     },
     takeaway: 'Keep weight format separate from cache format. A Q4 file can use a higher-precision KV cache. Test each file on the same task before estimating what quality it gives up.',
-    refs: catalog + ' · ' + link(llamaDocs('quantize'),'llama.cpp quantization'),
+    refs: catalog + ' · <a href="#concepts/trials">Compare 9B answers</a> · <a href="#concepts/repairs">Compare 9B repairs</a> · ' + link(llamaDocs('quantize'),'llama.cpp quantization'),
   },
   {
     id: 'experts', label: 'Experts', title: 'Active weights and stored weights',
@@ -5165,7 +6046,7 @@ const lessons = [
     takeaway: 'Divide each length by its own rate and add the seconds. This assumes constant rates and separate phases. Time to the first visible answer also depends on loading, queuing and the client. This microbenchmark does not measure that latency.',
     refs: link(timing.file,'Saved speed study') + ' · ' + date(timing.pairs[0].read.at) + ' UTC · ' + link(llamaDocs('llama-bench'),'llama-bench methodology'),
   },
-  ...evidenceLessons(book.paired, book.questions),
+  ...evidenceLessons(),
   {
     id: 'harnesses', label: 'Earlier patches', title: 'Why copying the outer array can still fail',
     intro: 'Inspect a timeline repair from the earlier two-model study. Both harnesses had to merge ranges without changing the input. Open the patch below the counts.',
@@ -5187,8 +6068,8 @@ const lessons = [
         <p>${stops ? stops + ' attempts exhausted the budget. ' : ''}${ungraded ? ungraded + ' finished without a grade. ' : ''}${stops || ungraded ? 'Both conditions count as unsolved.' : 'Every attempt finished within budget and received a grade.'}</p>
         ${patchEvidence(runs.find(a=>a.example))}`
     },
-    takeaway: 'Keep these 40 attempts separate. The later study added a model, changed placement requests and capped server memory. These changes prevent attributing the difference to one cause.',
-    refs: '<a href="#concepts/repairs">Compare the later study</a> · ' + link(study.file,'Earlier coding study') + ' · ' + link('coding/tasks/README.md','Held-out grading method'),
+    takeaway: 'Keep these attempts separate. The later Windows study added a model, changed placement requests and capped server memory. These changes prevent attributing the difference to one cause.',
+    refs: '<a href="#concepts/repairs">Compare the later studies</a> · ' + link(study.file,'Earlier coding study') + ' · ' + link('coding/tasks/README.md','Held-out grading method'),
   },
 ]
 
@@ -5207,6 +6088,7 @@ function patchEvidence(run) {
 function lesson(index) {
   const page = lessons[index]
   const next = lessons[index+1]
+  let experiment = page.studies?.[0] ?? page
   content.innerHTML = title('How models run', 'Try one change and watch what it costs in memory, time or accuracy.') + `
     <div class="split">
       ${sidebar('concepts',lessons,index)}
@@ -5214,11 +6096,12 @@ function lesson(index) {
         <div class="kicker">Concept ${step(index)} · ${esc(page.label)}</div>
         <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.intro)}</p>
         <div class="experiment">
-          <span class="label">${esc(page.source)}</span>${page.controls}
+          <span class="label">${esc(experiment.source)}</span>
+          ${page.studies ? select('study','Study',page.studies.map(s => s.label)) + '<div class="choices">'+experiment.controls+'</div>' : page.controls}
           <div id="result" aria-live="polite" aria-atomic="true"></div>
         </div>
         <p class="note">${esc(page.takeaway)}</p>
-        <div class="ref">${page.refs}</div>
+        <div class="ref">${experiment.refs}</div>
         <div class="pager">
           <a class="btn ghost" href="#concepts">All concepts</a>
           <a class="btn primary" href="${next ? '#concepts/'+next.id : '#review'}">${next ? next.label : 'First edits'}${svg('next')}</a>
@@ -5226,6 +6109,15 @@ function lesson(index) {
       </article>
     </div>`
   const panel = content.querySelector('.experiment')
+  // Replace the dependent choices before reading them. The study picker
+  // keeps focus, and no model or client carries over from the previous run.
+  const picker = panel.querySelector('#study')
+  picker?.addEventListener('input', () => {
+    experiment = page.studies[picker.selectedIndex]
+    panel.querySelector('.label').textContent = experiment.source
+    panel.querySelector('.choices').innerHTML = experiment.controls
+    content.querySelector('.ref').innerHTML = experiment.refs
+  })
   function update() {
     const params = {}
     for (const control of panel.querySelectorAll('input,select')) {
@@ -5237,7 +6129,7 @@ function lesson(index) {
         }
       }
     }
-    panel.querySelector('#result').innerHTML = page.render(params)
+    panel.querySelector('#result').innerHTML = experiment.render(params)
   }
   panel.addEventListener('input',update)
   const plot = panel.querySelector('.curve,.timeline')

@@ -75,7 +75,11 @@ export interface Comparison {
   clients: boolean
 }
 
-export interface EditStatus { editId: string, stopping: boolean }
+export interface EditStatus {
+  editId: string
+  stopping: boolean
+  phase: 'checking' | 'verifying' | 'loading' | 'editing'
+}
 export interface Snippet { source: string, instruction: string }
 export interface Pair { model: string, client: string }
 export interface Target { study: string, pair: Pair, allowMapped: boolean }

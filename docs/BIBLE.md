@@ -73,3 +73,5 @@ Check a visible control in the region where the user will find it. If a live ann
 ## After an unsuccessful test
 
 Show the next file as a candidate to test. An estimate can’t overturn a failed answer. Say when earlier choices fell short. Put the reason in the existing 20 px explanation and the link to the tested alternatives on the existing evidence line. Avoid a second primary button or a repeated download prompt. A saved result can take the user back to Home with the same ordered file hashes, current Auto placement and a fresh cost check. It never initiates a transfer. If the file no longer matches, keep the record readable and make no offer for it.
+
+When preparing a code change, reuse the test stage headline and one stable, two-line explanation. Use the worker’s actual stage and no invented percentage. Once the change arrives distinguish client time from the wait including setup. Show a single Cancel action until the worker confirms the stop.
