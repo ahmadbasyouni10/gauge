@@ -16,7 +16,7 @@ import { result } from './results.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy } from './views.js'
+import { chat, disconnected, header, interrupted, notice, progress, recommendation, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -103,6 +103,7 @@ async function refresh(restoreFocus?: string, reviewed?: Pick<Run,'identity'|'qu
     if (reviewed && (reviewed.quant !== h.setup.model.quant ||
       reviewed.identity !== h.setup.model.files.map(f => f.sha256).join('.'))) {
       choices.selected = choices.layers = null
+      choices.repairEngine = false
       return show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
     }
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
@@ -379,6 +380,7 @@ function workerFailed(state: Status) {
     return show('message',notice('Game detected',state.error))
   }
   if (home && state.interruption==='modelCopy') return show('message',wrongCopy(home))
+  if (home && state.interruption==='runtimeCopy') return show('message',wrongEngine(home))
   if (home && active==='test' && state.retryDownload && state.error) {
     return show('message', interrupted(home, state.error))
   }
@@ -468,6 +470,11 @@ function chatConnection(connected: boolean, stopping = false) {
   status.textContent = message
   const form = root.querySelector<HTMLFormElement>('#compose')!
   form.inert = !!message
+  if (stopping) {
+    const bar = root.querySelector<HTMLElement>('.chat-bar')!
+    bar.querySelector('p')!.textContent = 'Stopping · Your messages stay here to copy.'
+    bar.querySelector('button')!.textContent = 'Clear & close'
+  }
 }
 
 function endChat(error: string | null, game: boolean) {
@@ -516,8 +523,11 @@ function endChat(error: string | null, game: boolean) {
   if (game) {
     start.remove()
     if (!field.value) form.remove()
-    close.focus()
-  } else start.focus()
+  }
+  // A delayed Enter from typing must never start over or erase this chat.
+  status.tabIndex = -1
+  if (field.value) field.focus()
+  else status.focus()
   clearConversation = window.setTimeout(() => {
     if (turn === epoch && view === 'ended') void refresh()
   }, 600_000)
@@ -597,7 +607,7 @@ function showDetails(h: Home) {
 }
 
 async function replaceCopy(button: HTMLButtonElement) {
-  if (!home || view!=='message' || button.disabled || !root.contains(button)) return
+  if (!home || (view!=='message' && view!=='home') || button.disabled || !root.contains(button)) return
   const turn = epoch
   const {model} = home.setup
   const identity = model.files.map(f=>f.sha256).join('.')
@@ -616,7 +626,7 @@ async function replaceCopy(button: HTMLButtonElement) {
       return
     }
     choices.selected = model.id
-    choices.layers = null
+    if (!choices.repairEngine) choices.layers = null
     await refresh(undefined, {identity,quant:model.quant})
   } catch (e) {
     status.textContent = String(e)
@@ -688,6 +698,7 @@ document.addEventListener('click', async event => {
       if (view !== 'home' || !home || root.hasAttribute('aria-busy')) return
       ++epoch
       show('explore','')
+      choices.repairEngine = false
       explorer = new Explorer(root,sheet,{...choices},home.history,(spec,entry) => {
         Object.assign(choices,spec)
         const model = entry.setup.model
@@ -736,6 +747,7 @@ document.addEventListener('click', async event => {
       if (home && view === 'home' && !root.hasAttribute('aria-busy')) await openInspector(home)
       break
     case 'reset':
+      choices.repairEngine = false
       choices.selected = choices.layers = null
       await refresh()
       break
@@ -783,6 +795,14 @@ document.addEventListener('click', async event => {
       await refresh('[data-action="levels"]')
       break
     case 'replace-copy': await replaceCopy(button as HTMLButtonElement); break
+    case 'repair-engine': {
+      if (!home || (view !== 'home' && view !== 'message') || root.hasAttribute('aria-busy') || !root.contains(button)) break
+      const {model,layers} = home.setup
+      Object.assign(choices,home.choices,{selected:model.id,layers,repairEngine:true})
+      show('loading','<p class="waiting" role="status">Checking space for a separate engine…</p>')
+      await refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
+      break
+    }
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
       const run = id === undefined ? last : home?.history.find(r => r.id === id)
@@ -799,12 +819,14 @@ document.addEventListener('click', async event => {
       if (!run || !model) break
       choices.selected = model
       choices.layers = null
+      choices.repairEngine = false
       if (run.checkLevel) choices.level = run.checkLevel
       await refresh(undefined,run)
       break
     }
     case 'priority':
       if (choices.priority === value) break
+      choices.repairEngine = false
       choices.selected = choices.layers = null
       choices.priority = value as Priority
       localStorage.setItem('priority', choices.priority)

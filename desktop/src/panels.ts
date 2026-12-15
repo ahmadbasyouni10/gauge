@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
+import { allowance, blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
 import type { Home, Level, Run } from './types.js'
 
 export function sheet(title: string, body: string, format?: string) {
@@ -39,6 +39,8 @@ export function details(h: Home) {
   const s = h.setup
   const model = s.model
   const transfer = s.modelBytes + s.runtimeBytes
+  const engine = !s.runtimeId ? 'Unavailable' : s.bundledCpu ? 'Included CPU engine' : s.runtimeId
+  const space = s.runtimeId ? allowance(s.diskNeeded) : 'Unknown'
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const destination = h.machine.unified ? 'Shared memory' : s.gpu && s.layers ? device(s.gpu) : 'Processor'
   const explanation = s.gpu && s.layers === model.layers + 1
@@ -49,7 +51,7 @@ export function details(h: Home) {
     <p>${esc(blocked(h) ?? explanation + ' Gauge leaves room for your system and checks again before starting.')}</p>
     ${rows([
       ['Runs on', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
-      ['Runtime', s.bundledCpu ? 'llama.cpp · Included CPU engine' : 'llama.cpp · ' + s.runtimeId], ['Chat', 'Built into Gauge'],
+      ['Runtime', 'llama.cpp · ' + engine], ['Chat', 'Built into Gauge'],
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
     ])}
@@ -60,9 +62,10 @@ export function details(h: Home) {
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
       [h.machine.unified ? 'Shared memory' : 'System memory for processing', size(s.ramNeeded)],
       ...(s.loadingRam ? [['System memory with file cached', size(s.loadingRam)+' total']] as [string,string][] : []),
-      ['Free disk needed', size(s.diskNeeded)], ['Download', transfer ? size(transfer) : 'None'],
+      ['Additional disk space', space], ['Maximum download', !s.runtimeId ? 'Unknown' : transfer ? allowance(transfer) : 'None'],
       ...(s.localCopyBytes ? [['Temporary local copy',size(s.localCopyBytes)]] as [string,string][] : []),
     ])}
+    ${s.resumableBytes && !s.blocked ? `<p>${size(s.resumableBytes)} of model data is already on disk. Gauge tries to resume. The server may still send the whole file.</p>` : ''}
     ${s.localCopyBytes ? '<p>The loader needs the parts together under different names. Gauge copies them from your cache for each session and clears the copy when it stops.</p>' : ''}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
     ${s.bundledCpu && s.runtimeId ? `<details><summary>CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}

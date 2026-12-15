@@ -114,7 +114,8 @@ export function fileSheet(data: Index, row: Entry, check?: string) {
     <p>${esc(failed.verdict?.reason==='verySlow' ? `This file wrote only ${rate(failed.decode)} tokens/s.` : summary(failed))}</p>`
     : `<p>${esc(family.purpose)}</p>`
   sheet(m.title, `${result}${lead}
-    ${problem ? `<p class="obstacle">${esc(problem)}</p>` :
+    ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
+    ${!machine.busy && (s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">Review on Home ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${failed?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${failed?`Review a ${tests[level].title} retest`:'Choose on Home'} ${icon('next')}</button></div>
       <p>${esc(transfer(s))} · ${tests[level].title} · ${cost.short}${s.modelBytes+s.runtimeBytes ? ' after download' : ''}. You’ll see a fresh estimate before testing.</p>`}
     <h3>Will it fit?</h3>

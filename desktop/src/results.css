@@ -3,6 +3,7 @@
   color: var(--muted); font-size: 14px;
 }
 .test-cost .link { gap: 4px; color: var(--ink); margin-block: -8px }
+.test .engine-cost { margin-bottom: 8px; text-wrap: pretty }
 .test-cost .link .icon { color: var(--muted) }
 .test-cost .link:hover, .test-cost .link:hover .icon { color: var(--accent) }
 .levels { margin-block: 24px; border-block: 1px solid var(--line) }

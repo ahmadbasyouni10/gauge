@@ -224,6 +224,7 @@ summary { padding-block: 12px }
 #messages pre { border-radius: var(--small); padding: 12px; overflow: auto; white-space: pre-wrap }
 #messages code { padding-inline: 4px }
 #compose .primary { padding: 0; width: 48px; flex-shrink: 0 }
+#compose[inert] button { visibility: hidden }
 #compose textarea { flex: 1; min-width: 0; resize: none }
 @media (max-width: 1050px) {
   :root { --gap: 32px }

@@ -79,6 +79,36 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   for (const name of ['reserve_refresh','open_source','start']) assert.deepEqual(await calls(name),[])
 })
 
+test('a conflicting model in Explore can be replaced from Home without a download',async t=>{
+  const data=indexFixture()
+  const {setup}=entry(data,'q35-9')
+  setup.blocked='modelCopy'
+  const {page,button,action,calls,capture}=await visit(t,data)
+  await button('model','q35-9').click()
+  await button('choose').waitFor()
+  await capture('explore-model-copy')
+  await button('choose').click()
+  await action('replace-copy').waitFor()
+  assert.equal(await action('test').count(),0)
+  assert.equal(await action('chat').count(),0)
+  await capture('model-copy-home')
+  await page.evaluate(()=>{
+    const invoke=window.__TAURI__.core.invoke
+    window.__TAURI__.core.invoke=async(name,args)=>{
+      const result=await invoke(name,args)
+      if(name==='choose_folder') {
+        window.index.rows.find(r=>r.setup.model.id==='q35-9').setup.blocked=null
+        return {added:1}
+      }
+      return result
+    }
+  })
+  await action('replace-copy').click()
+  await action('test').waitFor()
+  assert.deepEqual(await calls('start'),[])
+  assert.deepEqual((await calls('choose_folder')).at(-1),{source:'models',replacing:setup.model.files.map(f=>f.sha256).join('.')})
+})
+
 test('a Deep failure leads to the quoted Deep retest, through a new Home quote only',async t=>{
   const data = indexFixture()
   answer(data,'q35-9',true)

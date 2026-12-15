@@ -96,6 +96,8 @@ function budget(row: Entry, data: Index) {
     (split ? `, plus ${memorySize(s.ramNeeded)} of system memory` : '')
   if (s.blocked) {
     const issue = s.blocked==='disk' ? 'Low disk space' :
+      s.blocked==='modelCopy' ? 'Check model files' :
+      s.blocked==='runtimeCopy' ? 'Check engine' :
       ['memory','gpu'].includes(s.blocked) && free!=null && need+reserve>free ?
         `${memorySize(need+reserve-free)} short · ${pool}` : 'Unavailable'
     return `<span class="capacity obstacle">${esc(issue)}</span>`

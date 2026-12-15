@@ -59,6 +59,7 @@ export interface Verdict {
 }
 
 export interface Choices {
+  repairEngine?: boolean
   level: Level
   priority: Priority
   reserve: boolean
@@ -153,9 +154,11 @@ export interface Setup {
   cache: string
   installed: boolean
   modelBytes: number
+  resumableBytes?: number
   runtimeBytes: number
   localCopyBytes?: number
   runtimeId: string
+  alternateEngine?: boolean
   bundledCpu?: boolean
   gpuNeeded: number
   ramNeeded: number
