@@ -1,8 +1,8 @@
 import { checkList, grades, totals } from './results.js'
-import { changes, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
+import { changes, chatLevels, estimate, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, number, placementNote, rate, size, time, writing } from './format.js'
-import type { Home, Level, Run } from './types.js'
+import type { Home, Run } from './types.js'
 
 export function sheet(title: string, body: string, format?: string) {
   const dialog = document.querySelector<HTMLDialogElement>('#sheet')!
@@ -19,7 +19,7 @@ export function rows(entries: [string, string][]) {
 
 export function levels(h: Home) {
   const transfer = h.setup.modelBytes + h.setup.runtimeBytes > 0
-  const list = Object.keys(tests) as Level[]
+  const list = chatLevels
   sheet('Choose a test', `<p>Each test times a short reply, then checks the answers below. Choosing one updates the estimate on Home.</p>
     <div class="levels">${list.map(level => {
       const t = tests[level]

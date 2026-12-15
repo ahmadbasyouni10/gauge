@@ -1,6 +1,6 @@
 import { findGpu, gib, memorySize, number, time } from './format.js'
 import { sameApps } from './matching.js'
-import type { Home, Level, Machine, Run, Setup } from './types.js'
+import type { ChatLevel, Home, Level, Machine, Run, Setup, Task } from './types.js'
 
 // The planner owns the budget. A later sample can withdraw this exact offer
 // when the promised space is gone. Only a fresh plan can make another offer.
@@ -67,7 +67,20 @@ export const tests = {
   quick: {title: 'Quick', count: 3, tokens: 96, detail: 'Follow a conversation, obey instructions and return structured data.'},
   standard: {title: 'Standard', count: 5, tokens: 224, detail: 'Also check a calculation and a request to use a tool. No tool runs.'},
   deep: {title: 'Deep', count: 6, tokens: 256, detail: 'Add a longer document. The model must find two exact records in order.'},
+  json: {title: 'JSON extraction', count: 3, tokens: 192, detail: 'Read a packing note, filter orders and apply a correction. The fields and their types must match.'},
+  tools: {title: 'Tool requests', count: 3, tokens: 192, detail: 'Request an item, pick the right lookup and skip an unnecessary call. No tool runs.'},
+  math: {title: 'Arithmetic', count: 3, tokens: 144, detail: 'Count full packs, apply a discount and split a budget. The totals and the requested format must match.'},
+  recall: {title: 'Record lookup', count: 3, tokens: 96, detail: 'Search three generated lists. Find two codes, follow a change of location and match a route and day.'},
 } as const
+
+export const chatLevels: ChatLevel[] = ['quick','standard','deep']
+export const tasks: Task[] = ['json','tools','math','recall']
+export function isChat(level: Level): level is ChatLevel {
+  return level === 'quick' || level === 'standard' || level === 'deep'
+}
+export function testName(level: Level): string {
+  return tests[level].title + (isChat(level) ? ' chat test' : ' test')
+}
 
 export function estimate(s: Setup, level: Level, machine: Machine): {short: string, basis: string} {
   const prior = s.last
@@ -83,7 +96,8 @@ export function estimate(s: Setup, level: Level, machine: Machine): {short: stri
   const rate = s.gpu && s.layers > s.model.layers ? 15 : 3
   const setup = 15
   const tokens = 128 + test.tokens
-  const prompt = level === 'deep' ? Math.min(16_384, s.context) : 0
+  const documents = level === 'recall' ? 3 : level === 'deep' ? 1 : 0
+  const prompt = documents * Math.min(20_480, s.context)
   const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125
   const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)
   return {short: `Allow ${Math.ceil(seconds / 60)} min`,

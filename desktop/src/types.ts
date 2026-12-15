@@ -49,7 +49,9 @@ export interface Variant {
 }
 
 export type Priority = 'balanced' | 'speed' | 'quality' | 'quiet'
-export type Level = 'quick' | 'standard' | 'deep'
+export type ChatLevel = 'quick' | 'standard' | 'deep'
+export type Task = 'json' | 'tools' | 'math' | 'recall'
+export type Level = ChatLevel | Task
 export type Grade = 'cooking' | 'simmering' | 'cooked' | 'ungraded'
 export interface Verdict {
   grade: Grade
@@ -201,6 +203,7 @@ export interface Home {
   indexed: number
   fits: number
   noGoodChat?: boolean
+  chatFailureId?: string
   ruledOutChat?: number
   reviewable?: Record<string,string>
   measured: number
