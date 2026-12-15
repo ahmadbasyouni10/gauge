@@ -32,7 +32,7 @@ pub enum Job {
     Xray,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Offer {
     choices: Choices,
@@ -46,6 +46,10 @@ pub struct Offer {
     runtime: String,
     model_bytes: u64,
     runtime_bytes: u64,
+    #[serde(default)]
+    local_copy_bytes: u64,
+    #[serde(default)]
+    sources: Vec<String>,
     job: Job,
     // Only the native timing harness can omit the user-facing checks.
     #[serde(skip)]
@@ -67,6 +71,8 @@ impl Offer {
             runtime: s.runtime_id.clone(),
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
+            local_copy_bytes: s.local_copy_bytes,
+            sources: s.model.files.iter().map(|f| s.model.url(f)).collect(),
             job,
             speed_only: false,
         }
@@ -82,6 +88,7 @@ impl Offer {
             && self.model == id
             && self.model_bytes == 0
             && self.runtime_bytes == 0
+            && self.local_copy_bytes == 0
     }
 
     /// Bound the opt-in installed-app test before the worker sees the quote.
@@ -93,6 +100,7 @@ impl Offer {
             && self.gpu.is_none()
             && (1..=6_000_000_000).contains(&self.model_bytes)
             && self.runtime_bytes == 0
+            && self.local_copy_bytes == 0
             && self.runtime.starts_with("b13171-win-static-")
     }
 
@@ -121,6 +129,10 @@ impl Offer {
         let s = &h.setup;
         ensure!(
             s.model.id == self.model
+                && h.choices.context == self.choices.context
+                && h.choices.level == self.choices.level
+                && h.choices.priority == self.choices.priority
+                && h.choices.reserve == self.choices.reserve
                 && s.model.identity() == self.identity
                 && s.backend == self.backend
                 && s.gpu == self.gpu
@@ -128,6 +140,13 @@ impl Offer {
                 && s.threads == self.threads
                 && s.runtime_id == self.runtime
                 && s.model_bytes <= self.model_bytes
+                && s.local_copy_bytes <= self.local_copy_bytes
+                && (s.model_bytes == 0
+                    || s.model
+                        .files
+                        .iter()
+                        .map(|f| s.model.url(f))
+                        .eq(self.sources.iter().cloned()))
                 && s.runtime_bytes <= self.runtime_bytes,
             "The available setup changed. Check the revised recommendation before starting."
         );
@@ -535,7 +554,7 @@ fn execute(
     drop(server);
     p.stage(Stage::Saving, None);
     p.check()?;
-    if h.setup.runtime_bytes + h.setup.model_bytes == 0 {
+    if h.setup.runtime_bytes + h.setup.model_bytes + h.setup.local_copy_bytes == 0 {
         run.elapsed_ms = Some(began.elapsed().as_millis() as u64);
     }
     run.id = format!("local-{}-{}", run.at, &run.identity[..12]);
@@ -844,6 +863,25 @@ mod tests {
         assert!(Offer::from_home(&h, Job::Xray).check(&h).is_err());
         h.setup.runtime_id = "different".into();
         assert!(quote.check(&h).is_err());
+    }
+
+    #[test]
+    fn the_worker_cannot_switch_download_origins_or_silently_copy_a_cache() {
+        let mut h = fixture();
+        h.setup.model_bytes = h.setup.model.bytes();
+        let quote = Offer::from_home(&h, Job::Test);
+        quote.check(&h).unwrap();
+        h.choices.selected = Some(quote.model.clone());
+        quote.check(&h).unwrap();
+        h.setup.model.repo.push_str("-mirror");
+        assert!(quote.check(&h).is_err());
+        h.setup.model_bytes = 0;
+        h.setup.local_copy_bytes = 1024;
+        assert!(quote.check(&h).is_err());
+        let second = Offer::from_home(&h, Job::Test);
+        second.check(&h).unwrap();
+        h.choices.context = 32768;
+        assert!(second.check(&h).is_err());
     }
 
     #[test]

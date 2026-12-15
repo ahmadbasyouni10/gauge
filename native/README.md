@@ -17,7 +17,7 @@ Read `setup.model.id`, `setup.model.quant`, `setup.blocked`, `setup.modelBytes`,
 
 - To reuse weights in an existing folder, run `gauge link FOLDER`, then request a fresh recommendation. [Discovery](src/library.rs) recognizes specific file sets. Gauge verifies the ordered file hashes before loading.
 - To set placement, use the same `--model`, `--layers` and `--context` on the recommendation and test. Omit layers for Auto or set `--layers 0` for CPU only. Context defaults to 4,096 tokens. Supported sizes double from 2,048 through 32,768.
-- Run `gauge test --model q35-9` if the setup is already installed. To accept a required transfer, review the quote and run `gauge test --model q35-9 --download`. This can download both weights and the [pinned runtime](acquire/README.md). Each invocation checks current conditions. Specify the model to keep your choice across invocations.
+- Run `gauge test --model q35-9` for an installed setup. Before a download or temporary local copy, run `gauge recommend --model q35-9`. Check the file publisher, `modelBytes`, `runtimeBytes`, `localCopyBytes` and settings. To accept, use `gauge test --model q35-9 --accept QUOTE` with the returned `quote`. Pass the same model, level, context and layer options to both commands. A changed setup requires a new decision. Gauge checks the downloaded weights and [pinned runtime](acquire/README.md) before launch.
 
 [The worker](src/session.rs) holds the profile lock, verifies files, rechecks memory and load, and starts its own local server. It measures a writing sample of up to 128 generated tokens, runs the requested checks, unloads the model and saves the completed measurement. Ctrl+C requests cancellation. Stop any open chat before another workload.
 

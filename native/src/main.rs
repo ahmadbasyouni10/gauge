@@ -57,14 +57,16 @@ enum Command {
         layers: Option<u32>,
         #[arg(long, default_value_t = 4096)]
         context: u32,
+        #[arg(long, value_enum, default_value = "quick")]
+        level: gauge_local::checks::Level,
     },
     /// Test one verified model, save its measurements and unload it.
     Test {
         #[arg(long)]
         model: Option<String>,
-        /// Permit the model and runtime downloads quoted by recommend.
-        #[arg(long)]
-        download: bool,
+        /// Approve the download or temporary copy in this exact recommendation.
+        #[arg(long, value_name = "QUOTE")]
+        accept: Option<String>,
         /// Check chat, instructions and structured answers. Deeper levels add tools, math and retrieval.
         #[arg(long, value_enum)]
         level: Option<gauge_local::checks::Level>,
@@ -85,6 +87,9 @@ enum Command {
         layers: Option<u32>,
         #[arg(long, default_value_t = 4096)]
         context: u32,
+        /// Approve a temporary local copy for split files. Never downloads.
+        #[arg(long, value_name = "QUOTE")]
+        accept: Option<String>,
     },
     /// Fetch one measurement's timeline without loading the model.
     Replay { id: String },
@@ -263,20 +268,26 @@ fn execute(command: Command) -> Result<Value> {
             model,
             layers,
             context,
+            level,
         } => {
             let root = gauge_local::library::app_dir()?;
             let opts = gauge_local::plan::Choices {
                 selected: model,
                 layers,
                 context,
+                level,
                 ..Default::default()
             };
             let home = gauge_local::plan::recommend(&root, &opts, false)?;
-            Ok(serde_json::to_value(home)?)
+            let mut report = serde_json::to_value(&home)?;
+            if home.setup.blocked.is_none() && !home.machine.busy {
+                report["quote"] = Value::String(quote(&home)?);
+            }
+            Ok(report)
         }
         Command::Test {
             model,
-            download,
+            accept,
             level,
             speed_only,
             layers,
@@ -285,7 +296,7 @@ fn execute(command: Command) -> Result<Value> {
             model,
             layers,
             context,
-            download,
+            accept.as_deref(),
             gauge_local::session::Job::Test,
             (!speed_only).then(|| level.unwrap_or_default()),
         ),
@@ -293,11 +304,12 @@ fn execute(command: Command) -> Result<Value> {
             model,
             layers,
             context,
+            accept,
         } => run_session(
             Some(model),
             layers,
             context,
-            false,
+            accept.as_deref(),
             gauge_local::session::Job::Xray,
             None,
         ),
@@ -410,11 +422,38 @@ fn execute(command: Command) -> Result<Value> {
     }
 }
 
+// Bind consent to the same immutable parts of a recommendation as the desktop.
+// Free bytes and timestamps can change. Resource admission runs again separately.
+fn quote(home: &gauge_local::plan::Home) -> Result<String> {
+    use gauge_local::session::{Job, Offer};
+    use sha2::{Digest, Sha256};
+    let offer = Offer::from_home(home, Job::Test);
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&offer)?)))
+}
+
+fn check_consent(home: &gauge_local::plan::Home, accept: Option<&str>) -> Result<()> {
+    let s = &home.setup;
+    let bytes = s.model_bytes + s.runtime_bytes;
+    let copy = s.local_copy_bytes;
+    if let Some(accepted) = accept {
+        ensure!(
+            quote(home)? == accepted,
+            "The setup no longer matches your quote. Run 'gauge recommend' again with the same options."
+        );
+    } else {
+        ensure!(
+            bytes == 0 && copy == 0,
+            "This setup needs {bytes} download bytes and {copy} temporary copy bytes. Review 'gauge recommend' with the same options, then pass --accept QUOTE."
+        );
+    }
+    Ok(())
+}
+
 fn run_session(
     model: Option<String>,
     layers: Option<u32>,
     context: u32,
-    download: bool,
+    accept: Option<&str>,
     job: gauge_local::session::Job,
     level: Option<gauge_local::checks::Level>,
 ) -> Result<Value> {
@@ -430,11 +469,7 @@ fn run_session(
     let (home, _) = gauge_local::plan::build(&root, &opts)?;
     let offer = Offer::from_home(&home, job);
     offer.check(&home)?;
-    let bytes = home.setup.model_bytes + home.setup.runtime_bytes;
-    ensure!(
-        bytes == 0 || download,
-        "This setup needs {bytes} download bytes. Review 'gauge recommend' first, then use 'gauge test --download'."
-    );
+    check_consent(&home, accept)?;
     let controller = Controller::default();
     controller.start(
         root,
@@ -536,6 +571,32 @@ fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn approval_tracks_the_offered_bytes_and_source_across_commands() {
+        let mut h = gauge_local::plan::simulate("cpu", &Default::default()).unwrap();
+        h.setup.model_bytes = h.setup.model.bytes();
+        assert!(check_consent(&h, None).is_err());
+        let decision = quote(&h).unwrap();
+        let accepted = Some(decision.as_str());
+        h.machine.at += 500;
+        check_consent(&h, accepted).unwrap();
+        h.setup.model.revision.push('1');
+        assert!(check_consent(&h, accepted).is_err());
+        h.setup.model.revision.pop();
+        h.setup.runtime_bytes += 1;
+        assert!(check_consent(&h, accepted).is_err());
+        h.setup.runtime_bytes -= 1;
+        h.choices.level = gauge_local::checks::Level::Deep;
+        assert!(check_consent(&h, accepted).is_err());
+        h.setup.model_bytes = 0;
+        h.setup.runtime_bytes = 0;
+        h.setup.local_copy_bytes = 10;
+        assert!(check_consent(&h, None).is_err());
+        h.setup.local_copy_bytes = 0;
+        check_consent(&h, None).unwrap();
+        assert!(Cli::try_parse_from(["gauge", "test", "--download"]).is_err());
+    }
+
     #[test]
     fn compact_graphs_have_the_worker_budget_without_expanding_legacy_reports() {
         let node = json!({"op":"MUL_MAT","stage":"feedForward","layer":3,
