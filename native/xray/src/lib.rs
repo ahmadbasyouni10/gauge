@@ -28,7 +28,7 @@ use std::{
 
 const WORKER: &str = "--gauge-xray-worker";
 const REQUEST: &str = "GAUGE_XRAY_REQUEST";
-const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 // Return only stable categories across the process boundary. Loader errors
 // can contain local paths, driver details or model metadata.

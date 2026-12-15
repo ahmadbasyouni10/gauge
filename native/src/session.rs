@@ -23,7 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Job {
     Test,
@@ -134,12 +134,19 @@ impl Stage {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub stage: Stage,
+    pub job: Option<Job>,
     pub fraction: Option<f64>,
     pub output: String,
     pub run: Option<Run>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graph: Option<Arc<gauge_xray::Trace>>,
     pub error: Option<String>,
+}
+
+enum Outcome {
+    Measured(Box<Run>),
+    Graph(Arc<gauge_xray::Trace>),
+    Closed,
 }
 
 #[derive(Default)]
@@ -170,18 +177,21 @@ impl Progress {
         Ok(())
     }
 
-    fn finish(&self, result: Result<Option<Run>>) {
+    fn finish(&self, result: Result<Outcome>) {
         let mut s = self.lock();
         s.fraction = None;
         s.output.clear();
         match result {
-            Ok(Some(run)) => {
+            Ok(Outcome::Measured(run)) => {
                 s.stage = Stage::Complete;
-                s.run = Some(run);
+                s.run = Some(*run);
             }
             _ if self.stopped() => s.stage = Stage::Cancelled,
-            Ok(None) if s.graph.is_some() => s.stage = Stage::Complete,
-            Ok(None) => s.stage = Stage::Idle,
+            Ok(Outcome::Graph(graph)) => {
+                s.stage = Stage::Complete;
+                s.graph = Some(graph);
+            }
+            Ok(Outcome::Closed) => s.stage = Stage::Idle,
             Err(e) => {
                 s.stage = Stage::Failed;
                 s.error = Some(e.to_string());
@@ -206,6 +216,7 @@ impl Controller {
             "A local session is already running."
         );
         let progress = Arc::new(Progress::default());
+        progress.lock().job = Some(offer.job);
         progress.stage(Stage::Preflight, None);
         let worker = progress.clone();
         let (messages, inbox) = mpsc::sync_channel(1);
@@ -349,7 +360,7 @@ fn execute(
     offer: Offer,
     p: &Progress,
     inbox: mpsc::Receiver<String>,
-) -> Result<Option<Run>> {
+) -> Result<Outcome> {
     let began = Instant::now();
     let _lock = lease(root)?;
     p.check()?;
@@ -375,8 +386,7 @@ fn execute(
     if offer.job == Job::Xray {
         let graph = gauge_xray::trace(&launch, &p.cancelled)?;
         p.check()?;
-        p.lock().graph = Some(Arc::new(graph));
-        return Ok(None);
+        return Ok(Outcome::Graph(Arc::new(graph)));
     }
     let recorder = Recorder::start(offer.job, sampled_at, root, &m, &launch);
     let launch_server = if recorder.is_some() && launch.layers > 0 {
@@ -396,7 +406,7 @@ fn execute(
     let load_ms = start.elapsed().as_millis() as u64;
     if offer.job == Job::Chat {
         converse(&mut server, p, inbox)?;
-        return Ok(None);
+        return Ok(Outcome::Closed);
     }
     let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;
     drop(server);
@@ -408,7 +418,7 @@ fn execute(
     run.id = format!("local-{}-{}", run.at, &run.identity[..12]);
     let db = History::open(root)?;
     ensure!(db.store(&run)?, "This result is already saved.");
-    Ok(Some(run))
+    Ok(Outcome::Measured(Box::new(run)))
 }
 
 const WRITING_PROMPT: &str = "Write a 300-word introduction to how a bicycle turns. Cover steering, leaning and tire grip. Write in complete sentences and begin directly with the explanation.";
@@ -545,6 +555,19 @@ fn converse(server: &mut Server, p: &Progress, inbox: mpsc::Receiver<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancelled_callback_cannot_publish_a_completed_graph() {
+        let p = Progress::default();
+        p.cancelled.store(true, Ordering::Relaxed);
+        p.finish(Ok(Outcome::Graph(Arc::new(gauge_xray::Trace {
+            prompt_tokens: 1,
+            prefill: Default::default(),
+            decode: Default::default(),
+        }))));
+        assert_eq!(p.lock().stage, Stage::Cancelled);
+        assert!(p.lock().graph.is_none());
+    }
 
     fn fixture() -> Home {
         let temp = tempfile::tempdir().unwrap();

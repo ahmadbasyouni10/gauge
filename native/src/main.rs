@@ -379,7 +379,17 @@ fn run_session(
             if phase == Stage::Complete
                 && let Some(graph) = state.graph
             {
-                return Ok(serde_json::to_value(graph)?);
+                let s = &home.setup;
+                let mut value = serde_json::to_value(graph)?;
+                value["source"] = json!({
+                    "method":"llama.cpp evaluation callback",
+                    "timed":false,
+                    "receivedAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis(),
+                    "model":s.model.id,"identity":s.model.identity(),"quant":s.model.quant,
+                    "build":s.runtime_id,"backend":s.backend,"layers":s.layers,
+                    "cpuExperts":s.cpu_experts,"threads":s.threads,"context":s.context,"cache":s.cache
+                });
+                return Ok(value);
             }
             let record = state
                 .run
@@ -397,14 +407,10 @@ fn main() -> Result<()> {
         ensure!(!path.try_exists()?, "choose a new --output filename");
     }
     process::listen()?;
+    let graph = matches!(cli.command, Command::Xray { .. });
     let output = execute(cli.command)?;
     process::check_cancel()?;
-    let mut bytes = serde_json::to_vec_pretty(&output)?;
-    bytes.push(b'\n');
-    ensure!(
-        bytes.len() <= report::LIMIT,
-        "report exceeds Gauge's 2 MB limit"
-    );
+    let bytes = encode(&output, graph)?;
     if let Some(path) = cli.output {
         let mut file = OpenOptions::new()
             .write(true)
@@ -419,9 +425,38 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn encode(output: &Value, graph: bool) -> Result<Vec<u8>> {
+    let (mut bytes, limit) = if graph {
+        // The graph has a separate worker limit. Allow a small provenance envelope.
+        (
+            serde_json::to_vec(output)?,
+            gauge_local::xray::MAX_BYTES + 4096,
+        )
+    } else {
+        (serde_json::to_vec_pretty(output)?, report::LIMIT)
+    };
+    bytes.push(b'\n');
+    ensure!(
+        bytes.len() <= limit,
+        "This report exceeds its {limit} byte limit."
+    );
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_graphs_have_the_worker_budget_without_expanding_legacy_reports() {
+        let node = json!({"op":"MUL_MAT","stage":"feedForward","layer":3,
+            "shape":[2048,6,1,1],"device":"CUDA0"});
+        let nodes = vec![node; 6000];
+        let data = json!({"prefill":{"nodes":nodes},"decode":{"nodes":nodes}});
+        assert!(encode(&data, false).is_err());
+        let bytes = encode(&data, true).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), data);
+    }
+
     #[test]
     fn validates_depths_and_flags() {
         let mut cmd = Cli::try_parse_from([
