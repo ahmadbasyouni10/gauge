@@ -1,0 +1,28 @@
+# Can I move the slider without a hitch?
+
+[Intervals and capture metadata](cadence-3060.json) · [Recording protocol](motion-protocol.md) · [Installed probe](../../desktop/src/display.ts)
+
+On 15 December 2026 the installed Windows desktop sustained 165 animation callbacks per second in Live view on an RTX 3060. A different test of the slider exposed two very visible pauses. A high average missed both.
+
+## Installed window, idle
+
+At 06:15:02.837 UTC, the desktop was focused with both WebGL2 vessels on the NVIDIA D3D11 device, 1220 × 820 CSS pixels, device scale 1, motion enabled. After a three-second settle, 1,650 intervals in 10,000.1 ms gave **164.998 callbacks/s**. The median and 95th percentile were 6.1 ms. The 99th percentile and longest were 6.2 ms. Six sensor readings appeared. No interval exceeded 25 ms. This was a live session without an inference job. The JSON identifies the installer by SHA-256.
+
+Run the installed `gauge-desktop.exe --measure-display` with `GAUGE_HOME` set to an existing, isolated profile directory and `GAUGE_REPORT` set to a fresh JSON path in a writable directory. Use absolute paths for both. Keep the window focused and unobstructed until it exits. Keyboard, pointer, focus, visibility, sensor and graphics failures invalidate the test. This mode uses the regular inspector and measures `requestAnimationFrame`. A callback does not certify a unique frame reached the display. At rest the liquid can stop consuming draw calls.
+
+## Slider, separate process
+
+The [pointer driver](../../desktop/spec/motion.mjs) used the compiled UI in Edge 159.0.4402.55, 1440 × 900, hardware WebGL2, and one saved Qwen3 Coder 30B placement estimate. The quote used actual memory readings at 05:28:23 UTC. No model was run for these sweeps. These timings exclude screen recording.
+
+| Start UTC | Overlay | Window | Idle callbacks/s | Drag callbacks/s | Settle callbacks/s | Drag p95 / p99 ms | Worst ms | >25 / >50 ms |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 06:15:28 | Browser default | Headless | 165.005 | 155.813 | 164.998 | 6.1 / 6.2 | 163.6 | 2 / 2 |
+| 06:26:11 | Browser default | Headless | 165.004 | 155.875 | 164.998 | 6.2 / 6.2 | 169.6 | 2 / 2 |
+| 06:30:49 | CPU hint | Headless | 165.005 | 164.425 | 165.000 | 6.2 / 6.2 | 18.2 | 0 / 0 |
+| 06:31:20 | CPU hint | Visible | 165.005 | 164.615 | 164.998 | 6.1 / 6.2 | 18.2 | 0 / 0 |
+
+The saved intervals use the browser clock’s 0.1 ms precision. Percentiles use the nearest rank. The longest idle or settle interval across the four samples was 6.3 ms.
+
+Turning off only the particle overlay removed the long pauses in a short diagnostic. Replacing the radial fill with a linear gradient left one long pause. Giving only the small 2D overlay the `willReadFrequently` hint retained the droplet shape and cleared both pauses in the two full retests. This encourages a software backing store. The GPU still shades both main surfaces. These observations isolate a useful change on this driver. They do not identify a particular shader compilation or establish timings on other systems.
+
+Measure the [effect on model generation](observer.md) independently. The GPU-intensive inspector is closed during that test.
