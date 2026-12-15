@@ -221,8 +221,9 @@ impl History {
         let text = folder
             .to_str()
             .context("Cannot read this directory name.")?;
+        // Re-selecting a folder makes its matching files the first choice again.
         self.0
-            .execute("INSERT OR IGNORE INTO links VALUES (?)", [text])?;
+            .execute("INSERT OR REPLACE INTO links (folder) VALUES (?)", [text])?;
         Ok(())
     }
 
@@ -667,6 +668,25 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn a_returning_folder_reclaims_priority_without_duplicating_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("my models Ω");
+        let second = root.path().join("mirror");
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+        {
+            let history = History::open(root.path()).unwrap();
+            history.link(&first).unwrap();
+            history.link(&second).unwrap();
+            assert_eq!(history.links().unwrap(), [second.clone(), first.clone()]);
+            history.link(&first).unwrap();
+            assert!(history.link(&root.path().join("missing")).is_err());
+        }
+        let reopened = History::open(root.path()).unwrap();
+        assert_eq!(reopened.links().unwrap(), [first, second]);
+    }
 
     fn recorded() -> Run {
         let mut data: Value =
