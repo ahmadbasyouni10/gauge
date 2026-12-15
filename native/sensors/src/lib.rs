@@ -9,7 +9,9 @@ use std::{
     thread,
     time::{SystemTime, UNIX_EPOCH},
 };
-use sysinfo::System;
+#[cfg(target_os = "linux")]
+mod cgroup;
+mod host;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +22,7 @@ pub struct Machine {
     pub arch: String,
     pub cpu: String,
     pub threads: u32,
+    /// Effective RAM limit. Zero when the system cannot report a total.
     pub ram_total: u64,
     pub ram_available: Option<u64>,
     pub disk_available: Option<u64>,
@@ -35,6 +38,7 @@ pub struct Machine {
 pub struct Gpu {
     pub name: String,
     pub vendor: String,
+    /// Identifier within this snapshot. Runtime device order may differ.
     pub index: u32,
     pub total: Option<u64>,
     pub free: Option<u64>,
@@ -53,13 +57,13 @@ pub struct Gpu {
     pub driver: Option<String>,
 }
 
-/// Capture one local snapshot. No requests to the network or external services.
-pub fn sample(_data_root: &Path) -> Machine {
-    let mut system = System::new();
-    system.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
-    system.refresh_memory();
-    let ram_total = system.total_memory();
-    let available = system.available_memory();
+/// Capture one snapshot. This never writes files or submits any work to a GPU.
+pub fn sample(data_root: &Path) -> Machine {
+    let cpu = host::cpu();
+    let apps = host::apps();
+    let disk_available = host::disk(data_root);
+    let gpus = vec![];
+    let (ram_total, ram_available) = host::ram();
     Machine {
         at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -67,18 +71,14 @@ pub fn sample(_data_root: &Path) -> Machine {
             .as_millis() as u64,
         platform: env::consts::OS.to_owned(),
         arch: env::consts::ARCH.to_owned(),
-        cpu: system
-            .cpus()
-            .first()
-            .map(|cpu| cpu.brand().trim().to_owned())
-            .unwrap_or_default(),
+        cpu,
         threads: thread::available_parallelism().map_or(0, |count| count.get() as u32),
         ram_total,
-        ram_available: (ram_total != 0 && available <= ram_total).then_some(available),
-        disk_available: None,
+        ram_available,
+        disk_available,
         unified: cfg!(all(target_os = "macos", target_arch = "aarch64")),
-        gpus: vec![],
-        apps: vec![],
-        busy: false,
+        busy: host::busy(&apps, &gpus),
+        gpus,
+        apps,
     }
 }
