@@ -1,0 +1,186 @@
+{
+  "title": "Qwen3.5 9B",
+  "quant": "Q4_K_M",
+  "identity": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+  "method": "llama-server · writing v1",
+  "build": "b13171-linux-cuda",
+  "backend": "cuda",
+  "cpu": "AMD Ryzen 7 7700X3D 8-Core Processor",
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "threads": 8,
+  "layers": 33,
+  "cpuExperts": 0,
+  "context": 4096,
+  "cache": "f16",
+  "depth": 0,
+  "prompt": 45,
+  "output": 128,
+  "repeats": 1,
+  "checkLevel": "quick",
+  "os": "Ubuntu on WSL2",
+  "driver": "621.24",
+  "ramBytes": 16301027328,
+  "vramBytes": 12884901888,
+  "cliSha256": "db7497ff286288c45f1b94300ca86ef8b83e2de9a242e6041aa0a1a9155853ac",
+  "encoderSha256": "0d709a0bed1a43f24cd2c420878c63afea4580671b6949ad19ed124572f3bc3d",
+  "videoSha256": "ba72028c090333ab88bed499fd2d8bb556f4b5c7544878941296f4604e8201f4",
+  "checks": [
+    "Chat follow-up",
+    "Follow instructions",
+    "Extract JSON"
+  ],
+  "runs": [
+    {
+      "atUtc": "2026-12-15T11:46:35.508Z",
+      "conditions": [],
+      "inputSha256": "337425519e408904de1382953a2ed7c78563d07497b484ed2fbffad43817b245",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 27745,
+      "firstMs": 170,
+      "prefill": 266.404603471548,
+      "decode": 54.78010317638331,
+      "elapsedMs": 64818,
+      "checkMs": 934,
+      "ramAvailable": 15553273856,
+      "vramFree": 11469004800
+    },
+    {
+      "atUtc": "2026-12-15T11:47:40.251Z",
+      "conditions": [
+        "rendering"
+      ],
+      "inputSha256": "36dd2e3e7b458a781928d648b9546f8851145b00a9a3cfa16dcc968f3227a348",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 27470,
+      "firstMs": 166,
+      "prefill": 275.17381812845116,
+      "decode": 54.73748634256615,
+      "elapsedMs": 57862,
+      "checkMs": 904,
+      "ramAvailable": 15481823232,
+      "vramFree": 11428241408
+    },
+    {
+      "atUtc": "2026-12-15T11:48:45.687Z",
+      "conditions": [
+        "rendering"
+      ],
+      "inputSha256": "6e445835a2abe59a06be5d650f514cf74b550f29678d56fedf950c748622ee46",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 27502,
+      "firstMs": 156,
+      "prefill": 289.9316405620808,
+      "decode": 54.868665153386,
+      "elapsedMs": 57881,
+      "checkMs": 907,
+      "ramAvailable": 15487275008,
+      "vramFree": 11429617664
+    },
+    {
+      "atUtc": "2026-12-15T11:49:50.403Z",
+      "conditions": [],
+      "inputSha256": "8910053aa2dd5fbb3e54cccca27b48dd308a6d04715f167fcf8f302da324fc38",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 27257,
+      "firstMs": 169,
+      "prefill": 268.13645166095637,
+      "decode": 54.87352516599241,
+      "elapsedMs": 57300,
+      "checkMs": 1005,
+      "ramAvailable": 15564271616,
+      "vramFree": 11429158912
+    },
+    {
+      "atUtc": "2026-12-15T11:50:57.487Z",
+      "conditions": [
+        "rendering"
+      ],
+      "inputSha256": "e6d5627c335df49a3171ea515512850942da9add1ddffe4bc52e63095c62761c",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 31147,
+      "firstMs": 169,
+      "prefill": 268.58616244091104,
+      "decode": 54.6535802183303,
+      "elapsedMs": 61630,
+      "checkMs": 923,
+      "ramAvailable": 15477174272,
+      "vramFree": 11412185088
+    },
+    {
+      "atUtc": "2026-12-15T11:52:02.174Z",
+      "conditions": [],
+      "inputSha256": "f66301b36ba74a82e9695d66ad9cff4f9f9be6875b176c22593756bb87ddc15b",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 27122,
+      "firstMs": 156,
+      "prefill": 290.44063070796517,
+      "decode": 54.8759673509599,
+      "elapsedMs": 57854,
+      "checkMs": 905,
+      "ramAvailable": 15565852672,
+      "vramFree": 11428765696
+    },
+    {
+      "atUtc": "2026-12-15T11:53:07.972Z",
+      "conditions": [],
+      "inputSha256": "08b2a32c33c3d83a63262702bf212311896923f8ec111ddbf5c493db2838411d",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 27934,
+      "firstMs": 177,
+      "prefill": 255.74139430208177,
+      "decode": 54.885074112136685,
+      "elapsedMs": 58422,
+      "checkMs": 906,
+      "ramAvailable": 15550070784,
+      "vramFree": 11390296064
+    },
+    {
+      "atUtc": "2026-12-15T11:54:14.748Z",
+      "conditions": [
+        "rendering"
+      ],
+      "inputSha256": "40e4f8c88d73d0aad676f1e66f46ff8cf9f8385afcf7aed944fa1160f9b8e6ed",
+      "outcomes": [
+        true,
+        false,
+        true
+      ],
+      "loadMs": 29046,
+      "firstMs": 176,
+      "prefill": 256.73501523294425,
+      "decode": 54.87421274948323,
+      "elapsedMs": 60049,
+      "checkMs": 918,
+      "ramAvailable": 15476948992,
+      "vramFree": 11381776384
+    }
+  ]
+}

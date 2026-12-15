@@ -36,7 +36,11 @@ pub enum Job {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Offer {
     choices: Choices,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repeat_of: Option<String>,
     apps: Vec<String>,
+    #[serde(default)]
+    apps_known: bool,
     model: String,
     identity: String,
     backend: String,
@@ -61,7 +65,9 @@ impl Offer {
         let s = &h.setup;
         Self {
             choices: h.choices.clone(),
+            repeat_of: None,
             apps: h.machine.apps.clone(),
+            apps_known: h.machine.apps_known,
             model: s.model.id.clone(),
             identity: s.model.identity(),
             backend: s.backend.clone(),
@@ -116,7 +122,8 @@ impl Offer {
             "A game or heavy graphics workload is running. Try again when it finishes."
         );
         ensure!(
-            self.apps.len() == machine.apps.len()
+            self.apps_known == machine.apps_known
+                && self.apps.len() == machine.apps.len()
                 && machine.apps.iter().all(|app| self.apps.contains(app)),
             "Open apps changed. Check the recommendation again."
         );
@@ -486,6 +493,19 @@ fn execute(
     let (h, library) = plan::build_with_lease(root, &choices, Some(&lock))?;
     p.check()?;
     offer.check(&h)?;
+    if let Some(id) = offer.repeat_of.as_deref() {
+        ensure!(
+            offer.job == Job::Test
+                && !offer.speed_only
+                && crate::conditions::can_repeat(
+                    root,
+                    id,
+                    &h,
+                    crate::conditions::RepeatStep::Start
+                )?,
+            "The earlier test or the open apps changed. Review the comparison again."
+        );
+    }
     let prepared = files(&library, &h.setup, p, &p.cancelled)?;
     let launch = &prepared.spec;
     p.check()?;
@@ -529,6 +549,7 @@ fn execute(
         return Ok(Outcome::Closed);
     }
     let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;
+    run.repeat_of = offer.repeat_of;
     // Placement is still evidence when an optional recording is missing.
     run.reported_layers = reported.get().or(run.reported_layers);
     // End the speed trace before asking the correctness questions. No
@@ -620,13 +641,14 @@ fn measure(
     let after = gauge_sensors::sample(root);
     let trace = recorder
         .zip(answer.arrivals)
-        .and_then(|(r, times)| r.finish(times, &after));
+        .and_then(|(r, times)| r.finish(times, &after, &machine.apps));
     let gpu = if s.layers > 0 {
         s.gpu.clone().unwrap_or_default()
     } else {
         String::new()
     };
     let temperature = plan::reading(&after, &gpu, &s.backend).and_then(|g| g.temperature);
+    let environment = crate::conditions::Environment::capture(&machine, s, trace.as_ref());
     Ok(Run {
         id: String::new(),
         at: after.at,
@@ -658,6 +680,8 @@ fn measure(
         elapsed_ms: None,
         temperature,
         apps: machine.apps,
+        environment: Some(environment),
+        repeat_of: None,
         checks: Vec::new(),
         check_level: None,
         check_ms: None,

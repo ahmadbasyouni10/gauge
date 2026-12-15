@@ -27,6 +27,7 @@ export interface Machine {
   ramAvailable: number | null
   diskAvailable: number | null
   apps: string[]
+  appsKnown?: boolean
   busy: boolean
 }
 
@@ -97,6 +98,7 @@ export interface Trace {
 }
 
 export interface Run {
+  repeatOf?: string
   reportedLayers?: number | null
   memoryChange?: {ramBytes?: number | null, vramBytes?: number | null} | null
   hasTrace?: boolean
@@ -127,6 +129,13 @@ export interface Run {
   elapsedMs?: number | null
   temperature: number | null
   apps: string[]
+  environment?: {
+    platform: string
+    arch: string
+    threads: number
+    driver: string | null
+    status: 'stable' | 'unknown' | 'changed' | 'conflict' | 'missing'
+  }
   checkLevel?: Level
   checkMs?: number
   verdict?: Verdict
@@ -180,6 +189,7 @@ export interface Projection {
 }
 
 export interface Home {
+  repeatOf?: string
   coding?: import('./coding-types.js').Comparison
   projection: Projection
   machine: Machine

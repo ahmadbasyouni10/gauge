@@ -162,6 +162,8 @@ test('Home uses a newer full retest even if a past failure has the same open app
   const data = fixture()
   const proof = checked('cooking','deep')
   proof.apps = ['another app']
+  data.machine.appsKnown = true
+  proof.environment = {status:'stable'}
   const older = checked('cooked','standard')
   older.at -= 2000
   data.setup.last = older
@@ -170,6 +172,7 @@ test('Home uses a newer full retest even if a past failure has the same open app
   const {page,action,capture,close} = await open(browser,{data})
   const evidence = await page.locator('.evidence').innerText()
   assert.match(evidence,/Different apps open/)
+  assert.match(evidence,/Deep chat test/)
   assert.match(evidence,/All 6 Deep checks passed/)
   assert.doesNotMatch(evidence,/Cooked/)
   assert.equal(await page.locator('main .primary').getAttribute('data-action'),'chat')

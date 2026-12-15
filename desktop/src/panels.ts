@@ -110,7 +110,10 @@ export function record(r: Run, comparison?: Home, canReview = false) {
       <p>The test uses temperature 0, seed 123 and no prompt reuse. Chat uses temperature 0.3, reuses the conversation and writes up to 768 tokens per reply.</p>
       <p>These are small chat tasks. They don’t measure coding skill. A token is a piece of text, sometimes part of a word.</p>
       </details>` : ''}
-    <h3>Timing</h3>
+    <div class="record-actions timing">
+      <h3>Timing</h3>
+      ${r.checkLevel && r.environment ? `<button class="link" data-action="conditions" data-id="${esc(r.id)}">Compare open apps ${icon('next')}</button>` : ''}
+    </div>
     ${rows([
       ['Writing', rate(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],

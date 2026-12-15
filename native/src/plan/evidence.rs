@@ -117,19 +117,42 @@ impl<'a> Archive<'a> {
         index
     }
 
-    pub(super) fn matches(&self, setup: &Setup, apps: &[String]) -> impl Iterator<Item = &'a Run> {
+    pub(super) fn matches(&self, setup: &Setup, m: &Machine) -> impl Iterator<Item = &'a Run> {
         self.0
             .get(setup.model.identity().as_str())
             .into_iter()
             .flatten()
             .copied()
-            .filter(move |r| r.apps == apps && complete_sample(r) && same_setup(r, setup))
+            .filter(move |r| {
+                m.apps_known
+                    && r.cpu == m.cpu
+                    && r.apps == m.apps
+                    && r.environment.as_ref().is_some_and(|e| e.matches(m, setup))
+                    && complete_sample(r)
+                    && same_setup(r, setup)
+            })
+    }
+
+    /// Keep dated measurements on older sliders without ranking an
+    /// unobserved background as if it matched the current desktop.
+    pub(super) fn legacy(&self, setup: &Setup, m: &Machine) -> impl Iterator<Item = &'a Run> {
+        self.0
+            .get(setup.model.identity().as_str())
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(move |r| {
+                r.environment.is_none()
+                    && r.apps == m.apps
+                    && complete_sample(r)
+                    && same_setup(r, setup)
+            })
     }
 
     pub(super) fn for_setup(
         &self,
         s: &mut Setup,
-        apps: &[String],
+        m: &Machine,
         proof: Option<&Run>,
         required: u32,
     ) -> Evidence {
@@ -139,8 +162,9 @@ impl<'a> Archive<'a> {
             .map(Vec::as_slice)
             .unwrap_or_default();
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
-        let exact = self.matches(s, apps).max_by_key(|r| r.at);
+        let exact = self.matches(s, m).max_by_key(|r| r.at);
         let rate = exact.map_or(0.0, |r| r.decode);
+        // A fallback is useful history, but only an exact rate can rank speed.
         let last = exact
             .or_else(|| matching.filter(|r| complete_sample(r)).max_by_key(|r| r.at))
             .or(proof)
@@ -163,7 +187,7 @@ impl<'a> Archive<'a> {
     }
 }
 
-fn same_setup(r: &Run, s: &Setup) -> bool {
+pub(crate) fn same_setup(r: &Run, s: &Setup) -> bool {
     r.method == WRITING
         && placement_matches(r)
         && r.backend == s.backend
@@ -279,12 +303,6 @@ impl Candidate {
             .cmp(&b.installed)
             .then((self.evidence.rate > 0.0).cmp(&(other.evidence.rate > 0.0)))
             .then(self.full.cmp(&other.full))
-            .then(
-                a.last
-                    .as_ref()
-                    .is_some_and(|r| r.output == OUTPUT)
-                    .cmp(&b.last.as_ref().is_some_and(|r| r.output == OUTPUT)),
-            )
             .then(self.room.cmp(&other.room))
             .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))
             .then(self.compact.cmp(&other.compact))

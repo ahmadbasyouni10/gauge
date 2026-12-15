@@ -56,7 +56,7 @@ export function comparisonPath(excerpt) {
       why:'A Quick pass can leave a failed Deep question untested. Home offers the deeper test again.',
       deeper:{label:'Two checks at the boundary',sections:[
         {text:'A source link must be in the validated local index. The only separate destination is a fixed blank GitHub submission form.',snippet:excerpt(guard, 'pub(crate) async fn open_source(',15)},
-        {text:'Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.',snippet:excerpt('desktop/src/app.ts','if (reviewed &&','home = h')}
+        {text:'Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.',snippet:excerpt('desktop/src/app.ts','if (reviewed &&','showOffer(h,')}
       ]}
     }
   ]
@@ -99,7 +99,7 @@ export function rigPath(excerpt) {
       note:'The local command gauge rig --preview ID produces the same JSON. The identifier is only used for lookup.',
       why:'Using the text on screen would lose the exact file and could round the measurements twice.',
       deeper:{label:'Check timing before sharing', sections:[
-        {text:'The recorded first reply and the summary come from the same event. Flooring two separate offsets can introduce a millisecond of difference.',snippet:excerpt(entries,'let first = trace.delta_ms',10)}
+        {text:'The recorded first reply and the summary come from the same event. Flooring two separate offsets can introduce a millisecond of difference.',snippet:excerpt('native/src/history.rs','let first = trace.delta_ms',10)}
       ]}
     },
     {

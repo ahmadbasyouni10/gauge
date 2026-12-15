@@ -160,7 +160,12 @@ test('all reviewed files and official links have coverage without any network ca
     for (const part of row.files) current.get(key).set(part.source, file(part))
   }
   const expectedLinks = pending.size
-  const send = async (url, { method }) => {
+  const send = async (url, { method, headers }) => {
+    if (url.startsWith('https://azure.microsoft.com/en-us/blog/')) {
+      assert.equal(method, 'GET')
+      assert.equal(headers.Range, 'bytes=0-0')
+      return response(pending.delete(url) ? 206 : 500)
+    }
     if (method === 'HEAD') return response(pending.delete(url) ? 200 : 500)
     if (url.startsWith(hub + '?')) return ok([candidate])
     if (url.startsWith(hub + '/')) {
@@ -641,6 +646,110 @@ const guides = ['getting_started/quickstart/', 'getting_started/installation/gpu
   'features/quantization/gguf/'].map(path => vllm + path)
 const withGuides = { ...data, tools: [{ id: 'vllm', repo: null, links: guides.map(link) }] }
 
+test('an Azure release requests one byte and cancels the body even when Range is ignored', async () => {
+  const article = 'https://azure.microsoft.com/en-us/blog/article/'
+  for (const status of [200, 206, 302, 429]) {
+    let cancelled = false
+    const net = transport({ token:'fixture', send: async (url, options) => {
+      assert.equal(url, article)
+      assert.equal(options.method, 'GET')
+      assert.equal(options.headers.Range, 'bytes=0-0')
+      assert.equal(options.headers.Authorization, undefined)
+      assert.equal(options.credentials, 'omit')
+      assert.equal(options.redirect, 'manual')
+      return new Response(new ReadableStream({cancel() {cancelled = true}}), {
+        status, headers: {location:'https://example.org/'},
+      })
+    } })
+    if (status === 302) await assert.rejects(net.page(article), /Cross-site redirect/)
+    else if (status === 429) await assert.rejects(net.page(article), /Rate limited/)
+    else await net.page(article)
+    assert.equal(cancelled,true)
+  }
+})
+
+test('a timed-out documentation HEAD can retry the current hop with a fresh anonymous request', async () => {
+  const guide = 'https://aider.chat/guide/'
+  const calls = []
+  const date = 'Wed, 01 Apr 2026 12:00:00 GMT'
+  const net = transport({ token: 'fixture', timeout: 1, budget: 3, send: async (url, options) => {
+    calls.push({ url, ...options })
+    if (calls.length === 1) return response(302, { location: 'article/' })
+    if (calls.length === 2) return delay(500, null, { signal: options.signal })
+    return response(200, { 'last-modified': date })
+  } })
+  const headers = await net.page(guide)
+  assert.equal(headers.get('last-modified'), date)
+  assert.deepEqual(calls.map(call => call.url), [guide, guide + 'article/', guide + 'article/'])
+  assert.equal(calls[1].signal.aborted, true)
+  assert.notEqual(calls[1].signal, calls[2].signal)
+  for (const call of calls) {
+    assert.equal(call.method, 'HEAD')
+    assert.equal(call.credentials, 'omit')
+    assert.equal(call.redirect, 'manual')
+    assert.equal(call.headers.Authorization, undefined)
+  }
+  await assert.rejects(net.page(doc), /budget exhausted/)
+})
+
+test('concurrent page timeouts spend one extra request per scan and still report every failure', async () => {
+  const db = fixture()
+  db.override = (_, { method, signal }) => method === 'HEAD' && delay(500, null, { signal })
+  const report = await collect(data, transport({ send: db.send, timeout: 1 }))
+  assert.equal(db.calls.filter(call => call.method === 'HEAD').length, 4)
+  assert.equal(report.stats.links, 3)
+  assert.equal(report.stats.verified, 2)
+  assert.equal(report.issues.length, 3)
+  for (const issue of report.issues) assert.match(issue, /Timed out$/)
+  const pages = Object.entries(report.watches).filter(([key]) => key.startsWith('page/'))
+  assert.deepEqual(pages.map(([, row]) => row.value), [null, null, null])
+})
+
+test('timeouts cannot repeat API calls, stack with vLLM retries or exceed scan limits', async () => {
+  for (const [url, method, limits] of [
+    [github + tool, 'GET'], [hub + '/' + family, 'GET'],
+    [own + 'issues', 'POST'], [own + 'issues/1', 'PATCH'],
+    [guides[0], 'HEAD'], [doc, 'HEAD', { budget: 1 }], [doc, 'HEAD', { deadline: 1, timeout: 500 }],
+  ]) {
+    const calls = []
+    const net = transport({ token: 'fixture', publish: true, pause: async () => {}, timeout: 1,
+      ...limits, send: (url, { signal }) => {
+        calls.push(url)
+        return delay(500, null, { signal })
+      },
+    })
+    await assert.rejects(net.request(url, method), /Timed out/)
+    assert.deepEqual(calls, [url])
+  }
+})
+
+test('a concurrent rate limit blocks a pending timeout retry on the same host', async () => {
+  const calls = []
+  const net = transport({ timeout: 1, send: (url, { signal }) => {
+    calls.push(url)
+    return url === doc ? delay(500, null, { signal }) : response(429)
+  } })
+  const pending = net.page(doc)
+  await assert.rejects(net.page(doc + '/other'), /Rate limited/)
+  await assert.rejects(pending, /Timed out/)
+  assert.deepEqual(calls, [doc, doc + '/other'])
+})
+
+test('a response after a timeout still enforces origin checks, errors and rate limits', async () => {
+  for (const [reply, reason] of [
+    [response(302, { location: 'https://127.0.0.1/' }), /Cross-site redirect/],
+    [response(503), /HTTP 503/], [response(429), /Rate limited/],
+  ]) {
+    const calls = []
+    const net = transport({ timeout: 1, send: (url, { signal }) => {
+      calls.push(url)
+      return calls.length === 1 ? delay(500, null, { signal }) : reply
+    } })
+    await assert.rejects(net.page(doc), reason)
+    assert.deepEqual(calls, [doc, doc])
+  }
+})
+
 test('a short vLLM limit pauses one link worker and retries the same anonymous HEAD', async () => {
   const db = fixture()
   const gate = Promise.withResolvers()
@@ -729,12 +838,22 @@ test('vLLM backoff never overrides hard stops, other sites, the scan budget or t
   }
 })
 
-test('the scan reserves a vLLM retry before contacting a source', async () => {
+test('the scan reserves a timeout and a separate vLLM retry before contacting a source', async () => {
   // 147 distinct pages with two redirects each, three model calls and six discovery calls total 450.
   const tools = Array.from({ length: 9 }, (_, i) => ({
-    id: 'site' + i, repo: null, links: Array.from({ length: 16 }, (_, j) => link(vllm + i + '/' + j)),
+    id: 'site' + i, repo: null, links: Array.from({ length: 16 }, (_, j) => link(doc + '/' + i + '/' + j)),
   }))
   const db = fixture()
+  await assert.rejects(collect({ ...data, tools }, transport({ send: db.send })), /request budget/)
+  assert.equal(db.calls.length, 0)
+
+  // Trade one page for two API calls. Exactly one extra request fits.
+  tools[0].links.pop()
+  tools[0].repo = tool
+  const report = await collect({ ...data, tools }, transport({ send: db.send }))
+  assert.deepEqual(report.issues, [])
+  tools[0].links[0] = link(guides[0])
+  db.calls.length = 0
   await assert.rejects(collect({ ...data, tools }, transport({ send: db.send })), /request budget/)
   assert.equal(db.calls.length, 0)
 })

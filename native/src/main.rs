@@ -29,6 +29,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Compare a local writing test with the nearest one under different app activity.
+    CompareApps { id: String },
     /// Check a proposed public report or preview one local result. No upload.
     Rig {
         #[arg(long, required_unless_present = "check", conflicts_with = "check")]
@@ -236,6 +238,12 @@ impl Workload {
 
 fn execute(command: Command) -> Result<Value> {
     match command {
+        Command::CompareApps { id } => {
+            let root = gauge_local::library::app_dir()?;
+            Ok(serde_json::to_value(
+                gauge_local::conditions::compare_apps(&root, &id)?,
+            )?)
+        }
         Command::Rig { preview, check } => {
             if let Some(path) = check {
                 return Ok(serde_json::to_value(gauge_local::rigs::check_file(&path)?)?);

@@ -1,6 +1,7 @@
 import { instrumentPaths } from './instrument.mjs'
 import { codingPaths } from './coding.mjs'
 import { comparisonPath, rigPath } from './explore.mjs'
+import { activityPath } from './activity.mjs'
 
 // Name one unambiguous source line and either the last marker or the number of lines.
 export function manual(excerpt, example) {
@@ -126,6 +127,7 @@ export function manual(excerpt, example) {
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
       snippet: excerpt(history, 'let mut summary = run.clone()', 'let encoded ='),
       note: 'Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.',
+      link: ['#activity/0', 'Compare two tests with different apps open'],
       deeper: {
         label: 'What gets saved and what memory changed',
         sections: [
@@ -536,5 +538,5 @@ export function manual(excerpt, example) {
       expect: 'The command checks types only. To check the text, add ["memoryUnknown", /available RAM/] to the cases in the “missing sensors” test in desktop/spec/home.spec.mjs. Build the desktop and run that test at 320 px. The inspector simulation uses different text.'
     }
   ]
-  return { system, test, sensor, cli, edits, explore:comparisonPath(excerpt), rigs:rigPath(excerpt), ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
+  return { system, test, sensor, cli, edits, explore:comparisonPath(excerpt), rigs:rigPath(excerpt), activity:activityPath(excerpt), ...instrumentPaths(excerpt), ...codingPaths(excerpt) }
 }

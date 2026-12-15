@@ -99,7 +99,9 @@ export async function open(browser, options = {}) {
     if (!process.env.GAUGE_SHOTS) return
     const dir = resolve(process.env.GAUGE_SHOTS)
     await mkdir(dir, {recursive: true})
-    await page.screenshot({path: resolve(dir, name + '.png'), fullPage:true, animations:'disabled'})
+    // A fixed dialog covers the viewport, even when the underlying page is taller.
+    const fullPage = !await page.locator('dialog[open]').count()
+    await page.screenshot({path: resolve(dir, name + '.png'), fullPage, animations:'disabled'})
   }
   const close = async () => {
     await page.close()

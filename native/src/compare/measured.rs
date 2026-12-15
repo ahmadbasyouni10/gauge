@@ -163,7 +163,7 @@ mod tests {
         let mut machine: Machine = serde_json::from_value(json!({
             "platform":"linux", "arch":"x86_64", "at":1, "cpu":"Fixture", "threads":16,
             "unified":false, "ramTotal":32 * GIB, "ramAvailable":3 * GIB,
-            "apps":[], "busy":false, "gpus":[{
+            "apps":[], "appsKnown":true, "busy":false, "gpus":[{
                 "name":"Fixture GPU", "vendor":"fixture", "backend":"cuda", "index":0,
                 "total":48 * GIB, "free":40 * GIB
             }]

@@ -10,7 +10,7 @@ The recommendation chooses a file to try. A speed result says how quickly the mo
 
 | Preference | With equal fit and correctness |
 | --- | --- |
-| Balanced | Reuse an installed candidate. Prefer a comparable speed test, full placement, then prior evidence for that file. For a new download, favor room for other apps, a dense model and the most compact file available for each original model. Break remaining ties toward the larger file. |
+| Balanced | Reuse an installed candidate. Prefer a comparable writing test, then full placement. Older timings stay visible without influencing speed when the computer, driver or app activity could not be matched. For a new download, favor room for other apps, a dense model and the most compact file available for each original model. Break remaining ties toward the larger file. |
 | Speed | Use the highest comparable writing rate. Without a comparable rate, prefer a single processor or GPU over a split, then the smaller file. |
 | Quiet | Favor a single device and a smaller file. Use one quarter of available processor threads, rounded up and capped at four. This cannot guarantee a particular fan speed. |
 | Larger file | Favor full placement, then the largest fitting file. More bytes could mean more weights, a different quantization or additional tables. File size cannot predict accuracy. |

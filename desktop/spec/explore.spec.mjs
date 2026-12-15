@@ -14,10 +14,15 @@ const entry = (data,id) => data.rows.find(r=>r.setup.model.id===id)
 function answer(data,id,failed = false,decode = 21) {
   const row = entry(data,id)
   const ref = fixture().setup.last
+  // Only these synthetic checks have app readings throughout the test.
+  data.machine.appsKnown = true
+  const {platform,arch,threads,gpus} = data.machine
+  const driver = gpus.find(g=>g.name===ref.gpu && g.backend===ref.backend).driver
   const names = ['Chat follow-up','Follow instructions','Extract JSON','Call a tool','Calculate totals','Find two records']
   row.ruledOut = failed
   row.answer = {...ref,identity:row.setup.model.files.map(f=>f.sha256).join('.'),
-    id:'test-'+id,title:row.setup.model.title,quant:row.setup.model.quant,decode,apps:data.machine.apps,
+    id:'test-'+id,title:row.setup.model.title,quant:row.setup.model.quant,decode,apps:[...data.machine.apps],
+    environment:{platform,arch,threads,driver,status:'stable'},
     checks:names.map((name,i)=>({name,passed:!failed || i<5,detail:'Fixture only'})),
     checkLevel:'deep',elapsedMs:12_000,output:128,
     verdict:{grade:failed?'cooked':'cooking',reason:failed?'failed':'passed',passed:failed?5:6,expected:6}}
@@ -129,6 +134,55 @@ test('the comparison reports individual changes only for matched local checks',a
   assert.match(await dialog.locator('.options').innerText(),/49 tokens\/s/)
   await dialog.locator('[data-id="q35-9-q8_0"]').click()
   assert.doesNotMatch(await dialog.innerText(),/differed on|same result/)
+})
+
+test('older checks stay in For you with a qualified comparison and no speed ranking',async t=>{
+  const data = indexFixture()
+  delete answer(data,'q35-9').environment
+  delete answer(data,'q35-9-q5_k_m').environment
+  answer(data,'q35-9-q8_0').environment.status = 'unknown'
+  const {page,dialog,button,capture} = await visit(t,data)
+  assert.equal(await page.locator('.catalog-row').count(),3)
+  await button('model','q35-9').click()
+  assert.match(await dialog.innerText(),/Q4_K_M and Q5_K_M had the same result.*didn’t track open apps/)
+  await capture('explore-legacy-conditions')
+  assert.doesNotMatch(await dialog.innerText(),/Same settings and app categories/)
+  await dialog.locator('[data-id="q35-9-q8_0"]').click()
+  assert.match(await dialog.innerText(),/App readings were incomplete/)
+  assert.doesNotMatch(await dialog.innerText(),/differed on|same result|Same settings and app categories/)
+  await page.keyboard.press('Escape')
+  await button('view','top').click()
+  assert.match(await page.locator('.catalog-empty').innerText(),/No comparable passes/)
+})
+
+test('an interrupted current scan cannot confirm a match even when the lists are empty',async t=>{
+  const data = indexFixture()
+  data.machine.apps = []
+  answer(data,'q35-9')
+  data.machine.appsKnown = false
+  const {page,dialog,button,capture} = await visit(t,data)
+  await button('model','q35-9').click()
+  assert.match(await dialog.innerText(),/couldn’t check which apps are open now/)
+  assert.doesNotMatch(await dialog.innerText(),/Same settings|Different kinds of apps/)
+  await page.keyboard.press('Escape')
+  await button('view','top').click()
+  assert.match(await page.locator('.catalog-empty').innerText(),/Reopen Explore/)
+  await capture('explore-unknown-apps')
+})
+
+test('an unreported Vulkan driver is disclosed in Top and on the file',async t=>{
+  const data = indexFixture()
+  const run = answer(data,'q35-9')
+  const gpu = data.machine.gpus.find(g=>g.name===run.gpu)
+  gpu.backend = run.backend = entry(data,'q35-9').setup.backend = 'vulkan'
+  gpu.driver = run.environment.driver = null
+  const {page,dialog,button,capture} = await visit(t,data)
+  await button('view','top').click()
+  assert.match(await page.locator('.catalog-why').innerText(),/Graphics driver versions weren’t available/)
+  await capture('explore-vulkan-no-driver')
+  await button('model','q35-9').click()
+  assert.match(await dialog.innerText(),/Graphics driver versions weren’t available/)
+  await capture('explore-vulkan-file')
 })
 
 test('a shared early stop never counts as evidence for a skipped question',async t=>{

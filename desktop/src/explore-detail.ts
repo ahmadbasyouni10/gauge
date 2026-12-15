@@ -2,7 +2,7 @@ import { blocked, duration, esc, memorySize, number, placementNote, rate, size, 
 import { checkList, grades, summary, totals } from './results.js'
 import { changes, estimate, memoryObservation, tests } from './prediction.js'
 import { rows, sheet } from './panels.js'
-import { answerComparison, day, pairs, reviewLevel, sameApps, status, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import { answerComparison, appStatus, day, pairs, reviewLevel, status, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import { icon } from './icons.js'
 
 export function sources(links: Link[]) {
@@ -23,14 +23,28 @@ function repairs(data: Index, row: Entry) {
     <button class="link" data-index="comparison">Compare the tools ${icon('next')}</button>`
 }
 
+const conditions = {
+  match: 'Same settings and app categories.',
+  unreported: 'Same settings and app categories. Graphics driver versions weren’t available.',
+  noScan: 'Gauge couldn’t check which apps are open now.',
+  legacy: 'This test didn’t track open apps during the run.',
+  missing: 'No recording to verify which apps were open.',
+  unknown: 'App readings were incomplete during the test.',
+  changed: 'App categories changed during the test.',
+  conflict: 'Gauge detected a game or another AI engine during the test.',
+  different: 'Different kinds of apps are open now.',
+  host: 'The system or processor settings don’t match this test.',
+  driverUnknown: 'Gauge couldn’t verify the graphics driver for this test.',
+  driverChanged: 'The graphics driver has changed since this test.',
+}
+
 function observed(data: Index, row: Entry) {
   const {setup,answer} = row
   const r = answer ?? setup.last
   if (!r) return '<p>No local writing sample for this file.</p>'
   const different = changes(setup,r)
   const memory = !different.length && memoryObservation(r)
-  const notes = different.length ? `Other settings · ${different.join(', ')}.` :
-    !sameApps(data,r) ? 'Open apps have changed since this test.' : 'Same settings and app categories.'
+  const notes = different.length ? `Other settings · ${different.join(', ')}.` : conditions[appStatus(data,r)]
   return `<p>Measured here on ${time(r.at)}. ${esc(notes)}</p>
     ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)]])}
     ${memory ? `<p>${esc(memory)}</p>` : ''}

@@ -4,6 +4,7 @@ pub mod checks;
 pub mod coding;
 pub mod coding_advice;
 pub mod compare;
+pub mod conditions;
 pub mod history;
 pub mod index;
 pub mod library;

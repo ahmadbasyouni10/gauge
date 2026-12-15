@@ -6,6 +6,8 @@ use crate::{
 };
 use serde_json::json;
 
+const CUDA_DRIVER: &str = "601.23";
+
 fn machine(ram: u64, available: u64) -> Machine {
     Machine {
         platform: "linux".into(),
@@ -20,6 +22,7 @@ fn machine(ram: u64, available: u64) -> Machine {
         ram_available: Some(available * GIB),
         disk_available: Some(128 * GIB),
         apps: vec![],
+        apps_known: true,
         busy: false,
     }
 }
@@ -38,6 +41,7 @@ fn desktop() -> Machine {
         card("Discrete", "cuda", 0, 12, 10),
         card("Integrated", "vulkan", 1, 1, 0),
     ];
+    host.gpus[0].driver = Some(CUDA_DRIVER.into());
     host
 }
 
@@ -56,6 +60,7 @@ fn auto(m: &Machine, id: &str) -> Setup {
 }
 
 fn run(s: &Setup, at: u64, speed: f64, verdict: Option<bool>) -> Run {
+    let driver = (s.backend == "cuda").then_some(CUDA_DRIVER);
     let mut trial: Run = serde_json::from_value(json!({
         "id":format!("test-{at}"), "at":at,
         "identity":s.model.identity(), "title":s.model.title, "quant":s.model.quant,
@@ -63,7 +68,8 @@ fn run(s: &Setup, at: u64, speed: f64, verdict: Option<bool>) -> Run {
         "cpu":"Fixture CPU", "gpu":s.gpu.clone().unwrap_or_default(), "backend":s.backend,
         "threads":s.threads, "layers":s.layers, "cpuExperts":s.cpu_experts,
         "cache":s.cache, "context":s.context, "depth":0, "prompt":45, "output":128,
-        "repeats":1, "prefill":100., "decode":speed, "apps":[]
+        "repeats":1, "prefill":100., "decode":speed, "apps":[],
+        "environment":{"platform":"linux","arch":"x86_64","threads":16,"driver":driver,"status":"stable"}
     }))
     .unwrap();
     if let Some(passed) = verdict {
@@ -344,7 +350,12 @@ fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
     assert!(h.projection.gpu.is_none());
     assert_eq!(h.projection.points.len(), 1);
     assert!(h.projection.points[0].measurement.is_none());
-    let observed = vec![run(&s, 3, 4., Some(true))];
+    let mut local = run(&s, 3, 4., Some(true));
+    let different_os = quoted(&win, &options, vec![local.clone()]);
+    assert!(different_os.projection.points[0].measurement.is_none());
+    assert_eq!(different_os.setup.last.unwrap().id, "test-3");
+    local.environment.as_mut().unwrap().platform = pc.platform.clone();
+    let observed = vec![local];
     let h = quoted(&win, &options, observed);
     assert_eq!(
         h.projection.points[0].measurement.as_deref(),
@@ -373,8 +384,9 @@ fn system_prerequisites_never_load_a_dll_or_require_a_gpu_for_cpu() {
     let cpu = placement(&m, &gpu.model, &Choices::default(), Some(0));
     let no_drivers = Windows::probe("x86_64", |file| file.contains("140"));
     assert_eq!(no_drivers.missing(&cpu, &m), None);
+    m.gpus[0].driver = None;
     assert_eq!(no_drivers.missing(&gpu, &m), Some("cudaDriver"));
-    m.gpus[0].driver = Some("601.23".into());
+    m.gpus[0].driver = Some(CUDA_DRIVER.into());
     assert_eq!(no_drivers.missing(&gpu, &m), None);
     m.gpus[0].backend = "vulkan".into();
     assert_eq!(
@@ -835,6 +847,76 @@ fn changed_foreground_apps_preserve_answer_failures_but_cannot_supply_speed() {
     let matching = run(&small, 5, 15., None);
     let h = pick(m, vec![big, small], vec![faster, matching], Priority::Speed);
     assert_eq!(h.setup.model.id, "q35-4");
+}
+
+#[test]
+fn balanced_keeps_unmatched_runs_in_history_without_ranking_them() {
+    let m = desktop();
+    let big = auto(&m, "q35-9");
+    let small = auto(&m, "q35-4");
+    let choose = |rows| {
+        pick(
+            m.clone(),
+            vec![big.clone(), small.clone()],
+            rows,
+            Priority::Balanced,
+        )
+    };
+    let exact = run(&small, 1, 50., None);
+    assert_eq!(choose(vec![]).setup.model.id, "q35-9");
+    assert_eq!(choose(vec![exact.clone()]).setup.model.id, "q35-4");
+    let mut legacy = exact.clone();
+    legacy.environment = None;
+    let mut different = exact.clone();
+    different.apps.push("browser".into());
+    let mut changed = exact;
+    changed.environment.as_mut().unwrap().status = crate::conditions::Status::Changed;
+    for trial in [legacy, different, changed] {
+        let home = choose(vec![trial]);
+        assert_eq!(home.setup.model.id, "q35-9");
+        assert_eq!(home.measured, 1);
+        assert_eq!(home.history[0].id, "test-1");
+    }
+}
+
+#[test]
+fn only_a_comparable_driver_can_rule_out_a_slow_setup() {
+    for backend in ["cuda", "metal", "vulkan"] {
+        let mut m = desktop();
+        m.gpus[0].backend = backend.into();
+        if backend == "metal" {
+            m.platform = "macos".into();
+            m.arch = "aarch64".into();
+            m.unified = true;
+        }
+        let file = auto(&m, "q35-4");
+        assert_eq!(file.backend, backend);
+        let known = Some(CUDA_DRIVER);
+        for (saved, current, comparable) in [
+            (known, known, true),
+            (known, Some("other"), false),
+            (known, None, false),
+            (None, known, false),
+            (None, None, backend != "cuda"),
+            (Some("  "), Some("  "), false),
+            (Some("unknown"), Some("unknown"), false),
+            (Some("N/A"), Some("N/A"), false),
+        ] {
+            m.gpus[0].driver = current.map(String::from);
+            let mut trial = run(&file, 1, 2., Some(true));
+            let env = trial.environment.as_mut().unwrap();
+            env.platform = m.platform.clone();
+            env.arch = m.arch.clone();
+            env.driver = saved.map(String::from);
+            let home = pick(m.clone(), vec![file.clone()], vec![trial], Priority::Speed);
+            assert_eq!(
+                home.no_good_chat, comparable,
+                "{backend} {saved:?} {current:?}"
+            );
+            assert_eq!(home.setup.check_run_id.as_deref(), Some("test-1"));
+            assert_eq!(home.setup.last.unwrap().id, "test-1");
+        }
+    }
 }
 
 #[test]

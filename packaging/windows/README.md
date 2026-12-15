@@ -48,6 +48,8 @@ Use `-Launch` to make the [release check](../../docs/research/ci.md) open the in
 
 The explicit combination `-Launch -DownloadTest` also runs an installed CPU trial from a second, fresh profile. It downloads a 397,808,192-byte model by default. The release test uses the bundled server. Without it, allow another 25,741,203 bytes for the CPU engine. See the [first-choice variant](../../docs/research/ci.md#first-real-trial-on-windows) before using the larger download. Use only a disposable test host. The temporary test profiles remain for diagnosis. The installer never includes weights.
 
+In hosted CI, either download option runs a single trial on the first launch through the original current-user `Gauge.lnk`. The installed CLI checks the result before uninstall. The offline shortcut check always runs in a separate fresh profile. Its 60-second first-offer limit also applies to the trial and includes the time to start the hidden PowerShell test helper and check PATH.
+
 For manual inspection, add `-KeepInstalled` and capture the returned executable as a file object. Run the adjacent `Uninstall.exe /S` after closing the application.
 
 The underlying [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html) are `/S /ISOLATED /D=<absolute folder>`. The destination must be last and unquoted even when it contains spaces. This mode skips registration, shortcuts, runtime installation and launch. A normal silent install uses `/S` alone and does register for the current user. Never use a normal install to test an arbitrary directory.

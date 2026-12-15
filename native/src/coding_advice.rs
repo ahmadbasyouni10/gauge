@@ -46,6 +46,8 @@ pub fn advise(report: &Report, machine: &Machine, catalog: &Catalog) -> Advice {
     };
     (advice.same_machine, advice.same_driver) = matches_host(receipt, machine);
     advice.same_apps = !machine.unavailable
+        && machine.apps_known
+        && receipt.machine.apps_known
         && !receipt.machine.unavailable
         && receipt.machine.apps == machine.apps;
     if !controlled(study, receipt, catalog) {
@@ -560,7 +562,7 @@ mod tests {
         let mut machine: Machine = serde_json::from_value(json!({
             "at":1_700_000_000_000u64,"platform":platform,"arch":"x86_64","cpu":"Example processor",
             "threads":12,"ramTotal":65536*MIB,"ramAvailable":48000*MIB,"unified":false,"busy":false,
-            "apps":["browser"],"gpus":[{
+            "apps":["browser"],"appsKnown":true,"gpus":[{
                 "name":"Example card","vendor":if backend=="cuda" { "nvidia" } else { "amd" },
                 "backend":if cpu { "vulkan" } else { backend },"driver":"1.2.3",
                 "total":16384*MIB,"free":15000*MIB,"used":1384*MIB,"index":0
@@ -693,6 +695,9 @@ mod tests {
         let a = advise(&r, &m, &c);
         assert_eq!(a.order, [1, 0, 2, 3]);
         assert_eq!(a.pick, Some(1));
+        m.apps_known = false;
+        assert_eq!(advise(&r, &m, &c).pick, None);
+        m.apps_known = true;
         m.apps.clear();
         let changed = advise(&r, &m, &c);
         assert_eq!(changed.order, a.order);

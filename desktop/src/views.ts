@@ -32,7 +32,10 @@ function preferences(h: Home): string {
         `<button data-action="priority" data-value="${value}" aria-pressed="${c.priority === value}">${label}</button>`
       ).join('')}
     </div>
-    <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Leave extra room for other apps</span></label>
+    <div class="app-space">
+      <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Leave room for more apps</span></label>
+      <button class="link" data-action="open-apps" aria-haspopup="dialog">Compare open apps ${icon('next')}</button>
+    </div>
     ${c.selected ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
   </div>`
 }
@@ -53,20 +56,22 @@ function evidence(h: Home, next: boolean): string {
   if (!r) return `<div class="unmeasured"><h2>What the test does</h2>
     <p>Gauge times a short reply and checks ${tests[h.choices.level].count} answers. It unloads the model afterward.</p></div>`
   const changed = changes(h.setup,r).length
-  const label = changed ? 'Same file, different settings' : r.verdict ? 'Chat test' : 'Last speed test'
+  const earlier = h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
+  const label = changed ? 'Same file, different settings' : r.checkLevel ?
+    `${earlier}${tests[r.checkLevel].title} chat test` : 'Last speed test'
   const apps = r.apps.length !== h.machine.apps.length || r.apps.some(app => !h.machine.apps.includes(app))
-  const conditions = !changed && apps ? ' · Different apps open' : ''
-  const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)}` : label
+  const conditions = !changed && apps && h.machine.appsKnown && r.environment?.status === 'stable' ? ' · Different apps open' : ''
+  const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
   const verdict = r.verdict && !changed && r.id === h.setup.checkRunId ? grades[r.verdict.grade] + ' · ' : ''
   return `<button class="evidence" data-action="record" data-id="${esc(r.id)}">
-    <span>${record} · ${time(r.at, true)}${conditions}</span>
+    <span>${record} · ${time(r.at, !r.checkLevel)}${conditions}</span>
     <strong>${verdict}${rate(r.decode)} tokens/s</strong>
     <span>${sampleWarning(r) ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
     <span>${esc(summary(r))}</span>
     ${icon('next')}</button>`
 }
 
-export function recommendation(h: Home): string {
+export function recommendation(h: Home, repeat?:string): string {
   const s = h.setup
   const error = blocked(h)
   const warning = loadWarning(h)
@@ -78,7 +83,7 @@ export function recommendation(h: Home): string {
   const next = !error && !exhausted && !proof && !h.choices.selected && ruledOut > 0
   const canChat = !error && !download && !exhausted && prior && !changes(s, prior).length
   const level = h.choices.level
-  const tested = canChat && !s.failedChecks && proof?.verdict &&
+  const tested = !repeat && canChat && !s.failedChecks && proof?.verdict &&
     (proof.verdict.grade === 'cooking' || proof.verdict.grade === 'simmering') &&
     proof.verdict.expected >= tests[level].count
   const deeper = s.failedChecks && proof?.checkLevel && tests[proof.checkLevel].count > tests[level].count
@@ -92,16 +97,17 @@ export function recommendation(h: Home): string {
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
     : error ? 'Setup unavailable'
     : exhausted ? 'Local chat'
-    : s.failedChecks ? 'Failed a check'
+    : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
     : h.choices.selected ? 'Your selection' : next ? 'Next to test for chat' : 'Recommended for chat'
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const explanation = error || (exhausted
     ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
+    : repeat ? repeat + (s.failedChecks ? ' This setup missed an answer.' : '')
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
     : warning || (next ? `${earlier} missed a check or wrote too slowly. ${reason(h)}` : reason(h)))
   const main = error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     tested ? ['chat','Open chat'] : ['test',download ? 'Download &amp; test' : 'Test this model']
-  const retest = deeper
+  const retest = deeper && !repeat
     ? `<button class="link" data-action="retest" data-value="${deeper}">Review ${tests[deeper].title} retest</button>`
     : ''
   return `<section class="hero">

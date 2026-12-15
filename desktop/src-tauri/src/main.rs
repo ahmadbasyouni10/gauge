@@ -84,6 +84,20 @@ fn simulate(profile: String, choices: Choices) -> Result<Home, String> {
 }
 
 #[tauri::command]
+async fn compare_apps(
+    app: State<'_, Desktop>,
+    id: String,
+) -> Result<gauge_local::conditions::Comparison, String> {
+    let dir = app.profile.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        gauge_local::conditions::compare_apps(&dir, &id)
+            .map_err(|_| "Couldn’t read this pair of tests. Reopen Test history.".to_string())
+    })
+    .await
+    .map_err(|_| "Comparison was interrupted.".to_string())?
+}
+
+#[tauri::command]
 async fn replay(
     app: State<'_, Desktop>,
     id: String,
@@ -99,7 +113,11 @@ async fn replay(
 }
 
 #[tauri::command]
-async fn home(app: State<'_, Desktop>, choices: Choices) -> Result<Home, String> {
+async fn home(
+    app: State<'_, Desktop>,
+    choices: Choices,
+    repeat_of: Option<String>,
+) -> Result<Option<Home>, String> {
     let dir = app.profile.clone()?;
     let choices = if let Some(model) = app.measurement.as_ref().and_then(|m| m.model.as_ref()) {
         Choices {
@@ -117,12 +135,24 @@ async fn home(app: State<'_, Desktop>, choices: Choices) -> Result<Home, String>
     };
     let clients = app.access.enabled();
     let quote = tauri::async_runtime::spawn_blocking(move || {
-        plan::recommend(&dir, &choices, clients).map_err(|e| e.to_string())
+        let home = plan::recommend(&dir, &choices, clients).map_err(|e| e.to_string())?;
+        if let Some(id) = repeat_of {
+            use gauge_local::conditions::{RepeatStep, can_repeat};
+            if home.setup.blocked.is_none()
+                && !can_repeat(&dir, &id, &home, RepeatStep::Review)
+                    .map_err(|_| "Couldn’t verify the selected test.".to_owned())?
+            {
+                return Ok::<_, String>(None);
+            }
+        }
+        Ok(Some(home))
     })
     .await
     .map_err(|_| "The hardware check was interrupted.".to_string())??;
-    if app.smoke == Smoke::Explore {
-        app.walk.quote(&quote);
+    if app.smoke == Smoke::Explore
+        && let Some(h) = &quote
+    {
+        app.walk.quote(h);
     }
     Ok(quote)
 }
@@ -400,6 +430,7 @@ fn main() {
             coding::stop_edit,
             coding::edit_status,
             replay,
+            compare_apps,
             simulate
         ])
         .setup(move |app| {
