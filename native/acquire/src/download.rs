@@ -6,10 +6,23 @@ use std::{
     io::{ErrorKind, Read, Seek, SeekFrom, Write},
     path::Path,
     sync::atomic::AtomicBool,
+    time::{Duration, Instant},
 };
 
 pub(crate) const BUFFER: usize = 256 * 1024;
-pub(crate) const RESERVE: u64 = 64 * 1024 * 1024;
+const RESERVE: u64 = 64 * 1024 * 1024;
+
+// Keep small socket reads from flooding the desktop event loop. Cancellation is
+// checked separately on every read, even when a progress event is coalesced.
+fn sampled(progress: &dyn Fn(u64, u64)) -> impl FnMut(u64, u64) + '_ {
+    let mut last = Instant::now();
+    move |done, total| {
+        if done == 0 || done == total || last.elapsed() >= Duration::from_millis(100) {
+            progress(done, total);
+            last = Instant::now();
+        }
+    }
+}
 
 /// SHA-256 of a selected regular file. Read-only imports can use cache symlinks.
 pub fn hash_file(path: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64, u64)) -> Result<String> {
@@ -24,6 +37,7 @@ pub(crate) fn hash(
     cancel: &AtomicBool,
     progress: &dyn Fn(u64, u64),
 ) -> Result<sha2::digest::Output<Sha256>> {
+    let mut progress = sampled(progress);
     let before = file.metadata()?;
     ensure!(before.is_file(), "Choose a regular file.");
     let mut hasher = Sha256::new();
@@ -154,12 +168,16 @@ fn download(
     } else {
         parent
     };
-    owned_dir(parent)?;
-    let part = parent.join(format!(".gauge-{digest}.part"));
+    let name = dest
+        .file_name()
+        .context("Choose a file name.")?
+        .to_string_lossy();
     ensure!(
-        dest.file_name() != part.file_name(),
+        !name.to_ascii_lowercase().starts_with(".gauge-") && !name.contains(':'),
         "Choose a different file name."
     );
+    owned_dir(parent)?;
+    let part = parent.join(format!(".gauge-{digest}.part"));
     if let Some(meta) = info(dest)? {
         ensure!(
             meta.is_file()
@@ -190,6 +208,7 @@ fn download(
             progress(0, total);
         }
         file.seek(SeekFrom::Start(done))?;
+        let mut progress = sampled(progress);
         let mut buf = vec![0; BUFFER];
         loop {
             check_cancel(cancel)?;
@@ -219,9 +238,16 @@ fn download(
         bail!("SHA-256 mismatch. Retry to download a fresh copy.");
     }
     check_cancel(cancel)?;
-    tempfile::TempPath::try_from_path(part)?
+    let mut verified = tempfile::TempPath::try_from_path(part)?;
+    // A conflicting destination or transient file lock must not lose the transfer.
+    verified.disable_cleanup(true);
+    verified
         .persist_noclobber(dest)
         .map_err(|err| err.error)
         .context("Could not publish the verified download. Check the destination.")?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "download_tests.rs"]
+mod tests;

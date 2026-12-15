@@ -69,8 +69,18 @@ fn redirect(origin: Origin, prev: &str, location: &str) -> Result<String> {
         Origin::HuggingFace => {
             matches!(
                 host,
-                "huggingface.co" | "cdn-lfs.huggingface.co" | "cas-bridge.xethub.hf.co"
-            ) || (host.starts_with("cdn-lfs") && host.ends_with(".hf.co"))
+                "huggingface.co"
+                    | "cdn-lfs.huggingface.co"
+                    | "cdn-lfs.hf.co"
+                    | "cdn-lfs-us-1.hf.co"
+                    | "cdn-lfs-eu-1.hf.co"
+                    | "cas-bridge.xethub.hf.co"
+                    | "cas-bridge.xethub-eu.hf.co"
+                    | "cas-server.xethub.hf.co"
+                    | "cas-server.xethub-eu.hf.co"
+                    | "transfer.xethub.hf.co"
+                    | "transfer.xethub-eu.hf.co"
+            ) || host.ends_with(".cdn.hf.co")
         }
     };
     ensure!(allowed, "The download redirected outside its provider.");
@@ -210,3 +220,7 @@ pub(crate) fn request(
     }
     bail!("Too many download redirects.")
 }
+
+#[cfg(test)]
+#[path = "http_tests.rs"]
+mod tests;

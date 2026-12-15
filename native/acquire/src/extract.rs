@@ -100,8 +100,7 @@ impl Extraction<'_> {
             size <= self.remaining,
             "Runtime exceeds its installed size."
         );
-        let output = File::create_new(self.dir.join(name))?;
-        let mut writer = &output;
+        let mut output = File::create_new(self.dir.join(name))?;
         let mut left = size;
         loop {
             check_cancel(self.cancel)?;
@@ -110,7 +109,7 @@ impl Extraction<'_> {
                 break;
             }
             ensure!(n as u64 <= left, "Archive file is too large.");
-            writer.write_all(&self.buf[..n])?;
+            output.write_all(&self.buf[..n])?;
             left -= n as u64;
         }
         ensure!(left == 0, "Truncated runtime archive.");
@@ -208,3 +207,7 @@ impl Extraction<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "extract_tests.rs"]
+mod tests;

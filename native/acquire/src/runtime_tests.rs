@@ -47,6 +47,42 @@ fn planning_and_pre_cancel_make_no_changes() -> Result<()> {
 }
 
 #[test]
+fn offline_check_rejects_same_size_substitution_extra_library_and_unsafe_model_directory()
+-> Result<()> {
+    let root = tempdir()?;
+    let dir = root.path();
+    // The layout pin covers sorted names and lengths. The content pin covers
+    // the ordered pair of raw SHA-256 digests of b"abc" and b"def".
+    let bundle = Bundle {
+        id: "fixture",
+        archives: &[],
+        expanded: 6,
+        layout: "057e22193c62955b8a5811d1e9c2cc20845d9722e4e3ed1dd04f1725642ccee8",
+        files: "9c04d30057b754af1b2d2d4f5675782dd61a5a659c34ee6c2af47526b66cafa6",
+    };
+    let cancel = AtomicBool::new(false);
+    let verify = || inspect(&bundle, dir, true, Some(&cancel));
+    fs::write(dir.join("bench.exe"), b"abc")?;
+    fs::write(dir.join("ggml.dll"), b"def")?;
+    verify()?;
+    fs::write(dir.join("ggml.dll"), b"xyz")?;
+    assert!(inspect(&bundle, dir, false, None).is_ok());
+    assert!(verify().is_err());
+    fs::write(dir.join("ggml.dll"), b"def")?;
+    fs::write(dir.join("extra.dll"), b"abc")?;
+    assert!(verify().is_err());
+    fs::remove_file(dir.join("extra.dll"))?;
+    fs::write(dir.join("metadata.json"), b"{}")?;
+    fs::create_dir(dir.join("models"))?;
+    fs::write(dir.join("models/a.gguf"), b"fixture")?;
+    verify()?;
+    assert!(inspect(&bundle, dir, false, None).is_err());
+    fs::write(dir.join("models/extra.dll"), b"extra")?;
+    assert!(verify().is_err());
+    Ok(())
+}
+
+#[test]
 fn unmanaged_runtime_never_gets_replaced() -> Result<()> {
     let temp = tempdir()?;
     let root = temp.path();
@@ -90,9 +126,18 @@ fn official_archive_matrix() -> Result<()> {
 
 #[test]
 #[ignore = "requires a pre-existing CUDA release in GAUGE_LOCAL_CUDA"]
-fn external_cuda_signature() -> Result<()> {
+fn external_windows_cuda_hashes() -> Result<()> {
     let dir = PathBuf::from(env::var_os("GAUGE_LOCAL_CUDA").context("Set GAUGE_LOCAL_CUDA.")?);
-    validate_runtime(&dir, "cuda")
+    if cfg!(all(windows, target_arch = "x86_64")) {
+        validate_runtime(&dir, "cuda")
+    } else {
+        inspect(
+            select("windows", "x86_64", "cuda")?,
+            &dir,
+            true,
+            Some(&AtomicBool::new(false)),
+        )
+    }
 }
 
 #[test]
