@@ -353,11 +353,13 @@ export function manual(excerpt, example) {
       what: 'The window polls Rust for progress. It combines the completed run with a reference to any earlier failure for this setup.',
       why: 'A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.',
       snippet: excerpt(app, "if (!state.run) return fail(", "show('result', result(last,"),
-      note: 'A new run has its own verdict. The screen may also need to explain unresolved evidence.',
+      note: 'The worker reads the saved history again before showing a pass. A command-line test could have finished since the window opened.',
       deeper: {label: 'How Home keeps an older failure', sections: [
         {text: 'Use the same file, computer, runtime, placement and settings. Changing open apps affects the speed comparison. It cannot erase a bad answer.', snippet: excerpt(evidence, 'fn same_setup(', 'r.quant == s.model.quant')},
         {text: 'The planner reads older answer checks even after they fall off the 500 most recent results. It keeps the latest attempt at each depth, then starts at Deep. Only a newer pass at the same depth or deeper clears a miss.', snippet: excerpt(evidence, 'fn decisive(self)', 14)},
-        {text: 'A positive shorter retest with an unresolved longer failure displays “More to check”. Open “See the earlier failure” and repeat the longer test.', snippet: excerpt(results, 'const unresolved =', 'const negative =')}
+        {text: 'On completion the same planner looks for misses again. Change the clock and an older timestamp cannot clear a miss. The desktop can open the deciding result even when it was saved by a different process.', snippet: excerpt(plan, 'pub(crate) fn unresolved_failure(', 7)},
+        {text: 'The planner test tries nine level pairs at three different time orders. The test’s independent condition uses strict time and inclusive depth.', snippet: excerpt('native/src/plan/tests.rs', 'let levels = [Level::Quick', 'let resolved = at > failed.at')},
+        {text: 'A positive shorter retest with an unresolved longer failure displays “More to check”. Open “See the earlier failure”. Review the longer retest to see the new cost before starting it.', snippet: excerpt(results, 'const unresolved =', 'const negative =')}
       ]}
     },
     {
