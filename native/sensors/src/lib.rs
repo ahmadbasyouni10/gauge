@@ -11,7 +11,16 @@ use std::{
 };
 #[cfg(target_os = "linux")]
 mod cgroup;
+#[cfg(target_os = "linux")]
+mod drm;
+#[cfg(windows)]
+mod dxgi;
+mod gpu;
 mod host;
+#[cfg(target_os = "macos")]
+mod metal;
+#[cfg(any(windows, target_os = "linux"))]
+mod nvidia;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,7 +56,7 @@ pub struct Gpu {
     pub utilization: Option<f64>,
     /// Degrees Celsius.
     pub temperature: Option<f64>,
-    /// Driver-reported throttling temperature, in degrees Celsius.
+    /// Driver-reported slowdown or critical temperature, in degrees Celsius.
     pub thermal_limit: Option<f64>,
     /// Fan speed, in percent.
     pub fan: Option<f64>,
@@ -62,7 +71,17 @@ pub fn sample(data_root: &Path) -> Machine {
     let cpu = host::cpu();
     let apps = host::apps();
     let disk_available = host::disk(data_root);
-    let gpus = vec![];
+    #[cfg(any(windows, target_os = "linux"))]
+    let (gpus, unified) = {
+        let primary = nvidia::adapters();
+        #[cfg(windows)]
+        let others = dxgi::adapters(&primary);
+        #[cfg(target_os = "linux")]
+        let others = drm::adapters();
+        (gpu::combine(primary, others), false)
+    };
+    #[cfg(target_os = "macos")]
+    let (gpus, unified) = metal::adapters();
     let (ram_total, ram_available) = host::ram();
     Machine {
         at: SystemTime::now()
@@ -76,9 +95,49 @@ pub fn sample(data_root: &Path) -> Machine {
         ram_total,
         ram_available,
         disk_available,
-        unified: cfg!(all(target_os = "macos", target_arch = "aarch64")),
+        unified,
         busy: host::busy(&apps, &gpus),
         gpus,
         apps,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "read-only check of the local machine, run explicitly"]
+    fn live_snapshot() {
+        let data = std::env::current_dir().unwrap();
+        let mut durations = Vec::new();
+        for i in 0..11 {
+            let started = std::time::Instant::now();
+            let machine = sample(&data);
+            let elapsed = started.elapsed();
+            if i == 0 {
+                eprintln!("first read {elapsed:?}");
+                eprintln!("{}", serde_json::to_string_pretty(&machine).unwrap());
+            } else {
+                durations.push(elapsed);
+            }
+            assert!(machine.at > 0 && machine.threads > 0 && machine.ram_total > 0);
+            if let Some(available) = machine.ram_available {
+                assert!(available <= machine.ram_total);
+            }
+            assert!(machine.disk_available.is_some());
+            let mut indices = std::collections::HashSet::new();
+            for gpu in &machine.gpus {
+                assert!(indices.insert(gpu.index));
+                if let (Some(free), Some(total)) = (gpu.free, gpu.total) {
+                    assert!(free <= total);
+                }
+            }
+        }
+        durations.sort_unstable();
+        eprintln!(
+            "warm sample min {:?}, median {:?}, max {:?}",
+            durations[0], durations[5], durations[9]
+        );
     }
 }
