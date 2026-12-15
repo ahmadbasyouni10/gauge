@@ -1,0 +1,22 @@
+# What a chat verdict means
+
+Gauge grades one local writing trial and its [answer checks](checks.md). Quick needs all three answers, Standard all five and Deep all six. Each level includes every question in the smaller levels. The result applies to this setup and these questions. It cannot predict coding performance.
+
+| Verdict | Evidence from that run |
+| --- | --- |
+| Cooking | All checks passed, generation reached 15 tokens/s or more and the first token arrived within 2 seconds. |
+| Simmering | All checks passed and generation reached 3 tokens/s, but the rate was below 15 tokens/s or the first token took longer than 2 seconds. A missing first-token reading also caps a fast pass here. |
+| Cooked | At least one answer failed, or all passed and generation was below 3 tokens/s. |
+| Ungraded | No checks ran, the evidence is incomplete or the loader reported a different GPU split. |
+
+These are product choices for short chat. At 15 tokens/s, writing 500 tokens takes about 33 seconds. At 3 tokens/s it takes about 167 seconds. Those estimates assume a steady rate and exclude loading and prompt processing. The separate 2-second limit keeps a long initial pause visible. The [runner](../../native/runner/src/stream.rs) times the first generated content from submission, which can include reasoning before visible text. The [verdict](../../native/src/verdict.rs) uses unrounded measurements.
+
+A pass requires the named checks in the original order and one 128-token `llama-server · writing v1` reply with no prior tokens. A missing loader report leaves placement unconfirmed. A contradictory report excludes that run. A deliberate early stop after wrong answers still counts as a failure. The denominator stays at the requested level. A shortened reply or a row of duplicate pass flags cannot prove a pass.
+
+## When the recommendation changes
+
+The [planner](../../native/src/plan/evidence.rs) first checks fit. Among setups that fit, passed checks outrank unknown results, which outrank failed checks. For equal evidence, it avoids a measured rate below 3 tokens/s when another option is available. Speed comparisons require matching foreground app categories.
+
+Answer evidence follows the same file hashes, quantization, hardware, runtime, test method, threads, cache, context and placement across app changes. Only a strictly newer complete pass at the same level or deeper clears a failure. A later Quick pass can earn its own verdict while Home still warns about an earlier Deep failure. The latest speed and the decisive answer check can come from different runs. Neither can fill gaps in the other's verdict.
+
+From `native/`, run `cargo test --locked -p gauge-local --lib verdict::` and `cargo test --locked -p gauge-local --lib plan::tests` to repeat the [boundary](../../native/src/verdict.rs) and [ranking tests](../../native/src/plan/tests.rs) with synthetic records.

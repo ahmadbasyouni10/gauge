@@ -14,7 +14,7 @@ mod grade;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     #[default]
@@ -49,6 +49,10 @@ pub fn expected(level: Level) -> usize {
         Level::Standard => 5,
         Level::Deep => SUITE.len(),
     }
+}
+
+pub(crate) fn names(level: Level) -> impl Iterator<Item = &'static str> {
+    SUITE[..expected(level)].iter().map(|&(_, name, _)| name)
 }
 
 /// Report completed checks and the original total. Only attempted checks are

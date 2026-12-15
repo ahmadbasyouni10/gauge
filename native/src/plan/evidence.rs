@@ -1,9 +1,13 @@
 //! Compare fit before correctness, then apply the requested preference.
 //! A speed measurement cannot override a known failure.
 use super::{Machine, Priority, Run, Setup, adapter};
-use std::{cmp::Ordering, collections::HashMap};
-
-const WRITING: &str = "llama-server · writing v1";
+use crate::verdict::{
+    Grade, MIN_RATE, OUTPUT, Reason, WRITING, chat, complete_sample, placement_matches,
+};
+use std::{
+    cmp::{Ordering, Reverse},
+    collections::HashMap,
+};
 
 pub(super) struct Archive<'a>(HashMap<&'a str, Vec<&'a Run>>);
 
@@ -29,14 +33,13 @@ impl<'a> Archive<'a> {
             .into_iter()
             .flatten()
             .copied()
-            .filter(move |r| r.apps == apps && r.output == 128 && same_setup(r, setup))
+            .filter(move |r| r.apps == apps && complete_sample(r) && same_setup(r, setup))
     }
 
     pub(super) fn for_setup(&self, s: &mut Setup, apps: &[String]) -> Evidence {
         let Some(runs) = self.0.get(s.model.identity().as_str()) else {
             return Evidence::default();
         };
-        // A speed-only run must not erase a previous failure on the same setup.
         let matching = runs.iter().copied().filter(|r| same_setup(r, s));
         let exact = self.matches(s, apps).max_by_key(|r| r.at);
         let rate = exact.map_or(0.0, |r| r.decode);
@@ -44,34 +47,53 @@ impl<'a> Archive<'a> {
             .or_else(|| {
                 matching
                     .clone()
-                    .filter(|r| r.output == 128)
+                    .filter(|r| complete_sample(r))
                     .max_by_key(|r| r.at)
             })
-            .or_else(|| runs.iter().copied().max_by_key(|r| (r.output == 128, r.at)))
+            .or_else(|| {
+                runs.iter()
+                    .copied()
+                    .max_by_key(|r| (r.output == OUTPUT, r.at))
+            })
             .cloned();
-        let checks = match matching
-            .filter(|r| !r.checks.is_empty())
-            .max_by_key(|r| r.at)
-        {
-            None => Checks::Unknown,
-            Some(run) => {
-                s.check_run_id = Some(run.id.clone());
-                s.failed_checks = run.checks.iter().any(|c| !c.passed);
-                if s.failed_checks {
-                    Checks::Failed
-                } else {
-                    Checks::Passed
-                }
-            }
-        };
+        let (checks, id) = check_evidence(matching);
+        s.failed_checks = checks == Checks::Failed;
+        s.check_run_id = id.map(str::to_owned);
         s.last = last;
         Evidence { checks, rate }
     }
 }
 
+fn check_evidence<'a>(runs: impl Iterator<Item = &'a Run>) -> (Checks, Option<&'a str>) {
+    let mut trials: Vec<_> = runs
+        .filter(|r| !r.checks.is_empty())
+        .map(|r| (r, chat(r)))
+        .collect();
+    // A pass clears only older failures at its own level or below. Look at
+    // failures first on a timestamp tie so only a strictly newer pass counts.
+    trials.sort_by_key(|(r, v)| Reverse((r.at, v.reason == Reason::Failed, v.expected)));
+    let mut cleared = None;
+    let mut latest_pass = None;
+    for (r, v) in trials {
+        if v.reason == Reason::Failed {
+            if cleared.is_none_or(|n| n < v.expected) {
+                return (Checks::Failed, Some(&r.id));
+            }
+        } else if v.grade != Grade::Ungraded {
+            // Even a very slow run can demonstrate that its answers were right.
+            cleared = cleared.max(Some(v.expected));
+            latest_pass.get_or_insert(r.id.as_str());
+        }
+    }
+    match latest_pass {
+        Some(id) => (Checks::Passed, Some(id)),
+        None => (Checks::Unknown, None),
+    }
+}
+
 fn same_setup(r: &Run, s: &Setup) -> bool {
     r.method == WRITING
-        && r.reported_layers.is_none_or(|n| n == s.layers)
+        && placement_matches(r)
         && r.backend == s.backend
         && r.build == s.runtime_id
         && r.gpu
@@ -97,6 +119,12 @@ enum Checks {
 pub(super) struct Evidence {
     checks: Checks,
     rate: f64,
+}
+
+impl Evidence {
+    fn too_slow(&self) -> bool {
+        self.rate > 0.0 && self.rate < MIN_RATE
+    }
 }
 
 pub(super) struct Candidate {
@@ -142,6 +170,7 @@ impl Candidate {
             .is_none()
             .cmp(&b.blocked.is_none())
             .then_with(|| self.evidence.checks.cmp(&other.evidence.checks))
+            .then_with(|| other.evidence.too_slow().cmp(&self.evidence.too_slow()))
             .then(self.loading_room.cmp(&other.loading_room))
             .then_with(|| match priority {
                 Priority::Balanced => self.balanced(other),
@@ -174,8 +203,8 @@ impl Candidate {
             .then(
                 a.last
                     .as_ref()
-                    .is_some_and(|r| r.output == 128)
-                    .cmp(&b.last.as_ref().is_some_and(|r| r.output == 128)),
+                    .is_some_and(|r| r.output == OUTPUT)
+                    .cmp(&b.last.as_ref().is_some_and(|r| r.output == OUTPUT)),
             )
             .then(self.room.cmp(&other.room))
             .then((a.model.experts == 0).cmp(&(b.model.experts == 0)))
