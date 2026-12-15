@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 export const project = 'ahmadbasyouni10/gauge'
 export const github = 'https://api.github.com/repos/'
 export const hub = 'https://huggingface.co/api/models'
+export const scanBudget = 450
 const own = github + project + '/'
 const docs = new Set([
   'azure.microsoft.com',
@@ -82,7 +83,7 @@ const writePaths = {
 }
 
 export function transport({ token, publish = false, send = fetch, pause = delay,
-  timeout = 10_000, deadline = 5 * 60_000, budget = 400, reserve = 0 } = {}) {
+  timeout = 10_000, deadline = 5 * 60_000, budget = scanBudget, reserve = 0 } = {}) {
   const limited = new Set()
   const stop = AbortSignal.timeout(deadline)
   async function request(url, method = 'GET', body) {

@@ -125,7 +125,7 @@ test('dry run checks source identities, remote shard paths, deduplicated links a
   const db = fixture()
   const { report, notice, activity } = await db.run({ mode: undefined, env: { GITHUB_TOKEN: 'ignore-local' } })
   assert.deepEqual(report.stats, {
-    weights: 1, revisions: 1, files: 2, verified: 2, sources: 1, tools: 1, links: 2,
+    weights: 1, revisions: 1, files: 2, verified: 2, sources: 1, tools: 1, links: 3,
   })
   assert.deepEqual(report.candidates, [other])
   assert.deepEqual(report.issues, [])
@@ -133,7 +133,8 @@ test('dry run checks source identities, remote shard paths, deduplicated links a
   assert.deepEqual(activity, { schema: 1, asOf: now, days: [
     { day: '2026-04-19', likes: { [family]: 0 }, stars: { [tool]: 123 } },
   ] })
-  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 2)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 3)
+  assert.equal(db.calls.filter(c => c.url === 'https://huggingface.co/' + weights + '/tree/' + a).length, 1)
   assert.equal(db.calls.filter(c => c.url === github + tool + '/releases/latest').length, 1)
   assert.equal(db.calls.filter(c => c.url === hub + '/' + weights + '/revision/' + a + '?blobs=true').length, 1)
   for (const c of db.calls) {
@@ -153,10 +154,12 @@ test('all reviewed files and official links have coverage without any network ca
   const pending = new Set([...families, ...tools].flatMap(row => row.links.map(l => pageURL(l.url))))
   const current = new Map()
   for (const row of models) {
+    pending.add('https://huggingface.co/' + row.repo + '/tree/' + row.revision)
     const key = row.repo + '/revision/' + row.revision
     if (!current.has(key)) current.set(key, new Map())
     for (const part of row.files) current.get(key).set(part.source, file(part))
   }
+  const expectedLinks = pending.size
   const send = async (url, { method }) => {
     if (method === 'HEAD') return response(pending.delete(url) ? 200 : 500)
     if (url.startsWith(hub + '?')) return ok([candidate])
@@ -174,9 +177,20 @@ test('all reviewed files and official links have coverage without any network ca
   assert.deepEqual(report.issues, [])
   assert.equal(report.stats.verified, models.flatMap(row => row.files).length)
   assert.equal(report.stats.revisions, current.size)
+  assert.equal(report.stats.links, expectedLinks)
   assert.equal(Object.keys(report.likes).length, new Set(models.map(row => row.source)).size)
   assert.equal(Object.keys(report.stars).length, new Set(tools.map(row => row.repo).filter(Boolean)).size)
   assert.equal(pending.size, 0)
+})
+
+test('a missing revision page needs review even if every pinned file still verifies', async () => {
+  const db = fixture()
+  const link = 'https://huggingface.co/' + weights + '/tree/' + a
+  db.override = url => url === link && response(404)
+  const { report, notice } = await db.run()
+  assert.equal(report.stats.verified, 2)
+  assert.equal(report.issues.length, 1)
+  assert.match(notice.body, /Files pack\/model-GGUF.*HTTP 404/)
 })
 
 test('missing, duplicate, substituted or damaged pin metadata cannot verify both files', async () => {
@@ -269,7 +283,10 @@ test('corrupt history, impossible dates, unsafe counts and injected state are re
     { ...history, schema: 2 }, { ...history, private: 'extra' }, { ...history, asOf: later },
     { ...history, days: [row, row] }, { ...history, days: [{ ...row, day: '2026-02-31' }, row] },
     { ...history, days: [{ ...row, day: '2026-04-20' }, row] },
-    ...[-1, 3.2, 1e30, null, '0'].map(value => ({ ...history, days: [{ ...row, stars: { [tool]: value } }] })),
+    { ...history, days: [{ ...row, day: '1999-12-31' }, row] },
+    ...['-org/name', 'org./name', 'org/-name', 'org/name.'].map(id =>
+      ({ ...history, days: [{ ...row, likes: { [id]: 1 } }] })),
+    ...[-1, 3.2, 2 ** 32, 1e30, null, '0'].map(value => ({ ...history, days: [{ ...row, stars: { [tool]: value } }] })),
   ]) assert.throws(() => validateActivity(bad))
   const state = { schema: 1, seen: [], pending: [], changes: {}, last: {} }
   validateState(state)
@@ -373,7 +390,9 @@ test('release absence requires an accessible repository, and an outage cannot su
   assert.equal(initial.notice.state.last['release/' + tool], 'No stable release')
   db.override = url => url.startsWith(github + tool) && response(404)
   const failure = await db.run({ now: () => later })
-  assert.equal(failure.report.issues.length, 2)
+  assert.deepEqual(failure.report.issues, ['Tool ' + tool + ' — HTTP 404'])
+  assert.equal(failure.report.watches['release/' + tool].value, null)
+  assert.equal(failure.notice.state.last['release/' + tool], 'No stable release')
   assert.deepEqual(failure.activity.days[1].stars, {})
   db.override = undefined
   const retry = await db.run({ now: () => later })
@@ -417,8 +436,8 @@ test('midnight, legacy failures and malformed counts generate a review without a
   const empty = await db.run()
   assert.equal(empty.activity, undefined)
   assert.equal(db.issues.length, 1)
-  assert.match(db.issues[0].body, /missing like count/)
-  assert.match(db.issues[0].body, /missing star count/)
+  assert.match(db.issues[0].body, /missing or invalid like count/)
+  assert.match(db.issues[0].body, /missing or invalid star count/)
   assert.equal(db.head, undefined)
 })
 
@@ -453,6 +472,90 @@ test('issue detection ignores spoofed authors and pull requests and stops on amb
     [valid, valid], [{ ...valid, number: -3 }], [{ ...valid, repository_url: github + 'fork/gauge' }],
     [{ ...valid, body: 'manually replaced' }], Array(20).fill(impostor),
   ]) await assert.rejects(findIssue(async () => list))
+})
+
+test('either missing history file blocks writes and preserves the open review', async () => {
+  for (const path of ['state.json', 'activity.json']) {
+    const db = fixture()
+    await db.run()
+    db.release.tag_name = 'v2'
+    await db.run({ now: () => later })
+    assert.equal(db.issues[0].state, 'open')
+    const saved = structuredClone(db.issues)
+    db.tree = db.tree.filter(entry => entry.path !== path)
+    db.calls.length = 0
+    await assert.rejects(db.run({ now: () => later }), /Missing (source|activity) history/)
+    assert.deepEqual(db.writes(), [])
+    assert.deepEqual(db.issues, saved)
+  }
+})
+
+test('only 32-bit popularity totals enter the feed, without restricting release IDs or file sizes', async () => {
+  const db = fixture()
+  const max = 0xffff_ffff
+  db.release.id = max + 1
+  db.tool.stargazers_count = max
+  db.sources[family].likes = max
+  const original = await db.run()
+  assert.deepEqual(original.report.issues, [])
+  assert.equal(original.activity.days[0].likes[family], max)
+  assert.equal(original.activity.days[0].stars[tool], max)
+  db.sources[family].likes++
+  db.tool.stargazers_count = 5
+  const retry = await db.run()
+  assert.deepEqual(retry.report.likes, {})
+  assert.match(retry.notice.body, /like count/)
+  assert.equal(retry.activity.days[0].likes[family], max)
+  assert.equal(retry.activity.days[0].stars[tool], 5)
+  db.tool.stargazers_count = max + 1
+  const failed = await db.run({ now: () => later })
+  assert.deepEqual(failed.activity, retry.activity)
+  assert.match(failed.notice.body, /star count/)
+  db.sources[family].likes = 42
+  const partial = await db.run({ now: () => later })
+  assert.deepEqual(partial.activity.days[1], { day: '2026-04-20', likes: { [family]: 42 }, stars: {} })
+  assert.throws(() => sample(null, { likes: { [family]: max + 1 }, stars: {} }, now), /Invalid sample/)
+  const oversized = structuredClone(original.activity)
+  oversized.days[0].likes[family]++
+  assert.throws(() => validateActivity(oversized), /Invalid daily observations/)
+
+  const input = structuredClone(data)
+  input.models[0].files[0].bytes = max + 1
+  db.sources[weights + '/revision/' + a].siblings[1] = file(input.models[0].files[0])
+  const report = await collect(input, transport({ send: db.send }))
+  assert.equal(report.stats.verified, 2)
+})
+
+test('a rejected repository cannot supply a release or overwrite the last verified tag', async () => {
+  for (const bad of [{ full_name: 'other/tool' }, { private: true }, { archived: true }, { disabled: true }]) {
+    const db = fixture()
+    const baseline = await db.run()
+    db.calls.length = 0
+    Object.assign(db.tool, bad)
+    db.release.tag_name = 'v9'
+    const result = await db.run({ now: () => later })
+    const key = 'release/' + tool
+    assert.equal(db.calls.some(row => row.url.endsWith('/releases/latest')), false)
+    assert.equal(result.report.watches[key].value, null)
+    assert.equal(result.notice.state.last[key], baseline.notice.state.last[key])
+    assert.equal(result.report.issues.length, 1)
+    assert.doesNotMatch(result.notice.body, /v9/)
+    assert.deepEqual(result.activity.days[1].stars, {})
+  }
+})
+
+test('a malformed Last-Modified value leaves page history and healthy observations intact', async () => {
+  const db = fixture()
+  const baseline = await db.run()
+  for (const value of ['Mon, 01 Jan 12345 00:00:00 GMT', 'not a date', 'Fri, 31 Feb 2026 00:00:00 GMT']) {
+    db.override = url => url === doc && response(200, { 'last-modified': value })
+    const result = await db.run({ now: () => later })
+    assert.equal(result.report.issues.length, 1)
+    assert.match(result.notice.body, /Invalid Last-Modified/)
+    assert.deepEqual(result.notice.state.last, baseline.notice.state.last)
+    assert.equal(result.activity.days[1].stars[tool], 123)
+    assert.equal(result.activity.days[1].likes[family], 0)
+  }
 })
 
 test('a foreign tree or corrupt stored blob never resets the history', async () => {

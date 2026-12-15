@@ -1,5 +1,5 @@
 import { check } from './network.mjs'
-import { count, repo, sha, tag } from './signals.mjs'
+import { count, popularity, repo, sha, tag } from './signals.mjs'
 
 export const activityLimit = 768 * 1024
 export const stateLimit = 256 * 1024
@@ -14,7 +14,7 @@ function instant(time) {
   const canonical = time.length === 20 ? time.slice(0, -1) + '.000Z' : time
   return Number.isFinite(Date.parse(time)) && new Date(time).toISOString() === canonical
 }
-const measurements = (data) => record(data) && Object.entries(data).every(([id, n]) => repo(id) && count(n))
+const measurements = (data) => record(data) && Object.entries(data).every(([id, n]) => repo(id) && popularity(n))
 const any = ({ likes, stars }) => Object.keys(likes).length + Object.keys(stars).length > 0
 
 export function validateActivity(data) {
@@ -22,7 +22,8 @@ export function validateActivity(data) {
     Array.isArray(data.days) && data.days.length > 0 && data.days.length <= 35, 'Invalid activity history')
   let last = ''
   for (const row of data.days) {
-    check(exact(row, ['day', 'likes', 'stars']) && typeof row.day === 'string' && row.day > last &&
+    check(exact(row, ['day', 'likes', 'stars']) && typeof row.day === 'string' &&
+      row.day >= '2000-01-01' && row.day > last &&
       instant(row.day + 'T00:00:00Z') && measurements(row.likes) && measurements(row.stars) && any(row),
       'Invalid daily observations')
     last = row.day

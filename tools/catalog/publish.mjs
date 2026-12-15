@@ -67,10 +67,11 @@ export async function readBranch(own) {
     files[entry.path] = entry
   }
   check(files['activity.json'], 'Missing activity history')
+  check(files['state.json'], 'Missing source history')
   const activity = await readFile(own, files['activity.json'])
   validateActivity(activity)
-  const state = files['state.json'] && await readFile(own, files['state.json'])
-  if (files['state.json']) validateState(state)
+  const state = await readFile(own, files['state.json'])
+  validateState(state)
   return { parent, files, activity, state }
 }
 

@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
-import { check, github, hub, pageURL, Problem } from './network.mjs'
+import { check, github, hub, pageURL, Problem, scanBudget } from './network.mjs'
 
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value)
 export const count = (n) => Number.isSafeInteger(n) && n >= 0
+// Activity totals must fit native u32 maps. File sizes and GitHub IDs may be larger.
+export const popularity = (n) => count(n) && n <= 0xffff_ffff
 export const sha = (s) => matches(s, /^[a-f0-9]{40}$/)
-export const repo = (s) => matches(s, /^[a-zA-Z0-9_-][\w.-]{0,95}\/[a-zA-Z0-9_-][\w.-]{0,95}$/) && !s.includes('..')
+export const repo = (s) => matches(s, /^\w[\w.-]{0,95}\/\w[\w.-]{0,95}$/) &&
+  !s.includes('..') && !s.includes('./') && !s.endsWith('.')
 export const tag = (s) => matches(s, /^[a-zA-Z0-9_][a-zA-Z0-9_+./-]{0,95}$/)
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 const validList = (list, limit) => Array.isArray(list) && list.length && list.length <= limit
@@ -35,7 +38,12 @@ function plan({ models, families, tools }) {
     check(repo(row?.repo) && sources.has(row.source) && sha(row.revision) &&
       validList(row.files, 32), 'Invalid model pin or missing family')
     const key = row.repo + '/revision/' + row.revision
-    if (!pins.has(key)) pins.set(key, { repo: row.repo, revision: row.revision, files: [] })
+    if (!pins.has(key)) {
+      pins.set(key, { repo: row.repo, revision: row.revision, files: [] })
+      // Explore also builds this page in native/src/index.rs file_link.
+      const url = pageURL('https://huggingface.co/' + row.repo + '/tree/' + row.revision)
+      if (!pages.has(url)) pages.set(url, 'Files ' + row.repo + ' at ' + row.revision.slice(0, 12))
+    }
     for (const file of row.files) {
       check(matches(file?.source, /^[a-zA-Z0-9_][\w+./-]{0,254}\.gguf$/i) &&
         !file.source.includes('..') && count(file.bytes) && file.bytes > 0 &&
@@ -51,8 +59,9 @@ function plan({ models, families, tools }) {
     if (row.repo) toolsByRepo.add(row.repo)
     links(row, row.id)
   }
-  check(pins.size + weights.size + sources.size + toolsByRepo.size * 2 + pages.size * 3 <= 390,
-    'Catalog exceeds the request budget')
+  // Each page may redirect twice. Reserve one discovery search and five candidate lookups.
+  const requests = pins.size + weights.size + sources.size + toolsByRepo.size * 2 + pages.size * 3 + 6
+  check(requests <= scanBudget, 'Catalog exceeds the request budget')
   return { pins, pages, weights, sources, toolsByRepo, publishers }
 }
 
@@ -84,7 +93,7 @@ async function discover({ weights, publishers }, request) {
       known.has(item.id.toLowerCase()) || !available(item) || !sha(item.sha) ||
       !['text-generation', 'image-text-to-text'].includes(item.pipeline_tag) ||
       !Array.isArray(item.tags) || !item.tags.includes('gguf') ||
-      !count(item.likes) || item.likes < 20 || !count(item.downloads) || item.downloads < 100)
+      !popularity(item.likes) || item.likes < 20 || !count(item.downloads) || item.downloads < 100)
       continue
     known.add(item.id.toLowerCase())
     found.push(item)
@@ -128,8 +137,8 @@ export async function collect(data, { request, page }) {
     for (const id of work.sources) {
       await probe('Family ' + id, async () => {
         const info = model(await request(hub + '/' + id + '?' + expand(fields)), id)
-        if (count(info.likes)) likes[id] = info.likes
-        else issues.push('Family ' + id + ' — missing like count')
+        if (popularity(info.likes)) likes[id] = info.likes
+        else issues.push('Family ' + id + ' — missing or invalid like count')
         return info.sha
       }, 'family/' + id)
     }
@@ -175,11 +184,12 @@ export async function collect(data, { request, page }) {
         check(repo(info?.full_name) && info.full_name.toLowerCase() === id.toLowerCase() &&
           info.private === false && info.disabled === false && info.archived === false,
           'Unexpected, archived or unavailable repository')
-        if (count(info.stargazers_count)) stars[id] = info.stargazers_count
-        else issues.push('Tool ' + id + ' — missing star count')
+        if (popularity(info.stargazers_count)) stars[id] = info.stargazers_count
+        else issues.push('Tool ' + id + ' — missing or invalid star count')
         return true
       })
       await probe('Release ' + id, async () => {
+        if (!ok) return null
         try {
           const release = await request(github + id + '/releases/latest')
           check(tag(release?.tag_name) && count(release.id) && release.id > 0 &&
@@ -187,7 +197,7 @@ export async function collect(data, { request, page }) {
           return release.tag_name + ' (' + release.id + ')'
         } catch (error) {
           // An accessible repository need not have any stable releases.
-          if (ok && error.status === 404) return 'No stable release'
+          if (error.status === 404) return 'No stable release'
           throw error
         }
       }, 'release/' + id)
@@ -198,8 +208,13 @@ export async function collect(data, { request, page }) {
     for (const [url, label] of entries) {
       await probe(label, async () => {
         const headers = await page(url)
-        const time = Date.parse(headers.get('last-modified'))
-        return Number.isFinite(time) ? new Date(time).toISOString() : null
+        const modified = headers.get('last-modified')
+        if (modified === null) return null
+        const date = new Date(modified)
+        // Date.parse can roll impossible dates forward and accept five-digit years.
+        check(date.getUTCFullYear() >= 0 && date.getUTCFullYear() <= 9999 &&
+          date.toUTCString() === modified, 'Invalid Last-Modified date')
+        return date.toISOString()
       }, 'page/' + digest(url))
     }
   }
