@@ -214,11 +214,9 @@ export class Inspector {
     if (machine.unavailable) return this.stale()
     this.gpu?.meter.pause(false)
     this.ram.meter.pause(false)
-    const h = {...this.h, machine}
-    const {gpu,ram} = memory(h)
+    const {gpu,ram,sensor:device} = memory(this.h,undefined,machine)
     this.ram.read(ram)
     this.gpu?.read(gpu ?? {used:null,total:null})
-    const device = displayGpu(h)
     if (device) this.signal?.sample({...device, ms:machine.at,
       thermalSlowdown: device.hwThermalSlowdown || device.swThermalSlowdown})
     else {

@@ -11,7 +11,7 @@ export function revisedBlock(h: Home, m: Machine): string | null {
   if (m.ramAvailable == null || m.ramAvailable > m.ramTotal) return 'memoryUnknown'
   if (s.ramNeeded + s.reserveRam > m.ramAvailable) return 'memory'
   if (s.gpu) {
-    const adapter = findGpu(m,s)
+    const adapter = findGpu(m,s,h.machine)
     if (!adapter || (s.gpuNeeded && adapter.free == null)) return 'gpuUnknown'
     if (s.gpuNeeded + s.reserveGpu > (adapter.free ?? 0)) return 'gpu'
   }

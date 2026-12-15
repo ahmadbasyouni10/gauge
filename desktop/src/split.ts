@@ -3,14 +3,12 @@ import { sampleWarning } from './prediction.js'
 import type { Reading } from './meter.js'
 import type { Adapter, Home, Point, Run } from './types.js'
 
-export function displayGpu(h: Home): Adapter | undefined {
-  const {machine, setup, projection} = h
-  return findGpu(machine, projection ?? setup)
+export function displayGpu(h: Home, machine = h.machine): Adapter | undefined {
+  return findGpu(machine, h.projection ?? h.setup, h.machine)
 }
 
-export function memory(h: Home, split?: Point) {
-  const {machine: m} = h
-  const sensor = displayGpu(h)
+export function memory(h: Home, split?: Point, m = h.machine) {
+  const sensor = displayGpu(h,m)
   const gpu: Reading | undefined = sensor && !m.unified ? {
     total: sensor.total, used: sensor.used, free: sensor.free, sensor,
     add: split?.gpuNeeded, reserve: split?.reserveGpu,
@@ -20,7 +18,7 @@ export function memory(h: Home, split?: Point) {
     free: m.ramAvailable, add: split?.ramNeeded, reserve: split?.reserveRam,
     sensor: m.unified ? sensor : null,
   }
-  return {ram, gpu}
+  return {ram, gpu, sensor}
 }
 
 export function capacity(v: Reading) {

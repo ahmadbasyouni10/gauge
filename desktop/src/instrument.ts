@@ -5,10 +5,10 @@ import { Meter } from './meter.js'
 import type { Home, Machine, Setup } from './types.js'
 
 export function instrument({ machine, setup }: Home): string {
-  const gpu = findGpu(machine, setup)
+  const gpu = setup.gpu
   const shared = machine.unified || !gpu
   return `<figure class="instrument" aria-label="Current computer readings">
-    <figcaption><span>${esc(device(gpu?.name ?? machine.cpu))}</span><time id="sample"></time></figcaption>
+    <figcaption><span>${esc(device(gpu ?? machine.cpu))}</span><time id="sample"></time></figcaption>
     <div class="lens" data-action="machine" aria-hidden="true">
       ${assembly(shared ? 'chip' : 'card')}
     </div>
@@ -20,15 +20,15 @@ export function instrument({ machine, setup }: Home): string {
   </figure>`
 }
 
-export function instrumentPanel() {
+export function instrumentPanel(origin: Machine) {
   const meter = new Meter(document.querySelector<HTMLElement>('.assembly')!)
   const label = document.querySelector<HTMLElement>('#in-use')!
   const stamp = document.querySelector<HTMLTimeElement>('#sample')!
   const temp = document.querySelector<HTMLElement>('#degrees')
   return {
     readings(m: Machine, s: Setup) {
-      const gpu = findGpu(m, s)
-      const shared = m.unified || !s.gpu
+      const gpu = findGpu(m, s, origin)
+      const shared = origin.unified || !s.gpu
       const total = shared ? m.ramTotal : gpu?.total ?? null
       const used = shared ? (m.ramAvailable === null ? null : m.ramTotal - m.ramAvailable) : gpu?.used ?? null
       stamp.textContent = 'Measured at ' + new Date(m.at).toLocaleTimeString('en-GB')

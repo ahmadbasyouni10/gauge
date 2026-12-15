@@ -100,7 +100,7 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   home = h
   selectedFile = h.choices.selected ? fileKey(h.setup.model) : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
-  panel = instrumentPanel()
+  panel = instrumentPanel(h.machine)
   panel.readings(h.machine, h.setup)
 }
 
@@ -360,7 +360,7 @@ async function sampleCurrentView() {
           const focus = root.querySelector('.decision')?.contains(document.activeElement)
           home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
           show('home', recommendation(home), false, true)
-          panel = instrumentPanel()
+          panel = instrumentPanel(snapshot.machine)
           announce.textContent = root.querySelector('.reason')!.textContent
           if (focus) root.querySelector<HTMLElement>('.decision .primary')?.focus({preventScroll:true})
         }
@@ -712,7 +712,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
         home = updated
         panel?.dispose()
         root.innerHTML = recommendation(home)
-        panel = instrumentPanel()
+        panel = instrumentPanel(home.machine)
         panel.readings(home.machine, home.setup)
       } else {
         home.history = updated.history
