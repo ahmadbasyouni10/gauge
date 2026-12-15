@@ -74,6 +74,26 @@
   display: flex; justify-content: space-between; width: 100%; text-align: left;
   padding: 12px 0; border-radius: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
 }
+.rig-group { margin-top: 32px }
+.rig-group .catalog-summary { justify-content: start; gap: 4px 16px; margin-bottom: 12px }
+.rig-group h3 { color: var(--ink) }
+.rig-group .rig-day { margin-left: auto }
+.rig-note { margin-top: 24px; color: var(--muted); font-size: 14px; max-width: 72ch }
+.rig-more { margin-top: 24px }
+.rig-more .rig-group:first-of-type { margin-top: 8px }
+.rig-pick { display: grid; gap: 8px; color: var(--soft); grid-template-columns: minmax(0,1fr) }
+.rig-pick select, .rig-preview textarea {
+  background: var(--frame); color: var(--ink); border: 1px solid var(--line);
+  border-radius: var(--small); padding: 0 12px; min-height: 44px; font: inherit; width: 100%;
+}
+.rig-pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.rig-preview { margin-top: 16px }
+.rig-preview textarea {
+  display: block; font: var(--mono); font-size: 14px; padding-block: 12px;
+  height: clamp(160px,28vh,320px); margin-top: 12px; resize: vertical; overflow-wrap: anywhere;
+}
+.rig-preview h3 { overflow-wrap: anywhere }
+.sheet-body .rig-preview p:first-of-type { margin-top: 4px }
 @media (max-width: 1050px) {
   .catalog { grid-template-columns: 160px minmax(0,1fr) }
   .catalog-tabs { gap: 0 12px }
@@ -98,6 +118,8 @@
   .catalog-row { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) 16px; gap: 4px 8px; min-height: 80px }
   .catalog-row > :nth-child(2) { grid-row: 2; grid-column: 1 / 3; font-size: 13px }
   .catalog-row > :nth-child(2) small { display: inline; margin-left: 8px }
+  .rig-group .catalog-summary span { width: 100% }
+  .rig-row > :nth-child(2) small:before { content: '·'; margin-right: 8px }
   .catalog-row > .icon { grid-column: 3; grid-row: 1 }
   .catalog-tabs { gap: 0 8px }
   .catalog-tabs button, .catalog select { font-size: 13px }

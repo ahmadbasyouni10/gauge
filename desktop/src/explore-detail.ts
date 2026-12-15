@@ -5,7 +5,7 @@ import { rows, sheet } from './panels.js'
 import { answerComparison, day, pairs, reviewLevel, sameApps, status, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import { icon } from './icons.js'
 
-function sources(links: Link[]) {
+export function sources(links: Link[]) {
   return `<div class="source-links">${links.map(l =>
     `<button class="link" data-index="source" data-url="${esc(l.url)}" title="${esc(l.url)}">
       ${esc(l.title)} ${icon('external')}<span class="sr"> Opens in your browser</span>
@@ -132,6 +132,7 @@ export function indexSheet(data: Index, note = '') {
     <p role="status" class="refresh-note">${esc(note)}</p>
     ${rows([['Model files',day(data.catalogDate)],['Model notes',day(data.families.asOf)],['Tools',day(data.directory.asOf)],
       ['Activity through',data.trends.through ? day(data.trends.through) : 'No snapshots'],
+      ['Rig reports',data.rigs ? day(data.rigs.asOf) + (data.rigs.revision !== cache.revision ? ' · Earlier copy' : '') : 'Unavailable'],
       ['Last update check',cache.checkedAt?time(cache.checkedAt):'Bundled copy']])}
     ${cache.revision?`<details><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision)}</p></details>`:''}
     <h3>What counts</h3>

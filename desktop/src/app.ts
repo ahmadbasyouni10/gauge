@@ -618,7 +618,7 @@ document.addEventListener('click', async event => {
       if (view !== 'home' || !home || root.hasAttribute('aria-busy')) return
       ++epoch
       show('explore','')
-      explorer = new Explorer(root,sheet,{...choices},(spec,entry) => {
+      explorer = new Explorer(root,sheet,{...choices},home.history,(spec,entry) => {
         Object.assign(choices,spec)
         const model = entry.setup.model
         void refresh(undefined,{identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant})
