@@ -136,6 +136,7 @@ pub fn explore(
 ) -> Result<Explore> {
     choices.layers = None;
     choices.selected = None;
+    choices.repair_engine = false;
     choices.validate_context()?;
     crate::library::recover(root, None);
     let db = History::open(root)?;

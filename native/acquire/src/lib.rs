@@ -14,9 +14,8 @@ pub use download::{
 };
 pub use http::repository_data;
 pub use runtime::{
-    RuntimeConflict, ensure_engine, ensure_runtime, resolve_engine, resolve_runtime,
-    runtime_candidate, runtime_id, runtime_plan, runtime_storage_bytes, validate_runtime,
-    validate_runtime_cancellable,
+    RuntimeConflict, ensure_engine, resolve_engine, runtime_id, runtime_plan,
+    runtime_storage_bytes, validate_runtime, validate_runtime_cancellable,
 };
 
 use anyhow::{Result, ensure};
@@ -76,7 +75,7 @@ pub struct RuntimePlan {
     pub bytes: u64,
     /// Additional disk space for archives and extraction, before the reserve.
     pub storage_bytes: u64,
-    /// A fast layout check. Always use ensure_runtime before running a binary.
+    /// A fast layout check. Verify the digests before launching a binary.
     pub installed: bool,
 }
 

@@ -191,16 +191,6 @@ fn plan_engine(
     Ok((plan, local, false))
 }
 
-/// Prefer a managed installation, then check independent local layouts in order.
-/// The optional path identifies an external copy. Rehash before launch in either case.
-pub fn resolve_runtime(
-    root: &Path,
-    backend: &str,
-    locations: &[PathBuf],
-) -> Result<(RuntimePlan, Option<PathBuf>)> {
-    resolve(root, select(OS, ARCH, backend)?, locations)
-}
-
 fn resolve(
     root: &Path,
     bundle: &Bundle,
@@ -246,14 +236,6 @@ fn independent(root: &Path, dir: &Path) -> bool {
 pub fn runtime_storage_bytes(backend: &str) -> Result<u64> {
     let bundle = select(OS, ARCH, backend)?;
     Ok(bundle.bytes() + bundle.expanded)
-}
-
-/// Match only an external folder's layout while quoting a transfer. This avoids
-/// rereading large libraries for each preference change. Never execute a candidate
-/// without a fresh validate_runtime check of every digest.
-pub fn runtime_candidate(dir: &Path, backend: &str) -> Result<()> {
-    let bundle = select(OS, ARCH, backend)?;
-    inspect(bundle, dir, true, None)
 }
 
 /// Verify a pre-existing release, including its libraries, without launching it.
@@ -372,17 +354,6 @@ fn inspect(bundle: &Bundle, dir: &Path, external: bool, verify: Option<&AtomicBo
         );
     }
     Ok(())
-}
-
-/// Recheck an existing installation offline or publish a fully verified release.
-/// The returned directory directly contains llama-bench, llama-server and llama-cli.
-pub fn ensure_runtime(
-    root: &Path,
-    backend: &str,
-    cancel: &AtomicBool,
-    progress: &dyn Fn(u64, u64),
-) -> Result<PathBuf> {
-    ensure_engine(root, backend, false, cancel, progress)
 }
 
 /// Acquire only in the store selected by the accepted quote. Neither a bad

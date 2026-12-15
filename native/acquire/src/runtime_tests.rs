@@ -79,7 +79,16 @@ fn planning_and_pre_cancel_make_no_changes() -> Result<()> {
     assert!(!plan.installed);
     assert_eq!(plan.storage_bytes, runtime_storage_bytes("cpu")?);
     assert!(plan.bytes < runtime_storage_bytes("cpu")?);
-    assert!(ensure_runtime(&root, "cpu", &AtomicBool::new(true), &|_, _| panic!()).is_err());
+    assert!(
+        ensure_engine(
+            &root,
+            "cpu",
+            false,
+            &AtomicBool::new(true),
+            &|_, _| panic!()
+        )
+        .is_err()
+    );
     let cancelled = validate_runtime_cancellable(&root, "cpu", &AtomicBool::new(true)).unwrap_err();
     assert_eq!(cancelled.to_string(), "Cancelled.");
     let active = validate_runtime_cancellable(&root, "cpu", &AtomicBool::new(false)).unwrap_err();
@@ -111,7 +120,8 @@ fn pinned_cache_only_reduces_space_for_the_matching_release() -> Result<()> {
     fs::write(root.join(&partial), b"abc")?;
     assert_eq!(runtime_plan(root, "cpu")?.storage_bytes, fresh);
     fs::write(cache.join(&partial), b"abc")?;
-    let (plan, local) = resolve_runtime(root, "cpu", &[])?;
+    let (plan, local, alternate) = resolve_engine(root, "cpu", &[], false)?;
+    assert!(!alternate);
     assert!(!plan.installed && local.is_none());
     assert_eq!(plan.storage_bytes, fresh - 3);
     assert_eq!(runtime_plan(root, "cpu")?.storage_bytes, plan.storage_bytes);
@@ -217,8 +227,17 @@ fn linked_runtime_cache_neither_reduces_space_nor_receives_writes() -> Result<()
     std::os::unix::fs::symlink(user.path(), root.join("runtimes/.downloads"))?;
     let plan = runtime_plan(root, "cpu")?;
     assert_eq!(plan.storage_bytes, runtime_storage_bytes("cpu")?);
-    assert_conflict(resolve_runtime(root, "cpu", &[]));
-    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert_conflict(resolve_engine(root, "cpu", &[], false));
+    assert!(
+        ensure_engine(
+            root,
+            "cpu",
+            false,
+            &AtomicBool::new(false),
+            &|_, _| panic!()
+        )
+        .is_err()
+    );
     assert_eq!(fs::read(&part)?, b"user");
     Ok(())
 }
@@ -269,7 +288,16 @@ fn a_file_in_the_way_of_installation_does_not_hide_an_independent_runtime() -> R
     assert!(plan.installed);
     assert_eq!(plan.storage_bytes, 0);
     inspect(&FIXTURE, &good, true, Some(&AtomicBool::new(false)))?;
-    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert!(
+        ensure_engine(
+            root,
+            "cpu",
+            false,
+            &AtomicBool::new(false),
+            &|_, _| panic!()
+        )
+        .is_err()
+    );
     assert_eq!(fs::read(runtimes)?, b"keep this");
     Ok(())
 }
@@ -291,7 +319,16 @@ fn a_redirected_managed_parent_is_neither_an_installation_nor_an_external_copy()
     let (plan, local) = resolve(root, &FIXTURE, &locations)?;
     assert_eq!(local.as_deref(), Some(external.path()));
     assert!(plan.installed && plan.storage_bytes == 0);
-    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert!(
+        ensure_engine(
+            root,
+            "cpu",
+            false,
+            &AtomicBool::new(false),
+            &|_, _| panic!()
+        )
+        .is_err()
+    );
     assert_eq!(fs::read_dir(other.path())?.count(), 1);
     Ok(())
 }
@@ -403,8 +440,17 @@ fn a_dangling_destination_is_occupied() -> Result<()> {
     fs::create_dir(&runtimes)?;
     let dest = runtimes.join(runtime_id("cpu")?);
     std::os::unix::fs::symlink("missing", &dest)?;
-    assert_conflict(resolve_runtime(root, "cpu", &[]));
-    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert_conflict(resolve_engine(root, "cpu", &[], false));
+    assert!(
+        ensure_engine(
+            root,
+            "cpu",
+            false,
+            &AtomicBool::new(false),
+            &|_, _| panic!()
+        )
+        .is_err()
+    );
     assert_eq!(fs::read_link(dest)?, Path::new("missing"));
     assert!(!runtimes.join(".downloads").exists());
     Ok(())
@@ -533,17 +579,25 @@ fn unmanaged_runtime_never_gets_replaced() -> Result<()> {
     let dir = root.join("runtimes").join(plan.id);
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("mine"), b"preserve")?;
-    assert_conflict(resolve_runtime(root, "cpu", &[]));
     assert_conflict(resolve_engine(root, "cpu", &[], false));
     let (repair, local, alternate) = resolve_engine(root, "cpu", &[], true)?;
     assert!(alternate && !repair.installed && local.is_none());
     assert!(!root.join("repair").exists());
     assert!(
-        !resolve_runtime(root, "unknown", &[])
+        !resolve_engine(root, "unknown", &[], false)
             .unwrap_err()
             .is::<RuntimeConflict>()
     );
-    assert!(ensure_runtime(root, "cpu", &AtomicBool::new(false), &|_, _| panic!()).is_err());
+    assert!(
+        ensure_engine(
+            root,
+            "cpu",
+            false,
+            &AtomicBool::new(false),
+            &|_, _| panic!()
+        )
+        .is_err()
+    );
     assert_eq!(fs::read(dir.join("mine"))?, b"preserve");
     assert!(!root.join("runtimes/.downloads").exists());
     assert!(!root.join("runtimes/.install.lock").exists());
@@ -625,7 +679,7 @@ fn official_cpu_round_trip() -> Result<()> {
     }
     let last = Cell::new(prefix);
     let cancel = AtomicBool::new(false);
-    let dir = ensure_runtime(&root, "cpu", &cancel, &|n, total| {
+    let dir = ensure_engine(&root, "cpu", false, &cancel, &|n, total| {
         assert!(n >= last.get() && n <= total);
         last.set(n);
     })?;
@@ -636,7 +690,10 @@ fn official_cpu_round_trip() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(dir.metadata()?.permissions().mode() & 0o077, 0);
     }
-    assert_eq!(ensure_runtime(&root, "cpu", &cancel, &|_, _| {})?, dir);
+    assert_eq!(
+        ensure_engine(&root, "cpu", false, &cancel, &|_, _| {})?,
+        dir
+    );
     validate_runtime(&dir, "cpu")?;
     let exe = dir.join(if cfg!(windows) {
         "llama-bench.exe"
@@ -661,7 +718,7 @@ fn official_cpu_round_trip() -> Result<()> {
     bytes[0] ^= 1;
     fs::write(&exe, &bytes)?;
     assert!(validate_runtime(&dir, "cpu").is_err());
-    assert!(ensure_runtime(&root, "cpu", &cancel, &|_, _| {}).is_err());
+    assert!(ensure_engine(&root, "cpu", false, &cancel, &|_, _| {}).is_err());
     assert_eq!(fs::read(exe)?, bytes);
     Ok(())
 }

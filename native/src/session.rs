@@ -474,9 +474,11 @@ fn engine(lib: &Library, s: &Setup, p: &Progress, cancel: &AtomicBool) -> Result
         } else {
             validate_runtime_cancellable(&path, &s.backend, cancel)
                 .context(RuntimeConflict)
-                .context(
-                    "The engine failed verification. Review a separate copy before testing.",
-                )?;
+                .context(if s.alternate_engine {
+                    "The second copy failed verification. Check the engine files before testing."
+                } else {
+                    "The engine failed verification. Review a separate copy before testing."
+                })?;
         }
         Ok(path)
     } else {
