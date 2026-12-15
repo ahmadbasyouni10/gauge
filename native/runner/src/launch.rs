@@ -50,6 +50,12 @@ fn executable(dir: &Path) -> Result<Command> {
     Ok(cmd)
 }
 
+fn is_device(id: &str, family: &str) -> bool {
+    id.strip_prefix(family).is_some_and(|index| {
+        (1..=4).contains(&index.len()) && index.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
 fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&'a str> {
     let family = match backend {
         "cuda" => "CUDA",
@@ -59,8 +65,7 @@ fn device_id<'a>(devices: &'a str, backend: &str, gpu: Option<&str>) -> Result<&
     };
     let mut candidates = devices.lines().filter_map(|line| {
         let (id, detail) = line.trim().split_once(": ")?;
-        let index = id.strip_prefix(family)?;
-        if !index.chars().all(|c| c.is_ascii_digit()) || index.len() > 4 {
+        if !is_device(id, family) {
             return None;
         }
         let (name, memory) = detail.rsplit_once(" (")?;
@@ -261,17 +266,16 @@ fn notice(line: &str) -> Option<Notice> {
 }
 
 // b13171 prints model buffers in hundredths of a MiB between the offload
-// report and context construction. Accumulate only that group. A different
-// adapter or an unknown buffer invalidates the whole split.
+// report and context construction. Match every device row against the exact
+// runtime ID passed to --device. Sensor indices can be in a different order.
 #[derive(Default)]
 struct ModelBuffers {
     host: u64,
     device: u64,
-    card: Option<(&'static str, u16)>,
 }
 
 impl ModelBuffers {
-    fn add(mut self, row: &str) -> Option<Self> {
+    fn add(mut self, row: &str, selected: &str) -> Option<Self> {
         let (name, size) = row.split_once(" model buffer size =")?;
         let (whole, fraction) = size.trim().strip_suffix(" MiB")?.split_once('.')?;
         if fraction.len() != 2 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
@@ -281,21 +285,16 @@ impl ModelBuffers {
         let name = name.trim();
         if matches!(name, "CPU" | "CPU_Mapped" | "CUDA_Host" | "Vulkan_Host") {
             self.host = self.host.checked_add(amount)?;
-        } else {
-            let card = ["CUDA", "Vulkan"].into_iter().find_map(|family| {
-                Some((family, name.strip_prefix(family)?.parse::<u16>().ok()?))
-            })?;
-            if self.card.is_some_and(|prior| prior != card) {
-                return None;
-            }
-            self.card = Some(card);
+        } else if name == selected {
             self.device = self.device.checked_add(amount)?;
+        } else {
+            return None;
         }
         Some(self)
     }
 }
 
-fn loader_notice(line: &str, pending: &mut Option<ModelBuffers>) -> Option<Notice> {
+fn loader_notice(line: &str, selected: &str, pending: &mut Option<ModelBuffers>) -> Option<Notice> {
     let line = line.trim();
     if line == "llama_context: constructing llama_context" {
         let sizes = pending.take()?;
@@ -305,12 +304,13 @@ fn loader_notice(line: &str, pending: &mut Option<ModelBuffers>) -> Option<Notic
     if let Some(row) = line.strip_prefix("load_tensors:")
         && row.contains("model buffer")
     {
-        *pending = pending.take().and_then(|sizes| sizes.add(row));
+        *pending = pending.take().and_then(|sizes| sizes.add(row, selected));
         return None;
     }
     let event = notice(line)?;
-    if matches!(event, Notice::Placement(..)) {
-        *pending = Some(ModelBuffers::default());
+    if let Notice::Placement(layers, _) = event {
+        *pending = (layers > 0 && (is_device(selected, "CUDA") || is_device(selected, "Vulkan")))
+            .then(ModelBuffers::default);
     }
     Some(event)
 }
@@ -318,13 +318,14 @@ fn loader_notice(line: &str, pending: &mut Option<ModelBuffers>) -> Option<Notic
 pub(super) struct Diagnostics(mpsc::Receiver<Notice>);
 
 impl Diagnostics {
-    pub fn attach(child: &mut Owned) -> Result<Self> {
+    pub fn attach(child: &mut Owned, selected: &str) -> Result<Self> {
         let input = child
             .child
             .stderr
             .take()
             .context("Missing runtime diagnostics.")?;
         let (tx, rx) = mpsc::sync_channel(32);
+        let selected = selected.to_owned();
         // Never log, persist or forward raw lines. Keep draining the pipe
         // during inference, including long metadata and malformed UTF-8.
         thread::Builder::new().spawn(move || {
@@ -341,7 +342,7 @@ impl Diagnostics {
                         break;
                     }
                 } else if let Some(event) =
-                    loader_notice(&String::from_utf8_lossy(&line), &mut pending)
+                    loader_notice(&String::from_utf8_lossy(&line), &selected, &mut pending)
                 {
                     let _ = tx.try_send(event);
                 }
@@ -418,6 +419,7 @@ mod tests {
         assert!(device_id(rows, "cuda", None).is_err());
         assert!(device_id(rows, "vulkan", Some("remote")).is_err());
         assert!(device_id(rows, "cuda", Some("NVIDIA RTX 409")).is_err());
+        assert!(device_id("CUDA: GPU (12 MiB, 8 MiB free)", "cuda", None).is_err());
         let twins = format!("{rows}CUDA2: NVIDIA RTX 4090 (24576 MiB, 500 MiB free)\n");
         assert!(device_id(&twins, "cuda", Some("NVIDIA RTX 4090")).is_err());
     }
@@ -502,13 +504,14 @@ mod tests {
         let host = "load_tensors:   CPU_Mapped model buffer size =   545.62 MiB\r\n";
         let device = "load_tensors:        CUDA0 model buffer size =  4861.28 MiB\r\n";
         let end = "llama_context: constructing llama_context\r\n";
-        let report = |rows: &[&str]| {
+        let report_for = |selected: &str, rows: &[&str]| {
             let mut pending = None;
             for row in rows {
-                loader_notice(row, &mut pending);
+                loader_notice(row, selected, &mut pending);
             }
-            loader_notice(end, &mut pending)
+            loader_notice(end, selected, &mut pending)
         };
+        let report = |rows: &[&str]| report_for("CUDA0", rows);
         assert_eq!(
             report(&[heading, host, device]),
             Some(Notice::ModelBuffers(54562, 486128))
@@ -517,9 +520,26 @@ mod tests {
             report(&[heading, host, device, host]),
             Some(Notice::ModelBuffers(109124, 486128))
         );
+        for (selected, pinned) in [("CUDA1", "CUDA_Host"), ("Vulkan2", "Vulkan_Host")] {
+            let pinned_host = host.replace("CPU_Mapped", pinned);
+            let selected_row = device.replace("CUDA0", selected);
+            assert_eq!(
+                report_for(selected, &[heading, host, &selected_row]),
+                Some(Notice::ModelBuffers(54562, 486128))
+            );
+            assert_eq!(
+                report_for(selected, &[heading, &pinned_host, &selected_row]),
+                Some(Notice::ModelBuffers(54562, 486128))
+            );
+            assert_eq!(report_for(selected, &[heading, host, device]), None);
+            assert_eq!(report(&[heading, host, &selected_row]), None);
+        }
+        for selected in ["none", "MTL0", "Vulkan0", "CUDA00"] {
+            assert_eq!(report_for(selected, &[heading, host, device]), None);
+        }
         assert_eq!(
-            report(&[heading, host, &device.replace("CUDA0", "Vulkan2")]),
-            Some(Notice::ModelBuffers(54562, 486128))
+            report(&[&heading.replace("33/33", "0/33"), host, device]),
+            None
         );
         assert_eq!(report(&[host, device]), None);
         assert_eq!(report(&[heading, host]), None);
@@ -534,6 +554,7 @@ mod tests {
             device.replace("MiB", "MB"),
         ] {
             assert_eq!(report(&[heading, host, device, &unsupported]), None);
+            assert_eq!(report(&[heading, host, &unsupported, device]), None);
         }
     }
 

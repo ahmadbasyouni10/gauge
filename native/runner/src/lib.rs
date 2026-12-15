@@ -175,7 +175,7 @@ fn await_ready(
     progress: &dyn Fn(Event),
     watch: Option<&dyn Fn() -> Result<()>>,
 ) -> Result<Server> {
-    let diagnostics = Diagnostics::attach(&mut child)?;
+    let diagnostics = Diagnostics::attach(&mut child, &device)?;
     // A runtime may load silently before announcing a port or while the
     // readiness stream is blocked. Keep a single cadence across both waits.
     let mut next = Instant::now();
