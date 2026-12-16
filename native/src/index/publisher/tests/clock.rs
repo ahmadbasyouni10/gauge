@@ -55,17 +55,49 @@ fn corrected_clock_must_be_plausible_and_the_saved_time_outside_tolerance() -> R
     Ok(())
 }
 
+fn file_queries() -> (Query, Query, Value) {
+    let (head, body) = example();
+    let pin = Query::Revision {
+        repo: body["id"].as_str().unwrap().into(),
+        revision: body["sha"].as_str().unwrap().into(),
+    };
+    (head, pin, body)
+}
+
+#[test]
+fn corrected_clock_prefers_a_plausible_check_for_the_selected_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let corrected = date(&db.catalog()?.as_of)? + Duration::DAY;
+    let fast = corrected + Duration::days(365);
+    let (head, pin, body) = file_queries();
+    trial_at(&pin, &db, body.clone(), fast)?;
+    let id = "hub-aaaaaaaaaaaaaaaaaaaaaaaa";
+    let chosen = db.selected_catalog(Some(id))?;
+    remember(&db, chosen.get(id)?, &AtomicBool::default())?;
+    trial_at(&head, &db, body, corrected)?;
+    drop(db);
+
+    let db = History::open(dir.path())?;
+    let selected_at = |now| {
+        let (mut catalog, bindings) = db.catalog_with_bindings()?;
+        choices::include_at(&db, &mut catalog, &bindings, id, now)
+    };
+    assert_eq!(selected_at(corrected)?, millis(corrected));
+    assert_eq!(selected_at(fast - Duration::minutes(10))?, millis(fast));
+    let original = lookup(dir.path(), &pin, None)?.unwrap();
+    assert_eq!(original.record.checked_at, millis(fast));
+    assert_eq!(verified(&db, &db.catalog()?)?[0].0, millis(fast));
+    Ok(())
+}
+
 #[test]
 fn corrected_clock_preserves_source_order_file_identity_and_withdrawals() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;
     let corrected = date(&db.catalog()?.as_of)? + Duration::DAY;
     let fast = corrected + Duration::days(365);
-    let (head, body) = example();
-    let pin = Query::Revision {
-        repo: body["id"].as_str().unwrap().into(),
-        revision: body["sha"].as_str().unwrap().into(),
-    };
+    let (head, pin, body) = file_queries();
     let original = trial_at(&head, &db, body.clone(), fast)?;
     trial_at(&pin, &db, body.clone(), fast)?;
     let id = "hub-aaaaaaaaaaaaaaaaaaaaaaaa";

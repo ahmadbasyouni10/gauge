@@ -1,4 +1,4 @@
-use super::{Cache, Data, HubFiles, Record};
+use super::{CLOCK_SKEW, Cache, Data, HubFiles, Record, millis};
 use crate::{
     catalog::{Bindings, Catalog, Part, Variant},
     history::History,
@@ -7,6 +7,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use time::OffsetDateTime;
 
 #[derive(Serialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -218,6 +219,16 @@ pub(in crate::index) fn include(
     let Some(id) = selected.filter(|id| id.starts_with("hub-")) else {
         return Ok(None);
     };
+    include_at(db, catalog, bindings, id, OffsetDateTime::now_utc()).map(Some)
+}
+
+pub(super) fn include_at(
+    db: &History,
+    catalog: &mut Catalog,
+    bindings: &Bindings,
+    id: &str,
+    now: OffsetDateTime,
+) -> Result<i64> {
     ensure!(
         catalog.get(id).is_err(),
         "The file ID is ambiguous. Choose the file again."
@@ -239,17 +250,20 @@ pub(in crate::index) fn include(
         let (mut checked, first) = matching.next().context(
             "Check this file on Hugging Face again. Its listing or reviewed revision changed.",
         )?;
+        let until = millis(now.saturating_add(CLOCK_SKEW));
         for (when, other) in matching {
             ensure!(
                 same_choice(&first, &other),
                 "Conflicting listings for this file. Choose another precision."
             );
-            checked = checked.max(when);
+            // An agreeing pin or receipt can still carry the old PC clock.
+            // Prefer the latest plausible check without redating any proof.
+            checked = std::cmp::max_by_key(checked, when, |&at| (at <= until, at));
         }
         (checked, first)
     };
     check_additional(bindings, &candidate)?;
     catalog.models.push(candidate);
     catalog.validate()?;
-    Ok(Some(checked))
+    Ok(checked)
 }
