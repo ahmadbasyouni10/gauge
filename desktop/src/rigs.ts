@@ -1,7 +1,7 @@
 import { api } from './bridge.js'
 import { day, type Index } from './explore-data.js'
 import { sources } from './explore-detail.js'
-import { duration, esc, number, rate, time } from './format.js'
+import { duration, esc, expertRequest, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
 import { matchesFile } from './matching.js'
@@ -157,8 +157,8 @@ export function reportSheet(data: Index, index: number) {
       <dd${r.checks[i]===false?' class="obstacle"':''}>${i>=r.checks.length?'Skipped':r.checks[i]?'Passed':'Missed'}</dd></div>`).join('')}</dl>` :
       '<p>Individual question names are unavailable for this test.</p>'}
     <details><summary>Test settings and file hash</summary>
-      ${rows([['llama.cpp',r.build],['Processor threads',String(r.threads)],['GPU layers',String(r.layers)],
-        ['CPU expert layers',String(r.cpuExperts)],['Cache',r.cache.toUpperCase()],
+      ${rows([['llama.cpp',r.build],['Processor threads',String(r.threads)],['GPU layers requested',String(r.layers)],
+        ['CPU expert request',expertRequest(r.cpuExperts)],['Cache',r.cache.toUpperCase()],
         ['Writing sample',`${r.prompt} tokens in · ${r.output} out`]])}
       <p class="hash">${esc(r.identity)}</p>
     </details>`, model.quant)

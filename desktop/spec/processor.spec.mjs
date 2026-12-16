@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { fixture, holdNextReply, open } from './browser.mjs'
-import { indexFixture } from './catalog-fixture.mjs'
+import { indexFixture, placement } from './catalog-fixture.mjs'
 
 async function visit(t,blocked,opts = {}) {
   const data = fixture()
@@ -54,6 +55,39 @@ for (const cpuOnly of [true,false]) {
     assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
   })
 }
+
+function split(layers) {
+  const data=fixture()
+  const points=JSON.parse(readFileSync(new URL('slider-placements.json',import.meta.url)))
+  Object.assign(data.setup,placement(data.setup.model.id),points[layers],{layers,last:null})
+  return data
+}
+
+for (const [layers,plan] of [[1,'only the output layer'],[2,'the output layer and the last block'],
+  [16,'the output layer and the last 15 of 32 blocks'],[33,'the output layer and all 32 blocks']]) {
+  test('requested GPU placement names the output at step '+layers,async t=>{
+    const data=split(layers)
+    const {action,page,close,capture}=await open(browser,{data,manualClock:true})
+    t.after(close)
+    await action('setup').press('Enter')
+    assert.equal(await page.locator('#setup-reason').textContent(),
+      'Gauge requests '+plan+' on the GPU. Gauge checks free memory again before loading.')
+    if (layers===1) await capture('gpu-output-only')
+  })
+}
+
+test('a missing card on a manual split is never quoted as a processor plan',async t=>{
+  const data=split(1)
+  Object.assign(data.machine,{gpus:[]})
+  Object.assign(data.setup,{gpu:null,backend:'cpu',blocked:'gpuUnknown',layout:undefined})
+  const {action,page,close,capture}=await open(browser,{data,manualClock:true})
+  t.after(close)
+  await action('setup').press('Enter')
+  const target=page.getByRole('dialog').locator('dl > div').filter({hasText:'Planned device'})
+  assert.equal(await target.locator('dd').innerText(),'GPU unavailable')
+  assert.equal(await action('test').count(),0)
+  await capture('gpu-missing-plan')
+})
 
 test('Auto can quote the processor and show sensor readings without offering GPU layers',async t=>{
   const data = fixture()

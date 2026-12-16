@@ -52,6 +52,7 @@ function slider(h: Home) {
     <h2>${h.machine.unified ? 'One shared pool' : 'Using the processor'}</h2>
     <p>${h.machine.unified ? 'The processor and graphics chip use the same memory. Moving layers won’t free a second pool.'
       : h.setup.graphicsIssue ? 'The graphics card reports its memory, but the engine can’t use it. See Setup details on Home.'
+      : h.machine.gpus.length ? 'Gauge couldn’t confirm a usable graphics card and its free memory.'
       : 'No separate graphics memory is available to split this model across.'}</p>
   </div>`
   return `<div class="split">

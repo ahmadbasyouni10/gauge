@@ -75,7 +75,7 @@ function readings(t: Ticket): [string,string][] {
   rows.push(['Hardware', t.device], ['Engine', t.runtime])
   const requested = t.requested
   if (t.confirmed != null && (t.confirmed !== 0 || requested !== 0)) {
-    rows.push(['GPU layers confirmed',number(t.confirmed)])
+    rows.push(['GPU layers reported',number(t.confirmed)])
   }
   if (requested != null && requested !== t.confirmed && (requested || t.confirmed)) {
     rows.push(['GPU layers requested',t.sample?.benchmark && requested === 99 ? 'All (legacy)' : number(requested)])

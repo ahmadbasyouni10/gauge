@@ -23,6 +23,12 @@ export function device(name: string): string {
     .replace(/ \d+-Core Processor$/, '').replace(/\(R\)|\(TM\)/g, '')
 }
 
+export function expertRequest(blocks: number | null) {
+  if (blocks === null) return 'Not recorded'
+  if (blocks === 0) return 'None'
+  return blocks === 1 ? 'First block' : `First ${blocks} blocks`
+}
+
 export const gib = 1024 ** 3
 
 // Old CPU reports can list a graphics card found by llama-bench.
@@ -193,6 +199,7 @@ export function reason(home: Home, identify = false): string {
     return m.gpus.length ? `${usage} Replies may be slower on your processor.` :
       `${usage} Your processor can do the work without a graphics card.`
   }
+  if (s.layout?.mappedBytes) return `${name} needs about ${size(s.gpuNeeded)} on your ${device(gpu.name)} and ${size(s.ramNeeded)} of system memory, including the lookup table.`
   if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of ${identify ? name : 'the model'}. Replies may be slower when your processor shares the work.`
   return `${name} should fit on your ${device(gpu.name)} using about ${size(s.gpuNeeded)} of graphics memory.`
 }

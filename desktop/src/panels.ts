@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { allowance, blocked, device, duration, esc, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
+import { allowance, blocked, device, duration, esc, expertRequest, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
 import type { Home, Run, Variant } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
 import { publisherTime } from './explore-data.js'
@@ -44,6 +44,16 @@ export function levels(h: Home) {
     </details>`)
 }
 
+function placementPlan({setup:s,machine:m}: Home) {
+  if (!s.layers) return m.unified ? 'The processor uses shared memory for the whole model.' : 'The estimate uses system memory only.'
+  const count = s.layers - 1
+  const blocks = count === s.model.layers ? `all ${count} blocks` :
+    count === 1 ? 'the last block' : `the last ${count} of ${s.model.layers} blocks`
+  const request = count ? 'the output layer and '+blocks : 'only the output layer'
+  const target = m.unified ? 'the graphics chip using shared memory' : 'the GPU'
+  return `Gauge requests ${request} on ${target}.`
+}
+
 export function details(h: Home) {
   const s = h.setup
   const model = s.model
@@ -53,18 +63,10 @@ export function details(h: Home) {
   const space = s.runtimeId ? allowance(s.diskNeeded) : 'Unknown'
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const duration = estimate(s,h.choices.level,h.machine,checkedRun(h))
-  const destination = s.gpu && s.layers ? device(s.gpu) + (h.machine.unified ? ' · GPU' : '') : 'Processor'
-  const all = s.layers === model.layers + 1
-  const explanation = h.machine.unified
-    ? s.gpu && s.layers
-      ? `The graphics chip uses shared memory for ${all ? 'all' : s.layers + ' of'} ${model.layers + 1} layers, including the output.`
-      : 'The processor uses shared memory for the whole model.'
-    : s.gpu && all ? `Gauge estimates that all ${model.layers} blocks and the output layer fit on the graphics card.`
-    : s.gpu && s.layers ? `${s.layers} of ${model.layers+1} layers go on the graphics card, including the output. The rest use your processor.`
-    : 'The estimate uses system memory only.'
+  const destination = !s.layers ? 'Processor' : s.gpu ? device(s.gpu) + (h.machine.unified ? ' · GPU' : '') : 'GPU unavailable'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
     ${model.id.startsWith('hub-') ? `<p>This file comes from ${esc(model.repo)}. Gauge uses its size and the model settings from a reviewed copy at the same revision. It checks the bytes and layout before loading.</p>` : ''}
-    <p id="setup-reason" aria-live="polite">${esc(blocked(h) ?? explanation + ' Gauge checks free memory again before loading.')}</p>
+    <p id="setup-reason" aria-live="polite">${esc(blocked(h) ?? placementPlan(h) + ' Gauge checks free memory again before loading.')}</p>
     ${driver ? `<p>${driver}</p>` : ''}
     ${writingComparison(h)}
     ${rows([
@@ -147,8 +149,8 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
       ...(r.backend === 'cpu' && r.gpu ? [['Detected card',r.gpu] as [string,string]] : []),
       ['Runtime', r.backend + ' · ' + r.build],
       ['File format', r.quant], ['GPU layers requested', r.layers === 99 ? 'All (legacy request)' : String(r.layers)],
-      ...(r.reportedLayers == null ? [] : [['GPU layers confirmed', String(r.reportedLayers)] as [string,string]]),
-      ['Expert layers on CPU', r.cpuExperts === null ? 'Not recorded' : String(r.cpuExperts)],
+      ...(r.reportedLayers == null ? [] : [['GPU layers reported', String(r.reportedLayers)] as [string,string]]),
+      ['CPU expert request', expertRequest(r.cpuExperts)],
       ['Threads', String(r.threads)], ['Cache', r.cache], ['Conversation limit', r.context ? number(r.context) : 'Not recorded'],
     ])}
     <details><summary>SHA-256 by file</summary><p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`,r.quant)
