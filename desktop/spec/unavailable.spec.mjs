@@ -86,6 +86,12 @@ test('Setup details withdraws X-ray without closing or stealing focus when a gam
   assert(await sheet.isVisible())
   assert.match(await sheet.locator('#xray-note').innerText(),/game or heavy graphics/)
   assert(await sheet.getByRole('button',{name:'Check again'}).evaluate(el=>el===window.passButton && el===document.activeElement))
+  assert(await sheet.locator('#xray-note').evaluate(note=>{
+    const next = note.nextElementSibling
+    const {outlineWidth,outlineOffset} = getComputedStyle(next)
+    const top = next.getBoundingClientRect().top - parseFloat(outlineWidth) - parseFloat(outlineOffset)
+    return top > note.getBoundingClientRect().bottom
+  }))
   await capture('setup-after-game')
   await page.keyboard.press('Escape')
   await page.locator('[data-action="setup"]:focus').waitFor()

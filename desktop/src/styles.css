@@ -220,6 +220,7 @@ body:has(dialog[open]) { overflow: hidden }
 .sheet-body h3:not(:first-child) { margin-top: 32px }
 .sheet-body p:not(:first-child), dl, details, .history { margin-top: 12px }
 .sheet-body p { overflow-wrap: anywhere }
+.sheet-body > p:not([hidden], :empty) + .link { margin-top: 8px }
 dialog[open]:has(.ticket) { display: flex; flex-direction: column }
 .sheet-body:has(.ticket) { flex: 1; min-height: 0; display: flex; padding-block: 16px 0 }
 .ticket { display: flex; flex-direction: column; width: 100% }
