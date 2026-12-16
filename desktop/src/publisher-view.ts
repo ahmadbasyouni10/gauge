@@ -6,7 +6,7 @@ import { rows } from './panels.js'
 import type { Variant } from './types.js'
 
 export type Lookup = {kind:'trending'} | {kind:'search', text:string} |
-  {kind:'files', repo:string} | {kind:'release', tool:string}
+  {kind:'files', repo:string} | {kind:'release', tool:string, repo:string}
 
 type Project = {repo:string, revision:string, updated:string}
 type FileSet = Pick<Variant,'files'|'quant'>
@@ -25,7 +25,7 @@ const bytes = (file: FileSet) => file.files.reduce((sum,part)=>sum+part.bytes,0)
 export function queryFor(text: string): Lookup | null {
   const q = text.trim()
   if (!q) return {kind:'trending'}
-  if (/\b(?:hf_|gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{10}/i.test(q)) return null
+  if (/\b(?:(?:hf_|gh[pousr]_|github_pat_|sk-(?:proj|ant)-)[a-z0-9_-]{10}|sk-[a-z0-9]{16})/i.test(q)) return null
   const path = /^(?:https:\/\/huggingface\.co\/)?([a-z0-9_][a-z0-9._-]*\/[a-z0-9_][a-z0-9._-]*)\/?$/i.exec(q)
   if (path) return {kind:'files',repo:path[1]!}
   if (/[:/?#\\@=%]/.test(q) || /\bbearer\s/i.test(q) || [...q].length<2 || [...q].length>80) return null

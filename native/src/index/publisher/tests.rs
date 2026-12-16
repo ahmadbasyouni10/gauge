@@ -1,4 +1,5 @@
 use super::*;
+use gauge_acquire::PublisherLimited;
 use serde_json::{Value, json};
 
 fn trial(query: &Query, db: &History, payload: Value) -> Result<Report> {
@@ -149,11 +150,24 @@ fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()>
     run.trace = None;
     assert!(db.store(&run)?);
     drop(db);
-    let auto = plan::recommend(dir.path(), &Choices::default(), false)?;
+    let reopened = History::open(dir.path())?;
+    let choose = |choices: &Choices| -> Result<plan::Home> {
+        let machine = plan::simulate("cpu", &Choices::default())?.machine;
+        let (home, _) = plan::selection(&reopened, machine, choices, |catalog| {
+            Ok(crate::library::Library::from_dirs(
+                dir.path(),
+                vec![],
+                &[],
+                catalog,
+            ))
+        })?;
+        Ok(home)
+    };
+    let auto = choose(&Choices::default())?;
     assert_eq!(auto.indexed, reviewed.models.len());
     assert_ne!(auto.setup.model.id, id);
     assert_eq!(auto.reviewable[&run.id], id);
-    let home = plan::recommend(dir.path(), &choices, false)?;
+    let home = choose(&choices)?;
     assert_eq!(home.publisher_checked_at, Some(checked));
     assert_eq!(home.indexed, auto.indexed);
     assert_eq!(home.setup.model.identity(), chosen.identity());
@@ -179,6 +193,17 @@ fn broken_ambiguous_or_cancelled_refresh_preserves_the_success_time() -> Result<
         let mut bad = body.clone();
         bad["siblings"][1][key] = json!(null);
         assert!(trial(&q, &db, bad).is_err());
+    }
+    for (field, value) in [
+        ("gguf", Value::Null),
+        ("gguf", json!({"architecture":"foreign"})),
+        ("cardData", json!({"license":"other"})),
+        ("cardData", json!({"base_model":"other/base"})),
+    ] {
+        let mut partial = body.clone();
+        partial[field] = value;
+        assert!(trial(&q, &db, partial).is_err());
+        assert_eq!(serde_json::to_value(lookup(dir.path(), &q, None)?)?, first);
     }
     let mut bad = body.clone();
     bad["siblings"][0]["lfs"]["sha256"] = json!("2".repeat(64));
@@ -268,15 +293,33 @@ fn release_belongs_to_the_listed_project_and_authorizes_no_assets() -> Result<()
     let cancel = AtomicBool::default();
     let q = Query::Release {
         tool: "opencode".into(),
+        repo: Some("anomalyco/opencode".into()),
     };
     for q in [
         Query::Release {
             tool: "other/repo".into(),
+            repo: None,
+        },
+        Query::Release {
+            tool: "opencode".into(),
+            repo: Some("older/other-project".into()),
         },
         Query::Files {
             repo: "a/../private".into(),
         },
         Query::Search { text: "a".into() },
+        Query::Search {
+            text: "C:\\model\\file.gguf".into(),
+        },
+        Query::Search {
+            text: "user@example.org".into(),
+        },
+        Query::Search {
+            text: format!("hf_{}", "x".repeat(22)),
+        },
+        Query::Files {
+            repo: format!("org/github_pat_{}", "z".repeat(24)),
+        },
     ] {
         assert!(
             check(&db, &q, &cancel, OffsetDateTime::now_utc, |_| panic!(
@@ -339,6 +382,7 @@ fn a_rate_limit_survives_a_restart_without_blocking_the_other_publisher() -> Res
     trial(
         &Query::Release {
             tool: "opencode".into(),
+            repo: None,
         },
         &db,
         release(),

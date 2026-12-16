@@ -313,12 +313,23 @@ pub(crate) fn build_with_lease(
     crate::library::recover(root, lease);
     let machine = gauge_sensors::preflight(root);
     let db = History::open(root)?;
+    selection(&db, machine, choices, |catalog| {
+        Ok(Library::scan(root, &db.links()?, catalog))
+    })
+}
+
+pub(crate) fn selection(
+    db: &History,
+    machine: Machine,
+    choices: &Choices,
+    scan: impl FnOnce(&Catalog) -> Result<Library>,
+) -> Result<(Home, Library)> {
     let (catalog, checked) = db.selection(choices.selected.as_deref())?;
-    let lib = Library::scan(root, &db.links()?, &catalog);
-    let mut home = choose(machine, &catalog, &lib, &db, choices)?;
+    let lib = scan(&catalog)?;
+    let mut home = choose(machine, &catalog, &lib, db, choices)?;
     home.publisher_checked_at = checked;
     if home.reviewable.len() < home.history.len() {
-        let extra = crate::index::publisher::verified(&db, &catalog)?;
+        let extra = crate::index::publisher::verified(db, &catalog)?;
         for r in &home.history {
             if let Some((_, m)) = extra
                 .iter()

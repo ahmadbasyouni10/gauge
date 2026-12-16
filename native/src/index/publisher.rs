@@ -10,8 +10,8 @@ use crate::{
     catalog::{Catalog, display_text},
     history::History,
 };
-use anyhow::{Context, Result, bail, ensure};
-use gauge_acquire::{Listing, PublisherLimited, publisher_data};
+use anyhow::{Context, Result, ensure};
+use gauge_acquire::{Listing, publisher_data};
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -34,35 +34,44 @@ pub enum Query {
     Trending,
     Search { text: String },
     Files { repo: String },
-    Release { tool: String },
+    Release { tool: String, repo: Option<String> },
 }
 
 impl Query {
     fn target<'a>(&'a self, reviewed: &'a Reviewed) -> Result<&'a str> {
-        match self {
-            Self::Trending => Ok(""),
+        let target = match self {
+            Self::Trending => "",
             Self::Search { text } => {
                 ensure!(
                     display_text(text, 80) && text.chars().count() >= 2,
                     "Enter a public model name between 2 and 80 characters."
                 );
-                Ok(text)
+                text.as_str()
             }
             Self::Files { repo: project } => {
                 ensure!(
                     repo(project),
                     "Enter a Hugging Face publisher and repository."
                 );
-                Ok(project)
+                project.as_str()
             }
-            Self::Release { tool } => reviewed
-                .directory
-                .tools
-                .iter()
-                .find(|t| t.id == *tool)
-                .and_then(|t| t.repo.as_deref())
-                .context("This tool has no listed GitHub project."),
-        }
+            Self::Release { tool, repo } => {
+                let current = reviewed
+                    .directory
+                    .tools
+                    .iter()
+                    .find(|t| t.id == *tool)
+                    .and_then(|t| t.repo.as_deref())
+                    .context("This tool has no listed GitHub project.")?;
+                ensure!(
+                    repo.as_deref().is_none_or(|shown| shown == current),
+                    "The GitHub project changed. Reopen Explore to check the new source."
+                );
+                current
+            }
+        };
+        self.listing(target).validate()?;
+        Ok(target)
     }
 
     fn listing<'a>(&self, target: &'a str) -> Listing<'a> {
@@ -166,6 +175,16 @@ impl Record {
                     serde_json::to_value(&new.files)? == serde_json::to_value(&prior.files)?,
                     "The file list changed at the same revision. Check the publisher’s page."
                 );
+                for (old, current) in [
+                    (&prior.architecture, &new.architecture),
+                    (&prior.source, &new.source),
+                    (&prior.license, &new.license),
+                ] {
+                    ensure!(
+                        old.is_none() || current == old,
+                        "The publisher no longer confirms the same model details. The previous listing is unchanged."
+                    );
+                }
             }
         }
         // GitHub can designate a different release as latest even when it
@@ -223,27 +242,16 @@ fn check(
     let reviewed = current(db)?.reviewed;
     let target = query.target(&reviewed)?;
     let mut cache = Cache::read(db)?;
-    let wait = cache.wait(query, now());
-    if wait > 0 {
-        let service = if matches!(query, Query::Release { .. }) {
-            "GitHub"
-        } else {
-            "Hugging Face"
-        };
-        let minutes = (wait + 59) / 60;
-        let unit = if minutes == 1 { "minute" } else { "minutes" };
-        bail!("{service} limited requests. Try again in {minutes} {unit}.");
-    }
     ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
-    let result = get(query.listing(target));
+    let result = cache.request(
+        db,
+        cancel,
+        matches!(query, Query::Release { .. }),
+        &now,
+        || get(query.listing(target)),
+    );
     ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
     let checked = now();
-    if let Err(error) = &result
-        && let Some(limit) = error.downcast_ref::<PublisherLimited>()
-    {
-        *cache.until(query) = checked.unix_timestamp() + i64::from(limit.retry_seconds);
-        cache.save(db, cancel)?;
-    }
     let record = query.parse(target, &result?, checked)?;
     ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
     if matches!(query, Query::Search { .. }) {
@@ -278,6 +286,23 @@ pub fn lookup(root: &Path, query: &Query, online: Option<&AtomicBool>) -> Result
     Ok(Cache::read(&db)?
         .take(query, target)
         .map(|r| Report::build(r, &reviewed.catalog)))
+}
+
+// Index refresh also reads GitHub. One refusal stops later optional fetches
+// in that refresh and a release lookup reuses the same deadline after restart.
+pub(super) fn index_requests<'a>(
+    db: &'a History,
+    cancel: &'a AtomicBool,
+    get: impl Fn(&str, u64) -> Result<String> + 'a,
+) -> Result<impl Fn(&str, u64) -> Result<String> + 'a> {
+    let cache = std::cell::RefCell::new(Cache::read(db)?);
+    Ok(move |url: &str, limit: u64| {
+        cache
+            .borrow_mut()
+            .request(db, cancel, true, OffsetDateTime::now_utc, || {
+                get(url, limit)
+            })
+    })
 }
 
 #[cfg(test)]

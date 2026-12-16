@@ -202,6 +202,7 @@ test('a tool release has its own date and no path to installation',async t=>{
   assert.deepEqual(await online(),[])
   await dialog.getByRole('button',{name:'Check GitHub'}).press('Enter')
   await dialog.getByText('v2.5.1').waitFor()
+  assert.deepEqual(await online(),[{kind:'release',tool:'opencode',repo:'anomalyco/opencode'}])
   assert.match(await dialog.innerText(),/9 Dec 2026/)
   assert.equal(await dialog.locator('[data-publish=choose]').count(),0)
   await capture('publisher-release')

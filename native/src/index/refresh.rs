@@ -137,6 +137,7 @@ fn update(
     cancel: &AtomicBool,
     get: impl Fn(&str, u64) -> Result<String>,
 ) -> Result<Snapshot> {
+    let get = super::publisher::index_requests(db, cancel, get)?;
     let check = || -> Result<()> {
         ensure!(!cancel.load(Ordering::Acquire), "Update cancelled.");
         Ok(())

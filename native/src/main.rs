@@ -370,7 +370,7 @@ fn execute(command: Command) -> Result<Value> {
             } else if let Some(repo) = files {
                 Query::Files { repo }
             } else if let Some(tool) = release {
-                Query::Release { tool }
+                Query::Release { tool, repo: None }
             } else {
                 Query::Trending
             };

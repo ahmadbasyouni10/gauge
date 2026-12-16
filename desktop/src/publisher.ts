@@ -79,7 +79,9 @@ export class Publisher {
   }
 
   release(data: Index, tool: string, back: ()=>void) {
-    const page: Page = {data,query:{kind:'release',tool},back}
+    const repo = data.directory.tools.find(t=>t.id===tool)?.repo
+    if (!repo) return
+    const page: Page = {data,query:{kind:'release',tool,repo},back}
     this.open(page)
     void this.read(page,false)
   }
@@ -100,7 +102,7 @@ export class Publisher {
     let head: string
     if (query.kind==='release' || query.kind==='files') {
       const github = query.kind==='release'
-      const repo = github ? data.directory.tools.find(t=>t.id===query.tool)?.repo : query.repo
+      const repo = query.repo
       head = `<p class="publisher-title">${esc(repo)}</p>
         <p class="before-check">Check ${github?'GitHub for the latest published release':'Hugging Face for other file sizes'}. Up to 1 MiB. No ${github?'installation':'model download'}.</p>
         <div class="publisher-check"><span class="publisher-date"></span>

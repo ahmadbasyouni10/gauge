@@ -1,6 +1,7 @@
 use super::{Data, Query, Record};
 use crate::history::History;
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
+use gauge_acquire::PublisherLimited;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use time::OffsetDateTime;
@@ -63,20 +64,35 @@ impl Cache {
         self.records.insert(0, item);
     }
 
-    pub fn until(&mut self, query: &Query) -> &mut i64 {
-        match query {
-            Query::Release { .. } => &mut self.github_after,
-            _ => &mut self.hub_after,
-        }
-    }
-
-    pub fn wait(&mut self, query: &Query, now: OffsetDateTime) -> i64 {
-        let seconds = self.until(query).saturating_sub(now.unix_timestamp());
-        if (1..=86_400).contains(&seconds) {
-            seconds
+    pub fn request(
+        &mut self,
+        db: &History,
+        cancel: &AtomicBool,
+        github: bool,
+        now: impl Fn() -> OffsetDateTime,
+        get: impl FnOnce() -> Result<String>,
+    ) -> Result<String> {
+        let (name, until) = if github {
+            ("GitHub", &mut self.github_after)
         } else {
-            0
+            ("Hugging Face", &mut self.hub_after)
+        };
+        let seconds = until.saturating_sub(now().unix_timestamp());
+        if (1..=86_400).contains(&seconds) {
+            let limit = PublisherLimited {
+                retry_seconds: seconds as u32,
+            };
+            bail!(limit.message(name));
         }
+        let result = get();
+        if let Err(error) = &result
+            && let Some(limit) = error.downcast_ref::<PublisherLimited>()
+            && !cancel.load(Ordering::Acquire)
+        {
+            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);
+            self.save(db, cancel)?;
+        }
+        result
     }
 
     pub fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {

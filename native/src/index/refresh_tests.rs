@@ -34,6 +34,34 @@ fn profile() -> (tempfile::TempDir, History) {
 }
 
 #[test]
+fn a_limited_optional_feed_stops_fetches_including_separate_release_checks() -> Result<()> {
+    use gauge_acquire::PublisherLimited;
+    let (dir, db) = profile();
+    let stop = AtomicBool::default();
+    let result = update(&db, &stop, |url, _| {
+        if url.ends_with("activity.json") {
+            return Err(PublisherLimited { retry_seconds: 600 }.into());
+        }
+        assert!(!url.ends_with("rigs.json"));
+        file(url)
+    })?;
+    assert!(result.cache.revision.is_some());
+    assert!(!result.cache.activity_current);
+    drop(db);
+    let db = History::open(dir.path())?;
+    let again = update(&db, &stop, |_, _| panic!("respect cooldown"));
+    assert!(again.err().unwrap().to_string().contains("GitHub limited"));
+    let get = super::super::publisher::index_requests(&db, &stop, |_, _| panic!("no requests"))?;
+    assert!(
+        get(MAIN, 1)
+            .unwrap_err()
+            .to_string()
+            .contains("GitHub limited")
+    );
+    Ok(())
+}
+
+#[test]
 fn cancelling_a_failed_read_reports_a_stop_and_skips_the_remaining_requests() {
     let (_dir, db) = profile();
     let stop = AtomicBool::new(false);
