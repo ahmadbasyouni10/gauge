@@ -5,8 +5,8 @@ import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, tests, testTitle } from './prediction.js'
-import { age, appStatus, day, days, eligible, hasFocused, hasWeek, list, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
-  sections, separateWriting, skipped, status, toolList, trend, trialFor, views,
+import { age, appStatus, day, days, eligible, hasFocused, list, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
+  sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -21,9 +21,14 @@ function why(data: Index, f: Filters): string | [string,string] {
   if (f.section === 'rigs') return ''
   const models = f.section === 'models'
   if (f.view === 'hot') {
-    const {through,since} = data.trends
+    const week = weekFor(data.trends,models?'likes':'stars')
     const what = models ? 'Hugging Face likes' : 'GitHub stars'
-    if (!since || !through || !hasWeek(data.trends)) return `Hot compares ${what} seven days apart.`
+    if (!week) return `Hot compares ${what} seven days apart.`
+    const {through,since} = week
+    const latest = data.trends.through
+    if (latest && through!==latest) return [
+      `Earlier week · Gains in ${what} · ${day(since)} to ${day(through)} UTC.`,
+      `No matching counts for the week ending ${day(latest)}.`]
     const past = olderWeek(through)
     const period = `${past?'Historical week · ':''}Gains in ${what} · ${day(since)} to ${day(through)} UTC.`
     return past && models ? [period,'Hugging Face shows what’s trending now.'] : period
@@ -67,14 +72,14 @@ function why(data: Index, f: Filters): string | [string,string] {
   }
 }
 
-function reason(row: Entry, data: Index, filters: Filters): [reading:string, note:string, date?:string, scope?:string, writingDate?:string] {
+function reason(row: Entry, data: Index, filters: Filters, gain: number): [reading:string, note:string, date?:string, scope?:string, writingDate?:string] {
   const {setup} = row
   const m = setup.model
   if (filters.view === 'new') {
     const released = data.families.families.find(f=>f.source===m.source)?.released
     return [released ? day(released) : 'No date','Released']
   }
-  if (filters.view === 'hot') return ['+'+number(trend(data.trends.likes[m.source])), 'Likes over 7 days']
+  if (filters.view === 'hot') return ['+'+number(gain), 'Likes over 7 days']
   const {level} = data.choices
   const task = purpose(level).check
   const answer = trialFor(row,level)
@@ -144,10 +149,10 @@ function budget(row: Entry, data: Index) {
   </span>`
 }
 
-function fileRow(row: Entry, data: Index, filters: Filters) {
+function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   const s = row.setup
   const m = s.model
-  const [result, note, date, scope, writingDate] = reason(row,data,filters)
+  const [result, note, date, scope, writingDate] = reason(row,data,filters,gain)
   const repairs = filters.job === 'code' && ['personal','top'].includes(filters.view)
   const best = repairs && pairs(data,row)[0]
   if (best && data.coding) {
@@ -168,8 +173,7 @@ function fileRow(row: Entry, data: Index, filters: Filters) {
     </span>${icon('next')}</button>`
 }
 
-function toolRow(tool: Tool, data: Index, f: Filters) {
-  const gain = trend(data.trends.stars[tool.repo!])
+function toolRow(tool: Tool, data: Index, f: Filters, gain: number) {
   const label = f.view === 'hot' ? `+${number(gain)} ${gain===1?'star':'stars'}` : status(data,tool)
   return `<button class="catalog-row tool-row" data-index="tool" data-id="${esc(tool.id)}" aria-haspopup="dialog">
     <span><strong>${esc(tool.name)}</strong>${tool.kind==='bundle' ? '<small>Bundle</small>' : ''}</span>
@@ -198,14 +202,20 @@ function empty(data: Index, f: Filters) {
   if (f.view === 'hot') {
     const {through} = data.trends
     if (through && age(through)<0) return none('Check your clock',`The latest reading is dated ${day(through)} UTC, in the future.`)
-    const missing = f.section === 'models' ? lookFurther : none
-    const week = hasWeek(data.trends)
-    const hint = f.section === 'models' && !(week && olderWeek(through)) ? ' Check what’s trending now.' : ''
+    const models = f.section==='models'
+    const metric = models ? 'likes' : 'stars'
+    const week = weekFor(data.trends,metric)
+    const missing = models ? lookFurther : (title:string, message:string)=>none(title,message,
+      `<div class="actions"><button class="primary" data-index="counts" aria-haspopup="dialog">Check index on GitHub</button>${showAll}</div>`)
+    const hint = models && !(week && olderWeek(through)) ? ' Check what’s trending now.' : ''
     if (!through) return missing('No weekly comparison yet','Gauge has no saved counts yet.'+hint)
-    if (!week) return missing('Missing the earlier reading',
+    if (!week && !data.trends.since) return missing('Missing the earlier reading',
       `Gauge has counts for ${day(through)} UTC. It needs a reading from exactly seven days earlier.`+hint)
-    const metric = f.section === 'models' ? 'likes' : 'stars'
-    return missing('No recorded gains',`Gauge couldn’t confirm a rise in ${metric}.`+hint)
+    const ids = models ? data.rows.map(r=>r.setup.model.source) :
+      toolList(data,{...f,view:'all'}).map(t=>t.repo)
+    if (!week || !ids.some(id=>id && Object.hasOwn(week.changes,id)))
+      return missing('No matching counts',`No entry here has ${metric} recorded on both dates.`+hint)
+    return missing('No recorded gains',`None of the paired ${metric} counts rose.`+hint)
   }
   if (f.view === 'new') {
     const {from,reviewed} = releaseWindow(data)
@@ -248,14 +258,51 @@ function empty(data: Index, f: Filters) {
 }
 
 export function entries(data: Index, f: Filters) {
-  const items = f.section === 'models'
-    ? list(data,f).map(r => fileRow(r,data,f))
-    : toolList(data,f).map(t => toolRow(t,data,f))
+  const models = f.section==='models'
+  const gains = f.view==='hot' ? weekFor(data.trends,models?'likes':'stars')?.changes : undefined
+  const items = models
+    ? list(data,f).map(r => fileRow(r,data,f,trend(gains?.[r.setup.model.source])))
+    : toolList(data,f).map(t => toolRow(t,data,f,trend(gains?.[t.repo || ''])))
   if (f.section==='benchmark' && f.view==='all') {
     const study = studyLink(f.search)
     if (study) items.unshift(study)
   }
   return items.join('') || empty(data,f)
+}
+
+export function indexDate(data: Index, f: Filters) {
+  const date = f.section==='rigs' ? data.rigs.asOf : f.section==='models' ? data.catalogDate : data.directory.asOf
+  const stamp = age(date)<0 ? 'Future index' : age(date)>30*days ? 'Older index' : 'Index'
+  return `${stamp} · ${day(date)}`
+}
+
+function explanation(data: Index, f: Filters) {
+  const reason = why(data,f)
+  const [text,detail] = typeof reason==='string' ? [reason] : reason
+  return text ? esc(text)+(detail?`<span class="note">${esc(detail)}</span>`:'') : ''
+}
+
+// A UTC day can change while someone types or the computer sleeps. Refresh
+// the two date-sensitive lists without replacing the search or tab controls.
+export function advanceDay(root: HTMLElement, data: Index, f: Filters) {
+  const stamp = root.querySelector<HTMLElement>('[data-index-date]')
+  if (stamp) stamp.textContent = indexDate(data,f)
+  if (f.view!=='hot' && f.view!=='new') return
+  const scope = root.querySelector<HTMLElement>('.catalog-why')
+  const list = root.querySelector<HTMLElement>('.catalog-results')
+  if (!scope || !list) return
+  scope.innerHTML = explanation(data,f)
+  const next = list.cloneNode(false) as HTMLElement
+  next.innerHTML = entries(data,f)
+  if (list.isEqualNode(next)) return
+  const focus = list.querySelector<HTMLElement>(':focus')
+  list.replaceWith(next)
+  if (focus) {
+    const match = [...next.querySelectorAll<HTMLElement>('[data-index]')].find(el=>
+      el.dataset.index===focus.dataset.index && el.dataset.id===focus.dataset.id)
+    const target = match ?? root.querySelector<HTMLElement>('input[type="search"]')
+    target?.focus()
+  }
 }
 
 export function catalogView(data: Index, f: Filters, history: Run[], readingStudy: boolean) {
@@ -267,8 +314,6 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const added = data.rows.filter(r=>r.publisherCheckedAt).length
   const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')
   const fits = data.rows.filter(r=>!r.setup.blocked).length
-  const date = f.section==='rigs' ? data.rigs.asOf : models ? data.catalogDate : data.directory.asOf
-  const stamp = age(date)<0 ? 'Future index' : age(date)>30*days ? 'Older index' : 'Index'
   const label = 'Search '+sections[f.section].toLowerCase()
   const select = `<span class="select-control"><select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || (task && data.coding)).map(([key,v])=>
@@ -280,7 +325,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       <div role="group" aria-label="Explore by" class="catalog-sections">
         ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
       </div>
-      <button data-index="about" class="index-date link" aria-haspopup="dialog">${stamp} · ${day(date)} ${icon('next')}</button>
+      <button data-index="about" class="index-date link" aria-haspopup="dialog"><span data-index-date>${indexDate(data,f)}</span> ${icon('next')}</button>
     </div>
     <div class="catalog-body">
       <div class="catalog-head">`
@@ -292,8 +337,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>${icon('down')}</span>`
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
-  const reason = why(data,f)
-  const [explanation,detail] = typeof reason === 'string' ? [reason] : reason
+  const scope = explanation(data,f)
   return `${filters}
         ${models ? findModels('link find-model') : ''}
         <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?'Search index':'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
@@ -304,11 +348,11 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
         </div>
         ${models ? select : ''}
       </div>
-      ${explanation ? `<p class="catalog-why">${esc(explanation)}${detail?`<span class="note">${esc(detail)}</span>`:''}</p>` : ''}
+      ${scope ? `<p class="catalog-why">${scope}</p>` : ''}
       ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
         models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${fits} estimated fits · ${measured} measured</span>
-        ${explanation ? budgetNote(data) : ''}
+        ${scope ? budgetNote(data) : ''}
         <label>Conversation length <span class="select-control"><select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
           `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select>${icon('down')}</span></label></div>`:''}
       <div class="catalog-results">${entries(data,f)}</div>

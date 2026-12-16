@@ -198,7 +198,12 @@ export const supplemental = {
     'explore-recheck-driver': 'A changed driver keeps the answers and requires a fresh writing sample',
     'explore-recheck-task': 'Task answers and a single chat answer before a retest',
   },
-  'explore-hot': { 'missing-hot-narrow-fixture': 'No week of activity in a narrow window' },
+  'explore-hot': {
+    'missing-hot-narrow-fixture': 'No week of activity in a narrow window',
+    'earlier-week-fixture': 'An earlier pair of readings when the latest week is missing likes',
+    'earlier-week-narrow-fixture': 'Earlier activity on a narrow screen',
+    'missing-tool-week-fixture': 'Other projects have counts but these runtimes do not',
+  },
   'explore-new': { 'dormant-new-narrow-fixture': 'No recent reviews in a narrow window' },
   'explore-top': {
     'explore-skipped-narrow': 'Skipped question in a narrow window',

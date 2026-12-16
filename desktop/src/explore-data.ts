@@ -37,6 +37,7 @@ export interface Entry {
   taskRuns?: Run[]
 }
 interface Change { from: number, to: number }
+interface Week { since: string, through: string, changes: Record<string,Change> }
 export interface Index {
   machine: Machine
   choices: Choices
@@ -45,7 +46,8 @@ export interface Index {
   families: { asOf: string, families: Family[] }
   directory: { asOf: string, tools: Tool[] }
   trends: { captures: number, through: string | null, since: string | null,
-    likes: Record<string, Change>, stars: Record<string, Change> }
+    likes: Record<string, Change>, stars: Record<string, Change>,
+    earlierLikes?: Week, earlierStars?: Week }
   rows: Entry[]
   rigs: Reports
   coding: Comparison | null
@@ -119,8 +121,24 @@ export function olderWeek(through: string | null) {
   return !!through && Date.parse(through) < utcDay(Date.now())-days
 }
 
-export function hasWeek({since,through}: Index['trends']) {
-  return !!since && !!through && age(since,Date.parse(through)) === 7*days && age(through) >= 0
+function utcDate(value: string | null): value is string {
+  return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && age(value)>=0 &&
+    new Date(value).toISOString().slice(0,10)===value
+}
+
+// The two providers can be missing on different days. Use one window per
+// metric, including flat or falling counts. Never fill in individual rows.
+export function weekFor(trends: Index['trends'], metric: 'likes'|'stars'): Week | undefined {
+  const {since,through} = trends
+  if (!utcDate(through)) return
+  const changes = trends[metric]
+  if (Object.keys(changes).length) {
+    if (utcDate(since) && age(since,Date.parse(through))===7*days) return {since,through,changes}
+    return
+  }
+  const prior = metric==='likes' ? trends.earlierLikes : trends.earlierStars
+  if (prior && utcDate(prior.since) && utcDate(prior.through) && prior.through<through &&
+    age(prior.since,Date.parse(prior.through))===7*days && Object.keys(prior.changes).length) return prior
 }
 
 export function trend(change?: Change) {
@@ -268,11 +286,12 @@ export function eligible(index: Index, row: Entry, job: string, top: boolean) {
 
 export function list(index: Index, filters: Filters) {
   const {view,job,search} = filters
-  if (view === 'hot' && !hasWeek(index.trends)) return []
+  const gains = view==='hot' ? weekFor(index.trends,'likes')?.changes : undefined
+  if (view==='hot' && !gains) return []
   const source = (r: Entry) => r.setup.model.source
   const releases = new Map(index.families.families.map(f => [f.source, f.released]))
   const rowDate = (r: Entry) => Date.parse(releases.get(source(r)) || '')
-  const increase = (r: Entry) => trend(index.trends.likes[source(r)])
+  const increase = (r: Entry) => trend(gains?.[source(r)])
   const {from,through} = releaseWindow(index)
   const rows = index.rows.filter(r => {
     const m = r.setup.model
@@ -321,8 +340,9 @@ export function contains(values: string[], search: string) {
 }
 
 export function toolList(index: Index, {section, search, view}: Filters) {
-  if (view === 'hot' && !hasWeek(index.trends)) return []
-  const change = (t: Tool) => trend(index.trends.stars[t.repo || ''])
+  const gains = view==='hot' ? weekFor(index.trends,'stars')?.changes : undefined
+  if (view==='hot' && !gains) return []
+  const change = (t: Tool) => trend(gains?.[t.repo || ''])
   const tools = index.directory.tools.filter(t =>
     (t.kind === section || (section === 'harness' && t.kind === 'bundle')) &&
     contains([t.name,t.repo || '',t.summary],search))

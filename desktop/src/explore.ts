@@ -1,7 +1,7 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
-import { catalogView, entries } from './explore-view.js'
-import { eligible, matches, olderWeek, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
+import { advanceDay, catalogView, entries } from './explore-view.js'
+import { days, eligible, matches, olderWeek, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
 import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
@@ -20,6 +20,8 @@ export class Explorer {
   private readonly chatLevel: ChatLevel
   private pending?: Choices
   private lifetime = new AbortController()
+  private day = 0
+  private midnight?: number
   private serial = 0
   private update?: Refresh
   private message = ''
@@ -43,12 +45,16 @@ export class Explorer {
       this.choose({...data.choices,selected,level,layers:null},expected)
     })
     document.addEventListener('click',e => this.click(e),{signal})
+    document.addEventListener('visibilitychange',this.checkDay,{signal})
+    window.addEventListener('pageshow',this.checkDay,{signal})
+    window.addEventListener('focus',this.checkDay,{signal})
     root.addEventListener('input', e => this.search(e),{signal})
     root.addEventListener('change',e => this.change(e),{signal})
     sheet.addEventListener('close', () => {
       if (!sheet.open) {
         this.returnToFiles = undefined
         this.abandon()
+        this.checkDay()
       }
     },{signal})
     void this.load('read',defaults)
@@ -67,6 +73,7 @@ export class Explorer {
 
   dispose() {
     ++this.serial
+    clearTimeout(this.midnight)
     this.lifetime.abort()
     this.abandon()
   }
@@ -170,10 +177,24 @@ export class Explorer {
     }
   }
 
+  private scheduleMidnight() {
+    clearTimeout(this.midnight)
+    const now = Date.now()
+    this.day = Math.floor(now/days)
+    this.midnight = window.setTimeout(this.checkDay,days-now%days+1)
+  }
+
+  private checkDay = () => {
+    if (!this.data || this.pending || document.hidden || this.sheet.open) return
+    if (this.day!==Math.floor(Date.now()/days)) advanceDay(this.root,this.data,this.filters)
+    this.scheduleMidnight()
+  }
+
   private render(focus?: string) {
     if (!this.data) return
     if (this.filters.job === 'code' && !['personal','top'].includes(this.filters.view)) this.filters.job = 'chat'
     this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy)
+    this.scheduleMidnight()
     if (this.sheet.open || document.activeElement?.closest('header')) return
     if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
     else this.root.focus({preventScroll:true})
@@ -203,6 +224,10 @@ export class Explorer {
   private search(event: Event) {
     if (!this.data || !(event.target instanceof HTMLInputElement) || event.target.type!=='search') return
     this.filters.search = event.target.value
+    if (this.day!==Math.floor(Date.now()/days)) {
+      this.checkDay()
+      if (this.filters.view==='hot' || this.filters.view==='new') return
+    }
     this.root.querySelector('.catalog-results')!.innerHTML = entries(this.data,this.filters)
   }
 
@@ -296,7 +321,7 @@ export class Explorer {
         if (url && hint) void api.openSource(url).catch(e=>{ hint.textContent = `${e} ${url}` })
         return
       }
-      case 'about': this.abandon(); indexSheet(data,this.message); return
+      case 'counts': case 'about': this.abandon(); indexSheet(data,this.message); return
       case 'update': void this.load('refresh', data.choices,'[data-index="about"]'); return
       case 'cancel': void this.cancel(); return
       case 'comparison':
