@@ -23,6 +23,32 @@ fn read(input: &Value) -> HubFiles {
 }
 
 #[test]
+fn hidden_split_conflicts_withdraw_a_repository_wide_memory_estimate() {
+    let mut item = response(&["Name-Q4_0.gguf"]);
+    item["pipeline_tag"] = json!("text-generation");
+    item["gguf"] = json!({"architecture":"qwen3", "total":256, "context_length":16384});
+    let prior = read(&item);
+    assert!(prior.dimensions.is_some());
+    for (quant, ids) in [("Q6_K", [2, 3, 4]), ("Q8_0", [5, 3, 6])] {
+        for (i, id) in ids.into_iter().enumerate() {
+            let path = format!("Name-{quant}-{:05}-of-00003.gguf", i + 1);
+            item["siblings"]
+                .as_array_mut()
+                .unwrap()
+                .push(blob(&path, id));
+        }
+    }
+    let mut ambiguous = read(&item);
+    assert_eq!(ambiguous.files.len(), 1);
+    assert_eq!(ambiguous.conflicting_splits, Some(2));
+    assert!(ambiguous.dimensions.is_none());
+    assert!(ambiguous.preserves_files(&prior));
+    assert!(!prior.preserves_files(&ambiguous));
+    ambiguous.dimensions = prior.dimensions;
+    assert!(ambiguous.validate().is_err());
+}
+
+#[test]
 fn original_settings_require_one_unambiguous_text_series() {
     let mut item = response(&["Name-UD-IQ2_M.gguf", "name.Q4_K_M.gguf"]);
     item["pipeline_tag"] = json!(null);

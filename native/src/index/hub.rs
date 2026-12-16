@@ -126,7 +126,7 @@ impl Dimensions {
     // The Hub publishes one GGUF summary per repository. Don't apply it
     // to mixed stems, unusual splits or files outside the original series.
     fn covers(self, list: &HubFiles) -> bool {
-        self.matches_series(list) && !list.files.iter().any(|f| f.ambiguous_quant)
+        self.matches_series(list) && !list.ambiguous_series()
     }
 
     fn matches_series(self, list: &HubFiles) -> bool {
@@ -497,6 +497,10 @@ impl HubFiles {
         })
     }
 
+    fn ambiguous_series(&self) -> bool {
+        self.conflicting_splits.is_some() || self.files.iter().any(|f| f.ambiguous_quant)
+    }
+
     fn preserves_dimensions(&self, prior: &Self) -> bool {
         let Some(old) = prior.dimensions else {
             return true;
@@ -506,6 +510,9 @@ impl HubFiles {
         }
         if self.ambiguous_dimensions != Some(old) {
             return false;
+        }
+        if self.conflicting_splits.is_some() && prior.conflicting_splits.is_none() {
+            return true;
         }
         let previously_ambiguous = prior.ambiguous_quants();
         self.files.iter().any(|f| {
@@ -825,7 +832,7 @@ pub(super) fn observe(
         && !data.tags.iter().any(|s| matches!(s.as_str(), "image-text-to-text" | "any-to-any"))
         && let Some(size) = dimensions.filter(|d| d.matches_series(&result))
     {
-        if result.files.iter().any(|f| f.ambiguous_quant) {
+        if result.ambiguous_series() {
             result.ambiguous_dimensions = Some(size);
         } else {
             result.dimensions = Some(size);

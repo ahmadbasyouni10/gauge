@@ -281,6 +281,9 @@ impl Record {
                 changed = true;
             }
         }
+        if new.conflicting_splits.is_some() && old.dimensions.is_some() {
+            changed = true;
+        }
         if changed {
             // The original-model estimate requires one unambiguous series.
             old.dimensions = None;
