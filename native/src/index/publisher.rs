@@ -24,6 +24,7 @@ mod choices;
 pub(super) use choices::include;
 mod projects;
 mod retained;
+mod shape;
 use cache::Cache;
 use projects::{Project, Release};
 pub(crate) use retained::{for_comparison, remember, verified};
