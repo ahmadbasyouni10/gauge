@@ -74,33 +74,43 @@ function slider(h: Home) {
     <div class="ends"><span>Processor</span><output for="layers" aria-live="off"></output><span>GPU</span></div>
     <p hidden id="split-help">Move right to put more layers on the GPU. Moving the slider does not run a test.</p>
     <p hidden id="split-deficit"></p>
-    <p class="sr" id="split-alert" role="status"></p>
   </div>`
 }
 
-function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typeof memory>, slider: boolean) {
+function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typeof memory>, simulated: boolean) {
   if (!blocked) return
-  const fit = h.projection.points.some(point => !point.blocked)
+  const {points,files} = h.projection
+  const fit = points.some(point => !point.blocked)
+  const system = memoryBudget(ram)
+  const host = h.machine.unified ? 'Shared memory' : 'System memory'
+  // Every placement needs system memory. A positive remainder alone doesn't
+  // mean the planner found any usable file on this computer.
+  let recheck = ''
+  if (!fit && system) {
+    const bytes = h.setup.model.files.reduce((sum,file)=>sum+file.bytes,0)
+    if (system.room <= 0 || h.fits === 0 || !files.some(file=>file.bytes < bytes)) {
+      recheck = simulated ? 'No placement fits this simulation.' : 'Close other apps, then switch to Live and back.'
+    }
+  }
   if (blocked === h.setup.graphicsIssue || blocked === 'gpuUnknown') {
     const cause = blocked === 'vcRuntime' ? 'Missing Windows runtime.'
       : blocked === 'libcuda.so.1' ? 'NVIDIA library missing.'
       : blocked === 'libvulkan.so.1' ? 'Vulkan library missing.'
       : blocked === 'gpuUnknown' ? 'Graphics card unavailable.' : 'Driver unavailable.'
-    return {title:'GPU blocked', note:fit ? `${cause} Choose Auto for the processor.` : `${cause} Try a smaller model.`}
+    return {title:'GPU blocked', note:fit ? `${cause} Choose Auto for the processor.` : `${cause} ${recheck || 'Try a smaller model.'}`}
   }
-  const system = memoryBudget(ram)
   const graphics = gpu && memoryBudget(gpu)
   if (blocked === 'memoryUnknown' || (blocked === 'gpu' ? !graphics : !system)) {
-    return {title:'Memory unknown', note:!system ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'}
+    return {title:'Memory unknown', note:`Free ${!system ? host.toLowerCase() : 'graphics memory'} is unknown.`}
   }
   // The planner returns one reason even when both pools are short.
   const short = []
-  if (system?.deficit) short.push({pool:'System memory', detail:system.detail})
+  if (system?.deficit) short.push({pool:host, detail:system.detail})
   if (graphics?.deficit) short.push({pool:'Graphics memory', detail:graphics.detail})
-  const note = !slider ? 'Close apps or choose a smaller file.' : !fit || short.length > 1 ? 'Choose a smaller file.'
-    : blocked === 'gpu' ? 'Move toward the processor.' : 'Move toward the GPU.'
+  const note = recheck || (points.length === 1 || h.machine.unified ? 'Close apps or choose a smaller file.'
+    : !fit || short.length > 1 ? 'Choose a smaller file.' : blocked === 'gpu' ? 'Move toward the processor.' : 'Move toward the GPU.')
   const deficit = short.map(({pool,detail}) => `${pool} ${detail.replace('<','under ')}.`).join(' ')
-  const pool = short.length > 1 ? 'System and graphics memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'Graphics memory' : 'System memory')
+  const pool = short.length > 1 ? 'System and graphics memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'Graphics memory' : host)
   const issue = `${pool} over budget.`
   return {title:'Over budget', note, deficit:deficit || issue, alert:`${issue} ${note}`}
 }
@@ -125,6 +135,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
     ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
     ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda',!!profile) : m.unavailable ? '' : `<div class="controls">
       ${slider(h)}
+      <p class="sr" id="split-alert" role="status"></p>
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>
         ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Review processor' : 'Review on Home'}</button>`}
@@ -282,7 +293,7 @@ export class Inspector {
     const max = h.projection.points.length-1
     const pools = memory(h,p)
     const {ram,gpu} = pools
-    const warning = splitWarning(h,p.blocked,pools,!!this.range)
+    const warning = splitWarning(h,p.blocked,pools,!!this.profile)
     const impulse = drag && max ? (n-this.current)/max : 0
     if (this.range) this.current = n
     const video = gpu && this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)
@@ -297,12 +308,12 @@ export class Inspector {
       if (deficit.textContent !== amount) deficit.textContent = amount
       const help = warning ? 'split-deficit speed-note' : 'split-help'
       if (this.range.getAttribute('aria-describedby') !== help) this.range.setAttribute('aria-describedby',help)
-      const alert = this.host.querySelector('#split-alert')!
-      const message = warning?.alert ?? warning?.note ?? (alert.textContent ? 'Within budget.' : '')
-      if (alert.textContent !== message) alert.textContent = message
       this.host.querySelector('output')!.textContent = description
       this.range.closest<HTMLElement>('.rail')!.style.setProperty('--ratio', String(n/max))
     }
+    const alert = this.host.querySelector('#split-alert')!
+    const message = warning?.alert ?? warning?.note ?? (alert.textContent ? 'Within budget.' : '')
+    if (alert.textContent !== message) alert.textContent = message
     const speed = rateAt(h,n)
     const result = this.host.querySelector<HTMLElement>('#speed')!
     result.textContent = warning?.title ?? (speed ? `${rate(speed.speed)} tokens/s` : 'Speed unknown')

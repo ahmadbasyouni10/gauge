@@ -678,8 +678,12 @@ test('a missing reading names the unknown pool without claiming a shortfall',asy
   await action('machine').click()
   await page.locator('#layers').press('Home')
   assert.equal(await sliderDescription(page),'Free system memory is unknown.')
+  assert.equal(await page.locator('#speed-note').innerText(),'Free system memory is unknown.')
+  assert.equal(await page.locator('#split-alert').textContent(),'Free system memory is unknown.')
   assert(await page.locator('#apply').isDisabled())
 })
+
+const refreshMemory = 'Close other apps, then switch to Live and back.'
 
 test('reserve labels distinguish a shortfall from a target down to one byte at 320 px', async t => {
   const h = capture(), GiB = 2**30
@@ -694,7 +698,13 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
   const reserve = id => page.locator('#'+id+' .breakdown > div').filter({hasText:'Reserve'}).locator('dd')
   const video = reserve('video')
   await slider.press('End')
-  assert.match(await sliderDescription(page),/^System memory 0\.4\sGiB over budget\. Graphics memory 6\.7\sGiB over budget\. Choose a smaller file\.$/)
+  await page.locator('#split-alert').evaluate(el=>{
+    window.spoken = []
+    new MutationObserver(()=>window.spoken.push(el.textContent)).observe(el,{childList:true})
+  })
+  await slider.press('ArrowLeft')
+  await slider.press('End')
+  assert.deepEqual(await page.evaluate(()=>window.spoken),[])
   assert.equal(await video.textContent(),'0.5\u00a0GiB short')
   assert.match(await video.getAttribute('title'),/268,435,456 of 805,306,368 bytes/)
   assert.match(await video.getAttribute('aria-label'),/Target 0\.8\sGiB\. Short by 0\.5\sGiB/)
@@ -712,15 +722,106 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
     const aligned = await page.locator('.breakdown dd:visible').evaluateAll(nodes =>
       nodes.every(el => el.getBoundingClientRect().right <= el.closest('figure').getBoundingClientRect().right+1))
     assert(aligned,'Reserve text exceeds the memory column at '+width+' px')
-    if (width === 320) await shot('reserve-short-320')
+    assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
+    assert.equal(await page.locator('#split-alert').textContent(),'System and graphics memory over budget. '+refreshMemory)
+    assert.equal((await sliderDescription(page)).replaceAll('\u00a0',' '),
+      'System memory 0.4 GiB over budget. Graphics memory 6.7 GiB over budget. '+refreshMemory)
+    assert(await page.locator('#apply').isDisabled())
+    if (width === 320 || width === 1220) await shot('reserve-short-'+width)
     const top = await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY)
     await slider.press('Home')
+    assert.equal(await page.locator('#split-alert').textContent(),'System memory over budget. '+refreshMemory)
     assert.equal(await video.textContent(),'0.0\u00a0GiB target')
     assert.equal(await video.getAttribute('aria-label'),null)
     assert.equal(await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY),top)
     await slider.press('End')
     assert.equal(await video.textContent(),'0.5\u00a0GiB short')
   }
+})
+
+test('at the exact reserve a single short pool needs a new reading of the same file',async t=>{
+  const data = capture()
+  const {points} = data.projection
+  data.machine.ramAvailable = points[0].reserveRam
+  for (const p of points) p.blocked = 'memory'
+  const {page,close,capture:shot} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  await slider.press('End')
+  assert.equal((await sliderDescription(page)).replaceAll('\u00a0',' '),'System memory 0.4 GiB over budget. '+refreshMemory)
+  assert.equal(await page.locator('#split-alert').textContent(),'System memory over budget. '+refreshMemory)
+  await shot('reserve-equal-system')
+  const recheck = async () => {
+    await page.getByRole('button',{name:'Live',exact:true}).press('Enter')
+    await page.locator('[data-live=true]').waitFor()
+    await page.getByRole('button',{name:'With model'}).press('Enter')
+    await slider.waitFor()
+  }
+  // One byte of room is positive but the planner still found no usable file.
+  await page.evaluate(()=>{
+    window.data.machine.ramAvailable++
+    window.data.fits = 0
+  })
+  await recheck()
+  assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
+  // Now a smaller file can run on the processor, even with no GPU room.
+  await page.evaluate(()=>{
+    const {machine,projection} = window.data
+    machine.ramAvailable = 4*2**30
+    const card = machine.gpus[0]
+    card.used = card.total
+    card.free = 0
+    for (const point of projection.points) point.blocked = point.gpuNeeded ? 'gpu' : 'memory'
+    window.data.fits = 1
+  })
+  await recheck()
+  assert.equal(await page.locator('#speed-note').innerText(),'Choose a smaller file.')
+  await page.evaluate(()=>{
+    const {setup,projection} = window.data
+    projection.files = projection.files.filter(file=>file.id===setup.model.id)
+  })
+  await recheck()
+  assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
+  assert(await page.locator('#apply').isDisabled())
+  await page.evaluate(card=>{
+    const {machine,projection} = window.data
+    machine.gpus[0] = card
+    machine.ramAvailable += projection.points[0].ramNeeded
+    for (const point of projection.points) point.blocked = null
+  },data.machine.gpus[0])
+  await recheck()
+  assert(await page.locator('#apply').isEnabled())
+  assert.match(await sliderDescription(page),/^Move right/)
+  const commands = await page.evaluate(()=>window.commands.filter(c=>c.name==='home'||c.name==='start').slice(2))
+  assert.equal(commands.length,8)
+  assert(commands.every(c=>c.name==='home' && c.args.choices.selected===data.setup.model.id))
+})
+
+test('a shared pool at the reserve keeps its sole shortfall and recovery visible without a slider',async t=>{
+  const data = capture(), GiB = 2**30
+  const point = {...data.projection.points[0],blocked:'memory',measurement:null,reserveRam:GiB}
+  Object.assign(data.machine,{unified:true,platform:'macos',arch:'aarch64',cpu:'Apple M3',
+    gpus:[],ramTotal:8*GiB,ramAvailable:GiB})
+  Object.assign(data.projection,{gpu:null,backend:null,auto:0,points:[point]})
+  Object.assign(data.setup,point,{layers:0,backend:'cpu',gpu:null,last:null})
+  const {page,close,capture:shot} = await open(browser,{data,simulated:data,manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:320,height:640})
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('.no-split').waitFor()
+  assert.equal(await page.locator('#layers,#video').count(),0)
+  assert.match(await page.locator('#system .available').innerText(),/5\.9\sGiB over budget/)
+  assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
+  assert.equal(await page.locator('#split-alert[role=status]').textContent(),'Shared memory over budget. '+refreshMemory)
+  assert(await page.locator('#apply').isDisabled())
+  await shot('reserve-shared-320')
+  await page.keyboard.press('Control+Shift+d')
+  await page.locator('#tuning select').selectOption('apple-8')
+  await page.locator('[data-simulated=true][data-live=false]').waitFor()
+  assert.equal(await page.locator('[data-mode=live]').innerText(),'Baseline')
+  assert.equal(await page.locator('#speed-note').innerText(),'No placement fits this simulation.')
+  assert.equal(await page.locator('#apply').count(),0)
 })
 
 async function tune(t) {
