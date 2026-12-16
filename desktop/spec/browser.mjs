@@ -49,6 +49,20 @@ export const launch = () => chromium.launch({
   args: process.env.GAUGE_HARDWARE_RENDER ? [] : ['--disable-gpu'],
 })
 
+export async function screenshot(page, path) {
+  // A fixed dialog covers the viewport, even when the underlying page is taller.
+  const fullPage = !await page.locator('dialog[open]').count()
+  if (fullPage) {
+    // After a resize, Edge can capture the card before its offscreen canvas
+    // has been composited. Playwright waits for stable frames even with a paused clock.
+    for (const canvas of await page.locator('canvas.medium:visible').elementHandles()) {
+      try { await canvas.waitForElementState('stable') }
+      finally { await canvas.dispose() }
+    }
+  }
+  return page.screenshot({path, fullPage, animations:'disabled'})
+}
+
 // Run the normal fixture command and hold only its reply. Other calls, including
 // a second request for the same command, stay free to overtake it.
 export async function holdNextReply(page, command) {
@@ -182,9 +196,7 @@ export async function open(browser, options = {}) {
     if (!process.env.GAUGE_SHOTS) return
     const dir = resolve(process.env.GAUGE_SHOTS)
     await mkdir(dir, {recursive: true})
-    // A fixed dialog covers the viewport, even when the underlying page is taller.
-    const fullPage = !await page.locator('dialog[open]').count()
-    await page.screenshot({path: resolve(dir, name + '.png'), fullPage, animations:'disabled'})
+    await screenshot(page, resolve(dir, name + '.png'))
   }
   const close = async () => {
     await page.close()
