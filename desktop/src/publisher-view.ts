@@ -54,14 +54,14 @@ export function findForm(text: string, feed: Feed) {
   const recent = feed==='recent'
   return `<div class="publisher-search">
     <form>
-      <label class="catalog-search">${icon('search')}<input type="search" name="model" placeholder="Model or publisher/repository"
-        value="${esc(text)}" aria-label="Public model name or repository" autocomplete="off" spellcheck="false"></label>
+      <label class="catalog-search">${icon('search')}<input type="search" name="model" placeholder="Model or owner/repo"
+        value="${esc(text)}" aria-label="Public model name or repository" aria-describedby="hub-disclosure" autocomplete="off" spellcheck="false"></label>
+      <p id="hub-disclosure">Hugging Face gets your search. Up to <span class="file-measure">1 MiB</span> per check. No model download.</p>
       <div class="publisher-actions">
-        <button class="primary" type="submit">${queryLabel(text,feed)}</button>
-        <button type="button" class="link" data-publish="switch" ${text.trim()?'hidden':''}>${recent?'Trending models':'New listings'} ${icon('next')}</button>
+        <button class="primary" type="submit" aria-describedby="hub-disclosure">${queryLabel(text,feed)}</button>
+        <button type="button" class="link" data-publish="switch" aria-describedby="hub-disclosure" ${text.trim()?'hidden':''}>${recent?'Trending models':'New listings'} ${icon('next')}</button>
       </div>
     </form>
-    <p>Hugging Face gets your text when you submit it. Up to 1 MiB per check. No model download.</p>
     ${dailyControl(feed)}
   </div>`
 }

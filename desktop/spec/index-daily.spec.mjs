@@ -124,6 +124,37 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
   return {...ui,button,calls,enter,leave,close,dialog,check,active,finish,pendingImport}
 }
 
+test('Hugging Face explains a search before any keyboard action can send it',async t=>{
+  const {page,button,enter,close,dialog,calls,capture} = await setup(t)
+  await enter()
+  for (const [width,height] of [[240,270],[320,270],[320,420],[640,360],[1220,820]]) {
+    await page.setViewportSize({width,height})
+    await button('find').filter({visible:true}).first().press('Enter')
+    const query = dialog.getByRole('searchbox')
+    await query.focus()
+    const note = dialog.locator('#hub-disclosure')
+    assert.match(await note.innerText(),/Hugging Face gets your search.*1 MiB.*No model download/)
+    for (const el of [query,dialog.locator('[type="submit"]'),dialog.locator('[data-publish="switch"]')]) {
+      if (el!==query) await page.keyboard.press('Tab')
+      assert.equal(await el.getAttribute('aria-describedby'),'hub-disclosure')
+      assert.ok(await el.evaluate(target=>{
+        const dialog = target.closest('dialog')
+        const heading = dialog.querySelector('.sheet-head').getBoundingClientRect()
+        const note = dialog.querySelector('#hub-disclosure').getBoundingClientRect()
+        const box = target.getBoundingClientRect()
+        return target===document.activeElement && Math.min(box.top,note.top)>=heading.bottom &&
+          Math.max(box.bottom,note.bottom)<=innerHeight-4 && dialog.scrollWidth<=dialog.clientWidth
+      }),`${width} × ${height} · ${await el.getAttribute('type')}`)
+      if (await el.getAttribute('type')==='submit') await capture(`search-disclosure-${width}-${height}`)
+    }
+    await close()
+  }
+  assert.deepEqual(await calls('reserve_refresh'),[])
+  // Opening the form reads the on-disk trend list once. Only a reserved
+  // refresh can ask the publisher for data.
+  assert.deepEqual(await calls('discover'),Array(5).fill({query:{kind:'trending'},refreshId:null}))
+})
+
 for (const width of [320,1220]) {
   test(`a fresh install after 90 days offers new listings before a download at ${width}px`,async t=>{
     const {page,dialog,button,action,enter,leave,close,calls,capture} = await setup(t)

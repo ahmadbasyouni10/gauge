@@ -165,10 +165,9 @@ for (const [from,to] of [['sizes','refresh'],['sizes','latest'],['back','project
       } else if (from==='find-terms') {
         await page.getByRole('searchbox').fill('unlisted model')
         trigger=page.locator('[data-index=find-terms]')
-        await trigger.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-273))
+        await trigger.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-240))
         target=dialog.getByRole('checkbox')
       } else {
-        await page.evaluate(()=>window.scrollBy(0,48))
         trigger=find
         target=dialog.locator('button[type=submit]')
         query={kind:'trending'}
