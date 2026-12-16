@@ -67,7 +67,8 @@ export class Publisher {
       const query = queryFor(this.input,this.feed)
       if (!query) return this.note('Use a public model name up to 80 characters or publisher/repository. Clear the text to browse.')
       if (query.kind==='files') return this.files(current.data,query.repo,this.returnTo(current))
-      const next = sameList(current.query,query) ? current : {data:current.data,query}
+      const next:Page = sameList(current.query,query) ? current :
+        {data:current.data,query,back:current.back,parent:current.parent}
       if (next.updates) {
         const report = next.updates
         next.updates = undefined

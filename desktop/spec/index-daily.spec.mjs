@@ -194,6 +194,51 @@ test('a newly checked older list keeps its date and offers a direct path to the 
   assert.equal((await calls('start')).length,0)
 })
 
+for (const state of ['reserving','checking','offline','cleared','project']) {
+  test(`Back to index survives a publisher search while ${state}`,async t=>{
+    const {page,button,calls,enter,dialog} = await setup(t)
+    await page.setViewportSize({width:320,height:480})
+    await enter()
+    await button('about').press('Enter')
+    await button('recent').press('Enter')
+    const search = dialog.getByRole('searchbox')
+    const gate = await holdNextReply(page,state==='reserving'?'reserve_refresh':'discover')
+    await search.fill('qwen')
+    await search.press('Enter')
+    await gate.wait()
+    const back = dialog.getByRole('button',{name:'Back to index'})
+    if (state==='offline') {
+      await gate.fail('Publisher offline.')
+      await dialog.getByText(/Publisher offline/).waitFor()
+    } else if (state==='project' || state==='cleared') {
+      const {repo,revision,updated} = saved.data.value
+      await gate.release({checkedAt:now,data:{kind:'projects',value:[{repo,revision,updated}]}})
+      const model = dialog.locator('[data-publish="project"]')
+      await model.waitFor()
+      if (state==='project') {
+        await model.press('Enter')
+        await dialog.getByRole('button',{name:'Back',exact:true}).press('Enter')
+        assert(await model.evaluate(el=>el===document.activeElement))
+      } else {
+        await search.fill('')
+        await search.press('Enter')
+        await dialog.locator('[data-publish="cancel"]').waitFor({state:'hidden'})
+      }
+    }
+    await back.press('Enter')
+    assert(await dialog.getByRole('heading',{name:'About this index'}).isVisible())
+    if (state==='reserving' || state==='checking') {
+      await gate.release()
+      await page.waitForFunction(()=>window.commands.some(c=>c.name==='cancel_refresh'))
+      assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+      const sent = (await calls('discover')).filter(req=>req.refreshId)
+      assert.equal(sent.length,state==='reserving'?0:1)
+    }
+    assert(await button('recent').evaluate(el=>el===document.activeElement))
+    assert.deepEqual(await calls('start'),[])
+  })
+}
+
 test('leaving Home while the list is loading cancels the route to new listings',async t=>{
   const {page,action,enter,leave,dialog,calls} = await setup(t)
   await page.clock.setFixedTime(new Date(now+90*day))
