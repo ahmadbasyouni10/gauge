@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import {fixture,open} from './browser.mjs'
 import {browser} from './suite.mjs'
-import {indexFixture} from './catalog-fixture.mjs'
+import {indexFixture,placement} from './catalog-fixture.mjs'
 import {queryFor,results} from '../dist/publisher-view.js'
 
 // A small selection of public file metadata recorded with gauge discover.
@@ -25,7 +25,8 @@ async function visit(t, options={}) {
     const file=sample.tiny.data.value.files[1]
     Object.assign(row.setup.model,file,{id})
     row.publisherCheckedAt=sample.tiny.checkedAt
-    Object.assign(row.setup,{installed:true,modelBytes:0})
+    row.setup.diskNeeded-=row.setup.modelBytes
+    Object.assign(row.setup,placement(id),{installed:true,modelBytes:0})
     if(options.missed) {
       row.answer={...fixture().setup.last,identity:file.files[0].sha256,title:row.setup.model.title,quant:file.quant,
         checkLevel:'standard',checks:['Chat follow-up','Follow instructions','Extract JSON'].map((name,i)=>({name,passed:!i,detail:'Fixture'})),
@@ -38,7 +39,7 @@ async function visit(t, options={}) {
   const app = await open(browser,{index})
   t.after(app.close)
   const {page,action}=app
-  await page.evaluate(({sample,options})=>{
+  await page.evaluate(({sample,options,estimate})=>{
     const bridge = window.__TAURI__.core
     const original = bridge.invoke
     let token = 0
@@ -48,9 +49,10 @@ async function visit(t, options={}) {
       if(name==='home' && args.choices.selected===sample.tiny.choices[1].id && !options.changed){
         if(options.retired) throw 'Check this file on Hugging Face again. Its listing or reviewed revision changed.'
         const picked = window.index.rows.find(r=>r.setup.model.id==='q35-08').setup
-        const setup = structuredClone(picked)
+        const setup = structuredClone({...picked,...estimate})
         setup.model={...setup.model,...sample.tiny.data.value.files[1],id:args.choices.selected}
         setup.modelBytes=setup.model.files[0].bytes
+        setup.diskNeeded=picked.diskNeeded-picked.modelBytes+setup.modelBytes
         setup.runtimeBytes=0
         setup.resumableBytes=0
         return structuredClone({...window.data,choices:args.choices,setup,publisherCheckedAt:sample.tiny.checkedAt})
@@ -92,7 +94,7 @@ async function visit(t, options={}) {
       if(window.scenario.empty && kind==='search') result.data.value=[]
       return result
     }
-  },{sample,options})
+  },{sample,options,estimate:placement(id)})
   if (options.old) await page.clock.setFixedTime(new Date(sample.projects.checkedAt+3*86_400_000))
   if (options.light) await action('theme').click()
   if (options.task) await page.locator('#task').selectOption(options.task)
@@ -369,6 +371,9 @@ test('local typing stays private and a new precision needs a fresh quote before 
   await dialog.getByText('Publisher checked').waitFor()
   assert.equal(await dialog.getByText('Catalog checked').count(),0)
   assert.match(await dialog.innerText(),/Q4_K_S · 0\.47\sGiB/)
+  assert.match(await dialog.innerText(),/Graphics memory\s*1\.3\sGiB/)
+  assert.match(await dialog.innerText(),/Additional disk space\s*549\sMiB/)
+  assert.doesNotMatch(await dialog.innerText(),/files in the reviewed index/)
   await page.keyboard.press('Escape')
   await dialog.waitFor({state:'hidden'})
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)

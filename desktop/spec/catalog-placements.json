@@ -17,5 +17,8 @@
   "granite4-350m": {"blocked":null,"gpuNeeded":1159732640,"layers":29,"loadingRam":639638944,"ramNeeded":402653184},
   "smollm3-3": {"blocked":null,"gpuNeeded":3022602784,"layers":37,"loadingRam":2317959712,"ramNeeded":402653184},
   "ministral3-3": {"blocked":null,"gpuNeeded":3388011808,"layers":27,"loadingRam":2549151008,"ramNeeded":402653184},
-  "phi4-mini": {"blocked":null,"gpuNeeded":3834051552,"layers":33,"loadingRam":2894527456,"ramNeeded":402653184}
+  "phi4-mini": {"blocked":null,"gpuNeeded":3834051552,"layers":33,"loadingRam":2894527456,"ramNeeded":402653184},
+  "hub-023713a5240bf58a84d2890a": {"blocked":null,"gpuNeeded":6333621472,"layers":33,"loadingRam":5796750560,"ramNeeded":402653184},
+  "hub-5f7ccfa6e9df0d9ebbaff9ee": {"blocked":null,"gpuNeeded":1363742976,"layers":25,"loadingRam":910758144,"ramNeeded":402653184},
+  "hub-0ad885ffd4bb022fc4f0d33a": {"blocked":null,"gpuNeeded":1667481856,"layers":25,"loadingRam":1214497024,"ramNeeded":402653184}
 }

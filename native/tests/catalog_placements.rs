@@ -10,7 +10,32 @@ fn explore_uses_auto_for_each_bundled_file() -> anyhow::Result<()> {
     let machine = serde_json::from_value(home["machine"].take())?;
     let choices = serde_json::from_value(home["choices"].take())?;
     let mut rows = Vec::new();
-    for model in Catalog::bundled()?.models {
+    let mut models = Catalog::bundled()?;
+    // Publisher previews use an extra file at the same revision. The placement
+    // must use its own bytes and cannot inherit the anchor's tensor spans.
+    let examples: Value =
+        serde_json::from_str(include_str!("../../desktop/spec/publisher-files.json"))?;
+    for key in ["files", "tiny"] {
+        let report = &examples[key];
+        let snapshot = &report["data"]["value"];
+        let base = models
+            .get(report["choices"][0]["id"].as_str().unwrap())?
+            .clone();
+        assert_eq!(snapshot["revision"], base.revision);
+        assert_eq!(snapshot["repo"], base.repo);
+        for (i, choice) in report["choices"].as_array().unwrap().iter().enumerate() {
+            if choice["kind"] == "additional" {
+                let mut model = base.clone();
+                let file = &snapshot["files"][i];
+                model.id = choice["id"].as_str().unwrap().into();
+                model.files = serde_json::from_value(file["files"].clone())?;
+                model.quant = file["quant"].as_str().unwrap().into();
+                assert_eq!(model.id, format!("hub-{}", &model.files[0].sha256[..24]));
+                models.models.push(model);
+            }
+        }
+    }
+    for model in models.models {
         let mut setup = serde_json::to_value(plan::placement(&machine, &model, &choices, None))?;
         // Keep only placement estimates. Common settings already in the recording
         // can be inherited, but no measurement or installation state travels here.

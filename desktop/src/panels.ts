@@ -58,7 +58,7 @@ export function details(h: Home) {
     : s.gpu && s.layers ? `${s.layers} of ${model.layers+1} layers go on the graphics card, including the output. The rest use your processor.`
       : 'The estimate uses system memory only.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
-    ${model.id.startsWith('hub-') ? `<p>This precision comes directly from ${esc(model.repo)}. Its layout estimate uses another file at the same revision. Gauge checks the exact bytes before loading.</p>` : ''}
+    ${model.id.startsWith('hub-') ? `<p>This file comes from ${esc(model.repo)}. Gauge uses its size and the model settings from a reviewed copy at the same revision. It checks the bytes and layout before loading.</p>` : ''}
     <p>${esc(blocked(h) ?? explanation + ' Gauge checks free memory again before loading.')}</p>
     ${driver ? `<p>${driver}</p>` : ''}
     ${writingComparison(h)}
@@ -94,8 +94,7 @@ export function details(h: Home) {
     <p>${transfer ? 'Testing downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
     ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license],
       h.publisherCheckedAt ? ['Publisher checked',time(h.publisherCheckedAt)] : ['Catalog checked', time(h.catalogDate)]])}
-    <details><summary>File identifiers</summary>${fileIdentifiers(model.files)}</details>
-    <p>${h.indexed} files in the reviewed index · ${h.fits} estimated fits · ${h.measured} with a speed test on this computer.</p>`)
+    <details><summary>File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
 }
 
 function scope(r: Run) {
