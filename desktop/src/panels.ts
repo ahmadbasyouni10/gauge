@@ -4,7 +4,7 @@ import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, expertRequest, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
 import type { Home, Run, Variant } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
-import { publisherTime } from './explore-data.js'
+import { importedSpeed, publisherTime } from './explore-data.js'
 
 export function sheet(title: string, body: string, format?: string) {
   const dialog = document.querySelector<HTMLDialogElement>('#sheet')!
@@ -111,21 +111,35 @@ export function details(h: Home) {
     <details><summary id="setup-files">File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
 }
 
+export function measuredDevices(r: Run): [string,string][] {
+  return [
+    ['Processor', r.cpu || 'Not recorded'], ['Graphics', r.backend === 'cpu' ? 'CPU only' : r.gpu || 'Not recorded'],
+    ...(r.backend === 'cpu' && r.gpu ? [['Detected card',r.gpu] as [string,string]] : []),
+  ]
+}
+
+export function importedTest(r: Run, source = '') {
+  return `<h3>Imported speed test</h3>
+    <p>Measured <time>${time(r.at)}</time> with llama-bench.${source ? '<br>'+esc(source) : ''}</p>
+    <p>This test didn’t check answers.</p>`
+}
+
 export function record(r: Run, comparison?: Home, canReview = false, onHome = false) {
   const compare = comparison?.setup.runtimeId ? changes(comparison.setup, r, comparison.machine) : []
   const observed = memoryObservation(r)
   const current = onHome && comparison && (!r.checkLevel || comparison.choices.level === r.checkLevel)
   const source = testDevice(r)
+  const imported = importedSpeed(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history" data-id="${esc(r.id)}">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     </div>
     ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">${current ? 'Recheck fit on Home' : 'Choose this file on Home'} ${icon('next')}</button>
       ${current ? '' : '<p>Gauge will check the fit and download size again before you decide.</p>'}` : ''}
-    <p>Measured <time>${time(r.at)}</time>${source ? (r.backend === 'cpu' ? '<br>' : ' · ')+esc(source) : ''}</p>
+    ${imported ? importedTest(r,source) : `<p>Measured <time>${time(r.at)}</time>${source ? (r.backend === 'cpu' ? '<br>' : ' · ')+esc(source) : ''}</p>
     <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
     ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${totals(r)}${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
-    ${checkList(r)}
+    ${checkList(r)}`}
     ${r.checkLevel ? `<details><summary>How the verdict works</summary>
       <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
       <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
@@ -139,7 +153,7 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
     </div>
     <p>${sampleWarning(r) ?? `At the measured rate, writing 500 tokens would take about ${writing(r)} after startup.`}</p>
     ${rows([
-      ['Method', r.method],
+      ...(imported ? [] : [['Method', r.method] as [string,string]]),
       ['Writing', rate(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
@@ -152,8 +166,7 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
     </div>
     ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
     ${rows([
-      ['Processor', r.cpu], ['Graphics', r.backend === 'cpu' ? 'CPU only' : r.gpu || 'Not recorded'],
-      ...(r.backend === 'cpu' && r.gpu ? [['Detected card',r.gpu] as [string,string]] : []),
+      ...measuredDevices(r),
       ['Runtime', r.backend + ' · ' + r.build],
       ['File format', r.quant], ['GPU layers requested', r.layers === 99 ? 'All (legacy request)' : String(r.layers)],
       ...(r.reportedLayers == null ? [] : [['GPU layers reported', String(r.reportedLayers)] as [string,string]]),

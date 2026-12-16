@@ -5,6 +5,7 @@ import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
+import { importedSpeed } from './explore-data.js'
 import { checkedRun, comparison, condition, localReview, otherSetup, smallerChoice } from './choice.js'
 
 export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
@@ -69,7 +70,9 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
   const changed = changes(h.setup,r).length
   const split = h.setup.timing && proof && latest && proof.id !== latest.id
   const earlier = !split && h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
-  const label = !h.setup.runtimeId
+  const imported = importedSpeed(r)
+  const source = imported && testDevice(r)
+  const label = imported ? 'Imported speed test' + (source ? ' · '+esc(source) : '') : !h.setup.runtimeId
     ? r.checkLevel ? `Earlier ${testName(r.checkLevel)}` : 'Earlier speed test'
     : changed ? (r.checkLevel ? `${testName(r.checkLevel)} · Same file, different settings` : 'Same file, different settings')
     : r.checkLevel ? `${earlier}${testName(r.checkLevel)}` : 'Last speed test'
@@ -78,7 +81,7 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
   const verdict = r.verdict && !changed && r.id === h.setup.checkRunId && !(h.chatFailureId && r.verdict.grade === 'cooking')
     ? grades[r.verdict.grade] + '<span class="separator"> · </span>' : ''
-  const stamp = `${record}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel)}</time>${conditions}`
+  const stamp = `${record}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel && !imported)}</time>${conditions}`
   const pace = `${rate(r.decode)} tokens/s`
   const warning = sampleWarning(r)
   if (split) {
@@ -90,7 +93,8 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
         <span><b>${rate(latest.decode)} tokens/s</b> · About ${writing(latest)} for 500 tokens</span></span>${icon('next')}</button>`
   }
   const other = !proof && r.checkLevel && !(isChat(level) && isChat(r.checkLevel)) && r.checkLevel !== level
-  const finding = !other || r.id === h.chatFailureId ? summary(r) :
+  const finding = imported ? 'Different settings. No answers checked.' :
+    !other || r.id === h.chatFailureId ? summary(r) :
     changed ? 'The selected task hasn’t been checked with these settings.' :
     `${isChat(level)?'Chat':tests[level].title} answers haven’t been checked for this setup.`
   if (detail && !h.noGoodChat && !warning) {
@@ -104,7 +108,7 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
     <span>
       <span>${stamp}</span>
       <strong>${verdict}<span>${pace}</span></strong>
-      <span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
+      ${imported ? '' : `<span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>`}
       ${described ? '' : `<span>${esc(finding)}</span>`}
     </span>
     ${icon('next')}</button>`
