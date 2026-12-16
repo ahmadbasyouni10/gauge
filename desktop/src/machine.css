@@ -60,6 +60,7 @@
 .split h2, .no-split h2 { font-size: 16px; font-weight: 550; letter-spacing: -.01em }
 .no-split p { margin-top: 8px }
 .rail { position: relative; height: 44px }
+#layers { scroll-margin-block: 64px 48px }
 .marks { position: absolute; left: 12px; right: 12px; height: 16px; display: flex; align-items: center; pointer-events: none }
 .marks b { position: absolute; top: 16px; height: 8px; border-inline: 1px solid var(--fault); background: repeating-linear-gradient(125deg, transparent 0 3px, var(--fault) 3px 4px) }
 .marks b[data-unknown="true"] { border: 0; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) left center / 6px 8px repeat-x }
