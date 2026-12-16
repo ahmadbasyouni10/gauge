@@ -153,10 +153,11 @@ function capacityReason({setup, machine}: Home) {
 
 function unavailable(h: Home): string {
   switch (h.setup.blocked) {
-    case 'disk': return 'Low disk space'
-    case 'diskUnknown': return 'Free disk space unknown'
-    case 'memory': return h.machine.unified ? 'Not enough shared memory' : 'Not enough system memory'
-    case 'memoryUnknown': return 'Free memory unknown'
+    case 'disk': return 'Disk space was low'
+    case 'diskUnknown': return 'Free disk space was unknown'
+    case 'gpu': return 'Graphics memory was low'
+    case 'memory': return h.machine.unified ? 'Shared memory was low' : 'System memory was low'
+    case 'memoryUnknown': return 'Free memory was unknown'
     case 'apps': return 'Open apps changed'
     case 'placement': return 'Hardware changed'
     case 'sensor': return 'Hardware reading lost'
@@ -236,6 +237,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
     : modelConflict ? 'Check model files'
     : engineConflict ? 'Check local engine'
+    : s.blocked === 'gpuUnknown' ? 'Graphics check failed'
     : canSwitch ? 'Can’t test on this GPU'
     : error ? unavailable(h)
     : repair ? 'Review engine repair'

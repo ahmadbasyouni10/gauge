@@ -33,7 +33,7 @@ test('a one-byte installed memory shortfall cannot be solved by closing apps',()
   const s=data.setup
   s.blocked='memory'
   s.ramNeeded=data.machine.ramTotal-s.reserveRam+1
-  assert.match(blocked(data),/Even with all apps closed, this computer is 1 byte short\. Try a smaller model\./)
+  assert.match(blocked(data),/Total memory was 1 byte short at the last check\. Closing apps wouldn’t help\. Try a smaller model\./)
 })
 
 async function advance(page, updates) {
@@ -71,6 +71,7 @@ for (const pool of ['shared','graphics']) {
     assert(await action('test').evaluate(el=>el===document.activeElement && !el.disabled))
     await advance(page,changes(-1))
     assert.equal(await action('test').count(),0)
+    assert.match(await page.locator('.decision .kicker').textContent(),pool==='shared' ? /Shared memory was low/ : /Graphics memory was low/)
     assert.match(await reason.innerText(),/1 byte short/)
     await advance(page,{busy:true,appsKnown:true,apps:['browser','game']})
     assert.match(await reason.innerText(),/game or heavy graphics/)

@@ -402,7 +402,7 @@ test('missing sensors leave a reachable memory check on a narrow Home',async t=>
   const {page,action,capture,close} = await open(browser,{data})
   t.after(close)
   await page.setViewportSize({width:320,height:640})
-  assert.match(await page.locator('.decision .kicker').textContent(),/Free memory unknown/)
+  assert.match(await page.locator('.decision .kicker').textContent(),/Free memory was unknown/)
   assert.match(await page.locator('.reason').innerText(),/free system memory.*system monitor/)
   const retry = action('refresh')
   assert.equal(await retry.innerText(),'Check again')
@@ -416,7 +416,12 @@ test('missing sensors leave a reachable memory check on a narrow Home',async t=>
 })
 
 test('missing sensors, low storage, busy desktop and incomplete records stay explicit', async () => {
-  for (const [kind, text] of [['disk',/disk space/],['memory',/was free at the last check\. Close other apps/],['busy',/heavy graphics workload was running at the last check/],['gpuUnknown',/can’t confirm the graphics card is ready/]]) {
+  for (const [kind, text] of [
+    ['disk',/disk space\. The last check was about 64 MiB short/],
+    ['memory',/was free at the last check\. Close other apps if needed/],
+    ['busy',/heavy graphics workload was running at the last check/],
+    ['gpuUnknown',/last check couldn’t confirm the graphics card was ready for this test/],
+  ]) {
     const data = fixture()
     if (kind === 'busy') data.machine.busy = true
     else data.setup.blocked = kind
