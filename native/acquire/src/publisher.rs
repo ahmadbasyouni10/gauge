@@ -15,6 +15,8 @@ pub enum Listing<'a> {
     /// Send a public search of 2 to 80 Unicode characters to Hugging Face.
     HubSearch(&'a str),
     HubFiles(&'a str),
+    /// Repository and full commit ID from the reviewed catalog.
+    HubRevision(&'a str, &'a str),
     GitHubRelease(&'a str),
 }
 
@@ -63,6 +65,17 @@ impl Listing<'_> {
         match self {
             Self::HubTrending => Ok(()),
             Self::HubFiles(repo) | Self::GitHubRelease(repo) => check_repo(repo),
+            Self::HubRevision(repo, commit) => {
+                check_repo(repo)?;
+                ensure!(
+                    commit.len() == 40
+                        && commit
+                            .bytes()
+                            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                    "Expected a full lowercase commit ID."
+                );
+                Ok(())
+            }
             Self::HubSearch(text) => {
                 ensure!(
                     text.chars().take(81).count() <= 80 && text.trim().chars().count() >= 2,
@@ -100,6 +113,10 @@ impl Listing<'_> {
             Self::HubFiles(repo) => Ok((
                 Origin::HuggingFace,
                 format!("https://huggingface.co/api/models/{repo}?blobs=true"),
+            )),
+            Self::HubRevision(repo, commit) => Ok((
+                Origin::HuggingFace,
+                format!("https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true"),
             )),
             Self::GitHubRelease(repo) => Ok((
                 Origin::GitHub,

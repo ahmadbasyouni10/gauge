@@ -7,6 +7,8 @@ use std::{
     time::Duration,
 };
 
+const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
 #[test]
 fn search_stays_in_one_parameter_and_omits_templates() -> Result<()> {
     let (_, trending) = Listing::HubTrending.endpoint()?;
@@ -62,6 +64,8 @@ fn paths_and_likely_credentials_cannot_enter_public_requests() -> Result<()> {
             Listing::HubSearch(&format!("test +{token}")),
             Listing::HubFiles(&owner),
             Listing::HubFiles(&name),
+            Listing::HubRevision(&owner, COMMIT),
+            Listing::HubRevision(&name, COMMIT),
             Listing::GitHubRelease(&owner),
             Listing::GitHubRelease(&name),
         ] {
@@ -105,7 +109,12 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
         "org/name\r\n",
         &format!("org/{}", "a".repeat(171)),
     ] {
-        for listing in [Listing::HubFiles(id), Listing::GitHubRelease(id)] {
+        for listing in [
+            Listing::HubFiles(id),
+            Listing::HubRevision(id, COMMIT),
+            Listing::GitHubRelease(id),
+        ] {
+            assert!(listing.validate().is_err());
             let err = listing.endpoint().err().expect("unsafe repository ID");
             assert!(!format!("{err:#}").contains("secret"));
         }
@@ -123,6 +132,43 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
     let error =
         crate::repository_data::<()>(&cancel, |_| panic!("cancelled before update")).unwrap_err();
     assert_eq!(error.to_string(), "Cancelled.");
+    Ok(())
+}
+
+#[test]
+fn revision_requires_a_full_lowercase_commit_before_connecting() -> Result<()> {
+    let repo = "owner/Qwen3.5_2B-GGUF";
+    let query = Listing::HubRevision(repo, COMMIT);
+    let (origin, url) = query.endpoint()?;
+    assert!(matches!(origin, Origin::HuggingFace));
+    assert_eq!(
+        url,
+        format!("https://huggingface.co/api/models/{repo}/revision/{COMMIT}?blobs=true")
+    );
+    let err = publisher_data(&AtomicBool::new(true), query).unwrap_err();
+    assert_eq!(err.to_string(), "Cancelled.");
+
+    for commit in [
+        "",
+        "main",
+        &COMMIT[..39],
+        &format!("{COMMIT}f"),
+        &COMMIT.to_ascii_uppercase(),
+        &format!("{}g", &COMMIT[..39]),
+        &format!("{} ", &COMMIT[..39]),
+        &format!("{}\n", &COMMIT[..39]),
+        &format!("{}é", &COMMIT[..38]),
+        &format!("hf_{}", &COMMIT[..37]),
+        "../secret",
+        "user:secret@host",
+        "abc?token=secret",
+        "abc%2Fsecret",
+    ] {
+        let query = Listing::HubRevision(repo, commit);
+        assert!(query.validate().is_err());
+        let err = query.endpoint().err().expect("unsafe commit");
+        assert_eq!(format!("{err:#}"), "Expected a full lowercase commit ID.");
+    }
     Ok(())
 }
 
