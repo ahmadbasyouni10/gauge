@@ -107,7 +107,7 @@ foreach ($base in @((Join-Path $local 'Programs'), $env:ProgramFiles, [Environme
     }
 }
 
-function Invoke-GaugeShortcutCheck([int]$Slot) {
+function Invoke-GaugeShortcutCheck([int]$Slot, [switch]$KeepRegistration) {
     $file = if ($Slot) { $Installer } else { $uninstaller }
     if (-not $Slot -and (Get-GaugeFileHash $file) -ne $script:installedUninstallerHash) {
         throw 'The installed uninstaller changed unexpectedly.'
@@ -129,8 +129,8 @@ function Invoke-GaugeShortcutCheck([int]$Slot) {
     $links = @(Get-ChildItem -LiteralPath $programs -Filter 'Gauge*.lnk' -Force)
     if ($links.Count -ne ($preserved.Count + [int]($Slot -gt 0))) { throw 'Unexpected Start menu link count.' }
     if (-not $Slot) {
-        if ((Test-Path -LiteralPath $dest) -or (Test-Path -LiteralPath $registration)) {
-            throw 'Uninstall left program files or user registration behind.'
+        if ((Test-Path -LiteralPath $dest) -or (Test-Path -LiteralPath $registration) -ne $KeepRegistration.IsPresent) {
+            throw 'Unexpected program files or Windows registration after uninstall.'
         }
         return
     }
@@ -152,6 +152,27 @@ function Invoke-GaugeShortcutCheck([int]$Slot) {
     $null = Get-GaugeFileHash $linkPath
     $link = $shell.CreateShortcut($linkPath)
     if ($link.TargetPath -ne $app -or $link.Arguments) { throw 'Incorrect Gauge shortcut target or arguments.' }
+}
+
+function Get-GaugeRegistrationState {
+    Get-ItemProperty -LiteralPath $registration |
+        Select-Object DisplayName,DisplayVersion,DisplayIcon,InstallLocation,UninstallString,QuietUninstallString,NoModify,NoRepair |
+        ConvertTo-Json -Compress
+}
+
+function Assert-GaugeRegistrationFailure([int]$Expected) {
+    $before = Get-GaugeRegistrationState
+    $files = Get-ChildItem -LiteralPath $dest -Force -Recurse -File | Get-FileHash
+    $process = Invoke-GaugeSystemPath {
+        Start-Process -FilePath $Installer -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+    }
+    if ($process.ExitCode -ne $Expected) { throw "Expected setup exit $Expected, got $($process.ExitCode)." }
+    $restored = Get-ChildItem -LiteralPath $dest -Force -Recurse -File | Get-FileHash
+    if ((Compare-Object $files $restored -Property Path,Hash) -or
+        (Test-Path -LiteralPath (Join-Path $dest '.gauge-previous')) -or
+        (Test-Path -LiteralPath (Join-Path $dest '.gauge-next')) -or $before -cne (Get-GaugeRegistrationState)) {
+        throw 'Rejected update changed installed files or Windows registration.'
+    }
 }
 
 function Get-GaugeDatabaseHash {
@@ -352,7 +373,46 @@ $link = $shell.CreateShortcut($third)
 $link.TargetPath = $target
 $link.Save()
 $preserved[$third] = Get-GaugeFileHash $third
-Invoke-GaugeShortcutCheck 0
+
+# Only use the entry this script just created in the empty hosted account.
+# Force a failure after file activation by occupying the remaining link slots.
+if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_ACTIONS -cne 'true' -or
+    (Get-ItemPropertyValue -LiteralPath $registration -Name InstallLocation) -ne $dest -or
+    (Get-GaugeFileHash $uninstaller) -ne $installedUninstallerHash) {
+    throw 'Refusing to change an unverified registration.'
+}
+foreach ($slot in 4..99) {
+    $path = Join-Path $programs "Gauge ($slot).lnk"
+    [IO.File]::Copy($fixture, $path, $false)
+    $preserved[$path] = Get-GaugeFileHash $fixture
+}
+$notice = Join-Path $dest 'llama-NOTICES.txt'
+if ((Get-GaugeFileHash $notice) -ne $env:GAUGE_CPU_NOTICES_SHA256) { throw 'Unexpected CPU notice before rollback.' }
+$originalNotice = [IO.File]::ReadAllBytes($notice)
+$originalRecord = [IO.File]::ReadAllBytes($record)
+$prior = [IO.File]::ReadAllText($record).Replace("version=$version", 'version=0.2.0')
+[IO.File]::WriteAllText($record, $prior, [Text.Encoding]::ASCII)
+[IO.File]::WriteAllText($notice, 'previous notice fixture')
+Set-ItemProperty -LiteralPath $registration -Name DisplayVersion -Value '0.2.0'
+Assert-GaugeRegistrationFailure 18
+[IO.File]::WriteAllBytes($record, $originalRecord)
+[IO.File]::WriteAllBytes($notice, $originalNotice)
+Set-ItemProperty -LiteralPath $registration -Name DisplayVersion -Value $version
+
+# Change just one ownership signal at a time. Leave the last fixture in
+# the disposable account so uninstall must preserve the retargeted entry.
+$entry = Get-ItemProperty -LiteralPath $registration
+foreach ($field in 'DisplayName', 'DisplayVersion', 'DisplayIcon', 'InstallLocation', 'UninstallString', 'QuietUninstallString') {
+    Set-ItemProperty -LiteralPath $registration -Name $field -Value $target
+    Assert-GaugeRegistrationFailure 15
+    if ($field -ne 'QuietUninstallString') {
+        Set-ItemProperty -LiteralPath $registration -Name $field -Value $entry.$field
+    }
+}
+$foreign = Get-GaugeRegistrationState
+Invoke-GaugeShortcutCheck 0 -KeepRegistration
+if ((Get-GaugeRegistrationState) -cne $foreign) { throw 'Uninstall changed a retargeted Windows entry.' }
+Write-Output 'Registration rollback restored the previous files and version. A retargeted entry survived update and uninstall.'
 
 if ((Get-GaugeDatabaseHash) -ne $savedDatabase) { throw 'Reinstall or update changed the default Gauge database.' }
 

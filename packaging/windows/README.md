@@ -9,6 +9,14 @@ Use the `offline-setup.exe` build for a first install. Double-click it as a stan
 - Updates stage files before replacing the installed binaries. A locked file, a newer installed version or a folder owned by another program blocks replacement. On an activation error the installer tries to restore the prior files. It leaves interrupted staging folders alone for inspection. Keep results, models and settings outside the installation folder. The uninstaller removes the managed files and shortcut without recursively deleting the directory or removing WebView2.
 - These installers are unsigned until a maintainer signs them. Windows can block an unsigned build. Keep protection enabled. A SHA-256 sidecar can detect a changed download but cannot authenticate its publisher on its own.
 
+## If setup stopped partway through
+
+If setup reports an interruption (exit 17), close Gauge and its CLI. Open `%LOCALAPPDATA%\Programs` in File Explorer. Rename the **whole Gauge folder** to a backup name that is not already in use. Keep everything together, including `.gauge-next`, `.gauge-previous` and any `gauge-install.ini` files. Run the same or a newer installer again. Keep the backup until you have checked the new installation and your saved results. Avoid running files from the backup or copying them into the new installation.
+
+This applies to the program folder under `Programs`. Leave the separate `%LOCALAPPDATA%\Gauge` data folder and your model folders in place.
+
+If setup reports a locked file (14), close the named program or file and retry. If the folder, file ownership or Windows **Installed apps** entry belongs to another installation (15), leave it intact. Check which program owns it before making changes. The normal installer always uses the same location. An update will not take over an unrelated CLI, loader or CPU file. Uninstall leaves a changed uninstall command in place.
+
 ## Package existing binaries
 
 Run this from the repository root on a Windows build machine in PowerShell 7. The example assumes a release directory containing the GUI-subsystem `gauge-desktop.exe` with embedded production assets. See [the stack notes](../../docs/research/stack.md) for the local WSL cross-build. Keep CLI and desktop versions together when shipping both.
@@ -42,7 +50,7 @@ Run on a disposable Windows x64 runner with WebView2. Use only versions of this 
 .\packaging\windows\test-installer.ps1 -Installer $package.FullName -DesktopExe "$release/gauge-desktop.exe"
 ```
 
-The test installs under a unique temporary path containing spaces and a Greek character. It compares file hashes, exercises a locked update and a replacement, checks user registration stayed unchanged, then verifies uninstall retains a synthetic result. For a dynamic loader it also forces a collision and compares all restored hashes. Supply `-PreviousInstaller` with an older package to test both upgrade and downgrade rejection. Pass the same `-CliExe` used when packaging if the CLI came from a separate directory.
+The test installs under a unique temporary path containing spaces and a Greek character. It checks both interrupted directories before and after the install record exists. It denies write access to the uninstaller and record in turn, checks update and removal, and compares every file hash and directory name after each refusal. An unclaimed CLI or dynamic loader must block replacement before activation. It also checks that user registration stays unchanged and uninstall retains a synthetic result. Supply `-PreviousInstaller` with an older package to test both upgrade and downgrade rejection. Pass the same `-CliExe` used when packaging if the CLI came from a separate directory.
 
 Use `-Launch` to make the [release check](../../docs/research/ci.md) open the installed app and verify its database with the installed CLI before uninstall. This option needs Node on the **test host**. The application and CLI receive a system-only search path. The default installer test runs neither executable.
 
@@ -59,6 +67,8 @@ powershell.exe -NoProfile -NonInteractive -File .\packaging\windows\test-first-o
 The script checks its effective Windows role, limits PATH, and opens the original `Gauge.lnk` without arguments. It uses a new Gauge and WebView2 profile under local app data. In that profile, `GAUGE_RECORD_FIRST_OFFER=shortcut` requests a timestamp only on an argument-free launch. The window must stay open and show an enabled test action for the recommended file within 60 seconds of opening the shortcut. The script requests a normal close on that process and checks for a clean exit, a new database, empty history and no model or runtime folder. It leaves the profile on the disposable machine.
 
 The [hosted shortcut check](test-shortcut.ps1) requests [Windows’ normal-user trust level](https://learn.microsoft.com/en-us/windows/win32/api/winsafer/nf-winsafer-safercreatelevel) for the first current-user `/S` install, the ordinary shortcut and both automated shortcut routes. The [restricted helper](restricted-step.ps1) checks the runner account, rejects an effective administrator role and verifies the executable again. Before launching it, the helper limits PATH to the Windows system directories and checks that Git, Node and PowerShell 7 cannot be found there. The original shortcut has no saved arguments.
+
+Only the disposable hosted account exercises Windows registration changes. The test first refuses any existing Gauge installation, registration or shortcut. It fills the available shortcut names with unrelated links to force a failure after activation. Rollback must restore every installed file, including a changed CPU notice, and the previous registered version. It then changes individual registration fields and checks that setup refuses the conflict. The last retargeted entry must survive uninstall.
 
 An offline `--smoke` rehearsal and the no-argument check run before the [optional CPU trial](../../docs/research/ci.md#one-small-cpu-trial-per-system). Each launch starts with an empty profile. The host issues a one-use request outside that folder. The 60-second first-offer limit for `--smoke` and the trial includes the hidden PowerShell helpers and PATH probes. The installed CLI checks the result before uninstall.
 
@@ -80,9 +90,9 @@ The underlying [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html) a
 | 10–12 | Concurrent setup, incompatible CPU or invalid destination |
 | 13 | Missing or unavailable WebView2 |
 | 14 | Installed file locked or unwritable |
-| 15 | Occupied folder or mismatched ownership record |
+| 15 | Occupied path, mismatched install record or conflicting Windows registration |
 | 16 | Downgrade rejected |
-| 17 | Old staging directory needs inspection |
+| 17 | Interrupted installation needs a backup before retrying |
 | 18 | File replacement or registration failed |
 
 ## Evidence and remaining checks
