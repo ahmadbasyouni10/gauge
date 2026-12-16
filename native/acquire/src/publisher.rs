@@ -62,6 +62,15 @@ const FIELDS: &str = "&direction=-1&limit=48\
     &expand[]=disabled&expand[]=lastModified&expand[]=tags";
 
 impl Listing<'_> {
+    /// Qwen Code publishes its CLI, desktop app and SDK from the same repo.
+    /// Inspect one bounded page instead of accepting the repo's latest tag.
+    pub fn qwen_code_window(self) -> Option<usize> {
+        match self {
+            Self::GitHubRelease(repo) if repo.eq_ignore_ascii_case("QwenLM/qwen-code") => Some(12),
+            _ => None,
+        }
+    }
+
     /// Apply the same public-input rules before reading a cache or going online.
     pub fn validate(self) -> Result<()> {
         match self {
@@ -125,10 +134,14 @@ impl Listing<'_> {
                 Origin::HuggingFace,
                 format!("https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true"),
             )),
-            Self::GitHubRelease(repo) => Ok((
-                Origin::GitHub,
-                format!("https://api.github.com/repos/{repo}/releases/latest"),
-            )),
+            Self::GitHubRelease(repo) => {
+                let url = format!("https://api.github.com/repos/{repo}/releases");
+                let url = match self.qwen_code_window() {
+                    Some(n) => format!("{url}?per_page={n}"),
+                    None => format!("{url}/latest"),
+                };
+                Ok((Origin::GitHub, url))
+            }
         }
     }
 }

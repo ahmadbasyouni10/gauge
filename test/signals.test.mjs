@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { readFileSync } from 'node:fs'
 import { pageURL, transport, github, hub, project } from '../tools/catalog/network.mjs'
 import { collect } from '../tools/catalog/signals.mjs'
-import { marker, sample, validateActivity, validateState } from '../tools/catalog/history.mjs'
+import { marker, review, sample, validateActivity, validateState } from '../tools/catalog/history.mjs'
 import { findIssue } from '../tools/catalog/publish.mjs'
 import { refresh } from '../tools/catalog/refresh.mjs'
 
@@ -110,7 +110,8 @@ function fixture() {
       return source ? ok(source) : response(404)
     }
     if (url === github + tool) return ok(db.tool)
-    if (url === github + tool + '/releases/latest') return ok(db.release)
+    if (url === github + tool + '/releases/latest')
+      return ok({ url: github + tool + '/releases/' + db.release.id, published_at: '2025-03-01T00:00:00Z', ...db.release })
     return response(500)
   }
   db.send = send
@@ -175,6 +176,7 @@ test('all reviewed files and official links have coverage without any network ca
       return ok({ ...metadata(id), sha, siblings: [...current.get(path).values()] })
     }
     if (url.endsWith('/releases/latest')) return response(404)
+    if (url === cliPage) return ok([cliRelease(1, 'v1.0.0')])
     return ok({ ...fixture().tool, full_name: url.slice(github.length) })
   }
   const report = await collect({ models, tools, families }, transport({ token: 'fixture', send }))
@@ -402,6 +404,98 @@ test('release absence requires an accessible repository, and an outage cannot su
   const retry = await db.run({ now: () => later })
   assert.match(retry.notice.body, /No stable release to v1\.0/)
   assert.equal(retry.activity.days[1].stars[tool], 123)
+})
+
+const cliRepo = 'QwenLM/qwen-code'
+const cliKey = 'release/' + cliRepo
+const cliPage = github + cliRepo + '/releases?per_page=12'
+const cliRelease = (id, tag_name, day = '09') => ({
+  id, tag_name, url: github + cliRepo + '/releases/' + id,
+  draft: false, prerelease: false, published_at: '2025-03-' + day + 'T14:52:00Z',
+})
+
+async function cliCheck(page) {
+  const db = fixture()
+  const input = structuredClone(data)
+  input.tools.unshift({ id: 'qwen-code', repo: cliRepo, links: [link(doc)] })
+  db.override = url => {
+    if (url === github + cliRepo) return ok({ ...db.tool, full_name: cliRepo })
+    if (url === cliPage) return Array.isArray(page) ? ok(page) : page
+  }
+  const report = await collect(input, transport({ send: db.send }))
+  assert.deepEqual(db.calls.filter(c => c.url.startsWith(github + cliRepo + '/')).map(c => c.url), [cliPage])
+  assert.equal(report.watches['release/' + tool].value, 'v1.0 (23)')
+  return report
+}
+
+test('Qwen Code checks the newest CLI publication, independently of repository release order', async () => {
+  const rows = [
+    cliRelease(9, 'v2.0.0', '07'),
+    cliRelease(8, 'sdk-typescript-v1.0.0'),
+    cliRelease(5, 'v0.19.3', '08'),
+    cliRelease(7, 'desktop-v1.0.1'),
+    cliRelease(6, 'v1.2.3-nightly.20250309'),
+    cliRelease(4, 'v1.2.3-preview.1'),
+    { ...cliRelease(3, 'v1.0.0'), prerelease: true },
+    { ...cliRelease(2, 'v2.0.1'), draft: true, published_at: null },
+    cliRelease(1, 'v0.19.2', '03'),
+  ]
+  for (const page of [rows, rows.toReversed()]) {
+    const result = await cliCheck(page)
+    assert.deepEqual(result.issues, [])
+    assert.equal(result.watches[cliKey].value, 'v0.19.3 (5)')
+  }
+})
+
+test('old SDK observations never become a CLI baseline, including when GitHub is down', async () => {
+  const previous = review(undefined, await cliCheck([cliRelease(1, 'v1.0.0')]), false).state
+  previous.last[cliKey] = 'sdk-typescript-v0.1.53 (482742252)'
+  previous.changes[cliKey] = 'desktop-v0.1.52 (482742250)'
+  validateState(previous)
+  const outage = review(previous, await cliCheck(response(503)), true)
+  assert.equal(outage.state.last[cliKey], undefined)
+  assert.equal(outage.state.last['release/' + tool], 'v1.0 (23)')
+  assert.match(outage.body, /HTTP 503/)
+  const pending = structuredClone(previous)
+  pending.changes[cliKey] = 'v1.0.0 (1)'
+  assert.deepEqual(review(pending, await cliCheck(response(503)), true).changed, [])
+  const migrated = review(previous, await cliCheck([cliRelease(2, 'v1.0.2')]), true)
+  assert.equal(migrated.state.last[cliKey], 'v1.0.2 (2)')
+  assert.deepEqual(migrated.changed, [])
+  const next = review(migrated.state, await cliCheck([cliRelease(3, 'v1.1.0')]), false)
+  assert.match(next.body, /CLI release QwenLM\/qwen-code changed from v1.0.2 \(2\) to v1.1.0 \(3\)/)
+  assert.doesNotMatch(next.body, /sdk-typescript|desktop-v/)
+})
+
+test('invalid Qwen pages retain the last CLI observation without loosening ordinary release checks', async () => {
+  const good = cliRelease(1, 'v1.0.0')
+  const prior = review(undefined, await cliCheck([good]), false).state
+  const atLimit = JSON.stringify([good]).padEnd(1024 * 1024)
+  assert.deepEqual((await cliCheck(new Response(atLimit))).issues, [])
+  const bad = [
+    [], [good, good], response(404), ok(good), new Response(atLimit + ' '),
+    Array.from({ length: 13 }, (_, i) => cliRelease(i + 1, 'v1.0.' + i)),
+    ...['v1.0', 'v1.02.3', 'v3.1.0-beta', 'v1.2.3+foo', 'sdk-typescript-v1.0.1', 'desktop-v1.2.3']
+      .map(tag => [cliRelease(3, tag)]),
+    ...[
+      { published_at: '2025-02-30T00:00:00Z' }, { published_at: '9999-02-26T00:00:00Z' },
+      { published_at: '2025-02-26T00:00:00+01:00' }, { published_at: null }, { prerelease: null },
+      { url: github + 'other/qwen-code/releases/2' }, { url: github + cliRepo + '/releases/3' },
+    ].map(change => [good, { ...cliRelease(2, 'v2.0.0'), ...change }]),
+  ]
+  for (const page of bad) {
+    const result = await cliCheck(page)
+    assert.equal(result.watches[cliKey].value, null)
+    assert.equal(result.issues.length, 1)
+    assert.equal(review(prior, result, false).state.last[cliKey], prior.last[cliKey])
+  }
+  for (const change of [{ url: github + 'other/project/releases/23' }, { published_at: 'not a date' }]) {
+    const db = fixture()
+    Object.assign(db.release, change)
+    const { report } = await db.run()
+    assert.equal(report.watches['release/' + tool].value, null)
+    assert.match(report.issues[0], /Invalid release metadata/)
+  }
 })
 
 test('rate limits stop calls to that host, keep old days intact and recover without fake zeroes', async () => {

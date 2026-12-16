@@ -111,6 +111,22 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
         release,
         "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
     );
+    for repo in ["QwenLM/qwen-code", "qwenlm/QWEN-CODE"] {
+        let (origin, page) = Listing::GitHubRelease(repo).endpoint()?;
+        assert!(matches!(origin, Origin::GitHub));
+        assert_eq!(
+            page,
+            format!("https://api.github.com/repos/{repo}/releases?per_page=12")
+        );
+    }
+    for repo in ["other/qwen-code", "QwenLM/qwen-code-tools"] {
+        assert!(
+            Listing::GitHubRelease(repo)
+                .endpoint()?
+                .1
+                .ends_with("/releases/latest")
+        );
+    }
     for id in [
         "",
         "missing",
@@ -481,6 +497,11 @@ fn live_publisher_metadata() -> Result<()> {
             "release",
             Listing::GitHubRelease("ggml-org/llama.cpp"),
             "\"tag_name\"",
+        ),
+        (
+            "CLI releases",
+            Listing::GitHubRelease("QwenLM/qwen-code"),
+            "\"published_at\"",
         ),
     ] {
         let data = publisher_data(&AtomicBool::new(false), query).context(name)?;

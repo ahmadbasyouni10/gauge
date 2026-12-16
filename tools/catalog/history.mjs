@@ -1,5 +1,5 @@
 import { check } from './network.mjs'
-import { count, popularity, repo, sha, tag } from './signals.mjs'
+import { comparableRelease, count, popularity, repo, sha, tag } from './signals.mjs'
 
 export const activityLimit = 768 * 1024
 export const stateLimit = 256 * 1024
@@ -84,10 +84,11 @@ export function review(previous, report, open) {
   const changed = []
   for (const key of Object.keys(report.watches).sort()) {
     const { value, label } = report.watches[key]
-    const before = previous?.last[key]
+    const before = comparableRelease(key, previous?.last[key])
     // An outage cannot wipe the last good comparison, or acknowledge a pending change.
-    if (value ?? before) last[key] = value ?? before
-    const baseline = (open && previous?.changes[key]) || before
+    if (!(value ?? before)) continue
+    last[key] = value ?? before
+    const baseline = (open && comparableRelease(key, previous?.changes[key])) || before
     if (baseline && baseline !== last[key]) {
       changes[key] = baseline
       changed.push(label + ' changed from ' + baseline + ' to ' + last[key])

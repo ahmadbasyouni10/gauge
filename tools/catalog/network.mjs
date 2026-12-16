@@ -75,8 +75,8 @@ function retryDelay(headers) {
   return Math.max(1000, target.getTime() - (date === null ? Date.now() : Date.parse(date)))
 }
 
-async function json(response) {
-  if (!response.body || Number(response.headers.get('content-length')) > maxBytes) {
+async function json(response, limit = maxBytes) {
+  if (!response.body || Number(response.headers.get('content-length')) > limit) {
     await response.body?.cancel()
     throw new Problem('Missing or oversized response')
   }
@@ -84,7 +84,7 @@ async function json(response) {
   let size = 0
   for await (const chunk of response.body) {
     size += chunk.length
-    check(size <= maxBytes, 'Oversized response')
+    check(size <= limit, 'Oversized response')
     chunks.push(chunk)
   }
   try {
@@ -182,7 +182,9 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       }
       if (page && status >= 300 && status < 400) return response
       if (!response.ok) throw new Problem(blocked ? 'Rate limited' : 'HTTP ' + status, status)
-      return page ? response : await json(response)
+      // A page of mixed GitHub releases has the same 1 MiB cap as the app.
+      const limit = api && url.includes('/releases?') ? 1024 * 1024 : maxBytes
+      return page ? response : await json(response, limit)
     } catch (error) {
       if (error instanceof Problem) throw error
       // Share one timeout retry across both link workers. vLLM has its own 429 policy.

@@ -319,8 +319,19 @@ impl Record {
                 }
             }
         }
-        // GitHub can designate a different release as latest even when it
-        // was published earlier. Keep its actual publication time.
+        // GitHub can designate an older release as latest. For Qwen Code
+        // we instead compare publication dates on a bounded page, where a
+        // stale response must not replace a newer CLI observation.
+        if let (Data::Release(new), Data::Release(prior)) = (&self.data, &old.data)
+            && Listing::GitHubRelease(&new.repo)
+                .qwen_code_window()
+                .is_some()
+        {
+            ensure!(
+                date(&new.published)? >= date(&prior.published)?,
+                "GitHub returned an older Qwen Code CLI release."
+            );
+        }
         Ok(())
     }
 }

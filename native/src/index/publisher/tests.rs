@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 mod precision;
 mod recent;
+mod releases;
 
 fn trial(query: &Query, db: &History, payload: Value) -> Result<Report> {
     let at = date("2026-12-16T01:00:00Z")?;

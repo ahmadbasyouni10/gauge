@@ -12,6 +12,52 @@ export const tag = (s) => matches(s, /^[a-zA-Z0-9_][a-zA-Z0-9_+./-]{0,95}$/)
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 const validList = (list, limit) => Array.isArray(list) && list.length && list.length <= limit
 
+// Qwen Code's desktop app and SDK share the CLI's GitHub repository.
+// Match the same bounded request and tag convention as the native reader.
+const cliWindow = 12
+const qwenCode = id => id.toLowerCase() === 'qwenlm/qwen-code'
+const cliTag = s => matches(s, /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/)
+
+// Older state files can contain a valid repository tag from a different
+// product. Read those files, but never compare an SDK release with the CLI.
+export function comparableRelease(key, value) {
+  if (value && key.startsWith('release/') && qwenCode(key.slice(8)) && !cliTag(value.split(' ')[0]))
+    return undefined
+  return value
+}
+
+async function releaseOf(id, request) {
+  const cli = qwenCode(id)
+  const url = github + id + '/releases'
+  let rows
+  try {
+    rows = cli ? await request(url + '?per_page=' + cliWindow) : [await request(url + '/latest')]
+  } catch (error) {
+    // A missing list page cannot establish that a project has no releases.
+    if (!cli && error.status === 404) return 'No stable release'
+    throw error
+  }
+  check(validList(rows, cli ? cliWindow : 1), 'Missing or oversized release list')
+  const seen = new Set()
+  let latest
+  for (const row of rows) {
+    check(count(row?.id) && row.id > 0 && !seen.has(row.id) &&
+      typeof row.url === 'string' && row.url.toLowerCase() === url.toLowerCase() + '/' + row.id &&
+      typeof row.draft === 'boolean' && typeof row.prerelease === 'boolean', 'Invalid release metadata')
+    seen.add(row.id)
+    if (row.draft) continue
+    const at = row.published_at
+    check(tag(row.tag_name) && matches(at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) &&
+      at >= '2000-01-01T00:00:00Z' && Date.parse(at) <= Date.now() + 600_000 &&
+      new Date(at).toISOString() === at.slice(0, -1) + '.000Z', 'Invalid release metadata')
+    if (row.prerelease || (cli && !cliTag(row.tag_name))) continue
+    if (!latest || at > latest.published_at || (at === latest.published_at && row.id > latest.id))
+      latest = row
+  }
+  check(latest, cli ? 'No stable Qwen Code CLI release on the recent page' : 'Invalid release metadata')
+  return latest.tag_name + ' (' + latest.id + ')'
+}
+
 function plan({ models, families, tools }) {
   check(validList(models, 256) && validList(families, 64) && validList(tools, 64),
     'Invalid catalog lists')
@@ -195,19 +241,8 @@ export async function collect(data, { request, page }) {
         else issues.push('Tool ' + id + ' — missing or invalid star count')
         return true
       })
-      await probe('Release ' + id, async () => {
-        if (!ok) return null
-        try {
-          const release = await request(github + id + '/releases/latest')
-          check(tag(release?.tag_name) && count(release.id) && release.id > 0 &&
-            release.draft === false && release.prerelease === false, 'Invalid release metadata')
-          return release.tag_name + ' (' + release.id + ')'
-        } catch (error) {
-          // An accessible repository need not have any stable releases.
-          if (error.status === 404) return 'No stable release'
-          throw error
-        }
-      }, 'release/' + id)
+      await probe((qwenCode(id) ? 'CLI release ' : 'Release ') + id,
+        () => ok ? releaseOf(id, request) : null, 'release/' + id)
     }
   }
 

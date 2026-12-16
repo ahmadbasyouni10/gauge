@@ -1,9 +1,10 @@
 use super::super::{date, repo};
 use crate::catalog::{digest, display_text};
 use anyhow::{Context, Result, ensure};
+use gauge_acquire::Listing;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use time::OffsetDateTime;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -152,13 +153,52 @@ pub struct Release {
     pub number: u64,
 }
 
+// The CLI uses vMAJOR.MINOR.PATCH. Desktop, SDK, preview and nightly
+// releases have additional prefixes or suffixes, even on some stable tags.
+fn cli_tag(tag: &str) -> bool {
+    let Some(version) = tag.strip_prefix('v') else {
+        return false;
+    };
+    let mut parts = version.split('.');
+    tag.len() <= 96
+        && (0..3).all(|_| {
+            parts.next().is_some_and(|part| {
+                !part.is_empty()
+                    && (part == "0" || !part.starts_with('0'))
+                    && part.bytes().all(|b| b.is_ascii_digit())
+            })
+        })
+        && parts.next().is_none()
+}
+
 impl Release {
-    pub(super) fn valid(&self, until: OffsetDateTime) -> bool {
-        repo(&self.repo)
+    fn in_scope(&self) -> bool {
+        Listing::GitHubRelease(&self.repo)
+            .qwen_code_window()
+            .is_none()
+            || cli_tag(&self.tag)
+    }
+
+    fn publication(&self, until: OffsetDateTime) -> Option<OffsetDateTime> {
+        let when = timestamp(&self.published)?;
+        // Use GitHub's UTC seconds for the same ordering as the daily check.
+        if Listing::GitHubRelease(&self.repo)
+            .qwen_code_window()
+            .is_some()
+            && (self.published.len() != 20 || when.format(&Rfc3339).ok()? != self.published)
+        {
+            return None;
+        }
+        (when <= until
+            && repo(&self.repo)
             && display_text(&self.tag, 100)
-            && self.number > 0
-            && self.number <= 9_007_199_254_740_991
-            && date(&self.published).is_ok_and(|when| when <= until)
+            && (1..=9_007_199_254_740_991).contains(&self.number))
+        .then_some(when)
+    }
+
+    pub(super) fn valid(&self, until: OffsetDateTime) -> bool {
+        // Also applied to older caches populated from /releases/latest.
+        self.in_scope() && self.publication(until).is_some()
     }
 }
 
@@ -169,25 +209,54 @@ pub(super) fn release(expected: &str, body: &str, until: OffsetDateTime) -> Resu
         draft: bool,
         prerelease: bool,
         tag_name: String,
-        published_at: String,
+        published_at: Option<String>,
         id: u64,
     }
-    let d: Published = serde_json::from_str(body).context("Couldn’t read this GitHub release.")?;
-    let release = Release {
-        repo: expected.to_owned(),
-        tag: d.tag_name,
-        published: d.published_at,
-        number: d.id,
+    let window = Listing::GitHubRelease(expected).qwen_code_window();
+    let rows = if let Some(limit) = window {
+        let page: Vec<Published> =
+            serde_json::from_str(body).context("Couldn’t read the Qwen Code releases.")?;
+        ensure!(page.len() <= limit, "GitHub returned too many releases.");
+        page
+    } else {
+        vec![serde_json::from_str(body).context("Couldn’t read this GitHub release.")?]
     };
-    ensure!(
-        !d.draft
-            && !d.prerelease
-            && release.valid(until)
-            && d.url.eq_ignore_ascii_case(&format!(
-                "https://api.github.com/repos/{expected}/releases/{}",
-                d.id
-            )),
-        "GitHub did not return a published release for this project."
-    );
-    Ok(release)
+    let mut seen = HashSet::new();
+    let mut best = None;
+    for d in rows {
+        ensure!(
+            seen.insert(d.id)
+                && d.url.eq_ignore_ascii_case(&format!(
+                    "https://api.github.com/repos/{expected}/releases/{}",
+                    d.id
+                )),
+            "GitHub did not return distinct releases for this project."
+        );
+        if d.draft {
+            continue;
+        }
+        let release = Release {
+            repo: expected.to_owned(),
+            tag: d.tag_name,
+            published: d.published_at.context("Missing GitHub publication date.")?,
+            number: d.id,
+        };
+        let when = release
+            .publication(until)
+            .context("Invalid GitHub release metadata.")?;
+        if d.prerelease || !release.in_scope() {
+            continue;
+        }
+        // GitHub's list is not necessarily ordered by publication time.
+        let key = (when, d.id);
+        if best.as_ref().is_none_or(|(prior, _)| key > *prior) {
+            best = Some((key, release));
+        }
+    }
+    best.map(|(_, release)| release)
+        .context(if window.is_some() {
+            "No stable Qwen Code CLI release appeared in the recent GitHub releases."
+        } else {
+            "GitHub did not return a published release for this project."
+        })
 }
