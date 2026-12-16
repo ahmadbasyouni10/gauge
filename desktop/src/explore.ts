@@ -3,7 +3,7 @@ import { attempts } from './coding.js'
 import { catalogView, entries } from './explore-view.js'
 import { eligible, matches, purpose, purposes, reviewLevel, type Browse, type Entry, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
-import { esc } from './format.js'
+import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
 import { previewSheet, reportSheet } from './rigs.js'
 import type { ChatLevel, Choices, Run } from './types.js'
@@ -227,10 +227,12 @@ export class Explorer {
       case 'model': case 'choose': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row && index==='model') fileSheet(data,row)
-        if (row && index==='choose' && !data.machine.busy &&
-            (!row.setup.blocked || row.setup.blocked==='modelCopy' || row.setup.blocked==='runtimeCopy')) {
+        if (row && index==='choose' && !data.machine.busy) {
+          const {blocked} = row.setup
+          const processor = graphicsBlocked(blocked)
+          if (blocked && !processor && blocked!=='modelCopy' && blocked!=='runtimeCopy') return
           this.sheet.close()
-          this.choose({...data.choices,level:reviewLevel(data,row),selected:row.setup.model.id,layers:null},row)
+          this.choose({...data.choices,level:reviewLevel(data,row),selected:row.setup.model.id,layers:processor ? 0 : null},row)
         }
         return
       }

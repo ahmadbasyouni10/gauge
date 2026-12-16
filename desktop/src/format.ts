@@ -71,11 +71,32 @@ export function duration(ms: number | null): string {
 }
 export function writing(run: Run): string {
   const s = 500 / run.decode
-  return s < 90 ? `${Math.max(1, Math.round(s))} seconds` : `${number(s / 60)} minutes`
+  if (s < 1) return 'under a second'
+  if (s < 1.5) return '1 second'
+  return s < 90 ? `${Math.round(s)} seconds` : `${number(s / 60)} minutes`
 }
 
 function missingLibrary(name: string, ubuntu: string): string {
   return `Gauge couldn’t find ${name}. On Ubuntu, install ${ubuntu} and check again.`
+}
+
+export function graphicsBlocked(reason: Setup['blocked']) {
+  switch (reason) {
+    case 'gpuUnknown': case 'cudaDriver': case 'vulkanDriver':
+    case 'libcuda.so.1': case 'libvulkan.so.1': return true
+    default: return false
+  }
+}
+
+export function graphicsDetail(issue: string | null | undefined) {
+  switch (issue) {
+    case 'libvulkan.so.1': return 'Missing libvulkan.so.1. On Ubuntu, check the libvulkan1 package and the driver for your card.'
+    case 'libcuda.so.1': return 'Missing libcuda.so.1. Check the NVIDIA driver. In WSL, check the Windows driver and Linux library paths.'
+    case 'vcRuntime': return 'The graphics engine requires the Microsoft Visual C++ v14 runtime.'
+    case 'vulkanDriver': return 'Gauge couldn’t find vulkan-1.dll. Check for a driver update from the graphics card maker.'
+    case 'cudaDriver': return 'Gauge couldn’t find nvcuda.dll. Check for a driver update from NVIDIA.'
+    default: return ''
+  }
 }
 
 export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
@@ -88,9 +109,13 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'libssl.so.3':
     case 'libcrypto.so.3': return missingLibrary(s.blocked, 'libssl3 or libssl3t64')
     case 'cpuPackage': return 'The included CPU engine is missing or damaged. Reinstall Gauge before testing.'
-    case 'vcRuntime': return 'Install the Microsoft Visual C++ v14 x64 Redistributable, then check again. No files have been downloaded.'
-    case 'vulkanDriver': return 'The Vulkan driver is missing. Update the graphics driver or use your processor.'
-    case 'cudaDriver': return 'The NVIDIA driver is missing. Update it or use your processor.'
+    case 'vcRuntime': return s.graphicsIssue === 'vcRuntime'
+      ? 'The graphics engine needs extra Windows software. The included processor engine may be slower.'
+      : 'Install the Microsoft Visual C++ v14 Redistributable for this PC, then check again. No files have been downloaded.'
+    case 'libvulkan.so.1': return 'Gauge couldn’t find the Vulkan library for your graphics card. Your processor may be slower.'
+    case 'libcuda.so.1': return 'Gauge couldn’t find the NVIDIA driver library. Your processor may be slower.'
+    case 'vulkanDriver': return 'Gauge couldn’t find the Vulkan driver library. Check the graphics driver or try your processor. Replies may be slower.'
+    case 'cudaDriver': return 'Gauge couldn’t find the NVIDIA driver library. Check the graphics driver or try your processor. Replies may be slower.'
     case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
     case 'modelCopy': return 'Gauge can’t use the model files in its download folder. Choose a folder with another copy. Gauge will check it before use.'
     case 'runtimeCopy': return 'Gauge can’t use the folder for its local engine. Check the cost of a separate copy. The original stays in place.'
@@ -118,7 +143,9 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       return `Allow ${allowance(s.diskNeeded)} of free disk space.${missing}`
     }
     case 'diskUnknown': return 'Gauge could not check free disk space. No download has started.'
-    case 'gpuUnknown': return 'The graphics card is unavailable. Use automatic settings to check the processor instead.'
+    case 'gpuUnknown': return gpu
+      ? 'Gauge can’t confirm the graphics card is ready for this test. Replies may be slower on your processor.'
+      : 'The selected graphics card is unavailable. Your processor may be slower.'
     case 'busy':
     case null: return m.busy ? 'A game or heavy graphics workload is running. Close it before testing.' : null
     default: return 'This setup cannot run with the available resources.'
@@ -128,10 +155,15 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
 export function reason(home: Home): string {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
-  if (s.bundledCpu) return `It should fit in about ${size(s.ramNeeded)} of system memory. Gauge can run it on your processor with the engine included in the app.`
+  if (s.graphicsIssue) return `It should fit in about ${size(s.ramNeeded)} of system memory. Gauge can’t use the graphics card here, so replies may be slower.`
+  if (s.bundledCpu) return `It should fit in about ${size(s.ramNeeded)} of system memory. The processor test uses the engine included in the app.`
   if (m.unified) return `It should fit in shared memory, leaving about ${size((m.ramAvailable ?? 0) - s.ramNeeded)} for your other apps.`
-  if (!gpu || !s.layers) return `It can use your processor with about ${size(s.ramNeeded)} of memory. No dedicated graphics card required.`
-  if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of the model. Sharing the work with your processor will slow replies.`
+  if (!gpu || !s.layers) {
+    const usage = `It should fit in about ${size(s.ramNeeded)} of system memory.`
+    return m.gpus.length ? `${usage} Replies may be slower on your processor.` :
+      `${usage} Your processor can do the work without a graphics card.`
+  }
+  if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of the model. Replies may be slower when your processor shares the work.`
   return `It should fit on your ${device(gpu.name)} with about ${size((gpu.free ?? 0) - s.gpuNeeded)} of graphics memory left after loading.`
 }
 

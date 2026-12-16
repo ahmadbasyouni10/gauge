@@ -300,7 +300,7 @@ fn missing_linux_libraries_take_priority_over_memory_on_cpu_and_cuda() {
                 &lib,
                 &opts,
                 &Default::default(),
-                Some("libgomp.so.1"),
+                Some(prerequisites::LinuxLibrary::Common("libgomp.so.1")),
             );
             let h = select(m.clone(), &cat, vec![], &opts, plans).unwrap();
             assert_eq!(h.setup.backend, backend);
@@ -313,6 +313,155 @@ fn missing_linux_libraries_take_priority_over_memory_on_cpu_and_cuda() {
             }
         }
     }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn linux_gpu_library_blocks_only_the_affected_proposals() {
+    use prerequisites::LinuxLibrary::{Cuda, Vulkan};
+    let dir = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let library = Library::from_dirs(dir.path(), vec![], &[], &cat);
+    let quote = |m: &Machine, layers, missing| {
+        let choices = Choices {
+            selected: Some("q35-9".into()),
+            layers,
+            ..Choices::default()
+        };
+        let plans = proposals(
+            m,
+            &cat,
+            &library,
+            &choices,
+            &Default::default(),
+            Some(missing),
+        );
+        select(m.clone(), &cat, vec![], &choices, plans)
+            .unwrap()
+            .setup
+    };
+    for (backend, missing, other, name) in [
+        ("cuda", Cuda, Vulkan, "libcuda.so.1"),
+        ("vulkan", Vulkan, Cuda, "libvulkan.so.1"),
+    ] {
+        let mut m = desktop();
+        m.gpus[0].backend = backend.into();
+        let gpu = quote(&m, None, missing);
+        assert_eq!(gpu.backend, backend);
+        assert_eq!(gpu.blocked.as_deref(), Some(name));
+        assert_eq!(quote(&m, Some(1), missing).blocked.as_deref(), Some(name));
+        assert_eq!(quote(&m, None, other).blocked, None);
+        let cpu = quote(&m, Some(0), missing);
+        assert_eq!(cpu.backend, "cpu");
+        assert_eq!(cpu.model.id, gpu.model.id);
+        assert_eq!(cpu.blocked, None);
+        assert_eq!(
+            cpu.runtime_bytes,
+            runtime_plan(dir.path(), "cpu").unwrap().bytes
+        );
+        assert_ne!(cpu.runtime_id, gpu.runtime_id);
+        m.disk_available = Some(0);
+        assert_eq!(quote(&m, None, missing).blocked.as_deref(), Some("disk"));
+        m.disk_available = None;
+        assert_eq!(
+            quote(&m, None, missing).blocked.as_deref(),
+            Some("diskUnknown")
+        );
+        m.disk_available = Some(128 * GIB);
+        m.ram_available = Some(0);
+        assert_eq!(quote(&m, None, missing).blocked.as_deref(), Some(name));
+        m.disk_available = Some(0);
+        assert_eq!(quote(&m, Some(1), missing).blocked.as_deref(), Some("disk"));
+    }
+
+    let path = library.paths(cat.get("q35-9").unwrap()).remove(0);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"short").unwrap();
+    assert_eq!(
+        quote(&desktop(), None, Cuda).blocked.as_deref(),
+        Some("modelCopy")
+    );
+    let mut full = desktop();
+    full.ram_available = Some(0);
+    full.disk_available = Some(0);
+    assert_eq!(
+        quote(&full, Some(1), Cuda).blocked.as_deref(),
+        Some("modelCopy")
+    );
+    assert_eq!(std::fs::read(path).unwrap(), b"short");
+}
+
+#[test]
+fn auto_prices_the_available_processor_before_ranking_and_never_moves_an_authorized_test() {
+    use crate::session::{Job, Offer};
+    use prerequisites::LinuxLibrary::Cuda;
+    let root = tempfile::tempdir().unwrap();
+    let pc = desktop();
+    let mut cat = catalog();
+    let file = &mut cat
+        .models
+        .iter_mut()
+        .find(|m| m.id == "q35-2")
+        .unwrap()
+        .files[0];
+    file.bytes = 64;
+    std::fs::write(root.path().join(&file.name), [0; 64]).unwrap();
+    let library = Library::from_dirs(root.path(), vec![root.path().into()], &[], &cat);
+    assert!(library.installed(cat.get("q35-2").unwrap()));
+    let quote = |c: &Choices, issue| {
+        let plans = quotes(&pc, &cat, &library, c, &Default::default(), issue);
+        select(pc.clone(), &cat, vec![], c, plans).unwrap()
+    };
+    let auto = quote(&Choices::default(), Some(Cuda));
+    assert_eq!(auto.setup.model.id, "q35-2");
+    assert_eq!(auto.setup.graphics_issue, Some("libcuda.so.1"));
+    assert_eq!(auto.setup.backend, "cpu");
+    assert!(auto.setup.blocked.is_none() && auto.setup.model_bytes == 0);
+    assert_eq!(
+        auto.setup.runtime_bytes,
+        runtime_plan(root.path(), "cpu").unwrap().bytes
+    );
+    assert!(auto.fits > 0);
+    assert_eq!(auto.projection.auto, 0);
+    assert_eq!(auto.projection.points.len(), 1);
+    assert_eq!(auto.projection.gpu.as_ref(), Some(&pc.gpus[0].name));
+    assert_eq!(auto.projection.points[0].gpu_needed, 0);
+    let explicit_cpu = quote(
+        &Choices {
+            selected: Some(auto.setup.model.id.clone()),
+            layers: Some(0),
+            ..Choices::default()
+        },
+        Some(Cuda),
+    );
+    assert_eq!(explicit_cpu.projection.auto, 0);
+    assert_eq!(explicit_cpu.projection.points.len(), 1);
+    let pinned = Choices {
+        selected: Some(auto.setup.model.id.clone()),
+        ..Choices::default()
+    };
+    let approval = Offer::from_home(&auto, Job::Test);
+    approval.check(&quote(&pinned, Some(Cuda))).unwrap();
+    let available = quote(&pinned, None);
+    assert!(approval.check(&available).is_err());
+    let original = Offer::from_home(&available, Job::Test);
+    assert!(original.check(&auto).is_err());
+    let gpu = quote(
+        &Choices {
+            layers: Some(1),
+            ..pinned
+        },
+        Some(Cuda),
+    );
+    assert_eq!(gpu.setup.layers, 1);
+    assert!(gpu.setup.blocked.is_some());
+    assert_eq!(gpu.setup.graphics_issue, Some("libcuda.so.1"));
+    assert_eq!(gpu.projection.auto, 0);
+    assert_eq!(
+        gpu.projection.points[1].blocked.as_deref(),
+        Some("libcuda.so.1")
+    );
+    assert!(gpu.projection.points[0].blocked.is_none());
 }
 
 #[test]
@@ -378,10 +527,73 @@ fn portable_cpu_is_a_separate_quote_and_cannot_reuse_a_gpu_pass() {
     assert!(!gpu.bundled_cpu);
     assert_eq!(gpu.layers, 2);
     assert!(gpu.blocked.is_some());
+    let plans = quotes(&pc, &cat, &lib, &explicit, &win, None);
+    let manual = select(pc.clone(), &cat, vec![], &explicit, plans).unwrap();
+    assert_eq!(manual.setup.layers, 2);
+    assert_eq!(manual.projection.auto, 0);
+    assert_eq!(
+        manual.projection.points[2].blocked.as_deref(),
+        Some("vcRuntime")
+    );
+    assert!(manual.projection.points[0].blocked.is_none());
     win.bundled = Some(Err(anyhow::anyhow!("absent")));
     let broken = quoted(&win, &options, vec![]);
     assert_eq!(broken.fits, 0);
     assert_eq!(broken.setup.blocked.as_deref(), Some("cpuPackage"));
+}
+
+#[test]
+fn windows_can_switch_to_the_included_processor_without_losing_graphics_or_inheriting_results() {
+    let root = tempfile::tempdir().unwrap();
+    let cat = catalog();
+    let lib = Library::from_dirs(root.path(), vec![], &[], &cat);
+    let mut pc = desktop();
+    pc.platform = "windows".into();
+    let mut win = prerequisites::Windows::probe("x86_64", |_| true);
+    let options = Choices {
+        selected: Some("q35-9".into()),
+        ..Choices::default()
+    };
+    let quote = |win: &prerequisites::Windows, layers, rows: Vec<Run>| {
+        let c = Choices {
+            layers,
+            ..options.clone()
+        };
+        let plans = proposals(&pc, &cat, &lib, &c, win, None);
+        select(pc.clone(), &cat, rows, &c, plans).unwrap()
+    };
+    let external = quote(&win, Some(0), vec![]).setup;
+    assert!(external.runtime_bytes > 0);
+    let mut prior = run(&external, 1, 12., Some(true));
+    prior.environment.as_mut().unwrap().platform = pc.platform.clone();
+    win.bundled = Some(Ok(Runtime {
+        id: "static-fixture".into(),
+        alternate: false,
+        transfer: 0,
+        space: 0,
+        local: Some(root.path().join("cpu")),
+    }));
+    let gpu = quote(&win, None, vec![prior.clone()]);
+    assert!(gpu.setup.layers > 0 && !gpu.setup.bundled_cpu);
+    assert!(gpu.projection.points[0].measurement.is_none());
+    let cpu = quote(&win, Some(0), vec![prior.clone()]);
+    assert_eq!(cpu.setup.runtime_bytes, 0);
+    assert_eq!(cpu.setup.disk_needed, cpu.setup.model_bytes + 64 * MIB);
+    assert_eq!(cpu.setup.runtime_id, "static-fixture");
+    assert!(cpu.setup.bundled_cpu && cpu.setup.blocked.is_none());
+    assert!(cpu.setup.check_run_id.is_none());
+    assert_eq!(cpu.projection.auto, gpu.setup.layers);
+    assert_eq!(cpu.projection.points.len(), gpu.projection.points.len());
+    let mut same = run(&cpu.setup, 2, 11., Some(true));
+    same.environment.as_mut().unwrap().platform = pc.platform.clone();
+    let gpu = quote(&win, None, vec![prior, same]);
+    assert_eq!(
+        gpu.projection.points[0].measurement.as_deref(),
+        Some("test-2")
+    );
+    assert!(gpu.projection.points[0].previous.is_empty());
+    let old = crate::session::Offer::from_home(&gpu, crate::session::Job::Test);
+    assert!(old.check(&cpu).is_err());
 }
 
 #[test]

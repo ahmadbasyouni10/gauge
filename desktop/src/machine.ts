@@ -36,12 +36,21 @@ function marks(points: Home['projection']['points'], auto: number) {
   return ticks.join('')
 }
 
+function lostPlacement(h: Home) {
+  return h.setup.layers > 0 && h.projection.points.length === 1
+}
+
 function slider(h: Home) {
   const {points, auto} = h.projection
   const max = points.length - 1
+  if (lostPlacement(h)) return `<div class="no-split">
+    <h2>Graphics card unavailable</h2>
+    <p>Your GPU selection can’t run here. This estimate shows the same model on your processor.</p>
+  </div>`
   if (!max || h.machine.unified) return `<div class="no-split">
     <h2>${h.machine.unified ? 'One shared pool' : 'Using the processor'}</h2>
     <p>${h.machine.unified ? 'The processor and graphics chip use the same memory. Moving layers won’t free a second pool.'
+      : h.setup.graphicsIssue ? 'The graphics card reports its memory, but the engine can’t use it. See Setup details on Home.'
       : 'No separate graphics memory is available to split this model across.'}</p>
   </div>`
   return `<div class="split">
@@ -73,19 +82,20 @@ export function machineView(h: Home, live: boolean, profile = '') {
     </div>
     <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated placement'}<span id="monitor-status" role="status"></span><span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
     ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
-    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda') : `<div class="controls">
+    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda',!!profile) : `<div class="controls">
       ${slider(h)}
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>
-        ${profile ? '' : '<button class="primary" id="apply">Use setup</button>'}
+        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Review processor' : 'Use setup'}</button>`}
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>
       <p id="memory-observed" hidden></p>
-      <p>${profile ? 'Simulated' : time(m.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. Model needs include the weights, space for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can also leave file pages in system memory.</p>
+      <p>${profile ? 'Simulated' : time(m.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. The combined amount includes both current use and the full estimate, even when it spills over the limit.</p>
+      <p>Model needs include the weights, space for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can also leave file pages in system memory.</p>
       <p>Usable memory excludes the reserve target and any bytes the driver leaves unreported. The stripes on the bar show how much of the reserve fits. The dashed line marks the usable limit. Each number is rounded separately.</p>
       <p id="reserve-detail" hidden></p>
-      ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} model layers and one output layer. Stripes on the slider mark an overrun. Dots mark a missing reading. ${esc(placementNote(h.setup))}</p>` : ''}
+      ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} model layers and one output layer. The dot above marks Auto. Stripes below mark unavailable placements and dots below mean a missing reading. ${esc(placementNote(h.setup))}</p>` : ''}
       ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
       <p id="speed-method"></p>
     </details>`}
@@ -141,7 +151,7 @@ export class Inspector {
         pending = false
         delete this.status.dataset.checking
         if (auto) auto.disabled = false
-        this.status.textContent = 'Update failed. Previous setup shown.'
+        this.status.textContent = 'Couldn’t refresh memory. Showing the last reading.'
         if (select) select.value = h.setup.model.id
         if (this.range) this.range.disabled = false
         if (!this.live) this.draw(false)
@@ -170,7 +180,7 @@ export class Inspector {
         this.draw(true)
       }, options)
       button?.addEventListener('click', () => {
-        if (!pending && !button.disabled) apply(manual ? this.current : null)
+        if (!pending && !button.disabled) apply(lostPlacement(h) ? 0 : manual ? this.current : null)
       }, options)
       this.draw(false)
     }
@@ -178,32 +188,40 @@ export class Inspector {
 
   private draw(drag: boolean) {
     const h = this.h
-    const n = this.range?.valueAsNumber ?? (h.machine.unified ? h.setup.layers : h.projection.auto)
+    // A processor preview must not change the requested placement on a trip to Live.
+    const n = this.range?.valueAsNumber ?? (lostPlacement(h) ? 0 : h.setup.layers)
     const p = h.projection.points[n]!
     const max = h.projection.points.length-1
+    const graphics = p.blocked && p.blocked === h.setup.graphicsIssue
     const {ram,gpu} = memory(h,p)
     const impulse = drag && max ? (n-this.current)/max : 0
-    this.current = n
-    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse)
+    if (this.range) this.current = n
+    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)
     this.ram.read({...ram, sensor:null}, -impulse)
     if (this.range) {
       const description = layerNames(n,max)
-      this.range.setAttribute('aria-valuetext', p.blocked === 'memoryUnknown' ? description + ', memory unknown' : p.blocked ? description + ', outside the memory budget' : description)
+      const issue = graphics ? ', graphics unavailable' : p.blocked === 'memoryUnknown' ? ', memory unknown' : p.blocked ? ', outside the memory budget' : ''
+      this.range.setAttribute('aria-valuetext',description + issue)
       this.host.querySelector('output')!.textContent = description
       this.range.closest<HTMLElement>('.rail')!.style.setProperty('--ratio', String(n/max))
     }
     const speed = rateAt(h,n)
     const result = this.host.querySelector<HTMLElement>('#speed')!
-    result.textContent = p.blocked ? (p.blocked === 'memoryUnknown' ? 'Memory unknown' : 'Over budget') :
+    result.textContent = graphics ? 'GPU blocked' : p.blocked ? (p.blocked === 'memoryUnknown' ? 'Memory unknown' : 'Over budget') :
       speed ? `${rate(speed.speed)} tokens/s` : 'Speed unknown'
     result.dataset.fault = String(!!p.blocked)
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
     const fit = h.projection.points.some(point => !point.blocked)
-    note.textContent = p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
+    const cause = h.setup.graphicsIssue === 'vcRuntime' ? 'Missing Windows runtime.'
+      : h.setup.graphicsIssue === 'libcuda.so.1' ? 'NVIDIA library missing.'
+      : h.setup.graphicsIssue === 'libvulkan.so.1' ? 'Vulkan library missing.' : 'Driver unavailable.'
+    note.textContent = graphics ? (fit ? `${cause} Choose Auto for the processor.` : `${cause} Try a smaller model.`)
+      : p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
       : p.blocked ? !this.range ? 'Close apps or choose a smaller file.' : !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
       ? 'Move toward the processor.' : 'Move toward the GPU.'
-      : speed ? `${speed.measured ? 'Measured' : 'Estimated'} · ${time(speed.when, true)}`
-        : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.' : 'Test this split to measure it.'
+      : speed ? `${speed.measured ? 'Measured' : 'Estimated'}${lostPlacement(h) ? ' on processor' : ''} · ${time(speed.when, true)}`
+        : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
+        : this.range ? 'Test this split to measure it.' : 'Test this setup to measure it.'
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked
     const measured = p.measurement && h.history.find(r=>r.id === p.measurement)

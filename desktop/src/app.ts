@@ -20,7 +20,7 @@ import { protectActivation } from './activation.js'
 import { details, history, levels, record } from './panels.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -99,7 +99,9 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
 
 function fail(error: unknown, retry = false) {
   if (smokeTrial) void api.rendered(false, true, 'test')
-  show('message', notice(retry ? 'Could not check this computer' : 'Could not finish', String(error), retry))
+  const title = retry ? 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
+    : active === 'chat' ? 'Chat couldn’t start' : 'Test stopped'
+  show('message', notice(title, String(error), retry))
 }
 
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
@@ -186,6 +188,13 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
     const h = await api.home(choices)
     if (epoch !== turn) return
     if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()
+    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
+      selectedFile = undefined
+      choices.selected = choices.layers = null
+      choices.repairEngine = false
+      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))
+      return
+    }
     if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {
       selectedFile = undefined
       choices.selected = choices.layers = null
@@ -512,6 +521,9 @@ function workerFailed(state: Status) {
     return show('message',notice('Game detected',state.error))
   }
   if (home && state.interruption==='modelCopy') return show('message',wrongCopy(home))
+  if (home && state.interruption==='graphics' && home.setup.layers>0) {
+    return show('message',graphicsFailure(home, state.error))
+  }
   if (home && state.interruption==='runtimeCopy') return show('message',wrongEngine(home))
   if (home && active==='test' && state.retryDownload && state.error) {
     return show('message', interrupted(home, state.error))
@@ -587,7 +599,8 @@ async function poll(turn: number, job: Job, observed?: Status) {
         if (view === 'chat') {
           displayed = state.stage
           show('test', working(home, state, job))
-        } else if (state.stage !== displayed) {
+        } else if (state.stage !== displayed ||
+            (state.fraction !== null) !== root.querySelector('progress')?.hasAttribute('value')) {
           displayed = state.stage
           root.innerHTML = working(home, state, job)
           announce.textContent = root.querySelector('h1')?.textContent || ''
@@ -647,7 +660,9 @@ function endChat(error: string | null, game: boolean) {
   status.hidden = false
   status.textContent = error || 'The local model stopped.'
   const bar = root.querySelector<HTMLElement>('.chat-bar')!
-  bar.querySelector('p')!.textContent = 'Model stopped · Messages clear in 10 minutes.'
+  bar.querySelector('p')!.textContent = game
+    ? 'Copy what you need before closing. This chat clears in 10 minutes.'
+    : 'Copy what you need before starting over or closing. This chat clears in 10 minutes.'
   const close = bar.querySelector('button')!
   close.textContent = 'Clear & close'
   close.dataset.action = 'home'
@@ -919,7 +934,9 @@ async function openCoding() {
     home = h
     if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
     show('coding',coding(h.coding,h.machine))
-  } catch (e) { if (turn === epoch) fail(e,true) }
+  } catch (e) {
+    if (turn === epoch) show('message',notice('Couldn’t check the coding study',String(e)))
+  }
 }
 
 root.addEventListener('change', async event => {
@@ -1045,11 +1062,13 @@ document.addEventListener('click', async event => {
       await refresh('[data-action="levels"]')
       break
     case 'replace-copy': await replaceCopy(button as HTMLButtonElement); break
+    case 'processor':
     case 'repair-engine': {
       if (!home || (view !== 'home' && view !== 'message') || root.hasAttribute('aria-busy') || !root.contains(button)) break
       const {model,layers} = home.setup
-      Object.assign(choices,home.choices,{selected:model.id,layers,repairEngine:true})
-      show('loading','<p class="waiting" role="status">Checking space for a separate engine…</p>')
+      const repair = action === 'repair-engine'
+      Object.assign(choices,home.choices,{selected:model.id,layers:repair ? layers : 0,repairEngine:repair})
+      show('loading',`<p class="waiting" role="status">${repair ? 'Checking space for a separate engine…' : 'Checking processor and memory…'}</p>`)
       await refresh(undefined,fileKey(model))
       break
     }

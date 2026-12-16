@@ -66,8 +66,9 @@ still require a separate launch test.
 
 The [Windows x64 preview installer](../../packaging/windows/README.md)
 also includes a separate [static CPU server](../../packaging/windows/build-cpu.ps1).
-When the VC++ libraries are missing, the app can quote this engine without a
-runtime download. It checks the [compiled fingerprint and directory layout](../src/plan/bundled.rs)
+A fresh processor quote uses it without a runtime download. A compatible CPU
+archive already on disk can retain its existing identity if VC++ is available.
+Gauge checks the [compiled fingerprint and directory layout](../src/plan/bundled.rs)
 before use. This path supports inference. X-ray requires the shared libraries
 from the archive. The archive requirements in the table still apply to GPU use.
 
@@ -75,6 +76,20 @@ Vulkan needs a working driver and `vulkan-1.dll` or `libvulkan.so.1`. CUDA
 needs a compatible NVIDIA driver. The second official archive supplies cuBLAS
 and the CUDA runtime. This release uses CUDA 12.4 on Windows x64, 12.8 on
 Ubuntu x64 and 13.5 on Arm64. Never silently fall back to a different backend.
+
+On both Ubuntu architectures, `readelf -d` on the hash-checked b13171 files
+shows `libvulkan.so.1` in the `DT_NEEDED` entries of `libggml-vulkan.so` and
+`libcuda.so.1` in those of `libggml-cuda.so`. Neither is in the CPU build.
+The CUDA companion archive includes `libcudart`, `libcublas` and `libcublasLt`.
+The driver library comes from the host.
+
+On GNU/Linux the [planner](../src/plan/prerequisites.rs) checks the common
+libraries above and the extra library for the selected backend. It looks in
+standard directories and accepts private entries in the glibc loader cache.
+For CUDA it also checks `/usr/lib/wsl/lib`. An absent or unfamiliar cache leaves
+the check inconclusive. Gauge neither runs `ldconfig` nor loads a library
+for this check. A GPU library issue leaves a separate CPU quote possible.
+File presence cannot confirm ABI compatibility or device access.
 
 ## Reproducing the pins
 

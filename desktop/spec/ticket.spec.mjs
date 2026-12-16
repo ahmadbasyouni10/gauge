@@ -214,6 +214,16 @@ test('picker cancellation and failure allow another try without leaking native e
   await capture('ticket-record-error')
 })
 
+test('a missing layer count and a confirmed mismatch are separate findings',async t=>{
+  const {preview,image,back,page} = await setup(t,{reason:'placement',confirmed:null,missed:[],passed:3})
+  await preview()
+  assert.match(await image.getAttribute('alt'),/GPU layer count unconfirmed/)
+  await back.click()
+  await page.evaluate(()=>window.record.confirmed=31)
+  await preview()
+  assert.match(await image.getAttribute('alt'),/Layer placement differed from the plan/)
+})
+
 test('a brief failed reply never becomes a full-length speed sample',async t=>{
   const {preview,image,capture,back,page} = await setup(t,{
     sample:{benchmark:false,depth:0,repeats:1,output:62},requested:1,confirmed:null,

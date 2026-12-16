@@ -12,13 +12,16 @@ const PIN: Option<&str> = None;
 
 const SERVER: &str = "llama-server.exe";
 
-fn use_standalone(built_in: bool, missing_vc: bool, requested: bool) -> bool {
-    built_in && (missing_vc || requested)
+pub(super) fn included() -> bool {
+    PIN.is_some()
 }
 
-pub(super) fn preferred(missing_vc: bool) -> bool {
-    use_standalone(
-        PIN.is_some(),
+fn require_processor(missing_vc: bool, requested: bool) -> bool {
+    missing_vc || requested
+}
+
+pub(super) fn processor_only(missing_vc: bool) -> bool {
+    require_processor(
         missing_vc,
         std::env::var_os("GAUGE_USE_BUNDLED_CPU").is_some_and(|v| v == "1"),
     )
@@ -127,15 +130,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_uses_the_included_server_only_when_a_dll_is_missing() {
-        assert!(!use_standalone(false, true, true));
-        assert!(!use_standalone(true, false, false));
+    fn including_a_server_does_not_turn_off_a_working_gpu() {
+        assert!(!require_processor(false, false));
         for absent in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
             let no_dll =
                 super::super::prerequisites::Windows::probe("x86_64", |name| name != absent);
-            assert!(use_standalone(true, no_dll.missing_vc, false));
+            assert!(require_processor(no_dll.missing_vc, false));
         }
-        assert!(use_standalone(true, false, true));
+        assert!(require_processor(false, true));
     }
 
     #[test]

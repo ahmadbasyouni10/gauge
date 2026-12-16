@@ -31,8 +31,13 @@ function reason(c: Comparison): string {
   const best = pick(c)
   if (!best) {
     if (!c.advice.sameDriver) return 'The graphics driver changed or could not be verified. Repeat the comparison before choosing a setup.'
-    if (study.rows.every(r => r.solved === 0)) return 'No pairing solved a repair. Try a different model or a larger output budget before relying on one.'
-    return 'These results don’t separate the leading setups for the current conditions. Compare their missed checks before choosing.'
+    if (study.rows.every(r => r.solved === 0)) return 'No pairing solved a repair. Select a pair to see which checks it missed.'
+    const [first,second] = c.advice.order.map(i => study.rows[i])
+    if (first && second && first.reliable === second.reliable && first.solved === second.solved) {
+      if (!c.advice.sameApps) return 'The top two pairs tied on repairs and attempts solved. The time comparison needs the same app groups.'
+      if (first.wallMs === second.wallMs) return 'The top two pairs tied on repairs, attempts solved and total time.'
+    }
+    return 'Gauge can’t confirm this comparison still applies here. Select a pair to review the recorded setup.'
   }
   const missed = study.tasks.filter(t => !best.outcomes.some(o => o.taskId === t.id && o.solved))
   if (best.solved === best.attempts) return 'Every repair passed every time. Check the proposed change in your own project before keeping it.'
@@ -60,7 +65,7 @@ function linkToRuns(row: Pairing, index: number, tasks: Repair[], selected: bool
 }
 
 function next(c: Comparison) {
-  if (!pick(c)) return '<button class="primary" data-action="method">Review the comparison</button>'
+  if (!pick(c)) return '<button class="primary" data-action="method">How it was tested</button>'
   return `${c.clients && !c.blocked
       ? '<button class="primary" data-action="edit">Try one repair</button>'
       : `<button class="primary" data-action="attempts" data-value="${c.advice.pick}">Review the repairs</button>`}

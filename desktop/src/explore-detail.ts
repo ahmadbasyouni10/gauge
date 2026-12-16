@@ -1,4 +1,4 @@
-import { blocked, duration, esc, memorySize, number, placementNote, rate, size, time, transfer } from './format.js'
+import { blocked, duration, esc, graphicsBlocked, memorySize, number, placementNote, rate, size, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
 import { changes, estimate, isChat, memoryObservation, question, testName, tests } from './prediction.js'
 import { rows, sheet } from './panels.js'
@@ -156,12 +156,13 @@ export function fileSheet(data: Index, row: Entry) {
     : `<p>${esc(family.purpose)}</p>`
   const caution = tooSlow(row,trial) || (check ? focused : chat)?.verdict?.reason === 'failed'
   const action = check ? 'Review test on Home' : caution ? `Review a ${test.title} retest` : 'Choose on Home'
+  const processor = graphicsBlocked(s.blocked)
   const heading = !chat && s.last?.checkLevel && !isChat(s.last.checkLevel) ? tests[s.last.checkLevel].title :
     depth ? depth+' chat' : 'Chat'
   const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
   sheet(m.title, `${writing}${result}${lead}
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
-    ${!machine.busy && (s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">Review on Home ${icon('next')}</button></div>` : ''}` :
+    ${!machine.busy && (processor||s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">${processor ? 'Check processor instead' : 'Review on Home'} ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
       <p>${offer} · <span class="file-measure">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
     <h3>Will it fit?</h3>
@@ -196,7 +197,8 @@ export function toolSheet(data: Index, tool: Tool) {
     <p>${time(c.report.study.at,true)} · ${esc(measured[0]!.client.version)} · Hidden checks included</p>
     ${rows(measured.map(p => [p.title+' '+p.quant,`${p.solved} of ${p.attempts} attempts passed`]))}
     <button class="link" data-index="comparison">Compare the tools ${icon('next')}</button>` : ''
-  const desc = label === 'Listed' ? 'Listed for reference. Gauge won’t install or start it.' :
+  const desc = tool.id === 'llama-cpp' && label === 'Listed' ? 'If a model needs this engine, Home shows the download size before you agree.' :
+    label === 'Listed' ? 'Gauge won’t install or start it.' :
     tool.kind === 'runtime' ? 'Gauge checks this engine’s files before each launch.' :
     'A local study used this client. Running it again needs the isolated coding tools.'
   sheet(tool.name, `<p class="kicker">${kind} · ${label}</p>
@@ -205,7 +207,7 @@ export function toolSheet(data: Index, tool: Tool) {
     <p>${esc(tool.local)}</p><p>${esc(tool.caveat)}</p><p>${desc}</p>
     ${facts}
     <h3>Sources</h3>
-    <p>Reviewed ${day(data.directory.asOf)}. Published support can change.</p>${sources(tool.links)}`)
+    <p>Reviewed ${day(data.directory.asOf)}.</p>${sources(tool.links)}`)
 }
 
 export function indexSheet(data: Index, note = '') {

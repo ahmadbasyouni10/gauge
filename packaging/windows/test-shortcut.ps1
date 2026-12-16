@@ -140,16 +140,85 @@ function Get-GaugeDatabaseHash {
     return Get-GaugeFileHash $database
 }
 
-function Assert-GaugeRuntimeQuote($Setup, [bool]$MissingVc) {
-    if ($Setup.blocked -or -not $Setup.runtimeId -or $Setup.bundledCpu -ne $MissingVc) {
-        throw 'Default runtime choice does not match the available Visual C++ libraries.'
+function Test-GaugeNormalShortcut {
+    # Restrict the runner's own account. The child checks its effective role.
+    $system = [Environment]::SystemDirectory
+    $hostExe = Join-Path $system 'WindowsPowerShell\v1.0\powershell.exe'
+    $helper = Join-Path $PSScriptRoot 'test-first-open.ps1'
+    $id = [guid]::NewGuid().ToString('N')
+    $folder = Join-Path $local ("Gauge check " + [char]0x03a9 + " $id")
+    if (Test-Path -LiteralPath $folder) { throw 'Expected an unused first-open profile.' }
+    $result = Join-Path $folder 'result.txt'
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $system 'runas.exe'))
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.ArgumentList.Add('/trustlevel:0x20000')
+    $start.ArgumentList.Add("`"$hostExe`" -NoProfile -NonInteractive -WindowStyle Hidden -File `"$helper`" -CheckId $id")
+    $driver = [Diagnostics.Process]::Start($start)
+    try {
+        if (-not $driver.WaitForExit(15000)) { throw 'Timed out starting restricted Windows PowerShell.' }
+        if ($driver.ExitCode -ne 0) { throw "Restricted Windows PowerShell launcher exited with code $($driver.ExitCode)." }
+    } finally {
+        $driver.Dispose()
     }
-    if ($MissingVc) {
-        if ($Setup.backend -ne 'cpu' -or $Setup.layers -ne 0 -or $Setup.runtimeBytes -ne 0) {
-            throw 'The bundled CPU fallback must require no runtime download.'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (-not [IO.File]::Exists($result)) {
+        if ($timer.ElapsedMilliseconds -ge 90000) {
+            if (-not [IO.Directory]::Exists($folder)) {
+                throw 'Restricted Windows PowerShell created no profile. Check script access and execution policy.'
+            }
+            $web = [IO.Directory]::Exists((Join-Path $folder 'WebView2'))
+            $db = [IO.File]::Exists((Join-Path $folder 'gauge.sqlite3'))
+            $marker = [IO.File]::Exists((Join-Path $folder 'first-offer-ms'))
+            throw "Restricted helper timed out. WebView2 folder = $web. Database = $db. First offer file = $marker."
         }
-    } elseif ($Setup.runtimeBytes -le 0) {
-        throw 'Expected the size of a pinned runtime download on the fresh profile.'
+        Start-Sleep -Milliseconds 100
+    }
+    $report = [IO.File]::ReadAllText($result)
+    if ($report -cmatch '\AFailed during [a-z]+ at line [0-9]+ \([a-zA-Z0-9]+, -?[0-9]+\)\.\z') {
+        throw "Restricted shortcut check. $report"
+    }
+    if ($report -cnotmatch '\Aok ([0-9]{1,5})\z' -or [int]$Matches[1] -ge 60000) { throw 'Invalid first offer result.' }
+    $message = "Gauge.lnk, no arguments, restricted Windows PowerShell 5.1. First enabled offer in $($Matches[1]) ms. Closed cleanly with empty history."
+    Write-Output $message
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $message
+}
+
+function Assert-GaugeRuntimeQuote($Setup) {
+    if ($Setup.blocked -or $Setup.backend -cne 'cpu' -or $Setup.layers -ne 0 -or
+        -not $Setup.bundledCpu -or $Setup.runtimeBytes -ne 0 -or
+        $env:GAUGE_CPU_SHA256 -cnotmatch '\A[0-9a-f]{64}\z' -or
+        $Setup.runtimeId -cne "b13171-win-static-$env:GAUGE_CPU_SHA256") {
+        throw 'Expected the pinned installed CPU engine with no runtime download.'
+    }
+}
+
+function Assert-GaugeArchiveQuote($Setup, [bool]$MissingVc) {
+    $block = if ($MissingVc) { 'vcRuntime' }
+    if ($Setup.blocked -cne $block -or $Setup.bundledCpu -or $Setup.backend -cne 'cpu' -or
+        $Setup.layers -ne 0 -or $Setup.runtimeId -cne 'b13171-win-cpu' -or $Setup.runtimeBytes -ne 25741203) {
+        throw 'The unbundled CPU quote did not match the pinned archive and available Visual C++ libraries.'
+    }
+}
+
+function Test-GaugeUnbundledQuote {
+    # native/tests/cli.rs builds this binary before CI supplies a CPU pin.
+    $sourceCli = Join-Path $env:CARGO_TARGET_DIR 'debug\gauge.exe'
+    if (-not [IO.File]::Exists($sourceCli)) { throw 'Missing the unbundled CLI from the native workspace tests.' }
+    $missingVc = $false
+    foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+        if (-not [IO.File]::Exists((Join-Path ([Environment]::SystemDirectory) $dll))) { $missingVc = $true }
+    }
+    $folder = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('gauge-source-' + [guid]::NewGuid().ToString('N')))
+    try {
+        $env:GAUGE_HOME = $folder.FullName
+        $report = & $sourceCli recommend --model q25-05 --layers 0
+        if ($LASTEXITCODE -ne 0) { throw 'The unbundled CLI could not quote the CPU engine.' }
+        $offer = ($report | ConvertFrom-Json).setup
+        Assert-GaugeArchiveQuote $offer $missingVc
+        Write-Host "Unbundled CLI quoted $($offer.runtimeBytes) runtime bytes. Missing Visual C++ libraries = $missingVc."
+    } finally {
+        Remove-Item -LiteralPath Env:GAUGE_HOME
     }
 }
 
@@ -175,12 +244,9 @@ function Test-GaugeDefaultProfile {
     $report = & $cli recommend
     if ($LASTEXITCODE -ne 0) { throw 'The installed CLI could not produce a default recommendation.' }
     $offer = ($report | ConvertFrom-Json).setup
-    $missingVc = $false
-    foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-        if (-not [IO.File]::Exists((Join-Path ([Environment]::SystemDirectory) $dll))) { $missingVc = $true }
-    }
-    Assert-GaugeRuntimeQuote $offer $missingVc
+    Assert-GaugeRuntimeQuote $offer
     Write-Host "Default CLI offer quoted $($offer.runtimeBytes) bytes for the runtime. No trial started."
+    Test-GaugeUnbundledQuote
 
     # Write a real folder preference without manufacturing a measurement. Keep
     # the empty folder and database on this disposable runner until it expires.
@@ -209,6 +275,7 @@ if ($DownloadTest) {
     & node $smoke $app --smoke-test $primary $launcher
     if ($LASTEXITCODE -ne 0) { throw 'Start menu CPU trial failed.' }
 }
+Test-GaugeNormalShortcut
 & node $smoke $app --smoke $primary $launcher
 if ($LASTEXITCODE -ne 0) { throw 'Offline Start menu launch failed.' }
 $elapsed = Invoke-GaugeSystemPath { Test-GaugeDefaultProfile }

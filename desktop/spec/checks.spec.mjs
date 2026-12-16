@@ -255,7 +255,7 @@ test('no endorsement follows an incomplete sample or mismatched placement', asyn
     assert.match(await page.locator('.reason').innerText(), reason==='placement' ? /12 layers/ : /127 of 128/)
     assert.equal(await page.locator('main .primary').getAttribute('data-action'),reason==='failed' ? 'reset' : 'retest')
     if (reason==='failed') assert.match(await page.locator('.reason').innerText(),/Follow instructions/)
-    assert.equal(await page.getByText('Use this model').count(),0)
+    assert.equal(await page.getByRole('button',{name:'Open chat'}).count(),0)
     await capture('sample-'+reason)
   }
 })

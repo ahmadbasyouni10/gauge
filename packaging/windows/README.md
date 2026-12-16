@@ -1,6 +1,6 @@
 # Windows x64 installer
 
-Use the `offline-setup.exe` build for a first install. Double-click it as a standard Windows user, then leave **Open Gauge** selected. Its current-user Start menu shortcut opens the app again. Setup needs no Git, Node, PowerShell, development tools or model weights. Release builds from 0.3 include a CPU engine. The first test needs a compatible model and may fetch a faster runtime. Check the size on Home before accepting.
+Use the `offline-setup.exe` build for a first install. Double-click it as a standard Windows user, then leave **Open Gauge** selected. Its current-user Start menu shortcut opens the app again. Setup needs no Git, Node, PowerShell, development tools or model weights. Release builds from 0.3 include a CPU engine. A fresh CPU choice uses the packaged engine without an extra runtime download. The first test still needs a compatible model. Check the size on Home before accepting.
 
 ## What changes
 
@@ -48,11 +48,23 @@ Use `-Launch` to make the [release check](../../docs/research/ci.md) open the in
 
 The explicit combination `-Launch -DownloadTest` also runs an installed CPU trial from a second, fresh profile. It downloads a 397,808,192-byte model by default. The release test uses the bundled server. Without it, allow another 25,741,203 bytes for the CPU engine. See the [first-choice variant](../../docs/research/ci.md#first-real-trial-on-windows) before using the larger download. Use only a disposable test host. The temporary test profiles remain for diagnosis. The installer never includes weights.
 
-In hosted CI, the [optional CPU checks](../../docs/research/ci.md#one-small-cpu-trial-per-system) run a single Windows trial on the first launch through the original current-user `Gauge.lnk`. The installed CLI checks the result before uninstall. The offline shortcut check always runs in a separate fresh profile. Its 60-second first-offer limit also applies to the trial and includes the time to start the hidden PowerShell test helper and check PATH.
+### Open the Start menu shortcut
 
-The [hosted shortcut check](test-shortcut.ps1) then opens that same link with `--smoke` and the default data, WebView2 and engine settings. It refuses existing data. The app must render a usable offer, create its normal database and exit in under 60 seconds. This timer runs from shortcut launch through exit.
+To repeat the [normal launch check](test-first-open.ps1) on a disposable Windows x64 VM, install the current package as a standard user and close Gauge. From the checkout root, use the built-in Windows PowerShell 5.1 in a separate process. No source build or download is needed for this check. If the [local policy](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1) blocks scripts, leave it in place and open the shortcut by hand.
 
-The installed CLI must read empty history and quote the right engine for the available Visual C++ libraries. It saves a link to an empty folder. The database must stay byte-for-byte intact through uninstall, reinstall and update. This check downloads no model and leaves the profile on the disposable runner.
+```powershell
+powershell.exe -NoProfile -NonInteractive -File .\packaging\windows\test-first-open.ps1
+```
+
+The script checks its effective Windows role, limits PATH, and opens the original `Gauge.lnk` without arguments. It uses a new Gauge and WebView2 profile under local app data. In that profile, `GAUGE_RECORD_FIRST_OFFER=shortcut` requests a timestamp only on an argument-free launch. The window must stay open and show an enabled test action for the recommended file within 60 seconds of opening the shortcut. The script requests a normal close on that process and checks for a clean exit, a new database, empty history and no model or runtime folder. It leaves the profile on the disposable machine.
+
+The [hosted shortcut check](test-shortcut.ps1) starts that script with [Windows’ normal-user trust level](https://learn.microsoft.com/en-us/windows/win32/api/winsafer/nf-winsafer-safercreatelevel). This restricts the existing runner account for the launch. Setup still runs as the runner administrator. A manual install on a fresh standard-user machine remains a separate check.
+
+On hosted CI the [optional CPU checks](../../docs/research/ci.md#one-small-cpu-trial-per-system) keep the first launch through the shortcut for a single trial when requested. The installed CLI checks the result before uninstall. Each offline launch gets its own fresh profile. The 60-second limit on the trial and separate `--smoke` check includes the hidden PowerShell test helper and PATH probes.
+
+Another `--smoke` launch uses the default data, WebView2 and engine settings. It refuses existing data. The app must render a usable offer, create its normal database and exit in under 60 seconds. This timer runs from shortcut launch through exit. The installed CLI must read empty history and quote the exact packaged CPU fingerprint with zero runtime bytes. It saves a link to an empty folder. The database must stay byte-for-byte intact through uninstall, reinstall and update.
+
+The separate archive check uses the unbundled `$env:CARGO_TARGET_DIR\debug\gauge.exe` built by `cargo test --locked --workspace --manifest-path native/Cargo.toml` **before** the workflow sets `GAUGE_CPU_SHA256`. In a new profile, `recommend --model q25-05 --layers 0` must quote the pinned 25,741,203-byte CPU archive and identify missing Visual C++ libraries when applicable. No trial or transfer runs for this quote.
 
 The [binary check](test-binaries.ps1) looks for delayed imports and uses the Windows SDK [manifest tool](https://learn.microsoft.com/en-us/windows/win32/sbscs/mt-exe) to check execution privileges. Setup and uninstall must explicitly request `asInvoker`. A [hosted Windows runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges) still runs as administrator with developer tools installed.
 

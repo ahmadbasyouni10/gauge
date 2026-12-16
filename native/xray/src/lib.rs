@@ -52,7 +52,7 @@ fn failure_message(code: Option<i32>) -> &'static str {
             "X-ray needs the verified llama.cpp b13171 libraries. Check the runtime installation."
         }
         Some(c) if c == Failure::Backend as i32 => {
-            "X-ray couldn't open the selected device. Try CPU mode."
+            "X-ray couldn't open this device. Check the engine and device in Setup details."
         }
         Some(c) if c == Failure::MissingGraph as i32 => {
             "The runtime didn't report both forward passes. No trace was saved."

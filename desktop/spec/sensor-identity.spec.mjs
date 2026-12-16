@@ -81,7 +81,7 @@ test('Home clears the old card and waits for a new quote before adopting the rep
   assert.equal(await action('test').count(),0)
   assert.equal(await action('chat').count(),0)
   assert.equal(await page.locator('#in-use').textContent(),'Reading unavailable')
-  assert.equal(await page.locator('#degrees').textContent(),'No sensor')
+  assert.equal(await page.locator('#degrees').textContent(),'Unavailable')
   assert.equal(await page.locator('#liquid').getAttribute('visibility'),'hidden')
   assert.equal(await page.locator('.instrument .assembly').getAttribute('data-fan'),'')
   await action('refresh').click()

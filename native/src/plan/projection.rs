@@ -43,14 +43,28 @@ impl Projection {
         evidence: &Archive<'_>,
     ) -> Self {
         let file = &setup.model;
-        let device = if setup.bundled_cpu { None } else { adapter(m) };
-        let max = device.map_or(0, |_| file.layers + 1);
+        // The sensor can report heat and memory even if the engine is
+        // missing a driver. Preserve the readings without offering layers.
+        let device = adapter(m).filter(|_| {
+            setup.graphics_issue.is_some()
+                || !setup.package.as_ref().is_some_and(|p| p.processor_only)
+        });
+        let max = if device.is_some() && (setup.graphics_issue.is_none() || setup.layers > 0) {
+            file.layers + 1
+        } else {
+            0
+        };
         let points = (0..=max)
             .map(|layers| {
                 let mut s = placement(m, file, c, Some(layers));
+                if layers > 0
+                    && let Some(issue) = setup.graphics_issue
+                {
+                    s.blocked = Some(issue.into());
+                }
                 let mut runs = Vec::new();
-                let runtime = if setup.bundled_cpu {
-                    Some(setup.runtime_id.as_str())
+                let runtime = if let Some(p) = setup.package.as_ref().filter(|_| layers == 0) {
+                    p.id.as_deref()
                 } else {
                     gauge_acquire::runtime_id(&s.backend).ok()
                 };
@@ -88,7 +102,11 @@ impl Projection {
         Self {
             gpu: device.map(|g| g.name.clone()),
             backend: device.map(|g| g.backend.clone()),
-            auto: placement(m, file, c, None).layers.min(max),
+            auto: if setup.graphics_issue.is_some() {
+                0
+            } else {
+                placement(m, file, c, None).layers.min(max)
+            },
             points,
             files,
         }

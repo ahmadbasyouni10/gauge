@@ -152,6 +152,10 @@ pub struct Setup {
     pub reserve_gpu: u64,
     pub reserve_ram: u64,
     pub blocked: Option<String>,
+    /// Why Auto cannot use a graphics card, including while inspecting
+    /// a manual placement. This does not block a CPU engine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graphics_issue: Option<&'static str>,
     pub last: Option<Run>,
     /// Present only when `last` supplied a comparable writing sample.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,6 +165,16 @@ pub struct Setup {
     pub check_run_id: Option<String>,
     #[serde(skip)]
     pub local_runtime: Option<PathBuf>,
+    // The CPU endpoint of the slider can use a different executable
+    // from both the GPU offer and a previously downloaded CPU build.
+    #[serde(skip)]
+    package: Option<CpuPackage>,
+}
+
+#[derive(Debug, Clone)]
+struct CpuPackage {
+    id: Option<String>,
+    processor_only: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -321,8 +335,31 @@ pub(crate) fn choose(
     choices.validate(cat)?;
     let windows = prerequisites::Windows::inspect(&machine);
     let linux = prerequisites::linux(&machine);
-    let plans = proposals(&machine, cat, lib, choices, &windows, linux);
+    let plans = quotes(&machine, cat, lib, choices, &windows, linux);
     select(machine, cat, history, choices, plans)
+}
+
+fn quotes(
+    machine: &Machine,
+    cat: &Catalog,
+    lib: &Library,
+    choices: &Choices,
+    windows: &prerequisites::Windows,
+    linux: Option<prerequisites::LinuxLibrary>,
+) -> Vec<Setup> {
+    // A known missing driver would leave every GPU plan blocked. Rank
+    // complete processor quotes instead, including their own file costs,
+    // memory and evidence. Keep an explicit placement or repair unchanged.
+    let issue = prerequisites::graphics_issue(machine, windows, linux);
+    let mut placement = choices.clone();
+    if issue.is_some() && choices.layers.is_none() && !choices.repair_engine {
+        placement.layers = Some(0);
+    }
+    let mut plans = proposals(machine, cat, lib, &placement, windows, linux);
+    for setup in &mut plans {
+        setup.graphics_issue = issue;
+    }
+    plans
 }
 
 fn proposals(
@@ -331,9 +368,28 @@ fn proposals(
     lib: &Library,
     choices: &Choices,
     windows: &prerequisites::Windows,
-    linux: Option<&'static str>,
+    linux: Option<prerequisites::LinuxLibrary>,
 ) -> Vec<Setup> {
     let mut runtimes = HashMap::new();
+    // A working GPU stays available. At zero layers prefer a complete
+    // installation with its own history, then the included server before
+    // spending anything on a second CPU engine.
+    let package = windows.bundled.as_ref().and_then(|bundled| {
+        let processor_only = bundled::processor_only(windows.missing_vc);
+        if !processor_only {
+            let cpu = Runtime::resolve(lib, "cpu", false);
+            let cached = cpu.as_ref().is_ok_and(|runtime| runtime.transfer == 0);
+            runtimes.insert(("cpu".to_owned(), false), cpu);
+            if cached {
+                return None;
+            }
+        }
+        Some(CpuPackage {
+            id: bundled.as_ref().ok().map(|runtime| runtime.id.clone()),
+            processor_only,
+        })
+    });
+    let processor_only = package.as_ref().is_some_and(|p| p.processor_only);
     let mut plans = Vec::with_capacity(cat.models.len());
     for model in &cat.models {
         let manual = if choices.layers == Some(0) || choices.selected.as_deref() == Some(&model.id)
@@ -342,13 +398,25 @@ fn proposals(
         } else {
             None
         };
-        let manual = manual.or(windows.bundled.as_ref().map(|_| 0));
+        let manual = manual.or(processor_only.then_some(0));
         let mut setup = placement(machine, model, choices, manual);
-        setup.bundled_cpu = windows.bundled.is_some() && setup.backend == "cpu";
+        // A mapped-expert run may waive a RAM estimate. It still cannot
+        // waive a missing driver, broken model path or disk check.
+        if setup.layers > 0
+            && matches!(setup.blocked.as_deref(), Some("memory" | "gpu"))
+            && (linux.and_then(|lib| lib.missing(&setup)).is_some()
+                || windows.missing(&setup, machine).is_some())
+        {
+            setup.blocked = None;
+        }
+        let fresh = choices.repair_engine && choices.selected.as_ref() == Some(&model.id);
+        if !fresh || processor_only || setup.backend != "cpu" {
+            setup.package.clone_from(&package);
+        }
+        setup.bundled_cpu = setup.package.is_some() && setup.backend == "cpu";
         setup.installed = lib.installed(model);
         setup.model_bytes = if setup.installed { 0 } else { model.bytes() };
         setup.local_copy_bytes = lib.local_copy_bytes(model);
-        let fresh = choices.repair_engine && choices.selected.as_ref() == Some(&model.id);
         let runtime = if let Some(package) = windows.bundled.as_ref().filter(|_| setup.bundled_cpu)
         {
             if fresh {
@@ -399,9 +467,7 @@ fn proposals(
             setup.resumable_bytes = setup.model_bytes.saturating_sub(model_space);
             setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;
             check_disk(&mut setup, machine.disk_available);
-            if let Some(name) = linux {
-                // Explicit mapped-expert runs can override memory limits.
-                // They still need the same system libraries.
+            if let Some(name) = linux.and_then(|lib| lib.missing(&setup)) {
                 setup.blocked = Some(name.into());
             } else if let Some(reason) = windows.missing(&setup, machine) {
                 setup.blocked.get_or_insert_with(|| reason.into());
@@ -711,10 +777,12 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },
         reserve_ram,
         blocked: blocked.map(str::to_owned),
+        graphics_issue: None,
         last: None,
         timing: None,
         failed_checks: false,
         check_run_id: None,
         local_runtime: None,
+        package: None,
     }
 }

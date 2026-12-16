@@ -167,6 +167,7 @@ export interface Setup {
   runtimeId: string
   alternateEngine?: boolean
   bundledCpu?: boolean
+  graphicsIssue?: string
   gpuNeeded: number
   ramNeeded: number
   loadingRam?: number

@@ -114,15 +114,7 @@ pub(crate) struct Prepared {
 
 impl Prepared {
     pub(crate) fn recheck(&self, cancel: &AtomicBool) -> Result<()> {
-        check(cancel)?;
-        for (path, before) in &self.verified.parts {
-            ensure!(
-                exact_file(path, before.bytes) && stamp(&File::open(path)?)? == *before,
-                "A model shard changed during verification."
-            );
-            check(cancel)?;
-        }
-        Ok(())
+        self.verified.recheck(cancel)
     }
 }
 
@@ -136,6 +128,18 @@ pub(crate) struct VerifiedParts {
 }
 
 impl VerifiedParts {
+    pub(crate) fn recheck(&self, cancel: &AtomicBool) -> Result<()> {
+        check(cancel)?;
+        for (path, before) in &self.parts {
+            ensure!(
+                exact_file(path, before.bytes) && stamp(&File::open(path)?)? == *before,
+                "A model shard changed during verification."
+            );
+            check(cancel)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn hold(&mut self, path: &Path, bytes: u64) -> Result<()> {
         ensure!(exact_file(path, bytes), "The local model changed size.");
         let mut options = File::options();

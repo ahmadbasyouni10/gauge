@@ -10,7 +10,7 @@ use std::{
 
 // Shared by the pinned b13171 CPU, CUDA and Vulkan builds on both Linux
 // architectures. See acquire/README.md for the release's external imports.
-const LINUX_LIBRARIES: &[(&str, &str)] = &[
+const LINUX_COMMON: &[(&str, &str)] = &[
     ("libgomp.so.1", "libgomp1"),
     ("libstdc++.so.6", "libstdc++6"),
     ("libgcc_s.so.1", "libgcc-s1"),
@@ -18,24 +18,68 @@ const LINUX_LIBRARIES: &[(&str, &str)] = &[
     ("libcrypto.so.3", "libssl3 or libssl3t64"),
 ];
 
+// Each GPU plugin imports its own library. A single set of proposals can
+// include both the chosen adapter and processor-only placements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LinuxLibrary {
+    Common(&'static str),
+    Vulkan,
+    Cuda,
+}
+
+impl LinuxLibrary {
+    fn gpu(backend: &str) -> Option<Self> {
+        match backend {
+            "vulkan" => Some(Self::Vulkan),
+            "cuda" => Some(Self::Cuda),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Common(name) => name,
+            Self::Vulkan => "libvulkan.so.1",
+            Self::Cuda => "libcuda.so.1",
+        }
+    }
+
+    pub(super) fn missing(self, setup: &Setup) -> Option<&'static str> {
+        if let Self::Common(name) = self {
+            return Some(name);
+        }
+        // A processor review cannot remedy a broken file or a full disk.
+        // Mapped experts can override the memory limits, never a missing library.
+        (Self::gpu(&setup.backend) == Some(self)
+            && matches!(setup.blocked.as_deref(), None | Some("gpu" | "memory")))
+        .then_some(self.name())
+    }
+}
+
 /// Ubuntu package hint for a known Linux library block.
 pub fn linux_package(name: &str) -> Option<&'static str> {
-    LINUX_LIBRARIES
+    if name == LinuxLibrary::Vulkan.name() {
+        return Some("libvulkan1");
+    }
+    LINUX_COMMON
         .iter()
         .find_map(|&(lib, package)| (lib == name).then_some(package))
 }
 
-pub(super) fn linux(m: &Machine) -> Option<&'static str> {
+pub(super) fn linux(m: &Machine) -> Option<LinuxLibrary> {
     if !cfg!(all(target_os = "linux", target_env = "gnu"))
         || m.platform != "linux"
         || m.arch != std::env::consts::ARCH
     {
         return None;
     }
-    linux_missing(Path::new("/"), &m.arch)
+    // The placement preview also needs to know what Auto would select
+    // when the current choice explicitly requests a processor.
+    let backend = super::adapter(m).map_or("cpu", |gpu| gpu.backend.as_str());
+    linux_missing(Path::new("/"), &m.arch, backend)
 }
 
-fn linux_missing(root: &Path, arch: &str) -> Option<&'static str> {
+fn linux_missing(root: &Path, arch: &str, backend: &str) -> Option<LinuxLibrary> {
     if !matches!(arch, "x86_64" | "aarch64") {
         return None;
     }
@@ -51,12 +95,17 @@ fn linux_missing(root: &Path, arch: &str) -> Option<&'static str> {
         root.join("usr/local/lib64"),
         root.join("usr/local").join(&multiarch),
     ];
-    let mut absent = LINUX_LIBRARIES
+    let mut absent = LINUX_COMMON
         .iter()
-        .map(|&(name, _)| name)
-        .filter(|name| {
-            dirs.iter()
-                .all(|dir| matches!(dir.join(name).try_exists(), Ok(false)))
+        .map(|&(name, _)| LinuxLibrary::Common(name))
+        .chain(LinuxLibrary::gpu(backend))
+        .filter(|lib| {
+            let name = lib.name();
+            // WSL projects the host CUDA driver here. Treat it as possible
+            // even if its cache entry is stale. The engine still has to see it.
+            let missing = |dir: &Path| matches!(dir.join(name).try_exists(), Ok(false));
+            dirs.iter().all(|dir| missing(dir))
+                && (*lib != LinuxLibrary::Cuda || missing(&root.join("usr/lib/wsl/lib")))
         })
         .peekable();
     absent.peek()?;
@@ -72,7 +121,7 @@ fn linux_missing(root: &Path, arch: &str) -> Option<&'static str> {
     let mut data = vec![0; meta.len() as usize];
     File::open(path).ok()?.read_exact(&mut data).ok()?;
     let strings = cache_strings(&data)?;
-    absent.find(|name| !mentions(strings, name))
+    absent.find(|lib| !mentions(strings, lib.name()))
 }
 
 fn mentions(strings: &[u8], name: &str) -> bool {
@@ -115,7 +164,7 @@ impl Windows {
         let mut state = Self::probe(&m.arch, |file| {
             system.as_ref().is_some_and(|dir| dir.join(file).is_file())
         });
-        if m.arch == "x86_64" && super::bundled::preferred(state.missing_vc) {
+        if m.arch == "x86_64" && super::bundled::included() {
             state.bundled = Some(super::bundled::runtime());
         }
         state
@@ -136,12 +185,21 @@ impl Windows {
         if self.missing_vc && !s.bundled_cpu {
             return Some("vcRuntime");
         }
-        match s.backend.as_str() {
+        self.missing_graphics(&s.backend, s.gpu.as_ref(), m)
+    }
+
+    fn missing_graphics(
+        &self,
+        backend: &str,
+        name: Option<&String>,
+        m: &Machine,
+    ) -> Option<&'static str> {
+        match backend {
             "vulkan" if self.missing_vulkan => Some("vulkanDriver"),
             "cuda" if self.missing_cuda => {
                 let responsive = m.gpus.iter().any(|g| {
                     g.backend == "cuda"
-                        && Some(&g.name) == s.gpu.as_ref()
+                        && Some(&g.name) == name
                         && g.driver
                             .as_ref()
                             .is_some_and(|driver| !driver.trim().is_empty())
@@ -151,6 +209,23 @@ impl Windows {
             _ => None,
         }
     }
+}
+
+/// A positive finding can inform Auto before anyone has agreed to a
+/// download. A missing reading or an unknown library cache cannot.
+pub(super) fn graphics_issue(
+    machine: &Machine,
+    windows: &Windows,
+    linux: Option<LinuxLibrary>,
+) -> Option<&'static str> {
+    let chosen = super::adapter(machine)?;
+    if windows.missing_vc {
+        return windows.bundled.as_ref().map(|_| "vcRuntime");
+    }
+    if let Some(lib) = linux.filter(|lib| Some(*lib) == LinuxLibrary::gpu(&chosen.backend)) {
+        return Some(lib.name());
+    }
+    windows.missing_graphics(&chosen.backend, Some(&chosen.name), machine)
 }
 
 #[cfg(test)]
@@ -190,17 +265,66 @@ mod tests {
         for arch in ["x86_64", "aarch64"] {
             let lib = root.join(format!("usr/lib/{arch}-linux-gnu"));
             fs::create_dir_all(&lib).unwrap();
-            for &(name, _) in &LINUX_LIBRARIES[1..] {
+            for &(name, _) in &LINUX_COMMON[1..] {
                 fs::write(lib.join(name), b"").unwrap();
             }
-            assert_eq!(linux_missing(root, arch), Some("libgomp.so.1"));
+            for backend in ["cpu", "cuda", "vulkan"] {
+                assert_eq!(
+                    linux_missing(root, arch, backend),
+                    Some(LinuxLibrary::Common("libgomp.so.1"))
+                );
+            }
         }
-        assert_eq!(linux_missing(root, "other"), None);
+        assert_eq!(linux_missing(root, "other", "cuda"), None);
         assert_eq!(linux_package("libgomp.so.1"), Some("libgomp1"));
         assert_eq!(linux_package("memory"), None);
         fs::write(&path, cache(&["libc.so.6", "libgomp.so.1"])).unwrap();
-        assert_eq!(linux_missing(root, "x86_64"), None);
-        assert_eq!(linux_missing(root, "aarch64"), None);
+        assert_eq!(linux_missing(root, "x86_64", "cpu"), None);
+        assert_eq!(linux_missing(root, "aarch64", "cpu"), None);
+    }
+
+    #[test]
+    fn linux_checks_only_the_selected_plugin_and_accepts_private_and_wsl_drivers() {
+        assert_eq!(linux_package("libvulkan.so.1"), Some("libvulkan1"));
+        assert_eq!(linux_package("libcuda.so.1"), None);
+        for arch in ["x86_64", "aarch64"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let lib = root.join(format!("usr/lib/{arch}-linux-gnu"));
+            fs::create_dir_all(&lib).unwrap();
+            for &(name, _) in LINUX_COMMON {
+                fs::write(lib.join(name), b"").unwrap();
+            }
+            let check = |backend: &str| linux_missing(root, arch, backend);
+            assert_eq!(check("cuda"), None);
+            assert_eq!(check("vulkan"), None);
+
+            fs::create_dir(root.join("etc")).unwrap();
+            let path = root.join("etc/ld.so.cache");
+            fs::write(
+                &path,
+                cache(&["libc.so.6", "libvulkan.so.10", "libcuda.so"]),
+            )
+            .unwrap();
+            assert_eq!(check("cpu"), None);
+            assert_eq!(check("cuda"), Some(LinuxLibrary::Cuda));
+            assert_eq!(check("vulkan"), Some(LinuxLibrary::Vulkan));
+
+            fs::write(&path, cache(&["libc.so.6", "libcuda.so.1"])).unwrap();
+            assert_eq!(check("cuda"), None);
+            assert_eq!(check("vulkan"), Some(LinuxLibrary::Vulkan));
+            fs::write(&path, cache(&["libc.so.6", "libvulkan.so.1"])).unwrap();
+            assert_eq!(check("cuda"), Some(LinuxLibrary::Cuda));
+            assert_eq!(check("vulkan"), None);
+
+            fs::write(&path, cache(&["libc.so.6"])).unwrap();
+            let wsl = root.join("usr/lib/wsl/lib");
+            fs::create_dir_all(&wsl).unwrap();
+            fs::write(wsl.join("libcuda.so.1"), b"").unwrap();
+            fs::write(lib.join("libvulkan.so.1"), b"").unwrap();
+            assert_eq!(check("cuda"), None);
+            assert_eq!(check("vulkan"), None);
+        }
     }
 
     #[test]
@@ -210,12 +334,15 @@ mod tests {
         fs::create_dir(root.join("etc")).unwrap();
         fs::create_dir(root.join("lib64")).unwrap();
         fs::write(root.join("etc/ld.so.cache"), cache(&["libc.so.6"])).unwrap();
-        for &(name, package) in LINUX_LIBRARIES {
-            assert_eq!(linux_missing(root, "x86_64"), Some(name));
+        for &(name, package) in LINUX_COMMON {
+            assert_eq!(
+                linux_missing(root, "x86_64", "cpu"),
+                Some(LinuxLibrary::Common(name))
+            );
             assert_eq!(linux_package(name), Some(package));
             fs::write(root.join("lib64").join(name), b"").unwrap();
         }
-        assert_eq!(linux_missing(root, "x86_64"), None);
+        assert_eq!(linux_missing(root, "x86_64", "cpu"), None);
     }
 
     #[test]
@@ -224,7 +351,7 @@ mod tests {
         let root = tmp.path();
         let path = root.join("etc/ld.so.cache");
         fs::create_dir(root.join("etc")).unwrap();
-        assert_eq!(linux_missing(root, "x86_64"), None);
+        assert_eq!(linux_missing(root, "x86_64", "cuda"), None);
         let valid = cache(&["libc.so.6"]);
         for end in 0..valid.len() {
             assert_eq!(cache_strings(&valid[..end]), None);
@@ -243,7 +370,7 @@ mod tests {
             oversized,
         ] {
             fs::write(&path, data).unwrap();
-            assert_eq!(linux_missing(root, "x86_64"), None);
+            assert_eq!(linux_missing(root, "x86_64", "vulkan"), None);
         }
     }
 }

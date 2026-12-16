@@ -142,10 +142,10 @@ test('a failed study refresh keeps the previous choice out of the editor',async 
   assert.equal(await action('edit').count(),0)
   await capture('coding-study-loading-fixture')
   await page.evaluate(()=>window.rejectStudy('Cannot open saved tests.'))
-  await page.getByRole('heading',{name:'Could not check this computer'}).waitFor()
+  await page.getByRole('heading',{name:'Couldn’t check the coding study'}).waitFor()
   assert.equal(await action('edit').count(),0)
   await capture('coding-study-error-fixture')
-  await action('refresh').click()
+  await page.getByRole('button',{name:'Back to Home'}).click()
   await action('coding').click()
   await page.locator('.ranking').waitFor()
   assert.deepEqual(await calls(page,'reserve_edit'),[])
@@ -189,7 +189,8 @@ test('review remains available without local clients, admission or a current win
   c.advice.sameApps = false
   c.report.local.machine.apps = ['rendering']
   c.report.study.rows[2] = row('large',opencode,'++++-+++T-',45)
-  await check('tie','method',/don’t separate.*Open apps changed/s)
+  await check('tie','method',/tied on repairs and attempts solved.*same app groups.*Open apps changed/s)
+  assert.equal(await action('method').innerText(),'How it was tested')
   await action('home').click()
   delete c.report.local.machine.appsKnown
   await check('unrecorded-apps','method',/No reliable app reading for this study/)
@@ -411,7 +412,7 @@ test('review treats both versions as text and copies only the complete suggestio
   assert.equal(await page.evaluate(()=>window.copied),undefined)
   await copy.press('Enter')
   assert.equal(await page.evaluate(()=>window.copied),after)
-  await page.getByText(/Copied the complete function/).waitFor()
+  await page.getByText(/Copied the suggestion. Test it before using it/).waitFor()
   await capture('coding-copied-fixture')
   await page.evaluate(()=>{window.refuse=true})
   await action('theme').click()

@@ -1,6 +1,6 @@
 import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
-import { allowance, blocked, esc, number, rate, reason, time, transfer, writing } from './format.js'
+import { allowance, blocked, esc, graphicsBlocked, number, rate, reason, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
@@ -55,7 +55,7 @@ function purpose(h: Home) {
   </div>`
 }
 
-function evidence(h: Home, next: boolean, describedFailure?: string): string {
+function evidence(h: Home, next: boolean, describedRun?: string): string {
   const proof = checkedRun(h)
   const latest = h.setup.last
   const r = proof ?? latest
@@ -100,7 +100,7 @@ function evidence(h: Home, next: boolean, describedFailure?: string): string {
       <span><span>${stamp}</span><span><b>${pace}</b> · ${esc(finding)}</span></span>
       ${icon('next')}</button>`
   }
-  const described = r.id === describedFailure || (!isChat(level) && r.checkLevel === level &&
+  const described = r.id === describedRun || (!isChat(level) && r.checkLevel === level &&
     !h.noGoodChat && r.id === h.setup.checkRunId && (r.verdict?.grade === 'cooking' || r.verdict?.grade === 'simmering'))
   return `${detail}<button class="evidence" data-action="record" data-id="${esc(r.id)}">
     <span>
@@ -139,6 +139,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const warning = loadWarning(h)
   const modelConflict = s.blocked === 'modelCopy'
   const engineConflict = s.blocked === 'runtimeCopy'
+  const canSwitch = !h.machine.busy && (graphicsBlocked(s.blocked) || (s.blocked === 'vcRuntime' && s.graphicsIssue === 'vcRuntime'))
   const repair = h.choices.repairEngine && s.alternateEngine && s.runtimeBytes > 0
   const download = s.modelBytes + s.runtimeBytes > 0
   const engineOnly = !s.modelBytes && s.runtimeBytes > 0
@@ -193,14 +194,15 @@ export function recommendation(h: Home, repeat?:string): string {
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
     : modelConflict ? 'Check model files'
     : engineConflict ? 'Check local engine'
+    : canSwitch ? 'Can’t test on this GPU'
     : error ? 'Setup unavailable'
     : repair ? 'Review engine repair'
     : exhausted ? `Local ${job}`
     : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
-    : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
+    : (h.choices.layers === 0 || s.graphicsIssue) && !next ? `${job} on your processor` : h.choices.selected ? 'Your selection' : next ? `Next to test for ${job}` :
       !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
-  const scope = !chat && (repeat || s.failedChecks || tooSlow || checkSpeed || h.choices.selected || repair || error) ? ` · ${job}` : ''
+  const scope = !chat && !title.includes(job) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const failedHere = !error && !repair && !exhausted && !repeat && s.failedChecks && proof?.checks.some(c=>!c.passed)
     ? proof : undefined
@@ -223,6 +225,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : measuredChat || (next ? `${reason(h)} ${nextReason}` : reason(h)))
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
+    canSwitch ? ['processor','Check processor instead'] :
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
     ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']
@@ -243,6 +246,7 @@ export function recommendation(h: Home, repeat?:string): string {
         ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `<p>${fileCost}</p>` : ''}
         <div class="actions${canChat && !tested ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}</button>
+          ${canSwitch ? '<button class="link" data-action="refresh">Retry graphics</button>' : ''}
           ${!error && retest ? retest : exhausted ? `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : 'Test again'}</button>` : !tested && canChat && level !== 'tools' ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''}
           <button class="link" data-action="setup" aria-haspopup="dialog" aria-describedby="offer-file offer-precision">Setup details ${icon('next')}</button>
         </div>
@@ -256,7 +260,8 @@ export function recommendation(h: Home, repeat?:string): string {
   <section class="support">
     <div>
       ${purpose(h)}
-      ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,failedHere?.id)}
+      ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
+        failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}
       ${local ? existingCopy(local) : ''}
       ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}
     </div>
@@ -267,7 +272,8 @@ export function recommendation(h: Home, repeat?:string): string {
 function stageName(job: Status, xray: boolean, copy: boolean) {
   return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
-    file: 'Downloading the model', verify: copy ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
+    device: 'Checking the engine',
+    file: 'Downloading the model', verify: copy && job.fraction !== null ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',
@@ -278,21 +284,23 @@ export function working(h: Home, job: Status, kind: Job): string {
   const xray = kind === 'xray'
   const label = xray ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
   const stage = stageName(job,xray,!!h.setup.localCopyBytes)
-  const note = waitReason(job.stage)
+  const note = waitReason(job.stage,h.setup.layers)
   return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p><h1 class="stage">${stage}</h1>
     <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
     <p class="reason">${job.fraction === null ? note : progress(h,job)}</p>
     ${job.stage === 'saving' || job.stage === 'stopping' ? '' : '<button class="secondary" data-action="cancel">Cancel</button>'}</section>`
 }
 
-function waitReason(stage: Status['stage']): string {
+function waitReason(stage: Status['stage'], layers?: number): string {
   switch (stage) {
     case 'preflight': return 'Checking the space left by other apps before loading the model.'
     case 'runtime': return 'Checking the local engine and its files.'
-    case 'file': return 'The transfer can resume if the connection drops.'
+    case 'device': return layers ? 'Gauge checks that the engine can see the selected graphics card.'
+      : 'Gauge checks that the engine starts without loading the model.'
+    case 'file': return 'If the connection drops, Gauge will try to resume.'
     case 'verify': return 'Checking the file against its published fingerprint.'
     case 'load': return 'The engine is opening the model in memory.'
-    case 'prompt': case 'generate': return 'Graphics pause during timing to keep the measurement clean.'
+    case 'prompt': case 'generate': return 'Gauge pauses its animations while it times the reply.'
     case 'check': return 'The model is answering short questions on this computer.'
     case 'saving': return 'The model is unloaded. History keeps the results without the replies.'
     case 'stopping': return 'Waiting for the local engine to stop.'
@@ -341,6 +349,17 @@ export function wrongCopy(h: Home): string {
     <p role="status" class="folder-status"></p></section>`
 }
 
+export function graphicsFailure(h: Home, reason: string | null): string {
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
+    <h1>Can’t test on this GPU</h1>
+    <p class="reason" role="alert">${esc(reason || 'The engine couldn’t use the selected graphics card.')}</p>
+    <p class="note">Check the same model on your processor. Replies may be slower.</p>
+    <div class="actions">
+      <button class="primary" data-action="processor">Check processor instead</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div></section>`
+}
+
 export function wrongEngine(h: Home): string {
   if (h.setup.alternateEngine || h.choices.repairEngine) {
     return notice('Couldn’t verify the second copy', 'Gauge stopped before loading the model. Check the engine files in the Gauge data folder. Gauge won’t create a third copy.')
@@ -356,12 +375,13 @@ export function wrongEngine(h: Home): string {
 
 export function interrupted(h: Home, error: string): string {
   const saved = localReview(h)
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
+  const duration = estimate(h.setup,h.choices.level,h.machine,checkedRun(h)).short
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${testName(h.choices.level)}</p>
     <h1>Download stopped</h1>
     <p class="reason" role="alert">${esc(error)}</p>
-    <p class="note">Up to ${allowance(h.setup.modelBytes + h.setup.runtimeBytes)} to download. Gauge will check the file before testing.</p>
+    <p class="note">Up to ${allowance(h.setup.modelBytes + h.setup.runtimeBytes)} to download. ${esc(duration)} after download. Gauge checks the file before testing.</p>
     <div class="actions">
-      <button class="primary" data-action="test">Retry download</button>
+      <button class="primary" data-action="test">Retry download &amp; test</button>
       <button class="link" data-action="home">Back to Home</button>
     </div>
     ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files">Check for models on disk</button>'}</section>`
@@ -374,14 +394,14 @@ export function notice(title: string, message: string, retry = false) {
 
 export function chat(h: Home) {
   const level = h.choices.level
-  const hint = isChat(level) ? 'This model can read what you type here. It has no web or file access.' : ({
+  const hint = isChat(level) ? 'The model sees the messages you send. It can’t browse the web or open files.' : ({
     json: 'Paste a note and name the fields you want back as JSON. Check the values against your note.',
     math: 'Type a calculation here. Check important totals with a calculator.',
     recall: 'Paste a short list and ask for a specific record. This chat can’t open files.',
     tools: 'The test checked requests to use a tool. This chat can only return text. No tools are connected.',
   })[level]
   return `<section class="chat">
-    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Clears 10 min after opening or the last reply, even while typing.</p></div>
+    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Stop clears messages and drafts. They also clear 10 min after opening or the last reply, even while typing.</p></div>
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">${hint}</p></div>
     <p class="chat-status note" role="status" id="chat-status" hidden></p>

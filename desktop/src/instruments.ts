@@ -75,21 +75,25 @@ export class Part {
     this.stats = this.breakdown.querySelectorAll('dd')
   }
 
-  read(data: Reading, impulse?: number) {
+  read(data: Reading, impulse?: number, unavailable = false) {
     this.meter.update(data, impulse)
     const c = capacity(data)
     this.figure.dataset.over = String(!!c?.deficit)
     this.meter.limit(c?.deficit && c.usable != null && data.total ? c.usable/data.total : undefined)
     const preview = data.add !== undefined
     this.usable.hidden = !preview
-    this.usable.textContent = preview && c?.usable != null ? memorySize(c.usable)+' usable' : ''
+    this.usable.textContent = unavailable && c ? c.total+' total' :
+      preview && c?.usable != null ? memorySize(c.usable)+' usable' : ''
     if (!c) this.amount.textContent = 'Usage unknown'
     else {
       const used = document.createElement('span')
       used.textContent = c.amount
-      this.amount.replaceChildren(used, preview ? ' GiB needed' : ' / ' + c.total)
+      const label = data.add === 0 ? ' GiB in use' : c.deficit ? ' GiB needed' : ' GiB combined'
+      this.amount.replaceChildren(used, preview ? label : ' / ' + c.total)
     }
-    this.available.textContent = c?.detail ?? (data.free != null ? memorySize(data.free)+' free' : '')
+    const free = data.free != null ? memorySize(data.free)+' free' : 'Free space unknown'
+    this.available.textContent = unavailable && data.free != null ? free+' at check'
+      : c?.detail ?? (data.free != null ? free : '')
     this.breakdown.hidden = !c || data.add === undefined
     const residual = c?.residual || 0
     this.explain.hidden = !!c && (data.add !== undefined || residual === 0)
@@ -120,7 +124,8 @@ export class Part {
   }
 }
 
-export function telemetry(target = false) {
+export function telemetry(target = false, simulated = false) {
+  const reading = simulated ? 'Simulated' : 'Driver reading'
   return `<div class="telemetry" hidden>
     <p class="no-telemetry">GPU activity, temperature, fan and power readings are unavailable.</p>
     <div class="signal">
@@ -131,8 +136,8 @@ export function telemetry(target = false) {
       </svg>
     </div>
     <div><span>Temperature</span><strong id="heat"></strong><small id="threshold"></small></div>
-    <div><span>${target ? 'Fan target' : 'Fan speed'}</span><strong id="fan"></strong><small>${target ? 'Driver request' : 'Driver reading'}</small></div>
-    <div><span>GPU power</span><strong id="watts"></strong><small>Driver reading</small></div>
+    <div><span>${target ? 'Fan target' : 'Fan speed'}</span><strong id="fan"></strong><small>${target && !simulated ? 'Driver request' : reading}</small></div>
+    <div><span>GPU power</span><strong id="watts"></strong><small>${reading}</small></div>
   </div>`
 }
 
@@ -168,7 +173,7 @@ export class Signal {
     write('fan', last.fan, '%')
     write('watts', last.watts, ' W')
     this.element.dataset.history = String(rows.some(r => r.utilization !== null && r.ms < last.ms))
-    this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage sensor'
+    this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage reading'
       : this.firstReading
     let path = '', previous: number | null = null
     const span = Math.max(1000, last.ms-rows[0]!.ms)

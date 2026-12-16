@@ -1,4 +1,4 @@
-import { esc, findGpu, memorySize, number, rate, size, time } from './format.js'
+import { esc, findGpu, graphicsBlocked, memorySize, number, rate, size, time } from './format.js'
 import { icon } from './icons.js'
 import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
@@ -25,18 +25,18 @@ function why(data: Index, f: Filters) {
   const {level} = data.choices
   switch (f.view) {
     case 'personal': {
-      if (f.job === 'code') return 'Best measured pair for repairs you’ll review. Check every change.'
-      if (isChat(level)) return `Files that fit and passed at least your ${tests[level].title} chat checks here.`
       const matches = data.rows.filter(r=>eligible(data,r,f.job,false))
       if (!matches.length) return ''
+      if (f.job === 'code') return 'Best measured pair for repairs you’ll review. Check every change.'
+      if (isChat(level)) return `Files that fit and passed at least your ${tests[level].title} chat checks here.`
       if (matches.every(r=>r.focused?.checkLevel === level)) return 'These files fit and passed all three questions here.'
       if (matches.some(r=>r.focused?.checkLevel === level)) return 'Files that fit and passed all three questions come first. Chat results cover one question each.'
       return 'These files fit and passed one question in chat. Choose a file to test all three on Home.'
     }
     case 'top': {
-      if (f.job === 'code') return 'Files with a passing attempt. Their best tools rank by repairs solved every round.'
       const matches = data.rows.filter(r=>eligible(data,r,f.job,true))
       if (!matches.length) return ''
+      if (f.job === 'code') return 'Files with a passing attempt. Their best tools rank by repairs solved every round.'
       const unchecked = matches.some(r => {
         const a = trialFor(r,level)
         return a && appStatus(data,a) === 'unreported'
@@ -128,6 +128,7 @@ function budget(row: Entry, data: Index) {
     const issue = s.blocked==='disk' ? 'Low disk space' :
       s.blocked==='modelCopy' ? 'Check model files' :
       s.blocked==='runtimeCopy' ? 'Check engine' :
+      graphicsBlocked(s.blocked) ? 'Check processor' :
       ['memory','gpu'].includes(s.blocked) && free!=null && need+reserve>free ?
         `${memorySize(need+reserve-free)} short · ${pool}` : 'Unavailable'
     return `<span class="capacity obstacle">${esc(issue)}</span>`
@@ -178,7 +179,8 @@ function empty(data: Index, f: Filters) {
   const none = (title: string, message: string, label = showAll, action = 'all') =>
     `<div class="catalog-empty"><h2>${esc(title)}</h2><p>${esc(message)}</p>
       <button class="secondary" data-index="${action}">${label}</button></div>`
-  if (f.search.trim()) return none('No matches in this list','Try a shorter name or search the full list.','Clear search','clear')
+  if (f.search.trim()) return none('No matches in this list', f.section === 'models'
+    ? 'Try part of a model name or a file type like Q4_K_M.' : 'Try part of the name or repository.', 'Clear search','clear')
   if (f.view === 'hot') {
     const {through,since} = data.trends
     if (!since) return none('Waiting for two readings', through

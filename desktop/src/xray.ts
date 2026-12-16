@@ -209,7 +209,7 @@ export class Xray {
     this.get('.xr-scale').innerHTML = `<span>1</span><span>${scale}</span><span>${number(graph.nodes.length)}</span>`
     this.get('.xr-omitted').textContent = (['prefill','decode'] as const)
       .filter(p => this.data[p].omitted)
-      .map(p => `${title(p)} recording ended early. ${number(this.data[p].omitted)} operations omitted.`).join(' ')
+      .map(p => `${title(p)} recording ended early. ${number(this.data[p].omitted)} ${this.data[p].omitted === 1 ? 'operation' : 'operations'} omitted.`).join(' ')
     this.select(Math.min(this.index, graph.nodes.length-1))
   }
 

@@ -2,7 +2,7 @@
 //! as Home. Returning to Home always requests a new quote.
 use super::{
     Catalog, Choices, History, Library, Machine, Run, Setup, candidates, evidence, prerequisites,
-    proposals,
+    quotes,
 };
 use crate::index::{self, Cache, Directory, Families, Trends};
 use crate::verdict::Verdict;
@@ -164,7 +164,7 @@ pub fn explore(
     let catalog = source.reviewed.catalog;
     let library = Library::scan(root, &db.links()?, &catalog);
     let machine = gauge_sensors::preflight(root);
-    let plans = proposals(
+    let plans = quotes(
         &machine,
         &catalog,
         &library,

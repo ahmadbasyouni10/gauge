@@ -11,7 +11,7 @@ mod stream;
 use anyhow::{Result, anyhow, ensure};
 use http::Endpoint;
 use launch::Diagnostics;
-pub use launch::select_device;
+pub use launch::{GraphicsUnavailable, probe_device, select_device};
 use process::{Deadline, Owned};
 use serde_json::Value;
 use std::{

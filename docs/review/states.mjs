@@ -140,8 +140,8 @@ export const screens = [
   {
     name: 'Download and verification',
     job: 'Fetch only the approved files and verify them before loading.',
-    source: 'The accepted offer, bytes on disk and progress from the local worker.',
-    freshness: 'Progress belongs to this launch. A retry checks the file again.',
+    source: 'The accepted offer, engine device list, bytes on disk and progress from the local worker.',
+    freshness: 'Progress belongs to this launch. The worker checks pending files and memory again after engine setup.',
     states: {
       first: { shared: 'first-run', note: 'The first offer shows the cost before any download.' },
       loading: { shot: 'test-downloading-fixture', note: 'The worker reports a model transfer in progress.' },

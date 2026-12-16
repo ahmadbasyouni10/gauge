@@ -135,7 +135,7 @@ export function manual(excerpt, example) {
     },
     {
       id: 'files', label: 'Verification', title: 'Read every byte back',
-      what: 'Gauge checks free space, can resume a partial transfer and verifies the full file on disk before accepting it.',
+      what: 'Gauge verifies complete files first. Before moving weights it asks the selected engine which devices it can use and checks memory and free disk space again. A resumed download still needs a full fingerprint.',
       why: 'SHA-256 is a fingerprint of the exact bytes. The catalog pins a fingerprint for every part and the runtime has separate release checks.',
       reject: 'Checking only the last chunk could accept an old corrupt prefix. A successful network response alone proves very little.',
       snippet: excerpt('native/acquire/src/download.rs', 'let actual = hash(&mut file', 5),
@@ -241,6 +241,7 @@ export function manual(excerpt, example) {
       deeper: {label: 'Why disk and download costs can differ', sections:[
         {text: 'A partial download already uses some disk space. The publisher may ignore a resume request and send the entire file. The download limit stays high while the extra disk allowance shrinks.', snippet: excerpt(plan, 'setup.resumable_bytes =', 'check_disk(&mut setup')},
         {text: 'Gauge compares the approved sources and engine download size. Even if the same filename exists on a different host, a changed URL needs another review.',snippet:excerpt(session, 's.local_copy_bytes <= self.local_copy_bytes', 's.runtime_bytes <= self.runtime_bytes')},
+        {text: 'A card can report its temperature even if the engine lacks its driver. If Gauge already knows that, Auto compares processor options from the start. It never rewrites a manual split.',snippet:excerpt(plan,'let issue = prerequisites::graphics_issue(', 'setup.graphics_issue = issue;')},
         {text: 'If a failed setup still fits and needs no download, Home can offer a review beside the next candidate. The planner checks the model and engine are both present and uses the failure for the selected job.',snippet:excerpt(plan,'let file = others','proofs.remove(&file.model.id)')},
         {text: 'Clicking Review asks for a fresh quote. The window compares the ordered file hashes again. If a copy has gone missing, review stops here and no test starts.',snippet:excerpt(app,'if (expected && !matchesFile', 'showOffer(h,!restoreFocus')}
       ]}
@@ -266,8 +267,8 @@ export function manual(excerpt, example) {
       note: 'For a missing file the download path takes over. It verifies even a resumed transfer from the first byte.',
       deeper: {label: 'See the download path', sections: [
         {text: system[5].what, snippet: system[5].snippet},
-        {text: 'A model can span several files. If the last one already on disk has the wrong contents, finding that before fetching the first can save a large transfer. Gauge checks every complete part first.', snippet: excerpt(session, 'if check_file_in(&lib.root', 'for (asset, path) in missing')},
-        {text: 'A file can change while the second part downloads. Windows holds the files open against other writers. Unix checks the recorded file metadata again before launch. The last check cannot prevent later writes.', snippet: excerpt('native/src/library/staging.rs', 'pub(crate) fn recheck(', 'Ok(())')}
+        {text: 'A model can span several files. If the last one already on disk has the wrong contents, finding that before fetching the first can save a large transfer. Gauge checks every complete part first. It checks pending parts again after engine setup in case another process finished one.', snippet: excerpt(session, 'let transfer = check_parts()', 'verified.recheck(cancel)?;')},
+        {text: 'A file can change while the engine installs or another part downloads. Windows holds the verified files open against other writers. Gauge compares the recorded file metadata before each missing part and again before launch. The last check cannot prevent later writes on Unix.', snippet: excerpt('native/src/library/staging.rs', 'impl VerifiedParts {', 'Ok(())')}
       ]}
     },
     {
@@ -275,10 +276,13 @@ export function manual(excerpt, example) {
       what: 'The runtime is a release of llama.cpp for a particular operating system, processor architecture and compute backend. The model is data.',
       why: 'The release check covers the expected set of files and their contents. A familiar executable name is insufficient.',
       snippet: excerpt('native/acquire/src/runtime.rs', 'let mut contents = Sha256::new()', 9),
-      note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle.',
-      deeper: {label: 'A damaged engine folder or missing Windows support', sections: [
+      note: 'Gauge hashes each file and compares a digest of the ordered hashes against the pinned bundle. A separate Windows build ships one processor executable and checks its fingerprint directly.',
+      deeper: {label: 'What if the engine cannot use the card?', sections: [
+        {text: 'For a download or a local copy, first launch the verified engine without weights. Ask for its device list. A missing or ambiguous GPU stops this transfer. The device check does not tell us whether the model fits or answers correctly.',snippet:excerpt(session,'let checked_engine = |transfer:', 'before_transfer()?;')},
+        {text: 'The engine might have taken minutes to install. Check the exact split, free memory, other apps, disk and remaining parts again. If approval is stale, stop and show the reason.',snippet:excerpt(session,'self.check_fit(machine, s)?;', 'more disk space than before')},
+        {text: 'A GPU failure can lead to a new quote for the same file on the processor. Reviewing that offer cannot start the test. Moving between Live and the preview preserves a manual choice even if the card disappears.',snippet:excerpt('desktop/src/machine.ts','function lostPlacement(', 3)},
         {text: 'If the existing engine cannot be used, Review repair quotes one separate location. The command can ask for that location, but it cannot choose a path. No file moves or transfers while reviewing the quote. A later click checks the quote again.', snippet: excerpt('native/acquire/src/runtime.rs', 'if matches!(spare.installed(bundle)', 'let (plan, local) = resolve(', -1)},
-        {text: 'Windows x64 builds can carry a CPU server compiled from the same source revision. That executable has its own identity. The app presents this choice before a download. It will never silently move an accepted GPU test onto the CPU.', snippet: excerpt('native/src/plan/bundled.rs', 'pub(super) fn runtime()', 10)},
+        {text: 'A fresh Windows x64 processor choice can use the engine in the installer. A verified CPU engine already on disk can keep its own results. The two executables have separate identities.', snippet: excerpt('native/src/plan/bundled.rs', 'pub(super) fn runtime()', 10)},
         {text: 'The installer carries an exact file in a dedicated folder. Gauge checks this file against a SHA-256 compiled into the program. The engine needs no separate Visual C++ installation.', snippet: excerpt('native/src/plan/bundled.rs','let pin = PIN.context(', 'verify(dir, pin, cancel)')}
       ]}
     },
@@ -286,8 +290,11 @@ export function manual(excerpt, example) {
       id: 'sensors', title: 'Check memory again before loading',
       what: 'After checking a large file the first snapshot can be stale. Gauge repeats the busy check and estimates placement again for the same layer count.',
       why: 'A game launched during verification could have claimed the memory reserved for the test.',
-      snippet: excerpt(session, 'let m = gauge_sensors::preflight(root)', 'check.blocked.is_none()'),
-      note: 'A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes.'
+      snippet: excerpt(session, 'let m = gauge_sensors::preflight(root)', 'offer.check_fit(&m, &h.setup)?;'),
+      note: 'A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes.',
+      deeper: {label: 'Which placement is checked?', sections: [
+        {text: 'Use the approved layer count even when a new Auto choice might be faster. Check the selected driver, file, split and processor thread count.',snippet:excerpt(session,'fn check_fit(', 'check.threads == self.threads,')}
+      ]}
     },
     {
       id: 'sensors', title: 'Start a separate recording clock',

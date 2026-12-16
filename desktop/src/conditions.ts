@@ -1,5 +1,5 @@
 import { api } from './bridge.js'
-import { blocked, device, duration, esc, findGpu, memorySize, number, rate, time } from './format.js'
+import { blocked, device, duration, esc, findGpu, graphicsBlocked, memorySize, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
 import { changes, tests } from './prediction.js'
@@ -65,7 +65,7 @@ function finding(a: Reading, b: Reading) {
   if (extra < .1) return 'The estimates for 500 tokens differ by less than 0.1 s.'
   const difference = seconds(b) > seconds(a) ? 'longer' : 'less'
   const wait = extra < 90 ? `${number(extra)} s` : `${number(extra/60)} min`
-  return `With more apps open, a 500-token reply would take about ${wait} ${difference}.`
+  return `With more app groups open, a 500-token reply would take about ${wait} ${difference}.`
 }
 
 function pair(p: Extract<Comparison,{kind:'pair'}>, run: Run) {
@@ -184,7 +184,9 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
     const {setup:s,machine:m}=next
     const device = s.gpu ? findGpu(m,s) : undefined
     const reason=blocked(next)
-    if (reason && ['gpuUnknown','cudaDriver','vulkanDriver'].includes(s.blocked ?? '')) unavailable(reason,true)
+    const pause = !!reason || !m.appsKnown || m.unavailable || m.apps.includes('inference')
+    dialog.querySelectorAll<HTMLElement>('[data-repeat-hint]').forEach(el=>el.hidden=pause)
+    if (reason && graphicsBlocked(s.blocked)) unavailable(reason,true)
     else if (reason) message.textContent=reason
     else if (!m.appsKnown || m.unavailable) message.textContent='Gauge can’t check open apps right now.'
     else if (m.apps.includes('inference')) message.textContent='Another AI runtime is open. Wait for it to finish.'
@@ -195,7 +197,7 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
     } else if (sameGroups(m.apps,r.apps)) {
       message.textContent=`Still the same app groups. Open or close one kind of app and check again.`
     } else if (!subset(m.apps,r.apps) && !subset(r.apps,m.apps)) {
-      message.textContent=`${names(m.apps)} now. Only add groups or remove them in one step.`
+      message.textContent=`${names(m.apps)} now. Keep the earlier groups open and add one, or close one without adding another.`
     } else return {...next,repeatOf:r.id}
   } catch {
     if (current()) message.textContent='Couldn’t check the setup again. Reopen Home to check the available models.'
