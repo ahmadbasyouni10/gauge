@@ -198,9 +198,18 @@ function empty(data: Index, f: Filters) {
     none(title,message,`<div class="actions">${findModels('primary')}${showAll}</div>`)
   if (f.search.trim()) {
     const clear = button('Clear search','clear')
+    if (f.view !== 'all') {
+      const files = f.section === 'models'
+      const all = {...f,view:'all'} as const
+      const count = (files ? list(data,all) : toolList(data,all)).length
+      if (count) {
+        const kind = files ? 'files' : sections[f.section].toLowerCase()
+        const heading = `${number(count)} ${count===1?'match':'matches'} in All ${kind}`
+        const note = files ? 'Keep this search and compare memory and download sizes.' : `Keep this search and see ${kind} outside Hot.`
+        return none(heading,note,button('Show matching '+kind,'all'))
+      }
+    }
     if (f.section !== 'models') return none('No matches in this list','Try part of the name or repository.',clear)
-    if (f.view !== 'all' && list(data,{...f,view:'all'}).length)
-      return none('No matches in this list','Switch to All files to see matches for this search.',clear)
     return none('No matches in this list','Try a shorter name or a file type like Q4_K_M. Your search stays here until you send it.',
       `<div class="actions">
         <button class="secondary" data-index="find-terms" aria-haspopup="dialog">Review Hugging Face search</button>

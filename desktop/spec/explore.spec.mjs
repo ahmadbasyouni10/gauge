@@ -73,6 +73,41 @@ async function visit(t,index = indexFixture(),options = {}) {
   return {...ui,button,calls,dialog:page.getByRole('dialog')}
 }
 
+test('a search outside Top keeps its words when opening the matching files',async t=>{
+  const {page,button,calls,capture} = await visit(t,indexFixture(),{manualClock:true})
+  await page.setViewportSize({width:320,height:640})
+  const field=page.getByRole('searchbox')
+  for (const [query,count] of [['Qwen3.5 9B',3],['9B Q5_K_M',1]]) {
+    await button('view','top').press('Enter')
+    await field.fill(query)
+    await page.clock.runFor(350)
+    const note=count===1?'1 match in All files':'3 matches in All files'
+    assert.equal(await page.locator('[data-search-status]').textContent(),note+'.')
+    assert.equal(await page.locator('.catalog-empty h2').innerText(),note)
+    const reveal=page.getByRole('button',{name:'Show matching files'})
+    await reveal.focus()
+    if(count===3) await capture('explore-matches-elsewhere')
+    await page.keyboard.press('Enter')
+    assert.equal(await field.inputValue(),query)
+    assert.equal(await button('model').count(),count)
+    assert(await button('view','all').evaluate(b=>b===document.activeElement && b.getAttribute('aria-pressed')==='true'))
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320)
+  }
+  assert.equal((await calls('browse')).length,1)
+  for(const name of ['reserve_refresh','discover','open_source','start']) assert.deepEqual(await calls(name),[])
+})
+
+test('a search for a harness outside Hot opens its own list without a lookup',async t=>{
+  const {page,button,calls} = await visit(t)
+  await button('section','harness').click()
+  await button('view','hot').click()
+  await page.getByRole('searchbox').fill('Aider')
+  await page.getByRole('button',{name:'Show matching harnesses'}).press('Enter')
+  assert.equal(await page.getByRole('searchbox').inputValue(),'Aider')
+  assert(await button('tool','aider').isVisible())
+  assert.deepEqual(await calls('discover'),[])
+})
+
 test('first visit stays offline, keeps speed history and distinguishes missing evidence from no fit',async t=>{
   const {page,button,calls,capture} = await visit(t)
   const models = page.locator('.catalog-row')

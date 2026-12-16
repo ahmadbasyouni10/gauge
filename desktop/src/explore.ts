@@ -197,7 +197,9 @@ export class Explorer {
     this.searchTimer = window.setTimeout(()=>{
       if (document.activeElement !== field) return status.replaceChildren()
       const count = this.root.querySelectorAll('.catalog-results .catalog-row').length
-      const text = count ? `${count} ${count===1?'match':'matches'} in this list.` : 'No matches in this list.'
+      const alternative = this.root.querySelector('.catalog-empty:has([data-index="all"]) h2')
+      const text = count ? `${count} ${count===1?'match':'matches'} in this list.` :
+        alternative && field.value.trim() ? alternative.textContent+'.' : 'No matches in this list.'
       if (status.textContent !== text) status.textContent = text
     },250)
     if (this.day!==Math.floor(Date.now()/days)) {
@@ -332,7 +334,7 @@ export class Explorer {
         if (this.sheet.open) this.sheet.close()
         this.compare()
         return
-      case 'all': f.view = 'all'; f.search = ''; break
+      case 'all': f.view = 'all'; break
       case 'clear': f.search = ''; this.render('input[type="search"]'); return
       default: return
     }
