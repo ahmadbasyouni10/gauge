@@ -86,6 +86,9 @@ struct Gguf {
     total: serde_json::Value,
     #[serde(default)]
     context_length: serde_json::Value,
+    // The three hints must be named. Ignore other fields such as chat templates.
+    #[serde(flatten)]
+    _other: BTreeMap<String, serde::de::IgnoredAny>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -568,6 +571,10 @@ pub(super) fn observe(
     ensure!(
         body.len() <= 2 * 1024 * 1024,
         "Model metadata exceeded the size limit."
+    );
+    ensure!(
+        body.trim_start().starts_with('{'),
+        "Unrecognized model metadata."
     );
     let data: Response = serde_json::from_str(body).context("Unrecognized model metadata.")?;
     ensure!(

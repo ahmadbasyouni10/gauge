@@ -82,10 +82,10 @@ gauge discover --release opencode --online")]
         #[arg(long, value_name = "PUBLISHER/REPO", conflicts_with = "release")]
         files: Option<String>,
         /// Look up a specific commit from the reviewed file index.
-        #[arg(long, value_name = "SHA", requires = "files")]
+        #[arg(long, value_name = "SHA", requires = "files", conflicts_with_all = ["recent","search","release"])]
         revision: Option<String>,
         /// Also check the original model on Hugging Face for a CPU estimate (128 KiB extra).
-        #[arg(long, requires_all = ["files", "online"], conflicts_with = "revision")]
+        #[arg(long, requires_all = ["files", "online"], conflicts_with_all = ["recent","search","release","revision"])]
         memory: bool,
         /// Look up the latest GitHub release for a reviewed tool ID.
         #[arg(long, value_name = "TOOL")]
@@ -748,8 +748,15 @@ mod tests {
             "--files owner/project --memory",
             "--files owner/project --revision sha --memory --online",
             "--search qwen --memory --online",
+            "--recent --memory --online",
+            "--release opencode --memory --online",
+            "--release opencode --revision sha --online",
+            "--search qwen --revision sha --online",
         ] {
-            assert!(parse(&format!("gauge discover {invalid}")).is_err());
+            assert!(
+                parse(&format!("gauge discover {invalid}")).is_err(),
+                "{invalid}"
+            );
         }
         assert!(parse("gauge discover --search qwen").is_err());
         assert!(parse("gauge discover --search qwen --online").is_ok());
