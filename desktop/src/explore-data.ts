@@ -28,6 +28,7 @@ export interface Tool {
 }
 export interface Entry {
   setup: Setup
+  publisherCheckedAt?: number
   answer: Run | null
   focused?: Run
   ruledOut: boolean

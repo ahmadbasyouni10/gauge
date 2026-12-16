@@ -48,6 +48,11 @@ export class Publisher {
       const next = current.query.kind===query.kind && (query.kind!=='search' ||
         current.query.kind==='search' && current.query.text===query.text) ? current : {data:current.data,query}
       this.page = next
+      // A cleared search returns to the public feed. Recover its own
+      // dated copy on failure, never the preceding query's search hits.
+      if (query.kind==='trending' && !this.page.local && !this.page.report) {
+        this.page.local = api.discover(query).catch(()=>null)
+      }
       void this.fetch(next)
     },{signal})
     dialog.addEventListener('input',event=>{
@@ -191,6 +196,7 @@ export class Publisher {
     const active = ()=>this.active(page) && this.request===req
     const focused = this.dialog.querySelector<HTMLElement>('.publisher-head :focus')
     const restore = focused ?? this.dialog.querySelector<HTMLElement>('.publisher-head button')
+    this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = ''
     this.show(page,page.report)
     this.busy(true)
     this.note(page.query.kind==='release' ? 'Checking GitHub…' : 'Checking Hugging Face…')

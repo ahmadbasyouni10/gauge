@@ -26,7 +26,7 @@ mod projects;
 mod retained;
 use cache::Cache;
 use projects::{Project, Release};
-pub(crate) use retained::{remember, verified};
+pub(crate) use retained::{for_comparison, remember, verified};
 
 #[derive(Deserialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]

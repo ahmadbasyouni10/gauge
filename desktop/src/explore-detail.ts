@@ -179,7 +179,8 @@ export function fileSheet(data: Index, row: Entry) {
     <p>${esc(family.tools)}</p><p>${esc(family.caveat)}</p>
     <p>Gauge tests text with llama.cpp. Its tool check requests a lookup without executing it.</p>
     <h3>Who made this?</h3>
-    ${rows([['Original',m.source],['GGUF files',m.repo],['File index',day(data.catalogDate)],
+    ${rows([['Original',m.source],['GGUF files',m.repo],
+      row.publisherCheckedAt ? ['Publisher checked',time(row.publisherCheckedAt)] : ['File index',day(data.catalogDate)],
       ['License',family.license], ...(family.released ? [['Released',day(family.released)] as [string,string]] : [])])}
     <p>${esc(family.terms)}</p>
     <details><summary>File names and SHA-256</summary>

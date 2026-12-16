@@ -19,6 +19,14 @@ async function visit(t, options={}) {
     setup.installed=setup.model.id===options.disk
     setup.modelBytes=setup.installed?0:setup.model.files.reduce((n,f)=>n+f.bytes,0)
   }
+  if (options.added) {
+    const row=structuredClone(index.rows.find(r=>r.setup.model.id==='q35-08'))
+    const file=sample.tiny.data.value.files[1]
+    Object.assign(row.setup.model,file,{id})
+    row.publisherCheckedAt=sample.tiny.checkedAt
+    Object.assign(row.setup,{installed:true,modelBytes:0})
+    index.rows.push(row)
+  }
   const app = await open(browser,{index})
   t.after(app.close)
   const {page,action}=app
@@ -138,6 +146,46 @@ test('an index ID alone cannot transfer the on-disk label to a changed path',asy
   assert.match(await item.innerText(),/Listed only/)
   assert.equal(await item.locator('[data-publish=choose]').count(),0)
   assert.match(await dialog.innerText(),/4 versions · 2 to check/)
+})
+
+test('a verified personal precision is on disk in both lists without joining the reviewed index',async t=>{
+  const {page,dialog,find,input,online}=await visit(t,{added:true,saved:true})
+  const row=page.locator(`[data-index=model][data-id="${id}"]`)
+  assert.match(await page.locator('.catalog-summary').innerText(),/19 indexed \+ 1 added here/)
+  assert.match(await row.innerText(),/Q4_K_S[\s\S]*On disk/)
+  await row.click()
+  assert.match(await dialog.innerText(),/Publisher checked/)
+  assert.doesNotMatch(await dialog.innerText(),/File index/)
+  await page.keyboard.press('Escape')
+  await find.click()
+  await input.fill(tiny)
+  await input.press('Enter')
+  const first=dialog.locator('.publisher-item').first()
+  await first.locator('summary').first().click()
+  assert.match(await first.innerText(),/Q4_K_S\s+On disk/)
+  assert.deepEqual(await online(),[{kind:'files',repo:tiny}])
+  assert.equal(await first.locator('[data-publish=choose]').getAttribute('data-row'),'1')
+})
+
+test('a cleared search can recover its own saved trending feed when offline',async t=>{
+  const {page,dialog,find,input,online,calls}=await visit(t,{saved:true,old:true})
+  await find.click()
+  await dialog.locator('.publisher-list').waitFor()
+  const date=await dialog.locator('.publisher-date').innerText()
+  await input.fill('Qwen')
+  await input.press('Enter')
+  await dialog.getByText('Results for “Qwen”').waitFor()
+  assert.match(await dialog.locator('[data-outcome]').innerText(),/repositories/)
+  await page.evaluate(()=>window.scenario.fail='Could not reach Hugging Face.')
+  await input.fill('')
+  await input.press('Enter')
+  await dialog.getByText(/Could not reach/).waitFor()
+  assert.equal(await dialog.locator('.publisher-date').innerText(),date)
+  assert.match(await dialog.innerText(),/Trending on Hugging Face/)
+  assert.doesNotMatch(await dialog.innerText(),/Results for/)
+  assert.equal(await dialog.locator('[data-outcome]').textContent(),'')
+  assert.deepEqual(await online(),[{kind:'search',text:'Qwen'},{kind:'trending'}])
+  assert.deepEqual((await calls()).filter(c=>c.name==='discover'&&!c.args.refreshId).map(c=>c.args.query.kind),['trending','trending'])
 })
 
 test('local typing stays private and a new precision needs a fresh quote before any transfer',async t=>{

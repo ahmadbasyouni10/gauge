@@ -62,8 +62,8 @@ function list(projects: Project[], query: Lookup, data: Index) {
     }).join('')}</div>`
 }
 
-function reviewedCopy(data: Index, repo: string, item: FileSet, choice: Choice) {
-  if (choice.kind !== 'indexed') return
+function knownCopy(data: Index, repo: string, item: FileSet, choice: Choice) {
+  if (choice.kind === 'listed') return
   return data.rows.find(({setup:{model}})=> model.id===choice.id && model.repo===repo &&
     model.quant===item.quant && model.files.length===item.files.length && item.files.every((part,i)=>{
       const pin=model.files[i]!
@@ -71,14 +71,14 @@ function reviewedCopy(data: Index, repo: string, item: FileSet, choice: Choice) 
     }))
 }
 
-function fileItem(item: FileSet, index: number, choice: Choice, reviewed: Entry|undefined, allListed:boolean, sameLabel:boolean) {
-  const label = reviewed ? reviewed.setup.installed ? 'On disk' : 'Reviewed'
+function fileItem(item: FileSet, index: number, choice: Choice, known: Entry|undefined, allListed:boolean, sameLabel:boolean) {
+  const label = known ? known.setup.installed ? 'On disk' : known.publisherCheckedAt ? 'Added here' : 'Reviewed'
     : choice.kind==='additional' ? 'Check fit' : 'Listed only'
   const note = choice.kind === 'additional'
     ? 'Gauge knows the layout of this version. Home will estimate the memory it needs before you decide whether to test it.'
-    : reviewed ? 'The file fingerprints match the reviewed copy. Check the current memory estimate on Home.'
+    : known ? 'The file fingerprints match the reviewed copy. Check the current memory estimate on Home.'
     : 'Gauge doesn’t have a verified layout for this file. Its size alone can’t tell you if it fits.'
-  const choose = choice.kind==='additional' || reviewed
+  const choose = choice.kind==='additional' || known
   const parts = item.files.map(f=>`<p class="hash">${esc(f.source)}<br>${number(f.bytes)} bytes<br>${esc(f.sha256)}</p>`).join('')
   return `<details class="publisher-item" name="precision">
     <summary><span>${esc(item.quant)}<small>${sameLabel?esc(item.files[0]!.source)+' · ':''}${label}</small></span><span>${fileSize(bytes(item))}</span>${icon('next')}</summary>
@@ -92,11 +92,11 @@ function files(listing: Listing, report: Publication, data: Index) {
   const {choices=[]} = report
   const ordered = listing.files.map((file,index)=>{
     const choice = choices[index]??{kind:'listed'} as const
-    const reviewed = reviewedCopy(data,listing.repo,file,choice)
-    const order = reviewed ? reviewed.setup.installed ? 0 : 1 : choice.kind==='additional' ? 2 : 3
-    return {file,index,choice,reviewed,order}
+    const known = knownCopy(data,listing.repo,file,choice)
+    const order = known ? known.setup.installed ? 0 : 1 : choice.kind==='additional' ? 2 : 3
+    return {file,index,choice,known,order}
   }).sort((a,b)=>a.order-b.order || bytes(a.file)-bytes(b.file))
-  const count = ordered.filter(f=>f.reviewed || f.choice.kind==='additional').length
+  const count = ordered.filter(f=>f.known || f.choice.kind==='additional').length
   const known = data.rows.find(r=>r.setup.model.repo===listing.repo)
   return `${!ordered.length ? `<p>No complete file sets could be confirmed from this listing. Some split files need a separate check.</p>
       ${known?`<button class="link" data-index="model" data-id="${esc(known.setup.model.id)}">See the version in Gauge ${icon('next')}</button>`:''}` :
@@ -107,7 +107,7 @@ function files(listing: Listing, report: Publication, data: Index) {
     <details><summary>Publisher details</summary>
       ${rows([['Updated',day(listing.updated)],['Original',listing.source??'Unconfirmed'],
         ['License',listing.license??'Unconfirmed'],['Revision',listing.revision]])}</details>
-    <div class="publisher-files">${ordered.map(({file,index,choice,reviewed})=>fileItem(file,index,choice,reviewed,count===0,
+    <div class="publisher-files">${ordered.map(({file,index,choice,known})=>fileItem(file,index,choice,known,count===0,
       listing.files.some(other=>other!==file && other.quant===file.quant))).join('')}</div>`
 }
 

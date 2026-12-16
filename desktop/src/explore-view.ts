@@ -262,6 +262,8 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const study = task && f.job==='code' ? data.coding?.report.study : null
   const noRepairs = study && !list(data,{...f,search:''}).length
   const measured = data.rows.filter(r=>r.setup.last||r.answer||r.focused).length
+  const added = data.rows.filter(r=>r.publisherCheckedAt).length
+  const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')
   const fits = data.rows.filter(r=>!r.setup.blocked).length
   const date = f.section==='rigs' ? data.rigs.asOf : models ? data.catalogDate : data.directory.asOf
   const stamp = age(date)<0 ? 'Future index' : age(date)>30*days ? 'Older index' : 'Index'
@@ -303,7 +305,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       ${explanation ? `<p class="catalog-why">${esc(explanation)}${detail?`<span class="note">${esc(detail)}</span>`:''}</p>` : ''}
       ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
-        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${number(data.rows.length)} indexed · ${fits} estimated fits · ${measured} measured</span>
+        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${fits} estimated fits · ${measured} measured</span>
         ${explanation ? budgetNote(data) : ''}
         <label>Conversation length <select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
           `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select></label></div>`:''}

@@ -328,6 +328,9 @@ fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()>
     let chosen = db.selected_catalog(Some(id))?.get(id)?.clone();
     let checked = report.record.checked_at;
     let reviewed = db.catalog()?;
+    let mut comparison = reviewed.clone();
+    assert!(for_comparison(&db, &mut comparison)?.is_empty());
+    assert!(comparison.get(id).is_err());
     assert!(verified(&db, &reviewed)?.is_empty());
     assert!(remember(&db, &chosen, &AtomicBool::new(true)).is_err());
     let mut wrong = chosen.clone();
@@ -390,6 +393,12 @@ fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()>
     assert_eq!(auto.indexed, reviewed.models.len());
     assert_ne!(auto.setup.model.id, id);
     assert_eq!(auto.reviewable[&run.id], id);
+    let additions = for_comparison(&reopened, &mut comparison)?;
+    assert_eq!(additions.len(), 1);
+    assert_eq!(additions[id], checked);
+    assert_eq!(comparison.get(id)?.identity(), chosen.identity());
+    assert_eq!(comparison.models.len(), auto.indexed + 1);
+    assert!(reopened.catalog()?.get(id).is_err());
     let home = choose(&choices)?;
     assert_eq!(home.publisher_checked_at, Some(checked));
     assert_eq!(home.indexed, auto.indexed);
