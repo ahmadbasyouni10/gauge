@@ -23,13 +23,15 @@ export type Comparison =
   | {kind:'single', selected:Reading}
   | {kind:'pair', fewer:Reading, more:Reading, shared:boolean, driverChecked:boolean}
 
-const groups: Record<string,string> = {
-  browser:'Browser', 'voice chat':'Voice chat', editor:'Editor', music:'Music', rendering:'Rendering apps',
-  streaming:'Streaming apps', game:'Game', inference:'AI runtime', 'another inference app':'Second AI runtime',
+const groups: Record<string,[label:string,phrase:string]> = {
+  browser:['Browser','a browser'], 'voice chat':['Voice chat','a voice chat app'],
+  editor:['Editor','an editor'], music:['Music','a music app'], rendering:['Rendering apps','a rendering app'],
+  streaming:['Streaming apps','a streaming app'], game:['Game','a game'], inference:['AI runtime','an AI runtime'],
+  'another inference app':['Second AI runtime','another AI runtime'],
 }
 
 function names(apps: string[]) {
-  return apps.map(app => Object.hasOwn(groups,app) ? groups[app] : 'Other').join(', ') || 'No recognized app groups'
+  return apps.map(app => Object.hasOwn(groups,app) ? groups[app]![0] : 'Other').join(', ') || 'No recognized app groups'
 }
 
 const scope = 'Gauge checks for common browsers, editors, music, calls, games, streaming, rendering and AI apps. It saves categories locally. It can’t see tabs, tell how busy an app is or detect every program.'
@@ -242,6 +244,8 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
 }
 
 export function repeatNote(h:Home, r:Run) {
-  const seen = (apps:string[]) => apps.length ? names(apps).toLowerCase() : 'no known app groups'
-  return `Repeat the ${tests[h.choices.level].title} test from ${stamp(r.at)}. Gauge detected ${seen(r.apps)} then and sees ${seen(h.machine.apps)} now.`
+  const list = new Intl.ListFormat('en')
+  const seen = (apps:string[]) => list.format(apps.map(app=>Object.hasOwn(groups,app) ? groups[app]![1] : 'another app')) ||
+    'no recognized apps'
+  return `Repeat the ${tests[h.choices.level].title} test from ${stamp(r.at)}. Gauge saw ${seen(r.apps)} then. Now it sees ${seen(h.machine.apps)}.`
 }

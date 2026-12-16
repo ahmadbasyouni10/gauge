@@ -71,7 +71,7 @@ test('a local copy changes the price of a repeat without losing the chosen recor
   await page.locator('.folder-status').filter({hasText:'Gauge rechecked the fit on Home.'}).waitFor()
   await page.keyboard.press('Escape')
   assert(await label.isVisible())
-  assert.match(await page.locator('.decision').innerText(),/Repeat the Quick test.*browser, music now/)
+  assert.match(await page.locator('.decision').innerText(),/Repeat the Quick test.*Gauge saw a browser then\. Now it sees a browser and a music app\./)
   assert.match(await page.locator('.test-cost').innerText(),/Already downloaded/)
   assert.equal(await page.locator('.decision .primary').innerText(),'Test this model')
   assert(!(await commands()).some(c=>c.name==='start'))
@@ -176,7 +176,7 @@ test('Check again after a desktop change validates the app groups against the sa
   await page.evaluate(()=>{window.data.machine.apps=['browser','editor']})
   await tap('refresh')
   await label.waitFor()
-  assert.match(await page.locator('.reason').innerText(),/browser, editor now/)
+  assert.match(await page.locator('.reason').innerText(),/Gauge saw a browser then\. Now it sees a browser and an editor\./)
   assert.deepEqual((await commands()).slice(1).map(c=>c.args.repeatOf),[r.id,r.id,r.id,r.id])
 })
 
