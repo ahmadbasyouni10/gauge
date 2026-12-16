@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4JOTIKIjrcIZi8o6YiP7zqOTP3o3mR+ZeiFYkIcysKo='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-etr1GC4id34TJ8BAWL8+SEC33FgJHDJHiiBTDFyhDRo='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -629,26 +629,26 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 595,
-        "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (home.setup.blocked || home.machine.busy) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  sessionId = undefined\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job))\n  try {\n    launching = api.start(home, job)\n    try { await launching } finally { launching = undefined }\n    if (turn === epoch) await poll(turn, job)"
+        "line": 627,
+        "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (home.setup.blocked || home.machine.busy) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  sessionId = undefined\n  if (sheet.open) sheet.close()\n  showProgress(home,initial,job)\n  try {\n    launching = api.start(home, job)\n    try { await launching } finally { launching = undefined }\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "The turn counter ties the response to this click. An older response must not replace a newer screen.",
       "deeper": {
         "label": "From the button to the event handler",
         "sections": [
           {
-            "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
+            "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching pass can put Open chat first. A slow writing sample can call for Test again. If every matching option failed or ran too slowly, Review tests takes you to the evidence.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 278,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    smaller ? ['smaller','Check smaller file'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
+              "line": 280,
+              "code": "  const testAction = download ? downloadAction : proof?.checkLevel === level ? 'Test again' : 'Test this model'\n  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    smaller ? ['smaller','Check smaller file'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',testAction]"
             }
           },
           {
             "text": "The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 307,
+              "line": 310,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${main[0]}\" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}\u003c/button>"
             }
           },
@@ -664,7 +664,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1351,
+              "line": 1373,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -680,7 +680,7 @@ const book = {
             "text": "Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 78,
+              "line": 86,
               "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  recording = undefined\n  inspector?.dispose()\n  inspector = undefined"
             }
           }
@@ -815,7 +815,7 @@ const book = {
             "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 85,
+              "line": 89,
               "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
@@ -823,7 +823,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 412,
+              "line": 424,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))\n    show('replay', replayView(run,trace,fromResult,!!origin.restore))"
             }
           },
@@ -867,26 +867,26 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 595,
-        "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (home.setup.blocked || home.machine.busy) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  sessionId = undefined\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job))\n  try {\n    launching = api.start(home, job)\n    try { await launching } finally { launching = undefined }\n    if (turn === epoch) await poll(turn, job)"
+        "line": 627,
+        "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (home.setup.blocked || home.machine.busy) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  sessionId = undefined\n  if (sheet.open) sheet.close()\n  showProgress(home,initial,job)\n  try {\n    launching = api.start(home, job)\n    try { await launching } finally { launching = undefined }\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.",
       "deeper": {
         "label": "From the button to the event handler",
         "sections": [
           {
-            "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
+            "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching pass can put Open chat first. A slow writing sample can call for Test again. If every matching option failed or ran too slowly, Review tests takes you to the evidence.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 278,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    smaller ? ['smaller','Check smaller file'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
+              "line": 280,
+              "code": "  const testAction = download ? downloadAction : proof?.checkLevel === level ? 'Test again' : 'Test this model'\n  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    smaller ? ['smaller','Check smaller file'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',testAction]"
             }
           },
           {
             "text": "The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 307,
+              "line": 310,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${main[0]}\" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}\u003c/button>"
             }
           },
@@ -902,7 +902,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1351,
+              "line": 1373,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -918,7 +918,7 @@ const book = {
             "text": "Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 78,
+              "line": 86,
               "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  recording = undefined\n  inspector?.dispose()\n  inspector = undefined"
             }
           }
@@ -1042,7 +1042,7 @@ const book = {
             "text": "Clicking Review asks for a fresh quote. The window compares the ordered file hashes again. If a copy has gone missing, review stops here and no test starts.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 249,
+              "line": 257,
               "code": "    if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()\n    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      show('message',notice('Couldn’t confirm a processor-only setup','Check the choices on Home before testing this model.'))\n      return\n    }\n    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))\n      return\n    }\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus,repeat)"
             }
           },
@@ -1058,7 +1058,7 @@ const book = {
             "text": "Check smaller file asks for another price and memory reading. It keeps your job and a processor-only choice. A hand-picked split goes back to Auto because two models can have different numbers of layers. This branch never calls start.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1294,
+              "line": 1316,
               "code": "    case 'smaller': {\n      if (!home || view !== 'home' || sheet.open || root.hasAttribute('aria-busy') || !root.contains(button)) break\n      const file = smallerChoice(home)\n      if (!file) break\n      const layers = home.choices.layers === 0 ? 0 : null\n      Object.assign(choices,home.choices,{selected:file.id,layers,repairEngine:false})\n      await refresh(undefined,file)\n      break\n    }"
             }
           }
@@ -1083,7 +1083,7 @@ const book = {
             "text": "An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 811,
+              "line": 828,
               "code": "  const field = form.querySelector('textarea')!\n  draftWarning(field, '')\n  field.hidden = !field.value\n  field.readOnly = true\n  field.setAttribute('aria-label','Unsent draft')\n  if (field.value) {\n    const label = document.createElement('span')\n    label.className = 'note'\n    label.textContent = 'Unsent draft · Copy it before closing.'\n    form.prepend(label)"
             }
           },
@@ -1091,15 +1091,15 @@ const book = {
             "text": "When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1359,
-              "code": "    case 'cancel': {\n      const job = active || 'test'\n      const turn = ++epoch\n      button.setAttribute('disabled', '')\n      // An explicit stop clears private text before the worker acknowledges it,\n      // even if automatic shutdown won the race on the other side of the bridge.\n      if ((view === 'chat' || launching) && home) {\n        displayed = 'stopping'\n        show('test', working(home, {...initial, stage:'stopping'}, job))\n      }\n      try {\n        await stopWorker(turn)\n        await poll(turn, job)"
+              "line": 1381,
+              "code": "    case 'cancel': {\n      const job = active || 'test'\n      const turn = ++epoch\n      button.setAttribute('disabled', '')\n      // An explicit stop clears private text before the worker acknowledges it,\n      // even if automatic shutdown won the race on the other side of the bridge.\n      if ((view === 'chat' || launching) && home) {\n        showProgress(home,{...initial, stage:'stopping'},job)\n      }\n      try {\n        await stopWorker(turn)\n        await poll(turn, job)"
             }
           },
           {
             "text": "A stop can arrive before the launch request. Ask the current worker to stop now and check again once the launch request settles. Every stop from the window carries the worker’s own session number.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 621,
+              "line": 652,
               "code": "async function requestStop(turn: number) {\n  const id = sessionId ?? (await api.status()).sessionId\n  if (turn === epoch && id) await api.stop(id)\n}\n\nasync function stopWorker(turn: number) {\n  const pending = launching\n  if (pending) {\n    // A stop can reach Rust before a queued start. Ask now, then once more\n    // after dispatch. An idle slot in between cannot confirm cancellation.\n    await Promise.allSettled([pending,requestStop(turn)])\n    if (turn !== epoch) return\n  }\n  await requestStop(turn)"
             }
           },
@@ -1189,7 +1189,7 @@ const book = {
             "text": "A GPU failure can lead to a new quote for the same file on the processor. Reviewing that offer cannot start the test. Moving between Live and the preview preserves a manual choice even if the card disappears.",
             "snippet": {
               "file": "desktop/src/machine.ts",
-              "line": 40,
+              "line": 47,
               "code": "function lostPlacement(h: Home) {\n  return h.setup.layers > 0 && h.projection.points.length === 1\n}"
             }
           },
@@ -1426,8 +1426,8 @@ const book = {
             "text": "The window turns the fraction back into a count for the selected level.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 371,
-              "code": "export function progress(h: Home, job: Status): string {\n  const fraction = job.fraction ?? 0\n  if (job.stage === 'check') {"
+              "line": 381,
+              "code": "export function progress(h: Home, job: Status, kind: Job = 'test'): string {\n  const {fraction} = job\n  if (fraction == null) {\n    if (job.stage === 'load') {\n      if (kind === 'chat') return 'Chat opens when the model is ready.'\n      if (kind === 'xray') return 'Gauge traces a short prompt and the next token.'\n      return 'The writing test starts when the model is ready.'\n    }\n    return waitReason(job.stage,h.setup.layers)\n  }\n  if (job.stage === 'check') {"
             }
           }
         ]
@@ -1744,7 +1744,7 @@ const book = {
             "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 85,
+              "line": 89,
               "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
@@ -1752,7 +1752,7 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 412,
+              "line": 424,
               "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))\n    show('replay', replayView(run,trace,fromResult,!!origin.restore))"
             }
           },
@@ -1774,7 +1774,7 @@ const book = {
       "why": "A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 680,
+        "line": 711,
         "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        if (selectedFile?.repeat) selectedFile = fileKey(home.setup.model)\n        last = state.run\n        previousFailure = state.previousFailure\n        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {\n          home.history.unshift(previousFailure)\n        }\n        home.history.unshift(last)\n        home.setup.last = last\n        for (const record of [last,previousFailure]) {\n          if (!record || !matchesFile(record,home.setup.model)) continue\n          home.reviewable ??= {}\n          home.reviewable[record.id] = home.setup.model.id\n        }\n        show('result', result(last,previousFailure,home.setup.localCopyBytes))"
       },
       "note": "The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The saved date comes from the machine reading after the reply, before the answer checks. The recording has its own marker for the end of the reply.",
@@ -2009,7 +2009,7 @@ const book = {
       "why": "Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 526,
+        "line": 538,
         "code": "async function sampleHome(snapshot: Home) {\n  const reading = await api.sample().catch(() => null)\n  if (home !== snapshot || !homeVisible() || !panel) return\n  const paused = !reading || reading.unavailable\n  const machine = paused ? panel.latest : reading\n  const changed = paused\n    ? !snapshot.setup.blocked && !snapshot.machine.busy && 'sensor'\n    : revisedBlock(snapshot, machine)\n  if (changed) {\n    // Withdraw the exact offer. A recovered reading cannot authorize a new one.\n    const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''\n    const focus = focusAfterOffer(fallback)\n    const origin = panel.origin\n    home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}\n    show('home', recommendation(home), false, true)\n    panel = instrumentPanel(origin)\n    const message = root.querySelector('.reason')!.textContent\n    if (sheet.open) withdrawOffer(home,message)\n    else announce.textContent = message\n    if (focus) restoreOfferFocus(focus,fallback)"
       },
       "note": "Home and Inspect memory make separate requests. If a game starts, the memory budget fails or Gauge loses the reading, Home withdraws the old offer. A recovery doesn’t authorize a new one.",
@@ -2020,7 +2020,7 @@ const book = {
             "text": "Home estimates how much a setup needs. The meter shows current use. On Windows the loader can briefly need extra space, so the warning can change while the test button stays focused.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 549,
+              "line": 561,
               "code": "    const warning = loadWarning(snapshot,machine) ?? ''\n    if (note && note.textContent !== warning) {\n      note.hidden = !warning\n      note.textContent = warning\n      announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'\n    }\n  }\n  if (!paused || changed) panel.readings(machine,snapshot.setup)\n  panel.pause(!!paused)"
             }
           },
@@ -2181,11 +2181,11 @@ const book = {
       "what": "Make the blocked state actionable without promising that a retry will fix a driver problem.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 173,
-        "code": "    case 'memoryUnknown': return 'Gauge can’t read free system memory. Check your system monitor and try again.'"
+        "line": 174,
+        "code": "    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check your system monitor and try again.'"
       },
       "edit": "Replace this message. Keep the condition. Run these commands from the repository root in PowerShell with Node 24, pnpm and Microsoft Edge. Run pnpm --dir desktop install --frozen-lockfile first on a new checkout.",
-      "patch": "    case 'memoryUnknown': return 'Gauge can’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
+      "patch": "    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
       "check": "pnpm --dir desktop run check\npnpm --dir desktop run build\n$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop/spec/home.spec.mjs",
       "expect": "The first command checks types. The build copies your change into the app. The browser check opens Home at 320 px with a missing reading. It checks the system monitor advice, the visible “Check again” button and the absence of a launch. To pin the new wording too, add /available RAM/ to the copy checks in that test. The inspector uses different text."
     }
@@ -2230,7 +2230,7 @@ const book = {
       "what": "Rust numbers each session. The window numbers each message. If delivery is uncertain, the window checks both numbers before it shows a reply.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 979,
+        "line": 995,
         "code": "  const turn = ++epoch\n  // Either a rejected message or a lost acknowledgement can reject this\n  // promise. Only the matching worker reply can prove delivery.\n  try { await api.send(sessionId, message, turn) } catch { /* Check the turn below. */ }\n  if (turn !== epoch || form.dataset.delivery !== 'sending') return\n  form.dataset.delivery = 'reply'\n  await poll(turn, 'chat')"
       },
       "note": "The turn number also changes when you leave the conversation. A late response then belongs to an older screen.",
@@ -2242,7 +2242,7 @@ const book = {
             "text": "Pasting 4,602 characters used to drop the last 602. The window now keeps the whole draft and counts Unicode code points after trimming outer whitespace, just as the Rust worker does. A character like 𐐀 takes two JavaScript string positions but only one place in this limit. The model has a separate limit in tokens.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 929,
+              "line": 945,
               "code": "  // Match Rust str::trim and chars(). JS trim differs at U+0085 and U+FEFF,\n  // and maxlength counts a supplementary character twice.\n  const value = field.value\n  let start = 0, end = value.length\n  while (start \u003c end && /\\p{White_Space}/u.test(value[start]!)) start++\n  while (end > start && /\\p{White_Space}/u.test(value[end-1]!)) end--\n  const message = value.slice(start,end)\n  let count = 0\n  for (const _ of message) count++\n  const extra = count - 4000\n  const problem = extra > 0 ?\n    `Remove ${extra.toLocaleString('en-US')} character${extra === 1 ? '' : 's'} to fit the 4,000-character limit.` :\n    /\\p{Surrogate}/u.test(message) ? 'Replace the incomplete character before sending.' : ''\n  draftWarning(field, problem, extra > 0)"
             }
           },
@@ -2266,7 +2266,7 @@ const book = {
             "text": "The worker can start answering before the window hears that Send succeeded. When the session and message numbers match, Gauge can use that reply immediately. A later acknowledgement cannot start a second reader.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 583,
+              "line": 595,
               "code": "      if (st.sessionId !== sessionId) return recover()\n      if (st.stage === 'failed') return workerFailed(st)\n      if (phase === 'sending' && st.replyId === turn && (st.stage === 'reply' || st.stage === 'ready')) {\n        form.dataset.delivery = 'reply'\n        return poll(turn, 'chat', st)"
             }
           },
@@ -2274,7 +2274,7 @@ const book = {
             "text": "The window checks both partial and complete replies. If delivery is uncertain, Gauge says so and leaves the choice to you.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 707,
+              "line": 738,
               "code": "      case 'ready':\n        if (view !== 'chat') {\n          show('chat', chat(home))\n          const draft = root.querySelector('textarea')!\n          draft.focus()\n          keepDraftVisible(draft)\n        } else {\n          chatConnection(true)\n          if (state.replyId === turn) reply(state.output, true, state.truncated)\n          else reply('Couldn’t confirm delivery. Gauge didn’t resend your message.', true, false, 'notice')\n        }\n        return\n      case 'reply':\n        if (state.replyId === turn && view === 'chat') {\n          chatConnection(true)\n          reply(state.output, false)\n        }\n        break"
             }
           }
@@ -2336,7 +2336,7 @@ const book = {
             "text": "The same renderer draws each update. The window announces the finished reply once. A delivery notice has Gauge’s name on it. An empty stream can mean the model is still loading or thinking. The waiting message makes no claim about which.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 867,
+              "line": 883,
               "code": "  if (done) {\n    // Announce the completed answer once, without reading every partial prefix.\n    const line = messageLine(kind === 'notice' ? 'Gauge' : home!.setup.model.title)\n    if (kind === 'notice') {\n      line.className = 'delivery'\n      line.textContent = value\n    } else if (value) {\n      answer(line, value)\n      offerSelection(log, line)\n    } else line.textContent = 'The model returned no text.'\n    log.lastElementChild!.replaceWith(line)\n  } else {\n    const partial = log.lastElementChild!\n    partial.toggleAttribute('data-pending', !value)\n    if (value) answer(partial, value)\n    else partial.textContent = `Waiting for ${home!.setup.model.title}…`"
             }
           },
@@ -2377,7 +2377,7 @@ const book = {
             "text": "After a confirmed interruption, a separate timer in the window clears the text only if you are still looking at that conversation.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 839,
+              "line": 856,
               "code": "  clearConversation = window.setTimeout(() => {\n    if (turn === epoch && view === 'ended') void refresh()\n  }, 600_000)"
             }
           }
@@ -2408,7 +2408,7 @@ const book = {
             "text": "The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.",
             "snippet": {
               "file": "desktop/src/publisher.ts",
-              "line": 323,
+              "line": 341,
               "code": "    if (optedIn && !this.input && current() && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {\n      await this.fetch(page)\n    }"
             }
           },
@@ -2523,43 +2523,59 @@ const book = {
         "label": "Why an update does not move the row you are reading",
         "sections": [
           {
-            "text": "The reviewed list and two Hugging Face lists each have their own switch. A daily check runs when you open that view. If Gauge cannot save the attempt, it leaves the network alone. A manual check still works.",
+            "text": "The reviewed list and two Hugging Face lists each have their own switch. With permission, Gauge checks on opening that view after 24 hours. If it can’t record the attempt, it leaves the network alone. You can still check manually.",
             "snippet": {
               "file": "desktop/src/daily.ts",
-              "line": 48,
-              "code": "export function beginDaily(source: Source, checkedAt?: number|null, dialog?: HTMLDialogElement) {\n  if (!enabled(source)) return false\n  const now = Date.now()\n  const valid = (at:number) => Number.isSafeInteger(at) && at\u003c=now+600_000 ? at : 0\n  const attempted = valid(Number(preference(sources[source].attempt)))\n  if (now-Math.max(attempted,valid(checkedAt??0))\u003cdays) return false\n  const recorded = markAttempt(source)\n  notify(source,recorded ? '' : 'Daily checks paused. Gauge couldn’t save the check time. You can still check manually.',dialog)\n  return recorded\n}"
+              "line": 71,
+              "code": "export function beginDaily(source: Source, checkedAt?: number|null, dialog?: HTMLDialogElement) {\n  if (!enabled(source)) return false\n  if (Date.now()\u003clastCheck(source,checkedAt).next) return false\n  const recorded = markAttempt(source)\n  notify(source,recorded ? '' : 'Daily checks paused. Gauge couldn’t save the check time. You can still check manually.',dialog)\n  return recorded"
             }
           },
           {
-            "text": "Two updates can be due together. The daily publisher check waits for GitHub before reserving its turn. You can still type. A search you start yourself takes priority and uses any review already saved.",
+            "text": "Suppose you went offline during the last check. A later attempt time without a new saved response can also mean you stopped the check. Gauge gives you the next opening time and keeps the last successful date separate.",
+            "snippet": {
+              "file": "desktop/src/daily.ts",
+              "line": 47,
+              "code": "function lastCheck(source: Source, checkedAt?: number|null) {\n  const now = Date.now()\n  const valid = (at:number) => Number.isSafeInteger(at) && at>0 && at\u003c=now+600_000 ? at : 0\n  const attempted = valid(Number(preference(sources[source].attempt)))\n  const saved = valid(checkedAt ?? 0)\n  return {incomplete:attempted>saved, next:Math.max(attempted,saved)+days}\n}"
+            }
+          },
+          {
+            "text": "Two checks can be due together. The daily publisher check waits for GitHub before reserving its turn. Keeping the space above the saved list steady matters. At a width of 390 pixels, adding a status line after the pointer landed used to turn a click on the second result into a request for the first.",
             "snippet": {
               "file": "desktop/src/publisher.ts",
-              "line": 321,
-              "code": "    const pending = optedIn && this.waitForIndex(true)\n    if (pending) await pending\n    if (optedIn && !this.input && current() && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {\n      await this.fetch(page)\n    }"
+              "line": 333,
+              "code": "    const pending = optedIn && this.waitForIndex(true)\n    if (pending) {\n      // Give the saved rows their final position before the next check can\n      // add Cancel or a result. The other check may finish after a click.\n      const status = this.dialog.querySelector\u003cHTMLElement>('.publisher-status p:empty')\n      if (status && saved?.data.kind==='projects' && saved.data.value.length) status.textContent = 'Showing the saved Hugging Face list.'\n      await pending"
             }
           },
           {
             "text": "Suppose the publisher moves a model up one row while you are reaching for a different one. The existing rows keep their original order until you choose Show updates. The new list is already here. Applying it costs no extra request.",
             "snippet": {
               "file": "desktop/src/publisher.ts",
-              "line": 246,
+              "line": 254,
               "code": "  private compareList(page: Page, report: Publication) {\n    const old = page.report?.data\n    const next = report.data\n    if (old?.kind!=='projects' || !old.value.length || next.kind!=='projects') return false\n    const previous = page.listIndex\n    const same = old.value.length===next.value.length && old.value.every((item,i)=>{\n      const row = next.value[i]!\n      return item.repo===row.repo && item.revision===row.revision &&\n        item.updated===row.updated && item.created===row.created &&\n        (!previous || previous===page.data || reviewLabel(item,previous)===reviewLabel(row,page.data))\n    })\n    page.updates = same ? undefined : report"
             }
           },
           {
-            "text": "The new rows wait until you change views or close the index details. Find on Hugging Face can use the new review immediately. This keeps the row under a mouse pointer still. A file sent to Home must still match its fingerprint.",
+            "text": "A completed GitHub review waits while you read. The next search uses it. Gauge replaces the counts, choices and dates together, keeping the cursor in your search field. Opening another list or closing the index details also accepts the review.",
             "snippet": {
-              "file": "desktop/src/index-check.ts",
-              "line": 129,
-              "code": "  open(data: Index) {\n    indexSheet(this.ready ?? data)\n    this.progress(!!this.current,true)\n  }\n\n  dismiss() {\n    if (!this.sheet.querySelector('.refresh-note')) return\n    this.release()\n    this.accept()\n  }\n\n  accept(focus = '[data-index=\"about\"]') {\n    const next = this.take()\n    if (next) this.apply(next,focus)"
+              "file": "desktop/src/explore.ts",
+              "line": 274,
+              "code": "    const next = this.index.take()\n    if (next) {\n      // Keep the native search field, its selection and any IME composition.\n      this.selectIndex(next)\n      this.root.querySelector\u003cHTMLElement>('[data-index-date]')!.textContent = indexDate(next,this.filters)\n      this.root.querySelector('.catalog-list')!.innerHTML = catalogList(next,this.filters,this.disk)\n      return\n    }"
             }
           },
           {
-            "text": "A new review can arrive years after the original release. On 16 December we added Qwen’s 0.6B and 1.7B Q8_0 files for Qwen3, released in April 2025. A successful check compares the precision and ordered file fingerprints. A rename or a personal download cannot inflate that count.",
+            "text": "A review can arrive years after a model’s release. On 16 December we added Qwen’s 0.6B and 1.7B Q8_0 files for Qwen3, released in April 2025. Count ordered file fingerprints by precision. For a new tool, check the ID and repository. Neither a renamed project nor another personal copy counts as a new release.",
             "snippet": {
               "file": "desktop/src/index-check.ts",
               "line": 18,
-              "code": "export function additions(previous: Index, next: Index) {\n  const reviewed = (row: Entry) => row.publisherCheckedAt==null\n  const key = (row: Entry) => {\n    const {identity,quant} = fileKey(row.setup.model)\n    return quant+':'+identity\n  }\n  const prior = new Set(previous.rows.filter(reviewed).map(key))\n  return next.rows.filter(r=>reviewed(r) && !prior.has(key(r))).map(r=>r.setup.model)"
+              "code": "export function additions(previous: Index, next: Index) {\n  const reviewed = (row: Entry) => row.publisherCheckedAt==null\n  const key = (row: Entry) => {\n    const {identity,quant} = fileKey(row.setup.model)\n    return quant+':'+identity\n  }\n  const prior = new Set(previous.rows.filter(reviewed).map(key))\n  const models = next.rows.filter(r=>reviewed(r) && !prior.has(key(r))).map(r=>r.setup.model)\n  const tools = next.directory.tools.filter(t=>!previous.directory.tools.some(old=>\n    old.id===t.id || (t.repo && t.repo.toLowerCase()===old.repo?.toLowerCase() && t.kind===old.kind)))\n  return [...models,...tools]"
+            }
+          },
+          {
+            "text": "Try opening a second file in Inspect memory. If a split model’s second part changes while the picker is open, even an identical title, precision and size can hide a new file. Rust now includes the fingerprints for every choice. The window compares them in order before accepting the estimate.",
+            "snippet": {
+              "file": "desktop/src/machine.ts",
+              "line": 23,
+              "code": "function matchesPreview(h: Home, id: string, model: Variant) {\n  if (model.id !== id) return false\n  if (id === h.setup.model.id) return matchesFile(fileKey(h.setup.model),model)\n  const file = h.projection.files.find(f=>f.id === id)\n  return file && matchesFile(file,model) && file.bytes === model.files.reduce((n,f)=>n+f.bytes,0)\n}"
             }
           },
           {
@@ -2636,7 +2652,7 @@ const book = {
       "what": "Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.",
       "snippet": {
         "file": "desktop/src/publisher.ts",
-        "line": 385,
+        "line": 403,
         "code": "      const report = await api.discover(page.query,id,memory)\n      if (!active()) return\n      if (!report) throw page.query.kind==='release' ? 'GitHub didn’t return a release.' :\n        memory ? 'Hugging Face didn’t return the model settings.' : 'Hugging Face didn’t return a listing.'\n      if (memory) {\n        const result = memoryRequest(page.query,report)\n        if (!report.memory || result?.checkedAt!==memory.checkedAt || result.revision!==memory.revision || result.source!==memory.source) {\n          throw 'The file listing changed. Check the latest files again.'\n        }"
       },
       "note": "This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. If a listing offers Estimate memory, checking the original model takes up to 128 KiB more. None of these steps installs anything.",
@@ -2883,7 +2899,7 @@ const book = {
             "text": "Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 249,
+              "line": 257,
               "code": "    if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()\n    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      show('message',notice('Couldn’t confirm a processor-only setup','Check the choices on Home before testing this model.'))\n      return\n    }\n    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))\n      return\n    }\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus,repeat)"
             }
           }
@@ -3116,8 +3132,8 @@ const book = {
             "text": "A new model folder changes the download cost. Gauge checks whether it can still repeat the same test before making another offer.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 232,
-              "code": "  const repeat = expected?.repeat?.checkLevel === choices.level ? expected.repeat : undefined\n  const origin = document.activeElement\n  if (view !== 'home' && view !== 'loading') {\n    show('loading', expected?.localOnly\n      ? '\u003cp class=\"focus\" role=\"status\">Checking the saved copy…\u003c/p>'\n      : '\u003cp class=\"waiting\" role=\"status\">Checking this setup…\u003c/p>')\n  }\n  pauseOffer()\n  if (view === 'home') pendingChoice()\n  if (folder) folderTurn = turn\n  else if (sheet.open) sheet.close()\n  try {\n    const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)\n    if (epoch !== turn) return\n    const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup()\n    if (restoreSetup) sheet.close()"
+              "line": 241,
+              "code": "  const repeat = expected?.repeat?.checkLevel === choices.level ? expected.repeat : undefined\n  const origin = document.activeElement\n  if (view !== 'home' && view !== 'loading') {\n    show('loading', expected?.localOnly\n      ? '\u003cp class=\"focus\" role=\"status\">Checking the saved copy…\u003c/p>'\n      : '\u003cp class=\"waiting\" role=\"status\">Checking this setup…\u003c/p>')\n  }\n  pauseOffer()\n  if (view === 'home') pendingChoice()\n  if (!folder && sheet.open) sheet.close()\n  try {\n    const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)\n    if (epoch !== turn) return\n    const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup()\n    if (restoreSetup) sheet.close()"
             }
           },
           {
@@ -3256,7 +3272,7 @@ const book = {
       "what": "Open “Inspect memory”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 562,
+        "line": 574,
         "code": "  if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {\n    const current = inspector\n    try {\n      const machine = await api.sample()\n      if (current === inspector) current.sample(machine)"
       },
       "note": "Only the Live view asks for periodic updates. A simulated profile never reads your PC through this branch.",
@@ -3268,7 +3284,7 @@ const book = {
             "text": "Inside Inspect memory, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 368,
+              "line": 377,
               "code": "  if (view !== 'machine' || sheet.open || !event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'd') return\n  event.preventDefault()\n  if (event.repeat) return\n  if (tuner) tuning.querySelector\u003cHTMLButtonElement>('[data-close]')!.click()\n  else motionPanel()"
             }
           },
@@ -3325,7 +3341,7 @@ const book = {
             "text": "Rust asks for matching local measurements for each layer count. The newest one supplies a measured speed. A different quantization, cache, device, runtime, context or set of app categories can disqualify a measurement.",
             "snippet": {
               "file": "native/src/plan/projection.rs",
-              "line": 66,
+              "line": 67,
               "code": "                let mut runs = Vec::new();\n                let runtime = if let Some(p) = setup.package.as_ref().filter(|_| layers == 0) {\n                    p.id.as_deref()\n                } else {\n                    gauge_acquire::runtime_id(&s.backend).ok()\n                };\n                if let Some(id) = runtime {\n                    s.runtime_id = id.into();\n                    runs.extend(evidence.matches(&s, m));\n                    if runs.is_empty() {\n                        runs.extend(evidence.legacy(&s, m));\n                    }\n                    runs.sort_by_key(|r| r.at);\n                }\n                let measurement = runs.pop().map(|r| r.id.clone());"
             }
           },
@@ -3346,7 +3362,7 @@ const book = {
       "what": "A step toward the GPU increases its share of the weights. The slider gives the two vessels opposite pushes. A fast drag produces a larger push.",
       "snippet": {
         "file": "desktop/src/machine.ts",
-        "line": 264,
+        "line": 306,
         "code": "    const impulse = drag && max ? (n-this.current)/max : 0\n    if (this.range) this.current = n\n    const video = gpu && this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)\n    this.hasReading = this.ram.read({...ram, sensor:null}, -impulse) || !!video"
       },
       "note": "The signed change drives the motion. The planner supplies the amounts. A preview deliberately omits live heat and fan inputs.",
