@@ -13,7 +13,7 @@ function laptop() {
   index.rows = ['q25-05','q35-08'].map(id=>index.rows.find(r=>r.setup.model.id===id))
   for (const {setup} of index.rows) {
     const {id,title,quant,files:parts} = setup.model
-    files.push({id,title,quant,bytes:parts[0].bytes})
+    files.push({id,title,quant,bytes:parts[0].bytes,identity:parts[0].sha256})
     Object.assign(setup,{backend:'cpu',gpu:null,layers:0,gpuNeeded:0,reserveGpu:0,
       ramNeeded:2**30,runtimeId:'fixture-cpu',last:null})
   }

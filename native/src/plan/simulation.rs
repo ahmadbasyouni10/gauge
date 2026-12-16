@@ -115,6 +115,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preview_choices_include_the_ordered_fingerprints_before_selecting_a_file() {
+        let catalog = Catalog::bundled().unwrap();
+        let home = simulate("cpu", &Choices::default()).unwrap();
+        assert_eq!(home.projection.files.len(), catalog.models.len());
+        for choice in home.projection.files {
+            let file = catalog.get(&choice.id).unwrap();
+            let hashes: Vec<_> = file.files.iter().map(|part| part.sha256.as_str()).collect();
+            assert_eq!(choice.identity, hashes.join("."));
+            assert_eq!(choice.quant, file.quant);
+            assert_eq!(choice.bytes, file.bytes());
+        }
+    }
+
+    #[test]
     fn fixtures_cannot_claim_measured_or_launchable_setups() {
         for name in [
             "apple-8",

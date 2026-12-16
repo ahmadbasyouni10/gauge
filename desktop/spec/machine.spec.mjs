@@ -11,6 +11,12 @@ import { warmth } from '../dist/meter.js'
 
 const capture = () => {
   const h = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
+  // The original recording predates file identities in the preview picker.
+  for (const file of h.projection.files) {
+    const match = catalog.models.find(m=>m.id===file.id && m.quant===file.quant)
+    assert.equal(match.files.reduce((sum,p)=>sum+p.bytes,0),file.bytes)
+    file.identity = match.files.map(p=>p.sha256).join('.')
+  }
   // Rebuild the current summary from the original loader event.
   const r = h.setup.last
   h.history.find(t => t.id === r.id).reportedLayers = r.trace.placement.gpuLayers
@@ -32,7 +38,8 @@ test('preview keeps nearby file sizes distinct from each other and the memory es
   const data=capture()
   const {tiny}=JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
   for(const [i,item] of tiny.data.value.files.slice(0,2).entries())
-    data.projection.files.push({id:tiny.choices[i].id,title:'Qwen3.5 0.8B',quant:item.quant,bytes:item.files[0].bytes})
+    data.projection.files.push({id:tiny.choices[i].id,title:'Qwen3.5 0.8B',quant:item.quant,
+      bytes:item.files[0].bytes,identity:item.files[0].sha256})
   const {action,page,close}=await open(browser,{data})
   t.after(close)
   await action('machine').click()
@@ -464,6 +471,30 @@ test('manual placement stays explicit even when it happens to equal Auto',async(
   await page.locator('#auto').click()
   assert.equal(await apply(),null)
   await close()
+})
+
+test('switching previews rejects an equal-size replacement of the second part before any job',async t=>{
+  const data = capture()
+  const {page,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const picker = page.getByLabel('Preview a model')
+  await picker.waitFor()
+  const changed = structuredClone(data)
+  const model = structuredClone(catalog.models.find(m=>m.id==='q4-35'))
+  assert.equal(model.files.length,2)
+  model.files[1].sha256 = 'f'.repeat(64)
+  Object.assign(changed.setup,placement(model.id),{model})
+  const reply = await holdNextReply(page,'home')
+  await picker.selectOption(model.id)
+  await reply.wait()
+  assert(await page.locator('#apply').isDisabled())
+  await reply.release(changed)
+  await page.locator('#monitor-status').filter({hasText:'file changed'}).waitFor()
+  assert.equal(await picker.inputValue(),data.setup.model.id)
+  assert(await page.locator('#apply').isDisabled())
+  await page.locator('#apply').dispatchEvent('click')
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
 })
 
 test('only an explicit processor choice survives a new file, including a trip through Home',async t=>{

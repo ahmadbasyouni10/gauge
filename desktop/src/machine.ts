@@ -23,9 +23,8 @@ function picker(h: Home) {
 function matchesPreview(h: Home, id: string, model: Variant) {
   if (model.id !== id) return false
   if (id === h.setup.model.id) return matchesFile(fileKey(h.setup.model),model)
-  // The picker lists the precision and full size. The first quote supplies the hashes.
   const file = h.projection.files.find(f=>f.id === id)
-  return file?.quant === model.quant && file.bytes === model.files.reduce((n,f)=>n+f.bytes,0)
+  return file && matchesFile(file,model) && file.bytes === model.files.reduce((n,f)=>n+f.bytes,0)
 }
 
 function marks(points: Home['projection']['points'], auto: number) {

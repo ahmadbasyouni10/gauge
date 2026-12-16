@@ -224,7 +224,7 @@ export interface Projection {
   backend: string | null
   auto: number
   points: Point[]
-  files: {id: string, title: string, quant: string, bytes: number}[]
+  files: {id: string, title: string, quant: string, bytes: number, identity: string}[]
 }
 
 export interface Home {
