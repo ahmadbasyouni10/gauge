@@ -144,7 +144,8 @@ function announceOffer(h: Home) {
   const test = root.querySelector('#offer-test')?.textContent
   const reason = root.querySelector('#offer-reason')!.textContent
   const warning = root.querySelector('#offer-load')?.textContent
-  const detail = primary.dataset.action === 'test' ? test :
+  const caution = primary.matches('[aria-describedby~="offer-reason"]') ? ` ${reason}` : ''
+  const detail = primary.dataset.action === 'test' ? test + caution :
     primary.dataset.action === 'chat' || primary.dataset.action === 'harnesses'
       ? `${root.querySelector('#offer-answers')!.textContent} Retest. ${test}`
       : test ? `${reason} Retest. ${test}` : reason

@@ -295,24 +295,72 @@ test('an earlier full pass and a separate timed reply keep distinct links and es
   await page.getByText(/this test took 84 seconds here/).waitFor()
 })
 
-test('a later slow sample withholds chat without invalidating earlier JSON answers',async t=>{
+function slowSample() {
   const data=fixture()
   const good=timed(data,measured('json'))
   const latest=timed(data,checked())
-  latest.at=good.at+1000
+  latest.at=data.machine.at-60_000
+  good.at=latest.at-60_000
   latest.decode=2.99
   Object.assign(latest.verdict,{grade:'cooked',reason:'verySlow'})
   Object.assign(data.setup,{timing:'tooSlow',last:latest,checkRunId:good.id})
   data.history=[latest,good]
-  const {page,picker,action,capture}=await setup(t,{data})
+  return data
+}
+
+for (const width of [1220,320]) test('a later slow sample calls for a retest and keeps earlier JSON answers at '+width+' px',async t=>{
+  const data=slowSample()
+  const {page,picker,action,capture}=await setup(t,{data,manualClock:true})
+  await page.setViewportSize({width,height:width===320 ? 640 : 820})
   await picker.selectOption('json')
-  await page.getByText(/It wrote under 3 tokens/).waitFor()
-  assert.match(await page.locator('.test-cost').innerText(),/Allow .* min/)
+  const primary=page.locator('.decision .primary[data-action="test"]')
+  await primary.filter({hasText:'Test again'}).waitFor()
+  const reason='It wrote under 3 tokens/s. A 500-token reply would take about 2.8 minutes after startup.'
+  const cost='JSON extraction test, 3 checks. Already downloaded. Allow 3 min.'
+  assert.equal(await page.locator('#offer-reason').innerText(),reason)
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded\s+3 checks\s+Allow 3 min/)
+  assert.equal(await page.locator('#announce').textContent(),'Recommendation updated. Qwen3.5 9B, Q4_K_M. Test again. '+cost+' '+reason)
+  const session=await page.context().newCDPSession(page)
+  const {nodes}=await session.send('Accessibility.getFullAXTree')
+  await session.detach()
+  const button=nodes.find(n=>!n.ignored && n.role.value==='button' && n.name?.value==='Test again')
+  assert.equal(button?.description?.value,'Qwen3.5 9B Q4_K_M '+cost+' '+reason)
   assert.equal(await action('chat').count(),0)
-  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'test')
-  assert.match(await page.locator('.evidence').first().innerText(),/All 3 checks passed/)
-  assert.doesNotMatch(await page.locator('main').innerText(),/Cooking|Recommended for/)
-  await capture('choice-slow')
+  const evidence=page.locator('.evidence')
+  assert.deepEqual(await evidence.evaluateAll(rows=>rows.map(el=>el.dataset.id)),['test-json','test-quick'])
+  assert.match(await evidence.first().innerText(),/JSON extraction test.*14 Dec.*23:55\s+All 3 checks passed/s)
+  assert.match(await evidence.last().innerText(),/Writing sample from Quick.*14 Dec.*23:56\s+under 3 tokens\/s.*2\.8 minutes for 500 tokens/s)
+  assert.doesNotMatch(await page.locator('main').innerText(),/Cooking|Simmering|Cooked|Recommended for|smaller file/)
+  assert(await picker.evaluate(el=>el===document.activeElement && document.documentElement.scrollWidth<=innerWidth &&
+    !window.commands.some(c=>c.name==='start')))
+  assert(await primary.evaluate(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth))
+  await capture(width===320?'choice-slow-320':'choice-slow')
+  await primary.press('Enter')
+  await action('cancel').waitFor()
+  const offer=await page.evaluate(()=>window.commands.find(c=>c.name==='start').args.offer)
+  assert.equal(offer.identity,data.setup.last.identity)
+  assert.equal(offer.choices.level,'json')
+  assert.equal(offer.modelBytes+offer.runtimeBytes,0)
+})
+
+test('slow writing alone never turns a first task or a download into a local retest',async t=>{
+  const data=slowSample()
+  const id=data.setup.checkRunId
+  data.setup.checkRunId=null
+  data.setup.last.decode=2
+  const {page,picker,action}=await setup(t,{data,manualClock:true})
+  await picker.selectOption('math')
+  await page.locator('.kicker').filter({hasText:'Arithmetic'}).waitFor()
+  assert.equal(await action('test').innerText(),'Test this model')
+  assert.match(await page.locator('#announce').textContent(),/Test this model\. Arithmetic test, 3 checks.*2 tokens\/s.*4\.2 minutes/)
+  await page.evaluate(id=>{
+    const s=window.data.setup
+    Object.assign(s,{installed:false,checkRunId:id,modelBytes:s.model.files[0].bytes})
+  },id)
+  await picker.selectOption('json')
+  await action('test').filter({hasText:'Download & test'}).waitFor()
+  assert.match(await page.locator('#announce').textContent(),/Download & test\. JSON extraction test, 3 checks\. 5\.3\sGiB download.*after download.*2 tokens\/s.*4\.2 minutes/)
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
 
 test('a driver change leaves the grade in the past and offers a retest',async t=>{
@@ -327,7 +375,7 @@ test('a driver change leaves the grade in the past and offers a retest',async t=
   assert.match(await page.locator('.evidence').innerText(),/Driver changed/)
   assert.match(await page.locator('.reason').innerText(),/Test again/)
   assert.equal(await action('chat').count(),0)
-  assert.equal(await action('test').count(),1)
+  assert.equal(await action('test').innerText(),'Test again')
   await capture('choice-driver')
 })
 

@@ -218,7 +218,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const answerDetail = answer + chatMiss + (s.localCopyBytes && level !== 'tools' ? ` ${fileCost}.` : '')
   const describe = (detail: 'test' | 'answers' | 'reason') => {
     const loads = detail === 'test' || (detail === 'answers' && level !== 'tools')
-    const caution = missedElsewhere && detail === 'test' ? ' offer-reason' : ''
+    const caution = detail === 'test' && (missedElsewhere || tooSlow || checkSpeed) ? ' offer-reason' : ''
     return `aria-describedby="offer-file offer-precision offer-${detail}${caution}${loads && watchLoading ? ' offer-load' : ''}"`
   }
   const depth = `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} ${tested ? `· ${tests[level].count} checks` : 'test'} ${icon('down')}</button>`
@@ -272,11 +272,12 @@ export function recommendation(h: Home, repeat?:string): string {
     : failedHere ? summary(failedHere)
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
     : checkSpeed ? 'It passed the checks but wrote under 3 tokens/s. Test again to see how it runs with your current settings.'
-    : tooSlow && s.last ? `It wrote ${rate(s.last.decode)} tokens/s. A 500-token reply would take about ${writing(s.last)} after startup. Try a smaller file.`
+    : tooSlow && s.last ? `It wrote ${rate(s.last.decode)} tokens/s. A 500-token reply would take about ${writing(s.last)} after startup.`
     : tested && faster && !otherFailure && !warning ?
       `It wrote faster than ${faster.name}. Both passed all ${tests[level].count} checks.${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : !chat && tested ? `It passed all 3 checks for this task.${otherFailure ? ' It failed the separate chat test.' : ''}${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : measuredChat || (next && !missedElsewhere ? `${nextReason} ${reason(h,true)}` : fit))
+  const testAction = download ? downloadAction : proof?.checkLevel === level ? 'Test again' : 'Test this model'
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
     canSwitch ? ['processor','Check processor instead'] :
@@ -284,14 +285,14 @@ export function recommendation(h: Home, repeat?:string): string {
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     offerAlternatives ? ['reset','Check alternatives'] :
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
-    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']
+    ['test',testAction]
   const retest = deeper && !repeat
     ? `<button class="link" data-action="retest" data-value="${deeper}" aria-describedby="offer-file offer-precision">Review ${tests[deeper].title} retest</button>`
     : ''
   const chatLink = !tested && canChat && level !== 'tools'
     ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''
   const secondary = !error && retest ? retest : exhausted || offerAlternatives ?
-    `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : failedHere && failedHere.checkLevel!==level ? 'Test this model' : 'Test again'}</button>` : chatLink
+    `<button class="link" data-action="test" ${describe('test')}>${testAction}</button>` : chatLink
   return `<section class="hero">
     <article class="decision">
       <p class="kicker">${labels}</p>
