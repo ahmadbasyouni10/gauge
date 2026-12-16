@@ -57,7 +57,7 @@ function launch(file, arg, timeout, expected = 0) {
     encoding: 'utf8',
   })
   if (child.error) throw child.error
-  const step = Array.isArray(arg) ? 'Start menu launch' : arg
+  const step = Array.isArray(arg) ? file === cli ? arg.join(' ') : 'Start menu launch' : arg
   assert.equal(child.status, expected, step + ' failed, status ' + child.status + ', signal ' + child.signal)
   return child.stdout
 }
@@ -83,11 +83,16 @@ assert(statSync(database).size >= 512, 'GUI did not initialize SQLite')
 
 const runs = JSON.parse(launch(cli, 'history', 30_000))
 assert.equal(runs.length, trial ? 1 : 0, 'Unexpected number of measurements in the fresh profile')
+const page = JSON.parse(launch(cli, ['history', '--page'], 30_000))
+assert.deepEqual(page.runs, runs, 'The desktop history page and recent measurements disagree')
+assert.equal(page.next, null)
+assert.equal(page.skipped, 0)
 let proof
 if (trial) {
   const [run] = runs
   const model = automatic ? catalog.models.find(m => m.files.map(f => f.sha256).join('.') === run.identity) : small
   assert(model, 'The trial did not use the expected catalog file')
+  assert.equal(page.reviewable[run.id],model.id,'History lost the file that just ran')
   if (expectedBuild) assert.equal(run.build, expectedBuild)
   if (automatic || shortcut || installedTrial) {
     let bytes = 0

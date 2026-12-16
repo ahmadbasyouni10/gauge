@@ -26,7 +26,7 @@ Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system pro
 2. Choose **Test this model** if everything is on disk. Otherwise, **Download & test** gets the missing files. **Download engine & test** means you already have the model. The [Quick test](docs/research/checks.md) times a reply and checks three answers.
 3. Read the [verdict](docs/research/verdict.md). Choose **Open chat** to start a conversation. If an answer failed, **Check alternatives** shows another option when available. You can also [try the saved copy](docs/research/handoff.md) with the missed questions in view.
 
-Coming from the browser version? In **Test history → Import earlier Gauge results**, choose your original `runs` folder. A speed test tells you how fast the file wrote. It can’t tell you if an answer was right.
+Open **Test history** to replay a run or find older tests. Coming from the browser version? Choose **Import earlier Gauge results** and pick your original `runs` folder. A speed test tells you how fast the file wrote. It can’t tell you if an answer was right.
 
 To test one job, change **What do you need?** under the first recommendation. Try JSON extraction, tool requests, arithmetic or record lookup. Each asks [three questions](docs/research/checks.md). A tool test checks what the model would request. Nothing runs on its behalf. [Inspect the answers](Inside-Will-It-Cook.html#concepts/jobs) from five measured files in the offline guide.
 

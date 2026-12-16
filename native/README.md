@@ -19,6 +19,8 @@ To reproduce a choice from Home, use the same level, context and [preference](..
 
 `setup.checkRunId` identifies the decisive answer test. Only when `setup.timing` is present does `setup.last` give the writing speed used for ranking. These can be two different runs. The optional `alternative.checks` and `alternative.writing` point to the other file’s trials when speed broke a tie between two complete passes. Resolve each ID in `history`.
 
+If this setup has no qualifying check for the job, `otherSetupId` can point to a result for the same file with other settings or hardware. That test cannot determine the current verdict, speed or ranking. A newer short test on the other setup cannot clear a failure on questions it skipped.
+
 - To reuse weights in an existing folder, run `gauge link FOLDER`, then request a fresh recommendation. [Discovery](src/library.rs) recognizes specific file sets. Gauge verifies the ordered file hashes before loading.
 - If your cache uses hash names for split parts, Gauge tries to give the files temporary numbered names without copying the contents. A separate volume can require a temporary local copy. Review `setup.localCopyBytes` and free disk space. If links fail on the same volume, set `GAUGE_COPY_SPLITS=1` in the environment for both `recommend` and `test` or `xray`. Review the new quote and pass `--accept QUOTE`. Already numbered sets stay in place.
 - To set placement, use the same `--model`, `--layers` and `--context` on the recommendation and test. Omit layers for Auto or set `--layers 0` for CPU only. Context defaults to 4,096 tokens. Supported sizes double from 2,048 through 32,768.

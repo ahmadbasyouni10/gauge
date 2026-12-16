@@ -64,8 +64,18 @@ export const supplemental = {
   'test-history-and-import': {
     thresholds: 'Results near the speed thresholds',
     'import-9b-history': 'A single imported speed sample',
+    'history-newest-fixture': 'The first page of a long test history',
+    'history-reading-fixture': 'Reading a page of saved tests',
+    'history-oldest-320-fixture': 'A real GPU test among simulated older results',
+    'history-resume-320-fixture': 'Keyboard focus returns to the row on the earlier page',
+    'history-skipped-fixture': 'A damaged page still has a route to earlier tests',
   },
-  'saved-test': { 'review-record': 'Review a previously tested file' },
+  'saved-test': {
+    'review-record': 'Review a previously tested file',
+    'prior-device': 'Reconsidering a file that missed a question on another device',
+    'prior-device-320': 'An earlier GPU trial with a processor quote at 320 px',
+    'prior-device-check': 'The actual missed instruction in the earlier trial',
+  },
   'download-and-verification': {
     'processor-probe-fixture': 'Checking the engine before a model transfer',
     'processor-failed-fixture': 'The engine cannot use the chosen card',
