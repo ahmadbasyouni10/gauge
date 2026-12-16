@@ -6,7 +6,7 @@ import type { Preview } from './rigs.js'
 import type { Comparison } from './conditions.js'
 import type { Source, Ticket } from './ticket.js'
 import type { measureDisplay } from './display.js'
-import type { Choices, Home, Machine, Run, Trace } from './types.js'
+import type { Choices, HistoryPage, Home, Machine, Run, Trace } from './types.js'
 import { findGpu } from './format.js'
 import { fileKey } from './matching.js'
 
@@ -65,6 +65,7 @@ export const api = {
   rendered: (ready: boolean, completed = false, reason?: string, display?: Awaited<ReturnType<typeof measureDisplay>>) =>
     call<'trial' | 'defaultTrial' | 'display' | 'explore' | null>('rendered', { ready, completed, reason, display }),
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
+  history: (after: string | null) => call<HistoryPage>('history_page', {after}),
   replay: (id: string) => call<Trace | null>('replay', { id }),
   compareApps: (id: string) => call<Comparison>('compare_apps', { id }),
   previewTicket: (source: Source) => call<Ticket>('preview_ticket', { source }),

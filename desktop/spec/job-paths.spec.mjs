@@ -227,6 +227,11 @@ for (const variant of ['matching file','changed bytes','changed precision']) {
       return
     }
     assert(await review.isVisible())
+    // The history sheet now reads committed rows independently of Home.
+    await page.evaluate(run=>{
+      window.data.history.unshift(run)
+      window.data.reviewable[run.id] = window.data.setup.model.id
+    },run)
     await dialog.getByRole('button',{name:'All tests'}).press('Enter')
     await dialog.getByRole('button',{name:/Arithmetic/}).press('Enter')
     await review.press('Enter')

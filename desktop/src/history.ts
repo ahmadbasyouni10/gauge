@@ -1,0 +1,102 @@
+import { api } from './bridge.js'
+import { device, esc, number, rate, time } from './format.js'
+import { icon } from './icons.js'
+import { sheet } from './panels.js'
+import { tests } from './prediction.js'
+import { grades } from './results.js'
+import type { HistoryPage, Home, Run } from './types.js'
+
+const title = 'Test history'
+
+function scope(r: Run) {
+  if (r.verdict && r.checkLevel) return grades[r.verdict.grade] + ' · ' + tests[r.checkLevel].title
+  return r.depth ? `Speed only · ${number(r.depth)} prior tokens` : 'Speed only'
+}
+
+function row(r: Run) {
+  const hardware = r.gpu ? device(r.gpu) : r.backend === 'cpu' ? 'CPU only' : ''
+  return `<button data-action="record" data-id="${esc(r.id)}">
+    <span><b>${esc(r.title)}</b><small>${esc(r.quant)} · ${scope(r)}</small></span>
+    <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}
+    <small><time>${time(r.at)}</time>${hardware ? ' · ' + esc(hardware) : ''}</small></button>`
+}
+
+function contents({runs, next, skipped}: HistoryPage, first: boolean) {
+  const importTests = `<button class="link" data-action="results">Import earlier Gauge results ${icon('next')}</button>`
+  const status = '<p role="status" class="folder-status"></p>'
+  if (!runs.length && !skipped && first && !next) {
+    return `<h3>Nothing on the stove.</h3><p>Your first completed test will appear here. Results stay on this computer.</p>
+      ${importTests}${status}`
+  }
+  const newer = `<button class="link" data-action="newer">${icon('back')}Newer tests</button>`
+  const older = `<button class="link" data-action="older">Older tests ${icon('next')}</button>`
+  const issue = skipped === 1 ? '1 saved test couldn’t be read.' : `${number(skipped)} saved tests couldn’t be read.`
+  return `<div class="history-pages">${first ? importTests : newer}${next ? older : ''}</div>
+    ${first ? status : ''}
+    ${skipped ? `<p class="history-note">${issue} The records on disk are unchanged.</p>` : ''}
+    ${runs.length ? `<div class="history">${runs.map(row).join('')}</div>` : skipped ? '' : '<p>No earlier tests remain.</p>'}`
+}
+
+type Position = {page: HistoryPage, path: (string|null)[], top: number}
+
+// Only keep one page of summaries. The recommendation carries different
+// evidence, including older checks that can still determine the verdict.
+export class TestHistory {
+  private position?: Position
+
+  constructor(private dialog: HTMLDialogElement) {}
+
+  clear() {
+    this.position = undefined
+  }
+
+  open() {
+    this.clear()
+    return this.read([null])
+  }
+
+  move(direction: 'older' | 'newer') {
+    const current = this.position
+    if (!current) return
+    if (direction === 'newer' && current.path.length > 1) return this.read(current.path.slice(0,-1))
+    if (direction === 'older' && current.page.next) return this.read([...current.path, current.page.next])
+  }
+
+  private async read(path: (string|null)[]) {
+    sheet(title, '<p data-reading-history role="status">Reading saved tests…</p>')
+    const pending = this.dialog.querySelector('[data-reading-history]')!
+    try {
+      const page = await api.history(path.at(-1)!)
+      if (!this.dialog.open || !pending.isConnected) return
+      sheet(title, contents(page,path.length === 1))
+      this.position = {page, path, top:0}
+      return true
+    } catch {
+      if (!this.dialog.open || !pending.isConnected) return
+      const back = this.position ? `<button class="link" data-action="history-return">${icon('back')}Back to tests</button>` : ''
+      sheet(title, `<p role="alert">Gauge couldn’t read this page of saved tests.</p>
+        <div class="history-pages">${back}<button class="link" data-action="history">${back ? 'Newest tests' : 'Try again'} ${icon('next')}</button></div>`)
+    }
+  }
+
+  // Test details, replay, repeat and export can all refer to a test that
+  // was never carried to Home. Keep their lookups on the page they came from.
+  context(h: Home, id?: string): Home {
+    const current = this.position
+    if (!current || !id || !current.page.runs.some(r=>r.id===id)) return h
+    if (this.dialog.open && this.dialog.querySelector('.history')) current.top = this.dialog.scrollTop
+    return {...h, history: current.page.runs, reviewable: current.page.reviewable}
+  }
+
+  back(id?: string) {
+    const current = this.position
+    if (!current || (id && !current.page.runs.some(r=>r.id===id))) return this.open()
+    sheet(title, contents(current.page,current.path.length === 1))
+    this.dialog.scrollTop = current.top
+    if (!id) return
+    const buttons = this.dialog.querySelectorAll<HTMLButtonElement>('.history button')
+    const target = [...buttons].find(button=>button.dataset.id===id)
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'nearest'})
+  }
+}

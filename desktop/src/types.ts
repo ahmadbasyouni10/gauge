@@ -192,6 +192,13 @@ export interface Setup {
   timing?: 'tooSlow' | 'usable' | 'responsive'
 }
 
+export interface HistoryPage {
+  runs: Run[]
+  next: string | null
+  skipped: number
+  reviewable: Record<string,string>
+}
+
 export interface ContextMemory {
   hostKv: number
   deviceKv: number
@@ -230,6 +237,7 @@ export interface Home {
   fits: number
   noGoodChat?: boolean
   chatFailureId?: string
+  otherSetupId?: string
   ruledOutChat?: number
   localReviewId?: string
   reviewable?: Record<string,string>

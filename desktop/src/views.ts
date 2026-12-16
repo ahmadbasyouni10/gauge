@@ -1,11 +1,11 @@
 import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
-import { allowance, blocked, esc, graphicsBlocked, number, rate, reason, time, transfer, writing } from './format.js'
+import { allowance, blocked, device, esc, graphicsBlocked, number, rate, reason, size, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
-import { checkedRun, comparison, condition, localReview } from './choice.js'
+import { checkedRun, comparison, condition, localReview, otherSetup } from './choice.js'
 
 export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
   const title = light ? 'Use dark theme' : 'Use light theme'
@@ -122,6 +122,17 @@ function existingCopy(r: Run) {
     </span>${icon('next')}</button>`
 }
 
+function priorAnswers(r: Run) {
+  if (!r.checkLevel) return ''
+  const on = r.gpu ? device(r.gpu) : r.backend === 'cpu' ? 'CPU only' : ''
+  return `<button class="evidence brief" data-action="record" data-id="${esc(r.id)}">
+    <span>
+      <b>Same file, different setup${on ? ' · '+esc(on) : ''}</b>
+      <span>${testName(r.checkLevel)}<span class="separator"> · </span><time>${time(r.at)}</time></span>
+      <span>${esc(summary(r))}</span>
+    </span>${icon('next')}</button>`
+}
+
 function earlierChoice(r: Run, title: string) {
   const file = r.title === title ? `Your saved copy (${r.quant})` : r.title
   const missed = r.checks.filter(c=>!c.passed).length
@@ -146,6 +157,8 @@ export function recommendation(h: Home, repeat?:string): string {
   const downloadAction = engineOnly ? 'Download engine &amp; test' : 'Download &amp; test'
   const proof = checkedRun(h)
   const prior = proof ?? s.last
+  const different = otherSetup(h)
+  const missedElsewhere = different?.verdict?.reason === 'failed'
   const faster = comparison(h)
   const tooSlow = s.timing === 'tooSlow'
   const checkSpeed = !s.timing && proof?.verdict?.reason === 'verySlow'
@@ -180,7 +193,8 @@ export function recommendation(h: Home, repeat?:string): string {
   const answerDetail = answer + chatMiss + (s.localCopyBytes && level !== 'tools' ? ` ${fileCost}.` : '')
   const describe = (detail: 'test' | 'answers' | 'reason') => {
     const loads = detail === 'test' || (detail === 'answers' && level !== 'tools')
-    return `aria-describedby="offer-file offer-precision offer-${detail}${loads && warning && !exhausted ? ' offer-load' : ''}"`
+    const caution = missedElsewhere && detail === 'test' ? ' offer-reason' : ''
+    return `aria-describedby="offer-file offer-precision offer-${detail}${caution}${loads && warning && !exhausted ? ' offer-load' : ''}"`
   }
   const depth = `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} ${tested ? `· ${tests[level].count} checks` : 'test'} ${icon('down')}</button>`
   const cost = `<span hidden id="offer-test">${esc(testDetail)}</span>
@@ -205,7 +219,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : repeat ? 'Repeat test' : s.failedChecks ? missed > 1 ? `Missed ${missed} checks` : 'Failed a check'
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
     : (h.choices.layers === 0 || s.graphicsIssue) && !next ? `${job} on your processor` : h.choices.selected ? s.model.id.startsWith('hub-') ? 'From Hugging Face' : 'Your selection' : next ? `Next to test for ${job}` :
-      !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
+      missedElsewhere || (!chat && !proof) ? `Try for ${job}` : `Recommended for ${job}`
   const scope = !chat && !title.includes(job) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const nextReason = local && ruledOut === 1 ? earlierChoice(local,s.model.title)
@@ -213,6 +227,10 @@ export function recommendation(h: Home, repeat?:string): string {
   const measuredChat = chat && tested && proof?.checkLevel && proof.verdict &&
     `It passed all ${proof.verdict.expected} ${tests[proof.checkLevel].title} chat checks.` +
     (s.timing && s.last && proof.id !== s.last.id ? ` A separate writing test measured ${rate(s.last.decode)} tokens/s.` : '')
+  const priorGpu = different?.gpu && !s.layers && !s.graphicsIssue && !s.bundledCpu && !h.machine.unified
+  const fit = missedElsewhere && priorGpu
+    ? `It should fit on your processor using about ${size(s.ramNeeded)} of memory. It missed a check with the ${device(different.gpu)}.`
+    : reason(h) + (missedElsewhere ? ' This file missed a check with a different setup.' : '')
   const explanation = error || (repair
     ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
     : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
@@ -224,7 +242,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : tested && faster && !otherFailure && !warning ?
       `It wrote faster than ${faster.name}. Both passed all ${tests[level].count} checks.${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : !chat && tested ? `It passed all 3 checks for this task.${otherFailure ? ' It failed the separate chat test.' : ''}${level==='tools' ? ' Local chat can’t run tools.' : ''}`
-    : measuredChat || (next ? `${reason(h)} ${nextReason}` : reason(h)))
+    : measuredChat || fit + (next && !missedElsewhere ? ' ' + nextReason : ''))
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
     canSwitch ? ['processor','Check processor instead'] :
@@ -241,7 +259,7 @@ export function recommendation(h: Home, repeat?:string): string {
     `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : failedHere && failedHere.checkLevel!==level ? 'Test this model' : 'Test again'}</button>` : chatLink
   return `<section class="hero">
     <article class="decision">
-      <p class="kicker">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
+      <p class="kicker">${title}${scope}${!exhausted && (proof || different || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
       ${exhausted ? `<h1>Don’t bother</h1><span hidden id="offer-file">${esc(s.model.title)}</span>` :
         `<h1 id="offer-file" aria-describedby="offer-precision">${esc(s.model.title)}</h1>`}
       <span hidden id="offer-precision">${esc(s.model.quant)}</span>
@@ -267,7 +285,8 @@ export function recommendation(h: Home, repeat?:string): string {
   <section class="support">
     <div>
       ${purpose(h)}
-      ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
+      ${different ? priorAnswers(different) : ''}
+      ${((local || different) && !s.last) || (different && different.id === s.last?.id) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
         failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}
       ${local ? existingCopy(local) : ''}
       ${offerAlternatives ? chatLink : ''}

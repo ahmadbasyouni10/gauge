@@ -97,32 +97,18 @@ export function details(h: Home) {
     <details><summary>File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
 }
 
-function scope(r: Run) {
-  if (r.verdict && r.checkLevel) return grades[r.verdict.grade] + ' · ' + tests[r.checkLevel].title
-  return r.depth ? `Speed only · ${number(r.depth)} prior tokens` : 'Speed only'
-}
-
-export function history(h: Home) {
-  const results = h.history.length ? `<p>Open a row to check its hardware, file, settings and date.</p>
-    <div class="history">${h.history.map(r => `<button data-action="record" data-id="${esc(r.id)}">
-      <span><b>${esc(r.title)}</b><small>${time(r.at)} · ${esc(r.quant)} · ${scope(r)}</small></span>
-      <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}</button>`).join('')}</div>`
-    : '<h3>Nothing on the stove.</h3><p>Your first completed test will appear here. Results stay on this computer.</p>'
-  sheet('Test history', `<button class="link" data-action="results">Import earlier Gauge results ${icon('next')}</button>
-    <p role="status" class="folder-status"></p>${results}`)
-}
-
-export function record(r: Run, comparison?: Home, canReview = false) {
+export function record(r: Run, comparison?: Home, canReview = false, onHome = false) {
   const compare = comparison?.setup.runtimeId ? changes(comparison.setup, r) : []
   const observed = memoryObservation(r)
+  const current = onHome && comparison && (!r.checkLevel || comparison.choices.level === r.checkLevel)
+  const source = r.gpu ? device(r.gpu) : r.backend === 'cpu' ? 'CPU only' : ''
   sheet(r.title, `<div class="record-actions">
-      <button class="back link" data-action="history">${icon('back')}All tests</button>
+      <button class="back link" data-action="history" data-id="${esc(r.id)}">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     </div>
-    ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">Choose this file on Home ${icon('next')}</button>
-      <p>Gauge will check the fit and download size again before you decide.</p>` : ''}
-    ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
-    <p>Measured ${time(r.at)} with ${esc(r.method)}. ${sampleWarning(r) ?? `At that speed, writing 500 tokens would take about ${writing(r)}, after loading and reading the prompt.`}</p>
+    ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">${current ? 'Recheck fit on Home' : 'Choose this file on Home'} ${icon('next')}</button>
+      ${current ? '' : '<p>Gauge will check the fit and download size again before you decide.</p>'}` : ''}
+    <p>Measured <time>${time(r.at)}</time>${source ? ' · '+esc(source) : ''}</p>
     <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
     ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${totals(r)}${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
     ${checkList(r)}
@@ -137,7 +123,9 @@ export function record(r: Run, comparison?: Home, canReview = false) {
       <h3>Timing</h3>
       ${r.checkLevel && r.environment ? `<button class="link" data-action="conditions" data-id="${esc(r.id)}">Compare open apps ${icon('next')}</button>` : ''}
     </div>
+    <p>${sampleWarning(r) ?? `At the measured rate, writing 500 tokens would take about ${writing(r)} after startup.`}</p>
     ${rows([
+      ['Method', r.method],
       ['Writing', rate(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
@@ -148,6 +136,7 @@ export function record(r: Run, comparison?: Home, canReview = false) {
       <h3>Measured setup</h3>
       <button class="link" data-action="ticket" data-id="${esc(r.id)}">Kitchen ticket ${icon('next')}</button>
     </div>
+    ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
     ${rows([
       ['Processor', r.cpu], ['Graphics', r.gpu || 'CPU only'], ['Runtime', r.backend + ' · ' + r.build],
       ['File format', r.quant], ['GPU layers requested', r.layers === 99 ? 'All (legacy request)' : String(r.layers)],
