@@ -34,9 +34,9 @@ impl Cache {
         Ok(cache)
     }
 
-    pub fn files(&self) -> impl Iterator<Item = &super::HubFiles> {
+    pub fn files(&self) -> impl Iterator<Item = (i64, &super::HubFiles)> {
         self.records.iter().filter_map(|r| match &r.data {
-            Data::Files(v) => Some(v),
+            Data::Files(v) => Some((r.checked_at, v)),
             _ => None,
         })
     }

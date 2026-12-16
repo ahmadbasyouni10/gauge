@@ -205,6 +205,13 @@ impl Reviewed {
 
     fn validate(&self) -> Result<()> {
         self.catalog.validate()?;
+        ensure!(
+            self.catalog
+                .models
+                .iter()
+                .all(|m| !m.id.starts_with("hub-")),
+            "A reviewed ID cannot use the publisher prefix."
+        );
         let [pinned, described, _] = self.dates()?;
         ensure!(
             self.families.schema == 1 && self.directory.schema == 1,

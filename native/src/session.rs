@@ -857,6 +857,11 @@ fn execute(
     let prepared = files(&library, &h.setup, p, &p.cancelled, Some(&offer))?;
     let launch = &prepared.spec;
     p.check()?;
+    if h.setup.model.id.starts_with("hub-") {
+        crate::model::check_layout(&launch.model, &h.setup.model, launch.context, &p.cancelled)?;
+        crate::index::publisher::remember(&History::open(root)?, &h.setup.model, &p.cancelled)?;
+        p.check()?;
+    }
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
     p.observe(&m);

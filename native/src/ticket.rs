@@ -84,7 +84,17 @@ pub fn preview(root: &Path, source: Source) -> Result<Ticket> {
         Source::Run { id } => {
             ensure!(!id.is_empty() && id.len() <= 280, "Invalid test ID.");
             let run = db.by_id(&id)?.context("Could not read this saved test.")?;
-            writing(&run, &db.catalog()?)
+            let mut ticket = writing(&run, &db.catalog()?)?;
+            if ticket.quant.is_none()
+                && let Some((_, file)) =
+                    crate::index::publisher::verified(&db, &Catalog::bundled()?)?
+                        .into_iter()
+                        .find(|(_, m)| m.identity() == run.identity && m.quant == run.quant)
+            {
+                ticket.title = file.title;
+                ticket.quant = Some(file.quant);
+            }
+            Ok(ticket)
         }
         Source::Coding { id, row } => {
             let report = db.study(&id)?.context("Could not read this saved study.")?;

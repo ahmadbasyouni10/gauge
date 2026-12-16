@@ -9,7 +9,7 @@ use std::{
 };
 
 mod header;
-pub use header::{check_layout, file_type};
+pub(crate) use header::{check_layout, file_type};
 
 #[derive(Debug, Serialize)]
 pub struct Model {

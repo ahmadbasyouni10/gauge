@@ -16,7 +16,7 @@ pub(super) enum Choice {
     Listed,
 }
 
-fn same(file: &HubFile, model: &Variant) -> bool {
+pub(super) fn same(file: &HubFile, model: &Variant) -> bool {
     model.quant == file.quant
         && file.files.len() == model.files.len()
         && file.files.iter().zip(&model.files).all(|(part, pin)| {
@@ -46,25 +46,7 @@ fn additional(list: &HubFiles, file: &HubFile, base: &Variant) -> Option<Variant
         || pin.name != pin.source
         || part.name != part.source
         || part.source != format!("{stem}-{}.gguf", file.quant)
-        || !matches!(
-            file.quant.as_str(),
-            "Q4_0"
-                | "Q4_1"
-                | "Q5_0"
-                | "Q5_1"
-                | "Q8_0"
-                | "Q2_K"
-                | "Q3_K_S"
-                | "Q3_K_M"
-                | "Q3_K_L"
-                | "Q4_K_S"
-                | "Q4_K_M"
-                | "Q5_K_S"
-                | "Q5_K_M"
-                | "Q6_K"
-                | "F16"
-                | "BF16"
-        )
+        || crate::model::file_type(&file.quant).is_none()
     {
         return None;
     }
@@ -77,16 +59,24 @@ fn additional(list: &HubFiles, file: &HubFile, base: &Variant) -> Option<Variant
     })
 }
 
-fn candidates<'a>(
-    list: &'a HubFiles,
-    catalog: &'a Catalog,
-) -> impl Iterator<Item = Option<Variant>> + 'a {
-    let anchor = catalog.models.iter().find(|m| {
+pub(super) fn anchor<'a>(list: &HubFiles, catalog: &'a Catalog) -> Option<&'a Variant> {
+    catalog.models.iter().find(|m| {
         m.repo == list.repo
             && m.revision == list.revision
             && m.files.len() == 1
             && list.files.iter().any(|f| same(f, m))
-    });
+    })
+}
+
+pub(super) fn candidates<'a>(
+    list: &'a HubFiles,
+    catalog: &'a Catalog,
+) -> impl Iterator<Item = Option<Variant>> + 'a {
+    let anchor = anchor(list, catalog);
+    let mut counts = HashMap::new();
+    for file in &list.files {
+        *counts.entry(&file.quant).or_insert(0) += 1;
+    }
     let known = catalog
         .models
         .iter()
@@ -94,6 +84,9 @@ fn candidates<'a>(
         .map(|p| &p.sha256)
         .collect::<HashSet<_>>();
     list.files.iter().map(move |f| {
+        if counts[&f.quant] != 1 {
+            return None;
+        }
         let m = additional(list, f, anchor?)?;
         let part = &m.files[0];
         if known.contains(&part.sha256)
@@ -143,21 +136,31 @@ pub(in crate::index) fn include(
     db: &History,
     catalog: &mut Catalog,
     selected: Option<&str>,
-) -> Result<()> {
+) -> Result<Option<i64>> {
     let Some(id) = selected.filter(|id| id.starts_with("hub-")) else {
-        return Ok(());
+        return Ok(None);
     };
     ensure!(
         catalog.get(id).is_err(),
         "The file ID is ambiguous. Choose the file again."
     );
     let cache = Cache::read(db)?;
-    let candidate = {
+    let (checked, candidate) = {
         let mut matching = cache
             .files()
-            .flat_map(|files| candidates(files, catalog).flatten())
-            .filter(|m| m.id == id);
-        let item = matching.next().context(
+            .flat_map(|(at, files)| candidates(files, catalog).flatten().map(move |m| (at, m)))
+            .filter(|(_, m)| m.id == id);
+        let online = matching.next();
+        let retained = super::verified(db, catalog)?
+            .into_iter()
+            .find(|(_, m)| m.id == id);
+        if let (Some((_, new)), Some((_, old))) = (&online, &retained) {
+            ensure!(
+                new.identity() == old.identity() && new.quant == old.quant && new.repo == old.repo,
+                "The publisher ID conflicts with your verified file."
+            );
+        }
+        let item = online.or(retained).context(
             "Check this file on Hugging Face again. Its listing or reviewed revision changed.",
         )?;
         ensure!(
@@ -167,5 +170,6 @@ pub(in crate::index) fn include(
         item
     };
     catalog.models.push(candidate);
-    catalog.validate()
+    catalog.validate()?;
+    Ok(Some(checked))
 }

@@ -23,8 +23,10 @@ mod cache;
 mod choices;
 pub(super) use choices::include;
 mod projects;
+mod retained;
 use cache::Cache;
 use projects::{Project, Release};
+pub(crate) use retained::{remember, verified};
 
 #[derive(Deserialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]

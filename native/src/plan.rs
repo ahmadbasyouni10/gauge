@@ -208,6 +208,8 @@ pub struct Home {
     pub reviewable: HashMap<String, String>,
     pub measured: usize,
     pub catalog_date: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publisher_checked_at: Option<i64>,
     pub history: Vec<Run>,
     pub projection: Projection,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -311,9 +313,23 @@ pub(crate) fn build_with_lease(
     crate::library::recover(root, lease);
     let machine = gauge_sensors::preflight(root);
     let db = History::open(root)?;
-    let catalog = db.selected_catalog(choices.selected.as_deref())?;
+    let (catalog, checked) = db.selection(choices.selected.as_deref())?;
     let lib = Library::scan(root, &db.links()?, &catalog);
-    let home = choose(machine, &catalog, &lib, &db, choices)?;
+    let mut home = choose(machine, &catalog, &lib, &db, choices)?;
+    home.publisher_checked_at = checked;
+    if home.reviewable.len() < home.history.len() {
+        let extra = crate::index::publisher::verified(&db, &catalog)?;
+        for r in &home.history {
+            if let Some((_, m)) = extra
+                .iter()
+                .find(|(_, m)| m.quant == r.quant && m.files[0].sha256 == r.identity)
+            {
+                home.reviewable
+                    .entry(r.id.clone())
+                    .or_insert_with(|| m.id.clone());
+            }
+        }
+    }
     Ok((home, lib))
 }
 
@@ -530,11 +546,18 @@ fn select(
         mut chat,
     } = evidence::read(history, &machine, &plans, choices.evidence_level())?;
     let evidence = evidence::Archive::new(&page, &older_speed, &machine);
-    let fits = plans.iter().filter(|s| s.blocked.is_none()).count();
+    let indexed = |m: &Variant| !m.id.starts_with("hub-");
+    let fits = plans
+        .iter()
+        .filter(|s| indexed(&s.model) && s.blocked.is_none())
+        .count();
     let mut measured = 0;
     let mut ruled_out_chat = 0;
     let candidates =
         candidates(&machine, cat, choices, plans, &evidence, &proofs).inspect(|candidate| {
+            if !indexed(&candidate.setup.model) {
+                return;
+            }
             measured += usize::from(candidate.setup.last.is_some());
             if candidate.setup.model.family == "chat" && candidate.ruled_out() {
                 ruled_out_chat += 1;
@@ -607,11 +630,12 @@ fn select(
         machine,
         setup,
         choices: choices.clone(),
-        indexed: cat.models.len(),
+        indexed: cat.models.iter().filter(|m| indexed(m)).count(),
         fits,
         no_good_chat,
         measured,
         catalog_date: cat.as_of.clone(),
+        publisher_checked_at: None,
         history,
     })
 }

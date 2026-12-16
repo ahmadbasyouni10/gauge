@@ -118,9 +118,13 @@ impl History {
     }
 
     pub fn selected_catalog(&self, selected: Option<&str>) -> Result<Catalog> {
+        Ok(self.selection(selected)?.0)
+    }
+
+    pub(crate) fn selection(&self, selected: Option<&str>) -> Result<(Catalog, Option<i64>)> {
         let mut catalog = self.catalog()?;
-        super::publisher::include(self, &mut catalog, selected)?;
-        Ok(catalog)
+        let checked = super::publisher::include(self, &mut catalog, selected)?;
+        Ok((catalog, checked))
     }
 }
 

@@ -96,6 +96,80 @@ fn an_explicit_choice_can_only_extend_the_exact_reviewed_release() -> Result<()>
 }
 
 #[test]
+fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()> {
+    use crate::{
+        plan::{self, Choices},
+        ticket,
+    };
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (query, mut file) = example();
+    let id = "hub-aaaaaaaaaaaaaaaaaaaaaaaa";
+    let choices = Choices {
+        selected: Some(id.to_owned()),
+        ..Choices::default()
+    };
+    let report = trial(&query, &db, file.clone())?;
+    let chosen = db.selected_catalog(Some(id))?.get(id)?.clone();
+    let checked = report.record.checked_at;
+    let reviewed = db.catalog()?;
+    assert!(verified(&db, &reviewed)?.is_empty());
+    assert!(remember(&db, &chosen, &AtomicBool::new(true)).is_err());
+    let mut wrong = chosen.clone();
+    wrong.files[0].sha256.replace_range(63.., "b");
+    assert!(remember(&db, &wrong, &AtomicBool::default()).is_err());
+    assert!(verified(&db, &reviewed)?.is_empty());
+    for _ in 0..2 {
+        remember(&db, &chosen, &AtomicBool::default())?;
+    }
+    assert_eq!(verified(&db, &reviewed)?.len(), 1);
+    file["sha"] = json!("b".repeat(40));
+    file["siblings"][1]["lfs"]["sha256"] = json!("c".repeat(64));
+    let new = serde_json::to_value(trial(&query, &db, file)?)?;
+    assert_eq!(new["choices"][1]["kind"], "listed");
+    assert_eq!(
+        db.selected_catalog(Some(id))?.get(id)?.identity(),
+        chosen.identity()
+    );
+    // Exercise retirement from the browsing cache, then close SQLite.
+    for n in 0..16 {
+        let mut other = example().1;
+        let repo = format!("other/item{n}");
+        other["id"] = json!(repo);
+        trial(&Query::Files { repo }, &db, other)?;
+    }
+    assert!(lookup(dir.path(), &query, None)?.is_none());
+    let mut data: Value = serde_json::from_str(include_str!(
+        "../../../../desktop/spec/recorded-splits.json"
+    ))?;
+    let mut run: crate::history::Run = serde_json::from_value(data["setup"]["last"].take())?;
+    run.identity = chosen.identity();
+    run.quant = chosen.quant.clone();
+    run.title = "Private".into();
+    run.trace = None;
+    assert!(db.store(&run)?);
+    drop(db);
+    let auto = plan::recommend(dir.path(), &Choices::default(), false)?;
+    assert_eq!(auto.indexed, reviewed.models.len());
+    assert_ne!(auto.setup.model.id, id);
+    assert_eq!(auto.reviewable[&run.id], id);
+    let home = plan::recommend(dir.path(), &choices, false)?;
+    assert_eq!(home.publisher_checked_at, Some(checked));
+    assert_eq!(home.indexed, auto.indexed);
+    assert_eq!(home.setup.model.identity(), chosen.identity());
+    let ticket = serde_json::to_value(ticket::preview(
+        dir.path(),
+        ticket::Source::Run { id: run.id },
+    )?)?;
+    assert_eq!(ticket["title"], chosen.title);
+    assert_eq!(ticket["quant"], chosen.quant);
+    let mut retired = reviewed;
+    retired.models.retain(|m| m.repo != chosen.repo);
+    assert!(verified(&History::open(dir.path())?, &retired)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn broken_ambiguous_or_cancelled_refresh_preserves_the_success_time() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;
