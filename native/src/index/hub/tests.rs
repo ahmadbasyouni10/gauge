@@ -107,6 +107,67 @@ fn public_listing_uses_each_lfs_file_and_groups_in_shard_order() {
 }
 
 #[test]
+fn shared_middle_parts_do_not_join_or_relabel_the_published_sets() -> Result<()> {
+    // Public API /revision/{sha}?blobs=true, projected onto the fields read
+    // by observe. The 77 sibling names and LFS sizes and hashes are unchanged.
+    let body = include_str!("tests/flash-next.json");
+    let data: Response = serde_json::from_str(body)?;
+    let catalog = crate::catalog::Catalog::bundled()?;
+    let (listing, confirmed, alias) = observe(&data.id, body, &catalog.models)?;
+    assert!(confirmed.is_empty() && !alias && listing.dimensions.is_none());
+    assert_eq!(listing.license.as_deref(), Some("other"));
+    assert_eq!(listing.license_name.as_deref(), Some("qwen-community-1.0"));
+    assert_eq!(listing.unmatched_splits, None);
+    assert!(listing.unmatched_quants.is_empty());
+    assert_eq!(listing.conflicting_splits, Some(3));
+    let groups = listing
+        .files
+        .iter()
+        .map(|f| (f.quant.as_str(), f.files.len()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        groups,
+        [
+            ("BF16", 8),
+            ("UD-IQ1_M", 3),
+            ("UD-IQ1_S", 3),
+            ("UD-IQ2_XS", 3),
+            ("UD-IQ3_XXS", 4),
+            ("UD-IQ4_XS", 4),
+            ("UD-Q2_0", 3),
+            ("UD-Q2_K_XL", 4),
+            ("UD-Q3_K_XL", 4),
+            ("UD-Q4_K_XL", 4),
+        ]
+    );
+    let q2 = &listing.files[6].files;
+    assert_eq!(q2.iter().map(|p| p.bytes).sum::<u64>(), 70_549_891_738);
+    assert_eq!(q2[2].sha256, listing.files[1].files[2].sha256);
+
+    // Simulate an independent review of Q8_0 only. UD-Q5_K_XL and UD-Q6_K_XL
+    // share parts 2 and 3, but their last three parts differ. The proof must
+    // neither cover those sets nor change the ordinary discovery result.
+    let mut pin = catalog.get("q4-35")?.clone();
+    pin.repo = data.id.clone();
+    pin.revision = data.sha;
+    pin.quant = "Q8_0".into();
+    pin.files = data
+        .siblings
+        .into_iter()
+        .filter(|b| b.rfilename.starts_with("Q8_0/"))
+        .map(|b| b.part().unwrap())
+        .collect();
+    assert_eq!(pin.files.len(), 6);
+    let (reviewed, matches, alias) = observe(&data.id, body, std::slice::from_ref(&pin))?;
+    assert!(!alias);
+    assert_eq!(matches, [confirmation(&pin)]);
+    assert_eq!(json!(reviewed), json!(listing));
+    pin.files[3].bytes += 1;
+    assert!(observe(&data.id, body, &[pin])?.1.is_empty());
+    Ok(())
+}
+
+#[test]
 fn no_automatic_join_to_either_of_qwen4s_two_tables() {
     let mut listing = response(&[
         "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
@@ -194,6 +255,31 @@ fn split_summary_is_bounded_by_the_listing_size() {
 }
 
 #[test]
+fn conflicting_counts_exclude_single_files_and_incomplete_sets() {
+    let mut input = response(&[
+        "A-Q4_0-00001-of-00002.gguf",
+        "A-Q4_0-00002-of-00002.gguf",
+        "Alias-Q4_0.gguf",
+        "Partial-PTQ1_0-00001-of-00002.gguf",
+        "Distinct-Q8_0.gguf",
+    ]);
+    input["siblings"][2] = blob("Alias-Q4_0.gguf", 1);
+    let mut result = read(&input);
+    assert_eq!(result.files.len(), 1);
+    assert_eq!(result.conflicting_splits, Some(1));
+    assert_eq!(result.unmatched_splits, Some(1));
+    assert_eq!(result.unmatched_quants, ["PTQ1_0"]);
+    input["siblings"].as_array_mut().unwrap().reverse();
+    assert_eq!(json!(result), json!(read(&input)));
+    result.conflicting_splits = Some(2047);
+    result.validate().unwrap();
+    for n in [0, 2048, u16::MAX] {
+        result.conflicting_splits = Some(n);
+        assert!(result.validate().is_err());
+    }
+}
+
+#[test]
 fn invalid_or_ambiguous_parts_do_not_imply_missing_files() {
     let first = "Model-Q4_0-00001-of-00004.gguf";
     for other in [
@@ -244,6 +330,42 @@ fn only_an_unambiguous_base_and_license_are_recorded() {
     ] {
         value["cardData"]["base_model"] = bad;
         assert!(read(&value).source.is_none());
+    }
+}
+
+#[test]
+fn custom_license_names_require_the_other_marker_and_a_safe_identifier() {
+    let mut input = response(&["M-Q2_0.gguf"]);
+    input["cardData"]["license_name"] = json!("custom-1.0");
+    assert!(read(&input).license_name.is_none());
+    input["cardData"]["license"] = json!("other");
+    assert!(read(&input).license_name.is_none()); // tag still says apache-2.0
+    input["tags"][3] = json!("license:other");
+    let parsed = read(&input);
+    assert_eq!(parsed.license.as_deref(), Some("other"));
+    assert_eq!(json!(parsed)["licenseName"], "custom-1.0");
+    let mut bad = parsed.clone();
+    bad.license = Some("apache-2.0".into());
+    assert!(bad.validate().is_err());
+    for invalid in [
+        Value::Null,
+        json!(["custom-1.0"]),
+        json!(""),
+        json!("OTHER"),
+        json!("license\nname"),
+        json!("https://example.com"),
+        json!("x".repeat(61)),
+    ] {
+        input["cardData"]["license_name"] = invalid.clone();
+        let fallback = read(&input);
+        assert_eq!(fallback.license.as_deref(), Some("other"));
+        assert_eq!(fallback.files.len(), 1);
+        assert!(json!(fallback).get("licenseName").is_none());
+        if let Some(s) = invalid.as_str() {
+            let mut cached = parsed.clone();
+            cached.license_name = Some(s.to_owned());
+            assert!(cached.validate().is_err());
+        }
     }
 }
 
@@ -316,6 +438,12 @@ fn unknowns_sidecars_and_unsafe_paths_do_not_hide_good_files() {
         "a-Q4_0-00002-of-00002",
         "Q8_0/Model-Q4_K_M",
         "Q8_0/Model-Q99_BAD",
+        "Q8_0/Model-UD-Q2_0",
+        "Q8_0/Model-PTQ1_BAD",
+        "Q8_0/Model-F8_E4M3_V2",
+        "M-PTQ1_0-Q4_K_M",
+        "M-F8_E4M3-Q4_K_M",
+        "M-MXFP4_MOE-Q4_K_M",
         "X-Q4_K_M-Q8_0",
         "Q8_0/Name-00001-OF-00002",
     ] {
@@ -339,6 +467,7 @@ fn draft_repositories_do_not_turn_plain_files_into_models() {
         let listing = parse(&repo, &value.to_string()).unwrap();
         assert!(listing.files.is_empty(), "{repo}");
         assert_eq!(listing.unmatched_splits, None);
+        assert_eq!(json!(listing)["excluded"], "component");
     }
     assert!(!sidecar_repo("dspark/Name-GGUF"));
     assert_eq!(
@@ -382,6 +511,8 @@ fn saved_results_require_the_original_safe_order_and_valid_fields() {
         "a/M-Q8_0-00002-of-00002.gguf",
     ]));
     let saved = serde_json::to_value(&original).unwrap();
+    assert!(saved.get("conflictingSplits").is_none());
+    assert!(saved.get("licenseName").is_none());
     assert!(saved.get("unmatchedSplits").is_none());
     assert!(saved.get("unmatchedQuants").is_none());
     serde_json::from_value::<HubFiles>(saved.clone())
@@ -469,8 +600,17 @@ fn a_cached_file_name_and_size_must_identify_one_digest() {
 fn a_plain_name_does_not_make_an_adapter_a_standalone_model() {
     let mut input = response(&["Name-Q4_K_M.gguf"]);
     let mut cached = read(&input);
-    input["tags"] = json!(["gguf", "base_model:adapter:studio/Name"]);
-    assert!(read(&input).files.is_empty());
+    assert!(json!(cached).get("excluded").is_none());
+    for tag in ["adapter", "lora", "peft", "base_model:adapter:studio/Name"] {
+        input["tags"] = json!(["gguf", tag]);
+        let excluded = read(&input);
+        assert!(excluded.files.is_empty());
+        assert_eq!(json!(excluded)["excluded"], "adapter");
+        assert!(!cached.preserves_files(&excluded));
+    }
+    cached.excluded = Some(Exclusion::Adapter);
+    assert!(cached.validate().is_err());
+    cached.excluded = None;
     let repo = "studio/Name-LoRA-GGUF";
     input["tags"] = json!(["gguf"]);
     input["id"] = json!(repo);
@@ -478,6 +618,24 @@ fn a_plain_name_does_not_make_an_adapter_a_standalone_model() {
     assert!(parse(repo, &input.to_string()).unwrap().files.is_empty());
     cached.repo = repo.into();
     assert!(cached.validate().is_err());
+}
+
+#[test]
+fn an_unrecognized_repository_has_no_invented_exclusion() {
+    let mut input = response(&["unknown.gguf"]);
+    input["tags"] = json!(["gguf", "adapters", "lora-style", "peft-model"]);
+    let mut listing = read(&input);
+    assert!(listing.files.is_empty());
+    assert!(json!(listing).get("excluded").is_none());
+    listing.excluded = Some(Exclusion::Component);
+    assert!(listing.validate().is_err());
+    listing.excluded = Some(Exclusion::Adapter);
+    listing.conflicting_splits = Some(1);
+    assert!(listing.validate().is_err());
+    listing.conflicting_splits = None;
+    listing.unmatched_splits = Some(1);
+    listing.unmatched_quants.push("Q2_0".into());
+    assert!(listing.validate().is_err());
 }
 
 #[test]

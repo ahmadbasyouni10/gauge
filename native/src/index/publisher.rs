@@ -300,6 +300,7 @@ impl Record {
             Data::Files(list) => {
                 if hub::sidecar_repo(&list.repo) {
                     list.files.clear();
+                    list.conflicting_splits = None;
                     list.unmatched_splits = None;
                     list.unmatched_quants.clear();
                     self.confirmed.clear();
@@ -329,6 +330,7 @@ impl Record {
             Data::Projects(s) => no_file_flags && s.len() <= 48 && s.iter().all(|p| p.valid(until)),
             Data::Files(list) => {
                 list.validate().is_ok()
+                    && (list.excluded.is_none() || self.confirmed.is_empty())
                     && date(&list.updated).is_ok_and(|d| d <= until)
                     && (!self.aliased || self.confirmed.len() == 1)
                     && list.files.len() + self.confirmed.len() <= 128

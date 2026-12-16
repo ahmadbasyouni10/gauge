@@ -348,6 +348,11 @@ fn different_stems_paths_unsupported_types_and_duplicate_precisions_stay_listed(
         "subdir/Phi-4-mini-instruct.BF16.gguf",
         "Phi-4-mini-instruct.BF16-00001-of-00001.gguf",
         "Phi-4-mini-instruct.IQ3_M.gguf",
+        "Phi-4-mini-instruct.Q2_0.gguf",
+        "Phi-4-mini-instruct.ud-q2_0.gguf",
+        "Phi-4-mini-instruct.F8_E4M3.gguf",
+        "Phi-4-mini-instruct.MXFP4_MOE.gguf",
+        "Phi-4-mini-instruct.PTQ1_0.gguf",
         "Phi-4-mini-instruct.UD-Q4_K_S.gguf",
         "Phi-4-mini-instruct.BF16.gguf",
     ] {
@@ -377,6 +382,125 @@ fn different_stems_paths_unsupported_types_and_duplicate_precisions_stay_listed(
         );
         assert!(db.selected_catalog(Some(EXTRA)).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn other_is_not_a_license_match_for_an_additional_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (query, mut body) = listing("q25-05", OTHER)?;
+    body["cardData"]["license"] = json!("other");
+    body["cardData"]["license_name"] = json!("apache-2.0");
+    let report = trial(&query, &db, body)?;
+    let Data::Files(mut files) = report.record.data else {
+        unreachable!()
+    };
+    let mut catalog = Catalog::bundled()?;
+    assert!(
+        choices::candidates(&files, &catalog)
+            .flatten()
+            .next()
+            .is_none()
+    );
+    for m in &mut catalog.models {
+        if m.repo == files.repo {
+            m.license = "other".into();
+        }
+    }
+    assert!(choices::anchor(&files, &catalog).is_some());
+    for name in [Some("custom-1.0"), None] {
+        files.license_name = name.map(str::to_owned);
+        assert!(
+            choices::candidates(&files, &catalog)
+                .flatten()
+                .next()
+                .is_none()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_adapter_tag_explains_a_mixed_listing_without_confirming_a_reviewed_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (query, mut body) = listing("q25-05", OTHER)?;
+    body["tags"].as_array_mut().unwrap().push(json!("lora"));
+    body["siblings"].as_array_mut().unwrap().push(json!({
+        "rfilename":"Name-LoRA-F16.gguf", "size":1500,
+        "lfs":{"size":1500,"sha256":"b".repeat(64)}
+    }));
+    let mut report = trial(&query, &db, body.clone())?;
+    assert!(report.choices.is_empty() && report.memory_request().is_err());
+    assert_eq!(json!(report)["data"]["value"]["excluded"], "adapter");
+    assert_eq!(json!(lookup(dir.path(), &query, None)?), json!(report));
+    body["tags"].as_array_mut().unwrap().pop();
+    assert!(trial(&query, &db, body).is_err());
+    assert!(db.selected_catalog(Some(EXTRA)).is_err());
+    report
+        .record
+        .confirmed
+        .push(hub::confirmation(db.catalog()?.get("q25-05")?));
+    assert!(!report.record.valid());
+    Ok(())
+}
+
+#[test]
+fn an_old_listing_can_gain_but_never_lose_named_license_and_split_evidence() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let full: Value = serde_json::from_str(include_str!("../../hub/tests/flash-next.json"))?;
+    let query = Query::Files {
+        repo: full["id"].as_str().unwrap().into(),
+    };
+    let mut partial = full.clone();
+    partial["siblings"].as_array_mut().unwrap().retain(|row| {
+        let dir = row["rfilename"]
+            .as_str()
+            .unwrap()
+            .split('/')
+            .next()
+            .unwrap();
+        !matches!(dir, "UD-Q5_K_XL" | "UD-Q6_K_XL" | "Q8_0")
+    });
+    let mut earlier = partial.clone();
+    earlier["siblings"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| !row["rfilename"].as_str().unwrap().starts_with("UD-Q2_0/"));
+    earlier["cardData"]
+        .as_object_mut()
+        .unwrap()
+        .remove("license_name");
+    let old = trial(&query, &db, earlier)?;
+    assert_eq!(old.choices.len(), 9);
+    let new = trial(&query, &db, full.clone())?;
+    assert_eq!(new.choices.len(), 10);
+    assert!(
+        new.choices
+            .iter()
+            .all(|c| matches!(c, choices::Choice::Listed))
+    );
+    assert!(new.memory_request().is_err());
+    let saved = json!(new);
+    assert_eq!(saved["data"]["value"]["conflictingSplits"], 3);
+    assert_eq!(saved["data"]["value"]["licenseName"], "qwen-community-1.0");
+    for name in [Value::Null, json!("other-terms")] {
+        let mut changed = full.clone();
+        changed["cardData"]["license_name"] = name;
+        assert!(trial(&query, &db, changed).is_err());
+    }
+    assert!(trial(&query, &db, partial).is_err());
+    let mut fewer = full;
+    fewer["siblings"].as_array_mut().unwrap().retain(|row| {
+        !row["rfilename"]
+            .as_str()
+            .unwrap()
+            .starts_with("UD-Q6_K_XL/")
+    });
+    assert!(trial(&query, &db, fewer).is_err());
+    assert_eq!(json!(lookup(dir.path(), &query, None)?), saved);
     Ok(())
 }
 

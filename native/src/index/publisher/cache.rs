@@ -309,10 +309,13 @@ mod tests {
                     updated: "2026-12-14T03:21:06Z".into(),
                     source: None,
                     license: None,
+                    license_name: None,
+                    excluded: None,
                     architecture: None,
                     dimensions: None,
                     ambiguous_dimensions: None,
                     files: vec![],
+                    conflicting_splits: None,
                     unmatched_splits: None,
                     unmatched_quants: vec![],
                 })
