@@ -2,6 +2,7 @@ const startsWork = [
   '[data-action="test"]', '[data-action="chat"]', '[data-action="xray"]',
   '[data-index="update"]', '[data-index="source"]', 'button[type="submit"]',
   '[data-publish="refresh"]', '[data-publish="project"]',
+  '[data-publish="latest"]', '[data-publish="switch"]',
   '.publisher-search input[name="daily"]:checked',
 ].join(',')
 

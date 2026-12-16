@@ -215,7 +215,7 @@ export class Explorer {
     if (!data) return
     const f = this.filters
     switch (index) {
-      case 'find': this.publisher.find(data); return
+      case 'find': this.publisher.find(data, '', f.view==='new' ? 'recent' : 'trending'); return
       case 'find-terms': this.publisher.find(data,f.search); return
       case 'listing': {
         const back = this.returnToFiles

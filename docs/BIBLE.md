@@ -187,3 +187,9 @@ Use the same byte calculation for Auto and the slider. Moving the output alone l
 The history sheet opens on the newest tests. Keep one reading edge, 14 px file names, 12 px dates and the writing speed in a fixed column with its unit. Use the existing 44 px text actions and directional arrows for earlier or later pages. A saved result returns to the same row with its focus visible. Keep the import action separate from the test rows. A damaged record needs a count and a way past it. An unreadable page must never look like an empty history.
 
 Home can mention that the same file answered questions on a different setup. Name the earlier device when known. Keep its date and job alongside the answer. Put its writing speed inside the saved test. A different setup cannot supply the new offer’s verdict or a promise of speed. Match the ordered file hashes and precision before using any prior evidence.
+
+## Following a changing publisher
+
+Keep the original release, the creation of a file repository, its last change and the time of a successful check separate. New in Explore means an original release. A new listing on Hugging Face can contain an older model. Trending on that site is independent of Gauge’s own weekly comparison. A failed lookup can fall back only to the same source, request and scope. A person can ask for the latest files from a review and get back to that review without losing their place.
+
+Use the existing sheet, 44 px links and 48 px primary action. A quiet second action can check a different list. Show the request size before the first online choice. Keep the publisher date, name and review status on the existing 12 px line. A changed revision can still contain an unchanged file. Confirm the ordered paths, sizes and fingerprints before saying so. Report unusual splits separately. Never add their parts together on the basis of a name.
