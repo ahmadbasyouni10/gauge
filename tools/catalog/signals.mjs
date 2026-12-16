@@ -134,7 +134,7 @@ function plan({ models, families, tools }, day) {
   }
   const maxRequests = reserved + (pages.size + vllmPages.size) * 3
   return { pins, pages, vllmPages, maxRequests, linkCount: links.length, skipped: links.slice(slots),
-    weights, sources, toolsByRepo, publishers }
+    weights, sources, indexed: [...new Set([...weights, ...sources])], toolsByRepo, publishers }
 }
 
 const fields = ['sha', 'private', 'disabled', 'gated', 'likes']
@@ -153,20 +153,30 @@ function validBlob(item) {
     matches(item.lfs.sha256, /^[a-f0-9]{64}$/)
 }
 
-async function discover({ weights, sources, publishers }, request, state, day) {
+// Match the sidecar names in native/src/index/hub.rs. A projector or adapter
+// can have a valid LFS digest days before the actual model is uploaded.
+function sidecar(path) {
+  return path.toLowerCase().split(/[._/-]/).some(part => part.startsWith('mmproj') ||
+    /^(?:projectors?|adapters?|loras?|(?:dspark|draft|eagle|dflash)\d*)$/.test(part))
+}
+
+async function discover({ indexed, publishers }, request, state, day) {
   const url = hub + '?filter=gguf&gated=false&sort=trendingScore&direction=-1&limit=50&' +
     expand([...fields, 'tags', 'pipeline_tag', 'downloads'])
   const rows = await request(url)
-  check(validList(rows, 50), 'Missing or invalid discovery results')
-  const known = new Set([...weights, ...sources, ...(state?.seen ?? []), ...(state?.pending ?? [])]
+  // Check the provider's response before applying the editorial filters.
+  const usable = validList(rows, 50) ? rows.filter(item => repo(item?.id) && available(item) &&
+    sha(item.sha) && typeof item.pipeline_tag === 'string' && Array.isArray(item.tags) &&
+    item.tags.includes('gguf') && popularity(item.likes) && count(item.downloads)) : []
+  check(usable.length, 'Missing or invalid discovery results')
+  const known = new Set([...indexed, ...(state?.seen ?? []), ...(state?.pending ?? [])]
     .map(id => id.toLowerCase()))
   const found = []
-  for (const item of rows) {
-    if (!repo(item?.id) || !publishers.has(item.id.split('/')[0].toLowerCase()) ||
-      known.has(item.id.toLowerCase()) || !available(item) || !sha(item.sha) ||
+  for (const item of usable) {
+    const [owner, name] = item.id.split('/')
+    if (!publishers.has(owner.toLowerCase()) || known.has(item.id.toLowerCase()) || sidecar(name) ||
       !['text-generation', 'image-text-to-text'].includes(item.pipeline_tag) ||
-      !Array.isArray(item.tags) || !item.tags.includes('gguf') ||
-      !popularity(item.likes) || item.likes < 20 || !count(item.downloads) || item.downloads < 100)
+      item.likes < 20 || item.downloads < 100)
       continue
     known.add(item.id.toLowerCase())
     found.push(item)
@@ -178,7 +188,8 @@ async function discover({ weights, sources, publishers }, request, state, day) {
 async function verifyCandidate({ id, sha }, request) {
   const data = model(await request(hub + '/' + id + '/revision/' + sha + '?blobs=true'), id, sha)
   check(Array.isArray(data.siblings) && data.siblings.some(file =>
-    matches(file?.rfilename, /\.gguf$/i) && validBlob(file)), 'No GGUF with public file metadata')
+    matches(file?.rfilename, /\.gguf$/i) && !sidecar(file.rfilename) && validBlob(file)),
+    'No GGUF model with public file metadata')
 }
 
 // Each queue is serial. Independent hosts can proceed during a slow request.
@@ -292,5 +303,5 @@ export async function collect(data, { request, page }, { state, start = new Date
   // Only one worker visits vLLM. The other can check unrelated sites during a wait.
   const entries = work.pages.entries()
   await Promise.all([models(), tools(), links(entries), links(work.vllmPages).then(() => links(entries))])
-  return { likes, stars, stats, candidates, watches, indexed: [...work.weights], issues: issues.sort() }
+  return { likes, stars, stats, candidates, watches, indexed: work.indexed, issues: issues.sort() }
 }

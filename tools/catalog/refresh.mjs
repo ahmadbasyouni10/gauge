@@ -19,7 +19,7 @@ export async function refresh(data, {
   const authenticated = write || (env.GITHUB_ACTIONS === 'true' && env.GITHUB_TOKEN)
   if (authenticated) authorize(env)
   const token = authenticated ? env.GITHUB_TOKEN : undefined
-  const session = { send, pause, token, limited: new Set() }
+  const session = { send, pause, token, limited: new Set(), quota: {} }
   const { own } = transport({ ...session, publish: write, deadline: 10 * 60_000 })
   const previous = await readBranch(own)
   const start = now()

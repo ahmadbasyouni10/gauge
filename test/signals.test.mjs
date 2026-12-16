@@ -254,6 +254,58 @@ test('a steady trending page reaches new GGUFs while pending and acknowledged ID
   assert.equal(acknowledged.notice.active, false)
 })
 
+test('a discovery page missing the requested metadata cannot look like a healthy empty search', async () => {
+  const db = fixture()
+  const baseline = await db.run()
+  db.candidates = [{ id: 'pack/new', tags: ['gguf'] }, { id: 'other/vendor', tags: ['gguf'] }]
+  const failed = await db.run({ now: () => later })
+  assert.match(failed.notice.body, /GGUF discovery.*invalid discovery results/)
+  assert.deepEqual(failed.notice.state, baseline.notice.state)
+  assert.equal(failed.activity.days.length, 2)
+
+  // A valid page without eligible publishers or popular models needs no review.
+  db.candidates = [{ ...candidate, id: 'other/vendor' }, { ...candidate, id: 'pack/new', likes: 0 }]
+  const recovered = await db.run({ now: () => later })
+  assert.deepEqual(recovered.report.candidates, [])
+  assert.deepEqual(recovered.report.issues, [])
+  assert.equal(db.issues[0].state, 'closed')
+})
+
+test('a projector-only upload stays eligible when its model follows', async () => {
+  const db = fixture()
+  db.candidates = [{ ...candidate, pipeline_tag: 'image-text-to-text' },
+    { ...candidate, id: 'pack/model-MMPROJ-GGUF' }]
+  const extras = ['mmproj-F16.gguf', 'vision/MMProjQwen-Q8_0.gguf', 'projectors/image.gguf',
+    'adapter/model.gguf', 'model-LoRA.gguf'].map(source => file({ ...first, source }))
+  db.sources[other + '/revision/' + a].siblings = extras
+  const baseline = await db.run()
+  assert.deepEqual(baseline.report.candidates, [])
+  assert.deepEqual(baseline.notice.state.seen, [])
+  assert.match(baseline.notice.body, /GGUF candidate pack\/other.*No GGUF/)
+  assert.ok(!db.calls.some(c => c.url.includes('model-MMPROJ-GGUF')))
+
+  db.candidates[0].sha = b
+  db.sources[other + '/revision/' + b] = { ...metadata(other), sha: b,
+    siblings: [...extras, file({ ...second, source: 'model-Vision-Instruct-Q4_K_M.gguf' })] }
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.candidates, [other])
+  assert.deepEqual(next.notice.state.pending, [other])
+  assert.deepEqual(next.report.issues, [])
+})
+
+test('a newly indexed family leaves the pending list even if its case changed', async () => {
+  const db = fixture()
+  const alias = family.toUpperCase()
+  const prior = { schema: 1, last: {}, changes: {}, seen: [alias, other], pending: [alias, other] }
+  db.candidates = [{ ...candidate, id: alias }]
+  const report = await collect(data, transport({ send: db.send }), { start: now, state: prior })
+  assert.deepEqual(report.candidates, [])
+  assert.deepEqual(report.issues, [])
+  const notice = review(prior, report, true)
+  assert.deepEqual(notice.state.pending, [other])
+  assert.ok(!notice.body.includes(alias))
+})
+
 test('missing, duplicate, substituted or damaged pin metadata cannot verify both files', async () => {
   for (const edit of [
     info => info.siblings.pop(),
@@ -620,6 +672,28 @@ test('a final history read that uses the last GitHub request also stops the scan
   await assert.rejects(db.run(), /Rate limited/)
   assert.deepEqual(db.calls.filter(c => c.url.startsWith(github)).map(c => c.url), [refURL])
   assert.deepEqual(db.writes(), [])
+})
+
+test('a low GitHub balance during history reads keeps the last requests for publication', async () => {
+  const db = fixture()
+  const baseline = await db.run()
+  const parent = db.head
+  db.calls.length = 0
+  // Five history reads, three review calls and four writes for a new daily sample.
+  let remaining = 12
+  const send = async (url, options) => {
+    const reply = await db.send(url, options)
+    if (url.startsWith(github)) reply.headers.set('x-ratelimit-remaining', String(--remaining))
+    return reply
+  }
+  const next = await db.run({ now: () => later, send })
+  assert.equal(remaining, 0)
+  assert.equal(db.calls.some(c => c.url.startsWith(github + tool)), false)
+  assert.match(db.issues[0].body, /Tool vendor\/tool.*reserved for publication/)
+  assert.deepEqual(next.notice.state, baseline.notice.state)
+  assert.deepEqual(next.activity.days[1], { day: later.slice(0, 10), likes: { [family]: 0 }, stars: {} })
+  assert.notEqual(db.head, parent)
+  assert.equal(db.writes().at(-1).url, own + 'git/refs/heads/gauge-activity')
 })
 
 test('a denied tool and a low positive scan allowance both leave GitHub publication available', async () => {

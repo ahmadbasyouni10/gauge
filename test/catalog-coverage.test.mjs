@@ -28,7 +28,7 @@ const meta = id => ({ id, sha, private: false, disabled: false, gated: false, li
 
 // 146 documentation links, one distinct pin listing, four model calls and six discovery calls.
 // With both retries and two redirects per link, all but one page fit in 450 requests.
-async function scan(start, state, eligible = 5) {
+async function scan(start, state, eligible = 5, catalog = data) {
   const heads = new Set()
   const lookups = []
   let calls = 0
@@ -54,7 +54,7 @@ async function scan(start, state, eligible = 5) {
     return Response.json({ ...meta(id), siblings })
   }
   const network = transport({ send, pause: async () => {}, timeout: 5 })
-  const report = await collect(data, network, { start, state })
+  const report = await collect(catalog, network, { start, state })
   return { report, heads, calls, lookups }
 }
 
@@ -112,4 +112,23 @@ test('a full review queue preserves older candidates and makes overflow visible 
   const room = review(full.state, { ...report, indexed: [pending[0].toUpperCase()] }, true)
   assert.deepEqual(room.state.pending, [...pending.slice(1), 'pack/extra'])
   assert.doesNotMatch(room.body, /queue full/)
+})
+
+test('a long list of skipped links cannot hide candidates the reviewer would acknowledge', async () => {
+  const pending = Array.from({ length: 100 }, (_, n) => 'pack/pending' + n)
+  const prior = { schema: 1, last: {}, changes: {}, seen: pending, pending }
+  const tools = Array.from({ length: 64 }, (_, i) => ({
+    id: 'tool-with-platform-specific-guides-' + i, repo: null,
+    links: Array.from({ length: 16 }, (_, j) => ({ url: 'https://aider.chat/' + i + '/' + j })),
+  }))
+  const { report, calls } = await scan(second, prior, 1, { ...data, tools })
+  assert.ok(calls <= scanBudget)
+  assert.ok(report.issues.join('\n').length > 60_000)
+  assert.deepEqual(report.candidates, [])
+  const notice = review(prior, report, true)
+  assert.match(notice.body, /See the full list in the workflow log/)
+  assert.ok(notice.body.includes(report.issues[0]))
+  for (const id of pending) assert.ok(notice.body.includes('`' + id + '`'))
+  assert.ok(notice.body.length <= 60_000)
+  assert.deepEqual(notice.state.pending, pending)
 })

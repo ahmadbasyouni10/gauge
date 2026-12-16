@@ -116,23 +116,24 @@ export function review(previous, report, open) {
     pending: [...pending.values()] }
   validateState(state)
 
-  const lines = [marker, 'The daily check leaves the reviewed index and runtime pins untouched.',
-    'Please review the changes below and close this issue to acknowledge them. Use comments for notes.']
-  let active = false
-  for (const [title, items] of [
-    ['Sources that need a check', report.issues],
-    ['Changes since review', changed],
-    ['New GGUF repositories for review', state.pending],
-    ['GGUF review queue full. These candidates could not be saved', overflow],
-  ]) {
-    if (!items.length) continue
-    active = true
-    lines.push('', '## ' + title, '')
-    for (const item of items) lines.push('- ' + code(item))
+  function section(title, items) {
+    if (!items.length) return ''
+    return '\n\n## ' + title + '\n\n' + items.map(item => '- ' + code(item)).join('\n')
   }
-  if (!active) lines.splice(1, 2, 'The current checks passed. No outstanding changes remain.')
-  let body = lines.join('\n')
-  if (body.length > 60_000)
-    body = body.slice(0, body.lastIndexOf('\n', 60_000)) + '\n\nSee the full list in the workflow log.'
-  return { state, active, body, changed }
+  const details = section('Sources that need a check', report.issues) + section('Changes since review', changed)
+  // Today's log lists every failure and change, but only today's candidates.
+  // Leave room for the whole pending queue before shortening the logged details.
+  const queue = section('New GGUF repositories for review', state.pending) +
+    section('GGUF review queue full. These candidates could not be saved', overflow)
+  const active = Boolean(details || queue)
+  const intro = active
+    ? ['The daily check leaves the reviewed index and runtime pins untouched.',
+      'Please review the changes below and close this issue to acknowledge them. Use comments for notes.']
+    : ['The current checks passed. No outstanding changes remain.']
+  let body = [marker, ...intro].join('\n') + details
+  if (body.length + queue.length > 60_000) {
+    const more = '\n\nSee the full list in the workflow log.'
+    body = body.slice(0, body.lastIndexOf('\n', 60_000 - queue.length - more.length)) + more
+  }
+  return { state, active, body: body + queue, changed }
 }

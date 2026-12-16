@@ -113,10 +113,10 @@ const writePaths = {
 }
 
 export function transport({ token, publish = false, send = fetch, pause = delay,
-  timeout = 10_000, deadline = 5 * 60_000, budget = scanBudget, reserve = 0, limited = new Set() } = {}) {
+  timeout = 10_000, deadline = 5 * 60_000, budget = scanBudget, reserve = 0,
+  limited = new Set(), quota = {} } = {}) {
   const stop = AbortSignal.timeout(deadline)
   const end = Date.now() + deadline
-  let reserved = false
   let retriedVllm = false
   let retriedTimeout = false
 
@@ -136,7 +136,7 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
     }
     const host = new URL(url).host
     check(!limited.has(host), host === vllmHost ? 'Rate limited (skipped)' : 'Rate limited')
-    check(!api || !reserved, 'GitHub requests reserved for publication')
+    check(!api || (quota.github ?? Infinity) >= reserve, 'GitHub requests reserved for publication')
     check(--budget >= 0 && !stop.aborted, 'Check budget exhausted')
     const signal = AbortSignal.any([stop, AbortSignal.timeout(timeout)])
     const headers = {
@@ -157,14 +157,15 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       })
       waitingForHeaders = false
       const { status } = response
-      const quota = response.headers.get('x-ratelimit-remaining')
-      const remaining = /^\d+$/.test(quota) ? Number(quota) : Infinity
+      const header = response.headers.get('x-ratelimit-remaining')
+      const remaining = /^\d+$/.test(header) ? Number(header) : Infinity
       const stopHost = status === 429 || remaining === 0 || response.headers.has('retry-after')
       const blocked = stopHost && (status === 403 || status === 429)
       // A requested delay or exhausted quota stops both clients, even on a successful last read.
-      // Only the scanner leaves a positive balance for the review issue and activity ref.
+      // The history reader may already have used the scan allowance. Only the scanner
+      // applies the reserve, so the review and activity ref can use a positive balance.
       if (stopHost) limited.add(host)
-      else if (api && token && remaining < reserve) reserved = true
+      else if (api && token && Number.isFinite(remaining)) quota.github = remaining
 
       const review = publish && url.startsWith(own + 'issues') && !limited.has(host)
       if (api && status === 403 && !limited.has(host) && response.body) {
