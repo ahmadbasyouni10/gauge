@@ -29,6 +29,7 @@
 .catalog-search:focus-within, .catalog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .catalog-search .icon { height: 16px; width: 16px }
 .find-model { margin-left: auto }
+.catalog-body:has(.catalog-empty [data-index="find"]) .find-model { display: none }
 .publisher-title, .publisher h3, .publisher-item { overflow-wrap: anywhere }
 .publisher-title { color: var(--ink); font-size: 16px }
 .publisher-head .primary { margin-top: 16px }
@@ -172,6 +173,7 @@
   .catalog-sections button { margin: 0; padding: 0 8px }
   .catalog-controls { margin-top: 12px }
   .catalog-why { margin-top: 16px; font-size: 14px }
+  .catalog-empty:where(:has([data-index="find"])) { padding-block: 24px }
 }
 @media (max-width: 600px) {
   .study [scope=row] span, .study .column-unit { display: block }
@@ -198,6 +200,7 @@
   .catalog-empty { padding-block: 16px }
   .catalog-empty h2 { font-size: 16px }
   .catalog-empty p { font-size: 14px; margin: 8px 0 16px }
+  .catalog-empty .actions:has([data-index="find"]) button { flex-grow: 1 }
   .capacity { display: flex; gap: 8px; align-items: center }
   .capacity svg { margin: 0 }
   .catalog-row { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) 16px; gap: 4px 8px; min-height: 80px }

@@ -33,6 +33,18 @@ function releases(reviewed,dates) {
   return index
 }
 
+async function nearbyActions(page) {
+  const empty = page.locator('.catalog-empty')
+  const find = empty.getByRole('button',{name:'Find on Hugging Face'})
+  const all = empty.getByRole('button',{name:'Browse all files'})
+  assert.equal(await page.getByRole('button',{name:'Find on Hugging Face'}).count(),1)
+  assert.equal(await find.getAttribute('aria-haspopup'),'dialog')
+  for (const control of [find,all]) assert(await control.evaluate(el=>{
+    const r = el.getBoundingClientRect()
+    return r.height>=44 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight
+  }))
+}
+
 test('a June check of unchanged December notes cannot make a December release new again',async t=>{
   const index = releases('2026-12-15T12:00:00Z',{'q4-35':'2026-12-04T00:00:00Z'})
   index.catalogDate = index.families.asOf
@@ -44,7 +56,7 @@ test('a June check of unchanged December notes cannot make a December release ne
   assert.match(await empty(),/No reviews in this period/)
   await capture('dormant-new-fixture')
   await page.setViewportSize({width:320,height:640})
-  assert(await page.locator('[data-index="all"]').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  await nearbyActions(page)
   await capture('dormant-new-narrow-fixture')
   await page.locator('[data-index="all"]').press('Enter')
   assert((await ids()).includes('q4-35'))
@@ -123,23 +135,59 @@ test('a missing weekly comparison points to trending without sending search term
   const {page,view,empty,capture,offline} = await visit(t,index)
   await view('hot')
   await page.setViewportSize({width:320,height:640})
-  assert.match(await empty(),/no saved counts.*Find on Hugging Face.*trending/s)
-  assert(await page.locator('[data-index="all"]').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert.match(await empty(),/no saved counts.*trending/s)
+  await nearbyActions(page)
   await capture('missing-hot-narrow-fixture')
   const search = page.getByRole('searchbox')
   const review = page.locator('[data-index="find-terms"]')
   await search.fill('Qwen')
   assert.equal(await review.count(),0)
   assert.match(await empty(),/All files/)
+  assert(await page.locator('.catalog-head [data-index="find"]').isVisible())
   await search.fill('private <em>words</em>')
   assert.equal(await page.locator('.catalog-empty em').count(),0)
   assert.equal(await review.getAttribute('aria-haspopup'),'dialog')
   assert.equal(await page.locator('[data-index="find"]').count(),1)
+  assert(await page.locator('.catalog-head [data-index="find"]').isVisible())
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   assert(await review.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
   await capture('local-miss-narrow-fixture')
   await page.locator('[data-index="clear"]').press('Enter')
   assert.equal(await search.inputValue(),'')
   assert.equal(await review.count(),0)
+  await nearbyActions(page)
+  await offline()
+})
+
+test('the empty list opens publisher search by keyboard and returns to the same button',async t=>{
+  const index = releases('2026-12-15',{})
+  index.trends = {captures:2,since:'2026-11-30',through:'2026-12-07',likes:{},stars:{}}
+  const {page,view,offline} = await visit(t,index)
+  await page.evaluate(()=>{
+    const bridge = window.__TAURI__.core
+    const invoke = bridge.invoke
+    window.reads = []
+    bridge.invoke = async (name,args)=>{
+      if (name!=='discover') return invoke(name,args)
+      window.reads.push(args)
+      return null
+    }
+  })
+  for (const tab of ['new','hot']) {
+    await view(tab)
+    for (const width of [640,320]) {
+      await page.setViewportSize({width,height:640})
+      await nearbyActions(page)
+    }
+    const find = page.locator('.catalog-empty [data-index="find"]')
+    await find.press('Enter')
+    const dialog = page.getByRole('dialog')
+    assert.equal(await dialog.getByRole('searchbox').inputValue(),'')
+    assert(await dialog.getByRole('button',{name:'Show trending models'}).isVisible())
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    assert(await find.evaluate(el=>el===document.activeElement))
+  }
+  assert.deepEqual(await page.evaluate(()=>window.reads),Array(2).fill({query:{kind:'trending'},refreshId:null}))
   await offline()
 })

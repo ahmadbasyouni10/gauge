@@ -14,7 +14,8 @@ const about = {
   runtime: 'A runtime loads the model and writes the reply. Gauge uses llama.cpp for its tests.',
   benchmark: 'See which questions each benchmark asks. Published scores don’t grade your file.',
 }
-const currentTrends = 'Choose “Find on Hugging Face” to check what’s trending now.'
+const findModels = (className: string) =>
+  `<button class="${className}" data-index="find" aria-haspopup="dialog">Find on Hugging Face ${icon('next')}</button>`
 
 function why(data: Index, f: Filters): string | [string,string] {
   if (f.section === 'rigs') return ''
@@ -25,7 +26,7 @@ function why(data: Index, f: Filters): string | [string,string] {
     if (!since || !through || !hasWeek(data.trends)) return `Hot compares ${what} seven days apart.`
     const past = olderWeek(through)
     const period = `${past?'Historical week · ':''}Gains in ${what} · ${day(since)} to ${day(through)} UTC.`
-    return past && models ? [period,currentTrends] : period
+    return past && models ? [period,'Hugging Face shows what’s trending now.'] : period
   }
   if (f.section !== 'models') return about[f.section]
   const {level} = data.choices
@@ -186,38 +187,43 @@ function toolRow(tool: Tool, data: Index, f: Filters) {
 }
 
 function empty(data: Index, f: Filters) {
-  const showAll = f.section === 'models' ? 'Browse all files' : 'See the full list'
-  const none = (title: string, message: string, label = showAll, action = 'all') =>
-    `<div class="catalog-empty"><h2>${esc(title)}</h2><p>${esc(message)}</p>
-      <button class="secondary" data-index="${action}">${label}</button></div>`
+  const button = (label: string, action: string) => `<button class="secondary" data-index="${action}">${label}</button>`
+  const showAll = button(f.section === 'models' ? 'Browse all files' : 'See the full list','all')
+  const none = (title: string, message: string, actions = showAll) =>
+    `<div class="catalog-empty"><h2>${esc(title)}</h2><p>${esc(message)}</p>${actions}</div>`
+  const lookFurther = (title: string, message: string) =>
+    none(title,message,`<div class="actions">${findModels('primary')}${showAll}</div>`)
   if (f.search.trim()) {
-    if (f.section !== 'models') return none('No matches in this list','Try part of the name or repository.','Clear search','clear')
+    const clear = button('Clear search','clear')
+    if (f.section !== 'models') return none('No matches in this list','Try part of the name or repository.',clear)
     if (f.view !== 'all' && list(data,{...f,view:'all'}).length)
-      return none('No matches in this list','Switch to All files to see matches for this search.','Clear search','clear')
-    return `<div class="catalog-empty"><h2>No matches in this list</h2>
-      <p>Try a file type like Q4_K_M. Your search stays here until you send it.</p>
-      <div class="actions">
+      return none('No matches in this list','Switch to All files to see matches for this search.',clear)
+    return none('No matches in this list','Try a file type like Q4_K_M. Your search stays here until you send it.',
+      `<div class="actions">
         <button class="secondary" data-index="find-terms" aria-haspopup="dialog">Review Hugging Face search</button>
         <button class="link" data-index="clear">Clear search</button>
-      </div></div>`
+      </div>`)
   }
   if (f.view === 'hot') {
     const {through} = data.trends
-    const hint = f.section === 'models' ? ' '+currentTrends : ''
     if (through && age(through)<0) return none('Check your clock',`The latest reading is dated ${day(through)} UTC, in the future.`)
-    if (!through) return none('Waiting for two readings','Gauge has no saved counts yet.'+hint)
-    if (!hasWeek(data.trends)) return none('Missing the earlier reading',
+    const missing = f.section === 'models' ? lookFurther : none
+    const week = hasWeek(data.trends)
+    const hint = f.section === 'models' && !(week && olderWeek(through)) ? ' Check what’s trending now.' : ''
+    if (!through) return missing('Waiting for two readings','Gauge has no saved counts yet.'+hint)
+    if (!week) return missing('Missing the earlier reading',
       `Gauge has counts for ${day(through)} UTC. It needs a reading from exactly seven days earlier.`+hint)
-    return none('No recorded gains','No listed project has a confirmed increase between these two readings.'+
-      (olderWeek(through) ? '' : hint))
+    const metric = f.section === 'models' ? 'likes' : 'stars'
+    return missing('No recorded gains',`Gauge couldn’t confirm a rise in ${metric}.`+hint)
   }
   if (f.view === 'new') {
     const {from,reviewed} = releaseWindow(data)
     return reviewed < from
-      ? none('No reviews in this period','Choose “Find on Hugging Face” to look for newer files.')
+      ? lookFurther('No reviews in this period','Search beyond the index for newer files.')
       : none('No recent releases','No indexed model has a confirmed release date in this period.')
   }
-  if (f.job === 'code') return none('No match for repairs','Open the coding comparison to check failures, driver changes and memory limits.','Compare coding tools','comparison')
+  if (f.job === 'code') return none('No match for repairs',
+    'Open the coding comparison to check failures, driver changes and memory limits.',button('Compare coding tools','comparison'))
   const {level} = data.choices
   const {check} = purpose(level)
   const checked = data.rows.some(r=>trialFor(r,level)?.verdict)
@@ -293,7 +299,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const reason = why(data,f)
   const [explanation,detail] = typeof reason === 'string' ? [reason] : reason
   return `${filters}
-        ${models ? `<button class="link find-model" data-index="find" aria-haspopup="dialog">Find on Hugging Face ${icon('next')}</button>` : ''}
+        ${models ? findModels('link find-model') : ''}
         <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?'Search index':'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
       </div>
       <div class="catalog-controls">
