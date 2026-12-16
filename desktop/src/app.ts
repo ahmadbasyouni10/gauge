@@ -15,7 +15,7 @@ import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { preference, savedLevel, savedPriority, savePreference } from './preferences.js'
 import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
-import { localReview } from './choice.js'
+import { localReview, smallerChoice } from './choice.js'
 import { protectActivation } from './activation.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
@@ -41,7 +41,7 @@ let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
-type Selection = FileKey & {localOnly?: boolean}
+type Selection = FileKey & {id?: string, localOnly?: boolean}
 let selectedFile: Selection | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
@@ -191,7 +191,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
-    if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()
+    if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
     if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
       selectedFile = undefined
       choices.selected = choices.layers = null
@@ -1084,6 +1084,15 @@ document.addEventListener('click', async event => {
       await refresh('[data-action="levels"]')
       break
     case 'replace-copy': await replaceCopy(button as HTMLButtonElement); break
+    case 'smaller': {
+      if (!home || view !== 'home' || sheet.open || root.hasAttribute('aria-busy') || !root.contains(button)) break
+      const file = smallerChoice(home)
+      if (!file) break
+      const layers = home.choices.layers === 0 ? 0 : null
+      Object.assign(choices,home.choices,{selected:file.id,layers,repairEngine:false})
+      await refresh(undefined,file)
+      break
+    }
     case 'processor':
     case 'repair-engine': {
       if (!home || (view !== 'home' && view !== 'message') || root.hasAttribute('aria-busy') || !root.contains(button)) break

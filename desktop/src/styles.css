@@ -99,8 +99,13 @@ nav { gap: 24px }
 .hero, .support { display: grid; grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); column-gap: var(--gap); align-items: center }
 .hero { min-height: clamp(420px, calc(100vh - 344px), 680px); padding-block: 24px }
 .kicker { font: var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--accent); margin-bottom: 16px }
+.decision .kicker { display: flex; flex-wrap: wrap; column-gap: 24px; max-width: none; overflow: hidden }
+.decision .kicker span { position: relative; overflow-wrap: anywhere }
+/* The separator sits in the gap, clipped when its label starts a line. */
+.decision .kicker span + span::before { content: '·'; position: absolute; left: -16px }
 .reason { font-size: 20px; margin-top: 24px; max-width: 40ch; letter-spacing: -.02em }
 .decision .reason { overflow-wrap: anywhere; text-wrap: balance }
+.decision .reason span { display: block; margin-top: 12px }
 .test { margin-top: 36px }
 .test p { text-wrap: balance }
 .unmeasured h2 { font-size: 16px }

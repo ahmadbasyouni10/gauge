@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
-import { checked, fixture, open } from './browser.mjs'
+import { checked, fixture, gestureHits, open } from './browser.mjs'
 import { catalog, indexFixture } from './catalog-fixture.mjs'
 
 // Match the planner case in fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests.
@@ -35,31 +35,6 @@ function offers(ready) {
 
 const launches = page => page.evaluate(()=>window.commands.filter(c=>c.name==='start').map(({args:{offer}})=>
   [offer.job,offer.model,offer.modelBytes,offer.runtimeBytes]))
-
-// Observe both targets before the document guard runs. A layout change that
-// moves the second control away must not turn this into a passing test.
-async function gestureHits(trigger,gesture,at={}) {
-  const page = trigger.page()
-  await page.evaluate(()=>{
-    window.hits=[]
-    window.addEventListener('click',e=>{
-      const button = e.target.closest('button,input')
-      if (button) window.hits.push([button.dataset.action ?? button.dataset.index ?? button.dataset.publish ?? button.type,e.detail])
-    },true)
-  })
-  if (gesture==='double click') {
-    await trigger.dblclick({...at,delay:70})
-  } else {
-    // Independent clicks can both have detail 1 when a new element appears.
-    const box = await trigger.boundingBox()
-    const x = box.x+(at.position?.x ?? box.width/2)
-    const y = box.y+(at.position?.y ?? box.height/2)
-    await page.mouse.click(x,y)
-    await page.waitForTimeout(100)
-    await page.mouse.click(x,y)
-  }
-  return page.evaluate(()=>window.hits)
-}
 
 for (const [route,job,label] of [
   ['reset','test','Download & test'],

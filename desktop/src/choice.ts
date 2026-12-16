@@ -1,13 +1,25 @@
 import type { Home, Run } from './types.js'
 import { esc, rate, time } from './format.js'
 import { isChat, testName, tests } from './prediction.js'
-import { appStatus, matchesFile } from './matching.js'
+import { appStatus, fileKey, matchesFile } from './matching.js'
 import { icon } from './icons.js'
 
 export function checkedRun(h: Home): Run | undefined {
   const {checkRunId, last} = h.setup
   if (!checkRunId) return
   return last?.id === checkRunId ? last : h.history.find(row => row.id === checkRunId)
+}
+
+// Only a shortfall against installed capacity warrants switching files.
+// For a temporary shortage the next step is a fresh reading of this one.
+export function smallerChoice({setup:s, choices, machine:m, smaller}: Home) {
+  if (!smaller || choices.selected !== s.model.id || choices.repairEngine || m.busy || m.unavailable || !m.appsKnown ||
+      s.blocked !== 'memory' || !(m.ramTotal > 0 && s.ramNeeded + s.reserveRam > m.ramTotal) ||
+      m.ramAvailable == null || !(m.ramAvailable > 0 && m.ramAvailable <= m.ramTotal)) return
+  if (!smaller.id || smaller.id === s.model.id || !smaller.title || !smaller.quant ||
+      !/^[a-f0-9]{64}(?:\.[a-f0-9]{64})*$/.test(smaller.identity) ||
+      smaller.identity === fileKey(s.model).identity) return
+  return smaller
 }
 
 export function otherSetup(h: Home) {
