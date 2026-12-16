@@ -780,6 +780,7 @@ function endChat(error: string | null, game: boolean) {
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
   const last = log.lastElementChild
+  const readingStream = document.activeElement === log && follow && last?.hasAttribute('aria-hidden')
   if (last?.hasAttribute('data-pending')) last.remove()
   else if (last?.hasAttribute('aria-hidden')) {
     last.removeAttribute('aria-hidden')
@@ -834,7 +835,7 @@ function endChat(error: string | null, game: boolean) {
   if (field.value) {
     if (composing) field.focus({preventScroll:true})
     keepDraftVisible(field)
-  } else if (composing) status.focus()
+  } else if (composing || readingStream) status.focus()
   clearConversation = window.setTimeout(() => {
     if (turn === epoch && view === 'ended') void refresh()
   }, 600_000)
