@@ -46,7 +46,7 @@ In Explore, [Rigs like yours](docs/rigs.md) compares reviewed reports by hardwar
 
 ## What it gets wrong
 
-- Gauge can overlook a better model outside its [catalog](native/data/models.json). The preview under **Inspect memory → With model** estimates the fit. Other apps can claim that memory before the model loads.
+- Gauge can overlook a better model outside its [catalog](native/data/models.json). **Inspect memory → With model** estimates the fit. Move the slider and open **How this estimate works** to see which [conversation buffers](docs/research/cache-sources.md) would move. Other apps can claim memory before loading.
 - A chat verdict can’t predict [coding performance](coding/README.md). In [one RTX 3060 study](docs/research/paired-results.md), Qwen4 35B with OpenCode passed the visible CSV tests twice. Both attempts failed hidden tests.
 - A bigger file can still miss the same question. See the [three 4B files](docs/research/precision.md), [Windows chat checks](docs/research/windows-checks.md), [Linux chat checks](docs/research/chat-results.md) and [two 9B files on repairs](docs/research/linux-repairs.md).
 - The [install checks](docs/research/ci.md) use build machines. A model can still fail to load with your graphics driver. [See what happened](docs/research/driver.md) when a real GPU reported its temperature but the engine couldn’t use it.

@@ -186,3 +186,11 @@ The offline repeat exposed a distinction that mattered in the app. A file could 
 The two publishers’ 9B Q8_0 files rounded to the same size. They differed by 832 bytes. Where there is one clear alternative, offer to inspect the reviewed publisher separately. A full set of files can establish a disk shortfall. It can’t tell us which tensors the engine will map. In the review gallery, use the same planner for the alternative as for the bundled copies.
 
 **Removed** the claim that a smaller file always uses less memory, a term that treated a week as current forever, a GitHub release claim after a failed refresh, a duplicate search action in empty views, a fallback to an unrelated query and the assumption that the lightest quantization belongs first. Removed a second, narrower measurement count from Setup details. Ordinary catalog checks still need no model download. No background service, user tracking, API key or new account is involved.
+
+## Charge memory to the blocks that use it
+
+Moving one layer of Qwen3.5 9B to the GPU left the whole KV cache on the processor. The second layer moved one eighth. Gemma 4 E4B moved none until layer 20 in [the measured loads](research/cache-sources.md). A percentage of file size would miss both boundaries. Use the reviewed block layout and the same byte calculation for Auto, the slider and the lesson. Only an identical ordered file set can inherit a reviewed layout.
+
+Keep estimates separate from values the engine reports at startup and from whole-device readings during a run. Missing or ambiguous logs leave a blank in the [recording](research/cache-replay.png). On Windows, loading can be the tightest point. Say when that changes the decision, even if the rounded amounts look equal.
+
+**Removed** the assumption that all conversation memory lives on the graphics card, Auto’s second calculation for finding a split, a repeated warning about loading and a fan explanation without a reading.

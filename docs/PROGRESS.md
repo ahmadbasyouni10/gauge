@@ -186,3 +186,11 @@ Next, let someone find files and tool updates directly from publishers even if t
 - The design review separated the search actions, put missed checks on the closed row and aligned the Linux controls. Removed duplicate search routes and the narrower Setup count. Fixed separate issues with an overlapping click after navigation, an offline search, mixed date zones, renamed shards, old driver speeds and a task pass hiding failed chat checks. The [offline guide](../Inside-Will-It-Cook.html#explore/6) follows a public result to a private test. Automatic selection still requires reviewed metadata.
 
 Next, compare the cache charged to each memory pool with the loader’s own readings during partial offload. A file that fits with every layer on the graphics card can have a different limit when the processor owns some attention blocks.
+
+## Follow the conversation across devices · 16 December 2026 UTC
+
+- Compared the estimate with [16 actual loads](research/cache-sources.md) on the RTX 3060 under Ubuntu in WSL. The [offload lesson](../Inside-Will-It-Cook.html#concepts/offload) uses the same planner as Home. Move from 1 to 2 to 16 layers on the 9B. Only attention blocks move their part of the KV cache.
+- A [separate offline trial](research/cache-trial.json) at 16 layers reached 13.55 tokens/s and missed the fourth-word instruction. Reopened the profile in the installed Ubuntu app without a network or GPU. At 30.71 seconds the [saved replay](research/cache-replay.png) showed 64 MiB of KV on each side and the original recurrent state readings. No new server or test appeared.
+- On a fresh profile, the installed build from `66a68b7` opened offline, offered a file in 769 ms and priced the file chosen in Explore. Design review caught a Windows case where loading was the limit. Fixed the explanation before the action at 320 px. Removed a duplicate warning and the second version of Auto’s calculation.
+
+Next, make older tests reachable as history grows. Explain when the same file already missed a question under other settings, without applying that result to a different computer.
