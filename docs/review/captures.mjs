@@ -20,7 +20,7 @@ export const supplemental = {
     'first-check-home': 'Failed initial memory reading',
     'first-precision-fixture': 'First offer with a choice of precision',
     'local-review-fixture': 'An installed alternative to the new download',
-    'local-review-small-fixture': 'Installed alternative in a narrow window',
+    'import-9b-home-320': 'A dated speed from llama-bench with no answer test',
     'local-review-ready-fixture': 'New offer for the installed copy',
     'local-review-recovery-320-fixture': 'Check alternatives after two missed answers',
     'memory-reading-unavailable-fixture': 'Check for available memory on a narrow screen',
@@ -187,8 +187,6 @@ export const supplemental = {
     'coding-fixture-unknown-apps': 'Unknown app activity',
     'coding-fixture-unrecorded-apps': 'Unrecorded app activity',
     'coding-files-small-fixture': 'Two files with the same model name',
-    'coding-fixture-805': 'Comparison at 805 px',
-    'coding-fixture-610': 'Comparison at 610 px',
     'coding-fixture-320': 'Comparison at 320 px',
   },
   'repair-attempts-and-method': { 'ticket-explore-back': 'Back from a ticket opened in Explore' },
@@ -229,6 +227,7 @@ export const supplemental = {
     'explore-focused-top': 'Compare full JSON tests',
   },
   'explore-file-details': {
+    'import-9b-detail-320': 'The imported rate and the settings that differ',
     'explore-budget-file': 'Estimated fit with a reserve for other apps',
     'explore-budget-split-320': 'On Windows a model can fit while running but be tight while loading',
     'explore-budget-reserve-320': 'Loading may use some of the reserve',
@@ -248,6 +247,7 @@ export const supplemental = {
     'explore-vulkan-file': 'Unknown Vulkan driver',
   },
   'hugging-face': {
+    'explore-back-publisher': 'Return to the original publisher after reviewing a different copy',
     'publisher-short-result': 'Results after pressing Enter in a short window',
     'publisher-short-miss': 'An empty search at 320 px',
     'publisher-review-retry': 'Review the repository after the publisher changes a file',

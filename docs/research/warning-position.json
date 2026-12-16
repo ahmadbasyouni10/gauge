@@ -1,0 +1,30 @@
+{
+  "journeys": 128,
+  "readings": 512,
+  "viewportPairs": [
+    "240x270",
+    "320x270",
+    "320x480",
+    "320x533",
+    "320x534",
+    "320x539",
+    "320x540",
+    "480x540",
+    "640x540",
+    "640x1600",
+    "760x820",
+    "820x540",
+    "900x820",
+    "1024x768",
+    "1220x820",
+    "1440x960"
+  ],
+  "focusLost": 0,
+  "hoverLost": 0,
+  "misses": 0,
+  "boundsChanged": 0,
+  "ringClipped": 0,
+  "headingMoved": 0,
+  "headerScrolled": 0,
+  "started": 0
+}

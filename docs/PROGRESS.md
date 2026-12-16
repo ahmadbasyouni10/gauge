@@ -304,3 +304,14 @@ Next, check the cost after a model folder scan outlasts a preference change. Rev
 - Removed the extra repair cost, an apparent third part in the file details, an unclear fallback and two intermediate gallery sizes.
 
 Next, verify how imported speed samples are labeled throughout Explore and how a changing memory warning affects a keyboard user. Check the handoff between the public catalog history and the review issue when either write fails.
+
+## Keep the report when a live reading arrives · 16 December 2026 UTC
+
+- A report for Qwen3.5 9B Q4_K_M kept its 52.4 tokens/s reading across a delayed import, a sensor poll and a second visit to the saved record. The screen now says **On disk · Imported speed test** before the action and gives the source device, date and lack of answer checks underneath. A local result wins. A speed from another device no longer predicts a 500-token answer on this one.
+- In the installed Ubuntu build under WSL2, an empty profile reached its first offer in 854 ms. The [OpenCode and Qwen Code checks](research/freshness.md#what-a-new-install-can-see) reached GitHub and kept their original times offline. These runs used software graphics. No model or harness was installed.
+- A [warning appeared and cleared](research/warning-position.png) without moving the Home action in the [recorded size sweep](research/warning-position.json). The smaller layouts use simulated memory readings. A separate check withdrew a test at 240 × 270 and showed why above the focused retry.
+- Test history and the private report picker distinguish otherwise identical repeats down to the recorded precision. A private test ID can open that exact recording from the CLI. High contrast restores the recorded token marks and the loader. The keyboard review also caught clipped folder feedback and a proxy message below the window.
+- [An interrupted catalog check](research/freshness.md#when-a-review-arrives-before-its-history) can resume from the public review issue before checking another day of new files. The collector still needs a human to approve new downloads for Auto.
+- Removed a misplaced recovery hint, the duplicate file instruction, a prediction for another device and an unnecessary redraw after importing a result. The design review rejected a full-page capture that showed an empty card offscreen. Checking the first visible frame in both motion modes confirmed the copper level.
+
+Next, test an interrupted desktop installation, locked files and a previous installation before preparing the downloadable preview.
