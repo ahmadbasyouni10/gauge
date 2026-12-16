@@ -136,9 +136,13 @@ export class Explorer {
       const reason = /^(?:The )?(?:local )?index (?:is )?unavailable\.?$/i.test(detail)
         ? 'Gauge needs the saved list to check which files fit on this computer.' : detail
       this.root.innerHTML = `<section class="focus"><h1 class="stage">Can’t open the model index</h1>
-        <p class="reason">${esc(reason)}</p><button class="secondary" data-index="retry">Reopen the index</button></section>`
+        <p class="reason" id="index-error">${esc(reason)}</p>
+        <button class="secondary" data-index="retry" aria-describedby="index-error">Reopen the index</button></section>`
       if (!this.sheet.open && !document.activeElement?.closest('header,.skip')) {
-        this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
+        const retry = this.root.querySelector<HTMLElement>('[data-index="retry"]')!
+        retry.focus()
+        const rect = retry.getBoundingClientRect()
+        if (rect.top<4 || rect.bottom>innerHeight-4) retry.scrollIntoView({block:'center'})
       }
     }
   }

@@ -1504,6 +1504,43 @@ test('the catalog recovers from a failed local read and navigation wins over a s
   assert.deepEqual(await calls('start'),[])
 })
 
+test('a short window keeps the index error and keyboard retry together',async t=>{
+  const {page,button,capture,calls} = await visit(t)
+  await page.setViewportSize({width:320,height:320})
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const browse = api.invoke
+    let attempt = 0
+    api.invoke = async(name,args)=>{
+      const result = await browse(name,args)
+      if (name==='browse') {
+        if (!attempt++) throw 'The local index is unavailable.'
+        if (attempt===2) result.choices.level='tools'
+      }
+      return result
+    }
+  })
+  const task=page.getByLabel('Task')
+  await task.selectOption('math')
+  for (const [state,reason] of [['read','Gauge needs the saved list to check which files fit on this computer.'],
+    ['test','The index used a different test. Your selection is Arithmetic.']]) {
+    const retry=button('retry')
+    await page.getByText(reason,{exact:true}).waitFor()
+    assert.equal(await retry.getAttribute('aria-describedby'),'index-error')
+    assert.equal(await page.locator('#index-error').innerText(),reason)
+    assert(await retry.evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      return el===document.activeElement && r.top>=4 && r.bottom<=innerHeight-4 &&
+        document.querySelector('#index-error').getBoundingClientRect().top>=0
+    }))
+    await capture('explore-index-retry-320-'+state)
+    await page.keyboard.press(state==='read'?'Space':'Enter')
+  }
+  assert.equal(await task.inputValue(),'math')
+  assert.equal(await page.locator('#index-error').count(),0)
+  for (const name of ['reserve_refresh','discover','start']) assert.deepEqual(await calls(name),[])
+})
+
 test('controls stay reachable in small windows with no horizontal scroll',async t=>{
   const {page,capture,button} = await visit(t)
   for (const width of [1220,980,802,640,601,580,400,320]) {
