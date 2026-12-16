@@ -142,11 +142,11 @@ export class Inspector {
     const button = host.querySelector<HTMLButtonElement>('#apply')
     const auto = host.querySelector<HTMLButtonElement>('#auto')
     let manual = h.choices.layers != null
-    let pending = false
+    let pendingLive: boolean | undefined
     const load = async (id: string | null, mode: boolean, focus: string) => {
       const turn = ++this.request
       const origin = document.activeElement
-      pending = true
+      pendingLive = mode
       this.status.dataset.checking = 'true'
       if (auto) auto.disabled = true
       this.status.textContent = 'Checking memory…'
@@ -164,20 +164,26 @@ export class Inspector {
         // A Tab during the check belongs to the reader. Rebuilding the inspector
         // also replaces the header and returns the viewport to the top.
         const active = document.activeElement
+        const history = active?.closest('dialog[open]')
         const moved = active && active !== origin && [
-          'header [data-action=history]', 'header [data-action=theme]', '.toolbar [data-action=home]',
+          '.skip', 'header [data-action=history]', 'header [data-action=theme]', '.toolbar [data-action=home]',
           '[data-mode=live]', '[data-mode=preview]', '#preview-file', '.method summary',
         ].find(selector => active.matches(selector))
         const reading = active?.closest('.method[open]')
         swap(next, mode, moved ? '' : focus)
-        if (moved) {
+        if (history) {
+          const trigger = document.querySelector<HTMLElement>('header [data-action=history]')
+          history.addEventListener('close',()=>{
+            if (document.activeElement === document.body || history.contains(document.activeElement)) trigger?.focus()
+          },{once:true})
+        } else if (moved) {
           if (reading) host.querySelector('.method')?.setAttribute('open','')
           const target = document.querySelector<HTMLElement>(moved) ?? host.querySelector<HTMLElement>(focus)
           target?.focus()
         }
       } catch {
         if (turn !== this.request) return
-        pending = false
+        pendingLive = undefined
         delete this.status.dataset.checking
         if (auto) auto.disabled = false
         this.status.textContent = this.hasReading ? 'Couldn’t refresh memory. Showing the last reading.' : 'Couldn’t refresh memory.'
@@ -189,7 +195,7 @@ export class Inspector {
     for (const mode of host.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
       mode.addEventListener('click', () => {
         const next = mode.dataset.mode === 'live'
-        if (next !== live) void load(select?.value ?? h.setup.model.id, next, `[data-mode="${mode.dataset.mode}"]`)
+        if (next !== (pendingLive ?? live)) void load(select?.value ?? h.setup.model.id, next, `[data-mode="${mode.dataset.mode}"]`)
       }, options)
     }
     if (live) {
@@ -198,18 +204,18 @@ export class Inspector {
     } else {
       select?.addEventListener('change', () => void load(select.value, false, '#preview-file'), options)
       this.range?.addEventListener('input', () => {
-        if (pending) return
+        if (pendingLive !== undefined) return
         manual = true
         this.draw(true)
       }, options)
       auto?.addEventListener('click', () => {
-        if (!this.range || pending) return
+        if (!this.range || pendingLive !== undefined) return
         manual = false
         this.range.value = String(h.projection.auto)
         this.draw(true)
       }, options)
       button?.addEventListener('click', () => {
-        if (!pending && !button.disabled) apply(lostPlacement(h) ? 0 : manual ? this.current : null)
+        if (pendingLive === undefined && !button.disabled) apply(lostPlacement(h) ? 0 : manual ? this.current : null)
       }, options)
       this.draw(false)
     }
@@ -296,7 +302,8 @@ export class Inspector {
 
   stale() {
     this.signal?.interrupt()
-    this.status.textContent = this.hasReading ? 'Readings paused. Showing the last sample.' : 'Waiting for the first reading…'
+    const note = this.hasReading ? 'Readings paused. Showing the last sample.' : 'Waiting for the first reading…'
+    if (!this.status.dataset.checking && this.status.textContent !== note) this.status.textContent = note
     this.gpu?.meter.pause(true)
     this.ram.meter.pause(true)
   }

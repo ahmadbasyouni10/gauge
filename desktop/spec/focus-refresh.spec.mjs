@@ -80,6 +80,71 @@ test('a delayed change of memory view respects focus in the toolbar and header',
   assert(await focused(page,'[data-action=theme]'))
 })
 
+test('choosing the current memory view again supersedes a delayed switch',async t=>{
+  const {page,close} = await open(browser,laptop())
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const live = page.locator('[data-mode=live]')
+  const preview = page.locator('[data-mode=preview]')
+  for (const [from,to] of [[preview,live],[live,preview]]) {
+    await from.press('Enter')
+    await page.locator('#monitor-status:not([data-checking])').waitFor({state:'attached'})
+    const pending = await holdNextReply(page,'home')
+    await to.press('Enter')
+    await pending.wait()
+    await from.press('Enter')
+    await pending.release()
+    await page.locator('#monitor-status:not([data-checking])').waitFor({state:'attached'})
+    assert.equal(await from.getAttribute('aria-pressed'),'true')
+    assert(await from.evaluate(el=>el===document.activeElement))
+  }
+})
+
+test('a refreshed inspector leaves Test history open and restores its trigger after Escape',async t=>{
+  const {page,action,close} = await open(browser,laptop())
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const pending = await holdNextReply(page,'home')
+  await page.getByLabel('Preview a model').press('ArrowDown')
+  await pending.wait()
+  await action('history').press('Enter')
+  await page.getByRole('dialog').getByRole('heading',{name:'Nothing on the stove.'}).waitFor()
+  await pending.release()
+  await page.locator('.picker span').filter({hasText:'Qwen3.5'}).waitFor()
+  assert(await focused(page,'dialog #heading'))
+  await page.keyboard.press('Escape')
+  await page.locator('header [data-action=history]:focus').waitFor()
+})
+
+test('a paused sensor announces each outage once and leaves a pending check in place',async t=>{
+  const {page,close} = await open(browser,{...laptop(),manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('[data-mode=live]').press('Enter')
+  await page.locator('[data-live=true]').waitFor()
+  await page.evaluate(()=>{
+    const status = document.querySelector('#monitor-status[role=status]')
+    window.notes = []
+    new MutationObserver(()=>{
+      if (status.textContent) window.notes.push(status.textContent)
+    }).observe(status,{childList:true})
+    window.data.machine.unavailable = true
+  })
+  const paused = 'Readings paused. Showing the last sample.'
+  await page.clock.runFor(6100)
+  assert.deepEqual(await page.evaluate(()=>window.notes),[paused])
+  await page.evaluate(()=>window.data.machine.unavailable=false)
+  await page.clock.runFor(2100)
+  await page.evaluate(()=>window.data.machine.unavailable=true)
+  await page.clock.runFor(2100)
+  const pending = await holdNextReply(page,'home')
+  await page.locator('[data-mode=preview]').press('Enter')
+  await pending.wait()
+  await page.clock.runFor(2100)
+  assert.deepEqual(await page.evaluate(()=>window.notes),[paused,paused,'Checking memory…'])
+  await pending.release()
+})
+
 test('forced colors distinguish the selected setting from keyboard focus',async t=>{
   const {page,close,capture} = await open(browser,laptop())
   t.after(close)
