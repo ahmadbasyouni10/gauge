@@ -106,6 +106,13 @@
 .catalog select option { color: var(--ink) }
 .catalog-why { margin: 20px 0 8px; font-size: 16px; max-width: 72ch; color: var(--ink) }
 .catalog-why .note { display: block; margin-top: 4px; color: var(--soft) }
+.catalog-why.disk-check {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 16px; margin: 12px 0 8px; max-width: none;
+}
+.disk-check .link { color: var(--accent); scroll-margin-block: 8px }
+.disk-check .link[aria-disabled=true] { color: var(--muted); cursor: default }
+.catalog-row[aria-describedby="disk-result"] { scroll-margin-block: 8px }
 .catalog-summary { font-size: 14px; color: var(--muted); margin-bottom: 8px }
 .catalog-summary > span:first-child { text-wrap: balance }
 .catalog-controls + .catalog-summary { margin-top: 12px }

@@ -1214,7 +1214,7 @@ document.addEventListener('click', async event => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
         void refresh(undefined,expected)
-      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review})
+      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,disk:button.hasAttribute('data-on-disk')})
       break
     }
     case 'coding': {

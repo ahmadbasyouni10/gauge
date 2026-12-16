@@ -1,6 +1,6 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
-import { advanceDay, catalogView, entries } from './explore-view.js'
+import { advanceDay, catalogView, entries, folderPrompt } from './explore-view.js'
 import { checkIndexTask, days, eligible, matches, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, toolSheet } from './explore-detail.js'
 import { IndexCheck } from './index-check.js'
@@ -13,6 +13,7 @@ import { previewSheet, reportSheet } from './rigs.js'
 import type { ChatLevel, Choices, Run } from './types.js'
 
 type Pick = (choices: Choices, expected: FileKey) => void
+const diskAction = '[data-index="folder"],.catalog-results [data-index="model"]'
 
 export class Explorer {
   private data?: Index
@@ -28,6 +29,7 @@ export class Explorer {
   private readonly index: IndexCheck
   private readingStudy = false
   private readonly allFiles: boolean
+  private disk?: 'ready'|'checking'
   private publisher: Publisher
   private sourceAttempt = 0
   private restoreFocus?: string
@@ -35,10 +37,11 @@ export class Explorer {
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
-    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean, review?:string} = {}) {
+    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean, review?:string, disk?: boolean} = {}) {
     this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
+    if (initial.disk) this.disk = 'ready'
     const signal = this.lifetime.signal
     this.index = new IndexCheck(root,sheet,signal,(data,focus)=>{
       this.data = data
@@ -64,7 +67,7 @@ export class Explorer {
         this.restoreFocus = undefined
         this.back = undefined
         if (this.afterSheet) {
-          const focus = sheet.querySelector('.refresh-note') ? '[data-index="about"]' : undefined
+          const focus = sheet.querySelector('.refresh-note') ? '[data-index="about"]' : this.diskFocus()
           void this.load(this.afterSheet,focus)
           return
         }
@@ -107,6 +110,7 @@ export class Explorer {
     const first = !this.data
     this.pending = choices
     const top = focus ? window.scrollY : undefined
+    const search = focus==='input[type="search"]' ? this.root.querySelector<HTMLInputElement>(focus) : null
     this.root.innerHTML = '<p class="waiting" role="status">Checking which files fit…</p>'
     try {
       const data = await api.browse(choices)
@@ -123,13 +127,16 @@ export class Explorer {
           (!isChat(choices.level) && (skipped(r,choices.level) || trialFor(r,choices.level)?.verdict)))
         if (relevant) this.filters.view = 'personal'
       }
-      this.render(focus,top)
+      this.render(focus ?? (first && this.disk ? diskAction : undefined),top)
+      // A folder check can finish in the middle of editing a search.
+      if (search) this.root.querySelector<HTMLInputElement>('input[type="search"]:focus')
+        ?.setSelectionRange(search.selectionStart,search.selectionEnd,search.selectionDirection ?? undefined)
       if (review && !this.sheet.open && document.activeElement === this.root) {
         // The previous listing changed. Restore its public name for review.
         // Only submitting this form can authorize a new publisher request.
         this.root.querySelector<HTMLButtonElement>('[data-index="find"]')?.focus()
         this.publisher.find(data,review)
-      } else if (first && !review) this.index.daily(data)
+      } else if (first && !review && !this.disk) this.index.daily(data)
     } catch (error) {
       if (ticket!==this.serial) return
       const detail = error instanceof Error ? error.message : String(error)
@@ -145,6 +152,43 @@ export class Explorer {
         if (rect.top<4 || rect.bottom>innerHeight-4) retry.scrollIntoView({block:'center'})
       }
     }
+  }
+
+  private diskFocus() {
+    if (!this.disk) return
+    const el = this.root.querySelector<HTMLElement>(':focus')
+    if (!el) return
+    const {index,id,filter} = el.dataset
+    if (index==='folder') return this.filters.search ? 'input[type="search"]' : diskAction
+    if (index) return `[data-index="${index}"]`+(id ? `[data-id="${CSS.escape(id)}"]` : '')
+    if (filter) return `[data-filter="${filter}"]`
+    if (el.matches('input[type="search"]')) return 'input[type="search"]'
+  }
+
+  private async chooseFolder(button: HTMLButtonElement) {
+    if (this.disk!=='ready' || this.sheet.open) return
+    const status = this.root.querySelector<HTMLElement>('#disk-result')!
+    const previous = status.textContent
+    this.disk = 'checking'
+    button.setAttribute('aria-disabled','true')
+    status.textContent = folderPrompt
+    const result = await api.folder('models').catch(()=>undefined)
+    if (this.lifetime.signal.aborted) return
+    this.disk = 'ready'
+    if (!result?.added) {
+      const picker = this.root.querySelector('[data-index="folder"]')
+      if (picker) {
+        picker.removeAttribute('aria-disabled')
+        this.root.querySelector<HTMLElement>('#disk-result')!.textContent =
+          result===null ? previous : result ? 'No complete GGUF match in that folder.' : 'Couldn’t check that folder.'
+      }
+      return
+    }
+    // A sheet still refers to the old rows. Keep them intact until it closes,
+    // then read the local index with the reader's latest task and context.
+    const choices = this.pending ?? this.data!.choices
+    if (this.sheet.open) this.afterSheet = choices
+    else void this.load(choices,this.diskFocus())
   }
 
   private scheduleMidnight() {
@@ -165,7 +209,7 @@ export class Explorer {
     if (!this.data) return
     if (this.filters.job==='code' && !this.data.coding) this.filters.job = 'chat'
     if (this.filters.job === 'code' && !['personal','top'].includes(this.filters.view)) this.filters.job = 'chat'
-    this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy)
+    this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy,this.disk)
     this.index.paint()
     this.scheduleMidnight()
     if (this.sheet.open || document.activeElement?.closest('header,.skip')) return
@@ -174,6 +218,7 @@ export class Explorer {
     // control in place and bring it back into view if the layout changed.
     if (top !== undefined) window.scrollTo(0,top)
     const target = this.root.querySelector<HTMLElement>(focus)
+    if (focus===diskAction && target?.dataset.index==='model') target.setAttribute('aria-describedby','disk-result')
     target?.focus({preventScroll:true})
     target?.scrollIntoView({block:'nearest'})
   }
@@ -230,6 +275,7 @@ export class Explorer {
     if (!data) return
     const f = this.filters
     switch (index) {
+      case 'folder': void this.chooseFolder(button); return
       case 'find': case 'find-terms': {
         const current = this.index.accept(`[data-index="${index}"]`) ?? data
         this.publisher.find(current,index==='find-terms' ? f.search : '',f.view==='new' ? 'recent' : 'trending')

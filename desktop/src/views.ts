@@ -456,7 +456,7 @@ export function interrupted(h: Home, error: string): string {
       <button class="primary" data-action="test">Retry download &amp; test</button>
       <button class="link" data-action="home">Back to Home</button>
     </div>
-    ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files">Check for models on disk</button>'}</section>`
+    ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files" data-on-disk>Check for models on disk</button>'}</section>`
 }
 
 const recovery = {
