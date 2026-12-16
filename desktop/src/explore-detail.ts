@@ -296,7 +296,7 @@ export function indexSheet(data: Index) {
   const {cache} = data
   sheet('About this index',`<p>Gauge checks GitHub for the reviewed list of models and tools, activity counts and test reports. Your saved copy works offline.</p>
     <div class="actions index-actions">
-      <button data-index="update" class="primary">${icon('refresh')} Check for updates</button>
+      <button data-index="update" class="primary">${icon('refresh')} Check GitHub</button>
       <button data-index="cancel" class="link" aria-label="Cancel update" hidden>Cancel</button>
     </div>
     <p role="status" tabindex="-1" class="refresh-note"></p>

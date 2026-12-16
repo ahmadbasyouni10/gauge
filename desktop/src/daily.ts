@@ -3,9 +3,9 @@ import { esc } from './format.js'
 import { preference, savePreference } from './preferences.js'
 
 const sources = {
-  index: {daily:'indexDaily',attempt:'indexAttempt',label:'Check GitHub daily when I open Explore'},
-  trending: {daily:'hubDaily',attempt:'hubAttempt',label:'Refresh trending daily on open'},
-  recent: {daily:'hubRecentDaily',attempt:'hubRecentAttempt',label:'Refresh new listings daily on open'},
+  index: {daily:'indexDaily',attempt:'indexAttempt',label:'Check GitHub daily when I open Explore',list:'the GitHub index'},
+  trending: {daily:'hubDaily',attempt:'hubAttempt',label:'Refresh trending daily on open',list:'trending models on Hugging Face'},
+  recent: {daily:'hubRecentDaily',attempt:'hubRecentAttempt',label:'Refresh new listings daily on open',list:'new listings on Hugging Face'},
 } as const
 type Source = keyof typeof sources
 const notes = new Map<Source,string>()
@@ -31,12 +31,12 @@ export function changeDaily(source: Source, input: HTMLInputElement, dialog: HTM
   const key = sources[source].daily
   let message = ''
   if (!savePreference(key,input.checked?'yes':'no')) {
+    message = `Gauge couldn’t save your preference for ${sources[source].list}. Daily checks are off in this window.`
     if (input.checked) {
       input.checked = false
       savePreference(key,'no')
-      message = 'Gauge couldn’t save this choice. Daily checks are off in this window.'
     } else {
-      message = 'Checks are off here. Gauge couldn’t save this change. Check the setting next time you open Gauge.'
+      message += ' Check the setting next time you open Gauge.'
     }
   }
   notify(source,message,dialog)

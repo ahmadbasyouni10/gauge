@@ -66,7 +66,7 @@ export class Publisher {
         const report = next.updates
         next.updates = undefined
         this.show(next,report,true)
-        this.note('Showing updated list.')
+        this.note('Showing the latest Hugging Face list.')
         this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = ''
         const heading = this.dialog.querySelector<HTMLElement>('.publisher-results h3')!
         heading.tabIndex = -1
@@ -217,10 +217,10 @@ export class Publisher {
     const query = queryFor(this.input,this.feed)
     const listed = !!query && sameList(page.query,query) && !!page.report
     this.dialog.querySelector('button[type="submit"]')!.textContent = listed && page.updates
-      ? 'Show updates' : queryLabel(this.input,this.feed,listed)
+      ? 'Show updated list' : queryLabel(this.input,this.feed,listed)
     if (!page.updates || !page.report) return
     const message = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
-    const hint = listed ? 'Showing the earlier list.' : page.query.kind==='search'
+    const hint = listed ? 'Showing the previous Hugging Face list.' : page.query.kind==='search'
       ? 'Return to the previous search to see its update.' : 'Clear the search to return to this update.'
     if (message.firstChild?.textContent===hint) return
     message.textContent = hint
@@ -252,7 +252,7 @@ export class Publisher {
       this.dialog.querySelector<HTMLElement>('[data-list-date]')!.textContent = checkedOn(report,true)
     }
     this.findAction(page)
-    if (same) this.note('No changes.')
+    if (same) this.note('No changes to this Hugging Face list.')
     return true
   }
 
@@ -375,7 +375,8 @@ export class Publisher {
       if (page.query.kind===this.feed) markAttempt(this.feed)
       const report = await api.discover(page.query,id,memory)
       if (!active()) return
-      if (!report) throw new Error('No publisher response.')
+      if (!report) throw page.query.kind==='release' ? 'GitHub didn’t return a release.' :
+        memory ? 'Hugging Face didn’t return the model settings.' : 'Hugging Face didn’t return a listing.'
       if (memory) {
         const result = memoryRequest(page.query,report)
         if (!report.memory || result?.checkedAt!==memory.checkedAt || result.revision!==memory.revision || result.source!==memory.source) {
@@ -387,11 +388,11 @@ export class Publisher {
       const d = report.data
       const detail = memory ? 'Processor memory estimated.' :
         d.kind==='files' ? `${d.value.files.length} file ${d.value.files.length===1?'set':'sets'}.` : d.kind==='projects' ?
-        `${d.value.length} ${d.value.length===1?'repository':'repositories'}.` : 'Release checked.'
+        `${d.value.length} ${d.value.length===1?'repository':'repositories'}.` : 'Checked the GitHub release.'
       if (req.cancelled || !compared) this.note(req.cancelled ? 'The response arrived before cancellation.' : '')
-      this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = page.updates ? 'Show updates to see the new list.' : detail
+      this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = page.updates ? 'Choose Show updated list to see the changes.' : detail
     } catch (e) {
-      if (active()) this.note(String(e)+(memory ? page.report?.memory ? ' Keeping the previous estimate.' : '' :
+      if (active()) this.note((e instanceof Error ? e.message : String(e))+(memory ? page.report?.memory ? ' Keeping the previous estimate.' : '' :
         page.report && page.report.data.kind!=='release'?' Showing the last successful check.':''))
     } finally {
       if (active()) {
