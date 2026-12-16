@@ -171,6 +171,42 @@
   .twin .breakdown dd { text-align: left }
   .inspector[data-live="false"] .twin .amount, .ends { min-height: 2lh }
 }
+@supports (grid-template-rows: subgrid) {
+  @media (max-width: 800px) {
+    /* Share two rows across both figures. Keep the slider next to the liquid
+       and the forecast after the totals, before the detailed breakdown. */
+    .inspector:has(.twin + .controls #layers) {
+      display: grid; grid-template-columns: minmax(0,1fr);
+      .twin { grid-area: 3 / 1 / span 8; grid-template-rows: subgrid }
+      .twin .part { grid-row: 1 / -1 }
+      .memory-scale { grid-row: 4 }
+      .allocation { grid-row: 5 }
+      .breakdown { grid-row: 7 }
+      .explain { grid-row: 8 }
+      .controls { display: contents }
+      .split { grid-area: 5 / 1; padding-bottom: 16px }
+      .split h2 { line-height: 20px }
+      .forecast { grid-area: 8 / 1; margin-block: 8px }
+      #layers {
+        --plate: min(32vw,208px);
+        scroll-margin-block: calc(var(--plate) + 120px) min(208px, 100vh - var(--plate) - 184px)
+      }
+      @media (width < 264px) {
+        --rail-space: 12px;
+        .rail { margin-top: var(--rail-space) }
+        #layers { --plate: calc(32vw + 28px) }
+      }
+      @media (max-height: 420px) {
+        .part figcaption { align-self: stretch; align-content: end; gap: 12px }
+        .part figcaption span { order: 1; font-size: 12px; min-height: 2lh; display: grid; align-content: center }
+        .stage-plate { --limit: calc(50vh - 56px - var(--rail-space,0px)); height: min(32vw, var(--limit)) }
+        .stage-plate .assembly { max-width: calc(1.4 * var(--limit)) }
+        #auto { scroll-margin-top: 16px }
+        #layers { scroll-margin-block: calc(50vh + 20px) calc(50vh - 88px) }
+      }
+    }
+  }
+}
 @media (forced-colors: active) {
   .marks, .allocation, [data-over="true"] .chamber::after {
     forced-color-adjust: none;

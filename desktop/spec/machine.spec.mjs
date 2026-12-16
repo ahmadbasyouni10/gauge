@@ -460,8 +460,22 @@ test('at 200% zoom each memory reading stays under its own vessel while moving l
   const slider = page.locator('#layers')
   // The minimum 480 × 540 window has 240 × 270 CSS pixels at double zoom.
   const readings = page.locator('.breakdown dt:visible, .breakdown dd:visible')
-  for (const width of [240,264,288,312]) {
-    await page.setViewportSize({width,height:270})
+  for (const [width,height] of [[240,270],[264,270],[288,270],[312,270],[320,540],[390,540]]) {
+    await page.setViewportSize({width,height})
+    await page.locator('[data-mode=preview]').focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    const view = await slider.evaluate(el=>{
+      const style = getComputedStyle(el)
+      const edge = el.getBoundingClientRect().top - parseFloat(style.outlineOffset) - parseFloat(style.outlineWidth)
+      const gap = edge - document.querySelector('.split h2').getBoundingClientRect().bottom
+      const visible = [...document.querySelectorAll('.part figcaption span,.chamber,.ends')].every(item=>{
+        const {top,bottom,height} = item.getBoundingClientRect()
+        return height > 0 && top >= 0 && bottom <= innerHeight
+      })
+      return {focused:el===document.activeElement,visible,gap}
+    })
+    assert(view.focused && view.visible && view.gap >= 8,width+' px '+JSON.stringify(view))
     let baseline
     for (const key of ['ArrowLeft','Home','ArrowRight','End']) {
       await slider.press(key)
