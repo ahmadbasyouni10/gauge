@@ -111,12 +111,43 @@ test('an imported speed never claims a local test on the same hardware',async t=
   const evidence = page.locator('main .evidence')
   const note = await evidence.innerText()
   assert.match(note,/Imported speed test · RTX 3060\s+14 Dec 2026 · 21:57\s+52\.4 tokens\/s/)
-  assert.match(note,/Different test\. No answers checked\./)
+  assert.match(note,/This test didn’t check answers\./)
   assert.doesNotMatch(note,/Measured here|Cooking|Simmering|Cooked/)
   await capture('import-9b-home-320')
   await evidence.press('Enter')
   importedDetails(await dialog.innerText())
   assert(!await page.evaluate(()=>window.commands.some(c=>['start','open_source','reserve_refresh'].includes(c.name))))
+})
+
+test('a local chat result and an imported baseline agree across an untested job and its details',async t=>{
+  const data = fixture(), index = indexFixture()
+  const row = index.rows.find(r=>r.setup.model.id==='q35-9')
+  const sample = data.history.find(r=>r.method==='llama-bench' && r.identity===row.setup.last.identity)
+  row.answer = {...checked('cooked'),at:sample.at-60000}
+  row.setup.last = sample
+  index.rows = [row]
+  const {page,action,close,capture} = await open(browser,{data,index})
+  t.after(close)
+  await action('explore').press('Enter')
+  await page.locator('[data-index="view"][data-id="all"]').press('Enter')
+  await page.getByLabel('Task').selectOption('recall')
+  assert.equal(await page.getByLabel('Task').inputValue(),'recall')
+  const file = page.locator('main [data-index="model"][data-id="q35-9"]')
+  assert.match(await page.locator('.catalog-summary').innerText(),/1 measured here/)
+  assert.match(await file.innerText(),/35 tokens\/s[\s\S]*Quick chat/)
+  assert.doesNotMatch(await file.innerText(),/52\.4|Imported/)
+  await capture('import-next-to-chat')
+  await file.press('Enter')
+  const dialog = page.getByRole('dialog')
+  const text = await dialog.innerText()
+  assert.match(text,/No Record lookup result for these settings\./)
+  assert.match(text,/Quick chat on this computer[\s\S]*35 tokens\/s/)
+  assert.doesNotMatch(text,/52\.4|Imported/)
+  await page.keyboard.press('Escape')
+  for (const id of ['top','personal']) {
+    await page.locator(`[data-index="view"][data-id="${id}"]`).press('Enter')
+    assert.equal(await file.count(),0)
+  }
 })
 
 test('only a local sample or answer check can give llama.cpp a local rating',()=>{

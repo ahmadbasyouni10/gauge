@@ -440,7 +440,7 @@ test('missing sensors, low storage, busy desktop and incomplete records stay exp
   data.setup.last = data.history[2]
   const {page,action,capture,close} = await open(browser,{data})
   assert.equal(await page.locator('#liquid').getAttribute('visibility'),'hidden')
-  assert.match(await page.locator('.evidence').innerText(),/Imported speed test .*52\.4 tokens\/s\s+Different test\. No answers checked\./s)
+  assert.match(await page.locator('.evidence').innerText(),/Imported speed test .*52\.4 tokens\/s\s+This test didn’t check answers\./s)
   assert.equal(await action('chat').count(),0)
   await capture('partial')
   await close()

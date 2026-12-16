@@ -5,7 +5,7 @@ import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, testName, tests, testTitle } from './prediction.js'
-import { age, appStatus, day, days, eligible, hasFocused, importedSpeed, list, localQuery, measurement, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
+import { age, answerFor, appStatus, day, days, eligible, hasFocused, importedSpeed, list, localQuery, measurement, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
   observedPeriod, sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
@@ -116,7 +116,9 @@ function reason(row: Entry, data: Index, filters: Filters, gain: number): [readi
       missed ? totals(answer) : grades[answer.verdict.grade]
     return [`${rate(answer.decode)} tokens/s`, detail, time(answer.at,true), scope]
   }
-  const sample = setup.last
+  // When a task has no answer, show the same fallback as its details sheet.
+  // An imported baseline cannot replace the local chat sample.
+  const sample = setup.last && importedSpeed(setup.last) ? answerFor(row) ?? setup.last : setup.last
   if (sample) {
     const source = sample.checkLevel ? testTitle(sample.checkLevel) :
       importedSpeed(sample) ? 'Speed only · Imported' : 'Speed only'

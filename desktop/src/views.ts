@@ -93,7 +93,7 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
         <span><b>${rate(latest.decode)} tokens/s</b> · About ${writing(latest)} for 500 tokens</span></span>${icon('next')}</button>`
   }
   const other = !proof && r.checkLevel && !(isChat(level) && isChat(r.checkLevel)) && r.checkLevel !== level
-  const finding = imported ? 'Different test. No answers checked.' :
+  const finding = imported ? 'This test didn’t check answers.' :
     !other || r.id === h.chatFailureId ? summary(r) :
     changed ? 'The selected task hasn’t been checked with these settings.' :
     `${isChat(level)?'Chat':tests[level].title} answers haven’t been checked for this setup.`
