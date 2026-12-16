@@ -150,6 +150,9 @@ impl Offer {
             ("linux", "x86_64", "b13171-linux-cpu") => (23_947_989, 61_305_854),
             ("macos", "aarch64", "b13171-macos-metal-arm64") => (17_281_988, 44_905_494),
             ("windows", "x86_64", id) if packaged.as_deref() == Some(id) => (0, 0),
+            ("windows", "x86_64", "b13171-win-cpu") if packaged_pin.is_none() => {
+                (25_741_203, 67_541_277)
+            }
             _ => return false,
         };
         // A catalog update cannot increase the trial budget or swap the file.

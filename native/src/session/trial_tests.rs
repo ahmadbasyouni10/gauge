@@ -18,11 +18,18 @@ fn quote(runtime: &str, transfer: u64, storage: u64) -> Offer {
 fn small_cpu_trial_matches_the_fresh_runtime_plan_on_this_host() -> Result<()> {
     use std::env::consts::{ARCH, OS};
     let profile = tempfile::tempdir()?;
-    let engine = gauge_acquire::runtime_plan(profile.path(), "cpu")?;
+    let supported = matches!(
+        (OS, ARCH),
+        ("linux" | "windows", "x86_64") | ("macos", "aarch64")
+    );
+    let Ok(engine) = gauge_acquire::runtime_plan(profile.path(), "cpu") else {
+        assert!(!supported);
+        return Ok(());
+    };
     let offer = quote(&engine.id, engine.bytes, engine.storage_bytes);
     assert_eq!(
         offer.small_cpu_trial(),
-        matches!((OS, ARCH), ("linux", "x86_64") | ("macos", "aarch64"))
+        supported && (OS != "windows" || option_env!("GAUGE_CPU_SHA256").is_none())
     );
     Ok(())
 }
@@ -51,6 +58,10 @@ fn small_cpu_trial_binds_the_host_and_the_packaged_windows_fingerprint() {
     assert!(!windows.first_cpu_trial());
     assert!(!windows.small_cpu_trial_on("windows", "x86_64", None));
     assert!(!windows.small_cpu_trial_on("windows", "x86_64", Some(&"b".repeat(64))));
+    let archive = quote("b13171-win-cpu", 25_741_203, 93_282_480);
+    assert!(archive.small_cpu_trial_on("windows", "x86_64", None));
+    assert!(!archive.small_cpu_trial_on("windows", "x86_64", Some(&pin)));
+    assert!(!archive.small_cpu_trial_on("windows", "x86_64", Some("invalid")));
     for invalid in [
         String::new(),
         "a".repeat(63),
