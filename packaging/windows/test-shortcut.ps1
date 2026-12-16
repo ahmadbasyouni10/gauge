@@ -139,7 +139,8 @@ function Invoke-GaugeShortcutCheck([int]$Slot, [switch]$KeepRegistration) {
     $command = '"' + $uninstaller + '"'
     if ($entry.DisplayName -cne 'Gauge' -or $entry.DisplayVersion -cne $version -or
         $entry.InstallLocation -ne $dest -or $entry.DisplayIcon -ne $app -or
-        $entry.UninstallString -ne $command -or $entry.QuietUninstallString -cne "$command /S") {
+        $entry.UninstallString -ne $command -or $entry.QuietUninstallString -cne "$command /S" -or
+        $entry.GaugeShortcutSlot -ne $Slot) {
         throw 'Incorrect current-user registration.'
     }
     $text = Get-Content -LiteralPath $record -Raw
@@ -156,7 +157,7 @@ function Invoke-GaugeShortcutCheck([int]$Slot, [switch]$KeepRegistration) {
 
 function Get-GaugeRegistrationState {
     Get-ItemProperty -LiteralPath $registration |
-        Select-Object DisplayName,DisplayVersion,DisplayIcon,InstallLocation,UninstallString,QuietUninstallString,NoModify,NoRepair |
+        Select-Object DisplayName,DisplayVersion,DisplayIcon,InstallLocation,UninstallString,QuietUninstallString,NoModify,NoRepair,GaugeShortcutSlot |
         ConvertTo-Json -Compress
 }
 
@@ -385,6 +386,27 @@ foreach ($sharing in 'Read','None') {
 if ((Get-GaugeFileHash $probe) -ne $installedUninstallerHash) { throw 'Uninstall probe changed.' }
 Remove-Item -LiteralPath $probe
 
+# Follow the documented backup procedure in the disposable account. Keep
+# the actual link and Windows entry while the local record moves away.
+$folder = Get-Item -LiteralPath $dest -Force
+if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_ACTIONS -cne 'true' -or
+    $folder.FullName -ne (Join-Path ([IO.Path]::GetFullPath($env:LOCALAPPDATA)) 'Programs\Gauge') -or
+    ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+    (Get-ChildItem -LiteralPath $dest -Recurse -Force -Attributes ReparsePoint) -or
+    (Get-GaugeFileHash $uninstaller) -ne $installedUninstallerHash -or
+    (Get-ItemPropertyValue -LiteralPath $registration -Name InstallLocation) -ne $dest) {
+    throw 'Refusing to move an unverified installation.'
+}
+$backup = Join-Path $folder.Parent.FullName ('Gauge-backup-' + [guid]::NewGuid().ToString('N'))
+$partial = New-Item -ItemType Directory -Path (Join-Path $dest '.gauge-next')
+[IO.File]::WriteAllText((Join-Path $partial.FullName 'kept.txt'), 'Interrupted update')
+[IO.Directory]::Move($folder.FullName, $backup)
+Invoke-GaugeShortcutCheck 2
+if ((Get-GaugeFileHash $second) -ne $custom -or
+    [IO.File]::ReadAllText((Join-Path $backup '.gauge-next\kept.txt')) -cne 'Interrupted update') {
+    throw 'Setup replaced the original shortcut or changed the backup.'
+}
+
 # Leave a valid newer registration without a program folder, just as after
 # preserving an interrupted installation under a backup name.
 if ((Get-GaugeFileHash $uninstaller) -ne $installedUninstallerHash -or
@@ -441,6 +463,11 @@ Set-ItemProperty -LiteralPath $registration -Name DisplayVersion -Value $version
 # Change just one ownership signal at a time. Leave the last fixture in
 # the disposable account so uninstall must preserve the retargeted entry.
 $entry = Get-ItemProperty -LiteralPath $registration
+foreach ($value in 0,100) {
+    Set-ItemProperty -LiteralPath $registration -Name GaugeShortcutSlot -Value $value
+    Assert-GaugeRegistrationFailure 15
+}
+Set-ItemProperty -LiteralPath $registration -Name GaugeShortcutSlot -Value $entry.GaugeShortcutSlot
 Set-ItemProperty -LiteralPath $registration -Name QuietUninstallString -Value ($entry.QuietUninstallString -creplace '/S$', '/s')
 Assert-GaugeRegistrationFailure 15
 Set-ItemProperty -LiteralPath $registration -Name QuietUninstallString -Value $entry.QuietUninstallString

@@ -48,6 +48,8 @@ Var Problem
 Var Registration
 Var RegisteredVersion
 Var PreviousRegistration
+Var RegisteredSlot
+Var PreviousSlot
 
 !macro StopSetup code reason
   MessageBox MB_ICONSTOP|MB_OK "${reason}" /SD IDOK
@@ -241,16 +243,22 @@ Function ${prefix}FindShortcut
   ${If} $Scope != "user"
     Return
   ${EndIf}
-  ClearErrors
-  ReadINIStr $5 "$INSTDIR\${RECORD}" "Gauge" "shortcut"
-  ${If} ${Errors}
-    ; The 0.2.0 preview and its pre-CPU predecessors made only Gauge.lnk.
-    ; A later record missing its slot cannot claim an unrelated shortcut.
-    ${If} $OldVersion != "0.2.0"
-    ${AndIf} $OldCpu != ""
-      Return
+  ${If} $OldVersion == ""
+    ; Recovery after the user preserved the whole installation elsewhere.
+    ; Check only the single slot in the verified Installed apps entry.
+    StrCpy $5 $RegisteredSlot
+  ${Else}
+    ClearErrors
+    ReadINIStr $5 "$INSTDIR\${RECORD}" "Gauge" "shortcut"
+    ${If} ${Errors}
+      ; The 0.2.0 preview and its pre-CPU predecessors made only Gauge.lnk.
+      ; A later record missing its slot cannot claim an unrelated shortcut.
+      ${If} $OldVersion != "0.2.0"
+      ${AndIf} $OldCpu != ""
+        Return
+      ${EndIf}
+      StrCpy $5 "1"
     ${EndIf}
-    StrCpy $5 "1"
   ${EndIf}
   IntOp $0 $5 + 0
   ${If} $0 != $5
@@ -310,11 +318,22 @@ FunctionEnd
 !insertmacro FindShortcut ""
 !insertmacro FindShortcut "un."
 
+; Keep the bounded slot with the registration too. A recovery backup moves
+; the install record, but the Start menu entry stays in its original place.
+!macro RecordShortcut
+  WriteINIStr "$INSTDIR\${RECORD}" "Gauge" "shortcut" "$ShortcutSlot"
+  IfErrors failedLink
+  ${If} $PreviousSlot != $ShortcutSlot
+    WriteRegDWORD HKCU "${ARP}" "GaugeShortcutSlot" $ShortcutSlot
+    IfErrors failedLink
+  ${EndIf}
+!macroend
+
 Function RegisterShortcut
   ClearErrors
   ${If} $ShortcutSlot != ""
     ; Keep the existing link in place, including custom icon and hotkey.
-    WriteINIStr "$INSTDIR\${RECORD}" "Gauge" "shortcut" "$ShortcutSlot"
+    !insertmacro RecordShortcut
     Return
   ${EndIf}
   InitPluginsDir
@@ -327,8 +346,7 @@ Function RegisterShortcut
     System::Call 'kernel32::GetFileAttributesW(w "$ShortcutPath") i.r0'
     ${If} $0 = -1
       ; Keep the non-overwriting copy last so rollback never deletes a link.
-      WriteINIStr "$INSTDIR\${RECORD}" "Gauge" "shortcut" "$ShortcutSlot"
-      IfErrors failedLink
+      !insertmacro RecordShortcut
       System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\Gauge.lnk", w "$ShortcutPath", i 1) i.r0 ?e'
       Pop $1
       ${If} $0 != 0
@@ -465,6 +483,7 @@ FunctionEnd
 Function ${prefix}InspectRegistration
   StrCpy $Registration "foreign"
   StrCpy $RegisteredVersion ""
+  StrCpy $RegisteredSlot ""
   ; HKEY_CURRENT_USER, KEY_QUERY_VALUE | KEY_WOW64_64KEY
   System::Call 'advapi32::RegOpenKeyExW(p 0x80000001, w "${ARP}", i 0, i 0x101, *p .r1) i.r0'
   ${If} $0 = 2
@@ -473,15 +492,24 @@ Function ${prefix}InspectRegistration
   ${ElseIf} $0 != 0
     Return
   ${EndIf}
-  ; Only our eight values and no subkeys. A changed entry stays intact.
+  ; Older releases have eight values. A ninth must be the bounded slot.
   System::Call 'advapi32::RegQueryInfoKeyW(p r1, p 0, p 0, p 0, *i .r2, p 0, p 0, *i .r3, p 0, p 0, p 0, p 0) i.r0'
   System::Call 'advapi32::RegCloseKey(p r1)'
   ${If} $0 != 0
   ${OrIf} $2 != 0
-  ${OrIf} $3 != 8
+  ${OrIf} $3 < 8
+  ${OrIf} $3 > 9
     Return
   ${EndIf}
   ClearErrors
+  ${If} $3 = 9
+    ReadRegDWORD $RegisteredSlot HKCU "${ARP}" "GaugeShortcutSlot"
+    ${If} ${Errors}
+    ${OrIf} $RegisteredSlot < 1
+    ${OrIf} $RegisteredSlot > 99
+      Return
+    ${EndIf}
+  ${EndIf}
   ReadRegStr $0 HKCU "${ARP}" "DisplayName"
   ReadRegStr $1 HKCU "${ARP}" "DisplayIcon"
   ReadRegStr $2 HKCU "${ARP}" "InstallLocation"
@@ -533,8 +561,10 @@ Section "Gauge"
       ${If} $0 = 1
         !insertmacro StopSetup 16 "Windows lists a newer version of Gauge. Use that version or a newer installer."
       ${EndIf}
+      Call FindShortcut
     ${EndIf}
     StrCpy $PreviousRegistration $RegisteredVersion
+    StrCpy $PreviousSlot $RegisteredSlot
   ${EndIf}
   Call CheckWebView
   StrCpy $Problem "Gauge could not be installed. Check disk space and folder permissions, then retry."
@@ -601,6 +631,7 @@ Section "Gauge"
     Call InspectRegistration
     ${If} $Registration == "foreign"
     ${OrIf} $RegisteredVersion != $PreviousRegistration
+    ${OrIf} $RegisteredSlot != $PreviousSlot
       StrCpy $Problem "The Windows uninstall entry changed during setup. Check the entry in Installed apps before retrying."
       Goto rollback
     ${EndIf}
@@ -646,6 +677,13 @@ registrationFailed:
       !insertmacro Unregister
     ${Else}
       WriteRegStr HKCU "${ARP}" "DisplayVersion" "$PreviousRegistration"
+      ${If} $PreviousSlot != $RegisteredSlot
+        ${If} $PreviousSlot == ""
+          DeleteRegValue HKCU "${ARP}" "GaugeShortcutSlot"
+        ${Else}
+          WriteRegDWORD HKCU "${ARP}" "GaugeShortcutSlot" $PreviousSlot
+        ${EndIf}
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 rollback:
