@@ -57,6 +57,7 @@ function quotedAdapter({machine, setup}: Home) {
 // A successful Stop only signals cancellation. The native reader owns its
 // one slot until the actual browse or discover reply, even across navigation.
 let reading: Promise<void> | undefined
+const modelScans = new Set<Promise<unknown>>()
 function read<T>(id: string|null, response: Promise<T>) {
   if (id!==null) {
     function release() { if (reading===done) reading = undefined }
@@ -68,6 +69,7 @@ function read<T>(id: string|null, response: Promise<T>) {
 
 export const api = {
   home,
+  pendingModelScans: () => modelScans.size ? Promise.allSettled(modelScans) : undefined,
   pendingRefresh: () => reading,
   browse: (choices: Choices, refreshId: string | null = null) =>
     read(refreshId,call<Index>('browse', {choices, refreshId})),
@@ -111,8 +113,14 @@ export const api = {
     const model = home?.setup.model
     const selected = source === 'models' && model?.id.startsWith('hub-') && home?.choices.selected === model.id
       ? {id:model.id, identity:fileKey(model).identity} : undefined
-    return call<null | {added: number, duplicates: number, skipped: number}>('choose_folder',
+    const response = call<null | {added: number, duplicates: number, skipped: number}>('choose_folder',
       {source, replacing:replacing ?? null, ...(selected && {selected})})
+    if (source === 'models') {
+      const done = () => modelScans.delete(response)
+      modelScans.add(response)
+      void response.then(done,done)
+    }
+    return response
   },
   status: () => call<Status>('status'),
   stop: (sessionId: string) => call<void>('stop', { sessionId }),
