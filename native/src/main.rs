@@ -12,11 +12,17 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use machine::{Doctor, Runtime, Snapshot};
 use report::Measurements;
 use serde_json::{Value, json};
-use std::{ffi::OsString, fs::OpenOptions, io::Write, path::PathBuf};
+use std::{
+    ffi::OsString,
+    fs::File,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
 
 const SNAPSHOT: &str = "gauge.machine.v1";
 // Explore includes a plan and potentially two saved measurements per indexed file.
 const EXPLORE_LIMIT: usize = 32 * 1024 * 1024;
+const OUTPUT_TAKEN: &str = "choose a new --output filename";
 
 #[derive(Parser)]
 #[command(
@@ -660,7 +666,7 @@ fn main() -> Result<()> {
     gauge_local::xray::worker_if_requested();
     let cli = Cli::parse();
     if let Some(path) = &cli.output {
-        ensure!(!path.try_exists()?, "choose a new --output filename");
+        ensure!(!path.is_symlink() && !path.try_exists()?, OUTPUT_TAKEN);
     }
     process::listen()?;
     let budget = compact_budget(&cli.command);
@@ -681,15 +687,27 @@ fn main() -> Result<()> {
     }
     let bytes = encode(&output, budget)?;
     if let Some(path) = cli.output {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .context("cannot create output")?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
+        save_output(&path, |file| file.write_all(&bytes))?;
     } else {
-        std::io::stdout().lock().write_all(&bytes)?;
+        io::stdout().lock().write_all(&bytes)?;
+    }
+    Ok(())
+}
+
+fn save_output(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> Result<()> {
+    // A failed write must leave the final name free for a retry. Another
+    // writer can still claim it between the initial check and publication.
+    let dir = path.parent().context(OUTPUT_TAKEN)?;
+    let mut staged = tempfile::NamedTempFile::new_in(dir).context("cannot create output")?;
+    write(staged.as_file_mut())
+        .and_then(|()| staged.as_file().sync_all())
+        .context("cannot save output. Check free disk space.")?;
+    if let Err(err) = staged.persist_noclobber(path) {
+        ensure!(
+            err.error.kind() != io::ErrorKind::AlreadyExists,
+            OUTPUT_TAKEN
+        );
+        return Err(err.error).context("cannot publish output");
     }
     Ok(())
 }
@@ -726,6 +744,36 @@ fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_can_retry_after_a_partial_write() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("結果 Zoë.json");
+        let bytes = encode(&json!({"runs": []}), None)?;
+        let failed = save_output(&path, |file| {
+            file.write_all(&bytes[..4])?;
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 0);
+        save_output(&path, |file| file.write_all(&bytes))?;
+        assert_eq!(std::fs::read(path)?, bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn output_never_replaces_a_file_created_during_export() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("result.json");
+        let failed = save_output(&path, |file| {
+            file.write_all(b"[]\n")?;
+            File::create_new(&path)?.write_all(b"other writer")
+        });
+        assert_eq!(failed.unwrap_err().to_string(), OUTPUT_TAKEN);
+        assert_eq!(std::fs::read(path)?, b"other writer");
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
 
     #[test]
     fn discovery_requires_consent_for_searches_and_only_one_target() {
