@@ -13,7 +13,7 @@ const q06 = 'q3-06-q8_0'
 const q17 = 'q3-17-q8_0'
 const saved = JSON.parse(readFileSync(new URL('publisher-evidence.json',import.meta.url))).tied
 
-async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checkedAt=null,review=[]}={}) {
+async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checkedAt=null,review=[],withdraw=[]}={}) {
   const index = indexFixture()
   const rows = index.rows.filter(r=>review.includes(r.setup.model.id))
   index.rows = index.rows.filter(r=>!review.includes(r.setup.model.id))
@@ -23,7 +23,7 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
   t.after(ui.close)
   const {page,action} = ui
   await page.clock.setFixedTime(new Date(now))
-  await page.evaluate(({daily,hold,holdHub,refuse,rows,listing})=>{
+  await page.evaluate(({daily,hold,holdHub,refuse,rows,withdraw,listing})=>{
     if (daily) localStorage.setItem('indexDaily','yes')
     if (holdHub) localStorage.setItem('hubDaily','yes')
     if (refuse) Storage.prototype.setItem=()=>{ throw Error('Full') }
@@ -35,7 +35,7 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
       if (name==='reserve_refresh') {
         if (window.activeRefresh) throw 'The index is already updating.'
         window.commands.push({name,args})
-        if (hold) await new Promise(resolve=>{window.grant=resolve})
+        if (hold && !window.grant) await new Promise(resolve=>{window.grant=resolve})
         return String(++seq)
       }
       if (name==='cancel_refresh') {
@@ -44,11 +44,22 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
       }
       if (name==='discover') {
         window.commands.push({name,args})
-        if (args.query.kind==='files' && args.query.repo===listing.data.value.repo) return listing
-        if (holdHub && args.refreshId) {
-          window.activeRefresh = args.refreshId
-          await new Promise(resolve=>{window.releaseHub=resolve})
-          window.activeRefresh = null
+        if (args.query.kind==='files' && args.query.repo===listing.data.value.repo) {
+          if (args.refreshId && window.offline) throw 'Hugging Face offline.'
+          // The native reader checks even a saved listing against the index on disk.
+          const {id} = listing.choices[0]
+          return window.index.rows.some(row=>row.setup.model.id===id)
+            ? listing : {...listing,choices:[{kind:'listed'}]}
+        }
+        if (holdHub && args.query.kind==='trending') {
+          if (args.refreshId) {
+            window.activeRefresh = args.refreshId
+            await new Promise(resolve=>{window.releaseHub=resolve})
+            window.activeRefresh = null
+          }
+          const {repo,revision,updated} = listing.data.value
+          return {checkedAt:Date.now()-(args.refreshId ? 0 : 172_800_000),
+            data:{kind:'projects',value:[{repo,revision,updated}]}}
         }
         return null
       }
@@ -62,6 +73,7 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
             const next = structuredClone(window.index)
             if (rows.length) next.catalogDate = '2026-12-16T07:50:24Z'
             next.rows.push(...rows.splice(0))
+            next.rows = next.rows.filter(row=>!withdraw.includes(row.setup.model.id))
             if (change) next.rows.reverse()
             next.cache = {checkedAt:Date.now(),revision:'c'.repeat(40),activityCurrent:true}
             next.trends = {captures:1,through:'2026-12-15',since:null,likes:{},stars:{}}
@@ -72,7 +84,7 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
       }
       return run(name,args)
     }
-  },{daily,hold,holdHub,refuse,rows,listing:{...saved,choices:[{kind:'indexed',id:q06}]}})
+  },{daily,hold,holdHub,refuse,rows,withdraw,listing:{...saved,choices:[{kind:'indexed',id:q06}]}})
   const button = key=>page.locator(`[data-index="${key}"]`)
   const calls = name=>page.evaluate(name=>window.commands.filter(c=>c.name===name).map(c=>c.args),name)
   const enter = async()=>{
@@ -211,6 +223,132 @@ for (const openFirst of [false,true]) {
     assert.deepEqual(await calls('start'),[])
   })
 }
+
+async function submitFiles({button,dialog}) {
+  await button('find').press('Enter')
+  const box = dialog.getByRole('searchbox')
+  await box.fill(saved.data.value.repo)
+  await box.press('Enter')
+}
+
+for (const withdrawn of [false,true]) {
+  test(`a review saved just before cancellation ${withdrawn?'withdraws a saved choice offline':'enables the fresh file'}`,async t=>{
+    const app = await setup(t,{daily:true,...(withdrawn ? {withdraw:[q06]} : {review:[q06]})})
+    const {page,enter,active,finish,dialog,calls} = app
+    await enter()
+    await active()
+    if (withdrawn) await page.evaluate(()=>{window.offline=true})
+    await submitFiles(app)
+    assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+    assert.equal((await calls('reserve_refresh')).length,1)
+    // The native reader has committed the review, but its reply was still in flight.
+    await finish()
+    await dialog.locator('[data-publish=cancel]').waitFor({state:'hidden'})
+    const row = dialog.locator('.publisher-item')
+    await row.locator('summary').first().press('Enter')
+    const choose = row.locator('[data-publish=choose]')
+    if (withdrawn) {
+      assert.match(await dialog.innerText(),/Hugging Face offline/)
+      assert.match(await dialog.innerText(),/Gauge can’t test this file yet/)
+      assert.match(await row.innerText(),/Est\. .*GiB RAM/)
+      assert.doesNotMatch(await row.innerText(),/Reviewed · Check fit/)
+      assert.equal(await choose.count(),0)
+      assert.equal(await page.locator(`main [data-index=model][data-id="${q06}"]`).count(),0)
+    } else {
+      assert.match(await row.innerText(),/Reviewed · Check fit/)
+      await choose.press('Enter')
+      await page.locator('.decision').waitFor()
+      assert.equal((await calls('home')).at(-1).choices.selected,q06)
+    }
+    assert.deepEqual((await calls('browse')).map(c=>c.refreshId),[null,'1'])
+    assert.deepEqual((await calls('discover')).filter(c=>c.refreshId),[
+      {query:{kind:'files',repo:saved.data.value.repo},refreshId:'2'},
+    ])
+    assert.deepEqual(await calls('start'),[])
+  })
+}
+
+for (const dismiss of [false,true]) {
+  test(`${dismiss?'closing Find':'going back'} abandons the waiting lookup without losing the committed review`,async t=>{
+    const app = await setup(t,{daily:true,review:[q06]})
+    const {page,enter,active,finish,button,dialog,calls,close} = app
+    await enter()
+    await active()
+    await submitFiles(app)
+    if (dismiss) await close()
+    else await dialog.locator('[data-publish=back]').press('Enter')
+    await finish()
+    await button('about').getByText('1 added to index').waitFor()
+    assert.equal((await calls('reserve_refresh')).length,1)
+    assert.deepEqual((await calls('discover')).filter(c=>c.refreshId),[])
+    if (dismiss) {
+      assert(await dialog.isHidden())
+      await button('find').press('Enter')
+    }
+    const box = dialog.getByRole('searchbox')
+    if (!dismiss) assert.equal(await box.inputValue(),saved.data.value.repo)
+    await box.fill(saved.data.value.repo)
+    const savedRead = await holdNextReply(page,'discover')
+    await box.press('Enter')
+    await savedRead.wait()
+    const item = dialog.locator('.publisher-item')
+    await item.getByText(/Reviewed · Check fit/).waitFor()
+    await savedRead.fail('Delayed read failed.')
+    await page.evaluate(()=>new Promise(requestAnimationFrame))
+    assert.doesNotMatch(await dialog.innerText(),/Delayed read failed/)
+    assert.match(await item.innerText(),/Reviewed · Check fit/)
+    assert.equal((await calls('discover')).filter(c=>c.refreshId).length,1)
+    assert.deepEqual(await calls('start'),[])
+  })
+}
+
+for (const hold of [false,true]) {
+  test(`both opted-in checks finish when Find opens during the index ${hold?'reservation':'read'}`,async t=>{
+    const {page,enter,active,finish,button,dialog,calls} = await setup(t,{daily:true,holdHub:true,hold,review:[q06]})
+    await enter()
+    if (hold) await page.waitForFunction(()=>!!window.grant)
+    else await active()
+    await button('find').press('Enter')
+    const project = dialog.locator('[data-publish=project]')
+    const original = await project.innerText()
+    assert(await dialog.getByRole('searchbox').isEnabled())
+    assert.equal(await page.evaluate(()=>localStorage.getItem('hubAttempt')),null)
+    assert.equal((await calls('reserve_refresh')).length,1)
+    assert.doesNotMatch(original,/In\sGauge/)
+    if (hold) {
+      await page.evaluate(()=>window.grant())
+      await active()
+    }
+    assert.deepEqual(await calls('cancel_refresh'),[])
+    await finish()
+    await page.waitForFunction(()=>!!window.releaseHub)
+    await page.evaluate(()=>window.releaseHub())
+    await dialog.locator('[data-publish=cancel]').waitFor({state:'hidden'})
+    assert.equal(await project.innerText(),original)
+    await dialog.getByRole('button',{name:'Show updates'}).press('Enter')
+    assert.match(await project.innerText(),/In\sGauge/)
+    assert.deepEqual((await calls('browse')).map(c=>c.refreshId),[null,'1'])
+    assert.deepEqual((await calls('discover')).map(c=>c.refreshId),[null,'2'])
+    assert.deepEqual(await calls('cancel_refresh'),[])
+    assert.deepEqual(await calls('start'),[])
+  })
+}
+
+test('a typed search takes priority over a queued daily list and stays private',async t=>{
+  const {page,enter,active,finish,button,dialog,calls} = await setup(t,{daily:true,holdHub:true})
+  await enter()
+  await active()
+  await button('find').press('Enter')
+  await dialog.locator('[data-publish=project]').waitFor()
+  const search = dialog.getByRole('searchbox')
+  await search.fill('keep this here')
+  await finish()
+  await button('about').getByText('GitHub checked').waitFor()
+  assert.equal(await search.inputValue(),'keep this here')
+  assert.deepEqual((await calls('discover')).map(c=>c.refreshId),[null])
+  assert.equal((await calls('reserve_refresh')).length,1)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hubAttempt')),null)
+})
 
 for (const daily of [true,false]) {
   test(`a late history import leaves the ${daily?'daily':'manual'} check usable until dismissal`,async t=>{

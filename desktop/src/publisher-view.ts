@@ -72,6 +72,11 @@ export function queryLabel(text: string, feed:Feed, refresh=false) {
   return queryFor(text)?.kind === 'files' ? 'Check files' : 'Search Hugging Face'
 }
 
+export function reviewLabel({repo,revision}: Project, data: Index) {
+  const known = data.rows.filter(r=>!r.publisherCheckedAt && r.setup.model.repo===repo)
+  return known.some(r=>r.setup.model.revision===revision) ? ' ·&nbsp;In&nbsp;Gauge' : known.length ? ' · Reviewed version available' : ''
+}
+
 function list(projects: Project[], query: Lookup, data: Index) {
   const recent = query.kind==='recent'
   const title = query.kind === 'search' ? `Results for “${esc(query.text)}”` :
@@ -81,15 +86,14 @@ function list(projects: Project[], query: Lookup, data: Index) {
       `No public text models in ${recent?'these new listings':'this trending list'}. Try a model name or publisher/repository.`
     return `<h3>${title}</h3><p>${hint}</p>`
   }
-  const reviewed = data.rows.filter(r=>!r.publisherCheckedAt).map(r=>r.setup.model)
   const dates = recent ? 'Dates show when each listing was created. The original model can be older.'
     : 'Choose one to check files. Dates show when the publisher last updated the repository.'
   return `<h3>${title}</h3>
     <p>${number(projects.length)} public ${projects.length===1?'result':'results'} · ${dates}</p>
-    <div class="options publisher-list">${projects.map(({repo,revision,updated,created},index)=>{
+    <div class="options publisher-list">${projects.map((project,index)=>{
+      const {repo,updated,created} = project
       const [publisher,name] = repo.split('/')
-      const known = reviewed.filter(m=>m.repo===repo)
-      const label = known.some(m=>m.revision===revision) ? ' ·&nbsp;In&nbsp;Gauge' : known.length ? ' · Reviewed version available' : ''
+      const label = reviewLabel(project,data)
       const stamp = recent ? created : updated
       return `<button data-publish="project" data-row="${index}">
         <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${stamp ? `<time class="file-measure">${publisherTime(stamp,!recent)}</time>` : 'Date missing'}${label}</small></span>

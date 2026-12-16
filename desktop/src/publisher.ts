@@ -5,13 +5,14 @@ import { icon } from './icons.js'
 import type { FileKey } from './matching.js'
 import { sheet } from './panels.js'
 import { beginDaily, changeDaily, enabled, markAttempt } from './daily.js'
-import { checkedOn, findForm, memoryRequest, queryFor, queryLabel, results, type Feed, type Lookup, type MemoryRequest, type Publication } from './publisher-view.js'
+import { checkedOn, findForm, memoryRequest, queryFor, queryLabel, results, reviewLabel, type Feed, type Lookup, type MemoryRequest, type Publication } from './publisher-view.js'
 
 type Choose = (id:string, key:FileKey)=>void
 interface Page {
   query: Lookup
   data: Index
   report?: Publication
+  listIndex?: Index
   updates?: Publication
   live?: boolean
   local?: Promise<Publication|null>
@@ -38,7 +39,7 @@ export class Publisher {
   private feed: Feed = 'trending'
 
   constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose,
-    private releaseIndex: (unbound:boolean)=>Index|undefined) {
+    private waitForIndex: (automatic:boolean)=>Promise<void>|undefined, private currentIndex: ()=>Index|undefined) {
     dialog.addEventListener('click',event => this.click(event),{signal})
     const reveal = (item: Element|null) => {
       if (!dialog.open || !item?.matches('.publisher-item[open],.memory-method[open]')) return
@@ -73,11 +74,6 @@ export class Publisher {
         return
       }
       this.page = next
-      // A cleared search returns to the public feed. Recover its own
-      // dated copy on failure, never the preceding query's search hits.
-      if (query.kind===this.feed && !this.page.local && !this.page.report) {
-        this.page.local = api.discover(query).catch(()=>null)
-      }
       void this.fetch(next)
     },{signal})
     dialog.addEventListener('input',event=>{
@@ -146,6 +142,7 @@ export class Publisher {
 
   private returnTo(page: Page, index?:number) {
     return ()=>{
+      page.data = this.currentIndex() ?? page.data
       this.open(page)
       this.dialog.querySelector<HTMLElement>(index==null ? 'input[type="search"]'
         : `[data-publish="project"][data-row="${index}"]`)?.focus()
@@ -241,10 +238,12 @@ export class Publisher {
     const old = page.report?.data
     const next = report.data
     if (old?.kind!=='projects' || !old.value.length || next.kind!=='projects') return false
+    const previous = page.listIndex
     const same = old.value.length===next.value.length && old.value.every((item,i)=>{
       const row = next.value[i]!
       return item.repo===row.repo && item.revision===row.revision &&
-        item.updated===row.updated && item.created===row.created
+        item.updated===row.updated && item.created===row.created &&
+        (!previous || previous===page.data || reviewLabel(item,previous)===reviewLabel(row,page.data))
     })
     page.updates = same ? undefined : report
     if (same) {
@@ -282,26 +281,37 @@ export class Publisher {
     const pending = out.querySelector('.publisher-status')
     if (pending) out.before(pending)
     out.innerHTML = report ? results(report,page.data,page.query,live,page.parent==='review') : ''
-    if (report?.data.kind==='projects') this.findAction(page)
+    if (report?.data.kind==='projects') {
+      page.listIndex = page.data
+      this.findAction(page)
+    }
   }
 
-  private async read(page: Page, online:boolean) {
-    const revision = this.revision
-    const optedIn = page.query.kind===this.feed && enabled(this.feed)
-    const current = () => this.active(page) && this.revision===revision
+  private saved(page: Page) {
     page.local = api.discover(page.query).catch(e=>{
       page.localError = String(e)
       return null
     })
+    return page.local
+  }
+
+  private async read(page: Page, online:boolean) {
     if (online) return this.fetch(page)
+    const revision = this.revision
+    const optedIn = page.query.kind===this.feed && enabled(this.feed)
+    const current = () => this.active(page) && this.revision===revision
     const slow = setTimeout(()=>{ if (current() && !this.input) this.note(reading) },200)
-    const saved = await page.local
+    const saved = await this.saved(page)
     clearTimeout(slow)
     if (!current()) return
     if (page.localError) this.note(page.localError)
     else if (this.dialog.querySelector('.publisher-status p')?.textContent===reading) this.note('')
     if (saved) this.show(page,saved)
-    if (optedIn && !this.input && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {
+    // A queued check must not lock the search box or spend today's attempt
+    // if the person starts a search or leaves before its turn.
+    const pending = optedIn && this.waitForIndex(true)
+    if (pending) await pending
+    if (optedIn && !this.input && current() && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {
       await this.fetch(page)
     }
   }
@@ -338,18 +348,22 @@ export class Publisher {
     if (!memory && page.report?.data.kind!=='projects') this.show(page,page.report)
     this.busy(true,!!memory)
     this.note(memory ? 'Checking model settings…' : page.query.kind==='release' ? 'Checking GitHub…' : 'Checking Hugging Face…',!!focused)
-    if (!page.report && page.local) void this.restore(page)
     if (focused || memory) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
     try {
-      // A daily review can finish while Find is open. A new public lookup
-      // must see the same reviewed rows that the native reader now uses.
-      const updated = this.releaseIndex(!page.parent && page.query.kind!=='revision' && page.query.kind!=='release')
-      if (updated) page.data = updated
-      const pending = api.pendingRefresh()
+      // A stop can reach GitHub's reader after it has saved a new review.
+      // Keep its reply and wait before asking even for a saved file listing.
+      const pending = this.waitForIndex(false)
       if (pending) await pending
       if (!active() || req.cancelled) {
         if (active()) this.note('Cancelled before the request started.')
         return
+      }
+      if (!page.parent && page.query.kind!=='revision' && page.query.kind!=='release') {
+        page.data = this.currentIndex() ?? page.data
+      }
+      if (!page.report) {
+        if (!page.local && (page.query.kind==='files' || page.query.kind===this.feed)) this.saved(page)
+        if (page.local) void this.restore(page)
       }
       const id = await api.reserveRefresh()
       if (!active() || req.cancelled) {
