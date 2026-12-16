@@ -35,7 +35,7 @@ export class Explorer {
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
-    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean} = {}) {
+    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean, review?:string} = {}) {
     this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
@@ -75,7 +75,7 @@ export class Explorer {
         this.checkDay()
       }
     },{signal})
-    void this.load(defaults)
+    void this.load(defaults,undefined,initial.review)
   }
 
   get coding() {
@@ -100,7 +100,7 @@ export class Explorer {
     this.index.release()
   }
 
-  private async load(choices: Choices, focus?: string) {
+  private async load(choices: Choices, focus?: string, review?: string) {
     this.afterSheet = undefined
     this.index.reset()
     const ticket = ++this.serial
@@ -124,7 +124,12 @@ export class Explorer {
         if (relevant) this.filters.view = 'personal'
       }
       this.render(focus,top)
-      if (first) this.index.daily(data)
+      if (review && !this.sheet.open && document.activeElement === this.root) {
+        // The previous listing changed. Restore its public name for review.
+        // Only submitting this form can authorize a new publisher request.
+        this.root.querySelector<HTMLButtonElement>('[data-index="find"]')?.focus()
+        this.publisher.find(data,review)
+      } else if (first && !review) this.index.daily(data)
     } catch (error) {
       if (ticket!==this.serial) return
       this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>

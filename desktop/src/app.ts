@@ -111,7 +111,7 @@ function fail(error: unknown, retry = false) {
     return
   }
   if (retry && home && choices.selected?.startsWith('hub-')) {
-    show('message',notice('Can’t verify this Hugging Face file',message,'files',true))
+    show('message',notice('Can’t verify this Hugging Face file',message,selectedFile?.publisher ? 'publisher' : 'files',true))
     return
   }
   const title = retry ? choices.selected ? 'Could not check this file' : 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
@@ -1111,11 +1111,13 @@ document.addEventListener('click', async event => {
   }
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
+    case 'publisher':
     case 'files':
     case 'explore':
     case 'harnesses': {
       const tools = action === 'harnesses'
-      const files = action === 'files'
+      const files = action === 'files' || action === 'publisher'
+      const review = action === 'publisher' ? selectedFile?.publisher : undefined
       if (!home || (root.hasAttribute('aria-busy') && !(action === 'explore' && folderTurn === epoch))) return
       if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
       if (files && choices.selected?.startsWith('hub-')) {
@@ -1129,7 +1131,7 @@ document.addEventListener('click', async event => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
         void refresh(undefined,expected)
-      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files})
+      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review})
       break
     }
     case 'coding': {

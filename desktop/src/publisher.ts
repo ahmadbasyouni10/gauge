@@ -471,7 +471,7 @@ export class Publisher {
       if (!choice || choice.kind==='listed' || !item) return
       this.leave()
       this.dialog.close()
-      this.choose(choice.id,{quant:item.quant,identity:item.files.map(p=>p.sha256).join('.')})
+      this.choose(choice.id,{quant:item.quant,identity:item.files.map(p=>p.sha256).join('.'),publisher:d.value.repo})
     }
   }
 }

@@ -1,10 +1,12 @@
 import { findGpu } from './format.js'
 import type { Machine, Run, Variant } from './types.js'
 
-export type FileKey = Pick<Run,'identity'|'quant'>
+// The publisher can reopen a search. It never identifies the file.
+export type FileKey = Pick<Run,'identity'|'quant'> & {publisher?:string}
 
 export function fileKey(model: Variant): FileKey {
-  return {identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant}
+  return {identity:model.files.map(f=>f.sha256).join('.'),quant:model.quant,
+    publisher:model.id.startsWith('hub-') ? model.repo : undefined}
 }
 
 export function matchesFile(key: FileKey, model: Variant) {

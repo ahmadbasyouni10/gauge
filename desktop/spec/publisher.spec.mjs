@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
-import {fixture,open} from './browser.mjs'
+import {fixture,holdNextReply,open} from './browser.mjs'
 import {browser} from './suite.mjs'
 import {catalog,indexFixture,placement} from './catalog-fixture.mjs'
 import {queryFor,results} from '../dist/publisher-view.js'
@@ -945,8 +945,8 @@ test('daily consent only refreshes the public list and never sends a local query
   assert.deepEqual(await online(),[{kind:'trending'}])
 })
 
-for (const browse of [false,true]) test('a retired publisher offer leads to '+(browse?'local choices':'Auto'),async t=>{
-  const {page,dialog,find,input,capture,online}=await visit(t,{retired:true})
+for (const route of ['Auto','review','check again','a later choice']) test('a retired publisher offer leads to '+route,async t=>{
+  const {page,dialog,find,input,capture,online,calls}=await visit(t,{retired:true})
   await find.click()
   await input.fill(tiny)
   await input.press('Enter')
@@ -956,13 +956,42 @@ for (const browse of [false,true]) test('a retired publisher offer leads to '+(b
   await page.getByText(/reviewed revision changed/).waitFor()
   assert.equal(await page.getByRole('button',{name:'Try again'}).count(),0)
   const previous = await online()
-  if (browse) {
+  if (route!=='Auto') {
     await page.setViewportSize({width:320,height:500})
-    await capture('publisher-retired')
-    await page.getByRole('button',{name:'Browse files'}).press('Enter')
-    await find.waitFor()
+    if(route==='review') await capture('publisher-retired')
+    const before=await calls()
+    const pending=route==='a later choice' && await holdNextReply(page,'browse')
+    await page.getByRole('button',{name:'Review publisher files'}).press('Enter')
+    if(pending) {
+      await pending.wait()
+      await page.getByRole('button',{name:'Home',exact:true}).press('Enter')
+      await page.locator('.decision').waitFor()
+      await pending.release()
+      assert.equal(await dialog.count(),0)
+      assert.deepEqual(await calls(),before)
+      assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+      return
+    }
+    await input.waitFor()
+    assert.equal(await input.inputValue(),tiny)
+    assert(await input.evaluate(field=>field===document.activeElement))
     assert.equal(await page.locator('[data-index="view"][data-id="all"]').getAttribute('aria-pressed'),'true')
     assert.deepEqual(await online(),previous)
+    assert.deepEqual(await calls(),before)
+    if(route==='check again') {
+      await dialog.getByRole('button',{name:'Check files',exact:true}).press('Enter')
+      await dialog.locator('.publisher-item').first().waitFor()
+      assert.deepEqual(await online(),[...previous,{kind:'files',repo:tiny}])
+    } else {
+      await capture('publisher-review-retry')
+      // A native search field consumes Escape to clear the text first.
+      await input.press('Escape')
+      assert.equal(await input.inputValue(),'')
+      assert.deepEqual(await calls(),before)
+    }
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    assert(await find.evaluate(button=>button===document.activeElement))
     await page.getByRole('button',{name:'Home',exact:true}).press('Enter')
   } else {
     await page.getByRole('button',{name:'Return to automatic choice'}).click()

@@ -450,6 +450,7 @@ const recovery = {
   retry: ['refresh','Try again'],
   check: ['refresh','Check again'],
   files: ['files','Browse files'],
+  publisher: ['publisher','Review publisher files'],
 } as const
 
 export function notice(title: string, message: string, next: keyof typeof recovery = 'home', canReset = false) {
