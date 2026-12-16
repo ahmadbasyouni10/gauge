@@ -575,6 +575,50 @@ fn conflicting_bindings_in_an_older_copy_cannot_block_a_fresh_review() -> Result
 }
 
 #[test]
+fn a_changed_origin_cannot_reorder_shards_or_replace_a_managed_path() -> Result<()> {
+    let (_dir, db) = profile();
+    let token = AtomicBool::default();
+    update(&db, &token, |url, _| file(url))?;
+    let before = db.read_index(CACHE)?.unwrap();
+    for change in ["renamed", "reversed", "different attachment"] {
+        let mut next = db.catalog()?;
+        let m = next.models.iter_mut().find(|m| m.id == "q4-35").unwrap();
+        match change {
+            "renamed" => {
+                for (i, part) in m.files.iter_mut().enumerate() {
+                    part.name = format!("new-{:05}-of-00002.gguf", i + 1);
+                }
+            }
+            "reversed" => {
+                m.id = "new-variant".into();
+                let names: Vec<_> = m.files.iter().map(|p| p.name.clone()).collect();
+                m.files.reverse();
+                for (f, name) in m.files.iter_mut().zip(names) {
+                    f.name = name;
+                }
+            }
+            _ => {
+                m.id = "new-attachment".into();
+                m.revision = "b".repeat(40);
+                m.files[1].sha256 = "a".repeat(64);
+            }
+        }
+        let result = update(&db, &token, |url, _| {
+            if url == MAIN {
+                return Ok(head(9));
+            }
+            if url.ends_with("models.json") {
+                return Ok(serde_json::to_string(&next)?);
+            }
+            file(url)
+        });
+        assert!(result.is_err(), "{change}");
+        assert_eq!(db.read_index(CACHE)?.as_deref(), Some(before.as_str()));
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_split_and_ambiguous_discovery_cannot_reach_the_launcher() {
     let original = Catalog::bundled().unwrap();
     for case in 0..=8 {
