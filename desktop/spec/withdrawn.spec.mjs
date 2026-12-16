@@ -6,6 +6,7 @@ import { browser } from './suite.mjs'
 const GiB = 1024**3
 
 async function poll(page, changes) {
+  const previous = await page.locator('#sample').getAttribute('datetime')
   const stamp = await page.evaluate(changes=>{
     const m = window.data.machine
     Object.assign(m,changes)
@@ -13,7 +14,7 @@ async function poll(page, changes) {
     return new Date(m.at).toISOString()
   },changes)
   await page.clock.fastForward(2001)
-  assert.equal(await page.locator('#sample').getAttribute('datetime'),stamp)
+  assert.equal(await page.locator('#sample').getAttribute('datetime'),changes.unavailable ? previous : stamp)
 }
 
 async function blocked(page, heading, reason) {
@@ -110,6 +111,55 @@ test('a withdrawn test keeps its reason above the focused retry at high zoom',as
   await capture('withdrawn-disk-zoom')
   await poll(page,{diskAvailable:20*GiB,ramAvailable:12*GiB})
   await retry(page,action('refresh'),'Test this model')
+})
+
+for (const [width,height] of [[240,270],[320,270],[375,550]]) {
+  test(`at ${width}px the X-ray explanation stays beside the focused action through two withdrawals`,async t=>{
+    const data = fixture()
+    data.machine.appsKnown = true
+    const {page,action,capture,close} = await open(browser,{data,manualClock:true})
+    t.after(close)
+    await page.setViewportSize({width,height})
+    await action('setup').press('Enter')
+    const sheet = page.getByRole('dialog')
+    for (let n=0; n<30 && !await action('xray').evaluate(el=>el===document.activeElement); n++) {
+      await page.keyboard.press('Tab')
+    }
+    const visible = async (reason,label)=>{
+      const note = sheet.locator('#xray-note')
+      assert.match(await note.innerText(),reason)
+      const button = sheet.getByRole('button',{name:label})
+      assert.equal(await button.getAttribute('aria-describedby'),'xray-note')
+      assert.ok(await button.evaluate(el=>{
+        const sheet = el.closest('dialog')
+        const header = sheet.querySelector('.sheet-head').getBoundingClientRect()
+        const note = sheet.querySelector('#xray-note').getBoundingClientRect()
+        const b = el.getBoundingClientRect()
+        return el===document.activeElement && note.top>=header.bottom && b.bottom<=innerHeight-4 &&
+          b.top>note.bottom && sheet.scrollWidth<=sheet.clientWidth
+      }),label)
+    }
+    await visible(/trace a short prompt/,'Run X-ray')
+    await poll(page,{unavailable:true})
+    await visible(/lost its reading of this computer/,'Check again')
+    await capture('withdrawn-xray-'+width)
+    await poll(page,{unavailable:false,apps:['game'],busy:true})
+    await visible(/game or heavy graphics/,'Check again')
+    assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  })
+}
+
+test('Setup details does not scroll a reader back to a withdrawn action',async t=>{
+  const {page,action,close} = await open(browser,{data:fixture(),manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:240,height:270})
+  await action('setup').press('Enter')
+  await action('xray').focus()
+  const sheet = page.getByRole('dialog')
+  await sheet.evaluate(el=>{el.scrollTop=0})
+  await poll(page,{unavailable:true})
+  assert.equal(await sheet.evaluate(el=>el.scrollTop),0)
+  assert.equal(await sheet.getByRole('button',{name:'Check again'}).count(),1)
 })
 
 test('Setup details keeps the failed graphics memory check by the focused retry',async t=>{

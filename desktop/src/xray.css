@@ -1,4 +1,5 @@
 .xray { padding-block: 16px; overflow-wrap: anywhere }
+.xray .toolbar [data-action="home"] { flex-shrink: 0; white-space: nowrap }
 .xray .origin { margin: 12px 0 }
 .xray h1 span { margin-left: 12px; color: var(--muted); font-size: 16px; font-weight: 440; letter-spacing: -.01em }
 .xr-inside, .xr-pair { display: grid; align-items: center; gap: var(--gap); grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr) }
