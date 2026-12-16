@@ -967,11 +967,10 @@ document.addEventListener('click', async event => {
       ++epoch
       show('explore','')
       choices.repairEngine = false
-      explorer = new Explorer(root,sheet,{...choices},home.history,(spec,entry) => {
+      explorer = new Explorer(root,sheet,{...choices},home.history,(spec,expected) => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
-        const model = entry.setup.model
-        void refresh(undefined,fileKey(model))
+        void refresh(undefined,expected)
       },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files})
       break
     }

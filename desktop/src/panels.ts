@@ -52,6 +52,7 @@ export function details(h: Home) {
     : s.gpu && s.layers ? `${s.layers} of ${model.layers+1} layers go on the graphics card, including the output. The rest use your processor.`
       : 'The estimate uses system memory only.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
+    ${model.id.startsWith('hub-') ? `<p>This precision comes directly from ${esc(model.repo)}. Its layout estimate uses another file at the same revision. Gauge checks the exact bytes before loading.</p>` : ''}
     <p>${esc(blocked(h) ?? explanation + ' Gauge checks free memory again before loading.')}</p>
     ${driver ? `<p>${driver}</p>` : ''}
     ${writingComparison(h)}

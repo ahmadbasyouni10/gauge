@@ -174,6 +174,7 @@ export function fileSheet(data: Index, row: Entry) {
     ${chat || !focused ? `<h3>${heading} on this computer</h3>${observed(data,row,chat)}` : ''}
     ${repairs(data,row)}
     ${alternatives(data,row)}
+    <button class="link" data-index="sizes" data-id="${esc(m.id)}">Other sizes on Hugging Face ${icon('next')}</button>
     <h3>Using the model</h3>${failed || check || writing?`<p>${esc(family.purpose)}</p>`:''}
     <p>${esc(family.tools)}</p><p>${esc(family.caveat)}</p>
     <p>Gauge tests text with llama.cpp. Its tool check requests a lookup without executing it.</p>
@@ -206,13 +207,14 @@ export function toolSheet(data: Index, tool: Tool) {
     <h3>${tool.kind === 'benchmark' ? 'What it tests' : 'Local setup'}</h3>
     <p>${esc(tool.local)}</p><p>${esc(tool.caveat)}</p><p>${desc}</p>
     ${facts}
+    ${tool.repo ? `<button class="link" data-index="release" data-id="${esc(tool.id)}">Latest release on GitHub ${icon('next')}</button>` : ''}
     <h3>Sources</h3>
     <p>Reviewed ${day(data.directory.asOf)}.</p>${sources(tool.links)}`)
 }
 
 export function indexSheet(data: Index, note = '') {
   const {cache} = data
-  sheet('About this index',`<p>Gauge keeps a reviewed list of files it knows how to test. It starts from the copy on your computer.</p>
+  sheet('About this index',`<p>The reviewed list works offline. For new releases, use Find on Hugging Face under Models or check GitHub in a tool’s details.</p>
     <div class="actions"><button data-index="update" class="primary">${icon('refresh')} Check for updates</button></div>
     <p>Fetch up to 4 MiB of catalog data from GitHub. No model downloads. Gauge sends no test results or machine details.</p>
     <p role="status" class="refresh-note">${esc(note)}</p>

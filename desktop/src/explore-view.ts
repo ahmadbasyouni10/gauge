@@ -263,7 +263,8 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
   const explanation = why(data,f)
   return `${filters}
-        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="Search" value="${esc(f.search)}"></label>
+        ${models ? `<button class="link find-model" data-index="find" aria-haspopup="dialog">Find on Hugging Face ${icon('next')}</button>` : ''}
+        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?'Search index':'Search'}" value="${esc(f.search)}"></label>
       </div>
       <div class="catalog-controls">
         <div class="catalog-tabs" role="group" aria-label="Show">

@@ -481,6 +481,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             home,
             explore::browse,
+            explore::discover,
             explore::reserve_refresh,
             explore::cancel_refresh,
             explore::open_source,

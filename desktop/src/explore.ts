@@ -1,14 +1,16 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
 import { catalogView, entries } from './explore-view.js'
-import { eligible, matches, purpose, purposes, reviewLevel, type Browse, type Entry, type Filters, type Index, type Section } from './explore-data.js'
+import { eligible, matches, purpose, purposes, reviewLevel, type Browse, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
 import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
+import { fileKey, type FileKey } from './matching.js'
+import { Publisher } from './publisher.js'
 import { previewSheet, reportSheet } from './rigs.js'
 import type { ChatLevel, Choices, Run } from './types.js'
 
-type Pick = (choices: Choices, entry: Entry) => void
+type Pick = (choices: Choices, expected: FileKey) => void
 type Mode = 'read' | 'refresh'
 interface Refresh { id?: string, cancelled: boolean }
 
@@ -23,6 +25,7 @@ export class Explorer {
   private message = ''
   private readingStudy = false
   private readonly allFiles: boolean
+  private publisher: Publisher
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
@@ -31,6 +34,9 @@ export class Explorer {
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
     const signal = this.lifetime.signal
+    this.publisher = new Publisher(sheet,signal,(selected,expected)=>{
+      if (this.data) this.choose({...this.data.choices,selected,layers:null},expected)
+    })
     document.addEventListener('click',e => this.click(e),{signal})
     root.addEventListener('input', e => this.search(e),{signal})
     root.addEventListener('change',e => this.change(e),{signal})
@@ -195,6 +201,23 @@ export class Explorer {
     if (!data) return
     const f = this.filters
     switch (index) {
+      case 'find': this.publisher.find(data); return
+      case 'sizes': {
+        const row = data.rows.find(r=>r.setup.model.id===id)
+        if (row) this.publisher.files(data,row.setup.model.repo,()=>{
+          fileSheet(data,row)
+          this.sheet.querySelector<HTMLElement>('[data-index="sizes"]')?.focus()
+        })
+        return
+      }
+      case 'release': {
+        const tool = data.directory.tools.find(t=>t.id===id)
+        if (tool?.repo) this.publisher.release(data,tool.id,()=>{
+          toolSheet(data,tool)
+          this.sheet.querySelector<HTMLElement>('[data-index="release"]')?.focus()
+        })
+        return
+      }
       case 'report': reportSheet(data,Number(id)); return
       case 'preview': previewSheet(data,this.history,this.sheet); return
       case 'study':
@@ -232,7 +255,7 @@ export class Explorer {
           const processor = graphicsBlocked(blocked)
           if (blocked && !processor && blocked!=='modelCopy' && blocked!=='runtimeCopy') return
           this.sheet.close()
-          this.choose({...data.choices,level:reviewLevel(data,row),selected:row.setup.model.id,layers:processor ? 0 : null},row)
+          this.choose({...data.choices,level:reviewLevel(data,row),selected:row.setup.model.id,layers:processor ? 0 : null},fileKey(row.setup.model))
         }
         return
       }
