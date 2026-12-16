@@ -237,3 +237,11 @@ A successful folder change still needs an updated quote. Keep loading controls u
 ## Showing the application in a demo
 
 Keep the demonstration in the real app. Show the decision, a physical change in the estimate and a test with its actual grade. Leave room for a viewer to read the result. Give any cut, simulation, saved measurement or missing sensor its proper meaning. A recording made during capture is a demonstration. It cannot stand in for an instrumented timing study. Use the same graphite, 16 px captions and 24 px gaps for any supporting page. Keep the video free of promotional overlays and system notifications.
+
+## Keeping a result in reach
+
+A reader who tabs away while Gauge checks a file owns the new focus. The check may change the answer underneath it, never yank that person back. A control that resumes focus must fit in the visible window. For forced colors, add the standard 2 px underline to the selected option and keep the focus ring distinct. A live status speaks once per change.
+
+Keep model text inert in a conversation. Offer the keyboard a way to select one answer for copying, including code and newlines, without selecting the prompt or surrounding controls. Use the existing link treatment, a 44 px hit area and 14 px reading scale. No clipboard reads, automatic writes, extra network requests or retained conversation after clearing.
+
+If the machine changes while Setup details is open, keep the reader in place and withdraw the forward pass action. Show the reason in the same space. A lost sample cannot authorize a job. A folder can match other files while the selected model still needs a transfer. Name the remaining download in that case.
