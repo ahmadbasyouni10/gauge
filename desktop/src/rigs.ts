@@ -109,13 +109,13 @@ export function rigView(data: Index, history: Run[]) {
   const missing = only && others.every(i=>hardware(i.report)===hardware(only)) ?
     `No close match yet. Reports so far cover ${esc(hardware(only))}.` :
     'No close match yet. A comparison needs the same kind of memory and a similar capacity.'
-  const intro = !all.length ? 'No reviewed reports yet. Your test could be the first.' :
-    data.machine.unavailable ? 'Couldn’t read this computer. You can still look at the reported results.' :
-    !regular.length ? 'All reports need a closer look before comparison.' :
+  const share = candidates(data,history).length > 0
+  const intro = !all.length ? 'No reviewed reports yet.' + (share ? ' Preview your own test before deciding whether to share it.' : '') :
+    data.machine.unavailable ? 'Gauge couldn’t match your hardware. You can still read the reports.' :
+    !regular.length ? 'Every report has a reading outside the comparison range.' :
     !matches.length ? missing :
     exact===matches.length ? 'The GPU model and memory size match yours. Your speed may differ.' :
     'These computers have similar memory capacity. The processors may differ.'
-  const share = candidates(data,history).length > 0
   const extra = (title:string, rows:Observation[])=>rows.length ?
     `<details class="rig-more"><summary>${title} · ${number(rows.length)}</summary>${groups(data,rows)}</details>` : ''
   return `${share?'<button class="secondary" data-index="preview" aria-haspopup="dialog">Preview my result</button>':''}</div>
@@ -141,7 +141,7 @@ export function reportSheet(data: Index, index: number) {
   const from = item.source==='project' ? 'Gauge test' : 'Community report'
   const reason = item.similarity==='model' ? 'Same GPU model and rounded capacity. Drivers and open apps can change the result.' :
     item.similarity==='capacity' ? 'Memory sizes are within one eighth of the smaller total. The processor may differ.' :
-    'We couldn’t match this hardware to your computer.'
+    'Gauge couldn’t confirm a close hardware match.'
   const count = t.count - r.checks.length
   const next = data.choices.context===r.context ? 'Check the fit on your computer before testing.' :
     `Your estimate uses your current limit of ${number(data.choices.context)}\u00a0tokens.`
@@ -189,17 +189,32 @@ function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run)
   const button = area.querySelector<HTMLButtonElement>('.primary')
   button?.addEventListener('click',async ()=>{
     const note = area.querySelector<HTMLElement>('.folder-status')!
+    const following = () => document.activeElement===button || document.activeElement===document.body
     button.disabled = true
     try {
       await navigator.clipboard.writeText(payload)
-      note.textContent = 'Copied. Nothing has been submitted.'
+      if (!field.closest('dialog[open]')) return
+      note.textContent = 'Report copied. Nothing was submitted to GitHub.'
+      if (following()) note.scrollIntoView({block:'nearest'})
     } catch {
-      if (field.closest('dialog[open]')) {
-        field.focus()
-        field.select()
-        note.textContent = 'Clipboard access is off. Use your keyboard to copy the selected report.'
+      if (!field.closest('dialog[open]')) return
+      if (!following()) {
+        note.textContent = 'Gauge couldn’t copy the report. Select the report and copy it manually.'
+        return
       }
-    } finally { button.disabled = false }
+      // Keep the shortcut beside the selection on short screens.
+      const {platform} = data.machine
+      const shortcut = platform==='macos' ? '⌘C' : platform==='windows' || platform==='linux' ? 'Ctrl+C' : ''
+      field.after(note)
+      note.textContent = 'Gauge couldn’t copy the report. ' + (shortcut ? `Press ${shortcut} to copy the selection.` : 'Copy the selected report.')
+      field.focus({preventScroll:true})
+      field.select()
+      field.scrollIntoView({block:'nearest'})
+      note.scrollIntoView({block:'nearest'})
+    } finally {
+      button.disabled = false
+      if (field.closest('dialog[open]') && following()) button.focus({preventScroll:true})
+    }
   })
 }
 

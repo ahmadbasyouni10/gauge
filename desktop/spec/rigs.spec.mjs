@@ -58,13 +58,16 @@ test('unknown or unmatched hardware, removed data and warnings never fill the ma
   index.cache.revision = 'a'.repeat(40)
   index.machine.unavailable = true
   const {button,page,capture,dialog,calls} = await visit(t,index)
-  assert.match(await page.locator('.catalog-body').innerText(),/Couldn’t read[\s\S]*No updated reports/)
+  assert.match(await page.locator('.catalog-body').innerText(),/Gauge couldn’t match your hardware\. You can still read the reports\.[\s\S]*No updated reports/)
   assert.equal(await button('report').first().isVisible(),false)
   await capture('rigs-stale-fixture')
   assert.doesNotMatch(await page.locator('.catalog-body').innerText(),/Other hardware/)
   await page.getByText(/^Reports · 4$/).press('Enter')
   assert.equal(await page.locator('.rig-row:visible').count(),4)
   await capture('rigs-other-hardware-fixture')
+  await button('report',0).press('Enter')
+  assert.match(await dialog.innerText(),/Gauge couldn’t confirm a close hardware match\.[\s\S]*This report won’t count toward your verdict\./)
+  await page.keyboard.press('Escape')
   await page.getByText(/Unusual readings/).click()
   await button('report',2).click()
   assert.match(await dialog.innerText(),/four times/)
@@ -77,7 +80,9 @@ test('an empty archive leaves a path back to testing and no invented examples',a
   const index = indexFixture()
   index.rigs.reports = []
   const {page,button,capture} = await visit(t,index)
-  assert.match(await page.locator('.catalog-body').innerText(),/No reviewed reports yet/)
+  assert.equal(await page.locator('.catalog-why').innerText(),'No reviewed reports yet.')
+  assert.equal(await page.locator('.rig-note').innerText(),'Run a test on Home to preview a report. Sharing is optional.')
+  assert.equal(await button('preview').count(),0)
   assert.equal(await button('report').count(),0)
   await capture('rigs-empty-fixture')
   await page.getByText('Back to Home').press('Enter')
@@ -99,7 +104,21 @@ test('a report with a different context keeps this computer’s estimate explici
   assert.deepEqual(await calls('start'),[])
 })
 
-async function share(t) {
+test('when every reading is flagged, reports stay available without a hardware comparison',async t=>{
+  const index = indexFixture()
+  for (const item of index.rigs.reports) item.flag = 'outsidePeers'
+  const {page,button,dialog,capture} = await visit(t,index)
+  await page.setViewportSize({width:320,height:380})
+  assert.equal(await page.locator('.catalog-why').innerText(),'Every report has a reading outside the comparison range.')
+  assert.equal(await page.locator('.rig-row:visible').count(),0)
+  await capture('rigs-all-flagged-narrow')
+  await page.getByText(/Unusual readings/).press('Space')
+  await button('report',0).press('Enter')
+  assert.match(await dialog.innerText(),/four times the median/)
+  assert.equal(await button('model').count(),0)
+})
+
+async function share(t,{empty=false,platform}={}) {
   const index = indexFixture()
   const data = fixture()
   const reports = index.rigs.reports.slice(0,2).map(i=>i.report)
@@ -110,6 +129,8 @@ async function share(t) {
       checks:r.checks.map((passed,j)=>({name:index.rigs.checkNames[j],passed,detail:'private'})),
       verdict:{grade:'cooked',reason:'failed',passed:3,expected:6}}
   })
+  if (empty) index.rigs.reports = []
+  if (platform!==undefined) index.machine.platform = platform
   const ui = await visit(t,index,{data})
   const {page,button} = ui
   await page.evaluate(()=>{
@@ -118,6 +139,7 @@ async function share(t) {
     window.copied = []
     window.previews = []
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+      if (window.delayCopy) await new Promise(resolve=>{ window.done=resolve })
       if (window.deny) throw new Error('denied')
       window.copied.push(text)
     }}})
@@ -128,7 +150,15 @@ async function share(t) {
       return new Promise((ok,no)=>window.previews.push({ok,no}))
     }
   })
-  await button('preview').click()
+  if (empty) {
+    await page.setViewportSize({width:320,height:320})
+    assert.equal(await page.locator('.catalog-why').innerText(),'No reviewed reports yet. Preview your own test before deciding whether to share it.')
+    assert.equal(await page.locator('.rig-note').innerText(),'Only your own tests count toward your verdict.')
+    assert.equal(await button('report').count(),0)
+    assert.deepEqual(await ui.calls('preview_rig'),[])
+    if (platform==='macos') await ui.capture('rigs-empty-ready-narrow')
+  }
+  await button('preview').press('Enter')
   const messages = reports.map(r=>JSON.stringify(r,null,2)+'\n')
   const finish = (n,answer)=>page.evaluate(([n,a])=>window.previews[n].ok(a),[n,answer])
   return {...ui,messages,finish,select:ui.dialog.locator('select'),field:ui.dialog.locator('textarea')}
@@ -152,7 +182,7 @@ test('copy uses the exact preview and an explicit click opens only the blank iss
   }
   await capture('rigs-preview-small-fixture')
   await dialog.getByText('Copy report').press('Enter')
-  await dialog.getByText(/Copied\./).waitFor()
+  await dialog.getByText('Report copied. Nothing was submitted to GitHub.',{exact:true}).waitFor()
   assert.deepEqual(await page.evaluate(()=>window.copied),[messages[0]])
   assert.deepEqual(await calls('open_source'),[])
   await capture('rigs-copied-fixture')
@@ -170,7 +200,8 @@ test('only the selected report can be copied and clipboard refusal offers manual
   assert.equal(await field.inputValue(),messages[1])
   await page.evaluate(()=>{window.deny=true})
   await dialog.getByText('Copy report').click()
-  await dialog.getByText(/Clipboard access is off/).waitFor()
+  await dialog.getByText('Gauge couldn’t copy the report. Press Ctrl+C to copy the selection.',{exact:true}).waitFor()
+  assert(await field.evaluate(el=>document.activeElement===el))
   assert.equal(await field.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),messages[1])
   await capture('rigs-copy-refused-fixture')
   await select.selectOption('0')
@@ -181,6 +212,39 @@ test('only the selected report can be copied and clipboard refusal offers manual
   assert.match(await dialog.innerText(),/test changed/)
   assert.equal(await dialog.getByText('Copy report').count(),0)
   await capture('rigs-preview-changed-fixture')
+})
+
+for (const [platform,help] of [['macos','Press ⌘C to copy the selection.'],['linux','Press Ctrl+C to copy the selection.'],['','Copy the selected report.']]) {
+  test(`an empty archive allows preview and local keyboard copy on ${platform || 'unknown hardware'}`,async t=>{
+    const {page,dialog,messages,finish,field,calls,capture} = await share(t,{empty:true,platform})
+    await finish(0,{payload:messages[0],flag:null,duplicate:false})
+    await page.evaluate(()=>{window.deny=true})
+    await dialog.getByText('Copy report').press('Space')
+    const note = dialog.getByText('Gauge couldn’t copy the report. '+help,{exact:true})
+    await note.waitFor()
+    assert.equal(await field.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),messages[0])
+    assert.deepEqual(await calls('open_source'),[])
+    assert.deepEqual(await page.evaluate(()=>window.copied),[])
+    await capture('rigs-copy-refused-narrow-'+(platform||'unknown'))
+    assert(await field.evaluate(el=>document.activeElement===el && el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+    assert(await note.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  })
+}
+
+test('a late clipboard failure respects the reader’s new focus and leaves the report unselected',async t=>{
+  const {page,dialog,messages,finish,field,select,calls} = await share(t)
+  await finish(0,{payload:messages[0],flag:null,duplicate:false})
+  await page.evaluate(()=>{window.delayCopy=true;window.deny=true})
+  const copy = dialog.getByText('Copy report',{exact:true})
+  await copy.press('Enter')
+  await page.waitForFunction(()=>window.done)
+  await select.focus()
+  await page.evaluate(()=>window.done())
+  await dialog.getByText('Gauge couldn’t copy the report. Select the report and copy it manually.',{exact:true}).waitFor()
+  assert(await select.evaluate(el=>el===document.activeElement))
+  assert(await field.evaluate(el=>el.selectionStart===el.selectionEnd))
+  assert.deepEqual(await calls('open_source'),[])
+  assert(await copy.isEnabled())
 })
 
 test('refusal, dismissal and duplicate handling never offer a stale submission',async t=>{
