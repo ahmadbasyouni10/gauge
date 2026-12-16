@@ -72,7 +72,7 @@ function origin(r: Run, t: Trace) {
     ${measuredTable(t)}
     <p>Recorded ${time(t.startedAt)} on ${esc(r.build)}. Replay starts just before loading. It skips downloads and file checks and never reloads the model.</p>
     <p>The blocks show overall loading progress. They cannot identify disk reads or transfers across PCIe.</p>
-    <p>${t.placement ? 'The layer count comes from the loader.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested expert weights from ${r.cpuExperts} layers on the processor. The layer count alone cannot confirm individual expert placement.` : ''}</p>
+    <p>${t.placement ? 'The loader reports a GPU layer count. Individual weights can stay in system memory.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested routed expert weights on the processor for the first ${r.cpuExperts} blocks.` : ''}</p>
     </div><div>
     <h3>How to read this replay</h3>
     <p>The liquid holds each reading until the next sample. It includes other apps. Each figure rounds separately.</p>
@@ -270,7 +270,7 @@ export class Playback {
         button.setAttribute('aria-pressed',String(button.getAttribute('data-phase') === f.phase))
       }
     }
-    this.confirmed.textContent = f.placement ? `${f.placement.gpuLayers} / ${f.placement.totalLayers} layers on GPU` :
+    this.confirmed.textContent = f.placement ? `Loader · ${f.placement.gpuLayers} / ${f.placement.totalLayers} GPU layers` :
       this.run.gpu ? 'Placement unconfirmed' : 'Processor only'
     const unit = (t.tokenMs?.length ? 'token' : 'chunk') + (f.count === 1 ? '' : 's')
     if (f.phase === 'load') {

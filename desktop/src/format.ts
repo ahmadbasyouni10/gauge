@@ -23,6 +23,12 @@ export function device(name: string): string {
     .replace(/ \d+-Core Processor$/, '').replace(/\(R\)|\(TM\)/g, '')
 }
 
+export function expertRequest(blocks: number | null) {
+  if (blocks === null) return 'Not recorded'
+  if (blocks === 0) return 'None'
+  return blocks === 1 ? 'First block' : `First ${blocks} blocks`
+}
+
 export const gib = 1024 ** 3
 
 // Old CPU reports can list a graphics card found by llama-bench.
@@ -115,6 +121,13 @@ function shortfall(gap: number) {
 }
 
 export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
+  const issue = setupIssue(home)
+  if (!home.machine.busy) return issue
+  return issue ? 'Wait for the game or heavy graphics work to end. ' + issue
+    : 'A game or heavy graphics workload was running at the last check. Check again when it ends.'
+}
+
+function setupIssue(home: Pick<Home,'setup'|'machine'>): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
   switch (s.blocked) {
@@ -168,7 +181,7 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       ? 'Gauge can’t confirm the graphics card is ready for this test. Replies may be slower on your processor.'
       : 'The selected graphics card is unavailable. Your processor may be slower.'
     case 'busy':
-    case null: return m.busy ? 'A game or heavy graphics workload was running at the last check. Check again when it ends.' : null
+    case null: return null
     default: return 'Gauge couldn’t confirm this setup will run. Check the memory and engine in Setup details.'
   }
 }
@@ -186,6 +199,7 @@ export function reason(home: Home, identify = false): string {
     return m.gpus.length ? `${usage} Replies may be slower on your processor.` :
       `${usage} Your processor can do the work without a graphics card.`
   }
+  if (s.layout?.mappedBytes) return `${name} needs about ${size(s.gpuNeeded)} on your ${device(gpu.name)} and ${size(s.ramNeeded)} of system memory, including the lookup table.`
   if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of ${identify ? name : 'the model'}. Replies may be slower when your processor shares the work.`
   return `${name} should fit on your ${device(gpu.name)} using about ${size(s.gpuNeeded)} of graphics memory.`
 }

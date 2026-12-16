@@ -235,6 +235,59 @@ test('a game can still stop a hidden chat with a long draft, which stays availab
   assert.deepEqual(await sent(),[])
 })
 
+for (const [width,height,game] of [[610,410,true],[320,380,false]]) {
+  test('an interrupted draft stays in view at '+width+' px',async t=>{
+    const {page,action,close}=await open(browser,{manualClock:true})
+    t.after(close)
+    await page.setViewportSize({width,height})
+    await action('chat').press('Enter')
+    await page.locator('textarea:focus').waitFor()
+    await page.keyboard.insertText('What can I cook in 20 minutes?')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button',{name:'Select latest reply'}).waitFor()
+    const text='What can I make ahead tonight?'
+    await page.keyboard.insertText(text)
+    const error=game ? 'Gauge detected a game and stopped local chat. Try again when the game is closed.' : 'The local model stopped.'
+    await page.evaluate(state=>{window.stage=state},{stage:'failed',error,interruption:game?'game':null})
+    await page.clock.runFor(2100)
+    const draft=page.getByRole('textbox',{name:'Unsent draft'})
+    await draft.waitFor()
+    assert.ok(await draft.evaluate(el=>{
+      const box=el.form.getBoundingClientRect()
+      return el===document.activeElement && el.readOnly && box.top>=4 && box.bottom+4<=innerHeight
+    }), 'The focused draft and its focus ring must fit in the window')
+    assert.equal(await draft.getAttribute('aria-describedby'),'chat-status chat-retention')
+    await page.keyboard.press('Control+a')
+    assert.equal(await draft.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),text)
+    await page.keyboard.press('Enter')
+    assert.equal(await draft.inputValue(),text)
+    assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+  })
+}
+
+test('an interrupted chat leaves a reader at their place in the conversation',async t=>{
+  const {page,action,close}=await open(browser,{manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:610,height:410})
+  await action('chat').press('Enter')
+  await page.locator('textarea:focus').waitFor()
+  await page.keyboard.insertText(roster.slice(0,1500))
+  await page.keyboard.press('Enter')
+  await page.getByRole('button',{name:'Select latest reply'}).waitFor()
+  await page.keyboard.insertText(question)
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Shift+Tab')
+  const log=page.getByRole('log')
+  await log.evaluate(el=>{el.scrollTop=120})
+  assert.ok(await log.evaluate(el=>el===document.activeElement && el.scrollTop===120))
+  const top=await page.evaluate(()=>scrollY)
+  await page.evaluate(()=>{window.stage={stage:'failed',error:'The local model stopped.'}})
+  await page.clock.runFor(2100)
+  await page.getByRole('textbox',{name:'Unsent draft'}).waitFor()
+  assert.ok(await log.evaluate(el=>el===document.activeElement && el.scrollTop===120))
+  assert.equal(await page.evaluate(()=>scrollY),top)
+})
+
 test('only the worker can warn of expiry and a new reply removes the warning',async t=>{
   const {page,capture,field,send,sent}=await chat(t)
   const status = page.locator('.chat-status')

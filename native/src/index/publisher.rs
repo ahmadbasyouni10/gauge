@@ -433,14 +433,9 @@ impl Record {
         // we instead compare publication dates on a bounded page, where a
         // stale response must not replace a newer CLI observation.
         if let (Data::Release(new), Data::Release(prior)) = (&self.data, &old.data)
-            && Listing::GitHubRelease(&new.repo)
-                .qwen_code_window()
-                .is_some()
+            && let (Some(a), Some(b)) = (new.cli_order(), prior.cli_order())
         {
-            ensure!(
-                date(&new.published)? >= date(&prior.published)?,
-                "GitHub returned an older Qwen Code CLI release."
-            );
+            ensure!(a >= b, "GitHub returned an older Qwen Code CLI release.");
         }
         Ok(())
     }

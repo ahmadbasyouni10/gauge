@@ -282,3 +282,13 @@ An app can lose a hardware reading after presenting a choice. Withdraw the actio
 A saved measurement and a new hardware estimate are separate updates. An import can succeed even if either subsequent read fails. Keep the saved count and a way to reopen history. [A similar rule](research/freshness.md#handling-a-review) applies to GitHub. One empty issue listing cannot acknowledge a queue of pending reviews. A full queue should keep sampling other candidates within the same request budget.
 
 **Removed** the generic setup heading where Gauge knows the reason, duplicate text above the history link, an unearned claim about what the model was doing before the first text arrived, a shared timeout for API calls and slower documentation pages, and language that blamed every missed verdict on an answer.
+
+## Find the right bytes before judging a file
+
+A pasted filename is often more useful than a family name. Match publisher paths, the public SHA-256 of a part and exact precision inside the local index. Someone can check the second part of a split download without sending a private path to a search service. Keep a name match separate from an on-disk match. The native worker still verifies the bytes.
+
+Use the reviewed [tensor spans](research/layout.md#one-slider-step-on-vulkan) for dedicated Vulkan cards too. Show what was requested in the preview. A later result can also say how many layers the loader reported. We cannot place individual experts on a drawing from the request alone. A sensor query that returned no numbers is a check, never a measurement.
+
+A source can contradict itself. [Keep the saved list](research/freshness.md#with-no-community-submissions) and surface the conflict. For a CLI release, publication order matters more than sorting the tag as a number. A new release can deliberately restore an older version. The daily check can flag a revision long before a person visits Explore. A changed revision by itself cannot replace a review.
+
+**Removed** the equal-slice estimate on reviewed Vulkan files, an implied hardware reading when all sensors were missing, automatic jumps away from a chat reader on interruption, ambiguous partial matches across precisions and duplicate gallery captures. No public search from the on-disk text field.

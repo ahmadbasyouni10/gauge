@@ -145,6 +145,35 @@ test('a paused sensor announces each outage once and leaves a pending check in p
   await pending.release()
 })
 
+test('forced colors keep the main action distinct before and during keyboard focus',async t=>{
+  const {page,action,close}=await open(browser,laptop())
+  t.after(close)
+  const button=action('test')
+  for (const [colorScheme,width,height] of [['light',610,410],['dark',320,640]]) {
+    await page.setViewportSize({width,height})
+    await page.emulateMedia({colorScheme,forcedColors:'none'})
+    await action('levels').focus()
+    const normal=await button.boundingBox()
+    await page.emulateMedia({colorScheme,forcedColors:'active'})
+    const painted=()=>button.evaluate(el=>{
+      const style=getComputedStyle(el)
+      const edge=getComputedStyle(el,'::after')
+      return matchMedia('(forced-colors:active)').matches &&
+        edge.borderTopStyle==='solid' && edge.borderTopWidth==='2px' && edge.borderTopColor!==style.backgroundColor &&
+        style.backgroundColor!==style.color && style.forcedColorAdjust==='auto'
+    })
+    assert.ok(await painted(),'The unfocused primary button must be distinct from the canvas')
+    assert.deepEqual(await button.boundingBox(),normal)
+    await page.keyboard.press('Tab')
+    assert.ok(await painted())
+    assert.ok(await button.evaluate(el=>el===document.activeElement &&
+      getComputedStyle(el).outlineWidth==='2px' && getComputedStyle(el).outlineOffset==='2px'))
+    await button.hover()
+    assert.ok(await painted())
+    await page.mouse.move(0,0)
+  }
+})
+
 test('forced colors distinguish the selected setting from keyboard focus',async t=>{
   const {page,close,capture} = await open(browser,laptop())
   t.after(close)

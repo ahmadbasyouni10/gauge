@@ -75,13 +75,23 @@ fn settings() -> impl Iterator<Item = Choices> {
 
 #[test]
 fn auto_and_manual_agree_at_each_byte_boundary() {
-    let roomy = desktop();
+    for backend in ["cuda", "vulkan"] {
+        let mut roomy = desktop();
+        roomy.gpus[0].backend = backend.into();
+        check_boundaries(roomy);
+    }
+}
+
+fn check_boundaries(roomy: Machine) {
     for model in Catalog::bundled().unwrap().models {
         for opts in settings() {
             let quote = |pc: &Machine, n| placement(pc, &model, &opts, n);
             let mut prev = quote(&roomy, Some(0));
             for layers in 1..=model.layers + 1 {
-                let case = format!("{} {layers} layers {opts:?}", model.id);
+                let case = format!(
+                    "{} {} {layers} layers {opts:?}",
+                    roomy.gpus[0].backend, model.id
+                );
                 let point = quote(&roomy, Some(layers));
                 assert!(point.gpu_needed > prev.gpu_needed, "{case}");
                 assert!(point.ram_needed < prev.ram_needed, "{case}");
@@ -118,6 +128,45 @@ fn auto_and_manual_agree_at_each_byte_boundary() {
             }
         }
     }
+}
+
+#[test]
+fn vulkan_prices_the_output_before_any_block_or_conversation_memory() {
+    let mut pc = desktop();
+    pc.gpus[0].backend = "vulkan".into();
+    let mut model = Catalog::bundled().unwrap().get("q35-9").unwrap().clone();
+    let opts = options(4096);
+    // File spans, not observed Vulkan allocations. The first step is much
+    // larger than the proportional estimate for this exact Q4 file.
+    let output = 834_371_584;
+    let conversation = 128 * MIB + 24 * 2_195_456;
+    let limit = output + 2 * 768 * MIB;
+    pc.gpus[0].free = Some(limit - 1);
+    let manual = placement(&pc, &model, &opts, Some(1));
+    assert_eq!(manual.blocked.as_deref(), Some("gpu"));
+    let cpu = placement(&pc, &model, &opts, None);
+    assert_eq!((cpu.layers, cpu.gpu, cpu.gpu_needed), (0, None, 0));
+    assert_eq!(cpu.ram_needed, model.bytes() + conversation + 512 * MIB);
+    assert_eq!(cpu.loading_ram, None);
+
+    pc.gpus[0].free = Some(limit);
+    let first = placement(&pc, &model, &opts, None);
+    assert_eq!(first.backend, "vulkan");
+    assert_eq!((first.layers, first.blocked), (1, None));
+    assert_eq!(first.gpu_needed, output + 768 * MIB);
+    let loading = model.bytes() + conversation + 384 * MIB;
+    assert_eq!(first.ram_needed, loading - output);
+    assert_eq!(first.loading_ram, Some(loading));
+    assert_eq!(first.context_memory.device(), 0);
+    let next = placement(&pc, &model, &opts, Some(2));
+    assert_eq!(next.gpu_needed - first.gpu_needed, 130_975_744 + 16 * MIB);
+    assert_eq!(next.context_memory.device(), 16 * MIB);
+
+    // Same size and architecture with a different fingerprint has no spans.
+    model.files[0].sha256 = "0".repeat(64);
+    let unknown = placement(&pc, &model, &opts, Some(1));
+    assert!(unknown.layout.is_none());
+    assert_eq!(unknown.gpu_needed, model.bytes() / 33 + 768 * MIB);
 }
 
 #[test]
@@ -204,6 +253,7 @@ fn metal_and_processor_count_one_pool_at_every_split() {
             let quote = |pc: &Machine, n| placement(pc, model, &opts, n);
             let point = quote(&pc, Some(layers));
             assert_eq!(point.layers, layers);
+            assert!(point.layout.is_none());
             let added = u64::from(opts.context - CONTEXTS[0]) * model.kv_bytes;
             assert_eq!(point.ram_needed - short.ram_needed, added);
             assert_eq!((point.gpu_needed, point.reserve_gpu), (0, 0));
@@ -232,11 +282,15 @@ fn missing_card_or_free_reading_cannot_authorize_offload() {
     let model = catalog.get("q35-9").unwrap();
     let mut unreadable = desktop();
     unreadable.gpus[0].free = None;
+    let mut missing_total = desktop();
+    missing_total.gpus[0].backend = "vulkan".into();
+    missing_total.gpus[0].total = None;
     let mut absent = desktop();
     absent.gpus.clear();
-    for pc in [unreadable, absent] {
+    for pc in [unreadable, missing_total, absent] {
         let quote = |n| placement(&pc, model, &Choices::default(), n);
         let auto = quote(None);
+        assert!(auto.layout.is_none());
         assert_eq!((auto.layers, auto.gpu, auto.blocked), (0, None, None));
         assert_eq!((auto.gpu_needed, auto.reserve_gpu), (0, 0));
         assert_eq!(auto.ram_needed, quote(Some(0)).ram_needed);

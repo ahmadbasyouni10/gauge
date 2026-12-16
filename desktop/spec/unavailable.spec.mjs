@@ -4,9 +4,9 @@ import { fixture, holdNextReply, open } from './browser.mjs'
 import { browser } from './suite.mjs'
 
 // A timed-out probe has an attempt time but no readings or adapter identity.
-async function unavailable(t) {
+async function unavailable(t, timeout = true) {
   const data = fixture()
-  Object.assign(data.machine,{unavailable:true,cpu:'',threads:0,gpus:[],ramTotal:0,
+  Object.assign(data.machine,{unavailable:timeout,cpu:timeout?'':'Fixture CPU',threads:timeout?0:8,gpus:[],ramTotal:0,
     ramAvailable:null,diskAvailable:null,appsKnown:false,apps:[]})
   const point = {gpuNeeded:0,reserveGpu:0,ramNeeded:6*2**30,reserveRam:2**29,blocked:'memoryUnknown'}
   Object.assign(data.setup,point,{gpu:null,backend:'cpu',layers:0,threads:1,last:null})
@@ -100,6 +100,66 @@ test('Setup details withdraws X-ray without closing or stealing focus when a gam
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
+test('a game supersedes an app change at the focused X-ray replacement',async t=>{
+  const data=fixture()
+  data.machine.appsKnown=true
+  const {page,action,close,capture}=await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:375,height:550})
+  await action('setup').press('Enter')
+  const sheet=page.getByRole('dialog')
+  await action('xray').focus()
+  await action('xray').evaluate(el=>window.passButton=el)
+  const note=sheet.locator('#xray-note')
+  const check=sheet.getByRole('button',{name:'Check again'})
+  for (const [app,reason] of [['editor',/Open apps changed/],['game',/game or heavy graphics/]]) {
+    await page.evaluate(app=>{
+      const m=window.data.machine
+      m.at+=2000
+      Object.assign(m,{apps:['browser',app],busy:app==='game'})
+    },app)
+    await page.clock.fastForward(2100)
+    await capture('setup-change-'+app)
+    assert.match(await sheet.locator('#setup-reason').innerText(),reason)
+    assert.equal(await note.innerText(),await sheet.locator('#setup-reason').innerText())
+    assert.equal(await check.getAttribute('aria-describedby'),'xray-note')
+    assert(await check.evaluate(el=>{
+      const box=el.getBoundingClientRect()
+      return el===window.passButton && el===document.activeElement &&
+        box.top>document.querySelector('.sheet-head').getBoundingClientRect().bottom && box.bottom<innerHeight
+    }))
+    assert.equal(await action('xray').count(),0)
+  }
+  await page.keyboard.press('Escape')
+  await page.locator('[data-action="setup"]:focus').waitFor()
+  assert.equal(await action('test').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
+test('a second withdrawal keeps the original graphics identity until recheck',async t=>{
+  const {page,action,close,capture}=await open(browser,{data:fixture(),manualClock:true})
+  t.after(close)
+  await page.evaluate(()=>Object.assign(window.data.machine.gpus[0],{index:6,temperature:71}))
+  for (const busy of [false,true,false]) {
+    await page.evaluate(busy=>{
+      const m=window.data.machine
+      m.at+=2000
+      Object.assign(m,{busy,apps:busy?['browser','game']:['browser']})
+    },busy)
+    await page.clock.fastForward(2100)
+    if (busy) await capture('swapped-device-game')
+    assert.equal(await action('test').count(),0)
+    assert.equal(await page.locator('#degrees').innerText(),'Unavailable')
+    assert.equal(await page.locator('#in-use').innerText(),'Reading unavailable')
+    assert.equal(await page.locator('#liquid').getAttribute('visibility'),'hidden')
+  }
+  await action('refresh').press('Enter')
+  await action('test').waitFor()
+  assert.equal(await page.locator('#degrees').innerText(),'71 °C')
+  assert.match(await page.locator('#in-use').innerText(),/GiB used/)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
 test('Setup details keeps a missing reading blocked until an explicit check',async t=>{
   const {page,action,close}=await open(browser,{data:fixture(),manualClock:true})
   t.after(close)
@@ -135,6 +195,32 @@ test('Home distinguishes the first failed check from a paused reading',async t=>
   assert.equal(await stamp.getAttribute('datetime'),last)
   assert.match(await page.locator('#in-use').textContent(),/^6\.0 of 16\.0/)
   assert.equal(await action('test').count(),0)
+})
+
+test('a successful probe with no sensor values cannot supply a last reading',async t=>{
+  const {page,poll,capture} = await unavailable(t,false)
+  assert.match(await page.locator('#sample').textContent(),/Checked at/)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('[data-mode=live]').press('Enter')
+  await page.locator('.inspector[data-live=true]').waitFor()
+  const source=page.locator('#reading-source')
+  const status=page.locator('#monitor-status')
+  const stamp=page.locator('#basis time')
+  assert.equal(await source.textContent(),'No readings')
+  assert.equal(await page.locator('#system .amount').textContent(),'Usage unknown')
+  assert.equal(await stamp.count(),1,'show when the check ran')
+  await capture('live-without-sensors')
+  await poll(false)
+  assert.match(await status.textContent(),/Waiting to retry/)
+  await poll(true)
+  assert.equal(await source.textContent(),'Measured')
+  assert.match(await page.locator('#system .amount').textContent(),/^6\.0/)
+  await page.evaluate(()=>Object.assign(window.data.machine,{ramAvailable:null}))
+  await page.clock.fastForward(2001)
+  assert.equal(await source.textContent(),'No readings')
+  assert.match(await page.locator('#system .explain').textContent(),/16\.0\sGiB total/)
+  await poll(false)
+  assert.match(await status.textContent(),/Waiting to retry/)
 })
 
 test('Live waits for its first reading before it can pause on a sample',async t=>{

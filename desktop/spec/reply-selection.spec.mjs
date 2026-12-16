@@ -103,6 +103,7 @@ test('pending, empty and unconfirmed replies cannot select an earlier answer',as
   await page.evaluate(()=>{window.stage={stage:'failed',error:'The model stopped.'}})
   await page.clock.runFor(100)
   assert.equal(await log.getByText('The reply was interrupted.',{exact:true}).count(),1)
+  assert(await page.locator('#chat-status').evaluate(el=>el===document.activeElement))
   await page.keyboard.press('Shift+Tab')
   assert(await select.evaluate(el=>el===document.activeElement))
   await page.keyboard.press('Enter')
@@ -111,6 +112,20 @@ test('pending, empty and unconfirmed replies cannot select an earlier answer',as
   assert.equal(await log.count(),0)
   assert.equal(await select.count(),0)
   assert.equal(await selected(),'')
+})
+
+test('an interruption leaves a reader above the partial answer in place without a draft',async t=>{
+  const {page,log,select,send} = await chat(t)
+  await send('First','Earlier answer.\n'.repeat(120))
+  await send('Second','Part of another answer',{stage:'reply'})
+  await log.focus()
+  await log.evaluate(el=>el.scrollTop=150)
+  await page.evaluate(()=>{window.stage={stage:'failed',error:'The model stopped.'}})
+  await page.clock.runFor(100)
+  await page.getByText('The reply was interrupted.',{exact:true}).waitFor()
+  assert(await log.evaluate(el=>el===document.activeElement && el.scrollTop===150))
+  await page.keyboard.press('Tab')
+  assert(await select.evaluate(el=>el===document.activeElement))
 })
 
 test('a streamed answer enters the live log once and expiry removes the selection',async t=>{

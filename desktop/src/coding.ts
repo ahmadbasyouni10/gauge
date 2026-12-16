@@ -1,6 +1,6 @@
 import type { Attempt, Comparison, Pairing, Repair } from './coding-types.js'
 import type { Machine } from './types.js'
-import { duration, esc, number, time } from './format.js'
+import { duration, esc, expertRequest, number, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
 import { grades } from './results.js'
@@ -161,8 +161,8 @@ export function attempts(c: Comparison, index: number) {
     </div>
     ${rows([
       ['Measured', time(study.at)], ['File', row.quant], [row.client.title, row.client.version],
-      ['Mode', row.client.mode], ['Runtime', study.engine], ['GPU layers', String(row.layers)],
-      ...(row.cpuExperts ? [['Layers with CPU experts', String(row.cpuExperts)] as [string,string]] : []),
+      ['Mode', row.client.mode], ['Runtime', study.engine], ['GPU layers requested', String(row.layers)],
+      ...(row.cpuExperts ? [['CPU expert request', expertRequest(row.cpuExperts)] as [string,string]] : []),
       ['All attempts', duration(row.wallMs)], ['Time spent on misses', duration(row.outcomes.reduce((ms,o) => ms + (o.solved ? 0 : o.wallMs), 0))],
     ])}
     <details><summary>Model file SHA-256</summary><p class="hash">${esc(row.identity).split('.').join('<br>')}</p></details>`)

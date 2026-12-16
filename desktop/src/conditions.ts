@@ -45,12 +45,28 @@ export function openApps(h: Home) {
     !changes(h.setup,r,m).length)
   const action = run ? `<button class="link" data-action="conditions" data-id="${esc(run.id)}">See the last ${tests[h.choices.level].title} test ${icon('next')}</button>` :
     issue ? '' : '<button class="link" data-action="close">Back to the recommendation</button>'
-  sheet('Compare open apps', `<p class="app-caption">Last app check · ${stamp(m.at)}</p>
-    <h3>${m.appsKnown && !m.unavailable ? esc(names(m.apps)) : 'App activity unavailable'}</h3>
-    <p class="app-status">${issue || 'Test with your usual apps open. Then open or close one kind of app. Save your work before closing anything. In the result, choose “Compare open apps”.'}</p>
+  sheet('Compare open apps', `<p class="app-caption" id="app-check">Last app check · ${stamp(m.at)}</p>
+    <h3 id="app-groups">${esc(appGroups(h))}</h3>
+    <p class="app-status" role="status">${issue || 'Test with your usual apps open. Then open or close one kind of app. Save your work before closing anything. In the result, choose “Compare open apps”.'}</p>
     <div class="app-space">${issue ? '<button class="primary" data-action="refresh">Refresh Home</button>' : ''}${action}</div>
     <details><summary>What Gauge can see</summary><p>${scope}</p>
     <p>The estimate uses memory free at the time of the check. Your current setting reserves ${memorySize(h.setup.reserveRam)} of ${m.unified?'shared':'system'} memory${h.setup.reserveGpu ? ` and ${memorySize(h.setup.reserveGpu)} on the graphics card` : ''}.</p></details>`)
+}
+
+function appGroups(h: Home) {
+  const m = h.machine
+  return m.appsKnown && !m.unavailable ? names(m.apps) : 'App activity unavailable'
+}
+
+export function withdrawAppCheck(dialog: HTMLDialogElement, h: Home, message: string) {
+  dialog.querySelector('#app-check')!.textContent = 'Last app check · '+stamp(h.machine.at)
+  dialog.querySelector('#app-groups')!.textContent = appGroups(h)
+  dialog.querySelector('.app-status')!.textContent = message
+  const back = dialog.querySelector<HTMLButtonElement>('.app-space [data-action="close"]')
+  if (back) {
+    back.dataset.action = 'refresh'
+    back.textContent = 'Refresh Home'
+  }
 }
 
 function stamp(at: number, withDay = true) {

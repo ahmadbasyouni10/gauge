@@ -301,13 +301,14 @@ test('the issue keeps the exact checked GGUF revision when the repository moves'
   assert.equal(done.notice.state.pendingRevisions, undefined)
 })
 
-test('only one public, verified search row can flag a different head on a pending pin', async () => {
+test('only an unambiguous public revision can flag a different head on a pending pin', async () => {
   const db = fixture()
   const prior = { schema: 1, last: {}, changes: {}, seen: [other], pending: [other],
     pendingRevisions: { [other]: a } }
   const moved = { ...candidate, sha: b }
   for (const rows of [
-    [candidate], [moved, candidate], [{ ...moved, sha: 'main' }], [{ ...moved, gated: true }],
+    [candidate], [moved, candidate], [candidate, moved], [moved, { ...candidate, id: other.toUpperCase() }],
+    [moved, { ...moved, modelId: 'different/project' }], [{ ...moved, sha: 'main' }], [{ ...moved, gated: true }],
     [{ ...moved, disabled: true }], [{ ...moved, private: true }], [{ ...moved, likes: null }],
   ]) {
     db.candidates = [...rows, { ...candidate, id: weights }]
@@ -318,10 +319,44 @@ test('only one public, verified search row can flag a different head on a pendin
     assert.deepEqual(notice.state.pendingRevisions, prior.pendingRevisions)
     assert.doesNotMatch(notice.body, /Hub also lists/)
   }
-  assert.ok(!db.calls.some(c => c.url.includes('/' + other + '/')))
+  db.candidates = [moved, { ...moved, id: other.toUpperCase() }]
+  const repeat = await collect(data, transport({ send: db.send }), { start: later, state: prior })
+  assert.deepEqual(repeat.pendingHeads, { [other]: b })
+  assert.deepEqual(review(prior, repeat, true).state.pendingRevisions, prior.pendingRevisions)
+  assert.ok(!db.calls.some(c => c.url.toLowerCase().includes('/' + other + '/')))
   const report = { watches: {}, issues: [], indexed: [], candidates: [] }
   for (const pendingHeads of [null, [], { [other]: a }, { [other]: 'main' }, { 'pack/unknown': b }]) {
     assert.throws(() => review(prior, { ...report, pendingHeads }, true))
+  }
+})
+
+test('a conflicting discovery hit cannot choose a revision by order or hide other projects', async () => {
+  const good = 'pack/another-model'
+  const healthy = { ...candidate, id: good }
+  const conflict = { ...candidate, id: other.toUpperCase(), sha: b, description: 'private-value' }
+  for (const disputed of [[candidate, conflict], [conflict, candidate],
+    [candidate, { ...conflict, likes: 0 }], [{ ...conflict, tags: [] }, candidate],
+    [candidate, { ...candidate, private: true }], [candidate, { ...candidate, tags: ['gguf', 'lora'] }],
+    [{ ...candidate, modelId: 'private-value' }]]) {
+    const db = fixture()
+    db.candidates = [{ ...candidate, id: weights }]
+    await db.run()
+    db.calls.length = 0
+    db.candidates = [...disputed, healthy, { ...healthy }]
+    db.sources[good + '/revision/' + a] = { ...metadata(good), siblings: [file(first)] }
+    const mixed = await db.run({ now: () => later })
+    assert.deepEqual(mixed.report.candidateRevisions, { [good]: a })
+    assert.deepEqual(mixed.notice.state.pendingRevisions, { [good]: a })
+    assert.deepEqual(mixed.notice.state.seen, [good])
+    assert.deepEqual(mixed.report.issues, ['GGUF discovery — conflicting repository details'])
+    assert.doesNotMatch(JSON.stringify(db.writes()) + db.log.join(), /private-value/)
+    assert.ok(!db.calls.some(c => c.url.toLowerCase().includes('/' + other + '/')))
+    assert.equal(db.calls.filter(c => c.url.includes('/' + good + '/revision/')).length, 1)
+
+    db.candidates = [healthy, candidate, candidate]
+    const fixed = await db.run({ now: () => later })
+    assert.deepEqual(fixed.report.issues, [])
+    assert.deepEqual(fixed.notice.state.pendingRevisions, { [good]: a, [other]: a })
   }
 })
 
@@ -606,6 +641,28 @@ test('a projector-only upload stays eligible when its model follows', async () =
   assert.deepEqual(next.report.issues, [])
 })
 
+test('a conflicting pinned identity or task leaves the next GGUF revision eligible', async () => {
+  const db = fixture()
+  const pin = other + '/revision/'
+  const listing = { ...db.sources[pin + a], modelId: other, pipeline_tag: 'text-generation',
+    tags: ['gguf', 'text-generation'], siblings: [file({ ...first, source: 'Name-Q4_K_M.gguf' })] }
+  for (const conflict of [{ modelId: 'different/repo' }, { pipeline_tag: 'text-to-image' }]) {
+    db.sources[pin + a] = { ...listing, ...conflict }
+    const failed = await db.run()
+    assert.deepEqual(failed.report.candidates, [])
+    assert.deepEqual(failed.notice.state.seen, [])
+    assert.deepEqual(failed.notice.state.pending, [])
+    assert.match(failed.notice.body, /GGUF candidate pack\/other/)
+    assert.equal(failed.report.stats.verified, 2)
+  }
+  db.candidates = [{ ...candidate, sha: b }]
+  db.sources[pin + b] = { ...listing, sha: b, pipeline_tag: 'image-text-to-text' }
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.issues, [])
+  assert.deepEqual(next.notice.state.pendingRevisions, { [other]: b })
+  assert.deepEqual(next.notice.state.seen, [other])
+})
+
 test('adapter tags on either Hub response leave a later standalone revision eligible', async () => {
   const tags = ['adapter', 'lora', 'peft', 'base_model:adapter:studio/Name']
   for (const fromSearch of [true, false]) {
@@ -709,6 +766,7 @@ test('missing, duplicate, substituted or damaged pin metadata cannot verify both
     info => { info.siblings[0].lfs.sha256 = first.sha256 },
     info => { info.sha = b },
     info => { info.id = other },
+    info => { info.modelId = other },
     info => { info.gated = true },
     info => { info.private = true },
   ]) {
@@ -914,14 +972,19 @@ const cliRelease = (id, tag_name, day = '09') => ({
   draft: false, prerelease: false, published_at: '2025-03-' + day + 'T14:52:00Z',
 })
 
-async function cliCheck(page) {
-  const db = fixture()
+function cliSource(db, page) {
   const input = structuredClone(data)
   input.tools.unshift({ id: 'qwen-code', repo: cliRepo, links: [link(doc)] })
   db.override = url => {
     if (url === github + cliRepo) return ok({ ...db.tool, full_name: cliRepo })
     if (url === cliPage) return Array.isArray(page) ? ok(page) : page
   }
+  return input
+}
+
+async function cliCheck(page) {
+  const db = fixture()
+  const input = cliSource(db, page)
   const report = await collect(input, transport({ send: db.send }))
   assert.deepEqual(db.calls.filter(c => c.url.startsWith(github + cliRepo + '/')).map(c => c.url), [cliPage])
   assert.equal(report.watches['release/' + tool].value, 'v1.0 (23)')
@@ -947,8 +1010,57 @@ test('Qwen Code checks the newest CLI publication, independently of repository r
   }
 })
 
+test('a delayed Qwen Code page cannot roll back an open review, even within one second', async () => {
+  const db = fixture()
+  let day = Date.parse(now)
+  const check = async rows => {
+    const result = await db.run({ now: () => new Date(day).toISOString() }, cliSource(db, rows))
+    day += 86_400_000
+    return result
+  }
+  const first = cliRelease(17, 'v1.0.0', '07')
+  const current = cliRelease(18, 'v1.0.1', '07')
+  await check([first])
+  const open = await check([first, current])
+  assert.equal(db.issues[0].state, 'open')
+  assert.equal(open.notice.state.last[cliKey], 'v1.0.1 (18)')
+  for (const row of [first, cliRelease(19, 'v1.1.0', '06'), first]) {
+    const delayed = await check([row])
+    assert.equal(db.issues[0].state, 'open')
+    assert.deepEqual(delayed.notice.state, open.notice.state)
+    assert.deepEqual(delayed.notice.changed, open.notice.changed)
+    assert.match(delayed.report.issues[0], /older Qwen Code CLI release/)
+    assert.equal(delayed.activity.days.at(-1).stars[cliRepo], 123)
+  }
+  // A later publication wins even if both its version and its ID are lower.
+  // On the ordinary /latest route GitHub can also designate an earlier release.
+  Object.assign(db.release, { id: 20, tag_name: 'v0.9', published_at: '2025-02-28T00:00:00Z' })
+  const rollback = await check([current, cliRelease(16, 'v0.9.9', '08')])
+  assert.deepEqual(rollback.report.issues, [])
+  assert.equal(rollback.notice.state.last['release/' + tool], 'v0.9 (20)')
+  assert.equal(rollback.notice.state.last[cliKey], 'v0.9.9 (16)')
+  assert.match(rollback.notice.body, /v1\.0\.0 \(17\) to v0\.9\.9 \(16\)/)
+  assert.equal(rollback.activity.days.length, 6)
+})
+
+test('legacy CLI state gains a publication date only from a verified release', async () => {
+  const row = cliRelease(2, 'v1.0.2')
+  const legacy = { schema: 1, last: { [cliKey]: 'v1.0.2 (2)' }, changes: {}, seen: [], pending: [] }
+  validateState(legacy)
+  const offline = review(legacy, await cliCheck(response(503)), false)
+  assert.equal(offline.state.releaseDates, undefined)
+  const current = review(offline.state, await cliCheck([row]), false)
+  assert.deepEqual(current.changed, [])
+  assert.deepEqual(current.state.releaseDates, { [cliKey]: row.published_at })
+  for (const releaseDates of [null, [], { [cliKey]: '2025-02-30T01:00:00Z' },
+    { [cliKey]: '9999-12-31T00:00:00Z' }, { ['release/' + tool]: row.published_at }])
+    assert.throws(() => validateState({ ...current.state, releaseDates }))
+  assert.throws(() => validateState({ ...current.state, last: {} }))
+})
+
 test('old SDK observations never become a CLI baseline, including when GitHub is down', async () => {
   const previous = review(undefined, await cliCheck([cliRelease(1, 'v1.0.0')]), false).state
+  delete previous.releaseDates
   previous.last[cliKey] = 'sdk-typescript-v0.1.53 (482742252)'
   previous.changes[cliKey] = 'desktop-v0.1.52 (482742250)'
   validateState(previous)

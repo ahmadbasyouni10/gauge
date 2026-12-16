@@ -20,7 +20,7 @@ import { protectActivation } from './activation.js'
 import { firstAction } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
-import { compareApps, openApps, repeatApps, repeatNote, repeatQuote } from './conditions.js'
+import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
 import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
@@ -190,6 +190,32 @@ function pendingChoice() {
 type FolderUpdate = {button: HTMLButtonElement, feedback: string}
 let folderTurn = -1
 
+// The new quote can insert an X-ray action or change the download explanation.
+// Keep the reader's control at the same height, using only the new sheet's data.
+function rememberSetup() {
+  const previous = detailOffer?.setup
+  const opened = [...sheet.querySelectorAll('details[open] summary[id]')].map(el=>el.id)
+  const focus = sheet.querySelector<HTMLElement>(':focus:not(:disabled)')
+  const {action,id} = focus?.dataset ?? {}
+  const selector = focus?.id ? '#'+focus.id : action ?
+    `[data-action="${action}"]` + (id ? `[data-id="${CSS.escape(id)}"]` : '') : ''
+  const offset = focus?.getBoundingClientRect().top
+  const scroll = sheet.scrollTop
+  return (h: Home) => {
+    if (previous && matchesFile(fileKey(previous.model),h.setup.model)) {
+      for (const id of opened) {
+        const details = sheet.querySelector('#'+id)?.closest('details')
+        if (details) details.open = true
+      }
+    }
+    const target = selector && sheet.querySelector<HTMLElement>(selector)
+    if (!target || offset===undefined) return sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+    target.focus({preventScroll:true})
+    sheet.scrollTop = scroll
+    sheet.scrollTop += target.getBoundingClientRect().top - offset
+  }
+}
+
 function pauseOffer() {
   root.setAttribute('aria-busy', 'true')
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')]
@@ -217,8 +243,8 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
   try {
     const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)
     if (epoch !== turn) return
-    const reopen = folder && sheet.open && sheet.contains(folder.button)
-    if (reopen) sheet.close()
+    const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup()
+    if (restoreSetup) sheet.close()
     if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,'retry',true))
     if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
     if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
@@ -263,12 +289,12 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
       restoreOfferFocus(focus,restoreFocus)
     }
     if (restoreFocus || reviewed) announceOffer(h)
-    if (folder && reopen) {
+    if (folder && restoreSetup) {
       showDetails(h)
       const {model,modelBytes} = h.setup
       const outcome = modelBytes ? `${model.title} · ${model.quant} still needs a download.` : 'Gauge rechecked the fit on Home.'
       sheet.querySelector<HTMLElement>('.folder-status')!.textContent = folder.feedback + ' ' + outcome
-      sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+      restoreSetup(h)
     }
   } catch (e) {
     if (turn === epoch) {
@@ -465,25 +491,34 @@ async function monitor() {
 
 function homeVisible() {
   if (view !== 'home' || document.hidden || root.hasAttribute('aria-busy')) return false
-  return !sheet.open || (home === detailOffer && !!sheet.querySelector('#setup-reason'))
+  return !sheet.open || !!sheet.querySelector('#app-check') || (home === detailOffer && !!sheet.querySelector('#setup-reason'))
 }
 
 function withdrawPass(h: Home, message: string) {
   detailOffer = h
   sheet.querySelector('#setup-reason')!.textContent = message
+  // After the first withdrawal this note describes Check again. A game
+  // can still supersede the earlier warning while that button has focus.
+  const note = sheet.querySelector('#xray-note')
+  if (note) note.textContent = message
   const button = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
   if (button) {
-    sheet.querySelector('#xray-note')!.textContent = message
     button.dataset.action = 'refresh'
     button.setAttribute('aria-describedby','xray-note')
     button.textContent = 'Check again'
   }
-  // Updating Home replaced the original dialog trigger. Keep the reading
-  // position in the sheet and restore that control only on dismissal.
+}
+
+// Updating Home replaced the original dialog trigger. Keep the reading
+// position in the sheet and restore that control only on dismissal.
+function withdrawOffer(h: Home, message: string) {
+  const apps = !!sheet.querySelector('#app-check')
+  if (apps) withdrawAppCheck(sheet,h,message)
+  else withdrawPass(h,message)
   sheet.addEventListener('close',()=>{
     const focus = document.activeElement
     if (home===h && view==='home' && !sheet.open && (focus===document.body || sheet.contains(focus))) {
-      root.querySelector<HTMLElement>('[data-action="setup"]')?.focus()
+      root.querySelector<HTMLElement>(apps?'[data-action="open-apps"]':'[data-action="setup"]')?.focus()
     }
   }, {once:true})
 }
@@ -500,11 +535,12 @@ async function sampleHome(snapshot: Home) {
     // Withdraw the exact offer. A recovered reading cannot authorize a new one.
     const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
     const focus = focusAfterOffer(fallback)
+    const origin = panel.origin
     home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
     show('home', recommendation(home), false, true)
-    panel = instrumentPanel(snapshot.machine)
+    panel = instrumentPanel(origin)
     const message = root.querySelector('.reason')!.textContent
-    if (sheet.open) withdrawPass(home,message)
+    if (sheet.open) withdrawOffer(home,message)
     else announce.textContent = message
     if (focus) restoreOfferFocus(focus,fallback)
   } else if (!paused && snapshot.setup.loadingRam) {
@@ -744,6 +780,7 @@ function endChat(error: string | null, game: boolean) {
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
   const last = log.lastElementChild
+  const readingStream = document.activeElement === log && follow && last?.hasAttribute('aria-hidden')
   if (last?.hasAttribute('data-pending')) last.remove()
   else if (last?.hasAttribute('aria-hidden')) {
     last.removeAttribute('aria-hidden')
@@ -765,6 +802,9 @@ function endChat(error: string | null, game: boolean) {
   close.dataset.action = 'home'
   close.disabled = false
   const form = root.querySelector<HTMLFormElement>('#compose')!
+  // A game can make the composer inert and move focus to the document.
+  // Leave a reader who moved to the conversation or another control there.
+  const composing = form.contains(document.activeElement) || (form.inert && document.activeElement === document.body)
   form.inert = false
   form.dataset.ended = ''
   delete form.dataset.delivery
@@ -792,8 +832,10 @@ function endChat(error: string | null, game: boolean) {
   }
   // A delayed Enter from typing must never start over or erase this chat.
   status.tabIndex = -1
-  if (field.value) field.focus()
-  else status.focus()
+  if (field.value) {
+    if (composing) field.focus({preventScroll:true})
+    keepDraftVisible(field)
+  } else if (composing || readingStream) status.focus()
   clearConversation = window.setTimeout(() => {
     if (turn === epoch && view === 'ended') void refresh()
   }, 600_000)
@@ -1013,6 +1055,13 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   if (!sheet.open || !sheet.contains(button) || button.disabled) return
   const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
+  // The scan result can add or remove lines above the file identifiers.
+  const notify = (message: string) => {
+    const reader = status.parentElement?.querySelector('#setup-files:focus')
+    const top = reader?.getBoundingClientRect().top
+    status.textContent = message
+    if (reader && top!==undefined) sheet.scrollTop += reader.getBoundingClientRect().top - top
+  }
   // The native picker can finish scanning after Setup details is dismissed.
   // Keep the old price withdrawn until cancellation or a fresh quote.
   const paused = source === 'models' ? pauseOffer() : undefined
@@ -1025,20 +1074,17 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   status.textContent = source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…'
   try {
     const response = await api.folder(source, home)
-    if (!response) { status.textContent = ''; return }
+    if (!response) return notify('')
     const {added, duplicates, skipped} = response
     if (source === 'models') {
       if (turn !== epoch || view !== 'home') return
-      if (!added) {
-        status.textContent = 'No complete file matches. Choose the folder that contains the GGUF files.'
-        return
-      }
+      if (!added) return notify('No complete file matches. Choose the folder that contains the GGUF files.')
       const found = `Found ${added} matching file set${added === 1 ? '' : 's'}.`
-      status.textContent = 'Checking the setup with this folder…'
+      notify('Checking the setup with this folder…')
       return await refresh('[data-action="setup"]', undefined, {button,feedback:found})
     }
     const feedback = reportSummary(added,duplicates,skipped)
-    if (!added && !duplicates) { status.textContent = feedback; return }
+    if (!added && !duplicates) return notify(feedback)
     if (!home || turn !== epoch) return
     // The import is committed. Read its page independently of the recommendation,
     // including when another import has already saved these measurements.
@@ -1075,14 +1121,16 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       explorer?.historyChanged(home.history,trigger ?? button)
     }
   } catch (e) {
-    status.textContent = String(e)
+    notify(String(e))
   } finally {
     button.disabled = false
     if (paused && turn === epoch) {
       root.removeAttribute('aria-busy')
       for (const el of paused) el.disabled = false
-      if (sheet.open && sheet.contains(button)) button.focus()
-      else if (document.activeElement === document.body) restoreOfferFocus('[data-action="setup"]','')
+      if (document.activeElement === document.body) {
+        if (sheet.open && sheet.contains(button)) button.focus()
+        else if (!sheet.open) restoreOfferFocus('[data-action="setup"]','')
+      }
     }
   }
 }

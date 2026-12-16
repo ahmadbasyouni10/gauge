@@ -74,13 +74,15 @@ fn a_recent_check_of_an_older_cli_cannot_hide_a_later_release() -> Result<()> {
     let good = cached["records"][0].clone();
     let mut obsolete = good.clone();
     obsolete["checkedAt"] = json!(release.record.checked_at + 1);
-    obsolete["data"]["value"]["published"] = json!("2026-12-10T12:34:56Z");
     obsolete["data"]["value"]["tag"] = json!("v0.19.9");
     obsolete["data"]["value"]["number"] = json!(1);
-    for rows in [json!([good, obsolete]), json!([obsolete, good])] {
-        cached["records"] = rows;
-        db.write_index(key, &cached.to_string(), || Ok(()))?;
-        assert_eq!(json!(lookup(dir.path(), &cli(), None)?), json!(release));
+    for day in [10, 13] {
+        obsolete["data"]["value"]["published"] = json!(format!("2026-12-{day}T12:34:56Z"));
+        for rows in [json!([good, obsolete]), json!([obsolete, good])] {
+            cached["records"] = rows;
+            db.write_index(key, &cached.to_string(), || Ok(()))?;
+            assert_eq!(json!(lookup(dir.path(), &cli(), None)?), json!(release));
+        }
     }
     Ok(())
 }
@@ -96,6 +98,7 @@ fn an_unusable_or_old_page_preserves_the_last_cli_release_and_check_time() -> Re
         good.clone(),
         json!([good, good]),
         json!([published(1, "v0.20.0", 12)]),
+        json!([published(1, "v0.20.0", 13)]),
         json!(
             (1..=13)
                 .map(|id| published(id, "v0.20.3", 14))
@@ -149,6 +152,31 @@ fn an_unusable_or_old_page_preserves_the_last_cli_release_and_check_time() -> Re
             first
         );
     }
+    // Publication time takes precedence over version strings and release IDs.
+    let rollback = published(1, "v0.19.9", 14);
+    let new = trial(&cli(), &db, json!([good, rollback]))?;
+    assert_eq!(json!(new)["data"]["value"]["tag"], "v0.19.9");
+    assert_eq!(json!(lookup(dir.path(), &cli(), None)?), json!(new));
+    Ok(())
+}
+
+#[test]
+fn github_can_designate_an_older_release_as_latest_on_a_single_product_page() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let query = Query::Release {
+        tool: "opencode".into(),
+        repo: None,
+    };
+    trial(&query, &db, release())?;
+    let mut older = release();
+    older["id"] = json!(41);
+    older["url"] = json!("https://api.github.com/repos/anomalyco/opencode/releases/41");
+    older["tag_name"] = json!("v1.2.2");
+    older["published_at"] = json!("2026-12-12T12:00:00Z");
+    let latest = trial(&query, &db, older)?;
+    assert_eq!(json!(latest)["data"]["value"]["number"], 41);
+    assert_eq!(json!(lookup(dir.path(), &query, None)?), json!(latest));
     Ok(())
 }
 

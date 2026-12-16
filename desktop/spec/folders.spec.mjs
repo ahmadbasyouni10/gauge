@@ -161,6 +161,104 @@ test('a folder match waits for the new price before confirming the update or all
   assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
 
+async function readIdentifiers(page,dialog) {
+  await page.keyboard.press('Tab')
+  const summary = dialog.locator('summary').filter({hasText:'File identifiers'})
+  assert(await summary.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  await dialog.locator('details[open] .hash').first().waitFor()
+  return summary
+}
+
+for (const width of [1220,320]) {
+  test(`a folder quote keeps the focused file identifiers in view at ${width}px`,async t=>{
+    const {page,action,dialog,quote,status,capture} = await pendingFolderQuote(t)
+    await page.setViewportSize({width,height:width===320?360:820})
+    const summary = await readIdentifiers(page,dialog)
+    await summary.evaluate(el=>el.scrollIntoView({block:'center'}))
+    const top = (await summary.boundingBox()).y
+    const hash = await dialog.locator('details[open] .hash').innerText()
+    await capture('folder-identifiers-before-'+width)
+    await quote.release()
+    await status.filter({hasText:'Gauge rechecked the fit on Home.'}).waitFor()
+    await capture('folder-identifiers-after-'+width)
+    assert(await summary.evaluate(el=>el===document.activeElement && el.parentElement.open))
+    assert.equal(await dialog.locator('details[open] .hash').innerText(),hash)
+    assert(Math.abs((await summary.boundingBox()).y-top)<=1)
+    assert.equal(await dialog.getByText('Maximum download').locator('..').locator('dd').innerText(),'None')
+    await page.keyboard.press('Escape')
+    assert(await action('setup').evaluate(el=>el===document.activeElement))
+    assert.equal(await action('test').innerText(),'Test this model')
+    assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+  })
+}
+
+test('a late folder scan leaves focus with the reader on no match, cancellation and failure',async t=>{
+  const {page,action,close} = await open(browser)
+  t.after(close)
+  await page.setViewportSize({width:480,height:540})
+  await action('setup').press('Enter')
+  const dialog = page.getByRole('dialog')
+  for (const reply of [{added:0},null,'Folder unavailable.']) {
+    const picker = await chooseFolder(page,action('models'),dialog.getByRole('status'))
+    const summary = await readIdentifiers(page,dialog)
+    const top = (await summary.boundingBox()).y
+    if (typeof reply==='string') await picker.fail(reply)
+    else await picker.release(reply)
+    await dialog.locator('[data-action="models"]:enabled').waitFor()
+    assert(await summary.evaluate(el=>el===document.activeElement && el.parentElement.open))
+    assert(Math.abs((await summary.boundingBox()).y-top)<=1)
+    await page.keyboard.press('Enter')
+  }
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('moving to Close before the folder scan finishes keeps the open estimate and scroll position',async t=>{
+  const {page,action,close} = await open(browser)
+  t.after(close)
+  await page.setViewportSize({width:320,height:360})
+  await action('setup').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const status = dialog.getByRole('status')
+  const picker = await chooseFolder(page,action('models'),status)
+  await page.keyboard.press('Shift+Tab')
+  const estimate = dialog.locator('summary').filter({hasText:'How we estimated this'})
+  assert(await estimate.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+Tab')
+  const dismiss = dialog.getByRole('button',{name:'Close'})
+  assert(await dismiss.evaluate(el=>el===document.activeElement))
+  const scroll = await dialog.evaluate(el=>el.scrollTop)
+  assert(scroll>0)
+  await picker.release({added:1})
+  await status.filter({hasText:'Gauge rechecked the fit on Home.'}).waitFor()
+  assert(await dismiss.evaluate(el=>el===document.activeElement))
+  assert(await estimate.evaluate(el=>el.parentElement.open))
+  assert.equal(await dialog.evaluate(el=>el.scrollTop),scroll)
+  await page.keyboard.press('Enter')
+  assert(!await dialog.isVisible())
+  assert(await action('setup').evaluate(el=>el===document.activeElement))
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('a new Auto file after a folder quote never inherits another copy’s identifiers',async t=>{
+  const {page,dialog,status,quote} = await pendingFolderQuote(t)
+  const summary = await readIdentifiers(page,dialog)
+  const next = await page.evaluate(()=>{
+    const setup = window.index.rows.find(row=>row.setup.model.id==='q35-08').setup
+    const choices = window.commands.filter(c=>c.name==='home').at(-1).args.choices
+    return {...window.data,choices,setup:{...setup,installed:true,modelBytes:0,diskNeeded:64*1024**2}}
+  })
+  await quote.release(next)
+  await status.filter({hasText:'Gauge rechecked the fit on Home.'}).waitFor()
+  assert(await summary.evaluate(el=>el===document.activeElement && !el.parentElement.open))
+  await page.keyboard.press('Enter')
+  const hash = await dialog.locator('details[open] .hash').innerText()
+  assert(hash.includes(next.setup.model.files[0].sha256))
+  assert(!hash.includes(fixture().setup.model.files[0].sha256))
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
 test('closing Setup details cannot launch the old download or hide a failed folder recheck',async t=>{
   const {page,action,dialog,quote} = await pendingFolderQuote(t)
   await page.keyboard.press('Escape')

@@ -90,6 +90,27 @@ test('Home clears the old card and waits for a new quote before adopting the rep
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
+test('Live recognizes a real zero from a GPU even when both memory readings are absent',async t=>{
+  const data=fixture()
+  Object.assign(data.machine,{ramTotal:0,ramAvailable:null})
+  Object.assign(data.machine.gpus[0],{used:null,free:null,utilization:0,fan:null,temperature:null,watts:null})
+  const {page,close}=await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('[data-mode=live]').press('Enter')
+  await page.locator('.inspector[data-live=true]').waitFor()
+  const source=page.locator('#reading-source')
+  assert.equal(await source.textContent(),'Measured')
+  assert.equal(await page.locator('#load').textContent(),'0%')
+  await page.evaluate(()=>window.data.machine.gpus[0].utilization=null)
+  await page.clock.fastForward(2001)
+  assert.equal(await source.textContent(),'No readings')
+  await page.evaluate(()=>window.data.machine.gpus[0].free=0)
+  await page.clock.fastForward(2001)
+  assert.equal(await source.textContent(),'Measured')
+  assert.match(await page.locator('#video .available').textContent(),/free/)
+})
+
 test('a failed Live refresh holds the last reading and breaks the graph on recovery', async t => {
   const {page,action,poll,capture} = await monitor(t)
   await action('machine').click()

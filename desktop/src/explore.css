@@ -33,6 +33,7 @@
 }
 .catalog-search input { min-width: 0; flex: 1; outline: none; color: var(--ink); font-size: 14px }
 .catalog-search input:focus-visible { outline: none }
+.catalog-search input::-webkit-search-cancel-button { margin-inline-start: 8px }
 .catalog-search input::placeholder { color: var(--muted); opacity: 1 }
 .catalog-search:focus-within, .catalog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .catalog-search .icon { height: 16px; width: 16px }

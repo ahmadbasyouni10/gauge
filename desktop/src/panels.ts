@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { allowance, blocked, device, duration, esc, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
+import { allowance, blocked, device, duration, esc, expertRequest, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
 import type { Home, Run, Variant } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
 import { publisherTime } from './explore-data.js'
@@ -44,6 +44,16 @@ export function levels(h: Home) {
     </details>`)
 }
 
+function placementPlan({setup:s,machine:m}: Home) {
+  if (!s.layers) return m.unified ? 'The processor uses shared memory for the whole model.' : 'The estimate uses system memory only.'
+  const count = s.layers - 1
+  const blocks = count === s.model.layers ? `all ${count} blocks` :
+    count === 1 ? 'the last block' : `the last ${count} of ${s.model.layers} blocks`
+  const request = count ? 'the output layer and '+blocks : 'only the output layer'
+  const target = m.unified ? 'the graphics chip using shared memory' : 'the GPU'
+  return `Gauge requests ${request} on ${target}.`
+}
+
 export function details(h: Home) {
   const s = h.setup
   const model = s.model
@@ -53,14 +63,10 @@ export function details(h: Home) {
   const space = s.runtimeId ? allowance(s.diskNeeded) : 'Unknown'
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const duration = estimate(s,h.choices.level,h.machine,checkedRun(h))
-  const destination = h.machine.unified ? 'Shared memory' : s.gpu && s.layers ? device(s.gpu) : 'Processor'
-  const explanation = s.gpu && s.layers === model.layers + 1
-    ? `Gauge estimates that all ${model.layers} blocks and the output layer fit on the graphics card.`
-    : s.gpu && s.layers ? `${s.layers} of ${model.layers+1} layers go on the graphics card, including the output. The rest use your processor.`
-      : 'The estimate uses system memory only.'
+  const destination = !s.layers ? 'Processor' : s.gpu ? device(s.gpu) + (h.machine.unified ? ' · GPU' : '') : 'GPU unavailable'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
     ${model.id.startsWith('hub-') ? `<p>This file comes from ${esc(model.repo)}. Gauge uses its size and the model settings from a reviewed copy at the same revision. It checks the bytes and layout before loading.</p>` : ''}
-    <p id="setup-reason" aria-live="polite">${esc(blocked(h) ?? explanation + ' Gauge checks free memory again before loading.')}</p>
+    <p id="setup-reason" aria-live="polite">${esc(blocked(h) ?? placementPlan(h) + ' Gauge checks free memory again before loading.')}</p>
     ${driver ? `<p>${driver}</p>` : ''}
     ${writingComparison(h)}
     ${rows([
@@ -71,7 +77,7 @@ export function details(h: Home) {
     ])}
     <h3>${tests[h.choices.level].title} test</h3><p>${esc(duration.short)}${transfer ? ' after the download' : ''}</p>
     ${isChat(h.choices.level) ? '' : `<p>${tests[h.choices.level].detail}</p>`}
-    <details><summary>How we estimated this</summary><p>${esc(duration.basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
+    <details><summary id="setup-estimate">How we estimated this</summary><p>${esc(duration.basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Memory and disk space</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
@@ -83,7 +89,7 @@ export function details(h: Home) {
     ${s.resumableBytes && !s.blocked ? `<p>${size(s.resumableBytes)} of model data is already on disk. Gauge tries to resume. The server may still send the whole file.</p>` : ''}
     ${s.localCopyBytes ? '<p>The loader needs the parts together under different names. Gauge copies them from your cache for each session and clears the copy when it stops.</p>' : ''}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
-    ${s.bundledCpu && s.runtimeId ? `<details><summary>CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
+    ${s.bundledCpu && s.runtimeId ? `<details><summary id="setup-runtime">CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
     ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
       <p id="xray-note">Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
@@ -95,7 +101,7 @@ export function details(h: Home) {
     <p>${transfer ? 'Testing downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
     ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license],
       h.publisherCheckedAt ? ['Publisher checked',publisherTime(h.publisherCheckedAt)] : ['File index dated',publisherTime(h.catalogDate)]])}
-    <details><summary>File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
+    <details><summary id="setup-files">File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
 }
 
 export function record(r: Run, comparison?: Home, canReview = false, onHome = false) {
@@ -143,8 +149,8 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
       ...(r.backend === 'cpu' && r.gpu ? [['Detected card',r.gpu] as [string,string]] : []),
       ['Runtime', r.backend + ' · ' + r.build],
       ['File format', r.quant], ['GPU layers requested', r.layers === 99 ? 'All (legacy request)' : String(r.layers)],
-      ...(r.reportedLayers == null ? [] : [['GPU layers confirmed', String(r.reportedLayers)] as [string,string]]),
-      ['Expert layers on CPU', r.cpuExperts === null ? 'Not recorded' : String(r.cpuExperts)],
+      ...(r.reportedLayers == null ? [] : [['GPU layers reported', String(r.reportedLayers)] as [string,string]]),
+      ['CPU expert request', expertRequest(r.cpuExperts)],
       ['Threads', String(r.threads)], ['Cache', r.cache], ['Conversation limit', r.context ? number(r.context) : 'Not recorded'],
     ])}
     <details><summary>SHA-256 by file</summary><p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`,r.quant)

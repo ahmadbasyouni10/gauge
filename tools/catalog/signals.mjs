@@ -17,11 +17,20 @@ const validList = (list, limit) => Array.isArray(list) && list.length && list.le
 const cliWindow = 12
 const qwenCode = id => id.toLowerCase() === 'qwenlm/qwen-code'
 const cliTag = s => matches(s, /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/)
+export const cliWatch = key => key.startsWith('release/') && qwenCode(key.slice(8))
+export const publication = at => matches(at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) &&
+  at >= '2000-01-01T00:00:00Z' && Date.parse(at) <= Date.now() + 600_000 &&
+  new Date(at).toISOString() === at.slice(0, -1) + '.000Z'
+
+export function releaseID(value) {
+  const parts = typeof value === 'string' && /^(.+) \(([1-9]\d{0,15})\)$/.exec(value)
+  return parts && tag(parts[1]) && count(Number(parts[2])) ? Number(parts[2]) : undefined
+}
 
 // Older state files can contain a valid repository tag from a different
 // product. Read those files, but never compare an SDK release with the CLI.
 export function comparableRelease(key, value) {
-  if (value && key.startsWith('release/') && qwenCode(key.slice(8)) && !cliTag(value.split(' ')[0]))
+  if (value && cliWatch(key) && !cliTag(value.split(' ')[0]))
     return undefined
   return value
 }
@@ -34,7 +43,7 @@ async function releaseOf(id, request) {
     rows = cli ? await request(url + '?per_page=' + cliWindow) : [await request(url + '/latest')]
   } catch (error) {
     // A missing list page cannot establish that a project has no releases.
-    if (!cli && error.status === 404) return 'No stable release'
+    if (!cli && error.status === 404) return null
     throw error
   }
   check(validList(rows, cli ? cliWindow : 1), 'Missing or oversized release list')
@@ -47,15 +56,13 @@ async function releaseOf(id, request) {
     seen.add(row.id)
     if (row.draft) continue
     const at = row.published_at
-    check(tag(row.tag_name) && matches(at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) &&
-      at >= '2000-01-01T00:00:00Z' && Date.parse(at) <= Date.now() + 600_000 &&
-      new Date(at).toISOString() === at.slice(0, -1) + '.000Z', 'Invalid release metadata')
+    check(tag(row.tag_name) && publication(at), 'Invalid release metadata')
     if (row.prerelease || (cli && !cliTag(row.tag_name))) continue
     if (!latest || at > latest.published_at || (at === latest.published_at && row.id > latest.id))
       latest = row
   }
   check(latest, cli ? 'No stable Qwen Code CLI release on the recent page' : 'Invalid release metadata')
-  return latest.tag_name + ' (' + latest.id + ')'
+  return latest
 }
 
 const candidateLimit = 5
@@ -150,7 +157,8 @@ const expand = (names) => new URLSearchParams(names.map(name => ['expand[]', nam
 const available = (row) => row?.private === false && row.disabled === false && row.gated === false
 
 function model(data, id, revision) {
-  check(data?.id === id && sha(data.sha) && (!revision || data.sha === revision),
+  check(data?.id === id && (data.modelId == null || data.modelId === id) &&
+    sha(data.sha) && (!revision || data.sha === revision),
     'Unexpected repository or revision')
   check(available(data), 'Repository unavailable or gated')
   return data
@@ -196,33 +204,54 @@ async function discover({ indexed, publishers }, request, { state, day, issues, 
   const usable = item => available(item) && sha(item.sha) && popularity(item.likes) &&
     count(item.downloads) && validTags(item.tags)
   check(listed.some(usable), 'Missing or invalid discovery results')
+  // Never let response order choose between two revisions. Check identities
+  // before filtering by popularity or selecting the day's candidate sample.
+  const byRepo = Map.groupBy(listed, item => item.id.toLowerCase())
+  const conflicting = new Set()
+  for (const item of rows) {
+    if (!repo(item?.id)) continue
+    const key = item.id.toLowerCase()
+    const first = byRepo.get(key)?.[0]
+    if (first && (item.sha !== first.sha || (item.modelId != null && item.modelId !== item.id) ||
+      available(item) !== available(first) || item.pipeline_tag !== first.pipeline_tag ||
+      !Array.isArray(item.tags) || !item.tags.includes('gguf') || adapter(item.tags) !== adapter(first.tags)))
+      conflicting.add(key)
+  }
   // A reviewer may need a replacement for a conflicting upload queued by an
   // older collector. Show only what this page already tells us. Never probe
   // a pending repository, substitute a new pin or infer an old missing one.
   for (const [id, revision] of Object.entries(state?.pendingRevisions ?? {})) {
-    const matches = listed.filter(item => item.id.toLowerCase() === id.toLowerCase())
-    if (matches.length === 1 && usable(matches[0]) && matches[0].sha !== revision)
+    const key = id.toLowerCase()
+    const matches = byRepo.get(key)
+    if (!conflicting.has(key) && matches?.every(usable) && matches[0].sha !== revision)
       pendingHeads[id] = matches[0].sha
   }
   const known = new Set([...indexed, ...(state?.seen ?? []), ...(state?.pending ?? [])]
     .map(id => id.toLowerCase()))
   const found = []
+  let skippedConflict = false
   // Report missing evidence only when no known field already rules out the row.
   for (const item of listed) {
+    const key = item.id.toLowerCase()
     const [owner, name] = item.id.split('/')
-    if (!publishers.has(owner.toLowerCase()) || known.has(item.id.toLowerCase()) || sidecar(name) ||
+    if (!publishers.has(owner.toLowerCase()) || known.has(key) || sidecar(name) ||
       adapter(item.tags) ||
       !['text-generation', 'image-text-to-text'].includes(item.pipeline_tag) ||
       item.private === true || item.disabled === true || [true, 'auto', 'manual'].includes(item.gated) ||
       (popularity(item.likes) && item.likes < 20) || (count(item.downloads) && item.downloads < 100))
       continue
+    if (conflicting.has(key)) {
+      skippedConflict = true
+      continue
+    }
     if (!usable(item)) {
       issues.push('GGUF discovery ' + item.id + ' — missing or invalid metadata')
       continue
     }
-    known.add(item.id.toLowerCase())
+    known.add(key)
     found.push(item)
   }
+  if (skippedConflict) issues.push('GGUF discovery — conflicting repository details')
   // Usually a successful check removes a candidate from tomorrow's list. A full
   // queue cannot save it, so advance only by the three checks made before stopping.
   const step = state?.pending?.length === candidateHistory ? dailyCandidates : candidateLimit
@@ -299,6 +328,9 @@ async function verifyCandidate({ id, sha }, request) {
     check(validTags(data.tags), 'Invalid GGUF tags')
     if (adapter(data.tags)) return
   }
+  // A text search hit cannot override a different task at the exact revision.
+  check(data.pipeline_tag == null || ['text-generation', 'image-text-to-text', 'conversational'].includes(data.pipeline_tag),
+    'The pinned revision does not list a supported text task')
   check(Array.isArray(data.siblings) && hasCompleteGGUF(data.siblings),
     'No GGUF model with complete public file metadata')
   return data.sha
@@ -390,8 +422,22 @@ export async function collect(data, network, { state, start = new Date().toISOSt
         else issues.push('Tool ' + id + ' — missing or invalid star count')
         return true
       })
-      await probe((qwenCode(id) ? 'CLI release ' : 'Release ') + id,
-        () => ok ? releaseOf(id, request) : null, 'release/' + id)
+      const key = 'release/' + id
+      await probe((qwenCode(id) ? 'CLI release ' : 'Release ') + id, async () => {
+        if (!ok) return null
+        const latest = await releaseOf(id, request)
+        if (!latest) return 'No stable release'
+        // Only the bounded CLI page is ordered by publication. GitHub can
+        // deliberately designate an older tag on the ordinary /latest route.
+        if (qwenCode(id)) {
+          const previous = state?.releaseDates?.[key]
+          check(!previous || latest.published_at > previous ||
+            (latest.published_at === previous && latest.id >= releaseID(state.last[key])),
+            'GitHub returned an older Qwen Code CLI release')
+          watches[key].published = latest.published_at
+        }
+        return latest.tag_name + ' (' + latest.id + ')'
+      }, key)
     }
   }
 

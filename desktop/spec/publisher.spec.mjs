@@ -676,6 +676,51 @@ test('a short window keeps pending, cancellation and failure feedback in view',a
   assert(await page.locator(':focus').evaluate(inside))
 })
 
+for (const empty of [true,false]) {
+  test(`a submitted publisher search reveals its ${empty?'empty':'matching'} result in a short window`,async t=>{
+    const {page,dialog,input,find,capture,online}=await visit(t,{empty})
+    await find.press('Enter')
+    for (const [width,height] of [[320,320],[640,270],[920,810]]) {
+      await page.setViewportSize({width,height})
+      const text='Public model '+width
+      await input.fill(text)
+      await input.press('Enter')
+      const heading=dialog.getByRole('heading',{name:'Results for “'+text+'”'})
+      await heading.waitFor()
+      const result=dialog.locator('.publisher-results h3 + p')
+      assert.match(await result.innerText(),empty?/No public text models/:/public results/)
+      const [top,bottom,edge]=await result.evaluate(el=>[
+        el.closest('.publisher-results').querySelector('[data-list-date]').getBoundingClientRect().top,el.getBoundingClientRect().bottom,
+        el.closest('dialog').querySelector('.sheet-head').getBoundingClientRect().bottom])
+      assert(top>=edge && bottom<=height,`result ${top}–${bottom} outside ${edge}–${height}`)
+      if (height===810) assert(await input.evaluate(el=>el===document.activeElement))
+      else {
+        assert(await heading.evaluate(el=>el===document.activeElement))
+        if (width===320) await capture(empty?'publisher-short-miss':'publisher-short-result')
+        if (!empty) {
+          await page.keyboard.press('Tab')
+          assert(await dialog.locator('[data-publish=project]').first().evaluate(el=>el===document.activeElement))
+        }
+      }
+    }
+    assert.deepEqual(await online(),[320,640,920].map(w=>({kind:'search',text:'Public model '+w})))
+  })
+}
+
+test('a manual publisher reply leaves focus on Close when the reader moves there',async t=>{
+  const {page,dialog,input,find}=await visit(t,{delay:true})
+  await page.setViewportSize({width:320,height:320})
+  await find.press('Enter')
+  await input.fill('Public model')
+  await input.press('Enter')
+  await page.waitForFunction(()=>!!window.finish)
+  const close=dialog.getByRole('button',{name:'Close'})
+  await close.focus()
+  await page.evaluate(()=>window.finish())
+  await dialog.locator('.publisher-list').waitFor()
+  assert(await close.evaluate(el=>el===document.activeElement))
+})
+
 test('closing while the reservation is pending never starts the check',async t=>{
   const {page,dialog,find,online}=await visit(t,{holdReservation:true})
   await find.click()
