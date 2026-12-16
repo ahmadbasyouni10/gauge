@@ -68,6 +68,7 @@
 }
 .catalog select option { color: var(--ink) }
 .catalog-why { margin: 20px 0 8px; font-size: 16px; max-width: 72ch; color: var(--ink) }
+.catalog-why .note { display: block; margin-top: 4px; color: var(--soft) }
 .catalog-summary { font-size: 14px; color: var(--muted); margin-bottom: 8px }
 .catalog-controls + .catalog-summary { margin-top: 12px }
 .file-measure { white-space: nowrap }
@@ -189,7 +190,13 @@
   .find-model { order: 1; width: 100%; justify-content: start }
   .catalog-search { flex: 1; min-width: 128px }
   .catalog-controls { margin-top: 8px }
-  .catalog-empty { padding-block: 24px }
+  .catalog-why { text-wrap: balance }
+  /* Keep the dates and counts. Memory settings cannot change a missing release or search match. */
+  .catalog-body:has(.catalog-empty) .catalog-summary.dated > :not(:first-child),
+  .catalog-body:has([data-index="find-terms"]) .catalog-summary > :is(label,span + span) { display: none }
+  .catalog-empty { padding-block: 16px }
+  .catalog-empty h2 { font-size: 16px }
+  .catalog-empty p { font-size: 14px; margin: 8px 0 16px }
   .capacity { display: flex; gap: 8px; align-items: center }
   .capacity svg { margin: 0 }
   .catalog-row { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) 16px; gap: 4px 8px; min-height: 80px }

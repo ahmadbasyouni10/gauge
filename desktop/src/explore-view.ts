@@ -5,7 +5,8 @@ import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, tests } from './prediction.js'
-import { age, appStatus, day, days, eligible, hasFocused, list, pairs, purpose, purposes, sections, separateWriting, skipped, status, toolList, trend, trialFor, views,
+import { age, appStatus, day, days, eligible, hasFocused, hasWeek, list, olderWeek, pairs, purpose, purposes, releaseWindow,
+  sections, separateWriting, skipped, status, toolList, trend, trialFor, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -13,13 +14,18 @@ const about = {
   runtime: 'A runtime loads the model and writes the reply. Gauge uses llama.cpp for its tests.',
   benchmark: 'See which questions each benchmark asks. Published scores don’t grade your file.',
 }
-function why(data: Index, f: Filters) {
+const currentTrends = 'Choose “Find on Hugging Face” to check what’s trending now.'
+
+function why(data: Index, f: Filters): string | [string,string] {
   if (f.section === 'rigs') return ''
   const models = f.section === 'models'
   if (f.view === 'hot') {
     const {through,since} = data.trends
-    const what = models ? 'Hugging Face likes per model' : 'GitHub stars per project'
-    return since && through ? `Gain in ${what} · ${day(since)} to ${day(through)} UTC.` : `Gain in ${what} over seven days.`
+    const what = models ? 'Hugging Face likes' : 'GitHub stars'
+    if (!since || !through || !hasWeek(data.trends)) return `Hot compares ${what} seven days apart.`
+    const past = olderWeek(through)
+    const period = `${past?'Historical week · ':''}Gains in ${what} · ${day(since)} to ${day(through)} UTC.`
+    return past && models ? [period,currentTrends] : period
   }
   if (f.section !== 'models') return about[f.section]
   const {level} = data.choices
@@ -48,7 +54,12 @@ function why(data: Index, f: Filters) {
         (separate ? ' Some speeds and answers come from separate tests.' : '') +
         (unchecked ? ' Graphics driver versions weren’t available.' : '')
     }
-    case 'new': return `Original models released in the 90 days through ${day(data.families.asOf)}. One file per model.`
+    case 'new': {
+      const {from,reviewed,today} = releaseWindow(data)
+      const period = `Original releases in the last 90 days (${day(from)} to ${day(today)} UTC).`
+      if (reviewed >= today+days) return [period,`The review date, ${day(reviewed)}, is in the future. Check your clock.`]
+      return reviewed < today ? [period,`Reviewed only through ${day(reviewed)}.`] : period
+    }
     case 'all': return data.rows.some(r=>r.setup.installed) ?
       'Files on this computer come first. Compare memory estimates and test results.' :
       'Compare memory estimates and downloads at this conversation length.'
@@ -179,17 +190,33 @@ function empty(data: Index, f: Filters) {
   const none = (title: string, message: string, label = showAll, action = 'all') =>
     `<div class="catalog-empty"><h2>${esc(title)}</h2><p>${esc(message)}</p>
       <button class="secondary" data-index="${action}">${label}</button></div>`
-  if (f.search.trim()) return none('No matches in this list', f.section === 'models'
-    ? 'Try part of a model name or a file type like Q4_K_M.' : 'Try part of the name or repository.', 'Clear search','clear')
-  if (f.view === 'hot') {
-    const {through,since} = data.trends
-    if (!since) return none('Waiting for two readings', through
-      ? `The latest snapshot is from ${day(through)}. Gauge needs a reading from exactly seven days earlier.`
-      : 'There are no saved snapshots yet. An index update checks for real counts from seven days apart.',
-      'Check the index','about')
-    return none('No recorded gains','No listed project has a confirmed increase between these two readings.')
+  if (f.search.trim()) {
+    if (f.section !== 'models') return none('No matches in this list','Try part of the name or repository.','Clear search','clear')
+    if (f.view !== 'all' && list(data,{...f,view:'all'}).length)
+      return none('No matches in this list','Switch to All files to see matches for this search.','Clear search','clear')
+    return `<div class="catalog-empty"><h2>No matches in this list</h2>
+      <p>Try a file type like Q4_K_M. Your search stays here until you send it.</p>
+      <div class="actions">
+        <button class="secondary" data-index="find-terms" aria-haspopup="dialog">Review Hugging Face search</button>
+        <button class="link" data-index="clear">Clear search</button>
+      </div></div>`
   }
-  if (f.view === 'new') return none('No recent releases','There are no new models with a confirmed release date in this period.')
+  if (f.view === 'hot') {
+    const {through} = data.trends
+    const hint = f.section === 'models' ? ' '+currentTrends : ''
+    if (through && age(through)<0) return none('Check your clock',`The latest reading is dated ${day(through)} UTC, in the future.`)
+    if (!through) return none('Waiting for two readings','Gauge has no saved counts yet.'+hint)
+    if (!hasWeek(data.trends)) return none('Missing the earlier reading',
+      `Gauge has counts for ${day(through)} UTC. It needs a reading from exactly seven days earlier.`+hint)
+    return none('No recorded gains','No listed project has a confirmed increase between these two readings.'+
+      (olderWeek(through) ? '' : hint))
+  }
+  if (f.view === 'new') {
+    const {from,reviewed} = releaseWindow(data)
+    return reviewed < from
+      ? none('No reviews in this period','Choose “Find on Hugging Face” to look for newer files.')
+      : none('No recent releases','No indexed model has a confirmed release date in this period.')
+  }
   if (f.job === 'code') return none('No match for repairs','Open the coding comparison to check failures, driver changes and memory limits.','Compare coding tools','comparison')
   const {level} = data.choices
   const {check} = purpose(level)
@@ -237,7 +264,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const measured = data.rows.filter(r=>r.setup.last||r.answer||r.focused).length
   const fits = data.rows.filter(r=>!r.setup.blocked).length
   const date = f.section==='rigs' ? data.rigs.asOf : models ? data.catalogDate : data.directory.asOf
-  const stamp = age(date)>30*days ? 'Older index' : 'Index'
+  const stamp = age(date)<0 ? 'Future index' : age(date)>30*days ? 'Older index' : 'Index'
   const label = 'Search '+sections[f.section].toLowerCase()
   const select = `<select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || (task && data.coding)).map(([key,v])=>
@@ -261,10 +288,11 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>`
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
-  const explanation = why(data,f)
+  const reason = why(data,f)
+  const [explanation,detail] = typeof reason === 'string' ? [reason] : reason
   return `${filters}
         ${models ? `<button class="link find-model" data-index="find" aria-haspopup="dialog">Find on Hugging Face ${icon('next')}</button>` : ''}
-        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?'Search index':'Search'}" value="${esc(f.search)}"></label>
+        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?'Search index':'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
       </div>
       <div class="catalog-controls">
         <div class="catalog-tabs" role="group" aria-label="Show">
@@ -272,10 +300,10 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
         </div>
         ${models ? select : ''}
       </div>
-      ${explanation ? `<p class="catalog-why">${esc(explanation)}</p>` : ''}
+      ${explanation ? `<p class="catalog-why">${esc(explanation)}${detail?`<span class="note">${esc(detail)}</span>`:''}</p>` : ''}
       ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
-        models ? `<div class="catalog-summary"><span>${number(data.rows.length)} indexed · ${fits} estimated fits · ${measured} measured</span>
+        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${number(data.rows.length)} indexed · ${fits} estimated fits · ${measured} measured</span>
         ${explanation ? budgetNote(data) : ''}
         <label>Conversation length <select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
           `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select></label></div>`:''}

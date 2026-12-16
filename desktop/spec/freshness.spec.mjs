@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { open } from './browser.mjs'
+import { indexFixture } from './catalog-fixture.mjs'
+import { browser } from './suite.mjs'
+
+// 15 June UTC is still the 14th in the browser’s New York time zone.
+const june = '2027-06-15T00:05:00Z'
+const source = (index,id) => index.rows.find(r=>r.setup.model.id===id).setup.model.source
+
+async function visit(t,index,now=june) {
+  const ui = await open(browser,{index})
+  t.after(ui.close)
+  const {page,action} = ui
+  await page.clock.setFixedTime(new Date(now))
+  await action('explore').press('Enter')
+  await page.locator('.catalog').waitFor()
+  const view = id => page.locator(`[data-index="view"][data-id="${id}"]`).press('Enter')
+  const ids = () => page.locator('.catalog-row').evaluateAll(rows=>rows.map(row=>row.dataset.id))
+  const why = () => page.locator('.catalog-why').innerText()
+  const empty = () => page.locator('.catalog-empty').innerText()
+  const offline = async () => assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>
+    ['discover','reserve_refresh','open_source','start'].includes(c.name) || c.name==='browse' && c.args.refreshId)),[])
+  return {...ui,view,ids,why,empty,offline}
+}
+
+function releases(reviewed,dates) {
+  const index = indexFixture()
+  index.families.asOf = reviewed
+  for (const family of index.families.families) family.released = null
+  for (const [id,date] of Object.entries(dates))
+    index.families.families.find(f=>f.source===source(index,id)).released = date
+  return index
+}
+
+test('a June check of unchanged December notes cannot make a December release new again',async t=>{
+  const index = releases('2026-12-15T12:00:00Z',{'q4-35':'2026-12-04T00:00:00Z'})
+  index.catalogDate = index.families.asOf
+  index.cache.checkedAt = Date.parse(june)
+  const {page,capture,view,ids,why,empty,offline} = await visit(t,index)
+  await view('new')
+  assert.deepEqual(await ids(),[])
+  assert.match(await why(),/90 days.*18 Mar 2027 to 15 Jun 2027 UTC.*15 Dec 2026/s)
+  assert.match(await empty(),/No reviews in this period/)
+  await capture('dormant-new-fixture')
+  await page.setViewportSize({width:320,height:640})
+  assert(await page.locator('[data-index="all"]').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  await capture('dormant-new-narrow-fixture')
+  await page.locator('[data-index="all"]').press('Enter')
+  assert((await ids()).includes('q4-35'))
+  assert(await page.getByLabel('Conversation length').isVisible())
+  await offline()
+})
+
+test('New includes the first UTC day and stops at the review even with a newer file index',async t=>{
+  const index = releases('2027-06-10T12:00:00Z',{
+    'q35-2':'2027-03-17T23:59:59Z','q35-4':'2027-03-18T00:00:00Z',
+    'q35-9':'2027-06-10T12:00:00Z','q4-35':'2027-06-10T12:00:01Z',
+  })
+  index.catalogDate = june
+  const {view,ids,why,capture} = await visit(t,index)
+  await view('new')
+  assert.deepEqual(await ids(),['q35-9','q35-4'])
+  assert.match(await why(),/Reviewed only through 10 Jun 2027/)
+  await capture('partial-new-fixture')
+})
+
+test('a future review never admits a future release or ranks a future week',async t=>{
+  const index = releases('2027-06-16T12:00:00Z',{'q35-2':june,'q35-9':'2027-06-15T00:05:01Z'})
+  index.catalogDate = index.families.asOf
+  index.trends = {captures:2,since:'2027-06-09',through:'2027-06-16',
+    likes:{[source(index,'q35-9')]:{from:0,to:3}},stars:{}}
+  const {page,view,ids,why,empty,capture} = await visit(t,index)
+  await page.setViewportSize({width:320,height:700})
+  await view('new')
+  assert.deepEqual(await ids(),['q35-2'])
+  assert.match(await why(),/16 Jun 2027.*future.*clock/)
+  assert.match(await page.locator('.index-date').innerText(),/Future index/)
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await capture('future-new-narrow-fixture')
+  await view('hot')
+  assert.deepEqual(await ids(),[])
+  assert.match(await empty(),/16 Jun 2027 UTC.*future/)
+})
+
+test('saved gains keep their week and source even after a successful later fetch',async t=>{
+  const index = indexFixture()
+  index.trends = {captures:2,since:'2026-11-30',through:'2026-12-07',
+    likes:{[source(index,'q35-9')]:{from:15,to:19}},stars:{'Aider-AI/aider':{from:0,to:1}}}
+  index.cache = {checkedAt:Date.parse(june),revision:null,activityCurrent:true}
+  const {page,view,ids,why,capture,offline} = await visit(t,index)
+  await view('hot')
+  assert.deepEqual(await ids(),['q35-9'])
+  assert.match(await why(),/Historical week.*Hugging Face likes.*30 Nov 2026 to 7 Dec 2026 UTC.*trending/s)
+  assert.match(await page.locator('.reading').innerText(),/\+4/)
+  assert.equal(await page.locator('[data-index="find"]').count(),1)
+  await capture('dormant-hot-fixture')
+  await page.locator('[data-index="section"][data-id="harness"]').press('Enter')
+  await view('hot')
+  assert.deepEqual(await ids(),['aider'])
+  assert.match(await why(),/Historical week.*GitHub stars.*7 Dec 2026 UTC/)
+  assert.doesNotMatch(await why(),/Hugging Face/)
+  await offline()
+})
+
+test('the last complete week becomes historical at the second UTC midnight',async t=>{
+  const index = indexFixture()
+  index.trends = {captures:2,since:'2027-06-07',through:'2027-06-14',
+    likes:{[source(index,'q35-4')]:{from:8,to:9}},stars:{}}
+  const {page,view,ids,why} = await visit(t,index,'2027-06-15T23:59:59Z')
+  await view('hot')
+  assert.match(await why(),/7 Jun 2027 to 14 Jun 2027 UTC/)
+  assert.doesNotMatch(await why(),/Historical week/)
+  assert.deepEqual(await ids(),['q35-4'])
+  await page.clock.setFixedTime(new Date('2027-06-16T00:00:00Z'))
+  await view('hot')
+  assert.match(await why(),/Historical week.*7 Jun 2027 to 14 Jun 2027 UTC/)
+  assert.deepEqual(await ids(),['q35-4'])
+})
+
+test('a missing weekly comparison points to trending without sending search terms',async t=>{
+  const index = indexFixture()
+  const {page,view,empty,capture,offline} = await visit(t,index)
+  await view('hot')
+  await page.setViewportSize({width:320,height:640})
+  assert.match(await empty(),/no saved counts.*Find on Hugging Face.*trending/s)
+  assert(await page.locator('[data-index="all"]').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  await capture('missing-hot-narrow-fixture')
+  const search = page.getByRole('searchbox')
+  const review = page.locator('[data-index="find-terms"]')
+  await search.fill('Qwen')
+  assert.equal(await review.count(),0)
+  assert.match(await empty(),/All files/)
+  await search.fill('private <em>words</em>')
+  assert.equal(await page.locator('.catalog-empty em').count(),0)
+  assert.equal(await review.getAttribute('aria-haspopup'),'dialog')
+  assert.equal(await page.locator('[data-index="find"]').count(),1)
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  assert(await review.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  await capture('local-miss-narrow-fixture')
+  await page.locator('[data-index="clear"]').press('Enter')
+  assert.equal(await search.inputValue(),'')
+  assert.equal(await review.count(),0)
+  await offline()
+})

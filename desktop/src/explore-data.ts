@@ -71,12 +71,31 @@ export interface Filters {
   search: string
 }
 
-export function day(value: string): string {
+export function day(value: string | number): string {
   return new Date(value).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'})
 }
 
 export const age = (value: string, reference = Date.now()) => reference - Date.parse(value)
 export const days = 86_400_000
+const utcDay = (time: number) => Math.floor(time/days)*days
+
+// Count today as one of 90 UTC dates. A later download of the same index
+// cannot extend either the review date or the life of a release.
+export function releaseWindow(index: Index, now = Date.now()) {
+  const reviewed = Date.parse(index.families.asOf)
+  const today = utcDay(now)
+  return {from:today-89*days, through:Math.min(now,reviewed), reviewed, today}
+}
+
+// A daily snapshot may still be due today. Keep yesterday’s week usable
+// without calling anything older current, even if it was downloaded today.
+export function olderWeek(through: string | null) {
+  return !!through && Date.parse(through) < utcDay(Date.now())-days
+}
+
+export function hasWeek({since,through}: Index['trends']) {
+  return !!since && !!through && age(since,Date.parse(through)) === 7*days && age(through) >= 0
+}
 
 export function trend(change?: Change) {
   return change ? change.to - change.from : 0
@@ -217,17 +236,18 @@ export function eligible(index: Index, row: Entry, job: string, top: boolean) {
 
 export function list(index: Index, filters: Filters) {
   const {view,job,search} = filters
+  if (view === 'hot' && !hasWeek(index.trends)) return []
   const source = (r: Entry) => r.setup.model.source
   const releases = new Map(index.families.families.map(f => [f.source, f.released]))
   const rowDate = (r: Entry) => Date.parse(releases.get(source(r)) || '')
   const increase = (r: Entry) => trend(index.trends.likes[source(r)])
-  const newest = Date.parse(index.families.asOf)
+  const {from,through} = releaseWindow(index)
   const rows = index.rows.filter(r => {
     const m = r.setup.model
     if (!contains([m.title,m.source,m.repo,m.quant,m.architecture],search)) return false
     switch (view) {
       case 'all': return true
-      case 'new': return rowDate(r) <= newest && newest - rowDate(r) < 90 * days
+      case 'new': return rowDate(r) >= from && rowDate(r) <= through
       case 'hot': return increase(r) > 0
       default: return eligible(index,r,job,view === 'top')
     }
@@ -269,6 +289,7 @@ export function contains(values: string[], search: string) {
 }
 
 export function toolList(index: Index, {section, search, view}: Filters) {
+  if (view === 'hot' && !hasWeek(index.trends)) return []
   const change = (t: Tool) => trend(index.trends.stars[t.repo || ''])
   const tools = index.directory.tools.filter(t =>
     (t.kind === section || (section === 'harness' && t.kind === 'bundle')) &&
