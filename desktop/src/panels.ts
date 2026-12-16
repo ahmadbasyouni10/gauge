@@ -75,7 +75,7 @@ export function details(h: Home) {
     ])}
     <h3>${tests[h.choices.level].title} test</h3><p>${esc(duration.short)}${transfer ? ' after the download' : ''}</p>
     ${isChat(h.choices.level) ? '' : `<p>${tests[h.choices.level].detail}</p>`}
-    <details><summary>How we estimated this</summary><p>${esc(duration.basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
+    <details><summary id="setup-estimate">How we estimated this</summary><p>${esc(duration.basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
     <h3>Memory and disk space</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
@@ -87,7 +87,7 @@ export function details(h: Home) {
     ${s.resumableBytes && !s.blocked ? `<p>${size(s.resumableBytes)} of model data is already on disk. Gauge tries to resume. The server may still send the whole file.</p>` : ''}
     ${s.localCopyBytes ? '<p>The loader needs the parts together under different names. Gauge copies them from your cache for each session and clears the copy when it stops.</p>' : ''}
     ${observed ? `<p>${esc(observed)}</p>` : ''}
-    ${s.bundledCpu && s.runtimeId ? `<details><summary>CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
+    ${s.bundledCpu && s.runtimeId ? `<details><summary id="setup-runtime">CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
     ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
       <p id="xray-note">Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
@@ -99,7 +99,7 @@ export function details(h: Home) {
     <p>${transfer ? 'Testing downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
     ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license],
       h.publisherCheckedAt ? ['Publisher checked',publisherTime(h.publisherCheckedAt)] : ['File index dated',publisherTime(h.catalogDate)]])}
-    <details><summary>File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
+    <details><summary id="setup-files">File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
 }
 
 export function record(r: Run, comparison?: Home, canReview = false, onHome = false) {

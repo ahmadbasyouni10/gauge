@@ -190,6 +190,32 @@ function pendingChoice() {
 type FolderUpdate = {button: HTMLButtonElement, feedback: string}
 let folderTurn = -1
 
+// The new quote can insert an X-ray action or change the download explanation.
+// Keep the reader's control at the same height, using only the new sheet's data.
+function rememberSetup() {
+  const previous = detailOffer?.setup
+  const opened = [...sheet.querySelectorAll('details[open] summary[id]')].map(el=>el.id)
+  const focus = sheet.querySelector<HTMLElement>(':focus:not(:disabled)')
+  const {action,id} = focus?.dataset ?? {}
+  const selector = focus?.id ? '#'+focus.id : action ?
+    `[data-action="${action}"]` + (id ? `[data-id="${CSS.escape(id)}"]` : '') : ''
+  const offset = focus?.getBoundingClientRect().top
+  const scroll = sheet.scrollTop
+  return (h: Home) => {
+    if (previous && matchesFile(fileKey(previous.model),h.setup.model)) {
+      for (const id of opened) {
+        const details = sheet.querySelector('#'+id)?.closest('details')
+        if (details) details.open = true
+      }
+    }
+    const target = selector && sheet.querySelector<HTMLElement>(selector)
+    if (!target || offset===undefined) return sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+    target.focus({preventScroll:true})
+    sheet.scrollTop = scroll
+    sheet.scrollTop += target.getBoundingClientRect().top - offset
+  }
+}
+
 function pauseOffer() {
   root.setAttribute('aria-busy', 'true')
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')]
@@ -217,8 +243,8 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
   try {
     const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)
     if (epoch !== turn) return
-    const reopen = folder && sheet.open && sheet.contains(folder.button)
-    if (reopen) sheet.close()
+    const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup()
+    if (restoreSetup) sheet.close()
     if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,'retry',true))
     if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
     if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
@@ -263,12 +289,12 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
       restoreOfferFocus(focus,restoreFocus)
     }
     if (restoreFocus || reviewed) announceOffer(h)
-    if (folder && reopen) {
+    if (folder && restoreSetup) {
       showDetails(h)
       const {model,modelBytes} = h.setup
       const outcome = modelBytes ? `${model.title} · ${model.quant} still needs a download.` : 'Gauge rechecked the fit on Home.'
       sheet.querySelector<HTMLElement>('.folder-status')!.textContent = folder.feedback + ' ' + outcome
-      sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+      restoreSetup(h)
     }
   } catch (e) {
     if (turn === epoch) {
@@ -1022,6 +1048,13 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   if (!sheet.open || !sheet.contains(button) || button.disabled) return
   const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
+  // The scan result can add or remove lines above the file identifiers.
+  const notify = (message: string) => {
+    const reader = status.parentElement?.querySelector('#setup-files:focus')
+    const top = reader?.getBoundingClientRect().top
+    status.textContent = message
+    if (reader && top!==undefined) sheet.scrollTop += reader.getBoundingClientRect().top - top
+  }
   // The native picker can finish scanning after Setup details is dismissed.
   // Keep the old price withdrawn until cancellation or a fresh quote.
   const paused = source === 'models' ? pauseOffer() : undefined
@@ -1034,20 +1067,17 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   status.textContent = source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…'
   try {
     const response = await api.folder(source, home)
-    if (!response) { status.textContent = ''; return }
+    if (!response) return notify('')
     const {added, duplicates, skipped} = response
     if (source === 'models') {
       if (turn !== epoch || view !== 'home') return
-      if (!added) {
-        status.textContent = 'No complete file matches. Choose the folder that contains the GGUF files.'
-        return
-      }
+      if (!added) return notify('No complete file matches. Choose the folder that contains the GGUF files.')
       const found = `Found ${added} matching file set${added === 1 ? '' : 's'}.`
-      status.textContent = 'Checking the setup with this folder…'
+      notify('Checking the setup with this folder…')
       return await refresh('[data-action="setup"]', undefined, {button,feedback:found})
     }
     const feedback = reportSummary(added,duplicates,skipped)
-    if (!added && !duplicates) { status.textContent = feedback; return }
+    if (!added && !duplicates) return notify(feedback)
     if (!home || turn !== epoch) return
     // The import is committed. Read its page independently of the recommendation,
     // including when another import has already saved these measurements.
@@ -1084,14 +1114,16 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       explorer?.historyChanged(home.history,trigger ?? button)
     }
   } catch (e) {
-    status.textContent = String(e)
+    notify(String(e))
   } finally {
     button.disabled = false
     if (paused && turn === epoch) {
       root.removeAttribute('aria-busy')
       for (const el of paused) el.disabled = false
-      if (sheet.open && sheet.contains(button)) button.focus()
-      else if (document.activeElement === document.body) restoreOfferFocus('[data-action="setup"]','')
+      if (document.activeElement === document.body) {
+        if (sheet.open && sheet.contains(button)) button.focus()
+        else if (!sheet.open) restoreOfferFocus('[data-action="setup"]','')
+      }
     }
   }
 }
