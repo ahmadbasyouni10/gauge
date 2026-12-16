@@ -441,6 +441,37 @@ pub(super) fn confirmation(model: &Variant) -> String {
     format!("{:x}", hash.finalize())
 }
 
+// A confirmed path can also have been excluded for a broken split or an
+// ambiguous local name. Only a complete single file with a second name for
+// the very same bytes can still establish a layout for another precision.
+fn identical_alias(model: &Variant, groups: &[HubFile]) -> bool {
+    let [pin] = &model.files[..] else {
+        return false;
+    };
+    let mut original = false;
+    let mut alias = false;
+    for group in groups {
+        for part in &group.files {
+            let same_name = part.name.eq_ignore_ascii_case(&pin.name);
+            if !same_name && part.sha256 != pin.sha256 {
+                continue;
+            }
+            if group.files.len() != 1 || part.sha256 != pin.sha256 || part.bytes != pin.bytes {
+                return false;
+            }
+            if same_name {
+                if part.source != pin.source || group.quant != model.quant {
+                    return false;
+                }
+                original = true;
+            } else {
+                alias = true;
+            }
+        }
+    }
+    original && alias
+}
+
 #[cfg(test)]
 fn parse(repo: &str, body: &str) -> Result<HubFiles> {
     Ok(observe(repo, body, &[])?.0)
@@ -450,7 +481,7 @@ pub(super) fn observe(
     repo: &str,
     body: &str,
     models: &[Variant],
-) -> Result<(HubFiles, Vec<String>)> {
+) -> Result<(HubFiles, Vec<String>, bool)> {
     ensure!(
         body.len() <= 2 * 1024 * 1024,
         "Model metadata exceeded the size limit."
@@ -528,6 +559,8 @@ pub(super) fn observe(
     let unmatched_splits = (!unmatched_quants.is_empty()).then_some(unmatched_quants.len() as u16);
     unmatched_quants.dedup();
     let duplicates = ambiguous(&files);
+    let aliased =
+        matches!(&matched[..], [m] if m.revision == data.sha && identical_alias(m, &files));
     let files: Vec<_> = files
         .into_iter()
         .enumerate()
@@ -558,7 +591,7 @@ pub(super) fn observe(
         unmatched_quants,
     };
     result.validate()?;
-    Ok((result, matched))
+    Ok((result, matched, aliased))
 }
 
 #[cfg(test)]

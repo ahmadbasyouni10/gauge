@@ -38,11 +38,17 @@ impl Cache {
         Ok(cache)
     }
 
-    pub fn files(&self) -> impl Iterator<Item = (i64, &super::HubFiles)> {
-        self.records.iter().filter_map(|r| match &r.data {
-            Data::Files(v) => Some((r.checked_at, v)),
-            _ => None,
-        })
+    pub fn files(self, catalog: &Catalog) -> Vec<(i64, super::HubFiles)> {
+        self.records
+            .into_iter()
+            .filter_map(|r| {
+                let restored = choices::with_anchor(&r, catalog);
+                match r.data {
+                    Data::Files(v) => Some((r.checked_at, restored.unwrap_or(v))),
+                    _ => None,
+                }
+            })
+            .collect()
     }
 
     pub fn take(&mut self, query: &Query, target: &str) -> Option<Record> {
@@ -93,10 +99,14 @@ impl Cache {
                 item.follows(old, catalog)?;
             }
         }
+        let restored = choices::with_anchor(item, catalog);
+        let new = restored.as_ref().unwrap_or(new);
         for (_, model) in verified(db, catalog)? {
             if model.repo == new.repo && model.revision == new.revision {
                 ensure!(
-                    new.files.iter().any(|file| choices::same(file, &model)),
+                    choices::candidates(new, catalog)
+                        .flatten()
+                        .any(|m| choices::same_choice(&m, &model)),
                     "This listing conflicts with a file you verified at the same revision. The saved copy is unchanged."
                 );
             }

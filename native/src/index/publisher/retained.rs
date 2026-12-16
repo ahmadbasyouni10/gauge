@@ -68,19 +68,18 @@ pub(crate) fn remember(db: &History, model: &Variant, cancel: &AtomicBool) -> Re
     let catalog = db.catalog()?;
     if verified(db, &catalog)?
         .iter()
-        .any(|(_, v)| v.id == model.id && v.identity() == model.identity())
+        .any(|(_, v)| choices::same_choice(v, model))
     {
         return Ok(());
     }
     let cache = Cache::read(db)?;
     let (checked_at, mut files) = cache
-        .files()
-        .find_map(|(at, files)| {
-            let candidate = choices::candidates(files, &catalog)
+        .files(&catalog)
+        .into_iter()
+        .find(|(_, files)| {
+            choices::candidates(files, &catalog)
                 .flatten()
-                .find(|m| m.id == model.id)?;
-            (candidate.identity() == model.identity() && candidate.quant == model.quant)
-                .then(|| (at, files.clone()))
+                .any(|m| choices::same_choice(&m, model))
         })
         .context("The file listing changed. Check this file on Hugging Face again.")?;
     let anchor = choices::anchor(&files, &catalog).context("The reviewed layout changed.")?;
@@ -89,6 +88,7 @@ pub(crate) fn remember(db: &History, model: &Variant, cancel: &AtomicBool) -> Re
         .retain(|f| choices::same(f, anchor) || choices::same(f, model));
     let item = Record {
         confirmed: Vec::new(),
+        aliased: false,
         pinned: true,
         checked_at,
         data: Data::Files(files),

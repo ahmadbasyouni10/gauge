@@ -2,6 +2,7 @@ use super::*;
 use gauge_acquire::PublisherLimited;
 use serde_json::{Value, json};
 
+mod precision;
 mod recent;
 
 fn trial(query: &Query, db: &History, payload: Value) -> Result<Report> {

@@ -143,6 +143,7 @@ impl Query {
     ) -> Result<Record> {
         let until = now + Duration::minutes(10);
         let mut confirmed = Vec::new();
+        let mut aliased = false;
         let data = match self {
             Self::Trending | Self::Recent | Self::Search { .. } => {
                 let recent = matches!(self, Self::Recent);
@@ -158,7 +159,7 @@ impl Query {
                 Data::Projects(hits)
             }
             Self::Files { .. } | Self::Revision { .. } => {
-                let (listing, extra) = hub::observe(target, body, &catalog.models)?;
+                let (listing, extra, identical) = hub::observe(target, body, &catalog.models)?;
                 if let Self::Revision { revision, .. } = self {
                     ensure!(
                         listing.revision == *revision,
@@ -166,12 +167,14 @@ impl Query {
                     );
                 }
                 confirmed = extra;
+                aliased = identical;
                 Data::Files(listing)
             }
             Self::Release { .. } => Data::Release(projects::release(target, body, until)?),
         };
         let result = Record {
             confirmed,
+            aliased,
             pinned: matches!(self, Self::Revision { .. }),
             data,
             checked_at: (now.unix_timestamp_nanos() / 1_000_000) as i64,
@@ -202,6 +205,10 @@ enum Data {
 struct Record {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     confirmed: Vec<String>,
+    // Older confirmations prove the reviewed paths, but not why the
+    // corresponding group was excluded. Keep those display-only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    aliased: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
     checked_at: i64,
@@ -227,6 +234,7 @@ impl Record {
             Data::Files(list) => {
                 list.validate().is_ok()
                     && date(&list.updated).is_ok_and(|d| d <= until)
+                    && (!self.aliased || self.confirmed.len() == 1)
                     && list.files.len() + self.confirmed.len() <= 128
                     && self.confirmed.iter().all(|id| {
                         id.len() < 128 * 65 && id.split('.').all(|h| crate::catalog::digest(h, 64))
@@ -276,10 +284,8 @@ impl Record {
                 };
                 ensure!(
                     serde_json::to_value(&new.files)? == serde_json::to_value(&prior.files)?
-                        && old
-                            .confirmed
-                            .iter()
-                            .all(|v| !retained(v) || self.confirmed.contains(v)),
+                        && old.confirmed.iter().all(|v| !retained(v)
+                            || (self.confirmed.contains(v) && (!old.aliased || self.aliased))),
                     "The file list changed at the same revision. Check the publisher’s page."
                 );
                 for (old, current) in [
@@ -313,6 +319,11 @@ pub struct Report {
 
 impl Report {
     fn build(mut record: Record, catalog: &Catalog) -> Self {
+        if let Some(list) = choices::with_anchor(&record, catalog) {
+            record.data = Data::Files(list);
+            record.confirmed.clear();
+        }
+        record.aliased = false;
         let choices = match &mut record.data {
             Data::Files(v) => {
                 let mut choices = choices::list(v, catalog);
