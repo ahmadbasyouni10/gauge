@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-c4whIsiJRO/D0mG7uR/RJK0OAT6mZsGF6EPPa6Ab4hk='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bbo+SfSiP9sgOfUAHO4j0cKMb58O9+wWRAM14930Opo='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -2584,7 +2584,7 @@ const book = {
             "text": "Opening a saved list needs no connection. A search query and its results are never saved. A repository you open and its validated file list can be saved.",
             "snippet": {
               "file": "native/src/index/publisher.rs",
-              "line": 531,
+              "line": 581,
               "code": "    if matches!(query, Query::Search { .. }) {\n        return Ok(Report::build(record, &reviewed.catalog));\n    }\n    if let Some(previous) = cache.saved(db, query, target)? {\n        record.follows(&previous, &reviewed.catalog)?;\n        if let (Data::Files(old), Data::Files(new)) = (&previous.data, &record.data)\n            && old.revision == new.revision\n        {\n            // The file list was rechecked. The original config was not."
             }
           },
@@ -2592,7 +2592,7 @@ const book = {
             "text": "The publisher cache reserves separate spaces for up to 32 review listings and 16 latest listings. They share a two MiB limit with tool releases and Trending. The first files dropped under pressure are the oldest unpinned listings. Verified files and their test history live separately.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 140,
+              "line": 159,
               "code": "    fn insert(&mut self, item: Record) {\n        let max = match item.data {\n            Data::Files(_) if item.pinned => PINS,\n            Data::Files(_) => HEADS,\n            Data::Release(_) => RELEASES,\n            Data::Projects(_) => 1,\n        };"
             }
           },
@@ -2608,16 +2608,16 @@ const book = {
             "text": "A publisher might leave a file out of a partial reply. More complete data at the same commit may add it later, even if it sorts first. Every old file still needs the same ordered parts and hashes. If two files now claim one precision, Gauge can withdraw that choice.",
             "snippet": {
               "file": "native/src/index/hub.rs",
-              "line": 448,
-              "code": "    pub(super) fn preserves_groups(&self, prior: &Self) -> bool {\n        let ambiguous = self.ambiguous_quants();\n        prior.files.iter().all(|old| {\n            (!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))\n                && self.contains_group(old)\n        })\n    }\n\n    pub(super) fn contains_group(&self, old: &HubFile) -> bool {\n        self.files.iter().any(|new| {\n            new.quant == old.quant\n                && same_tail(&new.files, &old.files)\n                && new\n                    .files\n                    .iter()\n                    .zip(&old.files)\n                    .all(|(a, b)| a.source == b.source && a.name == b.name)"
+              "line": 483,
+              "code": "    pub(super) fn preserves_groups(&self, prior: &Self) -> bool {\n        if prior.license_name.is_some() && self.license_name != prior.license_name {\n            return false;\n        }\n        let ambiguous = self.ambiguous_quants();\n        prior\n            .conflicts\n            .iter()\n            .all(|id| self.conflicts.binary_search(id).is_ok())\n            && prior.files.iter().all(|old| {\n                self.hides_group(old)\n                    || ((!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))\n                        && self.contains_group(old))\n            })\n    }\n\n    pub(super) fn hides_group(&self, old: &HubFile) -> bool {"
             }
           },
           {
             "text": "Older revisions and contradictory metadata cannot replace good results. A refusal from a provider gives Gauge a time to try again. The waiting period survives a restart.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 198,
-              "code": "        let seconds = until.saturating_sub(now().unix_timestamp());\n        if (1..=86_400).contains(&seconds) {\n            let limit = PublisherLimited {\n                retry_seconds: seconds as u32,\n            };\n            bail!(limit.message(name));\n        }\n        let result = get();\n        if let Err(error) = &result\n            && let Some(limit) = error.downcast_ref::\u003cPublisherLimited>()\n            && !cancel.load(Ordering::Acquire)\n        {\n            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);\n            write(db, KEY, &self.payload(BUDGET)?, cancel, None)?;\n        }\n        result"
+              "line": 217,
+              "code": "        let seconds = until.saturating_sub(now().unix_timestamp());\n        if (1..=86_400).contains(&seconds) {\n            let limit = PublisherLimited {\n                retry_seconds: seconds as u32,\n            };\n            bail!(limit.message(name));\n        }\n        let result = get();\n        if let Err(error) = &result\n            && let Some(limit) = error.downcast_ref::\u003cPublisherLimited>()\n            && !cancel.load(Ordering::Acquire)\n        {\n            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);\n            write(\n                db,\n                KEY,"
             }
           }
         ]
@@ -2629,7 +2629,7 @@ const book = {
       "what": "One repository can contain dozens of sizes, image adapters and incomplete files. A file can even appear under two names. Each complete set needs the correct names, byte counts and SHA-256 fingerprints.",
       "snippet": {
         "file": "native/src/index/hub.rs",
-        "line": 547,
+        "line": 632,
         "code": "fn confirmed\u003c'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec\u003c&'a Variant> {\n    let mut names = HashMap::new();\n    for blob in blobs {\n        names\n            .entry(blob.rfilename.as_str())\n            .and_modify(|v| *v = None)\n            .or_insert(Some(blob));\n    }\n    models\n        .iter()\n        .filter(|m| {\n            m.repo == repo\n                && !draft_parts(&m.files)\n                && m.files.iter().all(\n                    |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),\n                )\n        })"
       },
       "note": "The reviewed Qwen4 file uses a separately named lookup table. Gauge can match that exact pair. It cannot guess which table goes with an unfamiliar file.",
@@ -2638,18 +2638,34 @@ const book = {
         "label": "What if two sources disagree?",
         "sections": [
           {
-            "text": "Try bartowski/Qwen2.5-1.5B-Instruct-GGUF. If you choose Estimate memory, Gauge compares the parameter count in the GGUF listing with the original weights. A mismatch stops the second request. A match lets it read config.json at the original model’s exact commit.",
+            "text": "Try bartowski/Qwen2.5-1.5B-Instruct-GGUF. Estimate memory compares the parameter count in the GGUF listing with the original weights. A match lets Gauge read config.json at the original model’s exact commit. The one exception below also needs that configuration.",
             "snippet": {
               "file": "native/src/index/publisher/estimate.rs",
-              "line": 144,
-              "code": "    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;\n    ensure!(\n        original.id == *source\n            && digest(&original.sha, 40)\n            && !original.private\n            && !original.disabled\n            && !original.gated\n            && original.pipeline_tag == \"text-generation\"\n            && original.safetensors.total == size.parameters,\n        UNSUPPORTED\n    );\n    let config = request(Listing::HubConfig(source, &original.sha))?;\n    let bytes = shape::cache_bytes(&config, &arch, size.parameters, size.context_limit)"
+              "line": 231,
+              "code": "    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;\n    ensure!(\n        original.id == *source\n            && original.model_id.as_ref().is_none_or(|id| id == source)\n            && digest(&original.sha, 40)\n            && !original.private\n            && !original.disabled\n            && !original.gated\n            && original.pipeline_tag == \"text-generation\",\n        UNSUPPORTED\n    );\n    let tied_embedding_parameters = original\n        .safetensors\n        .tied_embedding(&arch, size.parameters)?;\n    let config = request(Listing::HubConfig(source, &original.sha))?;\n    let bytes = shape::cache_bytes("
+            }
+          },
+          {
+            "text": "Try Qwen/Qwen3-0.6B-GGUF. Its original model shares a table between reading and predicting tokens. The two published parameter counts differ by exactly 151,936 token slots × 1,024 values each. Gauge checks the full model and the size of that shared table. One extra parameter would rule out this estimate.",
+            "snippet": {
+              "file": "native/src/index/publisher/shape.rs",
+              "line": 128,
+              "code": "    if let Some(extra) = extra_parameters\n        && !(architecture == \"qwen3\"\n            && c.attention_bias == Some(false)\n            && c.tie_word_embeddings\n            && c.vocab_size.get() > 1\n            && u128::from(extra) == embeddings)\n    {\n        return None;\n    }"
+            }
+          },
+          {
+            "text": "Open How this was estimated. Original settings on Hugging Face points to the exact configuration Gauge used. Following a moving branch like main could explain a different number next week.",
+            "snippet": {
+              "file": "native/src/index/publisher.rs",
+              "line": 535,
+              "code": "    fn settings_link(&self) -> Option\u003cString> {\n        let Data::Files(files) = &self.data else {\n            return None;\n        };\n        let source = files.source.as_deref()?;\n        let revision = self.memory.as_ref()?.revision();\n        let url = format!(\"https://huggingface.co/{source}/blob/{revision}/config.json\");\n        super::source_link(&url).then_some(url)\n    }"
             }
           },
           {
             "text": "For a dense Qwen2 model, two 16-bit vectors per KV head need 4 bytes per position in that head. Multiply by 28 layers, 2 KV heads per layer and 128 values per head. That is 28,672 bytes per token. The published Qwen3 4B Instruct 2507 head width is 128 even though dividing hidden width by head count gives 80.",
             "snippet": {
               "file": "native/src/index/publisher/shape.rs",
-              "line": 106,
+              "line": 107,
               "code": "    let d = c.head_dim.map_or(h / heads, |w| u128::from(w.get()));\n    if !d.is_multiple_of(2) {\n        return None;\n    }\n    let q = heads * d;\n    let k = kv_heads * d;\n    let extra = match (architecture, c.architectures[0].as_str()) {\n        // Qwen2 biases Q, K and V. Qwen3 normalizes Q and K per head and\n        // can project to a wider space than the hidden state.\n        (\"qwen2\", \"Qwen2ForCausalLM\") if q == h && c.attention_bias.is_none() => q + 2 * k,\n        (\"qwen3\", \"Qwen3ForCausalLM\") if c.head_dim.is_some() => 2 * d,\n        (\"llama\", \"LlamaForCausalLM\") if q == h => 0,\n        _ => return None,\n    };\n"
             }
           },
@@ -2657,15 +2673,15 @@ const book = {
             "text": "At 4,096 tokens the 1.5B Qwen2.5 conversation cache takes 112 MiB. Add 512 MiB for engine workspace and the 986,048,768-byte Q4_K_M file. The result is about 1.53 GiB, plus room for other apps. This estimates processor memory. It can’t prove the actual file layout, speed or quality.",
             "snippet": {
               "file": "desktop/src/publisher-view.ts",
-              "line": 203,
-              "code": "  const positions = Math.ceil(context/256)*256\n  const cache = positions*m.cacheBytesPerToken\n  const reserve = data.rows[0]?.setup.reserveRam\n  const {ramTotal,ramAvailable,unavailable,at,unified} = data.machine\n  const budget = !unavailable && ramAvailable != null && ramAvailable>=0 && ramTotal>0 && ramAvailable\u003c=ramTotal &&\n    reserve!=null && reserve>0 && data.rows.every(r=>r.setup.reserveRam===reserve) ? Math.max(0,ramAvailable-reserve) : null\n  const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes\n  const fit = budget==null ? null : listing.files.filter(f=>required(f)\u003c=budget).length\n  const heading = fit==null ? 'Estimated memory use' : fit===0 ? 'No files fit this memory budget' :\n    fit===1 && listing.files.length===1 ? 'This file may fit in memory' :"
+              "line": 215,
+              "code": "  const positions = Math.ceil(context/256)*256\n  const cache = positions*m.cacheBytesPerToken\n  const reserve = data.rows[0]?.setup.reserveRam\n  const {ramTotal,ramAvailable,unavailable,at,unified} = data.machine\n  const budget = !unavailable && ramAvailable != null && ramAvailable>=0 && ramTotal>0 && ramAvailable\u003c=ramTotal &&\n    reserve!=null && reserve>0 && data.rows.every(r=>r.setup.reserveRam===reserve) ? Math.max(0,ramAvailable-reserve) : null\n  const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes\n  const fit = budget==null ? null : listing.files.filter(f=>required(f)\u003c=budget).length\n  const heading = fit==null ? 'Estimated memory use' :\n    single ? (fit ? 'This file may fit in memory' : 'This file exceeds the memory budget') :"
             }
           },
           {
             "text": "On 16 December 2026 two Qwen3.5 9B Q8_0 files both showed 8.9 GiB. Their sizes differed by 832 bytes and their hashes differed too. Gauge can point to another publisher’s reviewed copy. A test stays with the exact file.",
             "snippet": {
               "file": "desktop/src/publisher-view.ts",
-              "line": 112,
+              "line": 117,
               "code": "  const alternatives = data.rows.filter(({publisherCheckedAt,setup:{model}})=>\n    !publisherCheckedAt && model.repo!==listing.repo && model.source===listing.source &&\n    model.architecture===listing.architecture && model.license===listing.license && model.quant===item.quant)\n  if (alternatives.length!==1) return short\n  const {model} = alternatives[0]!.setup\n  const same = item.files.length===model.files.length && item.files.every((p,i)=>\n    p.sha256===model.files[i]!.sha256 && p.bytes===model.files[i]!.bytes)\n  const publisher = esc(model.repo.split('/')[0])\n  return `${short}\u003cp>${publisher} lists the same original model and precision. ${same\n    ? 'The file fingerprints match.' : 'The files differ. Test results apply only to the copy tested.'}\u003c/p>"
             }
           },
@@ -2678,6 +2694,14 @@ const book = {
             }
           },
           {
+            "text": "The Qwen3.8 Flash Next listing had a different problem. Three six-part sets shared parts two and three, then diverged. Gauge lists the conflict separately and leaves those three sets out. A file larger than system memory triggers a size comparison. How much of it the operating system would keep in memory is a different question.",
+            "snippet": {
+              "file": "native/src/index/hub.rs",
+              "line": 811,
+              "code": "    let conflicting_splits = duplicates\n        .iter()\n        .filter(|&&i| files[i].files.len() > 1)\n        .count() as u16;\n    // Count only reviewed paths that need a separate proof. Reviewing an"
+            }
+          },
+          {
             "text": "A publisher can write BF16 as bf16 or use a dot before Q4_K_M. Compare only that final label without regard to case. Keep the rest of the filename exact. A different name might belong to a different model.",
             "snippet": {
               "file": "native/src/index/publisher/choices.rs",
@@ -2686,19 +2710,27 @@ const book = {
             }
           },
           {
-            "text": "The latest files and a reviewed commit are separate requests. If they refer to the same commit, Gauge rejects a change to the files. It also checks a verified copy even when the old listing has left the cache.",
+            "text": "The latest files and a reviewed commit are separate requests. If they refer to the same commit, Gauge checks the ordered files in both replies. It can learn that a name is ambiguous and remove the offer. It also checks a verified copy even when the old listing has left the cache.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 116,
-              "code": "    pub fn check_update(\n        &mut self,\n        db: &History,\n        item: &Record,\n        catalog: &Catalog,\n    ) -> Result\u003cOption\u003cString>> {\n        let Data::Files(new) = &item.data else {\n            return Ok(None);\n        };\n        for slot in &mut self.records {\n            let Saved::Current(old) = slot else { continue };\n            if item.pinned != old.pinned\n                && let Data::Files(prior) = &old.data\n                && prior.repo == new.repo\n                && prior.revision == new.revision\n            {\n                item.follows(old, catalog)?;\n                old.withdraw_ambiguous(new);\n            }\n        }\n        let restored = choices::with_anchor(item, catalog);\n        retained::check_update(db, restored.as_ref().unwrap_or(new), catalog)"
+              "line": 133,
+              "code": "    pub fn check_update(\n        &mut self,\n        db: &History,\n        item: &Record,\n        catalog: &Catalog,\n    ) -> Result\u003cOption\u003cString>> {\n        let Data::Files(new) = &item.data else {\n            return Ok(None);\n        };\n        let mut blocked = Withdrawals::default();\n        blocked.observe(new);\n        for slot in &mut self.records {\n            let Saved::Current(old) = slot else { continue };\n            if item.pinned != old.pinned\n                && let Data::Files(prior) = &old.data\n                && prior.repo == new.repo\n                && prior.revision == new.revision\n            {\n                item.follows(old, catalog)?;\n                old.withdraw(&blocked);\n            }\n        }"
+            }
+          },
+          {
+            "text": "Even an older app can write a new date. Suppose it missed a second name for the same bytes. When you return to this version, Gauge checks all saved replies for the same repository and commit before offering the file. The retired copy can’t authorize a new test, even if you had verified it earlier.",
+            "snippet": {
+              "file": "native/src/index/publisher/cache/copies.rs",
+              "line": 75,
+              "code": "fn withdraw(rows: &mut [Saved], proofs: &mut [Saved]) -> bool {\n    let key = |f: &crate::index::hub::HubFiles| (f.repo.clone(), f.revision.clone());\n    let mut blocked = HashMap::\u003c_, Withdrawals>::new();\n    for r in rows.iter().filter_map(Saved::record) {\n        if let Data::Files(files) = &r.data {\n            blocked.entry(key(files)).or_default().observe(files);\n        }\n    }\n    let apply = |row: &mut Saved| {\n        if let Saved::Current(r) = row\n            && let Data::Files(list) = &r.data\n            && let Some(retired) = blocked.get(&key(list))\n        {\n            return r.withdraw(retired);\n        }\n        false\n    };\n    for row in rows {\n        apply(row);"
             }
           },
           {
             "text": "A file can move without changing its contents. The proof for an unusual split includes each path, length and digest in order. A later edit cannot put a new path on an old reading.",
             "snippet": {
               "file": "native/src/index/hub.rs",
-              "line": 569,
-              "code": "pub(super) fn confirmation(model: &Variant) -> String {\n    let mut hash = Sha256::new();\n    hash.update((model.quant.len() as u64).to_be_bytes());\n    hash.update(&model.quant);\n    for part in &model.files {\n        hash.update((part.source.len() as u64).to_be_bytes());\n        hash.update(&part.source);\n        hash.update(part.bytes.to_be_bytes());\n        hash.update(&part.sha256);\n    }\n    format!(\"{:x}\", hash.finalize())\n}"
+              "line": 654,
+              "code": "pub(super) fn confirmation(model: &Variant) -> String {\n    group_fingerprint(&model.quant, &model.files)\n}\n\npub(super) fn group_fingerprint(quant: &str, parts: &[Part]) -> String {\n    let mut hash = Sha256::new();\n    hash.update((quant.len() as u64).to_be_bytes());\n    hash.update(quant);\n    for part in parts {\n        hash.update((part.source.len() as u64).to_be_bytes());\n        hash.update(&part.source);\n        hash.update(part.bytes.to_be_bytes());"
             }
           }
         ]
@@ -2711,7 +2743,7 @@ const book = {
       "snippet": {
         "file": "native/src/index/publisher/choices.rs",
         "line": 98,
-        "code": "    if list.repo != base.repo\n        || list.revision != base.revision\n        || list.source.as_ref()? != &base.source\n        || list.architecture.as_ref()? != &base.architecture\n        || list.license.as_ref()? != &base.license\n        || stem(pin, &base.quant)? != stem(part, &file.quant)?\n    {\n        return None;\n    }\n    Some(Variant {\n        id: id(part),\n        updated: list.updated.clone(),"
+        "code": "    if list.repo != base.repo\n        || list.revision != base.revision\n        || list.source.as_ref()? != &base.source\n        || list.architecture.as_ref()? != &base.architecture\n        // The shared \"other\" marker cannot identify a custom license.\n        || base.license.eq_ignore_ascii_case(\"other\")\n        || list.license.as_ref()? != &base.license\n        || stem(pin, &base.quant)? != stem(part, &file.quant)?\n    {\n        return None;\n    }\n    Some(Variant {"
       },
       "note": "This selection changes one quote. On 16 December 2026 the installed Ubuntu app tested that Q4_K_S file on a processor. It wrote 72.3 tokens/s and passed one of three Quick checks. Auto kept its existing list.",
       "why": "A compatible name does not prove the bytes match. The app checks the actual file again before the engine can load it.",
@@ -2738,7 +2770,7 @@ const book = {
             "text": "Looking at a long list of other models can push the old listing out of the browsing cache. A verified choice keeps its exact evidence separately and checks it against the reviewed layout on every return.",
             "snippet": {
               "file": "native/src/index/publisher/retained.rs",
-              "line": 95,
+              "line": 108,
               "code": "pub(crate) fn verified(db: &History, catalog: &Catalog) -> Result\u003cVec\u003c(i64, Variant)>> {\n    Ok(proofs(db, catalog)?.models)\n}\n\npub(super) fn proofs(db: &History, catalog: &Catalog) -> Result\u003cProofs> {\n    let records = read(db)?;\n    let mut proof = Proofs {\n        withdrawn: withdrawn_ids(&records),\n        models: Vec::new(),\n    };\n    for item in records.into_iter().filter_map(Saved::into_record) {\n        if let Data::Files(files) = item.data {"
             }
           }

@@ -85,7 +85,11 @@ Match each row of `data.value.files` with its entry in `choices` by position. A 
 
 Use `gauge discover --files bartowski/Qwen2.5-1.5B-Instruct-GGUF --online --memory` to check the original settings as well. This can read another 128 KiB from Hugging Face. See the [example calculation](../docs/research/memory.md) using `data.value.dimensions.contextLimit`, `memory.cacheBytesPerToken` and `memory.workspaceBytes`. The estimate has a separate `memory.checkedAt`. It does not make a listed file runnable.
 
+When present, `settingsLink` points to the `config.json` used for the estimate. The original model and the GGUF conversion have separate commits. For [two Qwen3 sizes](../docs/research/memory.md#one-table-two-counts), `memory.tiedEmbeddingParameters` gives the number of parameters counted twice in the original total. Do not add another copy of those weights to the file size.
+
 `unmatchedSplits` counts sets with gaps in the numbered parts. `unmatchedQuants` gives the distinct precisions among those sets. A missing part can have another name. When the ordered paths, hashes and sizes of a reviewed set still match, it can appear in `files` even after the repository changes. [Qwen4 has a real example](../docs/research/listings.md). Never add the two counts or guess the size of a missing part.
+
+`conflictingSplits` counts split sets that collide on names or file hashes. `excluded` can mark an adapter or a separate component. A named custom license may have `licenseName` alongside `license`. It is display information only. If an older reader saved two replies for one query, Gauge checks both before returning a choice. A later check time alone cannot reverse a withdrawal at the same commit.
 
 Some repositories publish several products. For Qwen Code, `cliWindow` is the maximum number of recent releases considered when selecting a stable command-line version. If the page has none, an older successful check keeps its own date.
 

@@ -226,3 +226,11 @@ Next, keep discovery useful through a missed daily check. Separate an earlier we
 - Removed an accidental daily opt-in, rows moving during a check, incomplete uploads marked as seen, obsolete API requests and an ambiguous split mapping. Design review caught two dates moving after a failed retry and an unclear interruption label. The revised [successful](research/daily-github.png) and [offline](research/daily-offline.png) readings share a baseline.
 
 Next, investigate the two parameter counts for Qwen3 0.6B. A publisher can report an extra copy of the table used to read and write tokens. Check whether the original settings can account for every parameter before offering a memory estimate.
+
+## Explain a new file before anyone runs it · 16 December 2026 UTC
+
+- At 07:37 UTC, [six live Hub checks](research/memory.md#one-table-two-counts) produced byte-identical replies on disconnected reads. The new Qwen3 calculation covered 49 sets across three conversions. One had a 155,582,464-parameter difference, exactly the size of the shared vocabulary table. The settings are linked at the original commit. These are processor estimates. No inference ran.
+- The installed Ubuntu build `51ccc48` on WSL gave a fresh offline recommendation in 941 ms. I checked [one file](research/tied-fit.png), opened [the calculation](research/tied-table.png) and [restarted offline](research/tied-offline.png). The 07:40 listing and 07:41 settings kept their own dates. The same build separated [three conflicting split sets](research/flash-conflicts.png) from ten complete ones and explained an [adapter tag](research/adapter-warning.png).
+- Removed stale offers after switching app versions, including an already verified file. A replay of the 19 bundled setups caught an auxiliary table that used to count as a new complete model. The reviewed pair still verifies. Design review also caught a misleading one-byte disk shortage hidden by rounding. The [guide](../Inside-Will-It-Cook.html#explore/7) follows the checks.
+
+Next, reduce the distance between a public listing and a reviewed option. Verify that a person with the previous installation can receive the reviewed data through GitHub without changing the app. Keep the hardware tests and the results of other computers separate.

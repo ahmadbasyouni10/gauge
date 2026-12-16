@@ -230,3 +230,11 @@ A background request can finish between a pointer moving and a click. Keep each 
 Remember which parts belong together across reviews, including files retired from the current list. An update may add a revision without changing a file. It must preserve the meaning of a download ID, the local filename used to start it and each part’s position. New split names must identify one complete ordered set. The original Qwen4 pair uses a different naming scheme. Recognize it by its reviewed paths, sizes and fingerprints.
 
 **Removed** a shared failure limit that rejected the whole scan on growth, partial uploads counted as seen, a misleading release downgrade on a partial reply, accidental opt-in from a double click and a moving update button. A file preview no longer cancels an unrelated GitHub check.
+
+## Account for every parameter before making an exception
+
+Two publishers can count a table differently. For dense Qwen3, accept a larger original count only when the [entire difference](research/memory.md#one-table-two-counts) equals exactly one shared vocabulary table, the original ties those weights, and the unique count reconstructed from the configuration equals the GGUF count. Keep a link to the exact settings used. Leave unfamiliar files outside Auto. Size on disk alone cannot predict paging, speed or correctness.
+
+Any reader can be the last one to write the local database. When two versions leave different descriptions at the same commit, match the ordered paths, lengths and hashes of the conflicting copies. Apply withdrawals to the latest file, an exact revision and a verified choice before considering the check time. Carry the withdrawal into the next successful transaction. A read must leave the database unchanged.
+
+**Removed** a memory guess for overlapping parts, an apparent offer for adapter uploads, a misleading rounded disk comparison, an unearned settings link and duplicate choices saved by older readers. The daily collector no longer treats a tokenizer or an ngram table as a ready model. It can discover the completed upload later.
