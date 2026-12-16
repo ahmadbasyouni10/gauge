@@ -15,6 +15,18 @@ const capture = () => {
   h.history.find(t => t.id === r.id).reportedLayers = r.trace.placement.gpuLayers
   return h
 }
+test('preview keeps nearby file sizes distinct from each other and the memory estimate',async t=>{
+  const data=capture()
+  const {tiny}=JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
+  for(const [i,item] of tiny.data.value.files.slice(0,2).entries())
+    data.projection.files.push({id:tiny.choices[i].id,title:'Qwen3.5 0.8B',quant:item.quant,bytes:item.files[0].bytes})
+  const {action,page,close}=await open(browser,{data})
+  t.after(close)
+  await action('machine').click()
+  const picker=page.getByLabel('Preview a model')
+  assert.match(await picker.textContent(),/Q4_K_M · 0\.50\sGiB.*Q4_K_S · 0\.47\sGiB/s)
+})
+
 test('a memory budget preserves unreported bytes, the reserve and unknowns', () => {
   const data = {used:100,total:1000,free:850,add:400,reserve:80}
   const c = capacity(data)

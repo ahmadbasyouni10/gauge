@@ -104,13 +104,17 @@ export class Publisher {
     void this.read(page,false)
   }
 
-  keepListing() {
+  keepListing(row?:string) {
     const page = this.page
     if (!page || !this.active(page) || this.request) return
     this.leave()
     return ()=>{
       this.open(page)
-      this.dialog.querySelector<HTMLElement>('[data-index="from-publisher"]')?.focus()
+      const button = this.dialog.querySelector<HTMLElement>(row==null ? '[data-index="from-publisher"]' :
+        `[data-index="from-publisher"][data-row="${Number(row)}"]`)
+      const item = button?.closest('details')
+      if (item) item.open = true
+      button?.focus()
     }
   }
 
@@ -139,9 +143,8 @@ export class Publisher {
     } else {
       head = findForm(this.input,preference('hubDaily')==='yes')
     }
-    const known = query.kind==='files' || query.kind==='revision'
-      ? page.data.rows.find(r=>r.setup.model.repo===query.repo)?.setup.model.title : null
-    const title = known && known.length<=22 ? known : query.kind==='release'?'GitHub release':'Hugging Face'
+    const title = query.kind==='release'?'GitHub release':query.kind==='revision'
+      ? this.fileTitle(page.data,query.repo,query.revision) : 'Hugging Face'
     sheet(title,`<section class="publisher">
       ${back}<div class="publisher-head">${head}</div>
       <div class="publisher-status"><p role="status" tabindex="-1"></p><button class="link" data-publish="cancel" hidden>Cancel</button></div>
@@ -155,6 +158,11 @@ export class Publisher {
     return page===this.page && this.dialog.open && !!this.dialog.querySelector('.publisher')
   }
 
+  private fileTitle(data:Index,repo:string,revision:string) {
+    const known = data.rows.find(({setup:{model:m}})=>m.repo===repo && m.revision===revision)?.setup.model.title
+    return known && known.length<=22 ? known : 'Hugging Face'
+  }
+
   private note(text: string) {
     const message = this.dialog.querySelector<HTMLElement>('.publisher-status p')
     if (!message) return
@@ -165,7 +173,9 @@ export class Publisher {
   private show(page: Page, report?: Publication, live = false) {
     page.report = report
     if (report?.data.kind==='files') {
-      this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=report.data.value.repo
+      const {repo,revision}=report.data.value
+      this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=repo
+      this.dialog.querySelector<HTMLElement>('#heading')!.textContent=this.fileTitle(page.data,repo,revision)
     }
     const button = this.dialog.querySelector<HTMLButtonElement>('[data-publish="refresh"]')
     if (report && button) {

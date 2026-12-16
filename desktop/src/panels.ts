@@ -2,7 +2,7 @@ import { checkList, grades, totals } from './results.js'
 import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, fileSize, graphicsDetail, number, placementNote, rate, size, time, writing } from './format.js'
-import type { Home, Run } from './types.js'
+import type { Home, Run, Variant } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
 
 export function sheet(title: string, body: string, format?: string) {
@@ -16,6 +16,12 @@ export function sheet(title: string, body: string, format?: string) {
 }
 export function rows(entries: [string, string][]) {
   return `<dl>${entries.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`
+}
+
+export function fileIdentifiers(files: Variant['files'], reviewed = true) {
+  return files.map(f=>`<p class="hash">${reviewed && f.name!==f.source
+    ? `Publisher · ${esc(f.source)}<br>Loader · ${esc(f.name)}`
+    : esc(f.source)}<br>${number(f.bytes)} bytes<br>${esc(f.sha256)}</p>`).join('')
 }
 
 export function levels(h: Home) {
@@ -88,7 +94,7 @@ export function details(h: Home) {
     <p>${transfer ? 'Testing downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
     ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license],
       h.publisherCheckedAt ? ['Publisher checked',time(h.publisherCheckedAt)] : ['Catalog checked', time(h.catalogDate)]])}
-    <details><summary>File identifiers</summary><p class="hash">${model.files.map(f => esc(f.name) + '<br>' + esc(f.sha256)).join('<br>')}</p></details>
+    <details><summary>File identifiers</summary>${fileIdentifiers(model.files)}</details>
     <p>${h.indexed} files in the reviewed index · ${h.fits} estimated fits · ${h.measured} with a speed test on this computer.</p>`)
 }
 

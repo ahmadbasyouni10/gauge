@@ -4,7 +4,7 @@ import {test} from 'node:test'
 import {fixture,open} from './browser.mjs'
 import {browser} from './suite.mjs'
 import {indexFixture} from './catalog-fixture.mjs'
-import {queryFor} from '../dist/publisher-view.js'
+import {queryFor,results} from '../dist/publisher-view.js'
 
 // A small selection of public file metadata recorded with gauge discover.
 // Membership, an incomplete split response, transport errors and the computer are controlled.
@@ -15,6 +15,7 @@ const id = sample.tiny.choices[1].id
 
 async function visit(t, options={}) {
   const index=indexFixture()
+  if ('free' in options) index.machine.diskAvailable=options.free
   if(options.disk) for(const {setup} of index.rows) {
     setup.installed=setup.model.id===options.disk
     setup.modelBytes=setup.installed?0:setup.model.files.reduce((n,f)=>n+f.bytes,0)
@@ -69,6 +70,10 @@ async function visit(t, options={}) {
       const kind=query.kind
       const result=structuredClone(kind==='files'||kind==='revision'?Object.values(sample).find(r=>r.data.kind==='files'&&r.data.value.repo.toLowerCase()===query.repo.toLowerCase())
         :kind==='release'?sample.release:sample.projects)
+      if(options.midnight && kind==='release') {
+        result.checkedAt=Date.parse('2026-12-16T03:30:00Z')
+        result.data.value.published='2026-12-16T01:50:00Z'
+      }
       if(options.headChanged && kind==='files'){
         result.data.value.revision='c'.repeat(40)
         result.choices=result.choices.map(c=>c.kind==='additional'?{kind:'listed'}:c)
@@ -109,6 +114,112 @@ test('a pasted repository is an exact lookup and unrelated URLs never become sea
     'user@example.org','C:\\models\\model.gguf','token=abcd','Bearer aaaa','%2Fuser']) {
     assert.equal(queryFor(value),null)
   }
+})
+
+test('a focused pass or failure never hides an outstanding chat miss on the same copy',()=>{
+  const index=indexFixture()
+  const row=index.rows.find(r=>r.setup.model.id==='q35-9')
+  const render=()=>results(sample.files,index,{kind:'files',repo:project})
+  row.answer={at:Date.UTC(2026,5,1,12),checkLevel:'quick',checks:[{name:'Follow instructions',passed:false}],
+    verdict:{grade:'cooked',reason:'failed',expected:3,passed:0}}
+  row.focused={at:Date.UTC(2026,6,1,12),checkLevel:'json',checks:[{name:'List open orders',passed:true}],
+    verdict:{grade:'cooking',reason:'passed',expected:3,passed:3}}
+  assert.match(render(),/Quick chat test.*Jun 2026.*Missed .*Follow instructions/)
+  row.focused.checks[0].passed=false
+  row.focused.verdict={grade:'cooked',reason:'failed',expected:3,passed:0}
+  assert.match(render(),/JSON extraction test.*Jul 2026.*List open orders.*Quick chat test.*Jun 2026.*Missed .*Follow instructions/s)
+})
+
+test('listed copies only rule out disk space for a whole new copy and never inherit a verdict',()=>{
+  const index=indexFixture()
+  const other=structuredClone(sample.other)
+  const listing=other.data.value
+  const render=()=>results(other,index,{kind:'files',repo:listing.repo})
+  const largest=listing.files.find(f=>f.quant==='Q8_0').files[0].bytes
+  for(const free of [null,largest,largest+1,largest-1,0]) {
+    index.machine.diskAvailable=free
+    const html=render()
+    assert.equal((html.match(/more disk space/g)??[]).length,free===0?3:free===largest-1?1:0)
+    assert.equal((html.match(/data-index="from-publisher"/g)??[]).length,2)
+    assert.doesNotMatch(html,/data-publish="choose"|tokens\/s|On disk|missed|RAM budget/)
+  }
+  for(const field of ['source','license','architecture']) {
+    const saved=listing[field]
+    listing[field]=null
+    assert.doesNotMatch(render(),/from-publisher/)
+    listing[field]=saved
+  }
+  const parts=listing.files.find(f=>f.quant==='Q8_0').files
+  index.machine.diskAvailable=largest
+  parts.push({...parts[0],bytes:1,source:'part2.gguf'})
+  assert.match(render(),/more disk space/)
+  for(const row of index.rows.filter(r=>r.setup.model.repo===project)) index.rows.push(structuredClone(row))
+  assert.doesNotMatch(render(),/from-publisher/)
+})
+
+test('the real split file pairs its loader name with its publisher path in every disclosure',async t=>{
+  const index=indexFixture()
+  const setup=index.rows.find(r=>r.setup.model.id==='q4-35').setup
+  const {model}=setup
+  const part=model.files[1]
+  const report=structuredClone(sample.split)
+  report.data.value.files=[{files:model.files.map(f=>({...f,name:f.source.split('/').at(-1)})),quant:model.quant}]
+  report.choices=[{kind:'indexed',id:model.id}]
+  function check(text){
+    assert(text.includes('Publisher · '+part.source))
+    assert(text.includes('Loader · '+part.name))
+    assert(text.includes(part.sha256))
+  }
+  check(results(report,index,{kind:'files',repo:model.repo}))
+  const app=await open(browser,{index,data:{...fixture(),setup}})
+  t.after(app.close)
+  const {page,action}=app
+  await page.setViewportSize({width:320,height:640})
+  await action('setup').click()
+  await page.getByText('File identifiers').click()
+  const sheet=page.getByRole('dialog')
+  check(await sheet.innerText())
+  assert(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await page.keyboard.press('Escape')
+  await action('explore').click()
+  await page.locator('[data-index=model][data-id=q4-35]').click()
+  await page.getByText('File names and SHA-256').click()
+  check(await sheet.innerText())
+  assert(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth))
+})
+
+test('a publisher release near UTC midnight uses the same clock as the local check',async t=>{
+  const {page,dialog}=await visit(t,{midnight:true})
+  await page.locator('[data-index=section][data-id=harness]').click()
+  await page.locator('[data-index=tool][data-id=opencode]').click()
+  await dialog.locator('[data-index=release]').click()
+  await dialog.getByRole('button',{name:'Check GitHub'}).click()
+  await dialog.getByText('v2.5.1').waitFor()
+  assert.match(await dialog.innerText(),/15 Dec 2026 · 22:30.*Published 15 Dec 2026 · 20:50/s)
+})
+
+test('a reviewed file from another publisher stays separate, including a round trip by keyboard',async t=>{
+  const {page,dialog,capture,input,find,online}=await visit(t,{free:2*1024**3})
+  const repo=sample.other.data.value.repo
+  await page.setViewportSize({width:320,height:640})
+  await find.press('Enter')
+  await input.fill(repo)
+  await input.press('Enter')
+  const item=dialog.locator('.publisher-item').filter({hasText:'Q8_0'})
+  const review=item.locator('[data-index=from-publisher]')
+  await item.locator('summary').first().press('Enter')
+  assert.match(await item.innerText(),/6\.9\sGiB more disk space.*files differ/s)
+  assert.equal(await dialog.locator('.publisher-item').filter({hasText:'Q6_K'}).locator('[data-index=from-publisher]').count(),0)
+  await review.focus()
+  await capture('publisher-other-320')
+  await review.press('Enter')
+  assert.match(await dialog.innerText(),/Qwen3.5 9B.*Q8_0.*GGUF from unsloth\/Qwen3.5-9B-GGUF/s)
+  assert.equal(await dialog.locator('[data-index=choose]').getAttribute('data-id'),'q35-9-q8_0')
+  await dialog.locator('[data-index=listing]').press('Enter')
+  assert(await review.evaluate(el=>el===document.activeElement && el.closest('details').open))
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  assert.deepEqual(await online(),[{kind:'files',repo}])
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
 })
 
 test('an untested task offers local files first and sends an unmatched name only on submit',async t=>{
@@ -217,7 +328,8 @@ test('local typing stays private and a new precision needs a fresh quote before 
   await page.locator('[data-index=find-terms]').press('Enter')
   assert.equal(await input.inputValue(),'private note')
   assert.deepEqual(await calls(),[])
-  await page.keyboard.press('Escape')
+  await dialog.getByRole('button',{name:'Close'}).press('Enter')
+  await dialog.waitFor({state:'hidden'})
   await page.locator('[data-index=clear]').press('Enter')
   await find.press('Enter')
   assert.equal(await input.inputValue(),'')
@@ -486,9 +598,11 @@ test('a moving upstream revision never silently switches back to the reviewed on
   await input.press('Enter')
   const reviewed=dialog.locator('[data-publish=pinned]')
   await reviewed.waitFor()
+  assert.equal(await dialog.getByRole('heading').first().innerText(),'Hugging Face')
   await capture('publisher-newer')
   await reviewed.click()
   await dialog.getByText(/Reviewed version/).waitFor()
+  assert.equal(await dialog.getByRole('heading').first().innerText(),'Qwen3.5 0.8B')
   assert.deepEqual(await online(),[{kind:'files',repo:tiny}])
   await capture('publisher-check-pin')
   await dialog.locator('[data-publish=refresh]').click()
@@ -510,7 +624,8 @@ test('daily consent only refreshes the public list and never sends a local query
   await page.locator('[data-index=find-terms]').click()
   assert.deepEqual(await online(),[])
   assert.equal(await dialog.getByRole('searchbox').inputValue(),'private')
-  await page.keyboard.press('Escape')
+  await dialog.getByRole('button',{name:'Close'}).click()
+  await dialog.waitFor({state:'hidden'})
   await page.locator('[data-index=clear]').click()
   await page.getByRole('searchbox').fill('Qwen')
   await find.click()

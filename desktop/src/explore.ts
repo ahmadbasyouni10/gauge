@@ -271,7 +271,7 @@ export class Explorer {
       case 'model': case 'from-publisher': case 'choose': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row && index!=='choose') {
-          if (index==='from-publisher') this.returnToFiles = this.publisher.keepListing()
+          if (index==='from-publisher') this.returnToFiles = this.publisher.keepListing(button.dataset.row)
           if (this.root.contains(button)) this.returnToFiles = undefined
           fileSheet(data,row,!!this.returnToFiles)
         }

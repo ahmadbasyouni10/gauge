@@ -1,7 +1,7 @@
 import { blocked, duration, esc, fileSize, graphicsBlocked, memorySize, number, placementNote, rate, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
 import { changes, estimate, isChat, memoryObservation, question, testName, tests } from './prediction.js'
-import { rows, sheet } from './panels.js'
+import { fileIdentifiers, rows, sheet } from './panels.js'
 import { answerComparison, answerFor, appStatus, day, olderWeek, pairs, purpose, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run } from './types.js'
 import { icon } from './icons.js'
@@ -160,7 +160,8 @@ export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
   const heading = !chat && s.last?.checkLevel && !isChat(s.last.checkLevel) ? tests[s.last.checkLevel].title :
     depth ? depth+' chat' : 'Chat'
   const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
-  const back = fromPublisher ? `<button class="link study-back" data-index="listing">${icon('next')} Back to files</button>` : ''
+  const back = fromPublisher ? `<button class="link study-back" data-index="listing">${icon('next')} Back to files</button>
+    <p class="publisher-title">GGUF from ${esc(m.repo)}</p>` : ''
   sheet(m.title, `${back}${writing}${result}${lead}
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (processor||s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">${processor ? 'Check processor instead' : 'Review on Home'} ${icon('next')}</button></div>` : ''}` :
@@ -184,8 +185,7 @@ export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
       row.publisherCheckedAt ? ['Publisher checked',time(row.publisherCheckedAt)] : ['File index',day(data.catalogDate)],
       ['License',family.license], ...(family.released ? [['Released',day(family.released)] as [string,string]] : [])])}
     <p>${esc(family.terms)}</p>
-    <details><summary>File names and SHA-256</summary>
-      ${m.files.map(f=>`<p class="hash">${esc(f.name)}<br>${number(f.bytes)} bytes<br>${esc(f.sha256)}</p>`).join('')}</details>
+    <details><summary>File names and SHA-256</summary>${fileIdentifiers(m.files)}</details>
     <h3>Publisher and evidence</h3>
     <p>Reviewed ${day(data.families.asOf)}. Published scores may use other settings or a different file. They never count toward your verdict.</p>
     ${sources(familyLinks)}`,m.quant)
