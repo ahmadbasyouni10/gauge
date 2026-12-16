@@ -222,6 +222,36 @@ struct Record {
 }
 
 impl Record {
+    // Never copy fresh files or a new check time into a separate observation.
+    // A newly ambiguous precision must still stop being offered everywhere.
+    fn withdraw_ambiguous(&mut self, new: &HubFiles) -> bool {
+        let Data::Files(old) = &mut self.data else {
+            return false;
+        };
+        let ambiguous = new.ambiguous_quants();
+        let already_ambiguous: std::collections::HashSet<_> = old
+            .ambiguous_quants()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let mut changed = false;
+        for file in &mut old.files {
+            if !already_ambiguous.contains(&file.quant)
+                && ambiguous.contains(file.quant.as_str())
+                && new.contains_group(file)
+            {
+                file.ambiguous_quant = true;
+                changed = true;
+            }
+        }
+        if changed {
+            // The original-model estimate requires one unambiguous series.
+            old.dimensions = None;
+            self.memory = None;
+        }
+        changed
+    }
+
     // Older parsers could keep a draft model alongside the actual weights.
     // Keep the other rows and the check time when reopening such a listing.
     fn usable(&mut self) -> bool {
@@ -362,6 +392,27 @@ pub struct Report {
 }
 
 impl Report {
+    fn available(db: &History, record: Record, catalog: &Catalog) -> Result<Self> {
+        let mut report = Self::build(record, catalog);
+        if report
+            .choices
+            .iter()
+            .any(|c| matches!(c, choices::Choice::Additional { .. }))
+        {
+            // A second repository can contain the same bytes. Its listing
+            // must not advertise an ID that selection has already withdrawn.
+            let withdrawn = retained::withdrawn(db)?;
+            for choice in &mut report.choices {
+                if let choices::Choice::Additional { id } = choice
+                    && withdrawn.contains(id)
+                {
+                    *choice = choices::Choice::Listed;
+                }
+            }
+        }
+        Ok(report)
+    }
+
     fn build(mut record: Record, catalog: &Catalog) -> Self {
         if let Some(list) = choices::with_anchor(&record, catalog) {
             record.data = Data::Files(list);
@@ -443,7 +494,6 @@ fn check(
     if matches!(query, Query::Search { .. }) {
         return Ok(Report::build(record, &reviewed.catalog));
     }
-    cache.check_update(db, &record, &reviewed.catalog)?;
     if let Some(previous) = cache.saved(db, query, target)? {
         record.follows(&previous, &reviewed.catalog)?;
         if let (Data::Files(old), Data::Files(new)) = (&previous.data, &record.data)
@@ -453,8 +503,9 @@ fn check(
             record.memory = previous.memory.filter(|m| m.valid(&record));
         }
     }
-    let saved = cache.replace(db, query, target, record, cancel)?;
-    Ok(Report::build(saved, &reviewed.catalog))
+    let retained = cache.check_update(db, &record, &reviewed.catalog)?;
+    let saved = cache.replace(db, query, target, record, cancel, retained)?;
+    Report::available(db, saved, &reviewed.catalog)
 }
 
 /// A nonempty cancellation token is the caller’s explicit request to go online.
@@ -472,9 +523,10 @@ pub fn lookup(root: &Path, query: &Query, online: Option<&AtomicBool>) -> Result
     let db = History::open(root)?;
     let reviewed = current(&db)?.reviewed;
     let target = query.target(&reviewed)?;
-    Ok(Cache::read(&db)?
+    Cache::read(&db)?
         .saved(&db, query, target)?
-        .map(|r| Report::build(r, &reviewed.catalog)))
+        .map(|r| Report::available(&db, r, &reviewed.catalog))
+        .transpose()
 }
 
 // Index refresh also reads GitHub. One refusal stops later optional fetches

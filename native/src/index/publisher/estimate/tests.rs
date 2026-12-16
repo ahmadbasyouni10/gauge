@@ -18,15 +18,19 @@ fn query() -> Query {
     Query::Files { repo: REPO.into() }
 }
 
-fn list(db: &History, seconds: i64, revision: &str) -> Result<Report> {
-    let body = json!({
+fn listing(revision: &str) -> Value {
+    json!({
         "id": REPO, "sha": revision.repeat(40), "lastModified": "2026-12-15T00:00:00Z",
         "private": false, "gated": false, "disabled": false, "pipeline_tag": "text-generation",
         "tags": ["gguf"], "cardData": {"base_model": SOURCE},
         "gguf": {"architecture": "qwen2", "context_length": 32768, "total": PARAMETERS},
         "siblings": [{"rfilename": "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
             "size": 1_000_000_000, "lfs": {"size": 1_000_000_000, "sha256": "a".repeat(64)}}]
-    });
+    })
+}
+
+fn list(db: &History, seconds: i64, revision: &str) -> Result<Report> {
+    let body = listing(revision);
     publisher::check(
         db,
         &query(),
@@ -113,6 +117,40 @@ fn only_a_matching_listing_keeps_the_separately_dated_estimate() -> Result<()> {
     let next = list(&f.db, 30, "c")?;
     assert!(next.record.memory.is_none());
     assert_eq!(f.saved()?, json!(next));
+    Ok(())
+}
+
+#[test]
+fn another_complete_file_can_keep_an_unchanged_original_estimate() -> Result<()> {
+    let f = Fixture::open()?;
+    let saved = json!(f.run(1, respond)?);
+    let mut full = listing("b");
+    full["siblings"].as_array_mut().unwrap().push(json!({
+        "rfilename": "Qwen2.5-1.5B-Instruct-Q3_K_S.gguf", "size": 820_000_000,
+        "lfs": {"size":820_000_000, "sha256":"b".repeat(64)}
+    }));
+    let update = |body: &Value| {
+        publisher::check(
+            &f.db,
+            &query(),
+            &AtomicBool::default(),
+            || at(20),
+            |_| Ok(body.to_string()),
+        )
+    };
+    let repaired = json!(update(&full)?);
+    assert_eq!(repaired["memory"], saved["memory"]);
+    assert_eq!(repaired["checkedAt"], f.request.checked_at + 20_000);
+    assert_eq!(
+        repaired["choices"],
+        json!([{"kind":"listed"}, {"kind":"listed"}])
+    );
+    full["gguf"]["context_length"] = json!(4096);
+    assert!(update(&full).is_err());
+    assert_eq!(
+        json!(publisher::lookup(f.root.path(), &query(), None)?),
+        repaired
+    );
     Ok(())
 }
 

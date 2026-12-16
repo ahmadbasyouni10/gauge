@@ -1,15 +1,15 @@
 //! A list has a short life. Keep proof of the file a person actually opened
 //! separately, so looking at other repositories cannot invalidate a test.
-use super::{Cache, Data, Record, choices};
+use super::{Cache, Data, HubFiles, Record, choices};
 use crate::{
     catalog::{Catalog, Variant},
     history::History,
 };
 use anyhow::{Context, Result, ensure};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const KEY: &str = "hub-verified-v1";
+pub(super) const KEY: &str = "hub-verified-v1";
 
 fn read(db: &History) -> Result<Vec<Record>> {
     let Some(text) = db.read_index(KEY)? else {
@@ -20,18 +20,94 @@ fn read(db: &History) -> Result<Vec<Record>> {
     Ok(records)
 }
 
-/// Re-derive every choice from the current reviewed layout. Revoking support
-/// for that layout also retires the offer, but leaves the measurement readable.
-pub(crate) fn verified(db: &History, catalog: &Catalog) -> Result<Vec<(i64, Variant)>> {
-    let mut models = Vec::new();
-    for item in read(db)? {
-        if let Data::Files(files) = item.data {
-            for m in choices::candidates(&files, catalog).flatten() {
-                models.push((item.checked_at, m));
+// A retained observation is also the last proof of a retired choice after
+// both browsing lists have been evicted. Do not accept a later contradiction
+// just because this precision no longer appears among the candidates.
+pub(super) fn check_update(
+    db: &History,
+    new: &HubFiles,
+    catalog: &Catalog,
+) -> Result<Option<String>> {
+    let mut records = read(db)?;
+    let mut changed = false;
+    for record in &mut records {
+        let Data::Files(old) = &record.data else {
+            continue;
+        };
+        if old.repo != new.repo || old.revision != new.revision {
+            continue;
+        }
+        let chosen = choices::candidates(old, catalog).flatten().next();
+        if chosen.is_none() && !old.files.iter().any(|f| f.ambiguous_quant) {
+            // An unrelated change of reviewed layout can retire this proof.
+            continue;
+        }
+        ensure!(
+            new.source == old.source
+                && new.architecture == old.architecture
+                && new.license == old.license
+                && new.preserves_groups(old)
+                && chosen.is_none_or(|m| {
+                    new.ambiguous_quants().contains(m.quant.as_str())
+                        || choices::candidates(new, catalog)
+                            .flatten()
+                            .any(|v| choices::same_choice(&v, &m))
+                }),
+            "This listing conflicts with a file you verified at the same revision. The saved copy is unchanged."
+        );
+        changed |= record.withdraw_ambiguous(new);
+    }
+    if changed {
+        return Ok(Some(serde_json::to_string(&records)?));
+    }
+    Ok(None)
+}
+
+#[derive(Default)]
+pub(super) struct Proofs {
+    pub models: Vec<(i64, Variant)>,
+    pub withdrawn: HashSet<String>,
+}
+
+fn withdrawn_ids(records: &[Record]) -> HashSet<String> {
+    let mut ids = HashSet::new();
+    for item in records {
+        if let Data::Files(files) = &item.data {
+            for file in files.files.iter().filter(|f| f.ambiguous_quant) {
+                ids.insert(choices::id(&file.files[0]));
             }
         }
     }
-    Ok(models)
+    ids
+}
+
+pub(super) fn withdrawn(db: &History) -> Result<HashSet<String>> {
+    Ok(withdrawn_ids(&read(db)?))
+}
+
+/// Re-derive every choice from the current reviewed layout. Revoking support
+/// for that layout also retires the offer, but leaves the measurement readable.
+pub(crate) fn verified(db: &History, catalog: &Catalog) -> Result<Vec<(i64, Variant)>> {
+    Ok(proofs(db, catalog)?.models)
+}
+
+pub(super) fn proofs(db: &History, catalog: &Catalog) -> Result<Proofs> {
+    let records = read(db)?;
+    let mut proof = Proofs {
+        withdrawn: withdrawn_ids(&records),
+        models: Vec::new(),
+    };
+    for item in records {
+        if let Data::Files(files) = item.data {
+            for m in choices::candidates(&files, catalog).flatten() {
+                proof.models.push((item.checked_at, m));
+            }
+        }
+    }
+    proof
+        .models
+        .retain(|(_, m)| !proof.withdrawn.contains(&m.id));
+    Ok(proof)
 }
 
 /// Include the exact files this person has verified in their own comparison.
@@ -66,7 +142,13 @@ pub(crate) fn for_comparison(db: &History, catalog: &mut Catalog) -> Result<Hash
 /// passed verification. No inferred setting or path is stored.
 pub(crate) fn remember(db: &History, model: &Variant, cancel: &AtomicBool) -> Result<()> {
     let catalog = db.catalog()?;
-    if verified(db, &catalog)?
+    let proof = proofs(db, &catalog)?;
+    ensure!(
+        !proof.withdrawn.contains(&model.id),
+        "This file’s precision is no longer unambiguous."
+    );
+    if proof
+        .models
         .iter()
         .any(|(_, v)| choices::same_choice(v, model))
     {

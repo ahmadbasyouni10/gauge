@@ -1,4 +1,4 @@
-use super::{Catalog, Data, Query, Record, choices, verified};
+use super::{Catalog, Data, Query, Record, choices, retained};
 use crate::history::History;
 use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::PublisherLimited;
@@ -82,45 +82,48 @@ impl Cache {
         target: &str,
         item: Record,
         cancel: &AtomicBool,
+        verified: Option<String>,
     ) -> Result<Record> {
         if matches!(query, Query::Recent) {
-            write(db, RECENT, &serde_json::to_string(&item)?, cancel)?;
+            write(db, RECENT, &serde_json::to_string(&item)?, cancel, None)?;
             return Ok(item);
         }
         self.insert(item);
-        self.save(db, cancel)?;
+        // Keep room for two expanded retry timestamps, even at the byte cap.
+        write(
+            db,
+            KEY,
+            &self.payload(BUDGET - 40)?,
+            cancel,
+            verified.as_deref(),
+        )?;
         self.take(query, target)
             .context("Couldn’t read the new listing.")
     }
 
     // A head and an explicit pin have separate freshness timestamps, but
     // they cannot describe different bytes at the same immutable URL.
-    pub fn check_update(&self, db: &History, item: &Record, catalog: &Catalog) -> Result<()> {
+    pub fn check_update(
+        &mut self,
+        db: &History,
+        item: &Record,
+        catalog: &Catalog,
+    ) -> Result<Option<String>> {
         let Data::Files(new) = &item.data else {
-            return Ok(());
+            return Ok(None);
         };
-        for old in &self.records {
+        for old in &mut self.records {
             if item.pinned != old.pinned
                 && let Data::Files(prior) = &old.data
                 && prior.repo == new.repo
                 && prior.revision == new.revision
             {
                 item.follows(old, catalog)?;
+                old.withdraw_ambiguous(new);
             }
         }
         let restored = choices::with_anchor(item, catalog);
-        let new = restored.as_ref().unwrap_or(new);
-        for (_, model) in verified(db, catalog)? {
-            if model.repo == new.repo && model.revision == new.revision {
-                ensure!(
-                    choices::candidates(new, catalog)
-                        .flatten()
-                        .any(|m| choices::same_choice(&m, &model)),
-                    "This listing conflicts with a file you verified at the same revision. The saved copy is unchanged."
-                );
-            }
-        }
-        Ok(())
+        retained::check_update(db, restored.as_ref().unwrap_or(new), catalog)
     }
 
     fn insert(&mut self, item: Record) {
@@ -131,22 +134,11 @@ impl Cache {
             Data::Projects(_) => 1,
         };
         let mut count = 0;
-        self.records.retain_mut(|saved| {
+        self.records.retain(|saved| {
             if std::mem::discriminant(&saved.data) != std::mem::discriminant(&item.data) {
                 return true;
             }
-            // check_update established equal, ordered files. An older reader
-            // may have missed the duplicate label on the other view of this
-            // commit. Withdraw that offer without refreshing its check time.
             if item.pinned != saved.pinned {
-                if let (Data::Files(old), Data::Files(new)) = (&mut saved.data, &item.data)
-                    && old.repo == new.repo
-                    && old.revision == new.revision
-                {
-                    for (prior, file) in old.files.iter_mut().zip(&new.files) {
-                        prior.ambiguous_quant |= file.ambiguous_quant;
-                    }
-                }
                 // Browsing upstream should not use a reviewed revision's slot.
                 return true;
             }
@@ -182,7 +174,7 @@ impl Cache {
             && !cancel.load(Ordering::Acquire)
         {
             *until = now().unix_timestamp() + i64::from(limit.retry_seconds);
-            write(db, KEY, &self.payload(BUDGET)?, cancel)?;
+            write(db, KEY, &self.payload(BUDGET)?, cancel, None)?;
         }
         result
     }
@@ -207,19 +199,24 @@ impl Cache {
         }
         Ok(serde_json::to_string(&self)?)
     }
-
-    fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
-        // Keep room for two expanded retry timestamps, even at the byte cap.
-        write(db, KEY, &self.payload(BUDGET - 40)?, cancel)
-    }
 }
 
-fn write(db: &History, key: &str, payload: &str, cancel: &AtomicBool) -> Result<()> {
+fn write(
+    db: &History,
+    key: &str,
+    payload: &str,
+    cancel: &AtomicBool,
+    verified: Option<&str>,
+) -> Result<()> {
     ensure!(
         payload.len() <= BUDGET,
         "This list is too large to keep offline."
     );
-    db.write_index(key, payload, || {
+    let mut parts = vec![(key, payload)];
+    if let Some(updated) = verified {
+        parts.push((retained::KEY, updated));
+    }
+    db.write_indexes(&parts, || {
         ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
         Ok(())
     })

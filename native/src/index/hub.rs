@@ -421,6 +421,43 @@ fn ambiguous(files: &[HubFile]) -> HashSet<usize> {
 }
 
 impl HubFiles {
+    // A hidden alias and two visible sets with the same precision both
+    // prevent a publisher choice, even when another reader saw just one.
+    pub(super) fn ambiguous_quants(&self) -> HashSet<&str> {
+        let mut seen = HashSet::new();
+        let mut ambiguous = HashSet::new();
+        for file in &self.files {
+            let quant = file.quant.as_str();
+            if !seen.insert(quant) || file.ambiguous_quant {
+                ambiguous.insert(quant);
+            }
+        }
+        ambiguous
+    }
+
+    // A partial API response or an older reader can miss a complete set.
+    // New groups may sort before the old ones. Each previously observed
+    // group still needs its own exact paths, lengths and ordered hashes.
+    pub(super) fn preserves_groups(&self, prior: &Self) -> bool {
+        let ambiguous = self.ambiguous_quants();
+        prior.files.iter().all(|old| {
+            (!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))
+                && self.contains_group(old)
+        })
+    }
+
+    pub(super) fn contains_group(&self, old: &HubFile) -> bool {
+        self.files.iter().any(|new| {
+            new.quant == old.quant
+                && same_tail(&new.files, &old.files)
+                && new
+                    .files
+                    .iter()
+                    .zip(&old.files)
+                    .all(|(a, b)| a.source == b.source && a.name == b.name)
+        })
+    }
+
     // Older observations have no split counts or hidden alias information.
     // Allow a refresh to add that evidence, never to erase it at the same pin.
     pub(super) fn preserves_files(&self, prior: &Self) -> bool {
@@ -428,17 +465,7 @@ impl HubFiles {
             && (prior.unmatched_splits.is_none()
                 || (self.unmatched_splits == prior.unmatched_splits
                     && self.unmatched_quants == prior.unmatched_quants))
-            && self.files.len() == prior.files.len()
-            && self.files.iter().zip(&prior.files).all(|(new, old)| {
-                new.quant == old.quant
-                    && (!old.ambiguous_quant || new.ambiguous_quant)
-                    && same_tail(&new.files, &old.files)
-                    && new
-                        .files
-                        .iter()
-                        .zip(&old.files)
-                        .all(|(a, b)| a.source == b.source && a.name == b.name)
-            })
+            && self.preserves_groups(prior)
     }
 
     pub fn validate(&self) -> Result<()> {
