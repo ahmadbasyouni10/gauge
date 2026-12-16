@@ -1,4 +1,5 @@
 import { api } from './bridge.js'
+import { estimateTable, showSplit } from './buffers.js'
 import { fileKey, matchesFile } from './matching.js'
 import { device, esc, fileSize, placementNote, rate, time } from './format.js'
 import { icon } from './icons.js'
@@ -90,14 +91,20 @@ export function machineView(h: Home, live: boolean, profile = '') {
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>
-      <p id="memory-observed" hidden></p>
-      <p>${profile ? 'Simulated' : time(m.at)} · The darker band is memory already used. The brighter band shows how much of the setup fits. The combined amount includes both current use and the full estimate, even when it spills over the limit.</p>
-      <p>Model needs include the weights, space for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can also leave file pages in system memory.</p>
-      <p>Usable memory excludes the reserve target and any bytes the driver leaves unreported. The stripes on the bar show how much of the reserve fits. The dashed line marks the usable limit. Each number is rounded separately.</p>
-      <p id="reserve-detail" hidden></p>
-      ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} model layers and one output layer. The dot above marks Auto. Stripes below mark unavailable placements and dots below mean a missing reading. ${esc(placementNote(h.setup))}</p>` : ''}
-      ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
-      <p id="speed-method"></p>
+      <div class="method-columns"><div>
+        ${estimateTable(h)}
+        <p>Model needs include weights, memory for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can leave file pages in system memory.</p>
+        ${h.projection.points.length > 1 && !m.unified ? `<p>${esc(placementNote(h.setup))}</p>` : ''}
+        ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
+      </div><div>
+        <h3>Reading the bands</h3>
+        <p>${profile ? 'Simulated' : time(m.at)} · Dark shows current use. Bright shows what fits. Combined includes any spill. Each figure rounds separately.</p>
+        <p>The dashed line marks usable space after the reserve and any unreported bytes. Stripes show how much of the reserve fits.</p>
+        <p id="reserve-detail" hidden></p>
+        ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} layers plus the output. The dot above marks Auto. Below, stripes mark unavailable splits and dots mean a missing reading.</p>` : ''}
+        <p id="memory-observed" hidden></p>
+        <p id="speed-method"></p>
+      </div></div>
     </details>`}
   </section>`
 }
@@ -191,6 +198,7 @@ export class Inspector {
     // A processor preview must not change the requested placement on a trip to Live.
     const n = this.range?.valueAsNumber ?? (lostPlacement(h) ? 0 : h.setup.layers)
     const p = h.projection.points[n]!
+    if (p.contextMemory) showSplit(this.host, p.contextMemory)
     const max = h.projection.points.length-1
     const graphics = p.blocked && p.blocked === h.setup.graphicsIssue
     const {ram,gpu} = memory(h,p)

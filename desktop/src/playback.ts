@@ -1,4 +1,5 @@
 import { device, esc, number, time } from './format.js'
+import { measuredTable } from './buffers.js'
 import { icon } from './icons.js'
 import { sampleWarning } from './prediction.js'
 import { Part, parts, Signal, telemetry } from './instruments.js'
@@ -60,7 +61,6 @@ function energyLine(r: Run, t: Trace) {
 
 function origin(r: Run, t: Trace) {
   const unit = t.tokenMs?.length ? 'token' : 'chunk'
-  const buffers = t.modelBuffers
   const slow = t.samples.find(s => s.thermalSlowdown && !s.unavailable)
   const checked = t.samples.filter(s => s.thermalSlowdown === false && !s.unavailable).length
   const thermal = slow ? `The driver reported a heat-related slowdown at ${sec(slow.ms)}.`
@@ -68,16 +68,21 @@ function origin(r: Run, t: Trace) {
     : `Only ${checked} of ${t.samples.length} samples included a heat slowdown check. None showed a slowdown.`
   return `<details class="method">
     <summary>What was measured</summary>
-    <p>Recorded ${time(t.startedAt)} on ${esc(r.build)}. This replay begins at the last machine check before loading. It excludes downloads and file checks. Playback never loads the model.</p>
-    <p>The liquid holds each memory reading until the next sample. Other apps also use memory. Each number is rounded separately, so the parts can differ slightly from the total.</p>
-    <p>${(t.fanTarget || r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Where available, fan movement is relative to a reported maximum speed.'}</p>
+    <div class="method-columns"><div>
+    ${measuredTable(t)}
+    <p>Recorded ${time(t.startedAt)} on ${esc(r.build)}. Replay starts just before loading. It skips downloads and file checks and never reloads the model.</p>
+    <p>The blocks show overall loading progress. They cannot identify disk reads or transfers across PCIe.</p>
+    <p>${t.placement ? 'The layer count comes from the loader.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested expert weights from ${r.cpuExperts} layers on the processor. The layer count alone cannot confirm individual expert placement.` : ''}</p>
+    </div><div>
+    <h3>Reading the recording</h3>
+    <p>The liquid holds each reading until the next sample. It includes other apps. Each figure rounds separately.</p>
+    ${t.samples.some(s=>s.fan != null && !s.unavailable) ? `<p>${(t.fanTarget || r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Fan movement is relative to a reported maximum speed.'}</p>` : ''}
     ${thermal ? `<p>${thermal} Brief slowdowns can fall between samples.</p>` : ''}
     ${!r.gpu || energyReading(r,t) ? '' : t.energy ?
       '<p>GPU energy was recorded. A rate needs a full writing sample and a verified GPU setup.</p>' :
-      '<p>This recording has no verified pair of GPU energy readings around the reply. A power reading in watts alone can’t tell us how much energy it used.</p>'}
-    <p>The blocks show overall loading progress. They cannot tell us which bytes came from a disk cache or crossed PCIe. ${buffers ? `The runtime reported ${number(buffers.hostMib)} MiB of model buffers on the host and ${number(buffers.deviceMib)} MiB on the device. Buffer size can differ from resident memory.` : ''}</p>
-    <p>${t.placement ? 'The layer count comes from the loader.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested expert weights from ${r.cpuExperts} layers on the processor. The layer count alone cannot confirm individual expert placement.` : ''}</p>
-    <p>Reading includes the wait for the first response. Each mark is a ${unit} arriving at the local client. Closely spaced arrivals can overlap. ${unit === 'chunk' ? 'The runtime did not provide a complete token sequence. One chunk may contain several tokens.' : 'Tokens are pieces of text, sometimes only part of a word.'}</p>
+      '<p>There’s no verified pair of GPU energy readings around this reply. A reading in watts alone can’t tell us how much energy it used.</p>'}
+    <p>Reading includes the wait for the first response. Each mark is a ${unit} arriving at the local client. Marks can overlap. ${unit === 'chunk' ? 'One chunk may contain several tokens.' : 'A token can be part of a word.'}</p>
+    </div></div>
   </details>`
 }
 

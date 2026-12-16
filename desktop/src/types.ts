@@ -86,6 +86,11 @@ export interface Sample {
   busy: boolean
 }
 
+export interface BufferReading {
+  hostMib?: number
+  deviceMib?: number
+}
+
 export interface Trace {
   startedAt: number
   promptMs: number
@@ -99,6 +104,8 @@ export interface Trace {
   fanTarget?: boolean
   placement: {ms: number, gpuLayers: number, totalLayers: number} | null
   modelBuffers?: {hostMib: number, deviceMib: number}
+  kvBuffers?: BufferReading
+  recurrentBuffers?: BufferReading
   load: {ms: number, fraction: number}[]
   samples: Sample[]
   deltaMs: number[]
@@ -170,6 +177,8 @@ export interface Setup {
   graphicsIssue?: string
   gpuNeeded: number
   ramNeeded: number
+  contextMemory?: ContextMemory
+  cacheProfileDate?: string
   loadingRam?: number
   layout?: { asOf: string, hostBytes: number, mappedBytes: number }
   reserveGpu: number
@@ -183,9 +192,17 @@ export interface Setup {
   timing?: 'tooSlow' | 'usable' | 'responsive'
 }
 
+export interface ContextMemory {
+  hostKv: number
+  deviceKv: number
+  hostState: number
+  deviceState: number
+}
+
 export interface Point {
   gpuNeeded: number
   ramNeeded: number
+  contextMemory?: ContextMemory
   reserveGpu: number
   reserveRam: number
   blocked: string | null

@@ -161,6 +161,56 @@ test('reported host change stays separate from the planned working buffers',asyn
   await close()
 })
 
+test('the split follows cache owners at every stop without shifting the columns', async t => {
+  const data = capture()
+  const points = JSON.parse(readFileSync(new URL('slider-placements.json',import.meta.url)))
+  const index = JSON.parse(readFileSync(new URL('catalog-placements.json',import.meta.url)))
+  data.projection.points.forEach((point,n)=>Object.assign(point,points[n]))
+  Object.assign(data.setup,index[data.setup.model.id])
+  const {page,action,capture:shot,close} = await open(browser,{data})
+  t.after(close)
+  await action('machine').click()
+  await page.locator('.method summary').click()
+  const slider = page.locator('#layers')
+  const table = page.getByRole('table',{name:/Estimated conversation memory/})
+  const cells = table.getByRole('cell')
+  const grid = () => cells.evaluateAll(nodes=>nodes.map(el=>[el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight]))
+  for (const width of [1220,320]) {
+    await page.setViewportSize({width,height:820})
+    await slider.press('Home')
+    const positions = await grid()
+    assert.equal(positions.length,4)
+    for (const [i,{contextMemory:c}] of points.entries()) {
+      if (i) await slider.press('ArrowRight')
+      assert.deepEqual(await cells.allTextContents(),[c.hostKv,c.deviceKv,c.hostState,c.deviceState].map(n=>(n/2**20).toFixed(2)))
+      assert.deepEqual(await grid(),positions)
+      if (i===16) await shot('preview-cache-'+width)
+    }
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+  }
+})
+
+test('a replay never assigns zero to a cache buffer that the loader did not report',async t=>{
+  const data = capture()
+  const last = data.setup.last
+  // Stress the renderer with a missing side on an otherwise valid recording.
+  last.trace.kvBuffers = {deviceMib:128}
+  last.trace.recurrentBuffers = {deviceMib:50.25}
+  data.history.find(row=>row.id===last.id).trace = last.trace
+  const {page,action,close,capture:shot} = await open(browser,{data})
+  t.after(close)
+  await action('record').click()
+  await action('replay').click()
+  await page.locator('.method summary').click()
+  const table = page.getByRole('table',{name:'Buffers reported by the loader'})
+  for (const width of [1220,320]) {
+    await page.setViewportSize({width,height:820})
+    assert.deepEqual((await table.getByRole('cell').allTextContents()).slice(-4),['Unknown','128.00','Unknown','50.25'])
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+    await shot('replay-cache-'+width+'-fixture')
+  }
+})
+
 test('seek never reads a future sample or presents chunks as tokens', () => {
   const r = capture().setup.last
   const t = r.trace
