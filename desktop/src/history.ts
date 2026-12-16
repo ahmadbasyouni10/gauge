@@ -55,9 +55,9 @@ export class TestHistory {
     if (origin) return () => { this.position = origin }
   }
 
-  open() {
+  open(imported = '') {
     this.clear()
-    return this.read([null])
+    return this.read([null],imported)
   }
 
   move(direction: 'older' | 'newer') {
@@ -67,21 +67,27 @@ export class TestHistory {
     if (direction === 'older' && current.page.next) return this.read([...current.path, current.page.next])
   }
 
-  private async read(path: (string|null)[]) {
-    sheet(title, '<p data-reading-history role="status">Reading saved tests…</p>')
+  private async read(path: (string|null)[], imported = '') {
+    sheet(title, `<p data-reading-history role="status">${imported ? esc(imported)+' ' : ''}Reading saved tests…</p>`)
     const pending = this.dialog.querySelector('[data-reading-history]')!
-    try {
-      const page = await api.history(path.at(-1)!)
-      if (!this.dialog.open || !pending.isConnected) return
+    const page = await api.history(path.at(-1)!).catch(()=>null)
+    if (!this.dialog.open || !pending.isConnected) return
+    const close = this.dialog.querySelector('[data-action="close"]:focus')
+    // A confirmed insert or duplicate means there is at least one saved test.
+    if (!page || (imported && !page.runs.length && !page.skipped && !page.next)) {
+      const note = imported ? `<p role="status" class="folder-status">${esc(imported)}</p>` : ''
+      const back = this.position ? `<button class="link" data-action="history-return">${icon('back')}Back to tests</button>` : ''
+      sheet(title, `${note}<p role="alert">Gauge couldn’t read this page of saved tests.</p>
+        <div class="history-pages">${back}<button class="link" data-action="history" data-imported="${esc(imported)}">${back ? 'Newest tests' : 'Try again'} ${icon('next')}</button></div>`)
+    } else {
       sheet(title, contents(page,path.length === 1))
       this.position = {page, path, top:0}
-      return true
-    } catch {
-      if (!this.dialog.open || !pending.isConnected) return
-      const back = this.position ? `<button class="link" data-action="history-return">${icon('back')}Back to tests</button>` : ''
-      sheet(title, `<p role="alert">Gauge couldn’t read this page of saved tests.</p>
-        <div class="history-pages">${back}<button class="link" data-action="history">${back ? 'Newest tests' : 'Try again'} ${icon('next')}</button></div>`)
+      if (imported) this.dialog.querySelector<HTMLElement>('.folder-status')!.textContent = imported
     }
+    const trigger = this.dialog.querySelector<HTMLButtonElement>('[data-action="results"]')
+    if (close) this.dialog.querySelector<HTMLElement>('[data-action="close"]')!.focus()
+    else if (imported) trigger?.focus()
+    return trigger
   }
 
   // Test details, replay, repeat and export can all refer to a test that

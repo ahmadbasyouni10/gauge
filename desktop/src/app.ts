@@ -1031,30 +1031,41 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       return await refresh('[data-action="setup"]', undefined, {button,feedback:found})
     }
     const feedback = reportSummary(added,duplicates,skipped)
-    status.textContent = feedback
-    if (added > 0 && home && turn === epoch) {
-      const read = ++folderRead
-      const updated = await api.home(choices)
-      if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
-      // An imported speed sample can update history, never replace an
-      // explicitly reviewed comparison with an ordinary recommendation.
-      if (view === 'home' && !home.repeatOf) {
-        if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
-        home = updated
-        panel?.dispose()
-        root.innerHTML = recommendation(home)
-        panel = instrumentPanel(home.machine)
-        panel.readings(home.machine, home.setup)
-      } else {
-        home.history = updated.history
-        home.reviewable = updated.reviewable
-        explorer?.historyChanged(home.history,button)
+    if (!added && !duplicates) { status.textContent = feedback; return }
+    if (!home || turn !== epoch) return
+    // The import is committed. Read its page independently of the recommendation,
+    // including when another import has already saved these measurements.
+    const read = added ? ++folderRead : folderRead
+    const quote = added ? api.home(choices).catch(()=>null) : undefined
+    const trigger = sheet.open && sheet.contains(button) ? await saved.open(feedback) : null
+    if (!quote) return
+    const updated = await quote
+    if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
+    if (!updated) {
+      const note = sheet.querySelector<HTMLElement>('.folder-status')
+      if (trigger && sheet.open && sheet.contains(trigger) && note?.textContent === feedback) {
+        const message = document.createElement('span')
+        message.className = 'history-note'
+        message.textContent = 'Gauge couldn’t refresh Home. Open a saved test to check its setup.'
+        note.append(document.createElement('br'), message)
       }
-      if (sheet.open && sheet.contains(button)) {
-        if (!await saved.open()) return
-        sheet.querySelector<HTMLElement>('.folder-status')!.textContent = feedback
-        sheet.querySelector<HTMLElement>(`[data-action="${source}"]`)?.focus()
-      }
+      return
+    }
+    // An imported speed sample can update history, never replace an
+    // explicitly reviewed comparison with an ordinary recommendation.
+    if (view === 'home' && !home.repeatOf) {
+      if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
+      const focus = root.contains(document.activeElement) && focusAfterOffer('')
+      home = updated
+      panel?.dispose()
+      root.innerHTML = recommendation(home)
+      panel = instrumentPanel(home.machine)
+      panel.readings(home.machine, home.setup)
+      if (focus) restoreOfferFocus(focus,'')
+    } else {
+      home.history = updated.history
+      home.reviewable = updated.reviewable
+      explorer?.historyChanged(home.history,trigger ?? button)
     }
   } catch (e) {
     status.textContent = String(e)
@@ -1187,7 +1198,7 @@ document.addEventListener('click', async event => {
       break
     case 'close': sheet.close(); break
     case 'history':
-      if (home) await (id ? saved.back(id) : saved.open())
+      if (home) await (id ? saved.back(id) : saved.open(button.dataset.imported))
       break
     case 'history-return': await saved.back(); break
     case 'newer': case 'older': await saved.move(action); break

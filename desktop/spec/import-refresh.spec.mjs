@@ -112,3 +112,126 @@ test('choosing a file from history wins over the unfinished Explore read',async 
   assert.equal(await page.locator('.catalog').count(),0)
   assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
+
+async function restore(t) {
+  const data = fixture()
+  const run = data.history.find(r=>r.method==='llama-bench' && r.identity===data.setup.last.identity)
+  Object.assign(data,{history:[],reviewable:{},measured:0})
+  data.setup.last = null
+  const ui = await open(browser,{data})
+  t.after(ui.close)
+  const {page,action} = ui
+  const dialog = page.getByRole('dialog')
+  await action('history').press('Enter')
+  await dialog.getByText('Nothing on the stove.').waitFor()
+  const pick = await holdNextReply(page,'choose_folder')
+  await action('results').press('Enter')
+  await pick.wait()
+  await page.evaluate(run=>{
+    window.data.history = [run]
+    window.data.reviewable[run.id] = window.data.setup.model.id
+    window.data.setup.last = run
+    window.data.measured = 1
+  },run)
+  return {...ui,dialog,pick,run}
+}
+
+test('an import shows the saved page even if the recommendation is slow and then fails',async t=>{
+  const {page,dialog,pick,action,capture,run} = await restore(t)
+  const home = await holdNextReply(page,'home')
+  await pick.release({added:1,duplicates:0,skipped:2})
+  await home.wait()
+  const row = dialog.locator('.history button')
+  await row.waitFor()
+  assert.equal(await row.getAttribute('data-id'),run.id)
+  assert.equal(await dialog.getByRole('status').innerText(),'1 measurement added · 2 incomplete or unknown reports.')
+  await home.fail('Cannot open saved tests.')
+  await dialog.getByText(/couldn’t refresh/i).waitFor()
+  assert.doesNotMatch(await dialog.innerText(),/Nothing on the stove|Cannot open saved tests/)
+  assert.match(await dialog.getByRole('status').innerText(),/^1 measurement added · 2 incomplete or unknown reports\./)
+  await capture('history-import-home-error-fixture')
+  await row.press('Enter')
+  await action('review').press('Enter')
+  await page.locator('.decision .kicker').filter({hasText:'Your selection'}).waitFor()
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('a failed page read keeps the import count and retries the page without importing again',async t=>{
+  const {page,dialog,pick,capture} = await restore(t)
+  await page.setViewportSize({width:320,height:520})
+  const history = await holdNextReply(page,'history_page')
+  await pick.release({added:1,duplicates:1,skipped:0})
+  await history.wait()
+  assert.doesNotMatch(await dialog.innerText(),/Nothing on the stove/)
+  await history.fail('Private database path')
+  await dialog.getByRole('alert').waitFor()
+  const summary = '1 measurement added · 1 already saved.'
+  assert.equal(await dialog.getByRole('status').innerText(),summary)
+  assert.doesNotMatch(await dialog.innerText(),/Nothing on the stove|Private database path/)
+  await capture('history-import-page-error-320-fixture')
+  await dialog.getByRole('button',{name:'Try again'}).press('Enter')
+  await dialog.locator('.history button').waitFor()
+  assert.equal(await dialog.getByRole('status').innerText(),summary)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='choose_folder').length),1)
+  await capture('history-import-page-recovered-320-fixture')
+})
+
+test('a duplicate refreshes a stale empty list without asking for another recommendation',async t=>{
+  const {page,dialog,pick,run} = await restore(t)
+  await pick.release({added:0,duplicates:1,skipped:1})
+  const row = dialog.locator('.history button')
+  await row.waitFor()
+  assert.equal(await row.getAttribute('data-id'),run.id)
+  assert.equal(await dialog.getByRole('status').innerText(),'1 already saved · 1 incomplete or unknown report.')
+  assert.doesNotMatch(await dialog.innerText(),/Nothing on the stove/)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').length),1)
+})
+
+test('a duplicate followed by an empty page leaves Close focused and offers another read',async t=>{
+  const {page,dialog,pick} = await restore(t)
+  const history = await holdNextReply(page,'history_page')
+  await pick.release({added:0,duplicates:1,skipped:0})
+  await history.wait()
+  const close = dialog.getByRole('button',{name:'Close'})
+  await close.focus()
+  await history.release({runs:[],next:null,skipped:0,reviewable:{}})
+  await dialog.getByRole('alert').waitFor()
+  assert(await close.evaluate(el=>el===document.activeElement))
+  assert.equal(await dialog.getByRole('status').innerText(),'1 already saved.')
+  assert.doesNotMatch(await dialog.innerText(),/Nothing on the stove/)
+  await dialog.getByRole('button',{name:'Try again'}).press('Enter')
+  await dialog.locator('.history button').waitFor()
+})
+
+test('a slow failure cannot replace the outcome of a later folder containing only skipped reports',async t=>{
+  const {page,dialog,pick,action} = await restore(t)
+  const home = await holdNextReply(page,'home')
+  await pick.release({added:1,duplicates:0,skipped:0})
+  await home.wait()
+  await dialog.locator('.history button').waitFor()
+  const next = await holdNextReply(page,'choose_folder')
+  await action('results').press('Enter')
+  await next.wait()
+  await next.release({added:0,duplicates:0,skipped:1})
+  const status = dialog.getByRole('status')
+  await status.filter({hasText:'incomplete or unknown report'}).waitFor()
+  await home.fail('Cannot open saved tests.')
+  assert.equal(await status.innerText(),'1 incomplete or unknown report.')
+  assert.equal(await dialog.locator('.history button').count(),1)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='history_page').length),2)
+})
+
+test('a late recommendation after import leaves a dismissed sheet and keyboard focus alone',async t=>{
+  const {page,dialog,pick} = await restore(t)
+  const home = await holdNextReply(page,'home')
+  await pick.release({added:1,duplicates:0,skipped:0})
+  await home.wait()
+  await dialog.locator('.history button').waitFor()
+  await page.keyboard.press('Escape')
+  const task = page.locator('#task')
+  await task.focus()
+  await home.release()
+  await page.locator('.evidence').filter({hasText:'52.4 tokens/s'}).waitFor()
+  assert(!await dialog.isVisible())
+  assert(await task.evaluate(el=>el===document.activeElement))
+})
