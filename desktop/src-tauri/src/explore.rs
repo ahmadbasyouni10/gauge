@@ -141,6 +141,28 @@ pub(crate) async fn browse(
 }
 
 #[tauri::command]
+pub(crate) async fn discover(
+    app: State<'_, Desktop>,
+    state: State<'_, Updates>,
+    query: index::publisher::Query,
+    refresh_id: Option<String>,
+) -> Result<Option<index::publisher::Report>, String> {
+    let dir = app.profile.clone()?;
+    let cancel = refresh_id
+        .as_deref()
+        .map(|id| state.gate().start(id))
+        .transpose()?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        index::publisher::lookup(&dir, &query, cancel.as_deref()).map_err(|e| e.to_string())
+    })
+    .await;
+    if refresh_id.is_some() {
+        state.gate().running = None;
+    }
+    result.map_err(|_| "The publisher check was interrupted.".to_string())?
+}
+
+#[tauri::command]
 pub(crate) async fn preview_rig(
     app: State<'_, Desktop>,
     id: String,
@@ -166,10 +188,12 @@ pub(crate) async fn open_source(app: State<'_, Desktop>, url: String) -> Result<
         return Err("This link is unavailable.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let snapshot = History::open(&dir)
-            .and_then(|db| index::current(&db))
-            .map_err(|e| e.to_string())?;
-        if url != FORM && !snapshot.reviewed.contains_link(&url) {
+        let db = History::open(&dir).map_err(|e| e.to_string())?;
+        let snapshot = index::current(&db).map_err(|e| e.to_string())?;
+        if url != FORM
+            && !snapshot.reviewed.contains_link(&url)
+            && !index::publisher::contains_link(&db, &url).unwrap_or(false)
+        {
             return Err("The source list changed. Reopen Explore.".into());
         }
         open::that_detached(&url)

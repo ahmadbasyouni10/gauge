@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "asOf": "2026-12-15T12:05:49.000Z",
+  "asOf": "2026-12-16T02:13:10.000Z",
   "tools": [
     {
       "id": "opencode",
@@ -65,8 +65,8 @@
       "name": "Codex CLI",
       "repo": "openai/codex",
       "summary": "Reviews changes, edits files and runs tests from your terminal.",
-      "local": "Start Codex with the --oss option and choose Ollama or LM Studio. Pick a model stored on your computer.",
-      "caveat": "Ollama also offers cloud models. Web searches can leave your computer even when the model runs locally.",
+      "local": "Use codex --oss with Ollama or LM Studio. If you start with ollama launch codex, use /model to switch between installed Ollama models that can call tools.",
+      "caveat": "Even with --oss, Ollama can use a cloud model. Pick a local model and check web search separately. The Ollama profile sends searches to Ollama’s service.",
       "links": [
         {
           "title": "Codex CLI options",
@@ -84,8 +84,8 @@
       "name": "Pi",
       "repo": "earendil-works/pi",
       "summary": "A terminal coding assistant that lets you switch models during a conversation.",
-      "local": "The llama.cpp router can find GGUF files in your Hugging Face cache or a folder you choose. Pick one in Pi with /model.",
-      "caveat": "For Ollama, LM Studio or vLLM, add the server address to Pi's models.json settings file.",
+      "local": "The llama.cpp router finds GGUF files in your Hugging Face cache or a folder you choose. In Pi, use /llama to load a model and /model to select it.",
+      "caveat": "For Ollama, LM Studio, vLLM or SGLang, add the server and model to Pi’s models.json file.",
       "links": [
         {
           "title": "Connecting local models",
@@ -104,14 +104,14 @@
       "repo": "aaif-goose/goose",
       "summary": "Uses extensions to work with files, run commands and test changes.",
       "local": "The desktop app can load a GGUF model with its built-in llama.cpp engine or connect to Ollama.",
-      "caveat": "Goose can use a second model to turn plain text into tool requests. That model also needs memory.",
+      "caveat": "If a model writes tool requests as text, the experimental Tool Shim can interpret them. It needs a second model and uses Ollama by default.",
       "links": [
         {
           "title": "Built-in local models",
           "url": "https://goose-docs.ai/blog/2026/04/24/use-goose-with-built-in-local-inference/"
         },
         {
-          "title": "Tool support",
+          "title": "When Goose needs a second model",
           "url": "https://goose-docs.ai/docs/guides/tool-shim/"
         }
       ]
@@ -122,15 +122,15 @@
       "name": "Cline",
       "repo": "cline/cline",
       "summary": "Helps you change code in VS Code, a desktop app or a terminal.",
-      "local": "Use Local Models in VS Code or Cline Desktop to set up Ollama or LM Studio. In the terminal, use cline local.",
-      "caveat": "Switching providers in Cline Desktop leaves earlier downloads on disk. Check the model list before downloading another copy.",
+      "local": "Local Models in VS Code or Cline Desktop can recommend and download models for Ollama or LM Studio. In a terminal, use cline local.",
+      "caveat": "A model you load through Cline Desktop stays in memory until you switch models or unload it. Use the memory indicator below the message box to free memory before a test.",
       "links": [
         {
           "title": "Local models in Cline",
           "url": "https://docs.cline.bot/running-models-locally/overview"
         },
         {
-          "title": "Managing downloads",
+          "title": "Downloads and memory in Cline Desktop",
           "url": "https://docs.cline.bot/usage/cline-desktop-local-models"
         }
       ]
@@ -141,8 +141,8 @@
       "name": "OpenHands",
       "repo": "OpenHands/OpenHands",
       "summary": "Works through a coding task in its own workspace and can run the project tests.",
-      "local": "Connect the workspace to a model served by LM Studio, Ollama, vLLM or SGLang.",
-      "caveat": "Inside Docker, localhost means the container. Check that OpenHands can reach the model server on your computer.",
+      "local": "Choose a model server separately from your workspace. OpenHands documents LM Studio, Ollama, Atomic Chat, vLLM and SGLang.",
+      "caveat": "Inside Docker, localhost means the container. To reach Ollama on your computer, the OpenHands guide uses host.docker.internal on port 11434 with the /v1 path.",
       "links": [
         {
           "title": "Connecting a local server",
@@ -156,11 +156,11 @@
       "name": "Hermes Agent",
       "repo": "NousResearch/hermes-agent",
       "summary": "An assistant that remembers previous work and can save a procedure as a skill.",
-      "local": "In Local Models, choose Add model file to link an existing GGUF without copying it. Hermes can also use a running llama-server.",
-      "caveat": "The desktop installer leaves out llama.cpp. If Hermes manages the engine, it downloads a separate build for your hardware.",
+      "local": "In Local Models, choose Add model file to link a GGUF without copying it. Hermes can use a running llama-server or download a llama.cpp build for your hardware.",
+      "caveat": "Hermes unloads models it manages after 15 minutes of inactivity. The next message has to wait for the model to load again.",
       "links": [
         {
-          "title": "Local model setup",
+          "title": "Local files, servers and memory use",
           "url": "https://hermesagent.com/docs/user-guide/local-models"
         }
       ]
@@ -171,16 +171,16 @@
       "name": "OpenClaw",
       "repo": "openclaw/openclaw",
       "summary": "Lets you give an assistant tasks through messaging apps you already use.",
-      "local": "Choose the local Ollama provider and a model that can call tools.",
-      "caveat": "Use the address Ollama gives you without adding /v1. That extra path can turn tool requests into plain text.",
+      "local": "Connect LM Studio, Ollama or a running llama-server. OpenClaw can also manage llama.cpp, recommend a model and check that it can use a tool to read a file.",
+      "caveat": "Managed models run on the computer hosting OpenClaw’s Gateway. For Ollama, choose Local only and leave /v1 off the address. Adding it can break tool calls.",
       "links": [
         {
           "title": "Using Ollama locally",
           "url": "https://docs.openclaw.ai/providers/ollama"
         },
         {
-          "title": "Ollama settings",
-          "url": "https://docs.openclaw.ai/providers/ollama/configuration"
+          "title": "Choosing a local server",
+          "url": "https://docs.openclaw.ai/gateway/local-models"
         }
       ]
     },
@@ -228,7 +228,7 @@
       "name": "Ollama",
       "repo": "ollama/ollama",
       "summary": "Manages a collection of models and lets other apps use them by name.",
-      "local": "Choose an installed model or import a GGUF file. For split files, keep the original shard names and use a pattern that includes every part.",
+      "local": "Ollama imports a GGUF at its existing precision. For a split model, keep the original filenames and use a pattern that matches every part.",
       "caveat": "Cloud models run on Ollama's servers even if your app connects to Ollama on this computer.",
       "links": [
         {

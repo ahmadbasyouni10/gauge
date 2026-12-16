@@ -12,7 +12,7 @@ mod runtime;
 pub use download::{
     check_file_in, ensure_file, ensure_file_in, file_storage_bytes, hash_file, planned_file_bytes,
 };
-pub use http::repository_data;
+pub use http::{Listing, PublisherLimited, publisher_data, repository_data};
 pub use runtime::{
     RuntimeConflict, ensure_engine, resolve_engine, runtime_id, runtime_plan,
     runtime_storage_bytes, validate_runtime, validate_runtime_cancellable,

@@ -40,6 +40,8 @@ To [save a result as an image](docs/research/kitchen-ticket.png), open **Test hi
 
 Open [Explore](docs/inventory.md) to compare files on this computer. Pick a task under **For you** to see what passed here. Choose **All files** to see failures and files you haven’t tested. A selection goes back to Home for a fresh estimate.
 
+For a model outside the list, choose **Find on Hugging Face**. Search by name or paste a public repository like `unsloth/Qwen3.5-0.8B-GGUF`. Gauge can [check other sizes](docs/research/publishers.md) of a reviewed model. An unfamiliar file stays visible with its size and source. A tool’s **Latest release on GitHub** checks the publisher without installing anything.
+
 In Explore, [Rigs like yours](docs/rigs.md) compares reviewed reports by hardware. The five initial reports came from Gauge’s own Windows tests. You can inspect the exact data before sharing a result. Submitting it takes a separate action on GitHub.
 
 ## What it gets wrong

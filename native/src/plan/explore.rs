@@ -36,6 +36,9 @@ pub struct Explore {
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub setup: Setup,
+    /// A personal addition can have a different date from the reviewed index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publisher_checked_at: Option<i64>,
     /// A measured answer applies only to this exact file and Auto settings.
     /// Setup.last may also record a speed sample under different settings.
     pub answer: Option<Run>,
@@ -130,6 +133,7 @@ fn entries(
                 (chat.remove(id), decision)
             };
             let mut entry = Entry {
+                publisher_checked_at: None,
                 ruled_out: c.ruled_out(),
                 answer,
                 focused,
@@ -161,7 +165,8 @@ pub fn explore(
         Some(cancel) => index::refresh(root, cancel)?,
         None => index::current(&db)?,
     };
-    let catalog = source.reviewed.catalog;
+    let mut catalog = source.reviewed.catalog.clone();
+    let mut additions = index::publisher::for_comparison(&db, &mut catalog)?;
     let library = Library::scan(root, &db.links()?, &catalog);
     let machine = gauge_sensors::preflight(root);
     let plans = quotes(
@@ -172,10 +177,13 @@ pub fn explore(
         &prerequisites::Windows::inspect(&machine),
         prerequisites::linux(&machine),
     );
-    let rows = entries(&db, &machine, &catalog, &choices, plans)?;
+    let mut rows = entries(&db, &machine, &catalog, &choices, plans)?;
+    for entry in &mut rows {
+        entry.publisher_checked_at = additions.remove(&entry.setup.model.id);
+    }
     let coding = crate::compare::latest(root, &machine, &library, clients)?;
     Ok(Explore {
-        rigs: crate::rigs::browse(&db, &catalog, &machine)?,
+        rigs: crate::rigs::browse(&db, &source.reviewed.catalog, &machine)?,
         machine,
         choices,
         cache: source.cache,

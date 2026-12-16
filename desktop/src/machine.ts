@@ -1,6 +1,6 @@
 import { api } from './bridge.js'
 import { fileKey, matchesFile } from './matching.js'
-import { device, esc, placementNote, rate, size, time } from './format.js'
+import { device, esc, fileSize, placementNote, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
 import { memoryObservation } from './prediction.js'
@@ -14,7 +14,7 @@ function picker(h: Home) {
     <span>${esc(h.setup.model.title)}</span><small>${esc(h.setup.model.quant)}</small>${icon('down')}
     <select aria-label="Preview a model" id="preview-file">
       ${h.projection.files.map(f => `<option value="${esc(f.id)}" ${f.id === id ? 'selected' : ''}>
-        ${esc(f.title)} · ${esc(f.quant)} · ${size(f.bytes)}</option>`).join('')}
+        ${esc(f.title)} · ${esc(f.quant)} · ${fileSize(f.bytes)}</option>`).join('')}
     </select>
   </label>`
 }

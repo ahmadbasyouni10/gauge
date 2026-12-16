@@ -192,17 +192,39 @@ enum Folder {
     Results,
 }
 
-fn folder_catalog(profile: &Path) -> Result<(History, Catalog), String> {
-    let db = History::open(profile).map_err(|e| e.to_string())?;
-    let catalog = db.catalog().map_err(|e| e.to_string())?;
-    Ok((db, catalog))
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublisherFile {
+    id: String,
+    identity: String,
+}
+
+fn model_folder_matches(
+    profile: &Path,
+    path: &Path,
+    catalog: &Catalog,
+    selected: Option<&PublisherFile>,
+    replacing: Option<&str>,
+) -> Result<usize, String> {
+    // A publisher ID contains only a prefix of a hash. Check the whole
+    // ordered set against the current local listing before linking a folder.
+    if let Some(file) = selected
+        && (!file.id.starts_with("hub-")
+            || !catalog
+                .get(&file.id)
+                .is_ok_and(|model| model.identity() == file.identity)
+            || replacing.is_some_and(|wanted| wanted != file.identity))
+    {
+        return Err("The selected file changed. Choose it again in Explore.".into());
+    }
+    Ok(Library::matching_sets(profile, path, catalog, replacing))
 }
 
 fn check_model_folder(
     latest: &Mutex<u64>,
     profile: &Path,
     path: &Path,
-    scan: impl FnOnce(&Catalog) -> usize,
+    scan: impl FnOnce(&History) -> Result<usize, String>,
 ) -> Result<Option<Imported>, String> {
     // Order confirmed picks before any slow work. A cancelled dialog never gets here.
     let lock = || latest.lock().unwrap_or_else(|e| e.into_inner());
@@ -211,8 +233,8 @@ fn check_model_folder(
         *current += 1;
         *current
     };
-    let (db, catalog) = folder_catalog(profile)?;
-    let added = scan(&catalog);
+    let db = History::open(profile).map_err(|e| e.to_string())?;
+    let added = scan(&db)?;
     // Keep the check and the write together so another pick cannot slip between them.
     let current = lock();
     if *current != choice {
@@ -232,6 +254,7 @@ async fn choose_folder(
     handle: AppHandle,
     source: Folder,
     replacing: Option<String>,
+    selected: Option<PublisherFile>,
 ) -> Result<Option<Imported>, String> {
     let title = match source {
         Folder::Models => "Choose a folder with GGUF model files",
@@ -251,13 +274,27 @@ async fn choose_folder(
         let path = folder.into_path().map_err(|_| "Choose a local folder.")?;
         match source {
             Folder::Results => {
-                let (mut db, catalog) = folder_catalog(profile)?;
+                let mut db = History::open(profile).map_err(|e| e.to_string())?;
+                let catalog = db.catalog().map_err(|e| e.to_string())?;
                 db.import(&path, &catalog)
                     .map(Some)
                     .map_err(|e| e.to_string())
             }
-            Folder::Models => check_model_folder(&app.model_choice, profile, &path, |catalog| {
-                Library::matching_sets(profile, &path, catalog, replacing.as_deref())
+            Folder::Models => check_model_folder(&app.model_choice, profile, &path, |db| {
+                let catalog = match &selected {
+                    Some(file) if file.id.starts_with("hub-") => {
+                        db.selected_catalog(Some(&file.id))
+                    }
+                    _ => db.catalog(),
+                }
+                .map_err(|e| e.to_string())?;
+                model_folder_matches(
+                    profile,
+                    &path,
+                    &catalog,
+                    selected.as_ref(),
+                    replacing.as_deref(),
+                )
             }),
         }
     })
@@ -481,6 +518,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             home,
             explore::browse,
+            explore::discover,
             explore::reserve_refresh,
             explore::cancel_refresh,
             explore::open_source,
@@ -544,6 +582,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn publisher_folder_requires_the_whole_selected_identity_before_linking() {
+        let profile = tempfile::tempdir().unwrap();
+        let root = profile.path();
+        let folder = tempfile::tempdir_in(root).unwrap();
+        let path = folder.path();
+        let db = History::open(root).unwrap();
+        let mut catalog = db.catalog().unwrap();
+        // Synthetic extra precision as resolved by selected_catalog. This is
+        // a presence check. The worker still checks bytes before loading.
+        let mut model = catalog.get("q35-08").unwrap().clone();
+        model.quant = "Q4_K_S".into();
+        let part = &mut model.files[0];
+        part.name = "Qwen3.5-0.8B-Q4_K_S.gguf".into();
+        part.source = part.name.clone();
+        part.bytes = 24;
+        part.sha256 = "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0".into();
+        model.id = format!("hub-{}", &part.sha256[..24]);
+        std::fs::write(path.join(&part.name), [0; 24]).unwrap();
+        let file = PublisherFile {
+            id: model.id.clone(),
+            identity: model.identity(),
+        };
+        assert_eq!(
+            model_folder_matches(root, path, &catalog, None, None),
+            Ok(0)
+        );
+        assert!(model_folder_matches(root, path, &catalog, Some(&file), None).is_err());
+        catalog.models.push(model);
+        let latest = Mutex::default();
+        let pick = |selected: &PublisherFile, replacing: Option<&str>| {
+            check_model_folder(&latest, root, path, |_| {
+                model_folder_matches(root, path, &catalog, Some(selected), replacing)
+            })
+        };
+        let changed = PublisherFile {
+            id: file.id.clone(),
+            identity: format!("{}1", &file.identity[..63]),
+        };
+        assert!(pick(&changed, None).is_err());
+        assert!(pick(&file, Some(&changed.identity)).is_err());
+        assert!(db.links().unwrap().models.is_empty());
+        for replacing in [None, Some(file.identity.as_str())] {
+            assert_eq!(pick(&file, replacing).unwrap().unwrap().added, 1);
+            assert_eq!(db.links().unwrap().models, vec![path]);
+        }
+    }
+
+    #[test]
+    fn publisher_selection_accepts_no_file_metadata() {
+        let selection = serde_json::json!({
+            "id": "hub-aaaaaaaaaaaaaaaaaaaaaaaa",
+            "identity": "a".repeat(64),
+            "path": "other.gguf"
+        });
+        assert!(serde_json::from_value::<PublisherFile>(selection).is_err());
+    }
+
+    #[test]
     fn a_slow_model_folder_scan_cannot_override_a_later_pick() {
         let profile = tempfile::tempdir().unwrap();
         let root = profile.path();
@@ -558,9 +654,10 @@ mod tests {
             let late = check_model_folder(&latest, root, first.path(), |_| {
                 // Finish the second scan while the first is still looking for files.
                 assert!(latest.try_lock().is_ok());
-                let new = check_model_folder(&latest, root, second.path(), |_| matches).unwrap();
+                let new =
+                    check_model_folder(&latest, root, second.path(), |_| Ok(matches)).unwrap();
                 assert_eq!(new.unwrap().added, matches);
-                1
+                Ok(1)
             })
             .unwrap();
             assert!(late.is_none());

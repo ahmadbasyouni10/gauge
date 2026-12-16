@@ -8,6 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod header;
+pub(crate) use header::{check_layout, file_type};
+
 #[derive(Debug, Serialize)]
 pub struct Model {
     pub name: String,

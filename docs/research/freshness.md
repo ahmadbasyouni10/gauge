@@ -1,6 +1,12 @@
 # Keeping Explore current
 
-The [catalog workflow](../../.github/workflows/providers.yml) checks the reviewed sources every day at 11:17 UTC. It records public popularity counts on the separate `gauge-activity` branch. A changed release or a new file still needs a person to review it. The workflow cannot change the app’s file pins, choose a model or authorize a transfer.
+The [catalog workflow](../../.github/workflows/providers.yml) is scheduled every day at 11:17 UTC. It records public popularity counts on the separate `gauge-activity` branch. Adding a reviewed model or changing a runtime still requires a maintainer. The workflow cannot change the app’s file pins, choose a model or authorize a transfer.
+
+## If nobody else runs Gauge
+
+The [desktop finder](publishers.md) can ask Hugging Face about public models and GitHub about one tool release without waiting for a user submission, a new build or this workflow. Search runs on request. An optional daily trending check runs when the finder opens. All catalog dates belong to the source observation. A successful check of an unchanged file cannot make an old week current.
+
+[GitHub can delay or drop scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). It can also disable a schedule after 60 days of **repository inactivity** in a public repository. That clock measures repository activity. Gauge has no usage counter. The maintainer can [enable the workflow again](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows). A missed day stays missing. No automatic request tries to reconstruct it.
 
 ## Running a check
 
@@ -31,6 +37,8 @@ The workflow warns above 80% of the 768 KiB feed limit and refuses to replace th
 The first observation establishes a baseline. Broken sources, limited requests and pin failures are reported immediately. Later upstream changes and new candidates share one [bot-owned issue](https://docs.github.com/en/rest/issues/issues#list-repository-issues) titled **Review catalog sources**. Ordinary changes in like and star counts do not open an issue.
 
 Use comments for notes. The workflow owns the issue body and skips identical updates. Close the issue to acknowledge the current changes. A new change or persistent failure reopens the same issue. A temporary outage that clears with no pending changes closes automatically. Recovery keeps the last good comparison for each failed source. If the issue is ambiguous or a publication fails, inspect the run log before retrying.
+
+On an established branch, a confirmed issue-service outage or permission refusal can still leave the activity data usable. After rechecking the branch head, the workflow can save that day’s counts beside the exact previous `state.json` blob. It still reports the failure. The next check compares against the unacknowledged state. There is no fallback on first publication, ambiguous identity, a rate limit, a request to wait or a competing edit. These failure cases use the [offline GitHub fixtures](../../test/signals.test.mjs).
 
 ## Boundaries
 

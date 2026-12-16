@@ -61,6 +61,18 @@ The profile uses `gauge.sqlite3` under the local Gauge data directory. If you ov
 
 ## Explore files and compare other machines
 
+Use [direct publisher checks](../docs/research/publishers.md) even when the index has no recent update. Each `--online` permits one public metadata request. Omit it to read the last successful observation. Search terms and results never persist, so repeat a search with `--online`.
+
+```sh
+gauge discover --online
+gauge discover --search "Qwen3.5 9B" --online
+gauge discover --files unsloth/Qwen3.5-0.8B-GGUF --online
+gauge discover --files unsloth/Qwen3.5-0.8B-GGUF --revision 6ab461498e2023f6e3c1baea90a8f0fe38ab64d0 --online
+gauge discover --release opencode --online
+```
+
+Match each row of `data.value.files` with its entry in `choices` by position. A row marked `indexed` or `additional` has an ID for `gauge recommend --model ID`. Only an exact reviewed repository and commit can supply `--revision`. Use `gauge discover --files OWNER/REPO` without that flag to read the separately saved latest listing. Checking a release cannot update an executable.
+
 `gauge explore --level json` compares files for JSON extraction with Auto placement. In each row, `focused` holds a matching three-question result when available. `answer` holds the separate chat result. `taskRunIds` points to individual chat questions whose latest attempt differs from that result. Look up those IDs in `setup.last` or `taskRuns`. `gauge explore --refresh` checks the index on GitHub without submitting a measurement.
 
 In each entry of `rigs.reports`, read `report.level` before matching `report.checks` to `rigs.checkNames` for chat or `rigs.taskNames[level]` for a focused job. Shared reports never count as local tests.

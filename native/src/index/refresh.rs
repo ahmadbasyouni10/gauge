@@ -96,14 +96,17 @@ impl Stored {
         })
     }
 
-    fn snapshot(mut self) -> Snapshot {
+    fn snapshot(mut self, now: OffsetDateTime) -> Snapshot {
         let trends = self
             .activity
-            .and_then(|x| x.trends(OffsetDateTime::now_utc()).ok())
-            .unwrap_or_else(|| {
-                self.cache.activity_current = false;
-                Trends::default()
-            });
+            .and_then(|x| x.trends(now).ok())
+            .unwrap_or_default();
+        // The activity job runs once per UTC day. Yesterday can still be
+        // the latest ordinary observation before today's job runs.
+        let today = now.date();
+        self.cache.activity_current &= trends.through.as_ref().is_some_and(|day| {
+            today.to_string() == *day || today.previous_day().is_some_and(|d| d.to_string() == *day)
+        });
         Snapshot {
             cache: self.cache,
             reviewed: self.reviewed,
@@ -116,17 +119,28 @@ impl History {
     pub fn catalog(&self) -> Result<Catalog> {
         Ok(Stored::load(self)?.reviewed.catalog)
     }
+
+    pub fn selected_catalog(&self, selected: Option<&str>) -> Result<Catalog> {
+        Ok(self.selection(selected)?.0)
+    }
+
+    pub(crate) fn selection(&self, selected: Option<&str>) -> Result<(Catalog, Option<i64>)> {
+        let mut catalog = self.catalog()?;
+        let checked = super::publisher::include(self, &mut catalog, selected)?;
+        Ok((catalog, checked))
+    }
 }
 
 pub fn current(db: &History) -> Result<Snapshot> {
-    Ok(Stored::load(db)?.snapshot())
+    Ok(Stored::load(db)?.snapshot(OffsetDateTime::now_utc()))
 }
 
-fn update(
+fn store_update(
     db: &History,
     cancel: &AtomicBool,
     get: impl Fn(&str, u64) -> Result<String>,
-) -> Result<Snapshot> {
+) -> Result<Stored> {
+    let get = super::publisher::index_requests(db, cancel, get)?;
     let check = || -> Result<()> {
         ensure!(!cancel.load(Ordering::Acquire), "Update cancelled.");
         Ok(())
@@ -208,17 +222,18 @@ fn update(
     } else {
         db.write_index(CACHE, &payload, check)?;
     }
-    Ok(next.snapshot())
+    Ok(next)
 }
 
 pub fn refresh(root: &Path, cancel: &AtomicBool) -> Result<Snapshot> {
     let _lease = crate::session::lease(root)?;
     space_for_update(gauge_sensors::disk(root))?;
     let db = History::open(root)?;
-    gauge_acquire::repository_data(cancel, |get| update(&db, cancel, get))
+    let stored = gauge_acquire::repository_data(cancel, |get| store_update(&db, cancel, get))?;
+    Ok(stored.snapshot(OffsetDateTime::now_utc()))
 }
 
-fn space_for_update(bytes: Option<u64>) -> Result<()> {
+pub(super) fn space_for_update(bytes: Option<u64>) -> Result<()> {
     let free = bytes.context("Could not check disk space. The saved index is still available.")?;
     ensure!(
         free >= 16 * 1024 * 1024,

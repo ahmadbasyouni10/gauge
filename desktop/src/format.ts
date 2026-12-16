@@ -38,6 +38,11 @@ export function size(bytes: number | null): string {
   return `${(bytes / gib).toFixed(1)}\u00A0GiB`
 }
 
+// A 0.47 GiB file and a 0.50 GiB one can be different precision choices.
+export function fileSize(bytes: number): string {
+  return bytes >= gib || bytes < gib / 10 ? size(bytes) : (bytes / gib).toFixed(2) + '\u00a0GiB'
+}
+
 // An upper bound must never round below the authorized transfer.
 export function allowance(bytes: number): string {
   if (bytes < gib) return `${Math.ceil(bytes / 1024 ** 2)}\u00a0MiB`
@@ -170,12 +175,12 @@ export function reason(home: Home): string {
 export function transfer(s: Setup): string {
   if (s.localCopyBytes) {
     const runtime = s.runtimeBytes ? ` · Up to ${allowance(s.runtimeBytes)} for the engine` : ''
-    return `${size(s.localCopyBytes)} temporary local copy${runtime}`
+    return `${fileSize(s.localCopyBytes)} temporary local copy${runtime}`
   }
   if (!s.modelBytes && !s.runtimeBytes) return 'Already downloaded'
   if (!s.modelBytes) return `Engine only · Up to ${allowance(s.runtimeBytes)}`
   if (s.resumableBytes || s.runtimeBytes) return `Up to ${allowance(s.modelBytes + s.runtimeBytes)} download`
-  return `${size(s.modelBytes)} download`
+  return `${fileSize(s.modelBytes)} download`
 }
 
 export function placementNote(s: Setup) {

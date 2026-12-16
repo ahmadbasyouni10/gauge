@@ -18,7 +18,7 @@ function answer(data,id,failed = false,decode = 21) {
   const names = ['Chat follow-up','Follow instructions','Extract JSON','Call a tool','Calculate totals','Find two records']
   row.ruledOut = failed
   row.answer = {...ref,identity:row.setup.model.files.map(f=>f.sha256).join('.'),
-    id:'test-'+id,title:row.setup.model.title,quant:row.setup.model.quant,decode,apps:[...data.machine.apps],
+    id:'test-'+id,title:row.setup.model.title,quant:row.setup.model.quant,layers:row.setup.layers,decode,apps:[...data.machine.apps],
     environment:{platform,arch,threads,driver,status:'stable'},
     checks:names.map((name,i)=>({name,passed:!failed || i<5,detail:'Fixture only'})),
     checkLevel:'deep',elapsedMs:12_000,output:128,
@@ -81,6 +81,11 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   assert.match(await page.locator('.catalog-summary').innerText(),/1 measured/)
   assert.match(await page.locator('.catalog-summary').innerText(),/10\.0\sGiB GPU budget/)
   assert.match(await button('model','q35-9').innerText(),/Speed only/)
+  assert.match(await button('model','q35-2').innerText(),/2\.0\sGiB GPU/)
+  assert.match(await button('model','q35-9').innerText(),/5\.6\sGiB GPU/)
+  assert.match(await button('model','q35-9-q8_0').innerText(),/9\.7\sGiB GPU/)
+  assert.match(await button('model','q3-coder').innerText(),/GPU \+ RAM/)
+  assert.match(await button('model','q4-35').innerText(),/short · RAM/)
   assert.equal((await calls('browse'))[0].refreshId,null)
   await capture('explore-first-fixture')
   await button('view','personal').press('Enter')
@@ -93,6 +98,7 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   await button('view','hot').click()
   assert.equal(await models.count(),0)
   await capture('explore-missing-snapshots-fixture')
+  await page.clock.setFixedTime(new Date(read('families').asOf))
   await button('view','new').click()
   const recent = new Set(read('families').families.filter(f=>{
     const diff = Date.parse(read('families').asOf)-Date.parse(f.released)
@@ -298,6 +304,70 @@ test('Top checks the task’s own apps and driver even when the chat sample matc
   }
   await button('view','top').click()
   assert.equal(await page.locator('.catalog-row').count(),0)
+})
+
+test('a different driver keeps the answers but calls for a new writing sample at the chosen depth',async t=>{
+  const data = indexFixture()
+  const deep = answer(data,'q35-9',false,2)
+  deep.environment.driver = 'older'
+  deep.elapsedMs = 98_000
+  Object.assign(deep.verdict,{grade:'cooked',reason:'verySlow'})
+  // The planner keeps the decisive test and omits timing for a different driver.
+  const {page,button,dialog,calls,capture} = await visit(t,data)
+  const row = button('model','q35-9')
+  assert.equal(await button('view','personal').getAttribute('aria-pressed'),'true')
+  assert.match(await row.innerText(),/Recheck speed\s+Deep · 6 passed/)
+  assert.doesNotMatch(await row.innerText(),/tokens\/s|Too slow|Cooked/)
+  await capture('explore-recheck-driver')
+  await button('view','top').press('Enter')
+  assert.equal(await page.locator('.catalog-row').count(),0)
+  assert.match(await page.locator('.catalog-empty').innerText(),/driver/)
+  await button('all').press('Enter')
+  await page.setViewportSize({width:320,height:640})
+  assert.match(await row.innerText(),/Recheck speed\s+Deep · 6 passed/)
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await capture('explore-recheck-driver-narrow')
+  await row.press('Enter')
+  assert.match(await dialog.innerText(),/Cooked · Deep chat[\s\S]*2 tokens\/s[\s\S]*graphics driver has changed/)
+  assert.equal(await button('choose').innerText(),'Review a Quick retest')
+  await button('choose').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal((await calls('home')).at(-1).choices.level,'quick')
+  assert.match(await page.locator('.decision .reason').innerText(),/passed the checks.*Test again/)
+  assert.equal(await page.locator('.decision [data-action="chat"]').count(),0)
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('a stale speed cannot hide task answers or erase a failure at another depth',async t=>{
+  const data = indexFixture()
+  const deep = answer(data,'q35-9',true)
+  deep.environment.driver = 'older'
+  const full = extraction(data,'q35-9',2)
+  const clue = quickAfterDeep(data,'q35-2',true,2)
+  clue.apps = entry(data,'q35-2').answer.apps = []
+  for (const trial of [full,clue]) {
+    trial.elapsedMs = 98_000
+    Object.assign(trial.verdict,{grade:'cooked',reason:'verySlow'})
+  }
+  extraction(data,'q35-4',25,true).environment.driver = 'older'
+  const {page,button,dialog,calls,capture} = await visit(t,data)
+  await button('view','personal').press('Enter')
+  assert.equal(await page.locator('.catalog-row').count(),0)
+  await page.getByLabel('Task').selectOption('json')
+  const rows = page.locator('.catalog-row')
+  assert.deepEqual(await rows.evaluateAll(list=>list.map(r=>r.dataset.id)),['q35-9','q35-2'])
+  assert.match(await rows.first().innerText(),/Recheck speed\s+3 of 3 passed/)
+  assert.match(await rows.last().innerText(),/Recheck speed\s+Chat check passed/)
+  await capture('explore-recheck-task')
+  await button('view','top').press('Enter')
+  assert.equal(await rows.count(),0)
+  await button('view','personal').press('Enter')
+  await rows.first().press('Enter')
+  assert.match(await dialog.innerText(),/3 of 3 passed[\s\S]*Find two records[\s\S]*Review test on Home/)
+  await button('choose').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal((await calls('home')).at(-1).choices.level,'json')
+  assert.deepEqual(await calls('start'),[])
 })
 
 test('three JSON answers outweigh one chat answer without changing chat or mixing their speeds',async t=>{
@@ -769,6 +839,7 @@ test('no confirmed releases or gains leaves both lists empty with access to all 
   index.trends = {captures:2,since:'2026-11-30',through:'2026-12-07',
     likes:{[source]:{from:10,to:10}},stars:{}}
   const {page,button,capture,calls} = await visit(t,index)
+  await page.clock.setFixedTime(new Date(index.families.asOf))
   for (const [view,reason] of [['new','No recent releases'],['hot','No recorded gains']]) {
     await button('view',view).click()
     assert.equal(await page.locator('.catalog-row').count(),0)
@@ -981,6 +1052,7 @@ async function deferredUpdate(page) {
 
 test('a completed index check distinguishes one observation from a missing activity update',async t=>{
   const {page,button,dialog,capture,calls} = await visit(t)
+  await page.clock.setFixedTime(new Date('2026-12-16T00:15:00Z'))
   await deferredUpdate(page)
   await button('about').click()
   assert.match(await dialog.innerText(),/Bundled copy/)
@@ -989,8 +1061,8 @@ test('a completed index check distinguishes one observation from a missing activ
   await page.evaluate(()=>window.grant('6'))
   await page.waitForFunction(()=>!!window.finish)
   await page.evaluate(()=>window.finish(false))
-  await dialog.getByText(/No new activity snapshot/).waitFor()
-  assert.match(await dialog.innerText(),/No snapshots/)
+  await dialog.getByText(/No new activity readings/).waitFor()
+  assert.match(await dialog.innerText(),/No readings/)
   await capture('explore-index-partial-fixture')
   await button('update').click()
   await page.evaluate(()=>window.grant('7'))
@@ -1000,7 +1072,7 @@ test('a completed index check distinguishes one observation from a missing activ
     window.finish()
   })
   await dialog.getByText(/Index and activity checked/).waitFor()
-  assert.doesNotMatch(await dialog.innerText(),/Bundled copy|No snapshots/)
+  assert.doesNotMatch(await dialog.innerText(),/Bundled copy|No readings|Historical/)
   await capture('explore-index-updated-fixture')
   await page.keyboard.press('Escape')
   await button('view','hot').click()
@@ -1008,6 +1080,15 @@ test('a completed index check distinguishes one observation from a missing activ
   assert.equal(await page.locator('.catalog-row').count(),0)
   await capture('explore-one-snapshot-fixture')
   assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,'6','7'])
+  await page.clock.setFixedTime(new Date('2027-01-18T23:59:59Z'))
+  await button('about').click()
+  await button('update').click()
+  await page.evaluate(()=>window.grant('8'))
+  await page.waitForFunction(()=>!!window.finish)
+  await page.evaluate(()=>window.finish(true))
+  await dialog.getByText(/Only past activity/).waitFor()
+  assert.match(await dialog.innerText(),/15 Dec 2026 · Historical/)
+  await capture('explore-index-historical-fixture')
   for (const name of ['cancel_refresh','open_source','start']) assert.deepEqual(await calls(name),[])
 })
 
@@ -1146,8 +1227,12 @@ test('an approved cross-volume copy has a cost, a larger time allowance and the 
   const data = indexFixture()
   const row = entry(data,'q4-35')
   const bytes = row.setup.model.files.reduce((a,f)=>a+f.bytes,0)
-  Object.assign(row.setup,{localCopyBytes:bytes,installed:true,modelBytes:0,diskNeeded:bytes+64*1024**2})
-  const {page,button,dialog,action,calls,capture} = await visit(t,data)
+  // Simulate just enough free RAM for this split to reach the copy step.
+  assert.equal(row.setup.blocked,'memory')
+  data.machine.ramAvailable = row.setup.ramNeeded + row.setup.reserveRam
+  assert(data.machine.ramAvailable <= data.machine.ramTotal)
+  Object.assign(row.setup,{blocked:null,localCopyBytes:bytes,installed:true,modelBytes:0,diskNeeded:bytes+64*1024**2})
+  const {page,button,dialog,action,calls,capture} = await visit(t,data,{data:{...fixture(),machine:data.machine}})
   await button('model','q4-35').click()
   assert.match(await dialog.innerText(),/34\.7\sGiB temporary local copy/)
   assert.equal((await calls('start')).length,0)

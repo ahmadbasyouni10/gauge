@@ -99,9 +99,9 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
 
 function fail(error: unknown, retry = false) {
   if (smokeTrial) void api.rendered(false, true, 'test')
-  const title = retry ? 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
+  const title = retry ? choices.selected ? 'Could not check this file' : 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
     : active === 'chat' ? 'Chat couldn’t start' : 'Test stopped'
-  show('message', notice(title, String(error), retry))
+  show('message', notice(title, String(error), retry, retry && !!choices.selected))
 }
 
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
@@ -845,12 +845,12 @@ async function replaceCopy(button: HTMLButtonElement) {
   if (!home || (view!=='message' && view!=='home') || button.disabled || !root.contains(button)) return
   const turn = epoch
   const {model} = home.setup
-  const identity = model.files.map(f=>f.sha256).join('.')
+  const expected = fileKey(model)
   const status = root.querySelector<HTMLElement>('.folder-status')!
   button.disabled = true
   status.textContent = 'Choose a folder…'
   try {
-    const result = await api.folder('models', identity)
+    const result = await api.folder('models', home, expected.identity)
     if (turn!==epoch || !root.contains(button)) return
     if (!result) {
       status.textContent = ''
@@ -862,7 +862,7 @@ async function replaceCopy(button: HTMLButtonElement) {
     }
     choices.selected = model.id
     if (!choices.repairEngine) choices.layers = null
-    await refresh(undefined, {identity,quant:model.quant})
+    await refresh(undefined, expected)
   } catch (e) {
     status.textContent = String(e)
   } finally {
@@ -887,7 +887,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   button.disabled = true
   status.textContent = 'Choose a folder…'
   try {
-    const response = await api.folder(source)
+    const response = await api.folder(source, home)
     if (!response) { status.textContent = ''; return }
     const {added, duplicates, skipped} = response
     const feedback = source === 'results'
@@ -967,11 +967,10 @@ document.addEventListener('click', async event => {
       ++epoch
       show('explore','')
       choices.repairEngine = false
-      explorer = new Explorer(root,sheet,{...choices},home.history,(spec,entry) => {
+      explorer = new Explorer(root,sheet,{...choices},home.history,(spec,expected) => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
-        const model = entry.setup.model
-        void refresh(undefined,fileKey(model))
+        void refresh(undefined,expected)
       },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files})
       break
     }

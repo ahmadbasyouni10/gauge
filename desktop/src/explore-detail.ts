@@ -1,8 +1,8 @@
-import { blocked, duration, esc, graphicsBlocked, memorySize, number, placementNote, rate, size, time, transfer } from './format.js'
+import { blocked, duration, esc, fileSize, graphicsBlocked, memorySize, number, placementNote, rate, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
 import { changes, estimate, isChat, memoryObservation, question, testName, tests } from './prediction.js'
-import { rows, sheet } from './panels.js'
-import { answerComparison, answerFor, appStatus, day, pairs, purpose, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import { fileIdentifiers, rows, sheet } from './panels.js'
+import { answerComparison, answerFor, appStatus, day, olderWeek, pairs, purpose, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run } from './types.js'
 import { icon } from './icons.js'
 
@@ -97,7 +97,7 @@ function alternatives(data: Index, row: Entry) {
       const summary = a?.checkLevel && a.verdict ? `${task?'One chat question · ':''}${tests[a.checkLevel].title} · ${result} · ${time(a.at,true)}`
         : check ? `No matching ${tests[level].title} result` : 'No matching answer checks'
       return `<button data-index="model" data-id="${esc(m.id)}" aria-pressed="${r===row}">
-        <span>${esc(m.quant)} · ${size(bytes(r))}${writing}<small>${esc(summary)}</small></span>
+        <span>${esc(m.quant)} · ${fileSize(bytes(r))}${writing}<small>${esc(summary)}</small></span>
         ${icon(r===row?'check':'next')}</button>`
     }).join('')}</div>`
 }
@@ -121,7 +121,7 @@ function speedNote(data: Index, row: Entry, trial: Run | null) {
     <p>${source} · <time class="file-measure">${time(sample.at)}</time>. ${limit} ${driver}</p>`
 }
 
-export function fileSheet(data: Index, row: Entry) {
+export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
   const s = row.setup
   const m = s.model
   const family = data.families.families.find(f => f.source === m.source)!
@@ -160,7 +160,9 @@ export function fileSheet(data: Index, row: Entry) {
   const heading = !chat && s.last?.checkLevel && !isChat(s.last.checkLevel) ? tests[s.last.checkLevel].title :
     depth ? depth+' chat' : 'Chat'
   const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
-  sheet(m.title, `${writing}${result}${lead}
+  const back = fromPublisher ? `<button class="link study-back" data-index="listing">${icon('next')} Back to files</button>
+    <p class="publisher-title">GGUF from ${esc(m.repo)}</p>` : ''
+  sheet(m.title, `${back}${writing}${result}${lead}
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (processor||s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">${processor ? 'Check processor instead' : 'Review on Home'} ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
@@ -174,15 +176,16 @@ export function fileSheet(data: Index, row: Entry) {
     ${chat || !focused ? `<h3>${heading} on this computer</h3>${observed(data,row,chat)}` : ''}
     ${repairs(data,row)}
     ${alternatives(data,row)}
+    <button class="link" data-index="sizes" data-id="${esc(m.id)}">Other sizes on Hugging Face ${icon('next')}</button>
     <h3>Using the model</h3>${failed || check || writing?`<p>${esc(family.purpose)}</p>`:''}
     <p>${esc(family.tools)}</p><p>${esc(family.caveat)}</p>
     <p>Gauge tests text with llama.cpp. Its tool check requests a lookup without executing it.</p>
     <h3>Who made this?</h3>
-    ${rows([['Original',m.source],['GGUF files',m.repo],['File index',day(data.catalogDate)],
+    ${rows([['Original',m.source],['GGUF files',m.repo],
+      row.publisherCheckedAt ? ['Publisher checked',time(row.publisherCheckedAt)] : ['File index',day(data.catalogDate)],
       ['License',family.license], ...(family.released ? [['Released',day(family.released)] as [string,string]] : [])])}
     <p>${esc(family.terms)}</p>
-    <details><summary>File names and SHA-256</summary>
-      ${m.files.map(f=>`<p class="hash">${esc(f.name)}<br>${number(f.bytes)} bytes<br>${esc(f.sha256)}</p>`).join('')}</details>
+    <details><summary>File names and SHA-256</summary>${fileIdentifiers(m.files)}</details>
     <h3>Publisher and evidence</h3>
     <p>Reviewed ${day(data.families.asOf)}. Published scores may use other settings or a different file. They never count toward your verdict.</p>
     ${sources(familyLinks)}`,m.quant)
@@ -206,18 +209,19 @@ export function toolSheet(data: Index, tool: Tool) {
     <h3>${tool.kind === 'benchmark' ? 'What it tests' : 'Local setup'}</h3>
     <p>${esc(tool.local)}</p><p>${esc(tool.caveat)}</p><p>${desc}</p>
     ${facts}
+    ${tool.repo ? `<button class="link" data-index="release" data-id="${esc(tool.id)}">Latest release on GitHub ${icon('next')}</button>` : ''}
     <h3>Sources</h3>
     <p>Reviewed ${day(data.directory.asOf)}.</p>${sources(tool.links)}`)
 }
 
 export function indexSheet(data: Index, note = '') {
   const {cache} = data
-  sheet('About this index',`<p>Gauge keeps a reviewed list of files it knows how to test. It starts from the copy on your computer.</p>
+  sheet('About this index',`<p>The reviewed list works offline. For new releases, use Find on Hugging Face under Models or check GitHub in a tool’s details.</p>
     <div class="actions"><button data-index="update" class="primary">${icon('refresh')} Check for updates</button></div>
     <p>Fetch up to 4 MiB of catalog data from GitHub. No model downloads. Gauge sends no test results or machine details.</p>
     <p role="status" class="refresh-note">${esc(note)}</p>
     ${rows([['Model files',day(data.catalogDate)],['Model notes',day(data.families.asOf)],['Tools',day(data.directory.asOf)],
-      ['Activity through',data.trends.through ? day(data.trends.through) : 'No snapshots'],
+      ['Activity through',data.trends.through ? day(data.trends.through) + (olderWeek(data.trends.through) ? ' · Historical' : '') : 'No readings'],
       ['Rig reports',data.rigs ? day(data.rigs.asOf) + (data.rigs.revision !== cache.revision ? ' · Earlier copy' : '') : 'Unavailable'],
       ['Last update check',cache.checkedAt?time(cache.checkedAt):'Bundled copy']])}
     ${cache.revision?`<details><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision)}</p></details>`:''}

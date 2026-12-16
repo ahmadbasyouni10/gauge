@@ -1,0 +1,139 @@
+use super::{Catalog, Data, Query, Record, choices, verified};
+use crate::history::History;
+use anyhow::{Result, bail, ensure};
+use gauge_acquire::PublisherLimited;
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
+use time::OffsetDateTime;
+
+const KEY: &str = "publishers-v1";
+const BUDGET: usize = 2 * 1024 * 1024;
+
+// Keep the installable index independent of public discovery. Search terms
+// and query results never enter this table. An explicitly opened file list can.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Cache {
+    records: Vec<Record>,
+    hub_after: i64,
+    github_after: i64,
+}
+
+impl Cache {
+    pub fn contains_link(&self, url: &str) -> bool {
+        self.records
+            .iter()
+            .any(|r| super::link(&r.data).as_deref() == Some(url))
+    }
+
+    pub fn read(db: &History) -> Result<Self> {
+        let Some(text) = db.read_index(KEY)? else {
+            return Ok(Self::default());
+        };
+        let mut cache = serde_json::from_str::<Self>(&text).unwrap_or_default();
+        cache.records.retain(Record::valid);
+        Ok(cache)
+    }
+
+    pub fn files(&self) -> impl Iterator<Item = (i64, &super::HubFiles)> {
+        self.records.iter().filter_map(|r| match &r.data {
+            Data::Files(v) => Some((r.checked_at, v)),
+            _ => None,
+        })
+    }
+
+    pub fn take(&mut self, query: &Query, target: &str) -> Option<Record> {
+        let index = self.records.iter().position(|v| v.matches(query, target))?;
+        Some(self.records.remove(index))
+    }
+
+    // A head and an explicit pin have separate freshness timestamps, but
+    // they cannot describe different bytes at the same immutable URL.
+    pub fn check_update(&self, db: &History, item: &Record, catalog: &Catalog) -> Result<()> {
+        let Data::Files(new) = &item.data else {
+            return Ok(());
+        };
+        for old in &self.records {
+            if item.pinned != old.pinned
+                && let Data::Files(prior) = &old.data
+                && prior.repo == new.repo
+                && prior.revision == new.revision
+            {
+                item.follows(old, catalog)?;
+            }
+        }
+        for (_, model) in verified(db, catalog)? {
+            if model.repo == new.repo && model.revision == new.revision {
+                ensure!(
+                    new.files.iter().any(|file| choices::same(file, &model)),
+                    "This listing conflicts with a file you verified at the same revision. The saved copy is unchanged."
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub fn insert(&mut self, item: Record) {
+        let max = match item.data {
+            Data::Files(_) => 16,
+            Data::Release(_) => 64,
+            Data::Projects(_) => 1,
+        };
+        let mut count = 0;
+        self.records.retain(|saved| {
+            if std::mem::discriminant(&saved.data) != std::mem::discriminant(&item.data) {
+                return true;
+            }
+            count += 1;
+            count < max
+        });
+        self.records.insert(0, item);
+    }
+
+    pub fn request(
+        &mut self,
+        db: &History,
+        cancel: &AtomicBool,
+        github: bool,
+        now: impl Fn() -> OffsetDateTime,
+        get: impl FnOnce() -> Result<String>,
+    ) -> Result<String> {
+        let (name, until) = if github {
+            ("GitHub", &mut self.github_after)
+        } else {
+            ("Hugging Face", &mut self.hub_after)
+        };
+        let seconds = until.saturating_sub(now().unix_timestamp());
+        if (1..=86_400).contains(&seconds) {
+            let limit = PublisherLimited {
+                retry_seconds: seconds as u32,
+            };
+            bail!(limit.message(name));
+        }
+        let result = get();
+        if let Err(error) = &result
+            && let Some(limit) = error.downcast_ref::<PublisherLimited>()
+            && !cancel.load(Ordering::Acquire)
+        {
+            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);
+            self.save(db, cancel)?;
+        }
+        result
+    }
+
+    pub fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
+        let mut payload = serde_json::to_string(&self)?;
+        while payload.len() > BUDGET && self.records.len() > 1 {
+            self.records.pop();
+            payload = serde_json::to_string(&self)?;
+        }
+        ensure!(
+            payload.len() <= BUDGET,
+            "This list is too large to keep offline."
+        );
+        db.write_index(KEY, &payload, || {
+            ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
+            Ok(())
+        })
+    }
+}

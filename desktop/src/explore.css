@@ -18,7 +18,7 @@
   flex-wrap: wrap;
 }
 .catalog-head h2 { font-size: 26px; letter-spacing: -.04em }
-.catalog-head select { display: none }
+.catalog-head .select-control { display: none }
 .catalog-search {
   display: flex; gap: 8px; align-items: center; width: min(100%,252px); height: 44px;
   padding-inline: 12px; border-radius: var(--medium); border: 1px solid var(--line); color: var(--muted);
@@ -28,18 +28,49 @@
 .catalog-search input::placeholder { color: var(--muted); opacity: 1 }
 .catalog-search:focus-within, .catalog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .catalog-search .icon { height: 16px; width: 16px }
+.find-model { margin-left: auto }
+.catalog-body:has(.catalog-empty :is([data-index="find"],[data-index="find-terms"])) .find-model { display: none }
+.publisher-title, .publisher h3, .publisher-item { overflow-wrap: anywhere }
+.publisher-title { color: var(--ink); font-size: 16px }
+.publisher-head .primary { margin-top: 16px }
+.publisher-head .check { margin-top: 4px }
+.publisher-head .check input { flex-shrink: 0 }
+.publisher-search .catalog-search { width: 100% }
+.publisher-status { display: flex; align-items: center; justify-content: space-between; color: var(--accent); gap: 16px }
+.publisher-status p:not(:empty) { padding-top: 12px }
+.publisher-status [hidden] { display: none }
+.publisher-results:not(:empty) { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line) }
+.publisher-check { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8px }
+.publisher-check .publisher-date:empty { display: none }
+.publisher-date { font-size: 12px; color: var(--muted) }
+.publisher:has(.publisher-check) .publisher-results { margin-top: 12px }
+.publisher-results .publisher-date + h3 { margin-top: 4px }
+.publisher-list strong { color: var(--ink); font-weight: 550; font-size: 16px }
+.publisher-files { margin-top: 12px; border-top: 1px solid var(--line) }
+.publisher-files .publisher-item { margin: 0; border-bottom: 1px solid var(--line) }
+.publisher-item[open] { padding-bottom: 12px }
+.publisher-item > summary { display: flex; align-items: center; gap: 12px; justify-content: space-between; color: var(--ink) }
+.publisher-item > summary:hover,.publisher-item[open] > summary { color: var(--accent) }
+.publisher-item > summary::-webkit-details-marker { display: none }
+.publisher-item small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); font-weight: 440 }
+.publisher-item > summary > span:last-of-type { margin-left: auto; white-space: nowrap }
+.publisher-item > summary .icon { width: 16px; height: 16px; color: var(--muted) }
+.publisher-item[open] > summary .icon { transform: rotate(90deg) }
+.publisher-item :is(.primary,.secondary) { margin-top: 16px; max-width: 100%; overflow-wrap: anywhere }
+.publisher-files .publisher-item > p { margin: 0 }
+.publisher-files .publisher-item > p + p { margin-top: 8px }
 .catalog-controls { margin-top: 24px; border-bottom: 1px solid var(--line) }
-.catalog-tabs { display: flex; gap: 0 20px; flex-wrap: wrap }
+.catalog-tabs { display: flex; gap: 0 20px; flex-wrap: wrap; align-self: end }
 .catalog-tabs button {
   color: var(--soft); min-width: 44px; border-radius: 0; border-bottom: 2px solid transparent;
 }
 .catalog-tabs [aria-pressed=true] { color: var(--ink); border-bottom-color: var(--accent) }
-.catalog select {
-  background-color: var(--canvas); font: inherit; color: var(--soft); font-size: 14px;
-  border: none; min-height: 44px; cursor: pointer; max-width: 100%;
-}
+.catalog-controls .select-control { margin-bottom: 8px }
+.catalog .select-control select { padding: 8px 32px 8px 12px; font-size: 14px; color: var(--soft); font-weight: 440 }
+.catalog .select-control .icon { height: 16px; width: 16px; right: 8px }
 .catalog select option { color: var(--ink) }
 .catalog-why { margin: 20px 0 8px; font-size: 16px; max-width: 72ch; color: var(--ink) }
+.catalog-why .note { display: block; margin-top: 4px; color: var(--soft) }
 .catalog-summary { font-size: 14px; color: var(--muted); margin-bottom: 8px }
 .catalog-controls + .catalog-summary { margin-top: 12px }
 .file-measure { white-space: nowrap }
@@ -142,6 +173,7 @@
   .catalog-sections button { margin: 0; padding: 0 8px }
   .catalog-controls { margin-top: 12px }
   .catalog-why { margin-top: 16px; font-size: 14px }
+  .catalog-empty:where(:has([data-index="find"])) { padding-block: 24px }
 }
 @media (max-width: 600px) {
   .study [scope=row] span, .study .column-unit { display: block }
@@ -155,12 +187,21 @@
   .study tbody tr:last-child > * { padding-top: 0 }
   .study dl { grid-template-columns: 1fr }
   .catalog { gap: 12px }
-  .catalog .catalog-head select { display: block; font-size: 16px; color: var(--ink); font-weight: 550 }
+  .catalog-head .select-control { display: block }
+  .catalog-head .select-control select { padding-left: 0; border: none; background: var(--canvas); font-size: 16px; color: var(--ink); font-weight: 550 }
   .catalog .catalog-sections, .catalog-head h2 { display: none }
   .catalog-head { column-gap: 12px }
+  .find-model { order: 1; width: 100%; justify-content: start }
   .catalog-search { flex: 1; min-width: 128px }
   .catalog-controls { margin-top: 8px }
-  .catalog-empty { padding-block: 24px }
+  .catalog-why { text-wrap: balance }
+  /* Keep the dates and counts. Memory settings cannot change a missing release or search match. */
+  .catalog-body:has(.catalog-empty) .catalog-summary.dated > :not(:first-child),
+  .catalog-body:has([data-index="find-terms"]) .catalog-summary > :is(label,span + span) { display: none }
+  .catalog-empty { padding-block: 16px }
+  .catalog-empty h2 { font-size: 16px }
+  .catalog-empty p { font-size: 14px; margin: 8px 0 16px }
+  .catalog-empty .actions:has([data-index="find"]) button { flex-grow: 1 }
   .capacity { display: flex; gap: 8px; align-items: center }
   .capacity svg { margin: 0 }
   .catalog-row { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) 16px; gap: 4px 8px; min-height: 80px }

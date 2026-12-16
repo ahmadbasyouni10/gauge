@@ -16,10 +16,23 @@ use ureq::{
     tls::{RootCerts, TlsConfig},
 };
 
+#[path = "publisher.rs"]
+mod publisher;
+pub use publisher::{Listing, PublisherLimited, publisher_data};
+
 #[derive(Clone, Copy)]
 pub(crate) enum Origin {
     GitHub,
     HuggingFace,
+}
+
+impl Origin {
+    fn name(self) -> &'static str {
+        match self {
+            Self::GitHub => "GitHub",
+            Self::HuggingFace => "Hugging Face",
+        }
+    }
 }
 
 fn parse(url: &str) -> Result<Uri> {
@@ -149,6 +162,7 @@ pub fn repository_data<T>(
     cancel: &AtomicBool,
     update: impl FnOnce(&dyn Fn(&str, u64) -> Result<String>) -> Result<T>,
 ) -> Result<T> {
+    check_cancel(cancel)?;
     let client = agent()?;
     update(&|url, limit| repository_get(&client, cancel, url, limit))
 }
@@ -174,14 +188,24 @@ impl Drop for Reader {
     }
 }
 
-fn interruptible(client: &Agent, cancel: &AtomicBool, url: &str, limit: u64) -> Result<String> {
+enum Metadata {
+    Index(u64),
+    Publisher(Origin),
+}
+
+fn interruptible(
+    client: &Agent,
+    cancel: &AtomicBool,
+    url: &str,
+    request: Metadata,
+) -> Result<String> {
     check_cancel(cancel)?;
     let slot = Reader::reserve()?;
     let (tx, rx) = mpsc::sync_channel(1);
     let reader = client.clone();
     let url = url.to_owned();
     thread::Builder::new().spawn(move || {
-        let result = read_index(&reader, &url, limit);
+        let result = read_metadata(&reader, &url, request);
         drop(slot);
         let _ = tx.send(result);
     })?;
@@ -195,7 +219,7 @@ fn interruptible(client: &Agent, cancel: &AtomicBool, url: &str, limit: u64) -> 
         }
         match message {
             Ok(result) => return result,
-            Err(RecvTimeoutError::Disconnected) => bail!("The catalog read stopped unexpectedly."),
+            Err(RecvTimeoutError::Disconnected) => bail!("The network read stopped unexpectedly."),
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
@@ -212,38 +236,59 @@ fn repository_get(client: &Agent, cancel: &AtomicBool, url: &str, limit: u64) ->
         ) && (1..=2_097_152).contains(&limit),
         "Invalid index source."
     );
-    interruptible(client, cancel, url, limit)
+    interruptible(client, cancel, url, Metadata::Index(limit))
 }
 
-fn read_index(client: &Agent, url: &str, limit: u64) -> Result<String> {
+fn read_metadata(client: &Agent, url: &str, request: Metadata) -> Result<String> {
+    let (origin, limit) = match request {
+        Metadata::Index(limit) => (Origin::GitHub, limit),
+        Metadata::Publisher(origin) => (origin, 1024 * 1024),
+    };
+    let provider = origin.name();
+    let timeout = || anyhow!("{provider} timed out. Check your connection or proxy.");
+    let total =
+        Duration::from_secs(15).min(client.config().timeouts().global.unwrap_or(Duration::MAX));
     let mut response = client
         .get(url)
         .config()
         // DNS and TCP setup precede the socket that shutdown() can interrupt.
         .timeout_resolve(Some(Duration::from_secs(2)))
         .timeout_connect(Some(Duration::from_secs(2)))
-        .timeout_global(Some(Duration::from_secs(15)))
+        .timeout_global(Some(total))
         .build()
         .call()
-        .map_err(|_| anyhow!("Could not reach GitHub. Check your connection or proxy."))?;
-    match response.status().as_u16() {
-        200 => {}
-        403 | 429 => bail!("GitHub limited this request. Try again later."),
-        404 => bail!("The published index is unavailable."),
-        _ => bail!("GitHub did not return the requested data."),
+        .map_err(|error| match error {
+            ureq::Error::Timeout(_) => timeout(),
+            _ => anyhow!("Could not reach {provider}. Check your connection or proxy."),
+        })?;
+    let status = response.status().as_u16();
+    if matches!(request, Metadata::Index(_)) && status == 404 {
+        bail!("The published index is unavailable.");
     }
+    let headers = response.headers();
+    publisher::check_status(origin, status, headers)?;
+    let length = header(headers, "content-length")?;
     ensure!(
-        header(response.headers(), "content-encoding")?
-            .is_none_or(|s| s.eq_ignore_ascii_case("identity")),
-        "Unexpected index encoding."
+        header(headers, "content-encoding")?.is_none_or(|s| s.eq_ignore_ascii_case("identity"))
+            && header(headers, "content-range")?.is_none()
+            && header(headers, "transfer-encoding")?
+                .is_none_or(|s| length.is_none() && s.eq_ignore_ascii_case("chunked")),
+        "Unexpected metadata encoding or range."
+    );
+    ensure!(
+        length.is_none_or(|s| s.parse::<u64>().is_ok_and(|len| len <= limit)),
+        "The metadata exceeds the size limit."
     );
     let bytes = response
         .body_mut()
         .with_config()
         .limit(limit)
         .read_to_vec()
-        .map_err(|_| anyhow!("The index was too large or the connection was interrupted."))?;
-    String::from_utf8(bytes).map_err(|_| anyhow!("The index wasn't valid text."))
+        .map_err(|error| match error {
+            ureq::Error::Timeout(_) => timeout(),
+            _ => anyhow!("The metadata was too large or the connection was interrupted."),
+        })?;
+    String::from_utf8(bytes).map_err(|_| anyhow!("The metadata wasn't valid text."))
 }
 
 fn header<'a>(headers: &'a HeaderMap, key: &str) -> Result<Option<&'a str>> {
@@ -339,16 +384,28 @@ mod tests;
 
 #[test]
 fn cancelling_stops_a_get_stalled_mid_body() -> Result<()> {
-    cancel_stalled(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello")
+    cancel_stalled(
+        Metadata::Index(100),
+        b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello",
+    )
+}
+
+#[test]
+fn cancelling_stops_a_publisher_stalled_mid_body() -> Result<()> {
+    cancel_stalled(
+        Metadata::Publisher(Origin::HuggingFace),
+        b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello",
+    )
 }
 
 #[test]
 fn cancelling_stops_a_get_before_the_first_header() -> Result<()> {
-    cancel_stalled(b"")
+    cancel_stalled(Metadata::Index(100), b"")?;
+    cancel_stalled(Metadata::Publisher(Origin::GitHub), b"")
 }
 
 #[cfg(test)]
-fn cancel_stalled(response: &[u8]) -> Result<()> {
+fn cancel_stalled(request: Metadata, response: &[u8]) -> Result<()> {
     use std::{io::Write, net::TcpListener};
 
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -358,7 +415,7 @@ fn cancel_stalled(response: &[u8]) -> Result<()> {
     let (tx, rx) = mpsc::channel();
     thread::scope(|scope| -> Result<()> {
         let worker = scope.spawn(|| {
-            let result = interruptible(&client, &cancel, &url, 100);
+            let result = interruptible(&client, &cancel, &url, request);
             let _ = tx.send(result);
         });
         let (mut socket, _) = listener.accept()?;

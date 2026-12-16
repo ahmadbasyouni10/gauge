@@ -1,14 +1,16 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
 import { catalogView, entries } from './explore-view.js'
-import { eligible, matches, purpose, purposes, reviewLevel, type Browse, type Entry, type Filters, type Index, type Section } from './explore-data.js'
+import { eligible, matches, olderWeek, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
 import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
+import { fileKey, type FileKey } from './matching.js'
+import { Publisher } from './publisher.js'
 import { previewSheet, reportSheet } from './rigs.js'
 import type { ChatLevel, Choices, Run } from './types.js'
 
-type Pick = (choices: Choices, entry: Entry) => void
+type Pick = (choices: Choices, expected: FileKey) => void
 type Mode = 'read' | 'refresh'
 interface Refresh { id?: string, cancelled: boolean }
 
@@ -23,6 +25,8 @@ export class Explorer {
   private message = ''
   private readingStudy = false
   private readonly allFiles: boolean
+  private publisher: Publisher
+  private returnToFiles?: ()=>void
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
@@ -31,11 +35,21 @@ export class Explorer {
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
     const signal = this.lifetime.signal
+    this.publisher = new Publisher(sheet,signal,(selected,expected)=>{
+      const data = this.data
+      if (!data) return
+      const row = data.rows.find(row=>row.setup.model.id===selected)
+      const level = row ? reviewLevel(data,row) : data.choices.level
+      this.choose({...data.choices,selected,level,layers:null},expected)
+    })
     document.addEventListener('click',e => this.click(e),{signal})
     root.addEventListener('input', e => this.search(e),{signal})
     root.addEventListener('change',e => this.change(e),{signal})
     sheet.addEventListener('close', () => {
-      if (!sheet.open) this.abandon()
+      if (!sheet.open) {
+        this.returnToFiles = undefined
+        this.abandon()
+      }
     },{signal})
     void this.load('read',defaults)
   }
@@ -101,12 +115,18 @@ export class Explorer {
       this.data = data
       if (!isChat(choices.level)) this.filters.job = choices.level
       else if (!data.coding || this.filters.job !== 'code') this.filters.job = 'chat'
-      if (first && !this.allFiles && this.filters.section === 'models' &&
-          (!isChat(choices.level) || data.rows.some(r=>eligible(data,r,'chat',false)))) this.filters.view = 'personal'
+      if (first && !this.allFiles && this.filters.section === 'models') {
+        // A skipped task in an earlier chat explains why the personal list
+        // is empty. A new user without that history needs files to try.
+        const relevant = data.rows.some(r=>eligible(data,r,this.filters.job,false) ||
+          (!isChat(choices.level) && (skipped(r,choices.level) || trialFor(r,choices.level)?.verdict)))
+        if (relevant) this.filters.view = 'personal'
+      }
       if (request) {
         this.message = request.cancelled ? 'The index was saved before the stop reached it.' :
+          olderWeek(data.trends.through) ? 'Index checked. Only past activity is available.' :
           data.cache.activityCurrent ? 'Index and activity checked. See the dates below.' :
-          'Index checked. No new activity snapshot was available.'
+          'Index checked. No new activity readings were available.'
         if (this.sheet.open && this.sheet.querySelector('.refresh-note')) indexSheet(data,this.message)
       }
       this.render(focus)
@@ -195,6 +215,30 @@ export class Explorer {
     if (!data) return
     const f = this.filters
     switch (index) {
+      case 'find': this.publisher.find(data); return
+      case 'find-terms': this.publisher.find(data,f.search); return
+      case 'listing': {
+        const back = this.returnToFiles
+        this.returnToFiles = undefined
+        back?.()
+        return
+      }
+      case 'sizes': {
+        const row = data.rows.find(r=>r.setup.model.id===id)
+        if (row) this.publisher.files(data,row.setup.model.repo,()=>{
+          fileSheet(data,row,!!this.returnToFiles)
+          this.sheet.querySelector<HTMLElement>('[data-index="sizes"]')?.focus()
+        },row.setup.model.revision)
+        return
+      }
+      case 'release': {
+        const tool = data.directory.tools.find(t=>t.id===id)
+        if (tool?.repo) this.publisher.release(data,tool.id,()=>{
+          toolSheet(data,tool)
+          this.sheet.querySelector<HTMLElement>('[data-index="release"]')?.focus()
+        })
+        return
+      }
       case 'report': reportSheet(data,Number(id)); return
       case 'preview': previewSheet(data,this.history,this.sheet); return
       case 'study':
@@ -224,15 +268,19 @@ export class Explorer {
         if (c && item!=null) attempts(c,item)
         return
       }
-      case 'model': case 'choose': {
+      case 'model': case 'from-publisher': case 'choose': {
         const row = data.rows.find(r=>r.setup.model.id===id)
-        if (row && index==='model') fileSheet(data,row)
+        if (row && index!=='choose') {
+          if (index==='from-publisher') this.returnToFiles = this.publisher.keepListing(button.dataset.row)
+          if (this.root.contains(button)) this.returnToFiles = undefined
+          fileSheet(data,row,!!this.returnToFiles)
+        }
         if (row && index==='choose' && !data.machine.busy) {
           const {blocked} = row.setup
           const processor = graphicsBlocked(blocked)
           if (blocked && !processor && blocked!=='modelCopy' && blocked!=='runtimeCopy') return
           this.sheet.close()
-          this.choose({...data.choices,level:reviewLevel(data,row),selected:row.setup.model.id,layers:processor ? 0 : null},row)
+          this.choose({...data.choices,level:reviewLevel(data,row),selected:row.setup.model.id,layers:processor ? 0 : null},fileKey(row.setup.model))
         }
         return
       }

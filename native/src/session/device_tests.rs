@@ -7,7 +7,7 @@ fn no_transfer() -> Result<()> {
     panic!("The worker must not reach the transfer check.")
 }
 
-fn test_engine(root: &Path, script: &str) -> Result<PathBuf> {
+pub(super) fn test_engine(root: &Path, script: &str) -> Result<PathBuf> {
     let dir = root.join("check engine");
     fs::create_dir(&dir)?;
     let exe = dir.join("llama-server");

@@ -600,6 +600,91 @@ test('a concurrent ref change, non-fast-forward or issue failure stops publicati
   assert.equal(denied.head, undefined)
 })
 
+test('an issue outage keeps verified observations and retries unreported changes from the original state', async () => {
+  for (const [step, status] of [['lookup', 503], ['create', 403], ['update', 502]]) {
+    const db = fixture()
+    const baseline = await db.run(step === 'update'
+      ? { env: { ...environment, GAUGE_PROVIDER_CHECK: 'failure' } } : {})
+    const parent = db.head
+    // A valid but differently formatted state must survive byte for byte.
+    const state = db.tree.find(row => row.path === 'state.json')
+    const content = JSON.stringify(baseline.notice.state, null, 2)
+    state.size = Buffer.byteLength(content)
+    state.sha = hash('blob ' + state.size + '\0' + content)
+    db.blobs.set(state.sha, {
+      sha: state.sha, encoding: 'base64', size: state.size, content: Buffer.from(content).toString('base64'),
+    })
+    db.release.tag_name = 'v2'
+    db.sources[family].likes = 7
+    db.calls.length = 0
+    const path = { lookup: 'issues?', create: 'issues', update: 'issues/5' }[step]
+    db.override = url => {
+      if (step === 'lookup' ? !url.startsWith(own + path) : url !== own + path) return
+      return status === 403 ? Response.json({ message: 'Resource not accessible by integration' }, { status })
+        : response(status)
+    }
+    await assert.rejects(db.run({ now: () => later }), new RegExp('HTTP ' + status))
+    assert.notEqual(db.head, parent)
+    assert.deepEqual(db.tree.find(row => row.path === 'state.json'), state)
+    const writes = db.writes().filter(c => c.url.startsWith(own + 'git/'))
+    assert.deepEqual(writes.map(c => c.url.slice(own.length)),
+      ['git/blobs', 'git/trees', 'git/commits', 'git/refs/heads/gauge-activity'])
+    const observed = JSON.parse(writes[0].body.content)
+    assert.deepEqual(observed.days, [...baseline.activity.days,
+      { day: later.slice(0, 10), likes: { [family]: 7 }, stars: { [tool]: 123 } }])
+    assert.deepEqual(writes.at(-2).body.parents, [parent])
+    assert.deepEqual(writes.at(-1).body, { sha: db.head, force: false })
+    assert.ok(db.log.some(line => line.includes(db.head)))
+    db.override = undefined
+    const recovered = await db.run({ now: () => later })
+    assert.equal(db.issues.length, 1)
+    assert.match(db.issues[0].body, /v1\.0 \(23\) to v2 \(23\)/)
+    assert.deepEqual(recovered.activity, observed)
+    assert.equal(recovered.notice.state.last['release/' + tool], 'v2 (23)')
+  }
+})
+
+test('issue fallback requires an explicit outage, a valid sample and the unchanged published head', async () => {
+  const db = fixture()
+  db.override = url => url.startsWith(own + 'issues?') && response(503)
+  await assert.rejects(db.run(), /HTTP 503/)
+  assert.deepEqual(db.writes(), [])
+  db.override = undefined
+  await db.run()
+  const parent = db.head
+  db.release.tag_name = 'v2'
+  for (const failure of [
+    () => response(401), () => response(404), () => response(422), () => response(429),
+    () => response(403, { 'x-ratelimit-remaining': '0' }), () => response(403, { 'retry-after': '30' }),
+    () => Response.json({ message: 'You have exceeded a secondary rate limit.' }, { status: 403 }),
+    () => response(503, { 'retry-after': '30' }), () => ok({}), () => { throw new Error('offline') },
+  ]) {
+    db.calls.length = 0
+    db.override = url => url === own + 'issues' && failure()
+    await assert.rejects(db.run({ now: () => later }))
+    assert.deepEqual(db.writes().map(c => c.url), [own + 'issues'])
+    assert.equal(db.head, parent)
+  }
+  db.calls.length = 0
+  db.override = url => url.startsWith(own + 'issues?') && response(503)
+  await assert.rejects(db.run({ mode: '--dry', now: () => later }), /HTTP 503/)
+  const times = [now, later]
+  await assert.rejects(db.run({ now: () => times.shift() }), /HTTP 503/)
+  db.override = url => url.startsWith(own + 'issues?') && ok([{
+    title: 'Review catalog sources', user: { login: 'github-actions[bot]', type: 'Bot' }, body: 'edited',
+  }])
+  await assert.rejects(db.run({ now: () => later }), /Ambiguous catalog review issue/)
+  assert.deepEqual(db.writes(), [])
+  let heads = 0
+  db.override = url => {
+    if (url.endsWith('git/ref/heads/gauge-activity') && ++heads === 3) return ok(ref(b))
+    if (url === own + 'issues') return response(403)
+  }
+  await assert.rejects(db.run({ now: () => later }), /changed during/)
+  assert.deepEqual(db.writes().map(c => c.url), [own + 'issues'])
+  assert.equal(db.head, parent)
+})
+
 test('a changed official page date prompts review and redirect chains cannot escape the approved origin', async () => {
   const db = fixture()
   await db.run()

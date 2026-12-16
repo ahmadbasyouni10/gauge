@@ -174,3 +174,15 @@ An RTX 3060 [reported temperature and memory](research/driver.md) while the engi
 When Auto can see the failure in advance, compare files on the processor. When a person has already agreed to a particular GPU, stop and offer to check the same file again on the processor. Keep their task and precision. Obtain a new decision before committing any bytes. A different file, download failure or game needs its own recovery.
 
 **Removed** an extra Windows CPU engine download when the verified bundled engine suffices, the GPU slider on an unusable card, repeated grades and task names, and wording that called an ungraded code suggestion complete. The simulated fan and wattage now say where they came from. Stop says what text it clears. A missing layer count no longer accuses the loader of using a different count.
+
+## Ask the publisher and keep the evidence · 16 December
+
+A local check needs a known way to put weights in memory. A list of models only needs a source. Let people do the second without waiting for someone to review the first. [Hugging Face and GitHub](research/publishers.md) can answer even when the project’s schedule stops and the community is empty. Save dated, validated metadata for files a person actually opens. Never persist a search or silently search for words they typed locally.
+
+For an extra precision require the same revision, model source, license, layout and file stem as a reviewed anchor. Give the person a fresh estimate. Hold the ordered paths, bytes, fingerprints and required memory fixed across consent and launch. Reject contradictory observations of the same commit. A verified copy gets a row in the personal comparison. Keep the public reports and automatic choice on the reviewed index.
+
+The offline repeat exposed a distinction that mattered in the app. A file could have a recorded result on Home while Explore still counted zero tests. Keep a small record of the verified choice separately from the browsing cache. Compare its trials on exactly the same terms as other files. A new data release can still revoke its eligibility. History remains readable.
+
+The two publishers’ 9B Q8_0 files rounded to the same size. They differed by 832 bytes. Where there is one clear alternative, offer to inspect the reviewed publisher separately. A full set of files can establish a disk shortfall. It can’t tell us which tensors the engine will map. In the review gallery, use the same planner for the alternative as for the bundled copies.
+
+**Removed** the claim that a smaller file always uses less memory, a term that treated a week as current forever, a GitHub release claim after a failed refresh, a duplicate search action in empty views, a fallback to an unrelated query and the assumption that the lightest quantization belongs first. Removed a second, narrower measurement count from Setup details. Ordinary catalog checks still need no model download. No background service, user tracking, API key or new account is involved.

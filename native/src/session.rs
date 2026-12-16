@@ -30,6 +30,8 @@ use std::{
 mod activity;
 #[cfg(all(test, unix))]
 mod device_tests;
+#[cfg(test)]
+mod publisher_tests;
 pub(crate) use activity::guard_coding;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -63,6 +65,12 @@ pub struct Offer {
     model_bytes: u64,
     runtime_bytes: u64,
     disk_needed: u64,
+    ram_needed: u64,
+    gpu_needed: u64,
+    reserve_ram: u64,
+    reserve_gpu: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    loading_ram: Option<u64>,
     #[serde(default)]
     local_copy_bytes: u64,
     #[serde(default)]
@@ -97,6 +105,11 @@ impl Offer {
             model_bytes: s.model_bytes,
             runtime_bytes: s.runtime_bytes,
             disk_needed: s.disk_needed,
+            ram_needed: s.ram_needed,
+            gpu_needed: s.gpu_needed,
+            reserve_ram: s.reserve_ram,
+            reserve_gpu: s.reserve_gpu,
+            loading_ram: s.loading_ram,
             local_copy_bytes: s.local_copy_bytes,
             sources: s.model.files.iter().map(|f| s.model.url(f)).collect(),
             job,
@@ -161,6 +174,16 @@ impl Offer {
         Ok(())
     }
 
+    // Bind the estimates shown on Home. Free memory is a live reading and
+    // can change as long as the same placement still fits.
+    fn same_memory(&self, s: &Setup) -> bool {
+        self.ram_needed == s.ram_needed
+            && self.gpu_needed == s.gpu_needed
+            && self.reserve_ram == s.reserve_ram
+            && self.reserve_gpu == s.reserve_gpu
+            && self.loading_ram == s.loading_ram
+    }
+
     // Recheck the accepted split, never a new Auto placement. Engine setup
     // can take minutes before the first weights move. Check again at load.
     fn check_fit(&self, machine: &gauge_sensors::Machine, s: &Setup) -> Result<()> {
@@ -168,6 +191,7 @@ impl Offer {
         let check = plan::placement(machine, &s.model, &self.choices, Some(self.layers));
         ensure!(
             check.blocked.is_none()
+                && self.same_memory(&check)
                 && check.backend == self.backend
                 && check.gpu == self.gpu
                 && check.threads == self.threads,
@@ -223,6 +247,7 @@ impl Offer {
                 && s.threads == self.threads
                 && s.runtime_id == self.runtime
                 && s.alternate_engine == self.alternate_engine
+                && self.same_memory(s)
                 && s.model_bytes <= self.model_bytes
                 && s.disk_needed <= self.disk_needed
                 && s.local_copy_bytes <= self.local_copy_bytes
@@ -724,11 +749,22 @@ fn prepare(
         before_transfer()?;
         p.check()
     };
-    let local = || {
+    // A publisher alternative is a single file. Check its layout as soon
+    // as its hash passes, before resolving the engine if it is already here.
+    let check_layout = |path: &Path| -> Result<()> {
+        if s.model.id.starts_with("hub-") {
+            p.stage(Stage::Verify, None);
+            crate::model::check_layout(path, &s.model, s.context, cancel)?;
+        }
+        Ok(())
+    };
+    let local = || -> Result<Prepared> {
         p.stage(Stage::Verify, Some(0.0));
-        lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
+        let model = lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
             p.stage(Stage::Verify, Some(done as f64 / total as f64))
-        })
+        })?;
+        check_layout(&model.first)?;
+        Ok(model)
     };
     let (model, dir, transfer) = if s.local_copy_bytes > 0 {
         // A bad split cache must not cost an engine download either. The
@@ -774,6 +810,7 @@ fn prepare(
                 .map_err(model_error)?
                 {
                     verified.hold(path, asset.bytes)?;
+                    check_layout(path)?;
                     before += asset.bytes;
                 } else {
                     missing.push((asset, path));
@@ -801,6 +838,7 @@ fn prepare(
             })
             .map_err(model_error)?;
             verified.hold(path, asset.bytes)?;
+            check_layout(path)?;
             before += asset.bytes;
         }
         (verified.finish(&paths, cancel)?, dir, transfer)
@@ -857,6 +895,12 @@ fn execute(
     let prepared = files(&library, &h.setup, p, &p.cancelled, Some(&offer))?;
     let launch = &prepared.spec;
     p.check()?;
+    if h.setup.model.id.starts_with("hub-") {
+        // Engine setup can take minutes after verification of a local file.
+        prepared.model.recheck(&p.cancelled)?;
+        crate::index::publisher::remember(&History::open(root)?, &h.setup.model, &p.cancelled)?;
+        p.check()?;
+    }
     let m = gauge_sensors::preflight(root);
     let sampled_at = Instant::now();
     p.observe(&m);
@@ -1357,12 +1401,88 @@ mod tests {
     }
 
     fn fixture() -> Home {
-        let temp = tempfile::tempdir().unwrap();
-        let mut home = plan::build(temp.path(), &Choices::default()).unwrap().0;
-        home.machine.unavailable = false;
-        home.machine.busy = false;
+        let mut home = plan::simulate("cpu", &Choices::default()).unwrap();
         home.setup.blocked = None;
         home
+    }
+
+    #[test]
+    fn a_corrected_memory_estimate_needs_a_new_quote_even_if_the_file_still_fits() -> Result<()> {
+        let choices = Choices {
+            selected: Some("q35-08".into()),
+            ..Choices::default()
+        };
+        for profile in ["cpu", "apple-128", "offline"] {
+            let mut h = plan::simulate(profile, &choices)?;
+            let mut model = h.setup.model.clone();
+            h.setup = plan::placement(&h.machine, &model, &choices, None);
+            let offer = Offer::from_home(&h, Job::Test);
+            offer.check(&h)?;
+            offer.check_fit(&h.machine, &h.setup)?;
+            let original = serde_json::to_vec(&offer)?;
+
+            // A reviewed index can correct the KV estimate without changing
+            // the file, URL, transfer, runtime, or number of offloaded layers.
+            model.kv_bytes *= 4;
+            let next = plan::placement(&h.machine, &model, &choices, None);
+            assert_eq!(next.layers, h.setup.layers);
+            assert_eq!(next.blocked, None);
+            let extra = (model.kv_bytes - h.setup.model.kv_bytes) * u64::from(choices.context);
+            if h.setup.gpu_needed == 0 {
+                assert_eq!(next.ram_needed, h.setup.ram_needed + extra);
+            } else {
+                assert_eq!(next.gpu_needed, h.setup.gpu_needed + extra);
+            }
+            h.setup = next;
+            assert!(offer.check(&h).is_err());
+            assert!(offer.check_fit(&h.machine, &h.setup).is_err());
+            let revised = Offer::from_home(&h, Job::Test);
+            assert_ne!(serde_json::to_vec(&revised)?, original);
+            revised.check(&h)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn memory_terms_round_trip_exactly_and_ignore_live_free_bytes() -> Result<()> {
+        let choices = Choices {
+            selected: Some("q35-08".into()),
+            ..Choices::default()
+        };
+        let mut h = plan::simulate("offline", &choices)?;
+        h.machine.platform = "windows".into();
+        h.setup = plan::placement(&h.machine, &h.setup.model, &h.choices, None);
+        let raw = serde_json::to_value(Offer::from_home(&h, Job::Test))?;
+        let setup = serde_json::to_value(&h.setup)?;
+        let offer: Offer = serde_json::from_value(raw.clone())?;
+        h.machine.ram_available = h.machine.ram_available.map(|n| n + 1);
+        h.machine.gpus[0].free = h.machine.gpus[0].free.map(|n| n + 1);
+        h.machine.gpus[0].used = h.machine.gpus[0].used.map(|n| n - 1);
+        offer.check(&h)?;
+        offer.check_fit(&h.machine, &h.setup)?;
+        for key in [
+            "ramNeeded",
+            "gpuNeeded",
+            "reserveRam",
+            "reserveGpu",
+            "loadingRam",
+        ] {
+            let bytes = setup[key].as_u64().unwrap();
+            assert_eq!(raw[key], bytes);
+            let mut missing = raw.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            if let Ok(partial) = serde_json::from_value::<Offer>(missing) {
+                assert!(partial.check(&h).is_err(), "{key}");
+            }
+            for changed in [bytes - 1, bytes + 1] {
+                let mut other = raw.clone();
+                other[key] = json!(changed);
+                let stale: Offer = serde_json::from_value(other)?;
+                assert!(stale.check(&h).is_err(), "{key}");
+                assert!(stale.check_fit(&h.machine, &h.setup).is_err(), "{key}");
+            }
+        }
+        Ok(())
     }
 
     #[test]
@@ -1745,6 +1865,7 @@ mod tests {
     fn unknown_instructions_never_reach_the_worker() {
         let mut raw = json!({
             "choices": {}, "apps":[], "model":"q35-9","identity":"x","gpu":null, "backend":"cpu",
+            "ramNeeded":1, "gpuNeeded":0, "reserveRam":1, "reserveGpu":0,
             "layers":0, "threads":4, "runtime":"bogus", "modelBytes":0, "runtimeBytes":0, "diskNeeded":0, "job":"test"
         });
         assert!(serde_json::from_value::<Offer>(raw.clone()).is_ok());

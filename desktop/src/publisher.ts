@@ -1,0 +1,318 @@
+import { api } from './bridge.js'
+import { days, type Index } from './explore-data.js'
+import { esc } from './format.js'
+import { icon } from './icons.js'
+import type { FileKey } from './matching.js'
+import { sheet } from './panels.js'
+import { preference, savePreference } from './preferences.js'
+import { checkedOn, findForm, queryFor, queryLabel, results, type Lookup, type Publication } from './publisher-view.js'
+
+type Choose = (id:string, key:FileKey)=>void
+interface Page {
+  query: Lookup
+  data: Index
+  report?: Publication
+  local?: Promise<Publication|null>
+  back?: ()=>void
+}
+interface Request {
+  id?: string
+  cancelled: boolean
+}
+
+export class Publisher {
+  private page?: Page
+  private request?: Request
+  private revision = 0
+  private input = ''
+
+  constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose) {
+    dialog.addEventListener('click',event => this.click(event),{signal})
+    const reveal = (item: Element|null) => {
+      if (dialog.open && item?.matches('.publisher-item[open]')) item.scrollIntoView({block:'nearest'})
+    }
+    dialog.addEventListener('toggle',event=>{
+      if (event.target instanceof HTMLDetailsElement) reveal(event.target)
+    },{signal,capture:true})
+    window.addEventListener('resize',()=>reveal(dialog.querySelector('.publisher-item[open]:focus-within')),{signal})
+    dialog.addEventListener('close',()=>{ if (!dialog.open) this.leave() },{signal})
+    signal.addEventListener('abort',()=>this.leave(),{once:true})
+    dialog.addEventListener('submit',event=>{
+      if (!(event.target instanceof HTMLFormElement) || !event.target.matches('.publisher-search')) return
+      event.preventDefault()
+      const current = this.page
+      if (!current || this.request) return
+      const query = queryFor(this.input)
+      if (!query) return this.note('Use a public model name up to 80 characters or publisher/repository. Leave it blank for trending.')
+      if (query.kind==='files') return this.files(current.data,query.repo,this.returnTo(current))
+      const next = current.query.kind===query.kind && (query.kind!=='search' ||
+        current.query.kind==='search' && current.query.text===query.text) ? current : {data:current.data,query}
+      this.page = next
+      // A cleared search returns to the public feed. Recover its own
+      // dated copy on failure, never the preceding query's search hits.
+      if (query.kind==='trending' && !this.page.local && !this.page.report) {
+        this.page.local = api.discover(query).catch(()=>null)
+      }
+      void this.fetch(next)
+    },{signal})
+    dialog.addEventListener('input',event=>{
+      const input = event.target
+      if (!(input instanceof HTMLInputElement) || !input.closest('.publisher-search')) return
+      if (input.name==='daily') {
+        const saved = savePreference('hubDaily',input.checked?'yes':'no')
+        this.note(saved ? '' : input.checked ? 'Daily checks are on for this window only. Gauge couldn’t save this preference.'
+          : 'Checks are off here. Gauge couldn’t save this change. Check the setting next time you open Gauge.')
+        return
+      }
+      this.input = input.value
+      this.dialog.querySelector('button[type="submit"]')!.textContent=queryLabel(this.input)
+    },{signal})
+  }
+
+  private leave() {
+    ++this.revision
+    this.page = undefined
+    const req = this.request
+    this.request = undefined
+    if (req) void this.cancel(req)
+  }
+
+  find(data: Index, initial = '') {
+    this.input = queryFor(initial) ? initial.trim() : ''
+    const page: Page = {query:{kind:'trending'},data}
+    this.open(page)
+    if (initial) {
+      this.dialog.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+      if (!this.input) this.note('Enter a short public name or publisher/repository. The text you typed stays in Gauge.')
+      return
+    }
+    void this.read(page,false)
+  }
+
+  files(data: Index, repo: string, back: ()=>void, revision?:string) {
+    const query:Lookup = revision ? {kind:'revision',repo,revision} : {kind:'files',repo}
+    const page: Page = {data,query,back}
+    this.open(page)
+    void this.read(page,!revision)
+  }
+
+  release(data: Index, tool: string, back: ()=>void) {
+    const repo = data.directory.tools.find(t=>t.id===tool)?.repo
+    if (!repo) return
+    const page: Page = {data,query:{kind:'release',tool,repo},back}
+    this.open(page)
+    void this.read(page,false)
+  }
+
+  keepListing(row?:string) {
+    const page = this.page
+    if (!page || !this.active(page) || this.request) return
+    this.leave()
+    return ()=>{
+      this.open(page)
+      const button = this.dialog.querySelector<HTMLElement>(row==null ? '[data-index="from-publisher"]' :
+        `[data-index="from-publisher"][data-row="${Number(row)}"]`)
+      const item = button?.closest('details')
+      if (item) item.open = true
+      button?.focus()
+    }
+  }
+
+  private returnTo(page: Page, index?:number) {
+    return ()=>{
+      this.open(page)
+      this.dialog.querySelector<HTMLElement>(index==null ? 'input[type="search"]'
+        : `[data-publish="project"][data-row="${index}"]`)?.focus()
+    }
+  }
+
+  private open(page: Page) {
+    this.leave()
+    this.page = page
+    const {query} = page
+    const back = page.back ? `<button class="link study-back" data-publish="back">${icon('next')} Back</button>` : ''
+    let head: string
+    if (query.kind==='release' || query.kind==='files' || query.kind==='revision') {
+      const github = query.kind==='release'
+      const repo = query.repo
+      head = `<p class="publisher-title">${esc(repo)}</p>
+        ${query.kind==='revision'?`<p>Reviewed version · ${esc(query.revision.slice(0,8))}</p>`:''}
+        <p class="before-check">Check ${github?'GitHub for the latest published release':'Hugging Face for other file sizes'}. Up to 1 MiB. No ${github?'installation':'model download'}.</p>
+        <div class="publisher-check"><span class="publisher-date"></span>
+          <button class="primary" data-publish="refresh">${github?'Check GitHub':'Check files'}</button></div>`
+    } else {
+      head = findForm(this.input,preference('hubDaily')==='yes')
+    }
+    const title = query.kind==='release'?'GitHub release':query.kind==='revision'
+      ? this.fileTitle(page.data,query.repo,query.revision) : 'Hugging Face'
+    sheet(title,`<section class="publisher">
+      ${back}<div class="publisher-head">${head}</div>
+      <div class="publisher-status"><p role="status" tabindex="-1"></p><button class="link" data-publish="cancel" hidden>Cancel</button></div>
+      <div class="sr" role="status" data-outcome></div>
+      <div class="publisher-results"></div>
+    </section>`)
+    if (page.report) this.show(page,page.report)
+  }
+
+  private active(page:Page) {
+    return page===this.page && this.dialog.open && !!this.dialog.querySelector('.publisher')
+  }
+
+  private fileTitle(data:Index,repo:string,revision:string) {
+    const known = data.rows.find(({setup:{model:m}})=>m.repo===repo && m.revision===revision)?.setup.model.title
+    return known && known.length<=22 ? known : 'Hugging Face'
+  }
+
+  private note(text: string) {
+    const message = this.dialog.querySelector<HTMLElement>('.publisher-status p')
+    if (!message) return
+    message.textContent = text
+    if (text) message.parentElement?.scrollIntoView({block:'nearest'})
+  }
+
+  private show(page: Page, report?: Publication, live = false) {
+    page.report = report
+    if (report?.data.kind==='files') {
+      const {repo,revision}=report.data.value
+      this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=repo
+      this.dialog.querySelector<HTMLElement>('#heading')!.textContent=this.fileTitle(page.data,repo,revision)
+    }
+    const button = this.dialog.querySelector<HTMLButtonElement>('[data-publish="refresh"]')
+    if (report && button) {
+      this.dialog.querySelector<HTMLElement>('.before-check')!.hidden = true
+      button.className = 'link'
+      button.textContent = 'Refresh · up to 1 MiB'
+      this.dialog.querySelector<HTMLElement>('.publisher-date')!.textContent=checkedOn(report,live)
+    }
+    const out = this.dialog.querySelector<HTMLElement>('.publisher-results')!
+    out.innerHTML = report ? results(report,page.data,page.query,live) : ''
+  }
+
+  private async read(page: Page, online:boolean) {
+    const revision = this.revision
+    const current = () => this.active(page) && this.revision===revision
+    page.local = api.discover(page.query).catch(e=>{
+      if (current()) this.note(String(e))
+      return null
+    })
+    const saved = await page.local
+    if (!current()) return
+    if (saved) this.show(page,saved)
+    const due = page.query.kind==='trending' && !this.input && preference('hubDaily')==='yes' &&
+      Date.now()-Math.max(Number(preference('hubAttempt'))||0,saved?.checkedAt??0)>=days
+    if (online || (due && savePreference('hubAttempt', String(Date.now())))) await this.fetch(page)
+  }
+
+  private busy(on:boolean) {
+    const panel = this.dialog.querySelector<HTMLElement>('.publisher')!
+    for (const el of panel.querySelectorAll<HTMLButtonElement|HTMLInputElement>('.publisher-head button,.publisher-head input')) {
+      el.disabled = on
+    }
+    panel.querySelector<HTMLElement>('.publisher-results')!.inert = on
+    const cancel = panel.querySelector<HTMLButtonElement>('[data-publish="cancel"]')!
+    cancel.hidden = !on
+    cancel.disabled = false
+  }
+
+  private async fetch(page:Page) {
+    ++this.revision
+    const req: Request = {cancelled:false}
+    this.request = req
+    const active = ()=>this.active(page) && this.request===req
+    const focused = this.dialog.querySelector<HTMLElement>('.publisher-head :focus')
+    const restore = focused ?? this.dialog.querySelector<HTMLElement>('.publisher-head button')
+    this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = ''
+    this.show(page,page.report)
+    this.busy(true)
+    this.note(page.query.kind==='release' ? 'Checking GitHub…' : 'Checking Hugging Face…')
+    if (focused) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
+    try {
+      const id = await api.reserveRefresh()
+      if (!active() || req.cancelled) {
+        await api.cancelRefresh(id)
+        if (active()) this.note('Cancelled before the request started.')
+        return
+      }
+      req.id=id
+      if (page.query.kind==='trending') savePreference('hubAttempt',String(Date.now()))
+      const report = await api.discover(page.query,id)
+      if (!active()) return
+      if (!report) throw new Error('No publisher response.')
+      this.show(page,report,true)
+      const d = report.data
+      const detail = d.kind==='files' ? `${d.value.files.length} file sets.` : d.kind==='projects' ?
+        `${d.value.length} repositories.` : 'Release checked.'
+      this.note(req.cancelled ? 'The response arrived before cancellation.' : '')
+      this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = detail
+    } catch (e) {
+      if (active()) {
+        const older = page.report ?? await page.local
+        if (!active()) return
+        if (older) this.show(page,older)
+        this.note(String(e)+(older && older.data.kind!=='release'?' Showing the last successful check.':''))
+      }
+    } finally {
+      if (active()) {
+        const focus = document.activeElement===document.body || document.activeElement?.matches('[data-publish="cancel"]')
+        this.request = undefined
+        this.busy(false)
+        if (focus) {
+          const note = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
+          const edge = this.dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
+          if (note.textContent && restore && restore.getBoundingClientRect().top < edge) {
+            note.focus({preventScroll:true})
+          } else restore?.focus()
+        }
+      }
+    }
+  }
+
+  private async cancel(req:Request) {
+    if (req.cancelled) return
+    req.cancelled = true
+    if (this.request===req) {
+      this.dialog.querySelector<HTMLButtonElement>('[data-publish="cancel"]')!.disabled = true
+      this.note('Stopping the check…')
+    }
+    if (req.id) try { await api.cancelRefresh(req.id) }
+    catch { if (this.request===req) this.note('Couldn’t confirm the stop. Waiting for a response.') }
+  }
+
+  private click(event:MouseEvent) {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-publish]')
+    const page = this.page
+    if (!button || !page || !this.active(page)) return
+    const {publish,row} = button.dataset
+    if (publish==='back' && page.back) {
+      this.leave()
+      page.back()
+      return
+    }
+    if (this.request) {
+      if (publish==='cancel') void this.cancel(this.request)
+      return
+    }
+    if (publish==='refresh') return void this.fetch(page)
+    const d = page.report?.data
+    const index = Number(row)
+    if (publish==='project' && d?.kind==='projects') {
+      const hit = d.value[index]
+      if (hit) this.files(page.data,hit.repo,this.returnTo(page,index))
+    }
+    if (publish==='pinned' && d?.kind==='files') {
+      const model=page.data.rows.find(r=>r.setup.model.id===button.dataset.id)?.setup.model
+      if (model?.repo===d.value.repo) this.files(page.data,model.repo,()=>{
+        this.open(page)
+        this.dialog.querySelector<HTMLElement>('[data-publish="pinned"]')?.focus()
+      },model.revision)
+    }
+    if (publish==='choose' && d?.kind==='files') {
+      const choice = page.report?.choices?.[index]
+      const item = d.value.files[index]
+      if (!choice || choice.kind==='listed' || !item) return
+      this.leave()
+      this.dialog.close()
+      this.choose(choice.id,{quant:item.quant,identity:item.files.map(p=>p.sha256).join('.')})
+    }
+  }
+}
