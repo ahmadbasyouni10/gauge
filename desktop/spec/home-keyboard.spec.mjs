@@ -145,6 +145,33 @@ test('a missing reading withdraws the action without losing the focused preferen
   assert.equal((await accessible(page,'button','Quiet')).focused,true)
 })
 
+test('the full focus ring returns to Home when a live change replaced the dialog trigger',async t=>{
+  const data = fixture()
+  const run = checked()
+  data.history = [run]
+  Object.assign(data.setup,{last:run,checkRunId:run.id})
+  const {page,action,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  const session = await page.context().newCDPSession(page)
+  await session.send('Emulation.setDeviceMetricsOverride',{width:640,height:360,deviceScaleFactor:2,mobile:false})
+  await page.clock.runFor(700)
+  await tabTo(page,'[data-action=setup]')
+  await page.keyboard.press('Enter')
+  await tabTo(page,'[data-action=xray]')
+  await page.evaluate(()=>{window.data.machine.gpus[0].free=1})
+  await page.clock.runFor(2100)
+  await page.keyboard.press('Escape')
+  for (const name of ['setup','refresh']) {
+    await page.clock.runFor(100)
+    const bounds = await action(name).evaluate(el=>{
+      const {top,bottom}=el.getBoundingClientRect()
+      return {active:el===document.activeElement,top,bottom,height:innerHeight}
+    })
+    assert(bounds.active && bounds.top>=4 && bounds.bottom+4<=bounds.height,JSON.stringify(bounds))
+    await page.keyboard.press('Shift+Tab')
+  }
+})
+
 test('sending by button returns to the draft before the reply and respects a later move to Stop',async t=>{
   const {page,close} = await open(browser,{manualClock:true})
   t.after(close)

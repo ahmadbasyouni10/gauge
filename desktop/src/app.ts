@@ -345,16 +345,17 @@ function motionPanel() {
     inspector?.tune(settings)
   }, async profile => {
     const current = inspector
-    if (!current || !home) return
+    const owner = tuner
+    if (!current || !home || !owner) return
     const turn = ++epoch
     try {
       const spec = {...home.choices, selected:home.setup.model.id, layers:null}
       const data = profile ? await api.simulate(profile,spec) : await api.home({...home.choices,selected:spec.selected})
-      if (turn !== epoch || !tuner || inspector !== current) return
+      if (turn !== epoch || owner !== tuner || inspector !== current) return
       if (!profile && !matchesFile(fileKey(home.setup.model),data.setup.model)) return fileChanged()
       inspect(data, profile === 'hot' || current.live, '', profile)
     } catch {
-      if (turn === epoch && tuner) {
+      if (turn === epoch && owner === tuner && current === inspector) {
         const picker = tuning.querySelector('select')!
         picker.value = current.profile
         const shown = picker.selectedOptions[0]?.text
@@ -365,10 +366,10 @@ function motionPanel() {
   }, () => {
     closePanel()
     if (inspector?.profile && home) void openInspector(home)
-    else root.querySelector<HTMLElement>('#layers, [data-mode][aria-pressed="true"]')?.focus({preventScroll:true})
+    else root.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.focus()
   })
-  tuning.querySelector('select')!.focus({preventScroll:true})
   tuning.scrollIntoView({block:'nearest'})
+  tuning.querySelector('select')!.focus()
 }
 
 document.addEventListener('keydown', event => {
@@ -396,7 +397,9 @@ async function openInspector(h: Home) {
 
 function inspect(h: Home, live = false, focus = '', profile = '') {
   ++epoch
-  show('machine', machineView(h, live, profile))
+  const control = document.activeElement
+  const tuningNow = control instanceof HTMLElement && tuning.contains(control)
+  show('machine', machineView(h, live, profile), !tuningNow, tuningNow)
   inspector = new Inspector(root,h,live,(next,mode,selector) => inspect(next,mode,selector,profile),n => {
     if (profile) return
     choices.selected = h.setup.model.id
@@ -404,8 +407,9 @@ function inspect(h: Home, live = false, focus = '', profile = '') {
     void refresh(undefined,fileKey(h.setup.model))
   },settings,profile)
   if (profile) tools()
-  if (tuner) motionPanel()
-  if (focus) root.querySelector<HTMLElement>(focus)?.focus({preventScroll: true})
+  tuner?.showProfile(profile)
+  if (tuningNow) control.scrollIntoView({block:'nearest'})
+  else if (focus) root.querySelector<HTMLElement>(focus)?.focus()
 }
 
 async function replay(run: Run, source: Home) {

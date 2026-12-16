@@ -723,6 +723,76 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
   }
 })
 
+async function tune(t) {
+  const data = capture()
+  const simulated = structuredClone(data)
+  Object.assign(simulated.machine.gpus[0],{temperature:92,thermalLimit:95,fan:86,watts:170,utilization:99})
+  simulated.setup.last = null
+  simulated.history = []
+  const ui = await open(browser,{data,simulated,manualClock:true})
+  t.after(ui.close)
+  const {page} = ui
+  await page.setViewportSize({width:320,height:506})
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('[data-mode=live]').press('Enter')
+  await page.locator('[data-live=true]').waitFor()
+  await page.keyboard.press('Control+Shift+d')
+  const inView = async selector => {
+    const bounds = await page.locator(selector).evaluate(el=>{
+      const {top,bottom} = el.getBoundingClientRect()
+      return {focus:el===document.activeElement,top,bottom,height:innerHeight}
+    })
+    assert(bounds.focus && bounds.top>=4 && bounds.bottom+4<=bounds.height,selector+' '+JSON.stringify(bounds))
+  }
+  return {...ui,inView,picker:page.locator('#tuning select')}
+}
+
+test('motion controls leave the selected view and its focus ring visible',async t=>{
+  const {page,picker,inView,capture:shot} = await tune(t)
+  await inView('#tuning select')
+  await picker.selectOption('hot')
+  await page.locator('[data-simulated=true][data-live=true]').waitFor()
+  await inView('#tuning select')
+  const preview = '[data-mode=preview]'
+  await page.locator(preview).press('Enter')
+  await page.locator('[data-live=false]').waitFor()
+  await inView(preview)
+  await shot('motion-preview-focus')
+  await page.keyboard.press('Control+Shift+d')
+  await page.locator('[data-simulated=false]').waitFor()
+  await page.setViewportSize({width:320,height:240})
+  await page.keyboard.press('Control+Shift+d')
+  await inView('#tuning select')
+  await page.keyboard.press('Escape')
+  await inView('[data-mode][aria-pressed=true]')
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('motion controls discard a late profile after reopening, including a failed request',async t=>{
+  const {page,picker,inView} = await tune(t)
+  for (const fail of [false,true]) {
+    const pending = await holdNextReply(page,'simulate')
+    await picker.selectOption('hot')
+    await pending.wait()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+Shift+d')
+    if (fail) await pending.fail('A late failure')
+    else await pending.release()
+    assert.equal(await page.locator('.inspector').getAttribute('data-simulated'),'false')
+    assert.equal(await picker.inputValue(),'')
+    assert.doesNotMatch(await page.locator('#tuning').innerText(),/Couldn’t load/)
+    await inView('#tuning select')
+  }
+  const pending = await holdNextReply(page,'simulate')
+  await picker.selectOption('hot')
+  await pending.wait()
+  await page.keyboard.press('Tab')
+  await inView('#tune-mass')
+  await pending.release()
+  await page.locator('[data-simulated=true]').waitFor()
+  await inView('#tune-mass')
+})
+
 test('developer profiles never call sample, start or the regular planner',async()=>{
   const h = capture()
   const simulated = structuredClone(h)

@@ -6,6 +6,7 @@
 }
 :root {
   color-scheme: dark;
+  scroll-padding-block: 8px;
   --graphite: #131516;
   --paper: #fdfcf8;
   --print-ink: #1b1e20;
