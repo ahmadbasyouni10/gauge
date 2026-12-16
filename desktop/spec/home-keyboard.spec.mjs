@@ -118,6 +118,12 @@ test('sending by button returns to the draft before the reply and respects a lat
   await tabTo(page,'[data-action=chat]')
   await page.keyboard.press('Enter')
   await page.locator('textarea:focus').waitFor()
+  const entry = await accessible(page,'textbox','Message Qwen3.5 9B on this computer')
+  assert.ok(entry.focused)
+  assert.equal(entry.description,'Local chat · Q4_K_M · Stop clears messages and drafts. They also clear 10 minutes after opening or the last reply, even while typing.')
+  assert.equal((await accessible(page,'button','Stop & free memory')).description,entry.description)
+  assert.equal(await page.locator('textarea').getAttribute('placeholder'),'Ask Qwen3.5 9B')
+  assert.equal(await page.getByRole('log').innerText(),'Ask about text you paste here. Qwen3.5 9B can’t open files or browse the web.')
   const pending = await holdNextReply(page,'send')
   await page.keyboard.type('First question')
   await page.keyboard.press('Tab')
@@ -134,6 +140,24 @@ test('sending by button returns to the draft before the reply and respects a lat
   assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>c.name==='send').map(c=>c.args.text)),['First question'])
 })
 
+test('the local model name is plain text throughout chat entry',async t=>{
+  const data = fixture()
+  const title = 'Local "<button>" & 4B'
+  data.setup.model.title = title
+  const {page,action,close} = await open(browser,{manualClock:true,data})
+  t.after(close)
+  await page.setViewportSize({width:320,height:380})
+  await action('theme').press('Enter')
+  await action('chat').press('Enter')
+  const draft = page.getByRole('textbox',{name:`Message ${title} on this computer`,exact:true})
+  await draft.waitFor()
+  assert.equal(await draft.getAttribute('placeholder'),`Ask ${title}`)
+  assert.equal(await page.getByRole('log').innerText(),`Ask about text you paste here. ${title} can’t open files or browse the web.`)
+  assert.equal(await page.locator('.chat button').count(),2)
+  assert(await draft.evaluate(el=>el===document.activeElement && el.form.getBoundingClientRect().bottom+4<=innerHeight &&
+    document.documentElement.scrollWidth<=innerWidth))
+})
+
 test('the focused draft stays visible and selectable when contact is lost at high zoom',async t=>{
   const {page,close} = await open(browser,{manualClock:true})
   t.after(close)
@@ -145,9 +169,9 @@ test('the focused draft stays visible and selectable when contact is lost at hig
   await page.keyboard.insertText(draft)
   await page.evaluate(()=>{window.disconnected=true})
   await page.clock.runFor(2100)
-  const message = await accessible(page,'textbox','Message')
+  const message = await accessible(page,'textbox','Message Qwen3.5 9B on this computer')
   assert.ok(message.focused && message.readonly)
-  assert.match(message.description,/Reconnecting.*Remove 7 characters/)
+  assert.match(message.description,/Reconnecting.*Remove 7 characters.*Stop clears messages and drafts.*10 minutes after opening or the last reply/)
   assert.ok((await accessible(page,'button','Send message')).disabled)
   assert.ok(await page.evaluate(()=>['.chat-status','#draft-warning','textarea','#compose button'].every(selector=>{
     const box = document.querySelector(selector).getBoundingClientRect()

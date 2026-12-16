@@ -848,8 +848,8 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
 // conversation in place if the reader has moved to the log or Stop.
 function keepDraftVisible(field: HTMLTextAreaElement) {
   const notes = [...root.querySelectorAll('#chat-status:not([hidden]), #draft-warning:not([hidden])')]
-  if (notes.length) field.setAttribute('aria-describedby',notes.map(note=>note.id).join(' '))
-  else field.removeAttribute('aria-describedby')
+  const description = [...notes.map(note=>note.id),'chat-retention'].join(' ')
+  if (field.getAttribute('aria-describedby') !== description) field.setAttribute('aria-describedby',description)
   if (document.activeElement === field) field.form!.scrollIntoView({block:'nearest'})
 }
 

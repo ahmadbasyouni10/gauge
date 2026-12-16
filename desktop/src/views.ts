@@ -453,19 +453,20 @@ export function notice(title: string, message: string, retry = false, canReset =
 
 export function chat(h: Home) {
   const level = h.choices.level
-  const hint = isChat(level) ? 'The model sees the messages you send. It can’t browse the web or open files.' : ({
+  const title = esc(h.setup.model.title)
+  const hint = isChat(level) ? `Ask about text you paste here. ${title} can’t open files or browse the web.` : ({
     json: 'Paste a note and name the fields you want back as JSON. Check the values against your note.',
     math: 'Type a calculation here. Check important totals with a calculator.',
     recall: 'Paste a short list and ask for a specific record. This chat can’t open files.',
     tools: 'The test checked requests to use a tool. This chat can only return text. No tools are connected.',
   })[level]
   return `<section class="chat">
-    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Stop clears messages and drafts. They also clear 10 min after opening or the last reply, even while typing.</p></div>
-    <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
+    <div class="chat-bar"><div><h1>${title}</h1><p id="chat-retention">Local chat · ${esc(h.setup.model.quant)} · Stop clears messages and drafts. They also clear 10 minutes after opening or the last reply, even while typing.</p></div>
+    <button class="secondary" data-action="cancel" aria-describedby="chat-retention">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">${hint}</p></div>
     <p class="chat-status note" role="status" id="chat-status" hidden></p>
     <form id="compose"><span id="draft-warning" class="note" hidden></span>
-    <textarea rows="2" aria-label="Message" placeholder="Message this model"></textarea>
+    <textarea rows="2" aria-label="Message ${title} on this computer" aria-describedby="chat-retention" placeholder="Ask ${title}"></textarea>
     <button class="primary" aria-label="Send message" type="submit" disabled>${icon('arrow')}</button></form>
   </section>`
 }
