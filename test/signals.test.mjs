@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { readFileSync } from 'node:fs'
-import { pageURL, transport, github, hub, project } from '../tools/catalog/network.mjs'
+import { pageURL, transport, github, hub, project, scanBudget } from '../tools/catalog/network.mjs'
 import { collect } from '../tools/catalog/signals.mjs'
 import { marker, review, sample, validateActivity, validateState } from '../tools/catalog/history.mjs'
 import { findIssue } from '../tools/catalog/publish.mjs'
@@ -127,6 +127,7 @@ test('dry run checks source identities, remote shard paths, deduplicated links a
   const { report, notice, activity } = await db.run({ mode: undefined, env: { GITHUB_TOKEN: 'ignore-local' } })
   assert.deepEqual(report.stats, {
     weights: 1, revisions: 1, files: 2, verified: 2, sources: 1, tools: 1, links: 3,
+    skippedLinks: 0, maxRequests: 21,
   })
   assert.deepEqual(report.candidates, [other])
   assert.deepEqual(report.issues, [])
@@ -147,20 +148,20 @@ test('dry run checks source identities, remote shard paths, deduplicated links a
   }
 })
 
-test('all reviewed files and official links have coverage without any network calls', async () => {
+test('the offline scan covers every file daily and all official links within one rotation', async () => {
   const load = name => JSON.parse(readFileSync(new URL('../native/data/' + name + '.json', import.meta.url)))
   const { models } = load('models')
   const { tools } = load('directory')
   const { families } = load('families')
-  const pending = new Set([...families, ...tools].flatMap(row => row.links.map(l => pageURL(l.url))))
+  const listings = new Set()
   const current = new Map()
   for (const row of models) {
-    pending.add('https://huggingface.co/' + row.repo + '/tree/' + row.revision)
+    listings.add('https://huggingface.co/' + row.repo + '/tree/' + row.revision)
     const key = row.repo + '/revision/' + row.revision
     if (!current.has(key)) current.set(key, new Map())
     for (const part of row.files) current.get(key).set(part.source, file(part))
   }
-  const expectedLinks = pending.size
+  let pending
   const send = async (url, { method, headers }) => {
     if (method === 'HEAD') {
       assert.equal(headers.Range, undefined)
@@ -179,14 +180,41 @@ test('all reviewed files and official links have coverage without any network ca
     if (url === cliPage) return ok([cliRelease(1, 'v1.0.0')])
     return ok({ ...fixture().tool, full_name: url.slice(github.length) })
   }
-  const report = await collect({ models, tools, families }, transport({ token: 'fixture', send }))
-  assert.deepEqual(report.issues, [])
-  assert.equal(report.stats.verified, models.flatMap(row => row.files).length)
-  assert.equal(report.stats.revisions, current.size)
-  assert.equal(report.stats.links, expectedLinks)
-  assert.equal(Object.keys(report.likes).length, new Set(models.map(row => row.source)).size)
-  assert.equal(Object.keys(report.stars).length, new Set(tools.map(row => row.repo).filter(Boolean)).size)
-  assert.equal(pending.size, 0)
+  const extra = { id: 'more', repo: null, links: Array.from({ length: 14 }, (_, n) => link(doc + '/' + n)) }
+  for (const rows of [tools, [...tools, extra]]) {
+    const links = [...families, ...rows].flatMap(row => row.links.map(l => pageURL(l.url)))
+    const expected = new Set([...listings, ...links])
+    let remaining = expected
+    let days = 1
+    for (let day = 0; day < days; day++) {
+      pending = new Set(expected)
+      const start = new Date(Date.parse(now) + day * 86_400_000).toISOString()
+      const report = await collect({ models, tools: rows, families }, transport({ token: 'fixture', send }), { start })
+      const { stats } = report
+      assert.equal(stats.verified, models.flatMap(row => row.files).length)
+      assert.equal(stats.revisions, current.size)
+      assert.equal(stats.links, expected.size)
+      assert.equal(Object.keys(report.likes).length, new Set(models.map(row => row.source)).size)
+      assert.equal(Object.keys(report.stars).length, new Set(tools.map(row => row.repo).filter(Boolean)).size)
+      assert.ok(stats.maxRequests <= scanBudget)
+      assert.ok(pending.isDisjointFrom(listings))
+      assert.equal(stats.skippedLinks, pending.size)
+      const skipped = [...pending].map(url => {
+        const key = 'page/' + createHash('sha256').update(url).digest('hex')
+        assert.equal(report.watches[key].value, null)
+        return report.watches[key].label + ' — skipped for the ' + scanBudget + '-request limit'
+      })
+      assert.deepEqual(report.issues, skipped.sort())
+      if (pending.size) {
+        assert.ok(stats.maxRequests + 3 > scanBudget)
+        const docs = expected.size - listings.size
+        assert.ok(docs > pending.size)
+        if (!day) days = Math.ceil(docs / (docs - pending.size))
+      }
+      remaining = remaining.intersection(pending)
+    }
+    assert.equal(remaining.size, 0)
+  }
 })
 
 test('a missing revision page needs review even if every pinned file still verifies', async () => {
@@ -197,6 +225,33 @@ test('a missing revision page needs review even if every pinned file still verif
   assert.equal(report.stats.verified, 2)
   assert.equal(report.issues.length, 1)
   assert.match(notice.body, /Files pack\/model-GGUF.*HTTP 404/)
+})
+
+test('a steady trending page reaches new GGUFs while pending and acknowledged IDs stay out', async () => {
+  const db = fixture()
+  const ids = [...'ABCDE'].map(letter => 'pack/' + letter)
+  db.candidates = ids.map(id => ({ ...candidate, id }))
+  for (const id of ids) db.sources[id + '/revision/' + a] = { ...metadata(id), siblings: [file(first)] }
+  const baseline = await db.run()
+  assert.deepEqual(baseline.report.candidates, ids.slice(0, 3))
+  assert.equal(baseline.notice.active, false)
+  db.calls.length = 0
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.candidates, ids.slice(3))
+  assert.deepEqual(next.notice.state.pending, ids.slice(3))
+  assert.deepEqual(next.notice.state.seen, ids)
+  const probes = db.calls.filter(c => c.url.startsWith(hub + '/pack/') &&
+    c.url.includes('/revision/') && !c.url.includes(weights))
+  assert.deepEqual(probes.map(c => c.url), ids.slice(3).map(id => hub + '/' + id + '/revision/' + a + '?blobs=true'))
+  db.candidates = [weights, family, ...ids].map(id => ({ ...candidate, id: id.toUpperCase() }))
+  const retry = await db.run({ now: () => later })
+  assert.deepEqual(retry.report.candidates, [])
+  assert.deepEqual(retry.report.issues, [])
+  assert.deepEqual(retry.notice.state.pending, ids.slice(3))
+  db.issues[0].state = 'closed'
+  const acknowledged = await db.run({ now: () => later })
+  assert.deepEqual(acknowledged.notice.state.pending, [])
+  assert.equal(acknowledged.notice.active, false)
 })
 
 test('missing, duplicate, substituted or damaged pin metadata cannot verify both files', async () => {
@@ -1083,23 +1138,41 @@ test('vLLM backoff never overrides hard stops, other sites, the scan budget or t
   }
 })
 
-test('the scan reserves a timeout and a separate vLLM retry before contacting a source', async () => {
-  // 147 distinct pages with two redirects each, three model calls and six discovery calls total 450.
+test('the scan budgets for both retries and skips only excess documentation', async () => {
+  // Three model calls, six discovery calls and 147 pages with redirects leave no retry.
   const tools = Array.from({ length: 9 }, (_, i) => ({
     id: 'site' + i, repo: null, links: Array.from({ length: 16 }, (_, j) => link(doc + '/' + i + '/' + j)),
   }))
   const db = fixture()
-  await assert.rejects(collect({ ...data, tools }, transport({ send: db.send })), /request budget/)
-  assert.equal(db.calls.length, 0)
+  const scan = () => collect({ ...data, tools }, transport({ send: db.send }), { start: now })
+  const full = await scan()
+  assert.equal(full.stats.maxRequests, 448)
+  assert.equal(full.stats.skippedLinks, 1)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 146)
+  assert.equal(full.stats.verified, 2)
+  assert.equal(full.issues.length, 1)
+  assert.match(full.issues[0], /skipped.*450-request limit/)
 
   // Trade one page for two API calls. Exactly one extra request fits.
   tools[0].links.pop()
   tools[0].repo = tool
-  const report = await collect({ ...data, tools }, transport({ send: db.send }))
+  const report = await scan()
   assert.deepEqual(report.issues, [])
+  assert.equal(report.stats.maxRequests, 450)
+  assert.equal(report.stats.skippedLinks, 0)
   tools[0].links[0] = link(guides[0])
   db.calls.length = 0
-  await assert.rejects(collect({ ...data, tools }, transport({ send: db.send })), /request budget/)
+  const withRetry = await scan()
+  assert.equal(withRetry.stats.skippedLinks, 1)
+  assert.equal(withRetry.stats.maxRequests, 448)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 145)
+  assert.equal(withRetry.issues.length, 1)
+  assert.match(withRetry.issues[0], /skipped.*450-request limit/)
+
+  // Required metadata and pinned listings must still fit before making any request.
+  db.calls.length = 0
+  const models = Array.from({ length: 100 }, (_, n) => ({ ...entry, repo: weights + n }))
+  await assert.rejects(collect({ ...data, models }, transport({ send: db.send })), /request budget/)
   assert.equal(db.calls.length, 0)
 })
 

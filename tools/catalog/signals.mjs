@@ -58,30 +58,38 @@ async function releaseOf(id, request) {
   return latest.tag_name + ' (' + latest.id + ')'
 }
 
-function plan({ models, families, tools }) {
+const candidateLimit = 5
+
+// Consecutive UTC days cover a stable list without storing a cursor in the feed.
+function rotate(rows, limit, day) {
+  if (rows.length <= limit) return rows
+  const start = day * limit % rows.length
+  return rows.slice(start).concat(rows.slice(0, start))
+}
+
+function plan({ models, families, tools }, day) {
   check(validList(models, 256) && validList(families, 64) && validList(tools, 64),
     'Invalid catalog lists')
   const pins = new Map()
-  const pages = new Map()
-  const vllmPages = new Map()
+  const listings = new Map()
+  const docs = new Map()
   const weights = new Set()
   const sources = new Set()
   const toolsByRepo = new Set()
   const publishers = new Set()
-  function links(row, id) {
+  function addLinks(row, id) {
     check(validList(row.links, 16), 'Missing official links')
     for (const [i, link] of row.links.entries()) {
       const url = pageURL(link?.url)
       const host = new URL(url).host
-      const queue = host === vllmHost ? vllmPages : pages
-      if (!queue.has(url)) queue.set(url, id + ' link ' + (i + 1) + ' (' + host + ')')
+      if (!docs.has(url)) docs.set(url, id + ' link ' + (i + 1) + ' (' + host + ')')
     }
   }
   for (const row of families) {
     check(repo(row?.source) && !sources.has(row.source), 'Invalid or duplicate family source')
     sources.add(row.source)
     publishers.add(row.source.split('/')[0].toLowerCase())
-    links(row, row.source)
+    addLinks(row, row.source)
   }
   for (const row of models) {
     check(repo(row?.repo) && sources.has(row.source) && sha(row.revision) &&
@@ -91,7 +99,7 @@ function plan({ models, families, tools }) {
       pins.set(key, { repo: row.repo, revision: row.revision, files: [] })
       // Explore also builds this page in native/src/index.rs file_link.
       const url = pageURL('https://huggingface.co/' + row.repo + '/tree/' + row.revision)
-      if (!pages.has(url)) pages.set(url, 'Files ' + row.repo + ' at ' + row.revision.slice(0, 12))
+      listings.set(url, 'Files ' + row.repo + ' at ' + row.revision.slice(0, 12))
     }
     for (const file of row.files) {
       check(matches(file?.source, /^[a-zA-Z0-9_][\w+./-]{0,254}\.gguf$/i) &&
@@ -106,16 +114,27 @@ function plan({ models, families, tools }) {
     check(matches(row?.id, /^[\w.-]{1,64}$/) && (row.repo === null || repo(row.repo)),
       'Invalid tool repository')
     if (row.repo) toolsByRepo.add(row.repo)
-    links(row, row.id)
+    addLinks(row, row.id)
   }
-  // Allow two redirects per page, one discovery search and five candidate lookups.
-  const linkCount = pages.size + vllmPages.size
-  // Reserve one HEAD timeout retry and, if needed, one vLLM 429 retry.
-  const retries = 1 + (vllmPages.size ? 1 : 0)
-  const requests = pins.size + weights.size + sources.size + toolsByRepo.size * 2 +
-    linkCount * 3 + 6 + retries
-  check(requests <= scanBudget, 'Catalog exceeds the request budget')
-  return { pins, pages, vllmPages, linkCount, weights, sources, toolsByRepo, publishers }
+  // Reserve every metadata lookup, one search and both possible HEAD retries.
+  // Each listing or documentation page may also take two same-origin redirects.
+  for (const url of listings.keys()) docs.delete(url)
+  const isVllm = url => new URL(url).host === vllmHost
+  const retries = 1 + ([...docs.keys()].some(isVllm) ? 1 : 0)
+  const reserved = pins.size + weights.size + sources.size + toolsByRepo.size * 2 +
+    1 + candidateLimit + retries
+  const slots = Math.floor((scanBudget - reserved) / 3)
+  check(slots >= listings.size, 'Required catalog checks exceed the request budget')
+  const links = [...listings, ...rotate([...docs], slots - listings.size, day)]
+  const pages = new Map()
+  const vllmPages = new Map()
+  for (const [url, label] of links.slice(0, slots)) {
+    const queue = isVllm(url) ? vllmPages : pages
+    queue.set(url, label)
+  }
+  const maxRequests = reserved + (pages.size + vllmPages.size) * 3
+  return { pins, pages, vllmPages, maxRequests, linkCount: links.length, skipped: links.slice(slots),
+    weights, sources, toolsByRepo, publishers }
 }
 
 const fields = ['sha', 'private', 'disabled', 'gated', 'likes']
@@ -134,12 +153,13 @@ function validBlob(item) {
     matches(item.lfs.sha256, /^[a-f0-9]{64}$/)
 }
 
-async function discover({ weights, publishers }, request) {
+async function discover({ weights, sources, publishers }, request, state, day) {
   const url = hub + '?filter=gguf&gated=false&sort=trendingScore&direction=-1&limit=50&' +
     expand([...fields, 'tags', 'pipeline_tag', 'downloads'])
   const rows = await request(url)
   check(validList(rows, 50), 'Missing or invalid discovery results')
-  const known = new Set(Array.from(weights, id => id.toLowerCase()))
+  const known = new Set([...weights, ...sources, ...(state?.seen ?? []), ...(state?.pending ?? [])]
+    .map(id => id.toLowerCase()))
   const found = []
   for (const item of rows) {
     if (!repo(item?.id) || !publishers.has(item.id.split('/')[0].toLowerCase()) ||
@@ -150,9 +170,9 @@ async function discover({ weights, publishers }, request) {
       continue
     known.add(item.id.toLowerCase())
     found.push(item)
-    if (found.length === 5) break
   }
-  return found
+  // Persistent metadata failures at the top must not consume every future lookup.
+  return rotate(found, candidateLimit, state ? day : 0).slice(0, candidateLimit)
 }
 
 async function verifyCandidate({ id, sha }, request) {
@@ -162,8 +182,10 @@ async function verifyCandidate({ id, sha }, request) {
 }
 
 // Each queue is serial. Independent hosts can proceed during a slow request.
-export async function collect(data, { request, page }) {
-  const work = plan(data)
+export async function collect(data, { request, page }, { state, start = new Date().toISOString() } = {}) {
+  const day = Math.floor(Date.parse(start) / 86_400_000)
+  check(Number.isSafeInteger(day) && day >= 0, 'Invalid scan date')
+  const work = plan(data, day)
   const likes = {}
   const stars = {}
   const issues = []
@@ -173,6 +195,12 @@ export async function collect(data, { request, page }) {
     weights: work.weights.size, revisions: work.pins.size,
     files: Array.from(work.pins.values()).reduce((n, group) => n + group.files.length, 0),
     verified: 0, sources: work.sources.size, tools: work.toolsByRepo.size, links: work.linkCount,
+    skippedLinks: work.skipped.length, maxRequests: work.maxRequests,
+  }
+  for (const [url, label] of work.skipped) {
+    // Keep the previous date and any open change even when today's check must wait.
+    watches['page/' + digest(url)] = { label, value: null }
+    issues.push(label + ' — skipped for the ' + scanBudget + '-request limit')
   }
   async function probe(label, read, key) {
     if (key) watches[key] = { label, value: null }
@@ -220,7 +248,7 @@ export async function collect(data, { request, page }) {
         return info.sha
       }, 'weights/' + id)
     }
-    const found = await probe('GGUF discovery', () => discover(work, request))
+    const found = await probe('GGUF discovery', () => discover(work, request, state, day))
     for (const item of found ?? []) {
       await probe('GGUF candidate ' + item.id, async () => {
         await verifyCandidate(item, request)

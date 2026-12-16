@@ -23,7 +23,7 @@ export async function refresh(data, {
   const { own } = transport({ ...session, publish: write, deadline: 10 * 60_000 })
   const previous = await readBranch(own)
   const start = now()
-  const report = await collect(data, transport({ ...session, reserve: 25 }))
+  const report = await collect(data, transport({ ...session, reserve: 25 }), { state: previous.state, start })
   const asOf = now()
   const { stats, likes, stars, candidates, issues } = report
   if (env.GAUGE_PROVIDER_CHECK === 'failure') issues.push('Public dashboard provider check failed')
