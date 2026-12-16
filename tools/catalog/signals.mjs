@@ -59,6 +59,12 @@ async function releaseOf(id, request) {
 }
 
 const candidateLimit = 5
+export const dailyCandidates = 3
+
+export function treeURL(id, revision) {
+  check(repo(id) && sha(revision), 'Invalid model revision')
+  return pageURL('https://huggingface.co/' + id + '/tree/' + revision)
+}
 
 // Consecutive UTC days cover a stable list without storing a cursor in the feed.
 function rotate(rows, limit, day) {
@@ -98,7 +104,7 @@ function plan({ models, families, tools }, day) {
     if (!pins.has(key)) {
       pins.set(key, { repo: row.repo, revision: row.revision, files: [] })
       // Explore also builds this page in native/src/index.rs file_link.
-      const url = pageURL('https://huggingface.co/' + row.repo + '/tree/' + row.revision)
+      const url = treeURL(row.repo, row.revision)
       listings.set(url, 'Files ' + row.repo + ' at ' + row.revision.slice(0, 12))
     }
     for (const file of row.files) {
@@ -239,16 +245,17 @@ function hasCompleteGGUF(files) {
 }
 
 async function verifyCandidate({ id, sha }, request) {
+  treeURL(id, sha) // Require a safe review link before using a discovery request.
   const data = model(await request(hub + '/' + id + '/revision/' + sha + '?blobs=true'), id, sha)
   // A tag may only be present on the pinned response. Skip declared
   // adapters without reporting a source outage or consuming a review slot.
   if (data.tags !== undefined) {
     check(validTags(data.tags), 'Invalid GGUF tags')
-    if (adapter(data.tags)) return false
+    if (adapter(data.tags)) return
   }
   check(Array.isArray(data.siblings) && hasCompleteGGUF(data.siblings),
     'No GGUF model with complete public file metadata')
-  return true
+  return data.sha
 }
 
 // Each queue is serial. Independent hosts can proceed during a slow request.
@@ -260,7 +267,7 @@ export async function collect(data, network, { state, start = new Date().toISOSt
   const likes = {}
   const stars = {}
   const issues = []
-  const candidates = []
+  const candidateRevisions = {}
   const watches = {}
   const stats = {
     weights: work.weights.size, revisions: work.pins.size,
@@ -318,9 +325,10 @@ export async function collect(data, network, { state, start = new Date().toISOSt
     const found = await probe('GGUF discovery', () => discover(work, request, { state, day, issues }))
     for (const item of found ?? []) {
       await probe('GGUF candidate ' + item.id, async () => {
-        if (await verifyCandidate(item, request)) candidates.push(item.id)
+        const revision = await verifyCandidate(item, request)
+        if (revision) candidateRevisions[item.id] = revision
       })
-      if (candidates.length === 3) break
+      if (Object.keys(candidateRevisions).length === dailyCandidates) break
     }
   }
 
@@ -372,5 +380,6 @@ export async function collect(data, network, { state, start = new Date().toISOSt
   await Promise.all([models(), tools(), links(entries), links(work.vllmPages).then(() => links(entries))])
   // Only spend unused capacity now. Recheck the balance after each extra page.
   await links(work.overflow, true)
-  return { likes, stars, stats, candidates, watches, indexed: work.indexed, issues: issues.sort() }
+  return { likes, stars, stats, candidates: Object.keys(candidateRevisions), candidateRevisions,
+    watches, indexed: work.indexed, issues: issues.sort() }
 }

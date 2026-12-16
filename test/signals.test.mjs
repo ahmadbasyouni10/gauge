@@ -254,6 +254,106 @@ test('a steady trending page reaches new GGUFs while pending and acknowledged ID
   assert.equal(acknowledged.notice.active, false)
 })
 
+test('the issue keeps the exact checked GGUF revision when the repository moves', async () => {
+  const db = fixture()
+  await db.run()
+  const id = 'pack/Next-GGUF'
+  const tree = 'https://huggingface.co/' + id + '/tree/' + b
+  db.candidates = [{ ...candidate, id, sha: b }]
+  db.sources[id + '/revision/' + b] = {
+    ...metadata(id), sha: b, siblings: [file(first)], description: 'untrusted text @everyone',
+  }
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.candidateRevisions, { [id]: b })
+  assert.deepEqual(next.notice.state.pendingRevisions, { [id]: b })
+  const line = '`' + id + '` [`' + b + '`](' + tree + ')'
+  assert.ok(db.issues[0].body.includes(line))
+  assert.ok(db.log.includes('Candidate ' + id + ' at ' + b))
+  assert.doesNotMatch(JSON.stringify(next.activity), /Next-GGUF|pendingRevisions/)
+  assert.doesNotMatch(JSON.stringify(db.writes()) + db.log.join(), /untrusted text|@everyone/)
+  assert.equal(db.calls.filter(c => c.url.includes('/' + id + '/')).length, 1)
+
+  // Rewrite the issue for an unrelated change, using the saved branch as the only evidence.
+  db.calls.length = 0
+  db.candidates = [{ ...candidate, id: id.toLowerCase(), sha: a }]
+  db.release.tag_name = 'v1.2'
+  const moved = await db.run({ now: () => later })
+  assert.deepEqual(moved.report.candidates, [])
+  assert.deepEqual(moved.notice.state.pendingRevisions, { [id]: b })
+  assert.match(db.issues[0].body, /v1\.2/)
+  assert.ok(db.issues[0].body.includes(line))
+  assert.ok(!db.calls.some(c => c.url.toLowerCase().includes('/' + id.toLowerCase() + '/')))
+  db.issues[0].state = 'closed'
+  const done = await db.run({ now: () => later })
+  assert.deepEqual(done.notice.state.pending, [])
+  assert.equal(done.notice.state.pendingRevisions, undefined)
+})
+
+test('a legacy review stays unpinned beside an exact revision until each item leaves the queue', () => {
+  const prior = { schema: 1, last: {}, changes: {}, seen: [other], pending: [other] }
+  const id = 'pack/new'
+  const report = { watches: {}, issues: [], indexed: [], candidates: [other, id],
+    candidateRevisions: { [other]: a, [id]: b } }
+  const added = review(prior, report, true)
+  assert.ok(added.body.includes('`' + other + '` · Revision not recorded'))
+  assert.ok(!added.body.includes('/' + other + '/tree/'))
+  assert.deepEqual(added.state.pendingRevisions, { [id]: b })
+  const cleared = review(added.state, { ...report, indexed: [id.toUpperCase()] }, true)
+  assert.deepEqual(cleared.state.pending, [other])
+  assert.equal(cleared.state.pendingRevisions, undefined)
+  assert.doesNotMatch(cleared.body, /huggingface\.co/)
+})
+
+test('unsafe, mismatched or orphaned revisions cannot become review links', async () => {
+  const prior = { schema: 1, last: {}, changes: {}, seen: [other], pending: [other] }
+  for (const pendingRevisions of [
+    null, [], { [other.toUpperCase()]: a }, { [other]: a, 'pack/orphan': b },
+    ...['main', a.slice(1), b.toUpperCase(), a + '\n@everyone', a + '](evil)', 1, null].map(v => ({ [other]: v })),
+  ]) assert.throws(() => validateState({ ...prior, pendingRevisions }))
+  for (const id of ['pack/../repo', 'pack/raw', 'pack/resolve', 'pack/bad](evil)'])
+    assert.throws(() => validateState({ ...prior, pending: [id], pendingRevisions: { [id]: a } }))
+  assert.throws(() => validateState({ ...prior, pending: [other, other.toUpperCase()],
+    pendingRevisions: { [other]: a, [other.toUpperCase()]: b } }))
+
+  const db = fixture()
+  await db.run()
+  const id = 'pack/new'
+  db.candidates = [{ ...candidate, id }]
+  db.sources[id + '/revision/' + a] = { ...metadata(id), sha: b, siblings: [file(first)] }
+  const failed = await db.run({ now: () => later })
+  assert.match(failed.notice.body, /Unexpected repository or revision/)
+  assert.doesNotMatch(failed.notice.body, /\/tree\//)
+  assert.deepEqual(failed.report.candidateRevisions, {})
+  assert.ok(!failed.notice.state.seen.includes(id))
+})
+
+test('a full queue of the longest names keeps every link and leaves overflow eligible', () => {
+  const ids = Array.from({ length: 103 }, (_, i) => 'o'.repeat(96) + '/' + String(i).padStart(96, 'x'))
+  const pending = ids.slice(0, 100)
+  const candidates = ids.slice(100)
+  const prior = { schema: 1, last: {}, changes: {}, seen: pending, pending,
+    pendingRevisions: Object.fromEntries(pending.map(id => [id, a])) }
+  const report = { watches: {}, indexed: [], candidates,
+    candidateRevisions: Object.fromEntries(candidates.map(id => [id, b])),
+    issues: Array(500).fill('Check ' + ids[0]) }
+  const full = review(prior, report, true)
+  assert.deepEqual(full.state, prior)
+  assert.match(full.body, /full list in the workflow log/)
+  assert.match(full.body, /queue full/)
+  assert.ok(full.body.length <= 60_000)
+  assert.throws(() => review(prior, { ...report, candidateRevisions: {
+    ...report.candidateRevisions, [candidates[0]]: 'main',
+  } }, true))
+  for (const id of ids) {
+    const revision = pending.includes(id) ? a : b
+    assert.ok(full.body.includes('](https://huggingface.co/' + id + '/tree/' + revision + ')'))
+  }
+  const room = review(full.state, { ...report, indexed: pending.slice(0, 3) }, true)
+  assert.deepEqual(room.state.pending, ids.slice(3))
+  assert.equal(Object.keys(room.state.pendingRevisions).length, 100)
+  for (const id of candidates) assert.equal(room.state.pendingRevisions[id], b)
+})
+
 test('a discovery page missing the requested metadata cannot look like a healthy empty search', async () => {
   const db = fixture()
   const baseline = await db.run()
