@@ -262,3 +262,13 @@ A test that replaces the original recommendation could succeed while Auto breaks
 A visible chat button also exists for a speed-only sample. Read the [decision and each failed check](research/ci.md#a-local-run-without-the-network) on screen. Match the session and saved test, independently hash the file and compare the installed CLI with SQLite. A grade is derived each time. An offline error cannot become an answer failure.
 
 **Removed** the forced first selection, the shortcut from a visible Chat button to a passing install check and automatic re-downloads on hosted retries. Kept one native worker. A restricted Windows role is useful evidence about permissions. The hosted image still contains developer tools.
+
+## Let a review and a publisher check finish together
+
+A GitHub check and a publisher lookup can both be due when someone opens Explore. Keep the hands-off checks in order. Preserve the ability to type and start a search. If a cancellation arrives just after the review is saved, use that review on the publisher page, even for a saved listing offline. A six-month-old file can still exceed the disk available today. Check the smallest complete download separately from processor memory.
+
+A source review also has an ordering problem on GitHub. An old workflow retry can run with a list that lacks a newer warning. [Check both branch heads](research/freshness.md#handling-a-review) before publishing. Keep prior observations intact if ownership of the current revision has changed.
+
+[The installed result](research/checks.md#one-fast-answer-and-three-mistakes) shows why a failed check comes first. Explain only what the grader can establish. The check level, device and time stay with the test. The first answer keeps file format in Setup details when only one precision is in play. Show it up front when a person chooses a file or could mistake one copy for another.
+
+**Removed** a hidden route behind a bare date, competing automatic requests, one misleading disk omission, the generic explanation when the wrong book is identifiable and a speed-first label on a failed file. No new setting, additional model, transcript or shared score.

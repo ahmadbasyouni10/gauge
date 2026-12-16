@@ -9,7 +9,7 @@ export function comparisonPath(excerpt) {
       id:'library', title:'Start with files Gauge knows how to test',
       what:'Explore starts with reviewed files it can compare immediately. It clears a hand-picked layer count so every file gets its own automatic fit check. Find on Hugging Face looks beyond that list.',
       snippet:excerpt('native/src/plan/explore.rs','choices.layers = None;','let machine = gauge_sensors::preflight(root)'),
-      note:'The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under the index date.',
+      note:'The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under Sources & updates.',
       why:'One reading keeps the comparison still. Measuring a file requires permission later, on Home.',
       deeper:{label:'Where new releases come from',sections:[
         {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.',snippet:excerpt(finder,'if (optedIn && !this.input',3)},
@@ -34,6 +34,7 @@ export function comparisonPath(excerpt) {
       why:'A valid tool request proves neither that the tool was executed nor that the model can edit a repository.',
       deeper:{label:'Why a question and a chat grade can have different dates',sections:[
         {text:'Suppose a Deep test misses the document question. A later Quick test can pass JSON but it never asks the document question. Explore can show the new JSON pass. The Deep miss still counts against chat.', snippet:excerpt('native/src/plan/explore.rs','fn record(&mut self, r: &Run','let trial = saved.get_or_insert_with')},
+        {text:'On 16 December the 0.5B processor run wrote at 102.7 tokens/s. It missed all three questions. Explore puts 0 of 3 passed first. When a separate trial supplies the writing speed, look for a date on each line.',snippet:excerpt('desktop/src/explore-view.ts',"if (missed && !single && answer.verdict.reason==='failed')",6)},
         {text:'For that earlier clue the desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.',snippet:excerpt(ranking,'export function answerFor(',8)},
         {text:'This branch selects the full test for a job whenever the file has one. An unrelated or later chat result cannot replace it.', snippet:excerpt(ranking,'export function trialFor(',4)}
       ]},
@@ -41,12 +42,13 @@ export function comparisonPath(excerpt) {
     },
     {
       id:'files', title:'Ask GitHub for one revision',
-      what:'Under the index date, Check for updates reads GitHub. A commit identifier pins the three core files and the optional Rigs file during the check.',
+      what:'Under Sources & updates, Check for updates reads GitHub. A commit identifier pins the three core files and the optional Rigs file during the check.',
       snippet:excerpt(refresh,'let rev = head.object.sha;','.context("Unrecognized tools index.")?'),
       note:'The index can describe support. It cannot replace the executable, start the worker or approve a download.',
       why:'If a maintainer edits the catalog during the request, following a moving branch could mix a new model with old documentation.',
       deeper:{label:'Why an update does not move the row you are reading',sections:[
         {text:'The reviewed list and two Hugging Face lists each have their own switch. A daily check runs when you open that view. If Gauge cannot save the attempt, it leaves the network alone. A manual check still works.',snippet:excerpt('desktop/src/daily.ts','export function beginDaily(',10)},
+        {text:'Two updates can be due together. The daily publisher check waits for GitHub before reserving its turn. You can still type. A search you start yourself takes priority and uses any review already saved.',snippet:excerpt(finder,'const pending = optedIn && this.waitForIndex(true)',5)},
         {text:'Suppose the publisher moves a model up one row while you are reaching for a different one. The existing rows keep their original order until you choose Show updates. The new list is already here. Applying it costs no extra request.',snippet:excerpt(finder,'private compareList(',12)},
         {text:'The new rows wait until you change views or close the index details. Find on Hugging Face can use the new review immediately. This keeps the row under a mouse pointer still. A file sent to Home must still match its fingerprint.',snippet:excerpt('desktop/src/index-check.ts','open(data: Index) {','if (next) this.apply(next,focus)')},
         {text:'A new review can arrive years after the original release. On 16 December we added Qwen’s 0.6B and 1.7B Q8_0 files for Qwen3, released in April 2025. A successful check compares the precision and ordered file fingerprints. A rename or a personal download cannot inflate that count.',snippet:excerpt('desktop/src/index-check.ts','export function additions(',8)},
@@ -96,6 +98,7 @@ export function comparisonPath(excerpt) {
       why:'The repository’s total size can refer to a different precision. Using it to quote a smaller download would overstate the cost.',
       deeper:{label:'What if two sources disagree?',sections:[
         {text:'Try bartowski/Qwen2.5-1.5B-Instruct-GGUF. Estimate memory compares the parameter count in the GGUF listing with the original weights. A match lets Gauge read config.json at the original model’s exact commit. The one exception below also needs that configuration.',snippet:excerpt('native/src/index/publisher/estimate.rs','let original: Original =','let (layers, bytes) = shape::cache_layout')},
+        {text:'Disk is where you save a file. RAM is where the processor works with it. Give a test computer 512 MiB of disk and 2 GiB of available RAM. The smallest download in our example is 601,054,816 bytes. Two files may fit in memory, but even the smallest needs another 62 MiB on disk.',snippet:excerpt('desktop/src/publisher-view.ts','function listingLimit(',10)},
         {text:'Try unsloth/Qwen3-0.6B-GGUF. Its original model shares a table between reading and predicting tokens. The two published parameter counts differ by exactly 151,936 token slots × 1,024 values each. Gauge checks the full model and the size of that shared table. One extra parameter would rule out this estimate.',snippet:excerpt('native/src/index/publisher/shape.rs','if let Some(extra) = extra_parameters',9)},
         {text:'Open How this was estimated. Original settings on Hugging Face points to the exact configuration Gauge used. Following a moving branch like main could explain a different number next week.',snippet:excerpt('native/src/index/publisher.rs','fn settings_link(&self)',9)},
         {text:'For a dense Qwen2 model, two 16-bit vectors per KV head need 4 bytes per position in that head. Multiply by 28 layers, 2 KV heads per layer and 128 values per head. That is 28,672 bytes per token. The published Qwen3 4B Instruct 2507 head width is 128 even though dividing hidden width by head count gives 80.',snippet:excerpt('native/src/index/publisher/shape.rs','let d = c.head_dim',15)},

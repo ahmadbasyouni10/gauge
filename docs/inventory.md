@@ -14,7 +14,7 @@ Open **Explore → Models** and choose a task and conversation length. **All fil
 
 **New** uses the original release date within the last 90 UTC dates, up to the review time. **Hot** needs two counts for the same source exactly seven UTC days apart. A missing week of likes can leave an earlier dated comparison in place while stars have a more recent one. A flat or falling count is still a comparison.
 
-Open the index date to check GitHub for updates. You can also opt into a check when you open Explore, at most once in 24 hours. Gauge keeps the current list still until you change views or open the index details. The [daily source review](research/freshness.md) runs separately.
+Open **Sources & updates** beside the index date to check GitHub for updates. You can also opt into a check when you open Explore, at most once in 24 hours. Gauge keeps the current list still until you change views or open the index details. The [daily source review](research/freshness.md) runs separately.
 
 **Find on Hugging Face** [asks the publisher directly](research/publishers.md). Start with a model name, an exact repository or the public lists. **New listings** and **Trending models** each have a daily check you can turn on. Each check runs when you open its list. Saved results stay in place while Gauge checks the source. If the rows change, **Show updates** opens the new list without another request. It never searches for your local terms by itself. A file needs a known layout before Gauge can estimate memory on Home.
 
