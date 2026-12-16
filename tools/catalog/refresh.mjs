@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { activityLimit, review, sample, wire } from './history.mjs'
-import { check, Problem, transport } from './network.mjs'
-import { authorize, findIssue, publish, readBranch } from './publish.mjs'
+import { check, IssueUnavailable, Problem, transport } from './network.mjs'
+import { authorize, findIssue, publish, publishCounts, readBranch } from './publish.mjs'
 import { collect } from './signals.mjs'
 
 function catalog() {
@@ -40,14 +40,23 @@ export async function refresh(data, {
   log('History ' + (activity?.days.length ?? 0) + ' UTC days, ' + bytes + ' bytes')
   for (const id of candidates) log('Candidate ' + id)
   for (const reason of issues) log('Check failed — ' + reason)
-  const issue = await findIssue(own)
-  const notice = review(previous.state, report, issue?.state === 'open')
-  for (const change of notice.changed) log('Review — ' + change)
-  if (write) {
-    const commit = await publish(own, previous, issue, activity, notice)
-    log(commit ? 'Updated gauge-activity at ' + commit : 'Activity history unchanged')
+  try {
+    const issue = await findIssue(own)
+    const notice = review(previous.state, report, issue?.state === 'open')
+    for (const change of notice.changed) log('Review — ' + change)
+    if (write) {
+      const commit = await publish(own, previous, issue, activity, notice)
+      log(commit ? 'Updated gauge-activity at ' + commit : 'Activity history unchanged')
+    }
+    return { report, activity, notice }
+  } catch (error) {
+    if (write && previous.parent && activity !== previous.activity && error instanceof IssueUnavailable) {
+      log(error.message + '. Keeping the previous review state.')
+      const commit = await publishCounts(own, previous, activity)
+      if (commit) log('Updated observations only at ' + commit)
+    }
+    throw error
   }
-  return { report, activity, notice }
 }
 
 if (import.meta.main) {

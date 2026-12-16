@@ -107,16 +107,31 @@ async function notify(own, issue, { active, body }) {
 }
 
 export async function publish(own, previous, issue, activity, notice) {
-  const { parent, files } = previous
   if (activity) validateActivity(activity)
   validateState(notice.state)
-  check(await head(own) === parent, 'Activity history changed during this check')
+  check(await head(own) === previous.parent, 'Activity history changed during this check')
   // Report first. If a write fails, the next run can still rediscover the change.
   await notify(own, issue, notice)
   if (!activity) return
+  return commitHistory(own, previous, activity, notice.state)
+}
+
+export async function publishCounts(own, previous, activity) {
+  check(previous.parent && previous.files?.['state.json'], 'Missing source history')
+  validateActivity(activity)
+  check(await head(own) === previous.parent, 'Activity history changed during this check')
+  return commitHistory(own, previous, activity)
+}
+
+async function commitHistory(own, { parent, files }, activity, state) {
   const tree = []
   let changed = false
-  for (const [path, data] of [['activity.json', activity], ['state.json', notice.state]]) {
+  for (const [path, data] of [['activity.json', activity], ['state.json', state]]) {
+    // Reuse the exact validated blob. Never acknowledge a change that could not be reported.
+    if (data === undefined) {
+      tree.push({ path, mode: '100644', type: 'blob', sha: files[path].sha })
+      continue
+    }
     const content = wire(data)
     const id = blobID(Buffer.from(content))
     if (files?.[path]?.sha !== id) {

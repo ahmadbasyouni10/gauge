@@ -41,6 +41,10 @@ export class Problem extends Error {
   }
 }
 
+// Only a specific HTTP refusal from the review endpoint can leave Git writes usable.
+// An uncertain response, exhausted quota or a requested delay must stop all writes.
+export class IssueUnavailable extends Problem {}
+
 export function check(condition, reason = 'Unexpected response') {
   if (!condition) throw new Problem(reason)
 }
@@ -145,6 +149,16 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       // Keep authenticated capacity for the review issue and activity ref.
       if (blocked || remaining === '0' ||
         (api && token && remaining !== null && Number(remaining) < reserve)) limited.add(host)
+      if (publish && url.startsWith(own + 'issues') && !limited.has(host) &&
+        !response.headers.has('retry-after') && [403, 410, 500, 502, 503, 504].includes(status)) {
+        // A secondary limit can arrive as a 403 without any quota headers.
+        // If GitHub supplied a reason, only the Actions permission error qualifies.
+        if (status === 403 && response.body) {
+          const reason = await json(response)
+          check(reason?.message === 'Resource not accessible by integration', 'HTTP 403')
+        } else await response.body?.cancel()
+        throw new IssueUnavailable('Catalog review issue unavailable (HTTP ' + status + ')', status)
+      }
       if (page || !response.ok) await response.body?.cancel()
       // One extra anonymous HEAD for this documentation host in the entire scan.
       // Never shorten a long Retry-After or carry the old attempt's timeout into the wait.
