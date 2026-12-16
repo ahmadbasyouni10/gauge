@@ -209,9 +209,9 @@ export function results(report: Publication, data: Index, query: Lookup, live = 
     : live ? 'Latest release on GitHub' : 'Last known release'
   const body = d.kind==='projects' ? list(d.value,query,data)
     : d.kind==='files' ? files(d.value,report,data,fromReview)
-    : `<h3>${esc(d.value.tag)}</h3><p>${release} · Published <time class="file-measure">${publisherTime(d.value.published)}</time>.</p>
+    : `<h3>${esc(d.value.tag)}</h3><p>${release}<br>Published <time class="file-measure">${publisherTime(d.value.published)}</time></p>
       ${report.cliWindow ? `<p>Gauge checks up to ${number(report.cliWindow)} recent releases. Desktop and SDK versions are separate.</p>` : ''}
-      <p>This check doesn’t install or change the version Gauge uses.</p>`
+      <p>Checking releases leaves installed tools unchanged.</p>`
   return `${d.kind==='projects'?`<p class="publisher-date">${checkedOn(report, live)}</p>`:''}${body}
     ${report.link ? sources([{title:d.kind==='files'?'Files at this revision':'Releases on GitHub',url:report.link}]):''}`
 }
