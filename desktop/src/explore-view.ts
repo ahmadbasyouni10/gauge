@@ -245,20 +245,25 @@ function empty(data: Index, f: Filters) {
         const hint = week && olderWeek(through) ? '' : ' See what’s trending on Hugging Face now.'
         return lookFurther(title,message+hint)
       }
-      const label = !firstWeek && olderWeek(through) ? 'Check GitHub for a newer week' : 'Check counts on GitHub'
+      const label = through ? 'Check GitHub for newer counts' : 'Check counts on GitHub'
       const more = models ? findModels('link',false)+button(allLabel,'all','link') : showAll
       return none(title,message,`<div class="actions">
         <button class="primary" data-index="counts" aria-haspopup="dialog">${label}</button>${more}</div>`)
     }
-    if (!through) return missing(`No weekly ${unit} counts yet`,checked ?
-      'Gauge has no saved counts to compare.' : 'The counts are public. No test needed.')
+    if (!through) return missing(`No weekly ${unit} counts yet`,checked ? 'Gauge has no saved counts to compare.' :
+      models ? 'Gauge tracks public Hugging Face likes in its GitHub index. No test needed.' :
+      'GitHub stars are public. No test needed.')
     if (!week && !data.trends.since) {
       if (firstWeek) {
         const start = captures===1 ? 'One day of counts' : 'First counts'
         const next = day(Date.parse(first)+7*days)
         return missing(`${start} · ${day(first)} UTC`,`The first possible comparison is ${next} UTC.`)
       }
-      return missing(captures===1 ? 'One day of counts' : 'Missing the earlier reading',
+      // A successful index check can retain old counts if the activity
+      // request failed. Describe only the dates Gauge actually has.
+      const title = captures===1 ? 'One day of counts' : 'Missing the earlier reading'
+      return missing(title,checked ?
+        `After checking GitHub, Gauge has counts ${captures===1 ? 'only for' : 'through'} ${day(through)} UTC.` :
         `Gauge has counts for ${day(through)} UTC but none from a week earlier.`)
     }
     const ids = models ? data.rows.map(r=>r.setup.model.source) :

@@ -1456,7 +1456,7 @@ test('a completed index check distinguishes one observation from a missing activ
   await button('view','hot').press('Enter')
   assert.match(await page.locator('.catalog-why').innerText(),/Hugging Face likes seven days apart/)
   assert.match(await page.locator('.catalog-empty').innerText(),/One day of counts.*15 Dec 2026 UTC but none from a week earlier/s)
-  assert.equal(await button('counts').innerText(),'Check GitHub for a newer week')
+  assert.equal(await button('counts').innerText(),'Check GitHub for newer counts')
   assert.doesNotMatch(await page.locator('.catalog-empty').innerText(),/22 Dec 2026/)
   assert.equal(await page.locator('.catalog-row').count(),0)
   await button('about').click()
