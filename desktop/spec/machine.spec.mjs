@@ -477,7 +477,7 @@ test('zooming with the keyboard on the split keeps the placement in reach',async
       assert(state.focused && state.top>=4 && state.bottom+4<=height && state.output<=height,
         width+' px '+JSON.stringify(state))
     }
-    if (width===610 || width===240) await shot('keyboard-split-resized-'+width)
+    if (width===610 || width===240) await shot('keyboard-split-resized-'+width,{viewport:true})
     await page.evaluate(()=>scrollTo(0,0))
   }
   assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
