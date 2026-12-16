@@ -1,6 +1,6 @@
 //! A list has a short life. Keep proof of the file a person actually opened
 //! separately, so looking at other repositories cannot invalidate a test.
-use super::{Cache, Data, HubFiles, Record, choices};
+use super::{Cache, Data, HubFiles, Record, Saved, choices};
 use crate::{
     catalog::{Catalog, Variant},
     history::History,
@@ -11,12 +11,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) const KEY: &str = "hub-verified-v1";
 
-fn read(db: &History) -> Result<Vec<Record>> {
+fn read(db: &History) -> Result<Vec<Saved>> {
     let Some(text) = db.read_index(KEY)? else {
         return Ok(Vec::new());
     };
-    let mut records = serde_json::from_str::<Vec<Record>>(&text).unwrap_or_default();
-    records.retain(|r| matches!(&r.data, Data::Files(v) if v.files.len()==2) && r.valid());
+    let mut records = serde_json::from_str::<Vec<Saved>>(&text).unwrap_or_default();
+    records.retain_mut(|row| {
+        row.keep(|r| matches!(&r.data, Data::Files(v) if v.files.len()==2) && r.valid())
+    });
     Ok(records)
 }
 
@@ -30,7 +32,10 @@ pub(super) fn check_update(
 ) -> Result<Option<String>> {
     let mut records = read(db)?;
     let mut changed = false;
-    for record in &mut records {
+    for slot in &mut records {
+        let Saved::Current(record) = slot else {
+            continue;
+        };
         let Data::Files(old) = &record.data else {
             continue;
         };
@@ -69,9 +74,9 @@ pub(super) struct Proofs {
     pub withdrawn: HashSet<String>,
 }
 
-fn withdrawn_ids(records: &[Record]) -> HashSet<String> {
+fn withdrawn_ids(records: &[Saved]) -> HashSet<String> {
     let mut ids = HashSet::new();
-    for item in records {
+    for item in records.iter().filter_map(Saved::record) {
         if let Data::Files(files) = &item.data {
             for file in files.files.iter().filter(|f| f.ambiguous_quant) {
                 ids.insert(choices::id(&file.files[0]));
@@ -97,7 +102,7 @@ pub(super) fn proofs(db: &History, catalog: &Catalog) -> Result<Proofs> {
         withdrawn: withdrawn_ids(&records),
         models: Vec::new(),
     };
-    for item in records {
+    for item in records.into_iter().filter_map(Saved::into_record) {
         if let Data::Files(files) = item.data {
             for m in choices::candidates(&files, catalog).flatten() {
                 proof.models.push((item.checked_at, m));
@@ -181,7 +186,7 @@ pub(crate) fn remember(db: &History, model: &Variant, cancel: &AtomicBool) -> Re
         "Could not keep this file’s publisher details."
     );
     let mut records = read(db)?;
-    records.push(item);
+    records.push(Saved::Current(Box::new(item)));
     db.write_index(KEY, &serde_json::to_string(&records)?, || {
         ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
         Ok(())

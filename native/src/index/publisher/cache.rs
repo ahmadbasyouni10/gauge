@@ -1,4 +1,4 @@
-use super::{Catalog, Data, Query, Record, choices, retained};
+use super::{Catalog, Data, Query, Record, Saved, choices, retained};
 use crate::history::History;
 use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::PublisherLimited;
@@ -10,13 +10,17 @@ const KEY: &str = "publishers-v1";
 // The two public feeds have independent dates and one provider rate limit.
 const RECENT: &str = "hub-recent-v1";
 const BUDGET: usize = 2 * 1024 * 1024;
+const PINS: usize = 32;
+const HEADS: usize = 16;
+const RELEASES: usize = 64;
+const SLOTS: usize = PINS + HEADS + RELEASES + 1;
 
 // Keep the installable index independent of public discovery. Search terms
 // and query results never enter this table. An explicitly opened file list can.
 #[derive(Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Cache {
-    records: Vec<Record>,
+    records: Vec<Saved>,
     hub_after: i64,
     github_after: i64,
 }
@@ -25,6 +29,7 @@ impl Cache {
     pub fn contains_link(&self, url: &str) -> bool {
         self.records
             .iter()
+            .filter_map(Saved::record)
             .any(|r| super::link(&r.data).as_deref() == Some(url))
     }
 
@@ -33,13 +38,15 @@ impl Cache {
             return Ok(Self::default());
         };
         let mut cache = serde_json::from_str::<Self>(&text).unwrap_or_default();
-        cache.records.retain_mut(Record::usable);
+        cache.records.retain_mut(|r| r.keep(Record::usable));
+        cache.trim_opaque();
         Ok(cache)
     }
 
     pub fn files(self, catalog: &Catalog) -> Vec<(i64, super::HubFiles)> {
         self.records
             .into_iter()
+            .filter_map(Saved::into_record)
             .filter_map(|r| {
                 let restored = choices::with_anchor(&r, catalog);
                 match r.data {
@@ -50,19 +57,22 @@ impl Cache {
             .collect()
     }
 
+    fn position(&self, query: &Query, target: &str) -> Option<usize> {
+        self.records
+            .iter()
+            .position(|row| row.record().is_some_and(|item| item.matches(query, target)))
+    }
+
     // A throttle may write to a full cache. Protect the listing we're reading.
     pub fn revisit(&mut self, query: &Query, target: &str) -> Option<&Record> {
-        let i = self
-            .records
-            .iter()
-            .position(|item| item.matches(query, target))?;
+        let i = self.position(query, target)?;
         self.records[..=i].rotate_right(1);
-        self.records.first()
+        self.records.first()?.record()
     }
 
     pub fn take(&mut self, query: &Query, target: &str) -> Option<Record> {
-        let index = self.records.iter().position(|v| v.matches(query, target))?;
-        Some(self.records.remove(index))
+        let index = self.position(query, target)?;
+        self.records.remove(index).into_record()
     }
 
     pub fn saved(&mut self, db: &History, query: &Query, target: &str) -> Result<Option<Record>> {
@@ -112,7 +122,8 @@ impl Cache {
         let Data::Files(new) = &item.data else {
             return Ok(None);
         };
-        for old in &mut self.records {
+        for slot in &mut self.records {
+            let Saved::Current(old) = slot else { continue };
             if item.pinned != old.pinned
                 && let Data::Files(prior) = &old.data
                 && prior.repo == new.repo
@@ -128,13 +139,16 @@ impl Cache {
 
     fn insert(&mut self, item: Record) {
         let max = match item.data {
-            Data::Files(_) if item.pinned => 32,
-            Data::Files(_) => 16,
-            Data::Release(_) => 64,
+            Data::Files(_) if item.pinned => PINS,
+            Data::Files(_) => HEADS,
+            Data::Release(_) => RELEASES,
             Data::Projects(_) => 1,
         };
         let mut count = 0;
-        self.records.retain(|saved| {
+        self.records.retain(|row| {
+            let Some(saved) = row.record() else {
+                return true;
+            };
             if std::mem::discriminant(&saved.data) != std::mem::discriminant(&item.data) {
                 return true;
             }
@@ -145,7 +159,27 @@ impl Cache {
             count += 1;
             count < max
         });
-        self.records.insert(0, item);
+        self.records.insert(0, Saved::Current(Box::new(item)));
+        self.trim_opaque();
+    }
+
+    // Never infer an opaque row's scope from a few familiar fields.
+    // Keep the most recent ones only within the existing overall cap.
+    fn trim_opaque(&mut self) {
+        if self.records.len() <= SLOTS {
+            return;
+        }
+        let mut free = SLOTS.saturating_sub(self.records.iter().filter_map(Saved::record).count());
+        self.records.retain(|row| {
+            if row.record().is_some() {
+                return true;
+            }
+            if free == 0 {
+                return false;
+            }
+            free -= 1;
+            true
+        });
     }
 
     pub fn request(
@@ -187,15 +221,23 @@ impl Cache {
         // Prefer the last checked review and tool dates to a browsing backlog.
         // Keep the item being saved. If it is too large, leave SQLite untouched.
         let mut size = payload.len();
-        while size > limit && self.records.len() > 1 {
-            let older = &self.records[1..];
-            let index = older
-                .iter()
-                .rposition(|v| !v.pinned && matches!(v.data, Data::Files(_)))
-                .or_else(|| older.iter().rposition(|v| matches!(v.data, Data::Files(_))))
-                .unwrap_or(older.len() - 1);
-            let removed = self.records.remove(index + 1);
-            size -= serde_json::to_vec(&removed)?.len() + 1;
+        while size > limit {
+            let index = if let Some(i) = self.records.iter().rposition(|r| r.record().is_none()) {
+                // Saving a retry deadline may leave an unknown row at the front.
+                i
+            } else if self.records.len() > 1 {
+                let older = &self.records[1..];
+                let file = |r: &Saved| r.record().is_some_and(|v| matches!(v.data, Data::Files(_)));
+                1 + older
+                    .iter()
+                    .rposition(|r| file(r) && r.record().is_some_and(|v| !v.pinned))
+                    .or_else(|| older.iter().rposition(file))
+                    .unwrap_or(older.len() - 1)
+            } else {
+                break;
+            };
+            let removed = self.records.remove(index);
+            size -= serde_json::to_vec(&removed)?.len() + usize::from(!self.records.is_empty());
         }
         Ok(serde_json::to_string(&self)?)
     }
@@ -226,6 +268,33 @@ fn write(
 mod tests {
     use super::*;
     use crate::index::hub::HubFiles;
+
+    #[test]
+    fn opaque_rows_fit_only_in_unused_slots_and_yield_to_readable_data() -> Result<()> {
+        let mut cache = Cache::default();
+        cache.insert(Record {
+            memory: None,
+            data: Data::Projects(vec![]),
+            checked_at: 1,
+            pinned: false,
+            aliased: false,
+            confirmed: vec![],
+        });
+        let limit = serde_json::to_vec(&cache)?.len();
+        let latest = (0..SLOTS + 1).map(|n| Saved::Opaque(serde_json::json!({"future":n})));
+        cache.records.splice(..0, latest);
+        cache.trim_opaque();
+        assert_eq!(cache.records.len(), SLOTS);
+        assert_eq!(
+            serde_json::to_value(&cache.records[SLOTS - 2])?["future"],
+            SLOTS - 2
+        );
+        let text = cache.payload(limit)?;
+        assert_eq!(text.len(), limit);
+        assert_eq!(cache.records.len(), 1);
+        assert_eq!(cache.records[0].record().unwrap().checked_at, 1);
+        Ok(())
+    }
 
     #[test]
     fn byte_pressure_protects_the_new_result_and_evicts_old_browsing_first() -> Result<()> {
@@ -265,6 +334,7 @@ mod tests {
                 saved
                     .records
                     .iter()
+                    .filter_map(Saved::record)
                     .map(|r| r.checked_at)
                     .collect::<Vec<_>>(),
                 expected

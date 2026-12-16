@@ -221,6 +221,43 @@ struct Record {
     data: Data,
 }
 
+// Read each observation independently. A newer reader may have written an
+// unsupported field into one row of a shared cache. Keep that row for it,
+// without letting it supply a link, a fallback, a choice or a verification.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Saved {
+    Current(Box<Record>),
+    Opaque(serde_json::Value),
+}
+
+impl Saved {
+    fn record(&self) -> Option<&Record> {
+        match self {
+            Self::Current(r) => Some(r),
+            Self::Opaque(_) => None,
+        }
+    }
+
+    fn into_record(self) -> Option<Record> {
+        match self {
+            Self::Current(r) => Some(*r),
+            Self::Opaque(_) => None,
+        }
+    }
+
+    fn keep(&mut self, usable: impl FnOnce(&mut Record) -> bool) -> bool {
+        match self {
+            Self::Current(r) => usable(r),
+            // A repeated key can make a row fail strict decoding. Never
+            // normalize it into an accepted record on the next write.
+            Self::Opaque(v) => {
+                v.is_object() && serde_json::from_value::<Record>(v.clone()).is_err()
+            }
+        }
+    }
+}
+
 impl Record {
     // Never copy fresh files or a new check time into a separate observation.
     // A newly ambiguous precision must still stop being offered everywhere.
