@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,7 +38,10 @@ if (shortcut !== undefined) {
 }
 const app = resolve(installed)
 const cli = join(dirname(app), windows ? 'gauge.exe' : 'gauge')
-const profile = mkdtempSync(join(tmpdir(), 'Gauge Ω '))
+// Windows can supply TEMP with an 8.3 alias. Issue the same full path the
+// shortcut host and the restricted PowerShell process will each verify.
+const temporary = windows ? realpathSync.native(tmpdir()) : tmpdir()
+const profile = mkdtempSync(join(temporary, 'Gauge Ω '))
 const env = { ...process.env }
 for (const key of Object.keys(env)) {
   if (/^(GAUGE|WEBVIEW2|HF|NODE|CARGO|GITHUB|ACTIONS|RUNNER)_/i.test(key) ||

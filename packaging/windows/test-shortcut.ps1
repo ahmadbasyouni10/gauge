@@ -284,9 +284,20 @@ if ((Get-GaugeFileHash $cli) -ne (Get-GaugeFileHash (Join-Path $env:GAUGE_BIN 'g
 & "$PSScriptRoot\test-binaries.ps1" -Installer $Installer -Installed $dest
 $smoke = Join-Path $PSScriptRoot '..\smoke.mjs'
 $launcher = Join-Path $PSHOME 'pwsh.exe'
-Grant-GaugeHostedStep 'smoke'
-& node $smoke $app --smoke $primary $launcher
-if ($LASTEXITCODE -ne 0) { throw 'Offline Start menu launch failed.' }
+# Exercise the DOS alias when the volume creates one. The profile itself
+# must still have its full Unicode name on both sides of the role change.
+$profileParent = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('Gauge smoke ' + [guid]::NewGuid().ToString('N')))
+$files = New-Object -ComObject Scripting.FileSystemObject
+$oldTemp, $oldTmp = $env:TEMP, $env:TMP
+try {
+    $alias = $files.GetFolder($profileParent.FullName).ShortPath
+    $env:TEMP = $env:TMP = if ($alias) { $alias } else { $profileParent.FullName }
+    Grant-GaugeHostedStep 'smoke'
+    & node $smoke $app --smoke $primary $launcher
+    if ($LASTEXITCODE -ne 0) { throw 'Offline Start menu launch failed.' }
+} finally {
+    $env:TEMP, $env:TMP = $oldTemp, $oldTmp
+}
 Test-GaugeNormalShortcut
 $message = 'Installed with /S and opened Gauge.lnk offline under a restricted Windows PowerShell 5.1 account token.'
 Write-Output $message
