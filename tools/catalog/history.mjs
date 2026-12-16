@@ -1,9 +1,9 @@
 import { check } from './network.mjs'
-import { comparableRelease, count, dailyCandidates, popularity, repo, sha, tag, treeURL, trendingLimit } from './signals.mjs'
+import { candidateHistory, comparableRelease, count, dailyCandidates, popularity, repo, sha, tag,
+  treeURL, trendingLimit } from './signals.mjs'
 
 export const activityLimit = 768 * 1024
 export const stateLimit = 256 * 1024
-const candidateHistory = 100
 const keyed = ids => new Map(ids?.map(id => [id.toLowerCase(), id]))
 export const wire = (data) => JSON.stringify(data) + '\n'
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)

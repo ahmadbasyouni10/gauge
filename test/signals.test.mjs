@@ -234,6 +234,10 @@ test('a steady trending page reaches new GGUFs while pending and acknowledged ID
   const ids = [...'ABCDE'].map(letter => 'pack/' + letter)
   db.candidates = ids.map(id => ({ ...candidate, id }))
   for (const id of ids) db.sources[id + '/revision/' + a] = { ...metadata(id), siblings: [file(first)] }
+  // A short page still follows the Hub's order when there is room in the queue.
+  const state = { schema: 1, last: {}, changes: {}, pending: [], seen: [] }
+  const regular = await collect(data, transport({ send: db.send }), { start: later, state })
+  assert.deepEqual(regular.candidates, ids.slice(0, 3))
   const baseline = await db.run()
   assert.deepEqual(baseline.report.candidates, ids.slice(0, 3))
   assert.equal(baseline.notice.active, false)
@@ -387,6 +391,46 @@ test('a full queue of the longest names keeps every link and leaves overflow eli
   assert.deepEqual(room.state.pending, ids.slice(3))
   assert.equal(Object.keys(room.state.pendingRevisions).length, 100)
   for (const id of candidates) assert.equal(room.state.pendingRevisions[id], b)
+})
+
+test('a full queue still gives every eligible repository a turn in the overflow notice', async () => {
+  const pending = Array.from({ length: 100 }, (_, i) => 'pack/pending' + i)
+  const pendingRevisions = Object.fromEntries(pending.map(id => [id, b]))
+  const state = { schema: 1, last: {}, changes: {}, pending, seen: pending, pendingRevisions }
+  for (const size of [4, 5, 6, 10, 15, 50]) {
+    const db = fixture()
+    const ids = Array.from({ length: size }, (_, i) => 'pack/extra' + i)
+    db.candidates = ids.map(id => ({ ...candidate, id }))
+    for (const id of ids) db.sources[id + '/revision/' + a] = { ...metadata(id), siblings: [file(first)] }
+    const remaining = new Set(ids)
+    // Two failures immediately after a successful trio must also be checked.
+    if (size === 15) {
+      db.sources[ids[3] + '/revision/' + a].siblings = [file({ ...first, source: 'part-00001-of-00002.gguf' })]
+      db.override = url => url.startsWith(hub + '/' + ids[4] + '/') && response(503)
+      remaining.delete(ids[3])
+      remaining.delete(ids[4])
+    }
+    const issues = []
+    for (let day = 0; day < Math.ceil(size / 3); day++) {
+      const start = new Date(Date.parse(now) + day * 86_400_000).toISOString()
+      const report = await collect(data, transport({ send: db.send }), { start, state })
+      issues.push(...report.issues)
+      const notice = review(state, report, true)
+      assert.deepEqual(notice.state.pendingRevisions, pendingRevisions)
+      assert.deepEqual(notice.state.seen, pending)
+      assert.equal(report.candidates.length, 3)
+      assert.match(notice.body, /queue full/)
+      for (const id of report.candidates) {
+        assert.ok(notice.body.includes('/' + id + '/tree/' + a))
+        remaining.delete(id)
+      }
+    }
+    assert.deepEqual(issues, size === 15 ? [
+      'GGUF candidate pack/extra3 — No GGUF model with complete public file metadata',
+      'GGUF candidate pack/extra4 — HTTP 503',
+    ] : [])
+    assert.deepEqual([...remaining], [])
+  }
 })
 
 test('a discovery page missing the requested metadata cannot look like a healthy empty search', async () => {
@@ -1114,6 +1158,32 @@ test('issue detection ignores spoofed authors and pull requests and stops on amb
     [valid, valid], [{ ...valid, number: -3 }], [{ ...valid, repository_url: github + 'fork/gauge' }],
     [{ ...valid, body: 'manually replaced' }], Array(20).fill(impostor),
   ]) await assert.rejects(findIssue(async () => list))
+})
+
+test('a missing issue is not an acknowledgement of a saved change or a pinned candidate', async () => {
+  for (const kind of ['change', 'candidate']) {
+    const db = fixture()
+    await db.run()
+    if (kind === 'change') db.release.tag_name = 'v2'
+    else {
+      db.candidates = [{ ...candidate, id: 'pack/new' }]
+      db.sources['pack/new/revision/' + a] = { ...metadata('pack/new'), siblings: [file(first)] }
+    }
+    const pending = await db.run({ now: () => later })
+    assert.equal(pending.notice.active, true)
+    const saved = structuredClone(db.issues)
+    const parent = db.head
+    db.calls.length = 0
+    db.override = url => url.startsWith(own + 'issues?') && ok([])
+    await assert.rejects(db.run({ now: () => '2026-07-20T10:00:00Z' }), /Missing catalog review issue/)
+    assert.deepEqual(db.writes(), [])
+    assert.equal(db.head, parent)
+    db.override = undefined
+    const resumed = await db.run({ now: () => '2027-04-22T10:00:00Z' })
+    assert.deepEqual(resumed.notice, pending.notice)
+    assert.deepEqual(db.issues, saved)
+    assert.deepEqual(resumed.activity.days.map(row => row.day), ['2026-04-19', '2026-04-20', '2027-04-22'])
+  }
 })
 
 test('either missing history file blocks writes and preserves the open review', async () => {

@@ -59,6 +59,7 @@ async function releaseOf(id, request) {
 }
 
 const candidateLimit = 5
+export const candidateHistory = 100
 export const dailyCandidates = 3
 export const trendingLimit = 50
 
@@ -222,8 +223,10 @@ async function discover({ indexed, publishers }, request, { state, day, issues, 
     known.add(item.id.toLowerCase())
     found.push(item)
   }
-  // Persistent metadata failures at the top must not consume every future lookup.
-  return rotate(found, candidateLimit, state ? day : 0).slice(0, candidateLimit)
+  // Usually a successful check removes a candidate from tomorrow's list. A full
+  // queue cannot save it, so advance only by the three checks made before stopping.
+  const step = state?.pending?.length === candidateHistory ? dailyCandidates : candidateLimit
+  return rotate(found, step, state ? day : 0).slice(0, candidateLimit)
 }
 
 // Match ambiguous() in native/src/index/hub.rs. Two precisions can share a
