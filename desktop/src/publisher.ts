@@ -68,13 +68,11 @@ export class Publisher {
         this.show(next,report,true)
         this.note('Showing the latest Hugging Face list.')
         this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = ''
-        const heading = this.dialog.querySelector<HTMLElement>('.publisher-results h3')!
-        heading.tabIndex = -1
-        heading.focus()
+        this.revealList()
         return
       }
       this.page = next
-      void this.fetch(next)
+      void this.fetch(next,{submitted:true})
     },{signal})
     dialog.addEventListener('input',event=>{
       const input = event.target
@@ -232,6 +230,17 @@ export class Publisher {
     this.dialog.querySelector<HTMLElement>('[data-list-date]')!.textContent = checkedOn(page.report,false,true)
   }
 
+  private revealList(onlyIfClipped = false) {
+    const heading = this.dialog.querySelector<HTMLElement>('.publisher-results h3')
+    if (!heading) return
+    const summary = heading.nextElementSibling ?? heading
+    if (onlyIfClipped && summary.getBoundingClientRect().bottom <= this.dialog.getBoundingClientRect().bottom) return
+    heading.tabIndex = -1
+    heading.focus({preventScroll:true})
+    const first = this.dialog.querySelector('[data-list-date]') ?? heading
+    first.scrollIntoView({block:'start'})
+  }
+
   // The visible buttons and the response they address must change together.
   // A check time alone can advance without rebuilding any of the buttons.
   private compareList(page: Page, report: Publication) {
@@ -337,7 +346,7 @@ export class Publisher {
     cancel.disabled = false
   }
 
-  private async fetch(page:Page, memory?: MemoryRequest) {
+  private async fetch(page:Page, {memory,submitted}: {memory?:MemoryRequest, submitted?:boolean} = {}) {
     ++this.revision
     const req: Request = {cancelled:false}
     this.request = req
@@ -407,7 +416,10 @@ export class Publisher {
             target?.focus()
           } else if (note.textContent && restore && restore.getBoundingClientRect().top < edge) {
             note.focus({preventScroll:true})
-          } else restore?.focus()
+          } else {
+            restore?.focus()
+            if (submitted && !note.textContent) this.revealList(true)
+          }
         }
       }
     }
@@ -441,7 +453,7 @@ export class Publisher {
     if (publish==='refresh') return void this.fetch(page)
     if (publish==='estimate') {
       const request = memoryRequest(page.query,page.report)
-      if (request) void this.fetch(page,request)
+      if (request) void this.fetch(page,{memory:request})
       return
     }
     if (publish==='switch' && !this.input.trim()) {
