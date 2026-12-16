@@ -120,7 +120,7 @@ export function graphicsDetail(issue: string | null | undefined) {
   }
 }
 
-function shortfall(gap: number) {
+export function shortfall(gap: number) {
   if (gap >= gib) return 'about ' + size(gap)
   return gap < 1024**2 ? number(gap) + (gap === 1 ? ' byte' : ' bytes') : 'about ' + number(gap/1024**2) + ' MiB'
 }
