@@ -486,6 +486,37 @@ test('at 200% zoom each memory reading stays under its own vessel while moving l
   }
 })
 
+test('an unknown speed, a measurement and a warning keep the same reading and review columns',async t=>{
+  const data = capture()
+  const [cpu,next] = data.projection.points
+  data.machine.ramTotal = 192*2**30
+  data.machine.ramAvailable = cpu.ramNeeded+cpu.reserveRam-1023
+  cpu.blocked = 'memory'
+  next.measurement = null
+  const {page,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  const readings = page.locator('.memory-scale > span,.breakdown dd:visible,#layers,.ends output,#speed,#speed-note,#apply')
+  const layout = () => readings.evaluateAll(items=>items.map(el=>{
+    const {left,top,width,height} = el.getBoundingClientRect()
+    return [left,top+scrollY,width,height]
+  }))
+  for (const width of [320,390,480,640,820,981,1220]) {
+    await page.setViewportSize({width,height:640})
+    await page.emulateMedia({forcedColors:width===390 ? 'active' : 'none'})
+    await slider.press('Home')
+    assert.equal(await page.locator('#system .available').innerText(),'1023 bytes over budget')
+    const before = await layout()
+    await slider.press('ArrowRight')
+    assert.equal(await page.locator('#speed').innerText(),'Speed unknown')
+    assert.deepEqual(await layout(),before,'Unknown at '+width+' px')
+    await slider.press('End')
+    assert.match(await page.locator('#speed-note').innerText(),/^Measured/)
+    assert.deepEqual(await layout(),before,'Measured at '+width+' px')
+  }
+})
+
 test('manual placement stays explicit even when it happens to equal Auto',async()=>{
   const {page,close} = await open(browser,{data:capture()})
   const inspect = () => page.locator('button[data-action="machine"]').click()
