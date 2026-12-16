@@ -7,6 +7,7 @@ import { pageURL, transport, github, hub, project, scanBudget } from '../tools/c
 import { collect } from '../tools/catalog/signals.mjs'
 import { marker, review, sample, validateActivity, validateState } from '../tools/catalog/history.mjs'
 import { findIssue } from '../tools/catalog/publish.mjs'
+import { message, reconcile } from '../tools/catalog/delivery.mjs'
 import { refresh } from '../tools/catalog/refresh.mjs'
 
 const a = 'a'.repeat(40)
@@ -86,6 +87,7 @@ function fixture() {
       return ok(ref(db.head))
     }
     if (path.startsWith('issues?')) return ok(db.issues)
+    if (path === 'issues/5' && method === 'GET') return db.issues[0] ? ok(db.issues[0]) : response(404)
     if (path === 'issues' && method === 'POST') {
       const issue = {
         ...body, number: 5, repository_url: github + project, state: 'open',
@@ -1296,6 +1298,202 @@ test('a missing issue is not an acknowledgement of a saved change or a pinned ca
     assert.deepEqual(db.issues, saved)
     assert.deepEqual(resumed.activity.days.map(row => row.day), ['2026-04-19', '2026-04-20', '2027-04-22'])
   }
+})
+
+const candidateId = 'pack/arrived'
+function listing(db, revision, id = candidateId) {
+  db.candidates = revision ? [{ ...candidate, id, sha: revision }] : []
+  if (revision) db.sources[id + '/revision/' + revision] = {
+    ...metadata(id), sha: revision, siblings: [file({ ...first, source: 'arrived-Q4_K_M.gguf' })],
+  }
+}
+const third = () => '2026-04-21T10:00:00.000Z'
+
+test('a delivered pin survives a lost response or branch write and a different Trending page', async () => {
+  for (const failure of ['blob', 'status', 'partial', 'disconnect']) for (const next of [undefined, b]) {
+    const db = fixture()
+    await db.run()
+    listing(db, a)
+    const send = async (url, options) => {
+      if (failure === 'blob' && url === own + 'git/blobs') return response(503)
+      const reply = await db.send(url, options)
+      if (url !== own + 'issues' || failure === 'blob') return reply
+      if (failure === 'status') return response(503)
+      if (failure === 'partial') return new Response('{"number":5', { status: 201 })
+      throw Error('disconnected')
+    }
+    await assert.rejects(db.run({ now: () => later, send }), /HTTP 503|Invalid JSON response|Connection failed/)
+    assert.equal(db.issues.length, 1)
+    assert.ok(db.issues[0].body.includes('/tree/' + a))
+    listing(db, next)
+    const resumed = await db.run({ now: third })
+    assert.deepEqual(resumed.notice.state.pending, [candidateId])
+    assert.deepEqual(resumed.notice.state.pendingRevisions, { [candidateId]: a })
+    assert.equal(db.issues[0].state, 'open')
+    assert.ok(db.issues[0].body.includes('/tree/' + a))
+    assert.ok(!db.issues[0].body.includes('/tree/' + b))
+    assert.equal(db.writes().filter(c => c.url === own + 'issues').length, 1)
+  }
+})
+
+test('recovery carries the original pins through another lost write and a revision hint', async () => {
+  const db = fixture()
+  await db.run()
+  listing(db, a)
+  await db.run({ now: () => later })
+  const parent = db.head
+  db.override = url => url === own + 'git/blobs' && response(503)
+  for (const id of ['pack/another', 'pack/one-more']) {
+    listing(db, b, id)
+    db.candidates.push({ ...candidate, id: candidateId, sha: b })
+    await assert.rejects(db.run({ now: third }), /HTTP 503/)
+    assert.match(db.issues[0].body, /Hub also lists/)
+    assert.equal(db.head, parent)
+  }
+  db.override = undefined
+  listing(db)
+  db.issues[0].body = db.issues[0].body.replaceAll('\n', '\r\n')
+  const result = await db.run({ now: third })
+  assert.deepEqual(result.notice.state.pendingRevisions, {
+    [candidateId]: a, 'pack/another': b, 'pack/one-more': b,
+  })
+  assert.doesNotMatch(db.issues[0].body, /Hub also lists/)
+})
+
+test('a repeated release change cannot be settled by the first acknowledgement', async () => {
+  const db = fixture()
+  await db.run()
+  const update = async tag => {
+    db.release.tag_name = tag
+    return db.run({ now: () => later })
+  }
+  const firstNotice = await update('v2')
+  db.issues[0].state = 'closed'
+  const firstClosure = structuredClone(db.issues[0])
+  await update('v2')
+  await update('v1.0')
+  db.issues[0].state = 'closed'
+  await update('v1.0')
+  const repeat = await update('v2')
+  assert.deepEqual(firstNotice.notice.changed, repeat.notice.changed)
+  assert.equal(repeat.notice.active, true)
+  assert.notEqual(db.issues[0].body, firstClosure.body)
+  db.calls.length = 0
+  db.override = url => url === own + 'issues/5' && ok(firstClosure)
+  await assert.rejects(update('v2'), /does not match/)
+  assert.deepEqual(db.writes(), [])
+  db.override = undefined
+  assert.deepEqual((await update('v2')).notice.changed, firstNotice.notice.changed)
+})
+
+test('a saved publication identifies one issue and one exact body', () => {
+  const state = { schema: 1, last: {}, changes: {}, seen: [], pending: [] }
+  const receipt = { issue: 6, digest: 'a'.repeat(64) }
+  validateState({ ...state, delivery: receipt })
+  for (const delivery of [
+    null, [], { ...receipt, issue: 0 }, { ...receipt, issue: 1.1 }, { ...receipt, issue: 2 ** 53 },
+    { ...receipt, digest: 'A'.repeat(64) }, { ...receipt, digest: [receipt.digest] },
+    { ...receipt, digest: 'a'.repeat(65) }, { ...receipt, other: true },
+  ]) assert.throws(() => validateState({ ...state, delivery }), /Invalid review delivery/)
+})
+
+test('only complete, unique pins in the pending section can be restored', () => {
+  const previous = { state: { schema: 1, last: {}, changes: {}, seen: [], pending: [] },
+    files: { 'state.json': { sha: a } } }
+  const notice = review(previous.state, { watches: {}, issues: [], indexed: [], candidates: [candidateId],
+    candidateRevisions: { [candidateId]: a } }, false)
+  const body = message(previous, null, notice)
+  const unchanged = { state: 'open', body }
+  assert.deepEqual(reconcile(previous, unchanged).pins, new Map([[candidateId, a]]))
+  assert.throws(() => reconcile(previous, { ...unchanged, body: body + 'x' }), /Unconfirmed/)
+  for (const appended of [' · Hub also lists unverified', '\n' + body.split('\n').at(-1), '\n- other']) {
+    const bad = message(previous, null, { ...notice, body: notice.body + appended })
+    assert.throws(() => reconcile(previous, { ...unchanged, body: bad }), /pending/)
+  }
+})
+
+test('a missing activity branch cannot reset or close a known issue', async () => {
+  const db = fixture()
+  await db.run()
+  listing(db, a)
+  await db.run({ now: () => later })
+  const saved = structuredClone(db.issues)
+  listing(db)
+  db.calls.length = 0
+  db.override = url => url === own + 'git/ref/heads/gauge-activity' && response(404)
+  await assert.rejects(db.run({ now: third }), /Missing source history|does not match/)
+  assert.deepEqual(db.writes(), [])
+  assert.deepEqual(db.issues, saved)
+  db.override = undefined
+  const recovered = await db.run({ now: third })
+  assert.deepEqual(recovered.notice.state.pendingRevisions, { [candidateId]: a })
+})
+
+test('an old closure and an empty list cannot acknowledge a newer pin or create a duplicate issue', async () => {
+  const db = fixture()
+  await db.run()
+  db.override = url => url === doc && response(502)
+  await db.run({ now: () => later })
+  db.override = undefined
+  await db.run({ now: () => later })
+  const closed = structuredClone(db.issues)
+  assert.equal(closed[0].state, 'closed')
+  db.override = url => url.startsWith(own + 'issues?') && ok([])
+  listing(db, a)
+  await db.run({ now: third })
+  assert.equal(db.issues.length, 1)
+  assert.equal(db.issues[0].state, 'open')
+  db.override = url => url.startsWith(own + 'issues?') && ok(closed)
+  listing(db, b)
+  const pending = await db.run({ now: third })
+  assert.deepEqual(pending.notice.state.pendingRevisions, { [candidateId]: a })
+  db.calls.length = 0
+  db.override = url => url.startsWith(own + 'issues?') ? ok(closed) : url === own + 'issues/5' && ok(closed[0])
+  await assert.rejects(db.run({ now: third }), /does not match/)
+  assert.deepEqual(db.writes(), [])
+  assert.equal(db.issues[0].state, 'open')
+  db.override = undefined
+  for (let day = 1; day <= 40; day++) {
+    const resumed = await db.run({ now: () => new Date(Date.parse(third()) + day * 86_400_000).toISOString() })
+    assert.deepEqual(resumed.notice.state.pendingRevisions, { [candidateId]: a })
+    assert.equal(resumed.activity.days.length, Math.min(35, day + 3))
+  }
+  assert.equal(db.issues.length, 1)
+  db.issues[0].state = 'closed'
+  const confirmed = await db.run({ now: () => '2026-06-01T10:00:00Z' })
+  assert.deepEqual(confirmed.notice.state.pending, [])
+  assert.ok(confirmed.notice.state.seen.includes(candidateId))
+})
+
+test('closing a full review remembers the oldest outstanding candidate', () => {
+  const ids = Array.from({ length: 100 }, (_, i) => 'pack/P' + i)
+  const state = { schema: 1, last: {}, changes: {}, seen: ids, pending: ids,
+    pendingRevisions: Object.fromEntries(ids.map(id => [id, a])) }
+  const report = { watches: {}, indexed: [ids.at(-1)], issues: [], candidates: ['pack/P100'],
+    candidateRevisions: { 'pack/P100': b } }
+  const full = review(state, report, true).state
+  assert.equal(full.pending.length, 100)
+  const closed = review(full, { ...report, candidates: [], candidateRevisions: {} }, false).state
+  assert.deepEqual(closed.pending, [])
+  assert.ok(closed.seen.includes(ids[0]))
+  assert.ok(!closed.seen.includes(ids.at(-1)))
+  const again = review(closed, { ...report, candidates: [ids[0]], candidateRevisions: { [ids[0]]: a } }, false)
+  assert.equal(again.active, false)
+})
+
+test('a new index frees a slot for an earlier delivery before considering today’s candidates', () => {
+  const ids = Array.from({ length: 100 }, (_, i) => 'pack/P' + i)
+  const state = { schema: 1, last: {}, changes: {}, seen: ids, pending: ids }
+  const previous = { state, files: { 'state.json': { sha: a } } }
+  const report = { watches: {}, indexed: [ids[0]], issues: [], candidates: [candidateId],
+    candidateRevisions: { [candidateId]: b } }
+  const first = review(state, report, true)
+  const { pins } = reconcile(previous, { state: 'open', body: message(previous, null, first) })
+  const next = review(state, { ...report, candidates: [other], candidateRevisions: { [other]: a } }, true, pins)
+  assert.deepEqual(next.state.pending, [...ids.slice(1), candidateId])
+  assert.deepEqual(next.state.pendingRevisions, { [candidateId]: b })
+  assert.ok(!next.state.seen.includes(other))
+  assert.match(next.body, /queue full/)
 })
 
 test('either missing history file blocks writes and preserves the open review', async () => {

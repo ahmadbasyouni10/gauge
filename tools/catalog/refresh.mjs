@@ -3,6 +3,7 @@ import { activityLimit, review, sample, wire } from './history.mjs'
 import { check, IssueUnavailable, Problem, transport } from './network.mjs'
 import { authorize, findIssue, publish, publishCounts, readBranch } from './publish.mjs'
 import { collect } from './signals.mjs'
+import { reconcile } from './delivery.mjs'
 
 function catalog() {
   function read(name) {
@@ -42,14 +43,12 @@ export async function refresh(data, {
   for (const id of candidates) log('Candidate ' + id + ' at ' + report.candidateRevisions[id])
   for (const reason of issues) log('Check failed — ' + reason)
   try {
-    const issue = await findIssue(own)
-    // Pending entries were published to an issue first. An empty listing cannot confirm its closure.
-    if (previous.state && (previous.state.pending.length || Object.keys(previous.state.changes).length))
-      check(issue, 'Missing catalog review issue for pending changes')
-    const notice = review(previous.state, report, issue?.state === 'open')
+    const issue = await findIssue(own, previous.state)
+    const { open, pins } = reconcile(previous, issue)
+    const notice = review(previous.state, report, open, pins)
     for (const change of notice.changed) log('Review — ' + change)
     if (write) {
-      const commit = await publish(own, previous, issue, activity, notice, env.GITHUB_SHA)
+      const commit = await publish(own, previous, issue, activity, notice, env.GITHUB_SHA, session.quota)
       log(commit ? 'Updated gauge-activity at ' + commit : 'Activity history unchanged')
     }
     return { report, activity, notice }

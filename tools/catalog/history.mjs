@@ -64,7 +64,7 @@ function observation([key, value]) {
 
 export function validateState(data) {
   const fields = ['schema', 'last', 'changes', 'seen', 'pending']
-  for (const key of ['pendingRevisions', 'releaseDates']) {
+  for (const key of ['pendingRevisions', 'releaseDates', 'delivery']) {
     if (record(data) && Object.hasOwn(data, key)) fields.push(key)
   }
   check(exact(data, fields) && data.schema === 1 &&
@@ -74,6 +74,11 @@ export function validateState(data) {
     Array.isArray(data.seen) && data.seen.length <= candidateHistory && data.seen.every(repo) &&
     Array.isArray(data.pending) && data.pending.length <= candidateHistory && data.pending.every(repo) &&
     Buffer.byteLength(wire(data)) <= stateLimit, 'Invalid source history')
+  if (Object.hasOwn(data, 'delivery')) {
+    const d = data.delivery
+    check(exact(d, ['issue', 'digest']) && Number.isSafeInteger(d.issue) && d.issue > 0 &&
+      typeof d.digest === 'string' && /^[0-9a-f]{64}$/.test(d.digest), 'Invalid review delivery')
+  }
   // Older runs retained only the tag and ID. Never infer a date from either.
   if (Object.hasOwn(data, 'releaseDates')) {
     check(record(data.releaseDates) && Object.entries(data.releaseDates).every(([key, at]) =>
@@ -91,9 +96,16 @@ export function validateState(data) {
 }
 
 export const marker = '<!-- gauge-catalog-watch-v1 -->'
+export const pendingTitle = 'New GGUF repositories for review'
 const code = (s) => '`' + s + '`'
 
-export function review(previous, report, open) {
+export function candidateLine(id, revision, head) {
+  if (!revision) return code(id) + ' · Revision not recorded'
+  const hint = head ? ' · Hub also lists ' + code(head) + ' (files not checked)' : ''
+  return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')' + hint
+}
+
+export function review(previous, report, open, deliveredPins = new Map()) {
   if (previous) validateState(previous)
   const last = {}
   const releaseDates = {}
@@ -114,6 +126,12 @@ export function review(previous, report, open) {
     }
   }
   const seen = keyed(previous?.seen)
+  // An item can wait for review longer than the rolling discovery history.
+  // Keep newly acknowledged names ahead of older, already reviewed ones.
+  if (!open) for (const id of previous?.pending ?? []) {
+    seen.delete(id.toLowerCase())
+    seen.set(id.toLowerCase(), id)
+  }
   const pending = keyed(open ? previous?.pending : [])
   const indexed = keyed(report.indexed)
   // A search result can annotate a saved pin for this run only.
@@ -127,6 +145,16 @@ export function review(previous, report, open) {
   for (const id of pending.values()) {
     const revision = previous.pendingRevisions?.[id]
     if (revision) revisions[id] = revision
+  }
+  // Retire indexed files before admitting a recovered pin, then consider
+  // fresh candidates. A changed Trending page cannot replace a delivered pin.
+  for (const [id, revision] of deliveredPins) {
+    const key = id.toLowerCase()
+    if (indexed.has(key)) continue
+    check(open && !pending.has(key) && pending.size < candidateHistory, 'Conflicting delivered review')
+    pending.set(key, id)
+    seen.set(key, id)
+    revisions[id] = revision
   }
   check(Array.isArray(report.candidates) && report.candidates.length <= dailyCandidates &&
     report.candidates.every(repo) && keyed(report.candidates).size === report.candidates.length &&
@@ -152,12 +180,7 @@ export function review(previous, report, open) {
   if (pins.length) state.pendingRevisions = Object.fromEntries(pins.map(id => [id, revisions[id]]))
   validateState(state)
 
-  function candidate(id) {
-    if (!Object.hasOwn(revisions, id)) return code(id) + ' · Revision not recorded'
-    const revision = revisions[id]
-    const hint = pendingHeads[id] ? ' · Hub also lists ' + code(pendingHeads[id]) + ' (files not checked)' : ''
-    return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')' + hint
-  }
+  const candidate = id => candidateLine(id, revisions[id], pendingHeads[id])
   function section(title, items, format = code) {
     if (!items.length) return ''
     return '\n\n## ' + title + '\n\n' + items.map(item => '- ' + format(item)).join('\n')
@@ -165,7 +188,7 @@ export function review(previous, report, open) {
   const details = section('Sources that need a check', report.issues) + section('Changes since review', changed)
   // Today's log lists every failure and change, but only today's candidates.
   // Leave room for the whole pending queue before shortening the logged details.
-  const queue = section('New GGUF repositories for review', state.pending, candidate) +
+  const queue = section(pendingTitle, state.pending, candidate) +
     section('GGUF review queue full. These candidates could not be saved', overflow, candidate)
   const active = Boolean(details || queue)
   const intro = active

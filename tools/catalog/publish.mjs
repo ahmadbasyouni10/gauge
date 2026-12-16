@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { check, github, Problem, project } from './network.mjs'
 import { count, sha } from './signals.mjs'
 import { activityLimit, marker, stateLimit, validateActivity, validateState, wire } from './history.mjs'
+import { delivered, message, normalizedBody, pendingReview } from './delivery.mjs'
 
 const branch = 'heads/gauge-activity'
 const main = 'heads/main'
@@ -76,7 +77,20 @@ export async function readBranch(own) {
   return { parent, files, activity, state }
 }
 
-export async function findIssue(own) {
+function verified(issue, number) {
+  check(!issue?.pull_request && issue?.user?.login === 'github-actions[bot]' && issue.user.type === 'Bot' &&
+    typeof issue.body === 'string' && issue.body.startsWith(marker) && issue.title === title &&
+    count(issue.number) && issue.number > 0 && (!number || issue.number === number) &&
+    issue.repository_url?.toLowerCase() === github + project &&
+    ['open', 'closed'].includes(issue.state), 'Ambiguous catalog review issue')
+  return issue
+}
+
+export async function findIssue(own, state) {
+  const number = state?.delivery?.issue
+  // After an acknowledgement the issue may be absent from a cached list.
+  // Never mistake that for permission to create a second one.
+  if (number && !pendingReview(state)) return verified(await own('issues/' + number), number)
   let found
   for (let page = 1; page <= 5; page++) {
     const list = await own('issues?state=all&creator=github-actions%5Bbot%5D&per_page=20&page=' + page)
@@ -86,25 +100,28 @@ export async function findIssue(own) {
         issue.user.type !== 'Bot') continue
       const marked = typeof issue.body === 'string' && issue.body.startsWith(marker)
       if (!marked && issue.title !== title) continue
-      check(!found && marked && issue.title === title && count(issue.number) && issue.number > 0 &&
-        issue.repository_url?.toLowerCase() === github + project &&
-        ['open', 'closed'].includes(issue.state), 'Ambiguous catalog review issue')
-      found = issue
+      check(!found, 'Ambiguous catalog review issue')
+      found = verified(issue, number)
     }
-    if (list.length < 20) return found
+    if (list.length < 20) {
+      // A stale closed listing must never acknowledge a newer open review.
+      if (found && state) return verified(await own('issues/' + found.number), found.number)
+      return found
+    }
   }
   throw new Problem('Unable to rule out a duplicate review issue')
 }
 
 async function notify(own, issue, { active, body }) {
   const state = active ? 'open' : 'closed'
-  if (!active && issue?.state !== 'open') return
-  if (issue?.state === state && issue.body.replaceAll('\r\n', '\n') === body) return
+  if (!active && issue?.state !== 'open') return issue
+  if (issue?.state === state && normalizedBody(issue) === body) return issue
   const result = issue
     ? await own('issues/' + issue.number, 'PATCH', { body, state })
     : await own('issues', 'POST', { title, body })
-  check(count(result?.number) && result.number > 0 && (!issue || result.number === issue.number) &&
-    result.state === state, 'Issue update not confirmed')
+  verified(result, issue?.number)
+  check(result.state === state && normalizedBody(result) === body, 'Issue update not confirmed')
+  return result
 }
 
 async function checkHeads(own, parent, source) {
@@ -113,14 +130,15 @@ async function checkHeads(own, parent, source) {
   check(commitID(await own('git/ref/' + main), main) === source, 'Catalog check no longer matches main')
 }
 
-export async function publish(own, previous, issue, activity, notice, source) {
+export async function publish(own, previous, issue, activity, notice, source, quota = {}) {
   if (activity) validateActivity(activity)
   validateState(notice.state)
   await checkHeads(own, previous.parent, source)
-  // Report first. If a write fails, the next run can still rediscover the change.
-  await notify(own, issue, notice)
+  const current = await notify(own, issue, { active: notice.active, body: message(previous, issue, notice) })
   if (!activity) return
-  return commitHistory(own, previous, activity, notice.state)
+  // Two blobs, a tree, a commit and a ref update take five Git requests.
+  const saveReceipt = activity !== previous.activity && (quota.github ?? Infinity) >= 5
+  return commitHistory(own, previous, activity, delivered(previous, current, notice, saveReceipt))
 }
 
 export async function publishCounts(own, previous, activity, source) {
