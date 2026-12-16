@@ -224,6 +224,101 @@ for (const openFirst of [false,true]) {
   })
 }
 
+test('accepting a daily update restores the visible Find trigger in an empty New view',async t=>{
+  const {page,enter,active,finish,button,dialog,close} = await setup(t,{daily:true})
+  await page.clock.setFixedTime(new Date(now+200*day))
+  await enter()
+  await active()
+  await button('view').and(page.locator('[data-id="new"]')).press('Enter')
+  const trigger = page.locator('[data-index="find"]:visible')
+  await trigger.focus()
+  await finish()
+  await button('about').getByText('GitHub checked').waitFor()
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('searchbox').waitFor()
+  await close()
+  assert(await trigger.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Tab')
+  assert(await button('all').evaluate(el=>el===document.activeElement))
+})
+
+async function inspectSizes(t,changes) {
+  const app = await setup(t,{daily:true,...changes})
+  const {page,button,enter,dialog,active} = app
+  const variants = indexFixture().rows.map(r=>r.setup.model).filter(m=>m.id.startsWith('q35-4'))
+  const {repo,revision} = variants[0]
+  assert.equal(variants.length,3)
+  assert(variants.every(m=>m.repo===repo && m.revision===revision))
+  await page.evaluate(variants=>{
+    const bridge = window.__TAURI__.core
+    const run = bridge.invoke
+    bridge.invoke = async (name,args)=>{
+      const {repo,revision,updated,license,source,architecture} = variants[0]
+      if (name!=='discover' || args.query.repo!==repo) return run(name,args)
+      window.commands.push({name,args})
+      const available = new Set(window.index.rows.map(r=>r.setup.model.id))
+      // The service returns rows in publisher order, independent of the review.
+      const files = variants.map(({files,quant})=>({files,quant}))
+      const choices = variants.map(({id})=>available.has(id)?{kind:'indexed',id}:{kind:'listed'})
+      return {checkedAt:Date.now(),choices,
+        data:{kind:'files',value:{repo,revision,updated,license,source,architecture,files}}}
+    }
+  },variants.reverse())
+  await enter()
+  await active()
+  await button('model').and(page.locator('[data-id="q35-4"]')).press('Enter')
+  const pub = key=>dialog.locator(`[data-publish="${key}"]`)
+  const done = async()=>{
+    await dialog.locator('.publisher-files').waitFor()
+    await pub('cancel').waitFor({state:'hidden'})
+  }
+  return {...app,repo,revision,pub,done}
+}
+
+test('a newly reviewed size can be chosen from saved, pinned and latest listings',async t=>{
+  const {page,button,finish,dialog,calls,capture,repo,revision,pub,done} =
+    await inspectSizes(t,{review:['q35-4-q5_k_m','q35-4-q8_0']})
+  await finish(null,true)
+  await button('about').getByText('2 added to index').waitFor()
+  await button('sizes').press('Enter')
+  await done()
+  assert.equal(await pub('choose').count(),3)
+  assert.deepEqual(await calls('discover'),[{query:{kind:'revision',repo,revision},refreshId:null}])
+  await pub('refresh').press('Enter')
+  await done()
+  assert.equal(await pub('choose').count(),3)
+  await pub('latest').press('Enter')
+  await done()
+  assert.equal(await pub('choose').count(),3)
+  const row = dialog.locator('.publisher-item').filter({hasText:'Q8_0'})
+  await row.locator(':scope > summary').press('Enter')
+  await capture('daily-review-sizes-fixture')
+  await row.locator('[data-publish="choose"]').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal((await calls('home')).at(-1).choices.selected,'q35-4-q8_0')
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('a withdrawn size cannot reappear on Back from the updated review',async t=>{
+  const {page,button,finish,dialog,calls,capture,pub,done,close} = await inspectSizes(t,{withdraw:['q35-4']})
+  await button('sizes').press('Enter')
+  await done()
+  assert.equal(await pub('choose').count(),3)
+  await pub('refresh').press('Enter')
+  assert.equal((await calls('cancel_refresh')).length,1)
+  await finish(null,true)
+  await done()
+  assert.equal(await pub('choose').count(),2)
+  assert.equal(await dialog.locator('.publisher-item').filter({hasText:'Q4_K_M'}).locator('button').count(),0)
+  await pub('back').press('Enter')
+  assert.equal(await button('choose').count(),0)
+  assert.match(await dialog.innerText(),/no longer includes/i)
+  await capture('daily-review-withdrawn-fixture')
+  await close()
+  assert(await page.getByRole('searchbox').evaluate(el=>el===document.activeElement))
+  assert.deepEqual(await calls('start'),[])
+})
+
 async function submitFiles({button,dialog}) {
   await button('find').press('Enter')
   const box = dialog.getByRole('searchbox')

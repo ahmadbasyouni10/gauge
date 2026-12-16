@@ -269,6 +269,9 @@ export class Publisher {
     page.report = report
     page.live = live
     if (report?.data.kind==='files') {
+      // Even a saved publisher response is classified against today's
+      // reviewed files. Keep the original repository and revision pinned.
+      page.data = this.currentIndex() ?? page.data
       const {repo,revision}=report.data.value
       this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=repo
       this.dialog.querySelector<HTMLElement>('#heading')!.textContent=this.fileTitle(page.data,repo,revision)
@@ -367,7 +370,7 @@ export class Publisher {
         if (active()) this.note('Cancelled before the request started.')
         return
       }
-      if (!page.parent && page.query.kind!=='revision' && page.query.kind!=='release') {
+      if (page.query.kind!=='release') {
         page.data = this.currentIndex() ?? page.data
       }
       if (!page.report) {

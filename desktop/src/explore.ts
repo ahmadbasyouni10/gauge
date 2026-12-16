@@ -6,7 +6,8 @@ import { fileSheet, toolSheet } from './explore-detail.js'
 import { IndexCheck } from './index-check.js'
 import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
-import { fileKey, type FileKey } from './matching.js'
+import { fileKey, matchesFile, type FileKey } from './matching.js'
+import { sheet } from './panels.js'
 import { Publisher } from './publisher.js'
 import { inView } from './visibility.js'
 import { previewSheet, reportSheet } from './rigs.js'
@@ -54,7 +55,7 @@ export class Explorer {
       const row = data.rows.find(row=>row.setup.model.id===selected)
       const level = row ? reviewLevel(data,row) : data.choices.level
       this.choose({...data.choices,selected,level,layers:null},expected)
-    },automatic=>this.index.beforePublisher(automatic),()=>this.index.accept('[data-index="find"]') ?? this.data)
+    },automatic=>this.index.beforePublisher(automatic),()=>this.index.accept(this.restoreFocus ?? '[data-index="find"]') ?? this.data)
     document.addEventListener('click',e => this.click(e),{signal})
     document.addEventListener('visibilitychange',this.checkDay,{signal})
     window.addEventListener('pageshow',this.checkDay,{signal})
@@ -72,8 +73,8 @@ export class Explorer {
           return
         }
         this.index.dismiss()
-        if (restore && document.activeElement===document.body) {
-          this.root.querySelector<HTMLElement>(restore)?.focus({preventScroll:true})
+        if (restore && (document.activeElement===document.body || sheet.contains(document.activeElement))) {
+          this.target(restore)?.focus()
         }
         this.checkDay()
       }
@@ -204,6 +205,13 @@ export class Explorer {
     this.scheduleMidnight()
   }
 
+  private target(selector:string) {
+    // Empty results supply their own Find button. The header copy is hidden,
+    // and a new review may have removed the exact trigger altogether.
+    return [...this.root.querySelectorAll<HTMLElement>(selector)].find(el=>el.getClientRects().length) ??
+      this.root.querySelector<HTMLElement>('input[type="search"]')
+  }
+
   private render(focus?: string, top?: number) {
     this.data = this.index.take() ?? this.data
     if (!this.data) return
@@ -217,7 +225,7 @@ export class Explorer {
     // The short loading message can collapse a scrolled list. Keep a visible
     // control in place and bring it back into view if the layout changed.
     if (top !== undefined) window.scrollTo(0,top)
-    const target = this.root.querySelector<HTMLElement>(focus)
+    const target = this.target(focus)
     if (focus===diskAction && target?.dataset.index==='model') target.setAttribute('aria-describedby','disk-result')
     target?.focus({preventScroll:true})
     target?.scrollIntoView({block:'nearest'})
@@ -304,7 +312,13 @@ export class Explorer {
       case 'sizes': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row) this.publisher.files(data,row.setup.model.repo,()=>{
-          fileSheet(data,row,this.back?.origin)
+          const latest = this.data ?? data
+          const model = row.setup.model
+          const copy = latest.rows.find(({setup})=>setup.model.id===model.id && setup.model.repo===model.repo &&
+            matchesFile(fileKey(model),setup.model))
+          if (!copy) return sheet(model.title,`<p>The updated index no longer includes this file.</p>
+            <div class="actions"><button class="secondary" data-action="close">Back to Explore</button></div>`,model.quant)
+          fileSheet(latest,copy,this.back?.origin)
           this.sheet.querySelector<HTMLElement>('[data-index="sizes"]')?.focus()
         },row.setup.model.revision)
         return
@@ -349,6 +363,7 @@ export class Explorer {
       case 'model': case 'from-publisher': case 'choose': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row && index!=='choose') {
+          if (index==='model') this.restoreFocus = `.catalog-results [data-index="model"][data-id="${CSS.escape(row.setup.model.id)}"]`
           const open = index==='from-publisher' && this.publisher.keepListing(button.dataset.row)
           this.back = open ? {origin:'files',open} : undefined
           fileSheet(data,row,this.back?.origin)
