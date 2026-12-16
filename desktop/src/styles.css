@@ -180,6 +180,9 @@ main:not([aria-busy]) .instrument:has(.lens:hover) .link { color: var(--accent) 
   }
   .primary:disabled::after { border-color: GrayText }
   .primary:enabled:hover::after { border-color: Highlight }
+  .working progress { border: 1px solid ButtonText }
+  .working progress::-webkit-progress-bar { background: Canvas }
+  .working progress::-webkit-progress-value { background: Highlight }
   .select-control select { appearance: auto }
   .select-control .icon { display: none }
   :is(.segments, .catalog-sections, .catalog-tabs, .jumps) button[aria-pressed="true"] {
@@ -217,6 +220,11 @@ main:not([aria-busy]) .instrument:has(.lens:hover) .link { color: var(--accent) 
 .focus { margin: 0 auto; max-width: 780px; padding-block: clamp(64px, 18vh, 200px) 64px }
 .focus .reason { max-width: 52ch; margin-bottom: 32px; overflow-wrap: anywhere }
 .focus .actions { margin-top: 24px }
+.working .kicker { overflow-wrap: anywhere }
+.working .reason { min-height: 1lh }
+@media (max-height: 480px) {
+  .working { padding-block: 32px 8px }
+}
 progress { display: block; appearance: none; width: 100%; height: 8px; border: none; background: var(--raised); accent-color: var(--accent); margin-top: 32px }
 progress::-webkit-progress-bar { background: var(--raised) }
 progress::-webkit-progress-value { background: var(--accent) }
@@ -309,6 +317,7 @@ summary { padding-block: 12px }
 }
 @media (max-width: 800px) {
   :root { --gutter: 24px }
+  .working .reason { min-height: 2lh }
   .hero, .support { grid-template-columns: minmax(0, 1fr); row-gap: 48px; margin: 0 auto; max-width: 560px }
   .hero { min-height: auto; padding: 48px 0 32px }
   h1 { font-size: 48px }
@@ -316,6 +325,9 @@ summary { padding-block: 12px }
   .instrument { gap: 12px }
 }
 @media (max-width: 480px) {
+  .working .stage { min-height: 2lh }
+  .working progress { margin-top: 16px }
+  .working .reason { margin-bottom: 24px }
   .pace-pair button > span { grid-column: 1 / 3 }
   .pace-pair strong { grid-column: 1 / 3; margin-left: 0 }
   .pace-pair .icon { grid-row: 1 / span 2 }

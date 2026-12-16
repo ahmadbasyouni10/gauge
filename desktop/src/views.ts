@@ -336,22 +336,29 @@ function stageName(job: Status, xray: boolean, copy: boolean) {
   return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing the local engine',
     device: 'Checking the engine',
-    file: 'Downloading the model', verify: copy && job.fraction !== null ? 'Copying and checking files' : 'Checking the model file', load: 'Loading the model',
+    file: 'Downloading the model', verify: copy && job.fraction != null ? 'Copying and checking files' : 'Checking the model file', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
 }
 
+export function jobStep(h: Home, job: Status, kind: Job) {
+  return {
+    title: stageName(job,kind === 'xray',!!h.setup.localCopyBytes),
+    detail: progress(h,job,kind),
+    cancellable: job.stage !== 'saving' && job.stage !== 'stopping',
+  }
+}
+
 export function working(h: Home, job: Status, kind: Job): string {
-  const xray = kind === 'xray'
-  const label = xray ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
-  const stage = stageName(job,xray,!!h.setup.localCopyBytes)
-  const note = waitReason(job.stage,h.setup.layers)
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p><h1 class="stage">${stage}</h1>
-    <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
-    <p class="reason">${job.fraction === null ? note : progress(h,job)}</p>
-    ${job.stage === 'saving' || job.stage === 'stopping' ? '' : '<button class="secondary" data-action="cancel">Cancel</button>'}</section>`
+  const label = kind === 'xray' ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
+  const {title,detail,cancellable} = jobStep(h,job,kind)
+  return `<section class="focus working"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p>
+    <h1 id="job-stage" class="stage">${title}</h1>
+    <progress aria-labelledby="job-stage" aria-describedby="job-detail" max="1" ${job.fraction == null ? '' : `value="${job.fraction}"`}></progress>
+    <p id="job-detail" class="reason">${detail}</p>
+    ${cancellable ? '<button class="secondary" data-action="cancel">Cancel</button>' : ''}</section>`
 }
 
 function waitReason(stage: Status['stage'], layers?: number): string {
@@ -370,8 +377,16 @@ function waitReason(stage: Status['stage'], layers?: number): string {
   }
 }
 
-export function progress(h: Home, job: Status): string {
-  const fraction = job.fraction ?? 0
+export function progress(h: Home, job: Status, kind: Job = 'test'): string {
+  const {fraction} = job
+  if (fraction == null) {
+    if (job.stage === 'load') {
+      if (kind === 'chat') return 'Chat opens when the model is ready.'
+      if (kind === 'xray') return 'Gauge traces a short prompt and the next token.'
+      return 'The writing test starts when the model is ready.'
+    }
+    return waitReason(job.stage,h.setup.layers)
+  }
   if (job.stage === 'check') {
     const count = tests[h.choices.level].count
     return `${Math.round(fraction * count)} of ${count} answers checked`

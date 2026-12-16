@@ -22,7 +22,7 @@ import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, graphicsFailure, header, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -603,6 +603,26 @@ async function sampleCurrentView() {
 }
 
 const initial: Status = {stage: 'preflight', fraction: null, output: '', run: null, error: null}
+let displayed: Pick<Status, 'stage' | 'fraction'> = initial
+
+function showProgress(h: Home, state: Status, job: Job) {
+  const {stage,fraction} = state
+  if (view === 'test' && displayed.stage === stage && displayed.fraction === fraction) return
+  displayed = {stage,fraction}
+  if (view !== 'test') return show('test',working(h,state,job))
+
+  // A pointer or Space key may still be down on Cancel when the next step arrives.
+  const {title,detail,cancellable} = jobStep(h,state,job)
+  const heading = root.querySelector('h1')!
+  if (heading.textContent !== title) heading.textContent = announce.textContent = title
+  const bar = root.querySelector('progress')!
+  if (fraction == null) bar.removeAttribute('value')
+  else bar.value = fraction
+  const reason = root.querySelector('.reason')!
+  if (reason.textContent !== detail) reason.textContent = detail
+  if (!cancellable) root.querySelector('[data-action="cancel"]')?.remove()
+}
+
 async function start(job: Job) {
   if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return
   if (home.setup.blocked || home.machine.busy) return
@@ -610,9 +630,8 @@ async function start(job: Job) {
   const turn = ++epoch
   active = job
   sessionId = undefined
-  displayed = initial.stage
   if (sheet.open) sheet.close()
-  show('test', working(home, initial, job))
+  showProgress(home,initial,job)
   try {
     launching = api.start(home, job)
     try { await launching } finally { launching = undefined }
@@ -733,26 +752,12 @@ async function poll(turn: number, job: Job, observed?: Status) {
           reply(state.output, false)
         }
         break
-      default: {
-        const focus = document.activeElement?.matches('[data-action="cancel"]')
+      default:
         if (view === 'chat' && state.interruption === 'game') {
           chatConnection(true,true)
           break
         }
-        if (view === 'chat') {
-          displayed = state.stage
-          show('test', working(home, state, job))
-        } else if (state.stage !== displayed ||
-            (state.fraction !== null) !== root.querySelector('progress')?.hasAttribute('value')) {
-          displayed = state.stage
-          root.innerHTML = working(home, state, job)
-          announce.textContent = root.querySelector('h1')?.textContent || ''
-          if (focus) root.querySelector<HTMLElement>('[data-action="cancel"]')?.focus()
-        } else if (state.fraction !== null) {
-          root.querySelector('progress')!.value = state.fraction
-          root.querySelector('.reason')!.textContent = progress(home,state)
-        }
-      }
+        showProgress(home,state,job)
     }
     window.setTimeout(() => void poll(turn, job), state.stage === 'reply' ? 70 : 240)
   } catch {
@@ -852,7 +857,6 @@ function endChat(error: string | null, game: boolean) {
   }, 600_000)
 }
 
-let displayed = ''
 function messageLine(speaker: string) {
   const line = document.createElement('p')
   line.setAttribute('role','group')
@@ -1380,8 +1384,7 @@ document.addEventListener('click', async event => {
       // An explicit stop clears private text before the worker acknowledges it,
       // even if automatic shutdown won the race on the other side of the bridge.
       if ((view === 'chat' || launching) && home) {
-        displayed = 'stopping'
-        show('test', working(home, {...initial, stage:'stopping'}, job))
+        showProgress(home,{...initial, stage:'stopping'},job)
       }
       try {
         await stopWorker(turn)
