@@ -136,8 +136,13 @@ gauge discover --release opencode --online")]
     Replay { id: String },
     /// Read older local result folders without changing their contents.
     Import { path: PathBuf },
-    /// Reuse an existing folder of local model files.
-    Link { path: PathBuf },
+    /// Remember a model folder and count complete file sets by name and size.
+    Link {
+        path: PathBuf,
+        /// Check for one exact model ID, including a saved publisher choice.
+        #[arg(long)]
+        model: Option<String>,
+    },
     /// List up to 500 recent completed measurements in this profile.
     History {
         /// Start browsing all saved measurements, up to 40 at a time.
@@ -471,11 +476,9 @@ fn execute(command: Command) -> Result<Value> {
             let catalog = db.catalog()?;
             Ok(serde_json::to_value(db.import(&path, &catalog)?)?)
         }
-        Command::Link { path } => {
+        Command::Link { path, model } => {
             let root = gauge_local::library::app_dir()?;
-            let db = gauge_local::history::History::open(&root)?;
-            db.link(&std::path::absolute(path)?)?;
-            Ok(json!({"linked":true}))
+            link_folder(&root, &std::path::absolute(path)?, model.as_deref())
         }
         Command::History { page, after } => {
             let root = gauge_local::library::app_dir()?;
@@ -595,6 +598,26 @@ fn check_consent(home: &gauge_local::plan::Home, accept: Option<&str>) -> Result
         );
     }
     Ok(())
+}
+
+fn link_folder(root: &Path, path: &Path, selected: Option<&str>) -> Result<Value> {
+    let db = gauge_local::history::History::open(root)?;
+    let catalog = db.selected_catalog(selected)?;
+    let identity = selected
+        .map(|id| catalog.get(id).map(|m| m.identity()))
+        .transpose()?;
+    let matched =
+        gauge_local::library::Library::matching_sets(root, path, &catalog, identity.as_deref());
+    // Empty folders are useful before a move. Registration is independent
+    // of today's matches, and only a later hash check verifies the contents.
+    db.link(path)?;
+    let mut reply = json!({"linked":true, "matchedSets":matched, "model":selected});
+    if matched == 0 {
+        reply["hint"] = json!(
+            "No complete file set matched by name and size. Choose the folder containing all GGUF parts. For a saved publisher choice, include --model ID."
+        );
+    }
+    Ok(reply)
 }
 
 fn run_session(
@@ -744,6 +767,32 @@ fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linking_a_folder_distinguishes_registration_from_detection() -> Result<()> {
+        let profile = tempfile::tempdir()?;
+        let root = profile.path();
+        let library = root.join("模型 Zoë");
+        std::fs::create_dir_all(&library)?;
+        let response = link_folder(root, &library, None)?;
+        assert_eq!(response["linked"], true);
+        assert_eq!(response["matchedSets"], 0);
+        assert!(
+            response["hint"]
+                .as_str()
+                .unwrap()
+                .contains("all GGUF parts")
+        );
+        let model = link_folder(root, &library, Some("q25-05"))?;
+        assert_eq!(model["model"], "q25-05");
+        assert_eq!(model["matchedSets"], 0);
+        let wrong = root.join("not selected");
+        std::fs::create_dir(&wrong)?;
+        assert!(link_folder(root, &wrong, Some("no-such-id")).is_err());
+        let db = gauge_local::history::History::open(root)?;
+        assert_eq!(db.links()?.models, [library]);
+        Ok(())
+    }
 
     #[test]
     fn output_can_retry_after_a_partial_write() -> Result<()> {
