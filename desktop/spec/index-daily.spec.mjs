@@ -13,8 +13,11 @@ const q06 = 'q3-06-q8_0'
 const q17 = 'q3-17-q8_0'
 const saved = JSON.parse(readFileSync(new URL('publisher-evidence.json',import.meta.url))).tied
 
-async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checkedAt=null,review=[],withdraw=[]}={}) {
+async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checkedAt=null,review=[],tools=[],withdraw=[]}={}) {
   const index = indexFixture()
+  const additions = index.directory.tools.filter(t=>tools.includes(t.id))
+  index.directory.tools = index.directory.tools.filter(t=>!tools.includes(t.id))
+  if (additions.length) index.directory.asOf = '2026-10-01T17:50:00Z'
   const rows = index.rows.filter(r=>review.includes(r.setup.model.id))
   index.rows = index.rows.filter(r=>!review.includes(r.setup.model.id))
   if (review.length) index.catalogDate = '2026-12-15T12:00:00Z'
@@ -23,7 +26,7 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
   t.after(ui.close)
   const {page,action} = ui
   await page.clock.setFixedTime(new Date(now))
-  await page.evaluate(({daily,hold,holdHub,refuse,rows,withdraw,listing})=>{
+  await page.evaluate(({daily,hold,holdHub,refuse,rows,additions,withdraw,listing})=>{
     if (daily) localStorage.setItem('indexDaily','yes')
     if (holdHub) localStorage.setItem('hubDaily','yes')
     if (refuse) Storage.prototype.setItem=()=>{ throw Error('Full') }
@@ -72,6 +75,8 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
             if (error) return reject(error)
             const next = structuredClone(window.index)
             if (rows.length) next.catalogDate = '2026-12-16T07:50:24Z'
+            if (additions.length) next.directory.asOf = '2026-12-16T07:49:00Z'
+            next.directory.tools.push(...additions.splice(0))
             next.rows.push(...rows.splice(0))
             next.rows = next.rows.filter(row=>!withdraw.includes(row.setup.model.id))
             if (change) next.rows.reverse()
@@ -84,7 +89,7 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
       }
       return run(name,args)
     }
-  },{daily,hold,holdHub,refuse,rows,withdraw,listing:{...saved,choices:[{kind:'indexed',id:q06}]}})
+  },{daily,hold,holdHub,refuse,rows,additions,withdraw,listing:{...saved,choices:[{kind:'indexed',id:q06}]}})
   const button = key=>page.locator(`[data-index="${key}"]`)
   const calls = name=>page.evaluate(name=>window.commands.filter(c=>c.name===name).map(c=>c.args),name)
   const enter = async()=>{
@@ -130,8 +135,69 @@ test('review additions compare the ordered files and precision, excluding person
   old.title += ' renamed'
   row(next,'q4-35').setup.model.files.reverse()
   row(next,'q25-05').setup.model.quant = 'Q8_0'
+  next.directory.tools[0].name = 'New project name'
+  next.directory.tools[1].id = 'renamed'
+  next.directory.tools[2].repo = 'AnotherOrg/new-home'
   assert.deepEqual(additions(before,next).map(m=>m.id).sort(),['q25-05',q06,'q4-35'].sort())
   assert.deepEqual(additions(next,next),[])
+})
+
+test('the next keystroke finds a new harness without moving focus or issuing another request', async t=>{
+  const {page,enter,active,finish,button,calls,capture} = await setup(t,{daily:true,tools:['aider']})
+  await enter()
+  await active()
+  await button('section').and(page.locator('[data-id="harness"]')).press('Enter')
+  const query = page.getByRole('searchbox')
+  await query.fill('Aider-AI/ider')
+  await query.press('Home')
+  await query.evaluate(input=>{window.typing=input;input.setSelectionRange(9,9)})
+  const stamp = page.locator('[data-index-date]')
+  assert.match(await stamp.innerText(),/1 Oct 2026/)
+  await finish()
+  await page.waitForFunction(()=>!document.querySelector('[data-index-status]').textContent.includes('Checking'))
+  assert.equal(await button('tool').count(),0)
+  assert.match(await stamp.innerText(),/1 Oct 2026/)
+  await page.keyboard.type('a')
+  assert.deepEqual(await button('tool').locator('strong').allInnerTexts(),['Aider'])
+  assert(await query.evaluate(el=>el===window.typing && el===document.activeElement && el.selectionStart===10 && el.selectionEnd===10))
+  assert.match(await stamp.innerText(),/16 Dec 2026/)
+  await page.getByText('1 match in this list.').waitFor({state:'attached'})
+  await capture('daily-new-harness-fixture')
+  assert.deepEqual((await calls('browse')).map(c=>c.refreshId),[null,'1'])
+  assert.deepEqual(await calls('discover'),[])
+})
+
+test('a search updates the file count, dates and results together, then lists tools and files in the receipt',async t=>{
+  const {page,enter,active,finish,button,calls,capture,dialog} = await setup(t,{daily:true,review:[q06],tools:['aider']})
+  const count = indexFixture().rows.length
+  await enter()
+  await active()
+  const query = page.getByRole('searchbox')
+  await query.fill('Qwen3 0.')
+  await finish()
+  await button('about').getByText('2 added to index').waitFor()
+  const summary = page.locator('.catalog-summary')
+  assert((await summary.innerText()).includes((count-1)+' indexed'))
+  await page.keyboard.type('6')
+  assert((await summary.innerText()).includes(count+' indexed'))
+  assert.deepEqual(await button('model').evaluateAll(list=>list.map(r=>r.dataset.id)),[q06])
+  assert.match(await page.locator('[data-index-date]').innerText(),/16 Dec 2026/)
+  await page.setViewportSize({width:320,height:560})
+  await button('about').press('Enter')
+  const title = dialog.locator('#added-label')
+  assert.equal(await title.innerText(),'Last update added 1 file and 1 harness')
+  const item = button('addition').filter({hasText:'Aider'})
+  await item.focus()
+  assert(await dialog.evaluate(el=>el.scrollWidth===el.clientWidth))
+  await capture('daily-file-and-tool-fixture')
+  await item.press('Enter')
+  assert.equal(await dialog.locator('.kicker').textContent(),'Harness · Listed')
+  await button('release').press('Enter')
+  await dialog.locator('[data-publish="back"]').press('Enter')
+  await button('listing').press('Enter')
+  assert(await item.evaluate(el=>el===document.activeElement))
+  assert.deepEqual((await calls('discover')).map(c=>c.refreshId),[null])
+  assert.deepEqual(await calls('start'),[])
 })
 
 test('a review names new files, keeps them after an offline retry and opens an exact quote',async t=>{

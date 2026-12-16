@@ -22,7 +22,10 @@ export function additions(previous: Index, next: Index) {
     return quant+':'+identity
   }
   const prior = new Set(previous.rows.filter(reviewed).map(key))
-  return next.rows.filter(r=>reviewed(r) && !prior.has(key(r))).map(r=>r.setup.model)
+  const models = next.rows.filter(r=>reviewed(r) && !prior.has(key(r))).map(r=>r.setup.model)
+  const tools = next.directory.tools.filter(t=>!previous.directory.tools.some(old=>
+    old.id===t.id || (t.repo && t.repo.toLowerCase()===old.repo?.toLowerCase() && t.kind===old.kind)))
+  return [...models,...tools]
 }
 
 function receipt(next: Index, cancelled: boolean) {
@@ -146,6 +149,7 @@ export class IndexCheck {
   reset() {
     this.release()
     this.take()
+    this.status('')
     this.added = []
     this.note = ''
   }
@@ -153,7 +157,7 @@ export class IndexCheck {
   take() {
     const ready = this.ready
     this.ready = undefined
-    if (!this.current) this.status('')
+    if (ready && !this.current) this.status('')
     return ready
   }
 

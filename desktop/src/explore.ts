@@ -1,6 +1,6 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
-import { advanceDay, catalogView, entries, folderPrompt } from './explore-view.js'
+import { advanceDay, catalogList, catalogView, entries, folderPrompt, indexDate } from './explore-view.js'
 import { checkIndexTask, days, eligible, matches, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, toolSheet } from './explore-detail.js'
 import { IndexCheck } from './index-check.js'
@@ -212,14 +212,18 @@ export class Explorer {
       this.root.querySelector<HTMLElement>('input[type="search"]')
   }
 
-  private render(focus?: string, top?: number) {
-    this.data = this.index.take() ?? this.data
-    if (!this.data) return
-    if (this.filters.job==='code' && !this.data.coding) this.filters.job = 'chat'
-    if (this.filters.job === 'code' && !['personal','top'].includes(this.filters.view)) this.filters.job = 'chat'
-    this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy,this.disk)
-    this.index.paint()
+  private selectIndex(data: Index) {
+    this.data = data
+    if (this.filters.job==='code' && (!data.coding || !['personal','top'].includes(this.filters.view))) this.filters.job = 'chat'
     this.scheduleMidnight()
+  }
+
+  private render(focus?: string, top?: number) {
+    const data = this.index.take() ?? this.data
+    if (!data) return
+    this.selectIndex(data)
+    this.root.innerHTML = catalogView(data,this.filters,this.history,this.readingStudy,this.disk)
+    this.index.paint()
     if (this.sheet.open || document.activeElement?.closest('header,.skip')) return
     if (!focus) return this.root.focus({preventScroll:true})
     // The short loading message can collapse a scrolled list. Keep a visible
@@ -267,6 +271,14 @@ export class Explorer {
         empty ? empty.textContent+'.' : ''
       if (status.textContent !== text) status.textContent = text
     },250)
+    const next = this.index.take()
+    if (next) {
+      // Keep the native search field, its selection and any IME composition.
+      this.selectIndex(next)
+      this.root.querySelector<HTMLElement>('[data-index-date]')!.textContent = indexDate(next,this.filters)
+      this.root.querySelector('.catalog-list')!.innerHTML = catalogList(next,this.filters,this.disk)
+      return
+    }
     if (this.day!==Math.floor(Date.now()/days)) {
       this.checkDay()
       if (this.filters.view==='hot' || this.filters.view==='new') return
@@ -297,16 +309,19 @@ export class Explorer {
       }
       case 'addition': {
         const current = this.index.accept() ?? data
-        const row = current.rows.find(r=>!r.publisherCheckedAt && r.setup.model.id===id)
-        if (!id || !row) return
+        const tool = button.dataset.entry==='tool' && current.directory.tools.find(t=>t.id===id)
+        const row = button.dataset.entry==='file' && current.rows.find(r=>!r.publisherCheckedAt && r.setup.model.id===id)
+        if (!id || (!row && !tool)) return
+        const entry = tool?'tool':'file'
         this.back = {origin:'index',open:()=>{
           this.index.open(current)
-          const trigger = this.sheet.querySelector<HTMLElement>(`[data-index="addition"][data-id="${CSS.escape(id)}"]`)
+          const trigger = this.sheet.querySelector<HTMLElement>(`[data-index="addition"][data-entry="${entry}"][data-id="${CSS.escape(id)}"]`)
           const group = trigger?.closest('details')
           if (group) group.open = true
           trigger?.focus()
         }}
-        fileSheet(current,row,'index')
+        if (tool) toolSheet(current,tool,true)
+        else if (row) fileSheet(current,row,'index')
         return
       }
       case 'sizes': {
@@ -326,7 +341,7 @@ export class Explorer {
       case 'release': {
         const tool = data.directory.tools.find(t=>t.id===id)
         if (tool?.repo) this.publisher.release(data,tool.id,()=>{
-          toolSheet(data,tool)
+          toolSheet(data,tool,this.back?.origin==='index')
           this.sheet.querySelector<HTMLElement>('[data-index="release"]')?.focus()
         })
         return
