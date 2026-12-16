@@ -4,6 +4,8 @@ export const project = 'ahmadbasyouni10/gauge'
 export const github = 'https://api.github.com/repos/'
 export const hub = 'https://huggingface.co/api/models'
 export const scanBudget = 450
+export const skippedForBudget = 'skipped for the ' + scanBudget + '-request limit'
+export const pageRequests = 3 // Initial HEAD and at most two same-origin redirects.
 export const vllmHost = 'docs.vllm.ai'
 const own = github + project + '/'
 const docs = new Set([
@@ -224,7 +226,7 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
 
   async function page(url) {
     const origin = new URL(url).origin
-    for (let hop = 0; hop <= 2; hop++) {
+    for (let hop = 0; hop < pageRequests; hop++) {
       const response = await request(url, 'HEAD')
       if (response.ok) return response.headers
       const location = response.headers.get('location')
@@ -237,5 +239,15 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
     throw new Problem('Too many redirects')
   }
 
-  return { request, page, own: (path, ...args) => request(own + path, ...args) }
+  // Only consult this between pages after all concurrent work has settled.
+  // A page can use the ordinary timeout retry or the vLLM retry, never both.
+  function pageSkipReason(url) {
+    const host = new URL(url).host
+    if (limited.has(host)) return 'Rate limited (skipped)'
+    if (stop.aborted || Date.now() >= end) return 'Skipped at the scan deadline'
+    const used = host === vllmHost ? retriedVllm : retriedTimeout
+    if (budget < pageRequests + Number(!used)) return skippedForBudget
+  }
+
+  return { request, page, pageSkipReason, own: (path, ...args) => request(own + path, ...args) }
 }

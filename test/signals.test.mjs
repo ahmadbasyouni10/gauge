@@ -1369,11 +1369,42 @@ test('the scan budgets for both retries and skips only excess documentation', as
     id: 'site' + i, repo: null, links: Array.from({ length: 16 }, (_, j) => link(doc + '/' + i + '/' + j)),
   }))
   const db = fixture()
-  const scan = () => collect({ ...data, tools }, transport({ send: db.send }), { start: now })
+  // A caller with no live request accounting must stick to the guaranteed plan.
+  const { page, request } = transport({ send: db.send })
+  const planned = await collect({ ...data, tools }, { page, request }, { start: now })
+  assert.equal(planned.stats.maxRequests, 448)
+  assert.equal(planned.stats.skippedLinks, 1)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 146)
+  assert.equal(planned.stats.verified, 2)
+  assert.equal(planned.issues.length, 1)
+  assert.match(planned.issues[0], /skipped.*450-request limit/)
+
+  db.calls.length = 0
+  const scan = () => collect({ ...data, tools }, transport({ send: db.send, pause: async () => {} }), { start: now })
+  const direct = await scan()
+  assert.equal(direct.stats.maxRequests, scanBudget)
+  assert.equal(direct.stats.skippedLinks, 0)
+  assert.equal(direct.stats.verified, 2)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 147)
+  assert.equal(db.calls.length, 152)
+  assert.deepEqual(direct.issues, [])
+
+  // Spend all five candidate lookups and both redirects on every page.
+  db.calls.length = 0
+  db.candidates = Array.from({ length: 5 }, (_, i) => ({ ...candidate, id: other + i }))
+  for (const item of db.candidates)
+    db.sources[item.id + '/revision/' + a] = { ...item, tags: ['adapter'] }
+  db.override = (url, { method }) => {
+    if (method !== 'HEAD') return
+    if (url === guides[0] && db.calls.filter(c => c.url === url).length === 1)
+      return response(429, { 'retry-after': '1' })
+    if (!url.endsWith('/hop/hop')) return response(302, { location: url + '/hop' })
+  }
   const full = await scan()
   assert.equal(full.stats.maxRequests, 448)
   assert.equal(full.stats.skippedLinks, 1)
-  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 146)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 146 * 3)
+  assert.equal(db.calls.length, 447) // Three calls remain, but a timeout could need a fourth.
   assert.equal(full.stats.verified, 2)
   assert.equal(full.issues.length, 1)
   assert.match(full.issues[0], /skipped.*450-request limit/)
@@ -1381,8 +1412,10 @@ test('the scan budgets for both retries and skips only excess documentation', as
   // Trade one page for two API calls. Exactly one extra request fits.
   tools[0].links.pop()
   tools[0].repo = tool
+  db.calls.length = 0
   const report = await scan()
   assert.deepEqual(report.issues, [])
+  assert.equal(db.calls.length, 449)
   assert.equal(report.stats.maxRequests, 450)
   assert.equal(report.stats.skippedLinks, 0)
   tools[0].links[0] = link(guides[0])
@@ -1390,7 +1423,8 @@ test('the scan budgets for both retries and skips only excess documentation', as
   const withRetry = await scan()
   assert.equal(withRetry.stats.skippedLinks, 1)
   assert.equal(withRetry.stats.maxRequests, 448)
-  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 145)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 145 * 3 + 1)
+  assert.equal(db.calls.length, 447)
   assert.equal(withRetry.issues.length, 1)
   assert.match(withRetry.issues[0], /skipped.*450-request limit/)
 
@@ -1399,6 +1433,106 @@ test('the scan budgets for both retries and skips only excess documentation', as
   const models = Array.from({ length: 100 }, (_, n) => ({ ...entry, repo: weights + n }))
   await assert.rejects(collect({ ...data, models }, transport({ send: db.send })), /request budget/)
   assert.equal(db.calls.length, 0)
+})
+
+const extraPages = [doc + '/late', guides[0], doc + '/last']
+const pageKey = url => 'page/' + createHash('sha256').update(url).digest('hex')
+
+function overflowScan(db, options = {}) {
+  // One listing and 145 guaranteed docs, then the three extra pages in this order.
+  const urls = Array.from({ length: 143 }, (_, i) => 'https://github.com/example/docs/' + i).concat(extraPages)
+  const tools = Array.from({ length: 10 }, (_, i) => ({
+    id: 'site' + i, repo: null, links: urls.slice(i * 16, (i + 1) * 16).map(link),
+  }))
+  const start = new Date(148 * 140 * 86_400_000).toISOString() // Start of a 148-document rotation.
+  return collect({ ...data, tools }, transport({ send: db.send, token: 'fixture', ...options }), { start })
+}
+
+test('extra pages wait for discovery, use anonymous HEAD and keep failed comparisons for a retry', async () => {
+  const db = fixture()
+  const gate = Promise.withResolvers()
+  const revision = other + '/revision/' + a
+  db.override = url => {
+    if (url === hub + '/' + revision + '?blobs=true') return gate.promise
+    if (url === extraPages[0]) return response(302, { location: card })
+  }
+  const checking = overflowScan(db)
+  await new Promise(setImmediate)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 146)
+  assert.ok(db.calls.every(c => !extraPages.includes(c.url)))
+  gate.resolve(ok(db.sources[revision]))
+  const failed = await checking
+  assert.deepEqual(failed.candidates, [other])
+  assert.equal(failed.stats.verified, 2)
+  assert.equal(failed.stats.skippedLinks, 0)
+  assert.deepEqual(failed.issues, ['site8 link 16 (aider.chat) — Cross-site redirect'])
+  const tail = db.calls.slice(-3)
+  assert.deepEqual(tail.map(c => c.url), extraPages)
+  for (const call of tail) {
+    assert.equal(call.method, 'HEAD')
+    assert.equal(call.headers.Authorization, undefined)
+    assert.equal(call.credentials, 'omit')
+    assert.equal(call.redirect, 'manual')
+  }
+  const key = pageKey(extraPages[0])
+  const prior = { schema: 1, last: { [key]: now }, changes: { [key]: '2026-04-01T00:00:00Z' }, seen: [], pending: [] }
+  const pending = review(prior, failed, true).state
+  assert.equal(failed.watches[key].value, null)
+  assert.equal(pending.last[key], now)
+  assert.equal(pending.changes[key], prior.changes[key])
+  db.override = undefined
+  const retry = await overflowScan(db)
+  assert.deepEqual(retry.issues, [])
+  assert.equal(review(pending, retry, true).state.last[key], '2026-04-01T12:00:00.000Z')
+})
+
+test('a retry on an extra page leaves exactly three calls for the next eligible origin', async () => {
+  const db = fixture()
+  let stalled = false
+  db.override = (url, { method, signal }) => {
+    if (method !== 'HEAD') return
+    if (url === extraPages[0] && !stalled) {
+      stalled = true
+      return delay(500, null, { signal })
+    }
+    if (!url.endsWith('/hop/hop')) return response(302, { location: url + '/hop' })
+  }
+  const report = await overflowScan(db, { timeout: 5 })
+  // The independent vLLM retry would need a fourth request. Ordinary pages used theirs.
+  assert.equal(db.calls.length, scanBudget)
+  assert.equal(report.stats.maxRequests, scanBudget)
+  assert.equal(report.stats.skippedLinks, 1)
+  assert.deepEqual(report.issues, ['site9 link 1 (docs.vllm.ai) — skipped for the 450-request limit'])
+  assert.deepEqual(db.calls.slice(-7).map(c => c.url), [
+    extraPages[0], extraPages[0], extraPages[0] + '/hop', extraPages[0] + '/hop/hop',
+    extraPages[2], extraPages[2] + '/hop', extraPages[2] + '/hop/hop',
+  ])
+  assert.equal(report.watches[pageKey(extraPages[1])].value, null)
+})
+
+test('extra pages respect an earlier host limit and the original deadline, then recover on a fresh scan', async t => {
+  const db = fixture()
+  db.override = url => url === doc && response(429)
+  const limited = await overflowScan(db)
+  assert.equal(limited.stats.skippedLinks, 2)
+  assert.equal(limited.issues.length, 3)
+  assert.equal(limited.issues.filter(s => s.endsWith('Rate limited (skipped)')).length, 2)
+  assert.deepEqual(db.calls.filter(c => extraPages.includes(c.url)).map(c => c.url), [guides[0]])
+  let clock = Date.now()
+  t.mock.method(Date, 'now', () => clock)
+  db.calls.length = 0
+  db.override = url => { if (url.startsWith(hub + '/' + other + '/revision/')) clock += 300_000 }
+  const late = await overflowScan(db)
+  assert.equal(late.stats.skippedLinks, 3)
+  assert.equal(late.issues.length, 3)
+  for (const issue of late.issues) assert.match(issue, /scan deadline/)
+  assert.ok(db.calls.every(c => !extraPages.includes(c.url)))
+  for (const url of extraPages) assert.equal(late.watches[pageKey(url)].value, null)
+  db.override = undefined
+  const fresh = await overflowScan(db)
+  assert.deepEqual(fresh.issues, [])
+  assert.equal(fresh.stats.skippedLinks, 0)
+  assert.deepEqual(db.calls.slice(-3).map(c => c.url), extraPages)
 })
 
 test('a vLLM retry repeats only the current hop and spends its own request without resetting redirects', async () => {
