@@ -30,6 +30,47 @@ async function unavailable(t) {
   return {...ui,poll}
 }
 
+for (const failure of ['timeout','disconnected']) {
+  test('Home holds the last reading and withdraws launch actions on '+failure, async t=>{
+    const {page,action,close,capture} = await open(browser,{data:fixture(),manualClock:true})
+    t.after(close)
+    const stamp = page.locator('#sample')
+    const usage = page.locator('#in-use')
+    const latest = await page.evaluate(()=>{
+      const m = window.data.machine
+      m.at += 2000
+      Object.assign(m.gpus[0],{used:2*1024**3,free:10*1024**3})
+      return new Date(m.at).toISOString()
+    })
+    await page.clock.fastForward(2001)
+    assert.match(await usage.innerText(),/^2\.0 of/)
+    await action('test').focus()
+    const request = failure === 'disconnected' ? await holdNextReply(page,'sample') : null
+    if (!request) await page.evaluate(()=>window.data.machine.unavailable=true)
+    await page.clock.fastForward(2001)
+    if (request) { await request.wait(); await request.fail('Worker unavailable') }
+    await stamp.filter({hasText:'Sensor paused'}).waitFor()
+    assert.equal(await stamp.getAttribute('datetime'),latest)
+    assert.match(await usage.innerText(),/^2\.0 of/)
+    assert.equal(await action('test').count(),0)
+    assert.equal(await action('chat').count(),0)
+    assert.ok(await action('refresh').evaluate(el=>el===document.activeElement))
+    assert.match(await page.locator('#offer-reason').innerText(),/lost.*reading/i)
+    if (!request) await capture('paused-offer')
+    await action('setup').press('Enter')
+    assert.equal(await action('xray').count(),0)
+    await page.keyboard.press('Escape')
+    await page.evaluate(()=>window.data.machine.unavailable=false)
+    await page.clock.fastForward(2001)
+    await stamp.filter({hasText:'Measured at'}).waitFor()
+    assert.equal(await action('test').count(),0)
+    await action('refresh').press('Enter')
+    await action('test').waitFor()
+    assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  })
+}
+
+
 test('Home distinguishes the first failed check from a paused reading',async t=>{
   const {page,action,poll,capture} = await unavailable(t)
   const stamp = page.locator('#sample')

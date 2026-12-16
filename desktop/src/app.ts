@@ -446,6 +446,41 @@ async function monitor() {
   finally { window.setTimeout(monitor, 2000) }
 }
 
+function homeVisible() {
+  return view === 'home' && !document.hidden && !sheet.open && !root.hasAttribute('aria-busy')
+}
+
+async function sampleHome(snapshot: Home) {
+  const reading = await api.sample().catch(() => null)
+  if (home !== snapshot || !homeVisible() || !panel) return
+  const paused = !reading || reading.unavailable
+  const machine = paused ? panel.latest : reading
+  const changed = paused
+    ? !snapshot.setup.blocked && !snapshot.machine.busy && 'sensor'
+    : revisedBlock(snapshot, machine)
+  if (changed) {
+    // Withdraw the exact offer. A recovered reading cannot authorize a new one.
+    const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
+    const focus = focusAfterOffer(fallback)
+    home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
+    show('home', recommendation(home), false, true)
+    panel = instrumentPanel(snapshot.machine)
+    announce.textContent = root.querySelector('.reason')!.textContent
+    if (focus) restoreOfferFocus(focus,fallback)
+  } else if (!paused && snapshot.setup.loadingRam) {
+    // File caching can cross the reserve while the working buffers still fit.
+    const note = root.querySelector<HTMLElement>('#offer-load')
+    const warning = loadWarning(snapshot,machine) ?? ''
+    if (note && note.textContent !== warning) {
+      note.hidden = !warning
+      note.textContent = warning
+      announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
+    }
+  }
+  if (!paused || changed) panel.readings(machine,snapshot.setup)
+  panel.pause(!!paused)
+}
+
 async function sampleCurrentView() {
   if (view === 'unknown') await checkSession()
   if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {
@@ -457,43 +492,7 @@ async function sampleCurrentView() {
       if (current === inspector) current.stale()
     }
   }
-  if (home && view === 'home' && !document.hidden && !sheet.open && !root.hasAttribute('aria-busy')) {
-    const snapshot = home
-    try {
-      const machine = await api.sample()
-      if (view === 'home' && home === snapshot && !root.hasAttribute('aria-busy') && !sheet.open) {
-        if (machine.unavailable) throw new Error('Sensor paused')
-        const changed = revisedBlock(snapshot, machine)
-        if (changed) {
-          // Withdraw an outdated offer without switching to a different file.
-          const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
-          const focus = focusAfterOffer(fallback)
-          home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
-          show('home', recommendation(home), false, true)
-          panel = instrumentPanel(snapshot.machine)
-          announce.textContent = root.querySelector('.reason')!.textContent
-          if (focus) restoreOfferFocus(focus,fallback)
-        } else if (snapshot.setup.loadingRam) {
-          // File caching can cross the reserve while the working buffers still fit.
-          const note = root.querySelector<HTMLElement>('#offer-load')
-          const warning = loadWarning(snapshot,machine) ?? ''
-          if (note && note.textContent !== warning) {
-            note.hidden = !warning
-            note.textContent = warning
-            announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
-          }
-        }
-        panel?.pause(false)
-        panel?.readings(machine,snapshot.setup)
-      }
-    } catch {
-      const stamp = document.querySelector('#sample')
-      if (stamp && view === 'home' && home === snapshot) {
-        stamp.textContent = 'Sensor paused'
-        panel?.pause(true)
-      }
-    }
-  }
+  if (home && homeVisible()) await sampleHome(home)
   // A matching worker reply can arrive before send returns. Whichever sees
   // delivery first owns the reply poll, even if the other call stalls.
   const form = view === 'chat' && root.querySelector<HTMLFormElement>('#compose')

@@ -132,6 +132,8 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'vulkanDriver': return 'Gauge couldn’t find the Vulkan driver library. Check the graphics driver or try your processor. Replies may be slower.'
     case 'cudaDriver': return 'Gauge couldn’t find the NVIDIA driver library. Check the graphics driver or try your processor. Replies may be slower.'
     case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
+    case 'sensor': return 'Gauge lost its reading of this computer. Check again before loading the model.'
+    case 'placement': return 'The available processor or graphics card changed. Check again to see where this model fits.'
     case 'modelCopy': return 'Gauge can’t use the model files in its download folder. Choose a folder with another copy. Gauge will check it before use.'
     case 'runtimeCopy': return 'Gauge can’t use the folder for its local engine. Check the cost of a separate copy. The original stays in place.'
     case 'repairBlocked': return 'Gauge can’t use either engine folder. Check the permissions for the Gauge data folder before trying again.'

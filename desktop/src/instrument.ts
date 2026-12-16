@@ -26,8 +26,11 @@ export function instrumentPanel(origin: Machine) {
   const stamp = document.querySelector<HTMLTimeElement>('#sample')!
   const temp = document.querySelector<HTMLElement>('#degrees')
   let hasReading = false
+  let latest = origin
   return {
+    get latest() { return latest },
     readings(m: Machine, s: Setup) {
+      latest = m
       const gpu = findGpu(m, s, origin)
       const shared = origin.unified || !s.gpu
       const total = m.unavailable ? null : shared ? m.ramTotal : gpu?.total ?? null
@@ -44,7 +47,7 @@ export function instrumentPanel(origin: Machine) {
       meter.update({total, used, sensor: gpu})
     },
     pause(value: boolean) {
-      if (value && !hasReading) stamp.textContent = 'Check failed'
+      if (value) stamp.textContent = hasReading ? 'Sensor paused' : 'Check failed'
       meter.pause(value)
     },
     dispose: () => meter.dispose(),
