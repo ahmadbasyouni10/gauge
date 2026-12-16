@@ -1,6 +1,6 @@
 import { api } from './bridge.js'
 import { beginDaily, changeDaily, markAttempt } from './daily.js'
-import { olderWeek, type Entry, type Index } from './explore-data.js'
+import { checkIndexTask, olderWeek, type Entry, type Index } from './explore-data.js'
 import { indexAdditions, indexDates, indexSheet } from './explore-detail.js'
 import { fileKey } from './matching.js'
 import { number } from './format.js'
@@ -96,11 +96,11 @@ export class IndexCheck {
       if (!req.automatic) markAttempt('index')
       const next = await api.browse(data.choices,id)
       if (!active()) return
-      if (next.choices.level!==data.choices.level) throw 'The index returned a different test. Try again.'
+      checkIndexTask(next,data.choices)
       this.added = additions(this.ready ?? data,next)
       this.finish(receipt(next,req.cancelled),next)
     } catch (error) {
-      if (active()) this.finish(`${error} You can still browse your local copy.`)
+      if (active()) this.finish(`${error instanceof Error ? error.message : error} You can still browse your local copy.`)
     }
   }
 

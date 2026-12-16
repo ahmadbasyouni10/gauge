@@ -4,7 +4,7 @@ import type { ChatLevel, Choices, Level, Machine, Run, Setup, Task } from './typ
 import { findGpu, time } from './format.js'
 import { comparableApps, sameApps } from './matching.js'
 export { appStatus, sameApps } from './matching.js'
-import { changes, isChat, question, sampleWarning, tests } from './prediction.js'
+import { changes, isChat, question, sampleWarning, tests, testTitle } from './prediction.js'
 
 export interface Link { title: string, url: string }
 export interface Family {
@@ -73,6 +73,12 @@ export interface Filters {
   view: Browse
   job: string
   search: string
+}
+
+export function checkIndexTask(index: Index, choices: Choices) {
+  if (index.choices.level!==choices.level) {
+    throw new Error(`The index used a different test. Your selection is ${testTitle(choices.level)}.`)
+  }
 }
 
 export function day(value: string | number): string {

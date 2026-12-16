@@ -775,17 +775,17 @@ test('a retry preserves the requested task and context, while coding restores th
     api.invoke = async(name,args)=>{
       const result = await next(name,args)
       if (name==='browse' && args.choices.level==='math') {
-        if (!reads++) throw 'The local index is unavailable.'
+        if (!reads++) throw new Error('Gauge couldn’t read the saved file list.')
         if (reads===2) result.choices.level = 'tools'
       }
       return result
     }
   })
   await task.selectOption('math')
-  await page.getByText(/local index is unavailable/).waitFor()
+  await page.getByText('Gauge couldn’t read the saved file list.',{exact:true}).waitFor()
   assert(await button('retry').evaluate(el=>el===document.activeElement))
   await button('retry').press('Enter')
-  await page.getByText(/index returned a different test/).waitFor()
+  await page.getByText('The index used a different test. Your selection is Arithmetic.',{exact:true}).waitFor()
   assert.equal(await button('choose').count(),0)
   await capture('explore-task-mismatch-fixture')
   await button('retry').press('Enter')
@@ -1435,9 +1435,11 @@ test('the catalog recovers from a failed local read and navigation wins over a s
     }
   })
   await action('explore').click()
-  await page.getByRole('heading',{name:/Couldn’t read/}).waitFor()
+  await page.getByRole('heading',{name:'Can’t open the model index'}).waitFor()
+  assert.equal(await page.locator('.focus .reason').innerText(),'Gauge needs the saved list to check which files fit on this computer.')
+  assert.equal(await page.getByText('The local index is unavailable.').count(),0)
   await capture('explore-read-error-fixture')
-  await page.getByText('Try again').click()
+  await page.getByRole('button',{name:'Reopen the index'}).press('Space')
   await page.getByText(/Checking which files fit/).waitFor()
   await capture('explore-loading-fixture')
   await action('home').click()

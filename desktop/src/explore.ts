@@ -1,7 +1,7 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
 import { advanceDay, catalogView, entries } from './explore-view.js'
-import { days, eligible, matches, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
+import { checkIndexTask, days, eligible, matches, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, toolSheet } from './explore-detail.js'
 import { IndexCheck } from './index-check.js'
 import { esc, graphicsBlocked } from './format.js'
@@ -111,7 +111,7 @@ export class Explorer {
     try {
       const data = await api.browse(choices)
       if (ticket!==this.serial) return
-      if (data.choices.level!==choices.level) throw 'The index returned a different test. Try again.'
+      checkIndexTask(data,choices)
       this.data = data
       this.pending = undefined
       if (!isChat(choices.level)) this.filters.job = choices.level
@@ -132,8 +132,11 @@ export class Explorer {
       } else if (first && !review) this.index.daily(data)
     } catch (error) {
       if (ticket!==this.serial) return
-      this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>
-        <p class="reason">${esc(error)}</p><button class="secondary" data-index="retry">Try again</button></section>`
+      const detail = error instanceof Error ? error.message : String(error)
+      const reason = /^(?:The )?(?:local )?index (?:is )?unavailable\.?$/i.test(detail)
+        ? 'Gauge needs the saved list to check which files fit on this computer.' : detail
+      this.root.innerHTML = `<section class="focus"><h1 class="stage">Can’t open the model index</h1>
+        <p class="reason">${esc(reason)}</p><button class="secondary" data-index="retry">Reopen the index</button></section>`
       if (!this.sheet.open && !document.activeElement?.closest('header,.skip')) {
         this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
       }
