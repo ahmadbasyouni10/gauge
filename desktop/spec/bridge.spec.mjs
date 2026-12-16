@@ -46,3 +46,19 @@ test('a shared GPU keeps unknown readings, and CPU placement quotes no GPU', asy
   Object.assign(h.setup, { backend: 'cpu', gpu: null, layers: 0 })
   assert.equal((await start(h)).adapter, undefined)
 })
+
+test('every launch carries the exact memory estimates and reserves shown on Home', async () => {
+  const h = fixture()
+  const { ramNeeded, gpuNeeded, reserveRam, reserveGpu } = h.setup
+  for (const job of ['test', 'chat', 'xray']) {
+    for (const loadingRam of [undefined, 6 * 1024 ** 3 + 1]) {
+      h.setup.loadingRam = loadingRam
+      const offer = await start(h, job)
+      assert.equal(offer.ramNeeded, ramNeeded)
+      assert.equal(offer.gpuNeeded, gpuNeeded)
+      assert.equal(offer.reserveRam, reserveRam)
+      assert.equal(offer.reserveGpu, reserveGpu)
+      assert.equal(offer.loadingRam, loadingRam)
+    }
+  }
+})

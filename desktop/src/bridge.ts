@@ -85,6 +85,8 @@ export const api = {
     gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,
     adapter: quotedAdapter(h),
     modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,
+    ramNeeded: h.setup.ramNeeded, gpuNeeded: h.setup.gpuNeeded, loadingRam: h.setup.loadingRam,
+    reserveRam: h.setup.reserveRam, reserveGpu: h.setup.reserveGpu,
     diskNeeded: h.setup.diskNeeded,
     alternateEngine: h.setup.alternateEngine ?? false,
   }}),
