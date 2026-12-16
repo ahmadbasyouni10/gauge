@@ -219,3 +219,11 @@ A file may first appear as a public listing, then as a reviewed choice. Use the 
 A review marks the date Gauge checked the evidence. Show the original model’s release and the publisher’s file change under their own names. In the notes, use a specific constraint someone can act on. State when a context limit in the configuration differs from the publisher’s recommended length. Link the original results. Keep the file’s performance unknown until an actual test.
 
 Use the date button in Explore to report files added to the reviewed index. A check compares precision and ordered file fingerprints across two reviews. Only the index changes. Keep “New” for original releases. Put new choices beside the check result, in simple rows with the model and precision. The same details sheet can take someone back to that update or on to a fresh estimate. Keep the previous dates and choices visible after a failed retry. A public search opened after the check must use the updated index even when the visible list is still held steady.
+
+## Explain a miss
+
+The failed row explains how this answer missed this question. Use the existing 14 px explanation below the name, one or two short sentences. Keep the fixed expected format when it matters. Explain the choice or punctuation only when the entire reply establishes it. A blank, a wrong value and a correctly formatted but wrong response are different. Never infer a reason for an older result. Leave the original detail attached to the original date.
+
+Do not echo generated text. A fixed explanation can identify which book or word position was used. The text of a model reply, its hidden reasoning and tool arguments stay outside test history, tickets and reports.
+
+The reason for changing files comes before the new fit estimate. A measured row gives its denominator and names skipped questions separately. An imported writing sample never implies that this computer ran an answer check. Keep the source check next to its date in Explore. Use the existing 14 px label and 13 px date. A result of that check can occupy the same line until the user opens it. A memory estimate cannot make a separate disk warning disappear.
