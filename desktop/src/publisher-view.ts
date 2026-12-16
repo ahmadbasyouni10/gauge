@@ -1,4 +1,4 @@
-import { esc, fileSize, memorySize, number, time } from './format.js'
+import { esc, fileSize, gib, memorySize, number, time } from './format.js'
 import { days, publisherTime, type Entry, type Index } from './explore-data.js'
 import { sources } from './explore-detail.js'
 import { dailyControl } from './daily.js'
@@ -110,14 +110,16 @@ function knownCopy(data: Index, repo: string, item: FileSet, choice: Choice) {
     }))
 }
 
-// A listing tells us how much space a new copy takes. It cannot tell us
-// which parts the engine will put in memory or on a graphics card.
-function listedFile(data: Index, listing: Listing, item: FileSet, index: number, otherPublisher: boolean) {
-  const {diskAvailable,at,unavailable} = data.machine
-  const short = !unavailable && diskAvailable != null && diskAvailable>=0 && bytes(item)>diskAvailable
-    ? `<p>A new copy would need ${difference(bytes(item)-diskAvailable)} more disk space.
+type FileRow = {file:FileSet, index:number, choice:Choice, known?:Entry, shortfall:number}
+const checkable = (row:FileRow) => !!row.known || row.choice.kind==='additional'
+
+function listedFile(data: Index, listing: Listing, row: FileRow, reviewed:Variant[], allListed:boolean) {
+  const {file:item,index,shortfall} = row
+  const {diskAvailable,at} = data.machine
+  const short = allListed && shortfall && diskAvailable!=null
+    ? `<p>A new copy would need ${difference(shortfall)} more disk space.
        Gauge had ${fileSize(diskAvailable)} free · ${publisherTime(at)}.</p>` : ''
-  if (!otherPublisher || listing.license?.toLowerCase()==='other') return short
+  if (reviewed.length || listing.license?.toLowerCase()==='other') return short
   const alternatives = data.rows.filter(({publisherCheckedAt,setup:{model}})=>
     !publisherCheckedAt && model.repo!==listing.repo && model.source===listing.source &&
     model.architecture===listing.architecture && model.license===listing.license && model.quant===item.quant)
@@ -131,23 +133,25 @@ function listedFile(data: Index, listing: Listing, item: FileSet, index: number,
     <button class="secondary" data-index="from-publisher" data-row="${index}" data-id="${esc(model.id)}">Review ${publisher}’s copy ${icon('next')}</button>`
 }
 
-type FileRow = {file:FileSet, index:number, choice:Choice, known?:Entry}
-
-function fileItem({file:item,index,choice,known}: FileRow, allListed:boolean, sameLabel:boolean, help:string, estimate?:string) {
+function fileItem(row: FileRow, allListed:boolean, sameLabel:boolean, help:string, estimate?:string) {
+  const {file:item,index,choice,known,shortfall} = row
   const label = known ? known.setup.installed ? 'On disk' : known.publisherCheckedAt ? 'Added here' : 'Reviewed · Check fit'
     : choice.kind==='additional' ? 'Check fit' : 'Listed only'
   const failures = [known?.focused, known?.answer].flatMap(trial=>
     trial?.checkLevel && trial.verdict?.reason==='failed' ? [trial] : [])
   const missed = failures[0]?.checks.filter(c=>!c.passed).length
   const caution = failures.length>1 ? ' · Missed checks' : missed ? ' · '+number(missed)+' missed' : ''
-  const note = choice.kind === 'additional'
-    ? 'Gauge knows the layout of this version. Home will estimate the memory it needs before you decide whether to test it.'
+  const note = known?.setup.resumableBytes ? 'Home checks how much of the file Gauge can reuse.'
+    : known?.setup.localCopyBytes ? 'Home checks the space needed for a temporary copy of these files.'
+    : choice.kind === 'additional' ? 'Gauge knows the layout of this version. Home will estimate the memory it needs before you decide whether to test it.'
     : known ? 'The file fingerprints match the reviewed copy.'
     : 'Gauge doesn’t have a verified layout for this file. Its size alone can’t tell you if it fits.'
-  const choose = choice.kind==='additional' || known
+  const choose = checkable(row)
+  const cost = !allListed && shortfall ? `<small>${diskAmount(shortfall)} short</small>`
+    : known?.setup.resumableBytes ? '<small>May reuse data</small>' : choose ? '' : '<small>File size</small>'
   const parts = fileIdentifiers(known?.setup.model.files ?? item.files, !!known)
   return `<details class="publisher-item" name="precision">
-    <summary><span>${esc(item.quant)}<small>${sameLabel?esc(item.files[0]!.source)+' · ':''}${estimate??label}${caution}</small></span><span>${fileSize(bytes(item))}${choose?'':'<small>File size</small>'}</span>${icon('next')}</summary>
+    <summary><span>${esc(item.quant)}<small>${sameLabel?esc(item.files[0]!.source)+' · ':''}${estimate??label}${caution}</small></span><span>${fileSize(bytes(item))}${cost}</span>${icon('next')}</summary>
     ${failures.length ? failures.map(t=>`<p>${esc(testName(t.checkLevel!))} · ${time(t.at)}. ${esc(summary(t))}</p>`).join('') :
       allListed?'':`<p>${note}</p>`}
     ${help}
@@ -271,6 +275,30 @@ function difference(n:number) {
   return n<1024**2 ? number(n)+(n===1?' byte':' bytes') : fileSize(n)
 }
 
+function diskAmount(n:number) {
+  return n===0 || (n>=1024**2 && n<gib) ? number(n/1024**2)+'\u00a0MiB' : difference(n)
+}
+
+// Explore holds a single reading while the publisher's list can change.
+// Compare each whole new copy with that reading, never with the setup quote.
+function copyLimit(ordered:FileRow[], {diskAvailable:free,at}:Index['machine']) {
+  const over = ordered.filter(row=>row.shortfall)
+  if (!over.length || free==null) return
+  const smallest = over.reduce((a,b)=>a.shortfall<=b.shortfall?a:b)
+  const size = fileSize(bytes(smallest.file))
+  const rounded = size===fileSize(free)
+  const all = over.length===ordered.length
+  const quant = esc(smallest.file.quant)
+  const subject = ordered.length===1 ? 'A new copy' : all ? `The smallest new copy (${quant})` : `A new copy of ${quant}`
+  const named = all || over.length===1
+  const reason = named
+    ? `${subject} needs ${size}. The disk was ${diskAmount(smallest.shortfall)} short.`
+    : `${number(over.length)} versions would need more disk space for a new copy.`
+  const rounding = named ? 'The sizes match only after rounding.' : `The size of ${quant} matches the free space only after rounding.`
+  return `<p>${reason}${rounded?' '+rounding:''}</p>
+    <p class="publisher-date">${rounded?fileSize(free):diskAmount(free)} free · ${publisherTime(at)}</p>`
+}
+
 // The full file can be larger than RAM. The OS can still page parts in.
 // Only a storage shortfall rules out keeping a new copy on this drive.
 function listingLimit(ordered:FileRow[], {machine}:Index, hasMemoryCheck:boolean) {
@@ -280,7 +308,7 @@ function listingLimit(ordered:FileRow[], {machine}:Index, hasMemoryCheck:boolean
   const size = ordered.length===1 ? 'A new copy' : 'The smallest listed copy'
   const amount = (n:number)=>`<span class="file-measure">${fileSize(n)}</span>`
   const date = `<p class="publisher-date">Computer checked · ${publisherTime(at)}</p>`
-  if (diskAvailable!=null && diskAvailable>=0 && diskAvailable<required) {
+  if (diskAvailable!=null && ordered[0]!.shortfall) {
     const rounded = fileSize(required)===fileSize(diskAvailable) ? ' The sizes match only after rounding.' : ''
     return `<h3>Short by ${difference(required-diskAvailable)} on disk</h3>
       <p>${size} needs ${amount(required)}. Only ${amount(diskAvailable)} is available.${rounded} Free up space to save it.</p>${date}`
@@ -295,19 +323,24 @@ function listingLimit(ordered:FileRow[], {machine}:Index, hasMemoryCheck:boolean
 
 function files(listing: Listing, report: Publication, data: Index, fromReview:boolean, query: Lookup) {
   const {choices=[]} = report
+  const {diskAvailable,unavailable,at} = data.machine
+  const free = !unavailable && diskAvailable!=null && Number.isSafeInteger(diskAvailable) && diskAvailable>=0 &&
+    at>0 && Number.isFinite(new Date(at).getTime()) ? diskAvailable : null
   const ordered = listing.files.map((file,index)=>{
     const choice = choices[index]??{kind:'listed'} as const
     const known = knownCopy(data,listing.repo,file,choice)
     const order = known ? known.setup.installed ? 0 : 1 : choice.kind==='additional' ? 2 : 3
-    return {file,index,choice,known,order}
+    const reuse = known?.setup.installed || known?.setup.resumableBytes || known?.setup.localCopyBytes
+    const shortfall = free==null || reuse ? 0 : Math.max(0,bytes(file)-free)
+    return {file,index,choice,known,order,shortfall}
   }).sort((a,b)=>a.order-b.order || bytes(a.file)-bytes(b.file))
-  const count = ordered.filter(f=>f.known || f.choice.kind==='additional').length
+  const count = ordered.filter(checkable).length
   const reviewed = data.rows.filter(r=>!r.publisherCheckedAt && r.setup.model.repo===listing.repo).map(r=>r.setup.model)
   const note = revisionNote(listing,reviewed,ordered,fromReview)
   const memory = processorMemory(listing,report,query,data)
   const limit = !count ? listingLimit(ordered,data,!!memory) : undefined
   const detail = !count ? '<p>Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.</p>'
-    : note ? '' : '<p>File sizes show storage needed. Check memory on Home.</p>'
+    : copyLimit(ordered,data.machine) ?? (note ? '' : '<p>Home checks memory and any extra disk space needed.</p>')
   const license = listing.license?.toLowerCase()==='other' ? listing.licenseName ?? 'Custom terms' : listing.license
   const publisher = `<details><summary>Publisher details</summary>
     ${rows([['Updated',publisherTime(listing.updated)],['Original',listing.source??'Unconfirmed'],
@@ -326,7 +359,7 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
     ${limit && !memory ? heading : ''}
     <div class="publisher-files">${ordered.map(row=>fileItem(row,count===0,
       listing.files.some(other=>other!==row.file && other.quant===row.file.quant),
-      row.choice.kind==='listed'?listedFile(data,listing,row.file,row.index,!reviewed.length):'',memory?.label?.(row.file))).join('')}</div>
+      checkable(row)?'':listedFile(data,listing,row,reviewed,!count),memory?.label?.(row.file))).join('')}</div>
     ${memory ? publisher : ''}`
 }
 

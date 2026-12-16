@@ -758,6 +758,7 @@ test('a fitting list with only failed options leads to evidence and cannot sugge
 
 test('a change of open apps withdraws the old speed decision until a fresh quote',async t=>{
   const data = fixture()
+  data.machine.appsKnown = true
   data.machine.apps = ['Browser','Voice']
   data.setup.last = {...checked(),decode:2.9,apps:data.machine.apps,
     verdict:{grade:'cooked',reason:'verySlow',expected:3,passed:3}}

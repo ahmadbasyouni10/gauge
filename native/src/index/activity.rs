@@ -40,12 +40,50 @@ pub struct EarlierWeek {
     pub changes: BTreeMap<String, Change>,
 }
 
+#[derive(Serialize)]
+pub struct Observed {
+    first: String,
+    through: String,
+}
+
+#[derive(Serialize, Default)]
+pub struct Observations {
+    likes: BTreeMap<String, Observed>,
+    stars: BTreeMap<String, Observed>,
+}
+
+impl Observations {
+    fn record(&mut self, entry: &Daily) {
+        for (counts, periods) in [
+            (&entry.likes, &mut self.likes),
+            (&entry.stars, &mut self.stars),
+        ] {
+            for id in counts.keys() {
+                if let Some(period) = periods.get_mut(id) {
+                    period.through.clone_from(&entry.day);
+                } else {
+                    periods.insert(
+                        id.clone(),
+                        Observed {
+                            first: entry.day.clone(),
+                            through: entry.day.clone(),
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Trends {
     pub captures: usize,
+    /// Oldest retained observation. Counts may have gaps or cover only one provider.
+    pub first: Option<String>,
     pub through: Option<String>,
     pub since: Option<String>,
+    pub observed: Observations,
     pub likes: BTreeMap<String, Change>,
     pub stars: BTreeMap<String, Change>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,11 +199,15 @@ impl Activity {
         );
         let mut out = Trends {
             captures: self.days.len(),
+            first: self.days.first().map(|entry| entry.day.clone()),
             ..Default::default()
         };
         let Some(latest) = self.days.last() else {
             return Ok(out);
         };
+        for entry in &self.days {
+            out.observed.record(entry);
+        }
         out.through = Some(latest.day.clone());
         let start = parse_day(&latest.day)? - Duration::days(7);
         if let Some(first) = self.on_day(start) {
@@ -210,13 +252,55 @@ mod tests {
     }
 
     #[test]
+    fn observations_do_not_borrow_days_from_another_project() -> Result<()> {
+        let mut activity = stream(4);
+        activity.days[0].likes.clear();
+        activity.days[3].stars.clear();
+        activity.days[2].stars.insert("C/other".into(), 0);
+        let observed = &read(&activity)?["observed"];
+        assert_eq!(
+            observed["likes"]["A/model"],
+            json!({"first":"2024-02-24","through":"2024-02-26"})
+        );
+        assert_eq!(
+            observed["stars"]["B/tool"],
+            json!({"first":"2024-02-23","through":"2024-02-25"})
+        );
+        assert_eq!(
+            observed["stars"]["C/other"],
+            json!({"first":"2024-02-25","through":"2024-02-25"})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_first_observation_is_not_inferred_from_the_capture_count() -> Result<()> {
+        let mut activity = stream(5);
+        activity.days.drain(1..4);
+        let trends = read(&activity)?;
+        assert_eq!(trends["captures"], 2);
+        assert_eq!(trends["first"], "2024-02-23");
+        assert_eq!(trends["through"], "2024-02-27");
+        assert!(trends["since"].is_null());
+        assert_eq!(trends["likes"], json!({}));
+        assert_eq!(trends["stars"], json!({}));
+        activity.days.remove(0);
+        assert_eq!(read(&activity)?["first"], "2024-02-27");
+        Ok(())
+    }
+
+    #[test]
     fn missing_likes_on_day_nine_keep_the_latest_stars() -> Result<()> {
         let mut activity = stream(9);
         activity.days[8].likes.clear();
         assert_eq!(
             read(&activity)?,
             json!({
-                "captures": 9, "since": "2024-02-24", "through": "2024-03-02",
+                "captures": 9, "first": "2024-02-23", "since": "2024-02-24", "through": "2024-03-02",
+                "observed": {
+                    "likes": {"A/model":{"first":"2024-02-23","through":"2024-03-01"}},
+                    "stars": {"B/tool":{"first":"2024-02-23","through":"2024-03-02"}}
+                },
                 "likes": {}, "stars": {"B/tool": {"from": 12, "to": 19}},
                 "earlierLikes": {"since": "2024-02-23", "through": "2024-03-01",
                     "changes": {"A/model": {"from": 1, "to": 8}}}

@@ -97,6 +97,10 @@ function missingLibrary(name: string, ubuntu: string): string {
   return `Gauge couldn’t find ${name}. On Ubuntu, install ${ubuntu} and check again.`
 }
 
+export function appsBlocked(reason: Setup['blocked']) {
+  return reason === 'apps' || reason === 'appsUnknown' || reason === 'appsRestored'
+}
+
 export function graphicsBlocked(reason: Setup['blocked']) {
   switch (reason) {
     case 'gpuUnknown': case 'cudaDriver': case 'vulkanDriver':
@@ -116,7 +120,7 @@ export function graphicsDetail(issue: string | null | undefined) {
   }
 }
 
-function shortfall(gap: number) {
+export function shortfall(gap: number) {
   if (gap >= gib) return 'about ' + size(gap)
   return gap < 1024**2 ? number(gap) + (gap === 1 ? ' byte' : ' bytes') : 'about ' + number(gap/1024**2) + ' MiB'
 }
@@ -146,6 +150,8 @@ function setupIssue(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'vulkanDriver': return 'Gauge couldn’t find the Vulkan driver library. Check the graphics driver or try your processor. Replies may be slower.'
     case 'cudaDriver': return 'Gauge couldn’t find the NVIDIA driver library. Check the graphics driver or try your processor. Replies may be slower.'
     case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
+    case 'appsUnknown': return 'Gauge couldn’t tell which apps were open. Check again before loading the model.'
+    case 'appsRestored': return 'Gauge can check open apps again. Refresh to see which past tests still match.'
     case 'sensor': return 'Gauge lost its reading of this computer. Check again before loading the model.'
     case 'placement': return 'The available processor or graphics card changed. Check again to see where this model fits.'
     case 'modelCopy': return 'Gauge can’t use the model files in its download folder. Choose a folder with another copy. Gauge will check it before use.'

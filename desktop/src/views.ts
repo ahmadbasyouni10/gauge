@@ -1,6 +1,6 @@
 import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
-import { allowance, blocked, device, esc, fileSize, graphicsBlocked, number, rate, reason, size, testDevice, time, transfer, writing } from './format.js'
+import { allowance, blocked, device, esc, fileSize, findGpu, graphicsBlocked, number, rate, reason, shortfall, size, testDevice, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
@@ -143,22 +143,31 @@ function reviewLink(local: Run, title: string) {
 }
 
 function capacityReason({setup, machine}: Home) {
-  const needed = size(setup.ramNeeded + setup.reserveRam)
+  const budget = setup.ramNeeded + setup.reserveRam
+  const needed = size(budget)
   const total = size(machine.ramTotal)
   const system = machine.platform==='linux' ? 'Linux' : machine.platform==='windows' ? 'Windows' :
     machine.platform==='macos' ? 'macOS' : 'Your system'
-  return needed === total ? `This setup would take up nearly all ${total}, leaving too little for other apps.`
-    : `Allow about ${needed} with room for other apps. ${system} reports ${total} in total.`
+  return needed === total ? `With room for other apps, this setup exceeds the ${total} total by ${shortfall(budget-machine.ramTotal)}.`
+    : `This setup needs about ${needed} with room for other apps. ${system} reports ${total} in total.`
 }
 
 function unavailable(h: Home): string {
   switch (h.setup.blocked) {
     case 'disk': return 'Disk space was low'
     case 'diskUnknown': return 'Free disk space was unknown'
-    case 'gpu': return 'Graphics memory was low'
-    case 'memory': return h.machine.unified ? 'Shared memory was low' : 'System memory was low'
+    case 'gpu': {
+      const total = findGpu(h.machine,h.setup)?.total
+      return total && h.setup.gpuNeeded + h.setup.reserveGpu > total ? 'Exceeds graphics memory' : 'Graphics memory was low'
+    }
+    case 'memory':
+      if (h.machine.ramTotal>0 && h.setup.ramNeeded + h.setup.reserveRam>h.machine.ramTotal)
+        return h.machine.unified ? 'Exceeds shared memory' : 'Exceeds system memory'
+      return h.machine.unified ? 'Shared memory was low' : 'System memory was low'
     case 'memoryUnknown': return 'Free memory was unknown'
     case 'apps': return 'Open apps changed'
+    case 'appsUnknown': return 'App check unavailable'
+    case 'appsRestored': return 'App check restored'
     case 'placement': return 'Hardware changed'
     case 'sensor': return 'Hardware reading lost'
     case 'cpuPackage': case 'runtimeUnavailable': case 'repairBlocked': return 'Engine unavailable'
@@ -281,7 +290,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
     canSwitch ? ['processor','Check processor instead'] :
-    smaller ? ['smaller','Check smaller file'] :
+    smaller ? ['smaller',`Check ${esc(smaller.title===s.model.title ? smaller.quant : smaller.title)}`] :
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     offerAlternatives ? ['reset','Check alternatives'] :
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :

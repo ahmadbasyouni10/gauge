@@ -453,6 +453,84 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
   await close()
 })
 
+test('at 200% zoom each memory reading stays under its own vessel while moving layers',async t=>{
+  const {page,close} = await open(browser,{data:capture(),manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  // The minimum 480 × 540 window has 240 × 270 CSS pixels at double zoom.
+  const readings = page.locator('.breakdown dt:visible, .breakdown dd:visible')
+  for (const [width,height] of [[240,270],[264,270],[288,270],[312,270],[320,540],[390,540]]) {
+    await page.setViewportSize({width,height})
+    await page.locator('[data-mode=preview]').focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    const view = await slider.evaluate(el=>{
+      const style = getComputedStyle(el)
+      const edge = el.getBoundingClientRect().top - parseFloat(style.outlineOffset) - parseFloat(style.outlineWidth)
+      const gap = edge - document.querySelector('.split h2').getBoundingClientRect().bottom
+      const visible = [...document.querySelectorAll('.part figcaption span,.chamber,.ends')].every(item=>{
+        const {top,bottom,height} = item.getBoundingClientRect()
+        return height > 0 && top >= 0 && bottom <= innerHeight
+      })
+      return {focused:el===document.activeElement,visible,gap}
+    })
+    assert(view.focused && view.visible && view.gap >= 8,width+' px '+JSON.stringify(view))
+    let baseline
+    for (const key of ['ArrowLeft','Home','ArrowRight','End']) {
+      await slider.press(key)
+      const layout = await readings.evaluateAll(items=>{
+        const spills = items.filter(item=>{
+          const vessel = item.closest('.part').getBoundingClientRect()
+          const text = document.createRange()
+          text.selectNodeContents(item)
+          const {left,right} = text.getBoundingClientRect()
+          return left < vessel.left || right > vessel.right
+        }).map(item=>item.innerText)
+        const positions = [...items,...document.querySelectorAll('.usable,.available,#layers,#speed,#apply')]
+          .map(el=>[el.getBoundingClientRect().left,el.getBoundingClientRect().top+scrollY])
+        return {spills,positions,count:items.length,width:document.documentElement.scrollWidth}
+      })
+      assert.deepEqual(layout.spills,[],width+' px, '+key)
+      assert.equal(layout.count,14)
+      assert.equal(layout.width,width)
+      baseline ??= layout.positions
+      assert.deepEqual(layout.positions,baseline,width+' px, '+key)
+    }
+  }
+})
+
+test('an unknown speed, a measurement and a warning keep the same reading and review columns',async t=>{
+  const data = capture()
+  const [cpu,next] = data.projection.points
+  data.machine.ramTotal = 192*2**30
+  data.machine.ramAvailable = cpu.ramNeeded+cpu.reserveRam-1023
+  cpu.blocked = 'memory'
+  next.measurement = null
+  const {page,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  const readings = page.locator('.memory-scale > span,.breakdown dd:visible,#layers,.ends output,#speed,#speed-note,#apply')
+  const layout = () => readings.evaluateAll(items=>items.map(el=>{
+    const {left,top,width,height} = el.getBoundingClientRect()
+    return [left,top+scrollY,width,height]
+  }))
+  for (const width of [320,390,480,640,820,981,1220]) {
+    await page.setViewportSize({width,height:640})
+    await page.emulateMedia({forcedColors:width===390 ? 'active' : 'none'})
+    await slider.press('Home')
+    assert.equal(await page.locator('#system .available').innerText(),'1023 bytes over budget')
+    const before = await layout()
+    await slider.press('ArrowRight')
+    assert.equal(await page.locator('#speed').innerText(),'Speed unknown')
+    assert.deepEqual(await layout(),before,'Unknown at '+width+' px')
+    await slider.press('End')
+    assert.match(await page.locator('#speed-note').innerText(),/^Measured/)
+    assert.deepEqual(await layout(),before,'Measured at '+width+' px')
+  }
+})
+
 test('manual placement stays explicit even when it happens to equal Auto',async()=>{
   const {page,close} = await open(browser,{data:capture()})
   const inspect = () => page.locator('button[data-action="machine"]').click()

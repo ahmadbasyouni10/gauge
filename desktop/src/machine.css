@@ -30,6 +30,8 @@
 .stage-plate .assembly[data-shape="card"], .stage-plate .assembly[data-shape="chip"] { max-width: clamp(410px, 72vh, 680px) }
 .stage-plate .assembly[data-shape="dimm"] { max-width: clamp(310px, 54vh, 516px) }
 .memory-scale { font-size: 14px; color: var(--soft); letter-spacing: -.02em; gap: 8px; align-items: baseline }
+/* Fit “190.0 GiB combined” and “1023 bytes over budget” without moving the usable limit. */
+.inspector[data-live="false"] .memory-scale { display: grid; grid-template-columns: minmax(188px,1.5fr) 1fr minmax(156px,1fr) }
 .available, .usable { min-height: 1.5em }
 [data-over="true"] .chamber::after {
   content: ""; position: absolute; bottom: var(--budget-mark); left: 0; width: 92%;
@@ -46,14 +48,14 @@
 .allocation i:last-child { background: color-mix(in srgb, var(--soft) 45%, var(--raised)) }
 .allocation i:nth-child(3) { background: repeating-linear-gradient(125deg, transparent 0 2px, var(--muted) 2px 3px) }
 .breakdown { display: grid; grid-template-columns: repeat(auto-fit,minmax(10ch,1fr)); max-width: 480px; gap: 12px 16px; margin: 12px 0 0; font-size: 13px }
-.breakdown > div { padding: 0; display: grid; gap: 0; border: 0 }
+.breakdown > div { padding: 0; display: grid; justify-content: stretch; gap: 0; border: 0 }
 .breakdown dd { text-align: left; max-width: none; color: var(--soft); white-space: nowrap }
 .explain, .forecast p, .no-split p, .method { font-size: 13px; color: var(--muted) }
 .explain { max-width: none; min-height: 20px }
-.controls { display: grid; grid-template-columns: 1fr minmax(0, 2.6fr) 1fr; gap: 32px; padding-top: 12px; align-items: center }
+.controls { --forecast-min: 11rem; display: grid; grid-template-columns: minmax(var(--forecast-min), 1fr) minmax(0, 2.6fr) 1fr; gap: 32px; padding-top: 12px; align-items: center }
 .split, .no-split { grid-area: 1 / 2; min-width: 0 }
 .forecast { display: contents }
-.forecast > div { grid-area: 1 / 1 }
+.forecast > div { grid-area: 1 / 1; flex: 1 1 var(--forecast-min) }
 .forecast .primary { grid-area: 1 / 3; justify-self: end }
 .split h2, .no-split h2 { font-size: 16px; font-weight: 550; letter-spacing: -.01em }
 .no-split p { margin-top: 8px }
@@ -77,7 +79,7 @@
 .rail input:active::-webkit-slider-thumb { background-color: var(--pressed) }
 .ends { margin-top: 12px }
 .ends, #auto { font-size: 13px; color: var(--soft) }
-.ends output { color: var(--ink); text-align: center }
+.ends output { flex: 1; color: var(--ink); text-align: center }
 .forecast { flex: 1; gap: 16px; flex-wrap: wrap }
 .forecast .primary { flex-shrink: 0 }
 .forecast strong { font-size: 26px; letter-spacing: -.04em; line-height: 1.3; display: block }
@@ -112,16 +114,16 @@
 .signal > div { display: grid; gap: 4px }
 [data-history="true"] .collecting, [data-history="false"] .signal svg { display: none }
 .signal svg { color: var(--accent); height: 56px; width: 100%; border-bottom: 1px solid var(--line) }
-@media (max-width: 1140px) {
-  .inspector[data-live="false"] .memory-scale { display: grid; align-items: start; grid-template-columns: 1fr; gap: 0 }
+@media (width < 1220px) {
+  .inspector[data-live="false"] .memory-scale { align-items: start; grid-template-columns: 1fr; gap: 0 }
   .inspector[data-live="false"] .amount > span { min-width: 0; text-align: left }
+  .forecast strong { font-size: 20px }
 }
 @media (max-width: 980px) {
   .part figcaption { display: grid; gap: 4px }
   .part figcaption strong { text-align: left }
   .controls { gap: 16px }
   .explain { min-height: 40px }
-  .forecast strong { font-size: 20px }
   .forecast .primary { padding-inline: 16px }
 }
 @media (max-width: 800px) {
@@ -156,10 +158,61 @@
   .breakdown { grid-template-columns: 1fr; gap: 4px; font-size: 12px }
   .breakdown > div { display: flex; gap: 4px; justify-content: space-between }
   .breakdown dt { min-width: 0 }
-  .breakdown dd { flex-shrink: 0 }
+  .breakdown dd { flex: 1 0 auto; text-align: right }
   .inspector[data-live="false"] .available { min-height: 3em }
   .telemetry { gap: 20px }
   .telemetry strong { font-size: 20px }
   .ends { font-size: 12px }
   .forecast .primary { flex-grow: 1 }
+}
+@media (width < 320px) {
+  .twin .breakdown { gap: 8px }
+  .twin .breakdown > div { display: block }
+  .twin .breakdown dd { text-align: left }
+  .inspector[data-live="false"] .twin .amount, .ends { min-height: 2lh }
+}
+@supports (grid-template-rows: subgrid) {
+  @media (max-width: 800px) {
+    /* Share two rows across both figures. Keep the slider next to the liquid
+       and the forecast after the totals, before the detailed breakdown. */
+    .inspector:has(.twin + .controls #layers) {
+      display: grid; grid-template-columns: minmax(0,1fr);
+      .twin { grid-area: 3 / 1 / span 8; grid-template-rows: subgrid }
+      .twin .part { grid-row: 1 / -1 }
+      .memory-scale { grid-row: 4 }
+      .allocation { grid-row: 5 }
+      .breakdown { grid-row: 7 }
+      .explain { grid-row: 8 }
+      .controls { display: contents }
+      .split { grid-area: 5 / 1; padding-bottom: 16px }
+      .split h2 { line-height: 20px }
+      .forecast { grid-area: 8 / 1; margin-block: 8px }
+      #layers {
+        --plate: min(32vw,208px);
+        scroll-margin-block: calc(var(--plate) + 120px) min(208px, 100vh - var(--plate) - 184px)
+      }
+      @media (width < 264px) {
+        --rail-space: 12px;
+        .rail { margin-top: var(--rail-space) }
+        #layers { --plate: calc(32vw + 28px) }
+      }
+      @media (max-height: 420px) {
+        .part figcaption { align-self: stretch; align-content: end; gap: 12px }
+        .part figcaption span { order: 1; font-size: 12px; min-height: 2lh; display: grid; align-content: center }
+        .stage-plate { --limit: calc(50vh - 56px - var(--rail-space,0px)); height: min(32vw, var(--limit)) }
+        .stage-plate .assembly { max-width: calc(1.4 * var(--limit)) }
+        #auto { scroll-margin-top: 16px }
+        #layers { scroll-margin-block: calc(50vh + 20px) calc(50vh - 88px) }
+      }
+    }
+  }
+}
+@media (forced-colors: active) {
+  .marks, .allocation, [data-over="true"] .chamber::after {
+    forced-color-adjust: none;
+    --ink: CanvasText; --soft: CanvasText; --raised: Canvas; --muted: GrayText; --accent: Highlight; --fault: CanvasText;
+  }
+  .allocation { outline: 1px solid CanvasText }
+  .rail input::-webkit-slider-runnable-track { forced-color-adjust: none; background: CanvasText }
+  .rail input::-webkit-slider-thumb { forced-color-adjust: none; background: Highlight; border-color: Canvas; box-shadow: none }
 }

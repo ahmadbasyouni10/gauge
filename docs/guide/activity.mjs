@@ -52,7 +52,7 @@ export function activityPath(excerpt) {
       note:'On the command line, gauge compare-apps ID reads the two records without starting a test. Use gauge history to find the ID.',
       why:'Gauge rechecks the memory capacity, hardware, driver and recording before showing a repeat and again before spending any bytes. A saved test cannot authorize a transfer. A missing baseline cannot be silently replaced by a closer result.',
       deeper:{label:'Follow the baseline into the next launch',sections:[
-        {text:'A new model folder changes the download cost. Gauge checks whether it can still repeat the same test before making another offer.',snippet:excerpt('desktop/src/app.ts','const repeat = expected?.repeat?', 'if (restoreSetup) sheet.close()')},
+        {text:'A folder scan can finish after the person changes a setting. Gauge waits for that scan and asks for the current price again. Only a matching test level keeps the earlier baseline.',snippet:excerpt('desktop/src/app.ts','const repeat = expected?.repeat?', 'await repeatQuote(choices,repeat)')},
         {text:'The repeat uses the earlier test ID. Only a test sends it to the worker. Changing the task starts a separate comparison.',snippet:excerpt('desktop/src/bridge.ts','start: (h: Home, job: Job)',9)},
         {text:'Recheck the saved result under the inference lock. The new run records the ID so that reopening it preserves the comparison.',snippet:excerpt('native/src/session.rs','if let Some(id) = offer.repeat_of',13)}
       ]}

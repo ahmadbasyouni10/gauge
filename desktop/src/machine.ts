@@ -228,7 +228,7 @@ export class Inspector {
         // Processor only is a device choice. A GPU layer count belongs to one file.
         const layers = manual && (this.current === 0 || id === h.setup.model.id) ? this.current : null
         const inputs = {...h.choices, selected:id, layers}
-        const next = await (this.profile ? api.simulate(this.profile,inputs) : api.home(inputs))
+        const next = await (this.profile ? api.simulate(this.profile,inputs) : api.review(inputs,h))
         if (turn !== this.request) return
         if (!matchesPreview(h,id,next.setup.model)) {
           fileChanged = true

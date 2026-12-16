@@ -84,6 +84,8 @@ function syncReviewActions() {
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
+  const headerFocus = view === 'loading' && top.contains(document.activeElement) && focusAfterOffer('')
+  const skipping = document.activeElement?.matches('.skip')
   window.clearTimeout(clearConversation)
   explorer?.dispose()
   explorer = undefined
@@ -106,7 +108,8 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   root.innerHTML = content
   root.removeAttribute('aria-busy')
   tools()
-  if (focus) root.focus({preventScroll: true})
+  if (headerFocus) restoreOfferFocus(headerFocus,'')
+  else if (focus && !skipping) root.focus({preventScroll: true})
   if (!preserveScroll) window.scrollTo({top: 0})
 }
 
@@ -127,9 +130,14 @@ function fail(error: unknown, retry = false) {
   show('message', notice(title, message, retry ? 'retry' : 'home', retry && !!choices.selected))
 }
 
+function acceptQuote(h:Home) {
+  if (choices.repairEngine && !h.choices.repairEngine) choices.repairEngine = false
+  home = h
+}
+
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   if (sheet.open) sheet.close()
-  home = h
+  acceptQuote(h)
   // A repeat can come from an older history page, outside the Home response.
   selectedFile = h.choices.selected ? {...fileKey(h.setup.model),repeat} : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
@@ -156,6 +164,7 @@ function announceOffer(h: Home) {
 // Quoting replaces Home and its header. Respect a Tab press made while Rust was reading the machine.
 function focusAfterOffer(fallback: string): string {
   const el = document.activeElement
+  if (el === root || el?.matches('.skip')) return ''
   if (!(el instanceof HTMLElement) || !(root.contains(el) || top.contains(el))) return fallback
   if (el.id === 'task') return '#task'
   if (!el.dataset.action || el.matches(':disabled')) return fallback
@@ -179,7 +188,7 @@ function fileChanged() {
   show('message', notice('File changed','The catalog no longer has the same file. Choose again before testing.'))
 }
 
-function pendingChoice() {
+function pendingChoice(checkingFolder = false) {
   const label = root.querySelector<HTMLElement>('.decision .kicker')
   if (!home || !label) return
   const previous = home.choices
@@ -187,7 +196,7 @@ function pendingChoice() {
   const what = choices.level !== previous.level ? testName(choices.level)
     : updated ? choices.priority + ' mode'
     : choices.reserve !== previous.reserve ? 'memory for other apps' : 'this setup'
-  label.textContent = `Checking ${what}…`
+  label.textContent = checkingFolder ? 'Checking the model folder…' : `Checking ${what}…`
   announce.textContent = label.textContent
   for (const el of root.querySelectorAll('[data-action="priority"]')) {
     el.setAttribute('aria-pressed', String(el.getAttribute('data-value') === choices.priority))
@@ -239,18 +248,34 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
   selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
   const expected = selectedFile
   const repeat = expected?.repeat?.checkLevel === choices.level ? expected.repeat : undefined
-  const origin = document.activeElement
   if (view !== 'home' && view !== 'loading') {
     show('loading', expected?.localOnly
       ? '<p class="focus" role="status">Checking the saved copy…</p>'
       : '<p class="waiting" role="status">Checking this setup…</p>')
   }
+  const origin = document.activeElement
   pauseOffer()
-  if (view === 'home') pendingChoice()
+  const scans = api.pendingModelScans()
+  if (view === 'home') pendingChoice(!!scans)
   if (!folder && sheet.open) sheet.close()
+  // A folder scan can outlast its sheet, a preference change or even a trip
+  // through Explore. Only a quote requested after the scan can enable a test.
+  if (scans) void scans.then(()=>{
+    if (epoch === turn) void refresh(focusAfterOffer(restoreFocus ?? '') || undefined, expected)
+  })
   try {
-    const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)
+    const h = repeat ? await repeatQuote(choices,repeat) : await api.review(choices,home)
     if (epoch !== turn) return
+    if (scans) {
+      // Show a provisional Auto choice on the way back from Explore. Leave
+      // a specific file alone until the new location has been checked.
+      if (view === 'loading' && !choices.selected && !('issue' in h)) {
+        showOffer(h,true,false)
+        pauseOffer()
+        pendingChoice(true)
+      }
+      return
+    }
     const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup()
     if (restoreSetup) sheet.close()
     if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,'retry',true))
@@ -305,7 +330,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
       restoreSetup(h)
     }
   } catch (e) {
-    if (turn === epoch) {
+    if (turn === epoch && !scans) {
       if (folder && sheet.open && sheet.contains(folder.button)) sheet.close()
       fail(e, true)
     }
@@ -351,7 +376,7 @@ function motionPanel() {
     const turn = ++epoch
     try {
       const spec = {...home.choices, selected:home.setup.model.id, layers:null}
-      const data = profile ? await api.simulate(profile,spec) : await api.home({...home.choices,selected:spec.selected})
+      const data = profile ? await api.simulate(profile,spec) : await api.review({...home.choices,selected:spec.selected},home)
       if (turn !== epoch || owner !== tuner || inspector !== current) return
       if (!profile && !matchesFile(fileKey(home.setup.model),data.setup.model)) return fileChanged()
       inspect(data, profile === 'hot' || current.live, '', profile)
@@ -387,7 +412,7 @@ async function openInspector(h: Home) {
   try {
     // Home samples the driver without recalculating all possible placements.
     // Take a fresh, fixed baseline for the file the person chose to inspect.
-    const quote = await api.home({...h.choices, selected:h.setup.model.id})
+    const quote = await api.review({...h.choices, selected:h.setup.model.id},h)
     if (turn !== epoch) return
     if (!matchesFile(fileKey(h.setup.model),quote.setup.model)) return fileChanged()
     inspect(quote)
@@ -405,6 +430,7 @@ function inspect(h: Home, live = false, focus = '', profile = '') {
     if (profile) return
     choices.selected = h.setup.model.id
     choices.layers = n
+    if (!h.choices.repairEngine) choices.repairEngine = false
     void refresh(undefined,fileKey(h.setup.model))
   },settings,profile)
   if (profile) tools()
@@ -1106,7 +1132,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     const read = added ? ++folderRead : folderRead
     const offer = home
     const reading = panel?.latest
-    const quote = added ? api.home(choices).catch(()=>null) : undefined
+    const quote = added ? api.review(choices,home).catch(()=>null) : undefined
     const trigger = sheet.open && sheet.contains(button) ? await saved.open(feedback) : null
     if (!quote) return
     const updated = await quote
@@ -1130,7 +1156,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       if (sheet.open && (!trigger || !sheet.contains(trigger))) return
       if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
       const focus = root.contains(document.activeElement) && focusAfterOffer('')
-      home = updated
+      acceptQuote(updated)
       panel?.dispose()
       root.innerHTML = recommendation(home)
       panel = instrumentPanel(home.machine)
@@ -1161,9 +1187,9 @@ async function openCoding() {
   const turn = ++epoch
   show('loading','<p class="waiting" role="status">Checking the measured setup…</p>')
   try {
-    const h = await api.home(choices)
+    const h = await api.review(choices,home)
     if (turn !== epoch) return
-    home = h
+    acceptQuote(h)
     if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
     show('coding',coding(h.coding,h.machine))
   } catch (e) {

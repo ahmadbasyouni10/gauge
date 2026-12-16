@@ -13,8 +13,7 @@ const project = sample.files.data.value.repo
 const tiny = sample.tiny.data.value.repo
 const id = sample.tiny.choices[1].id
 
-async function visit(t, options={}) {
-  const index=indexFixture()
+async function visit(t, options={}, index=indexFixture()) {
   if ('free' in options) index.machine.diskAvailable=options.free
   if(options.disk) for(const {setup} of index.rows) {
     setup.installed=setup.model.id===options.disk
@@ -36,7 +35,7 @@ async function visit(t, options={}) {
     }
     index.rows.push(row)
   }
-  const app = await open(browser,{index})
+  const app = await open(browser,{index,data:{...fixture(),machine:index.machine}})
   t.after(app.close)
   const {page,action}=app
   await page.evaluate(({sample,options,estimate})=>{
@@ -87,7 +86,7 @@ async function visit(t, options={}) {
         const {model}=window.index.rows.find(r=>r.setup.model.id==='q4-35').setup
         Object.assign(result.data.value,{
           unmatchedSplits:2,unmatchedQuants:['IQ3_XXS','Q3_K'],
-          files:[{quant:model.quant,files:structuredClone(model.files)}],
+          files:[{quant:model.quant,files:model.files.map(f=>({...f,name:f.source.split('/').at(-1)}))}],
         })
         result.choices=[{kind:'indexed',id:model.id}]
       }
@@ -183,35 +182,152 @@ test('listed copies only rule out disk space for a whole new copy and never inhe
   assert.doesNotMatch(render(),/from-publisher/)
 })
 
+test('Other sizes compares the smallest new copy across review groups and keeps Home available',async t=>{
+  const index=indexFixture()
+  index.machine.diskAvailable=128*1024**2
+  index.machine.at=Date.parse('2026-12-16T11:12:13Z')
+  for(const {setup} of index.rows) if(!setup.blocked && setup.diskNeeded>index.machine.diskAvailable) setup.blocked='disk'
+  const {page,dialog,online,capture}=await visit(t,{saved:true,headChanged:true},index)
+  await page.locator('[data-index=model][data-id=q35-08]').press('Enter')
+  assert.match(await dialog.innerText(),/443\.8 MiB short/)
+  await dialog.locator('[data-index=sizes]').press('Enter')
+  const rows=dialog.locator('.publisher-item > summary')
+  await rows.first().waitFor()
+  const check=async()=>{
+    assert.match(await dialog.innerText(),/smallest new copy \(Q4_K_S\) needs 0\.47\sGiB.*356\.6\sMiB short.*128\sMiB free · 16 Dec 2026/s)
+    assert.match(await rows.first().innerText(),/Q4_K_M.*379\.8\sMiB short/s)
+    assert.equal(await rows.filter({hasText:'short'}).count(),4)
+    assert.equal(await dialog.locator('.primary:visible').count(),0)
+  }
+  await check()
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),3)
+  assert.deepEqual(await online(),[])
+  await capture('publisher-smallest-copy')
+  await dialog.locator('[data-publish=latest]').press('Enter')
+  await dialog.getByText(/This revision differs/).waitFor()
+  await check()
+  assert.match(await rows.nth(1).innerText(),/Q4_K_S.*Listed only.*356\.6\sMiB short/s)
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),1)
+  await dialog.locator('[data-publish=back]').press('Enter')
+  await page.setViewportSize({width:320,height:640})
+  await dialog.locator('.publisher-results h3').first().evaluate(el=>el.scrollIntoView({block:'start'}))
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-smallest-copy-320')
+  await rows.first().press('Enter')
+  const select=dialog.locator('.publisher-item[open] [data-publish=choose]')
+  await select.focus()
+  assert(await select.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight))
+  await capture('publisher-smallest-review-320')
+  await select.press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.match(await page.locator('.decision').innerText(),/Qwen3\.5 0\.8B.*443\.8 MiB short/s)
+  assert.deepEqual(await online(),[{kind:'files',repo:tiny}])
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
+test('one oversized version leaves a matching copy on disk and the cheaper options alone',async t=>{
+  const free=sample.files.data.value.files.find(f=>f.quant==='Q8_0').files[0].bytes-1
+  const {page,dialog,input,find,capture}=await visit(t,{free,light:true})
+  await page.setViewportSize({width:320,height:640})
+  await find.press('Enter')
+  await input.fill(project)
+  await input.press('Enter')
+  await dialog.locator('.publisher-files').waitFor()
+  const rows=dialog.locator('.publisher-item > summary')
+  assert.match(await dialog.innerText(),/new copy of Q8_0.*1 byte short.*match only after rounding/s)
+  assert.match(await rows.first().innerText(),/Q4_K_M.*On disk/s)
+  assert.equal(await rows.filter({hasText:'short'}).count(),1)
+  assert.match(await rows.filter({hasText:'Q8_0'}).innerText(),/1 byte short/)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await dialog.locator('.publisher-results h3').first().evaluate(el=>el.scrollIntoView({block:'start'}))
+  await capture('publisher-mixed-copy-320')
+})
+
+test('a local version larger than the free space does not count toward the shortage',()=>{
+  const index=indexFixture()
+  index.machine.diskAvailable=128*1024**2
+  const render=()=>results(sample.files,index,{kind:'files',repo:project})
+  const html=render()
+  assert.match(html,/3 versions would need more disk space for a new copy/)
+  assert.doesNotMatch(html,/smallest new copy/)
+  assert.doesNotMatch(html.split('On disk')[1].split('</summary>')[0],/ short/)
+  const first=sample.files.data.value.files.find(f=>f.quant==='Q4_K_S')
+  index.machine.diskAvailable=first.files[0].bytes
+  assert.match(render(),/2 versions would need more disk space/)
+  index.machine.at=NaN
+  assert.doesNotMatch(render(),/new copy| free ·| short/)
+})
+
+test('a split compares one full set, without adding the engine or pricing a local or resumed copy',()=>{
+  const index=indexFixture()
+  const {setup}=index.rows.find(r=>r.setup.model.id==='q4-35')
+  const {model}=setup
+  const report=structuredClone(sample.split)
+  report.data.value.files=[{files:model.files,quant:model.quant}]
+  report.choices=[{kind:'indexed',id:model.id}]
+  const render=()=>results(report,index,{kind:'files',repo:model.repo})
+  const bytes=model.files.reduce((n,f)=>n+f.bytes,0)
+  setup.runtimeBytes=1024**3
+  setup.diskNeeded+=setup.runtimeBytes
+  for(const diskAvailable of [null,bytes,bytes+1,-1,NaN]) {
+    index.machine.diskAvailable=diskAvailable
+    assert.doesNotMatch(render(),/new copy| free ·| short/)
+  }
+  index.machine.diskAvailable=bytes-1
+  assert.match(render(),/A new copy needs .*1 byte short.*match only after rounding/)
+  assert.match(render(),/2 files and SHA-256/)
+  index.machine.unavailable=true
+  assert.doesNotMatch(render(),/new copy| free ·| short/)
+  Object.assign(index.machine,{unavailable:false,diskAvailable:0})
+  assert.match(render(),/0\sMiB free ·/)
+  setup.resumableBytes=model.files[0].bytes
+  assert.match(render(),/May reuse data/)
+  assert.doesNotMatch(render(),/new copy| free ·| short/)
+  Object.assign(setup,{installed:true,modelBytes:0,resumableBytes:0,localCopyBytes:bytes})
+  assert.match(render(),/On disk.*temporary copy/s)
+  assert.doesNotMatch(render(),/new copy| free ·| short/)
+  assert.match(render(),/Check fit on Home/)
+})
+
+async function checkSplitIdentifiers(summary,[first,second]) {
+  await summary.press('Enter')
+  const parts=summary.locator('..').locator(':scope > p')
+  const size=f=>f.bytes.toLocaleString('en-US')+' bytes · SHA-256'
+  assert.deepEqual(await parts.allInnerTexts(),[
+    ['Part 1 on Hugging Face',first.source,size(first),first.sha256].join('\n'),
+    ['Part 2 on Hugging Face',second.source,'Part 2 when loaded',second.name,size(second),second.sha256].join('\n'),
+  ])
+  const selected=await parts.locator('.hash').evaluateAll(names=>names.map(name=>{
+    const selection=getSelection()
+    selection.selectAllChildren(name)
+    const text=selection.toString()
+    selection.removeAllRanges()
+    return text
+  }))
+  assert.deepEqual(selected,[first.source,first.sha256,second.source,second.name,second.sha256])
+  assert(await summary.evaluate(el=>{
+    const sheet=el.closest('dialog')
+    return sheet.scrollWidth<=sheet.clientWidth
+  }))
+}
+
 test('the real split file pairs its loader name with its publisher path in every disclosure',async t=>{
   const index=indexFixture()
   const setup=index.rows.find(r=>r.setup.model.id==='q4-35').setup
   const {model}=setup
-  const part=model.files[1]
-  const report=structuredClone(sample.split)
-  report.data.value.files=[{files:model.files.map(f=>({...f,name:f.source.split('/').at(-1)})),quant:model.quant}]
-  report.choices=[{kind:'indexed',id:model.id}]
-  function check(text){
-    assert(text.includes('Publisher · '+part.source))
-    assert(text.includes('Loader · '+part.name))
-    assert(text.includes(part.sha256))
-  }
-  check(results(report,index,{kind:'files',repo:model.repo}))
+  assert.equal(model.files[0].source,model.files[0].name)
+  assert.equal(model.files[1].source,'ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf')
+  assert.equal(model.files[1].name,'Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf')
   const app=await open(browser,{index,data:{...fixture(),setup}})
   t.after(app.close)
   const {page,action}=app
   await page.setViewportSize({width:320,height:640})
   await action('setup').click()
-  await page.getByText('File identifiers').click()
-  const sheet=page.getByRole('dialog')
-  check(await sheet.innerText())
-  assert(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await checkSplitIdentifiers(page.getByText('File identifiers'),model.files)
   await page.keyboard.press('Escape')
   await action('explore').click()
   await page.locator('[data-index=model][data-id=q4-35]').click()
-  await page.getByText('File names and SHA-256').click()
-  check(await sheet.innerText())
-  assert(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await checkSplitIdentifiers(page.getByText('File names and SHA-256'),model.files)
 })
 
 test('a publisher release near UTC midnight uses the same clock as the local check',async t=>{
@@ -1291,6 +1407,11 @@ test('a reviewed split still needs both exact parts when the live revision is di
   assert.equal(await dialog.locator('[data-publish=choose]').count(),1)
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
   await capture('publisher-shared-fixture')
+  await dialog.locator('.publisher-item > summary').press('Enter')
+  const parts=dialog.getByText('2 files and SHA-256',{exact:true})
+  await checkSplitIdentifiers(parts,catalog.models.find(m=>m.id==='q4-35').files)
+  await parts.evaluate(el=>el.scrollIntoView({block:'start'}))
+  await capture('publisher-shared-identifiers-320')
   const pin=dialog.locator('[data-publish=pinned]')
   await pin.press('Enter')
   await dialog.getByText(/Reviewed version/).waitFor()
@@ -1311,7 +1432,10 @@ test('a changed second path cannot inherit a review from the first file',async()
     report.choices=[{kind:'indexed',id:model.id}]
     const html=results(report,data,{kind:'files',repo:model.repo})
     assert.match(html,/No exact match/)
-    assert.doesNotMatch(html,/still match|Check fit on Home/)
+    assert.doesNotMatch(html,/still match|Check fit on Home|when loaded/)
+    assert(!html.includes(model.files[1].name))
+    assert(html.includes(parts[1].source))
+    assert(html.includes(parts[1].sha256))
   }
 })
 

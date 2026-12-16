@@ -38,6 +38,7 @@ export interface Entry {
 }
 interface Change { from: number, to: number }
 interface Week { since: string, through: string, changes: Record<string,Change> }
+interface Observed { first: string, through: string }
 export interface Index {
   machine: Machine
   choices: Choices
@@ -45,7 +46,8 @@ export interface Index {
   catalogDate: string
   families: { asOf: string, families: Family[] }
   directory: { asOf: string, tools: Tool[] }
-  trends: { captures: number, through: string | null, since: string | null,
+  trends: { captures: number, first?: string | null, through: string | null, since: string | null,
+    observed?: Record<'likes'|'stars', Record<string,Observed>>,
     likes: Record<string, Change>, stars: Record<string, Change>,
     earlierLikes?: Week, earlierStars?: Week }
   rows: Entry[]
@@ -130,6 +132,22 @@ export function olderWeek(through: string | null) {
 function utcDate(value: string | null): value is string {
   return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && age(value)>=0 &&
     new Date(value).toISOString().slice(0,10)===value
+}
+
+// A day with just one provider, or just one tool, says nothing about the
+// first or last counts available for another section.
+export function observedPeriod(trends: Index['trends'], metric: 'likes'|'stars', ids: (string|null)[]) {
+  const periods = trends.observed?.[metric]
+  if (!periods) return {first:trends.captures===1 ? trends.through : trends.first, through:trends.through}
+  let first: string | null = null
+  let through: string | null = null
+  for (const id of ids) {
+    const period = id && Object.hasOwn(periods,id) && periods[id]
+    if (!period) continue
+    if (!first || period.first<first) first = period.first
+    if (!through || period.through>through) through = period.through
+  }
+  return {first,through}
 }
 
 // The two providers can be missing on different days. Use one window per
@@ -295,19 +313,23 @@ export function eligible(index: Index, row: Entry, job: string, top: boolean) {
 function fileTerm(search: string) {
   const text = search.trim().toLowerCase().replace(/^(["'])(.*)\1$/, '$2')
   const path = text.includes('\\') || /^(?:[a-z]:\/|file:|[~.]?\/|\.\.\/)/.test(text)
-  return {path, name:path ? text.split(/[\\/]/).at(-1) ?? '' : text}
+  const name = path ? text.split(/[\\/]/).at(-1) ?? '' : text
+  const digest = /^(?:sha256[-:])?([a-f0-9]{64})$/.exec(name)?.[1]
+  return {path,name,digest}
 }
 
 export function localQuery(search: string) {
-  const {name,path} = fileTerm(search)
-  return path || name.endsWith('.gguf') || /^[a-f0-9]{64}$/.test(name)
+  const {name,path,digest} = fileTerm(search)
+  // Even a partial blob name or a missing closing quote must stay local.
+  return path || name.endsWith('.gguf') || !!digest || /(?:^|[\s/'"])sha256[-:]/.test(name)
 }
 
-function matchesName(model: Setup['model'], search: string, name: string) {
+function matchesName(model: Setup['model'], search: string, {name,digest}: ReturnType<typeof fileTerm>) {
+  if (digest) return model.files.some(part => part.sha256 === digest)
   if (contains([model.title,model.source,model.repo,model.quant,model.architecture],search)) return true
   // Only match full part names or their stems. Searching Q8_0 must not label
   // an IQ3 model as Q8 just because its companion table uses that precision.
-  return !!name && model.files.some(part => part.sha256 === name ||
+  return !!name && model.files.some(part =>
     [part.name,part.source,part.source.split('/').at(-1)!].some(file =>
       file.toLowerCase() === name || file.toLowerCase() === name+'.gguf'))
 }
@@ -321,10 +343,10 @@ export function list(index: Index, filters: Filters) {
   const rowDate = (r: Entry) => Date.parse(releases.get(source(r)) || '')
   const increase = (r: Entry) => trend(gains?.[source(r)])
   const {from,through} = releaseWindow(index)
-  const {name} = fileTerm(search)
+  const term = fileTerm(search)
   const rows = index.rows.filter(r => {
     const m = r.setup.model
-    if (!matchesName(m,search,name)) return false
+    if (!matchesName(m,search,term)) return false
     switch (view) {
       case 'all': return true
       case 'new': return rowDate(r) >= from && rowDate(r) <= through

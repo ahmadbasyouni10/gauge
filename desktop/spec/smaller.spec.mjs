@@ -28,7 +28,7 @@ async function capacity(t, layers = null, change = ()=>{}) {
     }
     await page.evaluate(next=>{window.index.rows.find(r=>r.setup.model.id===next.model.id).setup=next},next)
   }
-  change(h)
+  change(h,index)
   const gate = await holdNextReply(page,'home')
   await action('reserve').press('Space')
   await gate.wait()
@@ -43,6 +43,9 @@ for (const layers of [null,0,12]) {
     const {page,action,capture,h,next} = await capacity(t,layers)
     const offer = page.locator('.decision')
     assert.equal(await offer.locator('h1').innerText(),h.setup.model.title)
+    assert.match(await offer.locator('.kicker').textContent(),/Exceeds system memory/)
+    assert.match(await offer.locator('#offer-reason').innerText(),/^This setup needs about /)
+    assert.equal(await action('smaller').innerText(),'Check '+next.model.title)
     assert.match(await offer.locator('#offer-reason').innerText(),/Windows reports 24\.0\sGiB in total\.\s+Qwen3\.5 4B \(Q4_K_M\) should fit/)
     assert.equal(await action('test').count(),0)
     if (layers == null) await capture('smaller-file-fixture')
@@ -66,6 +69,23 @@ for (const layers of [null,0,12]) {
     if (layers===0) await capture('smaller-price-320')
   })
 }
+
+test('a one-byte shortage across the whole shared pool is visible even when GiB values round to the same number',async t=>{
+  const {page,action,capture} = await capacity(t,0,(h,index)=>{
+    Object.assign(h.machine,{unified:true,platform:'macos',cpu:'Apple M2',ramTotal:8*gib,ramAvailable:6*gib,gpus:[]})
+    const original = index.rows.find(row=>row.setup.model.id==='q35-4-q8_0').setup
+    h.choices.selected=original.model.id
+    h.setup={...original,backend:'cpu',gpu:null,layers:0,gpuNeeded:0,blocked:'memory',
+      ramNeeded:h.machine.ramTotal-original.reserveRam+1}
+  })
+  await page.setViewportSize({width:320,height:680})
+  assert.match(await page.locator('.decision .kicker').textContent(),/Exceeds shared memory/)
+  assert.match(await page.locator('#offer-reason').innerText(),/exceeds the 8\.0\sGiB total by 1 byte\./)
+  assert.equal(await action('smaller').innerText(),'Check Q4_K_M')
+  assert.equal(await action('test').count(),0)
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await capture('smaller-shared-byte-320-fixture')
+})
 
 for (const gesture of ['double click','two separate clicks']) {
   test('A smaller suggestion never authorizes a download · '+gesture,async t=>{

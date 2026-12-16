@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { checked, fixture, holdNextReply, open } from './browser.mjs'
@@ -109,6 +110,44 @@ test('during a preference check only usable controls take focus, even after a th
   await action('open-apps').press('Enter')
   await page.locator('dialog #app-check').waitFor()
   assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('Skip to content and its destination stay put when a preference reply arrives', async t=>{
+  const {page,close} = await open(browser,{manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:640,height:360})
+  for (const [target,key,destination] of [['[data-value=speed]','Enter','.skip'],['#task','ArrowDown','#workspace']]) {
+    await tabTo(page,target)
+    const reply = await holdNextReply(page,'home')
+    await page.keyboard.press(key)
+    await reply.wait()
+    await tabTo(page,'.skip','Shift+Tab')
+    if (destination==='#workspace') await page.keyboard.press('Enter')
+    const location = () => page.evaluate(()=>[document.activeElement.id || document.activeElement.className,scrollY])
+    const place = await location()
+    assert(await page.locator(destination).evaluate(el=>el===document.activeElement))
+    await reply.release()
+    await page.locator('main:not([aria-busy]) .decision').waitFor()
+    assert.deepEqual(await location(),place)
+  }
+})
+
+test('a theme control reached during a delayed launch or memory check keeps focus',async t=>{
+  const data = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url)))
+  const {page,action,close} = await open(browser,{data,hold:true})
+  t.after(close)
+  await page.waitForFunction(()=>window.release)
+  await tabTo(page,'[data-action=theme]')
+  await page.evaluate(()=>{window.release();delete window.release})
+  await page.locator('.decision').waitFor()
+  const theme = action('theme')
+  assert(await theme.evaluate(el=>el===document.activeElement))
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.waitForFunction(()=>window.release)
+  await tabTo(page,'[data-action=theme]','Shift+Tab')
+  await page.evaluate(()=>window.release())
+  await page.locator('.inspector').waitFor()
+  assert(await theme.evaluate(el=>el===document.activeElement))
 })
 
 test('reserving memory announces the actual shortage with the next action',async t=>{
