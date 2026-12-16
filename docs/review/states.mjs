@@ -76,7 +76,7 @@ export const screens = [
     freshness: 'Opening the sheet reads the newest page from local storage. Importing more results starts again at the newest page.',
     states: {
       first: { shot: 'empty-history', note: 'A new profile offers import before the first test.' },
-      loading: { shot: 'history-import-wait-fixture', note: 'The import is waiting for a folder selection.' },
+      loading: { shot: 'history-reading-fixture', note: 'Opening an earlier page reads the saved tests from disk.' },
       empty: { shared: 'empty-history', note: 'No saved run means no rows.' },
       partial: { shot: 'history-import-partial-fixture', note: 'The import distinguishes added results from skipped reports.' },
       offline: { shared: 'history', note: 'The list opens from local storage.' },
@@ -93,7 +93,7 @@ export const screens = [
     freshness: 'The measurement never updates. Choosing the file on Home starts a fresh cost check.',
     states: {
       first: { shot: 'measurement', note: 'The saved record separates reading, writing and first-token timing.' },
-      loading: { shared: 'loading', note: 'The record is part of the history loaded with Home.' },
+      loading: { shared: 'history-reading-fixture', note: 'Test details are available once the page of saved records opens.' },
       empty: { shared: 'empty-history', note: 'There is no test to open until one is saved or imported.' },
       partial: { shot: 'different-settings', note: 'An older record discloses missing or different settings.' },
       offline: { shared: 'record-with-replay', note: 'Local test details can open the saved recording.' },

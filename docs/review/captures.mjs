@@ -65,7 +65,7 @@ export const supplemental = {
     thresholds: 'Results near the speed thresholds',
     'import-9b-history': 'A single imported speed sample',
     'history-newest-fixture': 'The first page of a long test history',
-    'history-reading-fixture': 'Reading a page of saved tests',
+    'history-import-wait-fixture': 'Waiting for an import folder selection',
     'history-oldest-320-fixture': 'A real GPU test among simulated older results',
     'history-resume-320-fixture': 'Keyboard focus returns to the row on the earlier page',
     'history-skipped-fixture': 'A damaged page still has a route to earlier tests',
