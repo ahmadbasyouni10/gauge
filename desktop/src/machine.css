@@ -163,3 +163,9 @@
   .ends { font-size: 12px }
   .forecast .primary { flex-grow: 1 }
 }
+@media (width < 320px) {
+  .twin .breakdown { gap: 8px }
+  .twin .breakdown > div { display: block }
+  .inspector[data-live="false"] .twin .amount, .ends { min-height: 2lh }
+  .forecast .primary { width: 100% }
+}

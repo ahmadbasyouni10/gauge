@@ -453,6 +453,39 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
   await close()
 })
 
+test('at 200% zoom each memory reading stays under its own vessel while moving layers',async t=>{
+  const {page,close} = await open(browser,{data:capture(),manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  // The minimum 480 × 540 window has 240 × 270 CSS pixels at double zoom.
+  const readings = page.locator('.breakdown dt:visible, .breakdown dd:visible')
+  for (const width of [240,264,288,312]) {
+    await page.setViewportSize({width,height:270})
+    let baseline
+    for (const key of ['ArrowLeft','Home','ArrowRight','End']) {
+      await slider.press(key)
+      const layout = await readings.evaluateAll(items=>{
+        const spills = items.filter(item=>{
+          const vessel = item.closest('.part').getBoundingClientRect()
+          const text = document.createRange()
+          text.selectNodeContents(item)
+          const {left,right} = text.getBoundingClientRect()
+          return left < vessel.left || right > vessel.right
+        }).map(item=>item.innerText)
+        const positions = [...items,...document.querySelectorAll('.usable,.available,#layers,#speed,#apply')]
+          .map(el=>[el.getBoundingClientRect().left,el.getBoundingClientRect().top+scrollY])
+        return {spills,positions,count:items.length,width:document.documentElement.scrollWidth}
+      })
+      assert.deepEqual(layout.spills,[],width+' px, '+key)
+      assert.equal(layout.count,14)
+      assert.equal(layout.width,width)
+      baseline ??= layout.positions
+      assert.deepEqual(layout.positions,baseline,width+' px, '+key)
+    }
+  }
+})
+
 test('manual placement stays explicit even when it happens to equal Auto',async()=>{
   const {page,close} = await open(browser,{data:capture()})
   const inspect = () => page.locator('button[data-action="machine"]').click()
