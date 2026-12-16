@@ -186,11 +186,12 @@ test('the empty list opens publisher search by keyboard and returns to the same 
     await find.press('Enter')
     const dialog = page.getByRole('dialog')
     assert.equal(await dialog.getByRole('searchbox').inputValue(),'')
-    assert(await dialog.getByRole('button',{name:'Show trending models'}).isVisible())
+    const name = tab==='new' ? 'Show new listings' : 'Show trending models'
+    assert(await dialog.getByRole('button',{name,exact:true}).isVisible())
     await page.keyboard.press('Escape')
     await dialog.waitFor({state:'hidden'})
     assert(await find.evaluate(el=>el===document.activeElement))
   }
-  assert.deepEqual(await page.evaluate(()=>window.reads),Array(2).fill({query:{kind:'trending'},refreshId:null}))
+  assert.deepEqual(await page.evaluate(()=>window.reads),['recent','trending'].map(kind=>({query:{kind},refreshId:null})))
   await offline()
 })

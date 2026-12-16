@@ -13,6 +13,7 @@ interface Page {
   data: Index
   report?: Publication
   local?: Promise<Publication|null>
+  localError?: string
   back?: ()=>void
   parent?: 'latest'|'review'
 }
@@ -20,6 +21,14 @@ const feeds = {
   trending: {daily:'hubDaily', attempt:'hubAttempt'},
   recent: {daily:'hubRecentDaily', attempt:'hubRecentAttempt'},
 } as const
+const reading = 'Looking for a saved copy…'
+
+function dueToday(attempt:string|null, checkedAt?:number) {
+  const now = Date.now()
+  // A corrected clock must not block an opted-in refresh for months.
+  const valid = (at:number) => Number.isSafeInteger(at) && at<=now+600_000 ? at : 0
+  return now-Math.max(valid(Number(attempt)),valid(checkedAt??0))>=days
+}
 interface Request {
   id?: string
   cancelled: boolean
@@ -44,7 +53,7 @@ export class Publisher {
     dialog.addEventListener('close',()=>{ if (!dialog.open) this.leave() },{signal})
     signal.addEventListener('abort',()=>this.leave(),{once:true})
     dialog.addEventListener('submit',event=>{
-      if (!(event.target instanceof HTMLFormElement) || !event.target.matches('.publisher-search')) return
+      if (!(event.target instanceof HTMLFormElement) || !event.target.matches('.publisher-search form')) return
       event.preventDefault()
       const current = this.page
       if (!current || this.request) return
@@ -66,8 +75,11 @@ export class Publisher {
       if (!(input instanceof HTMLInputElement) || !input.closest('.publisher-search')) return
       if (input.name==='daily') {
         const saved = savePreference(feeds[this.feed].daily,input.checked?'yes':'no')
-        this.note(saved ? '' : input.checked ? 'Daily checks are on for this window only. Gauge couldn’t save this preference.'
-          : 'Checks are off here. Gauge couldn’t save this change. Check the setting next time you open Gauge.')
+        const status = this.dialog.querySelector<HTMLElement>('[data-preference]')!
+        status.hidden = saved
+        status.textContent = saved ? '' : input.checked ? 'Daily checks are on for this window only. Gauge couldn’t save this preference.'
+          : 'Checks are off here. Gauge couldn’t save this change. Check the setting next time you open Gauge.'
+        if (!saved) status.scrollIntoView({block:'nearest'})
         return
       }
       this.input = input.value
@@ -170,6 +182,17 @@ export class Publisher {
       <div class="publisher-results"></div>
     </section>`)
     if (page.report) this.show(page,page.report)
+    else if (page.local) void this.restore(page)
+  }
+
+  // Back can arrive on either side of the original disk read. Resume only
+  // that read. A later manual check owns its result, even on the same page.
+  private async restore(page:Page) {
+    const revision = this.revision
+    const saved = await page.local
+    if (!this.active(page) || revision!==this.revision || page.report) return
+    if (saved) this.show(page,saved)
+    else if (page.localError && !this.request && !this.dialog.querySelector('.publisher-status p')?.textContent) this.note(page.localError)
   }
 
   private active(page:Page) {
@@ -195,7 +218,7 @@ export class Publisher {
       this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=repo
       this.dialog.querySelector<HTMLElement>('#heading')!.textContent=this.fileTitle(page.data,repo,revision)
       if (page.query.kind==='files') {
-        const scope = live ? 'Latest publisher files' : 'Saved publisher files'
+        const scope = live ? 'Latest publisher files' : 'Saved publisher listing'
         this.dialog.querySelector<HTMLElement>('.publisher-scope')!.textContent=scope+' · '+revision.slice(0,8)
       }
     }
@@ -216,16 +239,21 @@ export class Publisher {
     const revision = this.revision
     const current = () => this.active(page) && this.revision===revision
     page.local = api.discover(page.query).catch(e=>{
-      if (current()) this.note(String(e))
+      page.localError = String(e)
       return null
     })
+    if (online) return this.fetch(page)
+    const slow = setTimeout(()=>{ if (current() && !this.input) this.note(reading) },200)
     const saved = await page.local
+    clearTimeout(slow)
     if (!current()) return
+    if (page.localError) this.note(page.localError)
+    else if (this.dialog.querySelector('.publisher-status p')?.textContent===reading) this.note('')
     if (saved) this.show(page,saved)
     const {daily,attempt} = feeds[this.feed]
     const due = page.query.kind===this.feed && !this.input && preference(daily)==='yes' &&
-      Date.now()-Math.max(Number(preference(attempt))||0,saved?.checkedAt??0)>=days
-    if (online || (due && savePreference(attempt, String(Date.now())))) await this.fetch(page)
+      dueToday(preference(attempt),saved?.checkedAt)
+    if (due && savePreference(attempt, String(Date.now()))) await this.fetch(page)
   }
 
   private busy(on:boolean) {
@@ -250,6 +278,7 @@ export class Publisher {
     this.show(page,page.report)
     this.busy(true)
     this.note(page.query.kind==='release' ? 'Checking GitHub…' : 'Checking Hugging Face…')
+    if (!page.report && page.local) void this.restore(page)
     if (focused) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
     try {
       const id = await api.reserveRefresh()
@@ -265,17 +294,12 @@ export class Publisher {
       if (!report) throw new Error('No publisher response.')
       this.show(page,report,true)
       const d = report.data
-      const detail = d.kind==='files' ? `${d.value.files.length} file sets.` : d.kind==='projects' ?
-        `${d.value.length} repositories.` : 'Release checked.'
+      const detail = d.kind==='files' ? `${d.value.files.length} file ${d.value.files.length===1?'set':'sets'}.` : d.kind==='projects' ?
+        `${d.value.length} ${d.value.length===1?'repository':'repositories'}.` : 'Release checked.'
       this.note(req.cancelled ? 'The response arrived before cancellation.' : '')
       this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = detail
     } catch (e) {
-      if (active()) {
-        const older = page.report ?? await page.local
-        if (!active()) return
-        if (older) this.show(page,older)
-        this.note(String(e)+(older && older.data.kind!=='release'?' Showing the last successful check.':''))
-      }
+      if (active()) this.note(String(e)+(page.report && page.report.data.kind!=='release'?' Showing the last successful check.':''))
     } finally {
       if (active()) {
         const focus = document.activeElement===document.body || document.activeElement?.matches('[data-publish="cancel"]')

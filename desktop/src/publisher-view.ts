@@ -41,16 +41,19 @@ export function queryFor(text: string, feed:Feed='trending'): Lookup | null {
 
 export function findForm(text: string, daily: boolean, feed: Feed) {
   const recent = feed==='recent'
-  return `<form class="publisher-search">
-    <label class="catalog-search">${icon('search')}<input type="search" name="model" placeholder="Model or publisher/repository"
-      value="${esc(text)}" aria-label="Public model name or repository" autocomplete="off" spellcheck="false"></label>
-    <div class="publisher-actions">
-      <button class="primary" type="submit">${queryLabel(text,feed)}</button>
-      <button type="button" class="link" data-publish="switch" ${text.trim()?'hidden':''}>${recent?'Trending models':'New listings'} ${icon('next')}</button>
-    </div>
-    <p>Only a search sends your text to Hugging Face. Up to 1 MiB per check. No model download.</p>
-    <label class="check"><input type="checkbox" name="daily" ${daily?'checked':''}>Refresh ${recent?'new listings':'trending'} on open, once a day</label>
-  </form>`
+  return `<div class="publisher-search">
+    <form>
+      <label class="catalog-search">${icon('search')}<input type="search" name="model" placeholder="Model or publisher/repository"
+        value="${esc(text)}" aria-label="Public model name or repository" autocomplete="off" spellcheck="false"></label>
+      <div class="publisher-actions">
+        <button class="primary" type="submit">${queryLabel(text,feed)}</button>
+        <button type="button" class="link" data-publish="switch" ${text.trim()?'hidden':''}>${recent?'Trending models':'New listings'} ${icon('next')}</button>
+      </div>
+    </form>
+    <p>Hugging Face gets your text when you submit it. Up to 1 MiB per check. No model download.</p>
+    <label class="check"><input type="checkbox" name="daily" ${daily?'checked':''}>Refresh ${recent?'new listings':'trending'} daily on open</label>
+    <p role="status" data-preference hidden></p>
+  </div>`
 }
 
 export function queryLabel(text: string, feed:Feed) {
@@ -143,7 +146,7 @@ function splits(listing:Listing, items:FileRow[]) {
   return `<details class="publisher-splits">
     <summary>Split files · ${count===1?'1 set':number(count)+' sets'}</summary>
     <p>These sets have gaps in their numbered files. A part can have another name or serve several sizes.</p>
-    ${found.length ? `<p>All parts confirmed for ${esc(found.join(', '))}.</p>` : ''}
+    ${found.length ? `<p>Verified pairing available for ${esc(found.join(', '))}.</p>` : ''}
     ${unknown.length ? `<p>No verified pairing for ${esc(unknown.join(', '))}.</p>` : ''}
   </details>`
 }
@@ -179,7 +182,7 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
   const reviewed = data.rows.filter(r=>!r.publisherCheckedAt && r.setup.model.repo===listing.repo).map(r=>r.setup.model)
   const note = revisionNote(listing,reviewed,ordered,fromReview)
   const detail = !count ? 'Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.'
-    : note ? '' : 'Sizes are for the files on disk. Check memory on Home before testing.'
+    : note ? '' : 'File sizes show storage needed. Check memory on Home.'
   return `${!ordered.length ? '<p>No complete file sets could be confirmed from this listing.</p>' :
     `<h3>${number(ordered.length)} ${ordered.length===1?'version':'versions'}${count?(count===ordered.length?'':' · '+count)+' to check on Home':' · Listed only'}</h3>
       ${detail ? `<p>${detail}</p>` : ''}`}
