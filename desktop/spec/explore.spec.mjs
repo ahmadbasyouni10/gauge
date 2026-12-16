@@ -98,10 +98,12 @@ test('a search outside Top keeps its words when opening the matching files',asyn
   for(const name of ['reserve_refresh','discover','open_source','start']) assert.deepEqual(await calls(name),[])
 })
 
-test('search recognizes an installed filename and either name of the second part without contacting the Hub',async t=>{
+test('search recognizes exact filenames and Ollama blobs for any part without contacting the Hub',async t=>{
   const data=indexFixture()
   const installed=entry(data,'q35-9').setup.model.files[0]
   const table=entry(data,'q4-35').setup.model.files[1]
+  const blob='sha256-'+installed.sha256
+  const unknown='sha256-'+'f'.repeat(64)
   assert.notEqual(table.name,table.source)
   const {page,button,calls,capture}=await visit(t,data,{manualClock:true})
   await page.clock.fastForward(Date.parse(catalog.asOf) - fixture().machine.at + 1000)
@@ -111,6 +113,9 @@ test('search recognizes an installed filename and either name of the second part
     [installed.name,'q35-9'],[installed.name.toUpperCase().slice(0,-5),'q35-9'],
     ['"C:\\Users\\Test Ω\\My models\\'+installed.name+'"','q35-9'],
     ["'/home/Test Ω/"+installed.name+"'",'q35-9'],
+    [blob,'q35-9'],['"D:\\Ágnes 許\\Models cache\\blobs\\'+blob.toUpperCase()+'"','q35-9'],
+    ['~/.ollama/models/blobs/sha256-'+table.sha256,'q4-35'],['SHA256:'+table.sha256,'q4-35'],
+    [entry(data,'q35-9').setup.model.repo+' Q8_0','q35-9-q8_0'],
     [table.name,'q4-35'],[table.source,'q4-35'],[table.source.split('/').at(-1),'q4-35'],
     [table.sha256.toUpperCase(),'q4-35'],
   ]) {
@@ -119,20 +124,23 @@ test('search recognizes an installed filename and either name of the second part
     assert.deepEqual(await button('model').evaluateAll(rows=>rows.map(r=>r.dataset.id)),[id],text)
     assert.equal(await button('find-terms').count(),0)
     assert(!(await page.locator('[data-search-status]').textContent()).includes(text))
-    if (text === installed.name) {
+    if (text === installed.name || text === blob) {
       assert.match(await button('model').innerText(),/On disk/)
-      await capture('explore-exact-file')
+      await capture(text===blob?'explore-ollama-blob':'explore-exact-file')
     }
   }
   await search.fill('Q8_0')
   assert.equal(await button('model','q4-35').count(),0,'a table format is not the model precision')
   for (const text of ['C:\\Private folder\\missing.gguf','/home/local/unknown.GGUF','f'.repeat(64),
+    unknown,blob.slice(0,-1),blob+'0',blob.slice(0,-1)+'g','SHA256:'+table.sha256+'.partial',
+    '"'+blob,'blobs/'+unknown,
     '..\\folder\\another file','elsewhere/'+installed.name]) {
     await search.fill(text)
     await page.clock.runFor(350)
     assert.equal(await button('model').count(),0)
-    assert.equal(await button('find-terms').count(),0)
+    assert.equal(await button('find-terms').count(),0,text)
     assert.equal(await button('clear').count(),1)
+    if (text===unknown) await capture('explore-ollama-miss')
     assert(!((await page.locator('.catalog-empty').innerText())+(await page.locator('[data-search-status]').textContent())).includes(text))
   }
   for (const name of ['reserve_refresh','discover','open_source','start']) assert.deepEqual(await calls(name),[])
