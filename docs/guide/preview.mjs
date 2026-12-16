@@ -352,7 +352,7 @@ async function inspect(width, height, thorough) {
         await check(flow+'-'+index, index===count-1 || (updated && width===1280))
         const panel = page.locator('article')
         await checkSources(panel)
-        if (flow==='sensor' && index===5) assert.match(await panel.innerText(),/home === snapshot/)
+        if (flow==='sensor' && index===5) assert.match(await panel.innerText(),/if \(home !== snapshot \|\| !homeVisible\(\) \|\| !panel\) return/)
         if (flow==='test' && index===2) assert.match(await panel.innerText(),/\.start\(app\.profile/)
         if (flow==='test' && index===count-1) {
           const end = await panel.innerText()
