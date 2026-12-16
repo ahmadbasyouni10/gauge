@@ -17,7 +17,7 @@ export function indexFixture() {
   const {machine,choices,setup} = fixture()
   const {backend,gpu,threads,context,cache,cpuExperts,reserveGpu,reserveRam,runtimeId,runtimeBytes} = setup
   const shared = {backend,gpu,threads,context,cache,cpuExperts,reserveGpu,reserveRam,runtimeId,runtimeBytes}
-  const rows = catalog.models.map(model => {
+  const rows = structuredClone(catalog.models).map(model => {
     const sameFile = identity(model) === identity(setup.model)
     const installed = setup.installed && sameFile
     const last = sameFile && setup.last?.identity === identity(model) ? setup.last : null

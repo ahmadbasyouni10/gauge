@@ -77,8 +77,9 @@ export const api = {
   cancelRefresh: (id: string) => call<void>('cancel_refresh', {id}),
   openSource: (url: string) => call<void>('open_source', {url}),
   previewRig: (id: string) => call<Preview>('preview_rig', {id}),
-  rendered: (ready: boolean, completed = false, reason?: string, display?: Awaited<ReturnType<typeof measureDisplay>>) =>
-    call<'trial' | 'defaultTrial' | 'display' | 'explore' | null>('rendered', { ready, completed, reason, display }),
+  rendered: (ready: boolean, completed = false, reason?: string, display?: Awaited<ReturnType<typeof measureDisplay>>, runId?: string) =>
+    call<'trial' | 'smallTrial' | 'defaultTrial' | 'display' | 'explore' | null>(
+      'rendered', { ready, completed, reason, display, ...(runId ? {runId} : {}) }),
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
   history: (after: string | null) => call<HistoryPage>('history_page', {after}),
   replay: (id: string) => call<Trace | null>('replay', { id }),

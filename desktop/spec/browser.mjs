@@ -100,7 +100,8 @@ export async function open(browser, options = {}) {
           if (options.error) throw new Error(options.error)
           const picked = window.index?.rows.find(r=>r.setup.model.id===args.choices.selected)
           const setup = picked && !window.swapped ? {...picked.setup,context:args.choices.context} : home.setup
-          return structuredClone({...home, choices: args.choices, setup})
+          const choices = options.smoke === 'smallTrial' && picked ? {...args.choices,layers:0} : args.choices
+          return structuredClone({...home, choices, setup})
         }
         case 'browse': {
           if (!window.index) throw 'Index unavailable'
@@ -151,7 +152,7 @@ export async function open(browser, options = {}) {
   await page.goto('http://gauge.local/')
   if (options.smoke === 'display') await page.locator('.inspector[data-live=true]').waitFor()
   else if (options.smoke === 'trial') await page.locator('[data-action=cancel]').waitFor()
-  else if (options.smoke === 'defaultTrial' || options.smoke === 'explore') {
+  else if (['defaultTrial','smallTrial','explore'].includes(options.smoke)) {
     // The automatic trial can leave Home before the test can observe it.
     await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'||(c.name==='rendered'&&c.args.completed)))
   }

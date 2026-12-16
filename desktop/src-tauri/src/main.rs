@@ -7,7 +7,7 @@ use gauge_local::{
     library::{Library, app_dir},
     plan::{self, Choices, Home},
     sensors::{self, Machine},
-    session::{Controller, Offer, Status},
+    session::{Controller, Job, Offer, Stage, Status},
 };
 use std::{
     path::{Path, PathBuf},
@@ -159,12 +159,13 @@ async fn home(
             selected: Some(model.clone()),
             ..Default::default()
         }
-    } else if app.smoke == Smoke::Trial {
-        Choices {
-            selected: Some(SMOKE_MODEL.into()),
-            layers: Some(0),
-            ..Default::default()
+    } else if app.smoke == Smoke::Trial && choices != Choices::default() {
+        // Keep the first recommendation untouched, including Metal on macOS.
+        // The test harness targets the CPU only after an ordinary selection.
+        if choices != explore::selection(Smoke::Explore) || repeat_of.is_some() {
+            return Err("Unexpected settings for the installed CPU trial.".into());
         }
+        explore::selection(Smoke::Trial)
     } else {
         choices
     };
@@ -184,10 +185,12 @@ async fn home(
     })
     .await
     .map_err(|_| "The hardware check was interrupted.".to_string())??;
-    if app.smoke == Smoke::Explore
-        && let Some(h) = &quote
+    if matches!(
+        app.smoke,
+        Smoke::Explore | Smoke::Trial | Smoke::DefaultTrial
+    ) && let Some(h) = &quote
     {
-        app.walk.quote(h);
+        app.walk.quote(h, app.smoke);
     }
     Ok(quote)
 }
@@ -319,7 +322,7 @@ async fn choose_folder(
 
 #[tauri::command]
 fn start(app: State<'_, Desktop>, offer: Offer) -> Result<(), String> {
-    if app.smoke == Smoke::Explore {
+    if matches!(app.smoke, Smoke::Home | Smoke::Explore | Smoke::Display) {
         return Err("Offline launch check.".into());
     }
     if let Some(m) = &app.measurement
@@ -327,8 +330,15 @@ fn start(app: State<'_, Desktop>, offer: Offer) -> Result<(), String> {
     {
         return Err("The study needs a verified local model and runtime.".into());
     }
-    if app.smoke == Smoke::DefaultTrial && !offer.first_cpu_trial() {
-        return Err("This is not a fresh default CPU quote within the transfer limit.".into());
+    if matches!(app.smoke, Smoke::Trial | Smoke::DefaultTrial) {
+        let permitted = if app.smoke == Smoke::Trial {
+            offer.small_cpu_trial()
+        } else {
+            offer.first_cpu_trial()
+        };
+        if !permitted || !app.walk.start(app.smoke) {
+            return Err("The installed trial requires one fresh, bounded CPU offer.".into());
+        }
     }
     let offer = if app.smoke == Smoke::Measure {
         offer.speed_only()
@@ -372,6 +382,14 @@ fn recording_requested(mode: &str) -> bool {
 
 fn mark_ready(app: &Desktop) -> Option<()> {
     use std::{io::Write, time::SystemTime};
+    #[cfg(windows)]
+    {
+        let root = std::env::var("SystemRoot").ok()?;
+        let path = std::env::var("PATH").ok()?;
+        if !path.eq_ignore_ascii_case(&format!(r"{root}\System32;{root}")) {
+            return None;
+        }
+    }
     let dir = app.profile.as_ref().ok()?;
     let stamp = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -388,6 +406,7 @@ fn rendered(
     completed: bool,
     reason: Option<String>,
     display: Option<display::Report>,
+    run_id: Option<String>,
 ) -> Option<&'static str> {
     match app.smoke {
         Smoke::Off => {
@@ -444,7 +463,8 @@ fn rendered(
             let ok = reason.as_deref() == Some("explore") && app.walk.complete();
             handle.exit(if ok { 0 } else { 18 });
         }
-        Smoke::Trial | Smoke::Measure if !completed => return Some("trial"),
+        Smoke::Trial if !completed => return Some("smallTrial"),
+        Smoke::Measure if !completed => return Some("trial"),
         Smoke::DefaultTrial if !completed => return Some("defaultTrial"),
         Smoke::Display if !completed => return Some("display"),
         Smoke::Display => {
@@ -462,19 +482,30 @@ fn rendered(
             handle.exit(if saved.is_some() { 0 } else { 7 })
         }
         Smoke::Trial | Smoke::DefaultTrial => {
-            let ok = app.worker.status().run.is_some_and(|r| {
-                use gauge_local::{checks::Level, verdict};
-                let grade = verdict::assess(&r);
-                r.backend == "cpu"
-                    && r.layers == 0
-                    && r.decode > 0.
-                    && r.check_level == Some(Level::Quick)
-                    && r.check_ms.is_some_and(|ms| ms > 0)
-                    && r.checks.len() == 3
-                    && grade.expected == 3
-                    && grade.grade != verdict::Grade::Ungraded
-                    && r.verdict == Some(grade)
-            });
+            let status = app.worker.status();
+            let ok = reason.as_deref() == Some("result")
+                && app.walk.started()
+                && status.stage == Stage::Complete
+                && status.job == Some(Job::Test)
+                && status.run.is_some_and(|r| {
+                    use gauge_local::{checks::Level, verdict};
+                    let grade = verdict::assess(&r);
+                    run_id.as_deref() == Some(&r.id)
+                        && r.backend == "cpu"
+                        && r.layers == 0
+                        && r.output == 128
+                        && r.decode > 0.
+                        && r.check_level == Some(Level::Quick)
+                        && r.check_ms.is_some_and(|ms| ms > 0)
+                        && r.checks.iter().map(|c| c.name.as_str()).eq([
+                            "Chat follow-up",
+                            "Follow instructions",
+                            "Extract JSON",
+                        ])
+                        && grade.expected == 3
+                        && grade.grade != verdict::Grade::Ungraded
+                        && r.verdict == Some(grade)
+                });
             handle.exit(if ok { 0 } else { 5 });
         }
     }
@@ -502,7 +533,7 @@ fn main() {
         _ => Smoke::Off,
     };
     let mut context = tauri::generate_context!();
-    if smoke == Smoke::Explore {
+    if matches!(smoke, Smoke::Explore | Smoke::Trial | Smoke::DefaultTrial) {
         use tauri::utils::config::AppDirectoriesOverride;
         let profile = PathBuf::from(std::env::var_os("GAUGE_HOME").unwrap_or_default());
         if !profile.is_absolute() || !profile.read_dir().is_ok_and(|mut dir| dir.next().is_none()) {

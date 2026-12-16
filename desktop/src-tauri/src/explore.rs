@@ -5,41 +5,90 @@ use gauge_local::{
     plan::{Choices, Explore, Home, explore},
 };
 use std::sync::{
-    Arc, Mutex, OnceLock,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 use tauri::State;
 
-// A renderer acknowledgement alone cannot prove the installed IPC path.
+// An installed trial starts on Auto. The renderer can't skip to a transfer
+// or spend another download on a second click.
 #[derive(Default)]
-pub(super) struct Walk {
-    listed: OnceLock<String>,
-    selected: AtomicBool,
+pub(super) struct Walk(Mutex<Step>);
+
+#[derive(Default)]
+enum Step {
+    #[default]
+    Fresh,
+    Home,
+    Listed(String),
+    Chosen,
+    Started,
+    Invalid,
 }
 
 impl Walk {
+    fn step(&self) -> std::sync::MutexGuard<'_, Step> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn list(&self, page: &Explore) {
-        if page.cache.revision.is_none()
+        let mut step = self.step();
+        *step = if matches!(*step, Step::Home)
+            && page.choices == Choices::default()
+            && page.cache.revision.is_none()
             && !page.machine.busy
             && let Some(row) = page.rows.iter().find(|r| r.setup.model.id == SMOKE_MODEL)
             && row.setup.blocked.is_none()
         {
-            let _ = self.listed.set(row.setup.model.identity());
-        }
+            Step::Listed(row.setup.model.identity())
+        } else {
+            Step::Invalid
+        };
     }
 
-    pub(super) fn quote(&self, home: &Home) {
-        let exact = home.choices.selected.as_deref() == Some(SMOKE_MODEL)
-            && home.choices.layers.is_none()
-            && !home.machine.busy
-            && home.setup.blocked.is_none()
-            && home.setup.model.id == SMOKE_MODEL
-            && self.listed.get() == Some(&home.setup.model.identity());
-        self.selected.store(exact, Ordering::Release);
+    pub(super) fn quote(&self, home: &Home, smoke: Smoke) {
+        let mut step = self.step();
+        let setup = &home.setup;
+        *step = match &*step {
+            _ if home.machine.busy || setup.blocked.is_some() => Step::Invalid,
+            Step::Fresh if home.choices == Choices::default() && home.fits > 0 => Step::Home,
+            Step::Listed(identity)
+                if home.choices == selection(smoke)
+                    && setup.model.id == SMOKE_MODEL
+                    && *identity == setup.model.identity() =>
+            {
+                Step::Chosen
+            }
+            _ => Step::Invalid,
+        };
     }
 
     pub(super) fn complete(&self) -> bool {
-        self.selected.load(Ordering::Acquire)
+        matches!(*self.step(), Step::Chosen)
+    }
+
+    pub(super) fn start(&self, smoke: Smoke) -> bool {
+        let mut step = self.step();
+        if !matches!(
+            (smoke, &*step),
+            (Smoke::Trial, Step::Chosen) | (Smoke::DefaultTrial, Step::Home)
+        ) {
+            return false;
+        }
+        *step = Step::Started;
+        true
+    }
+
+    pub(super) fn started(&self) -> bool {
+        matches!(*self.step(), Step::Started)
+    }
+}
+
+pub(super) fn selection(smoke: Smoke) -> Choices {
+    Choices {
+        selected: Some(SMOKE_MODEL.into()),
+        layers: (smoke == Smoke::Trial).then_some(0),
+        ..Default::default()
     }
 }
 
@@ -134,7 +183,7 @@ pub(crate) async fn browse(
         state.gate().running = None;
     }
     let page = result.map_err(|_| "The catalog check was interrupted.".to_string())??;
-    if app.smoke == Smoke::Explore {
+    if matches!(app.smoke, Smoke::Explore | Smoke::Trial) {
         app.walk.list(&page);
     }
     Ok(page)
@@ -218,34 +267,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn offline_walk_requires_the_same_file_and_an_explicit_auto_quote_after_browsing() {
-        let mut home = gauge_local::plan::simulate(
-            "cpu",
-            &Choices {
-                selected: Some(SMOKE_MODEL.into()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        home.setup.blocked = None;
+    fn selection_requires_a_new_quote_of_the_listed_file_and_the_requested_placement() {
+        for mode in [Smoke::Explore, Smoke::Trial] {
+            let mut home = gauge_local::plan::simulate("cpu", &selection(mode)).unwrap();
+            home.setup.blocked = None;
+            let missing = Walk::default();
+            missing.quote(&home, mode);
+            assert!(!missing.complete());
+            assert!(!missing.start(mode));
+            let sha = home.setup.model.identity();
+            let accepted = |h: &Home| {
+                let walk = Walk(Mutex::new(Step::Listed(sha.clone())));
+                assert!(!walk.complete());
+                assert!(!walk.start(mode));
+                walk.quote(h, mode);
+                let selected = walk.complete();
+                assert_eq!(walk.start(mode), selected && mode == Smoke::Trial);
+                assert!(!walk.start(mode));
+                selected
+            };
+            assert!(accepted(&home));
+            home.choices.selected = None;
+            assert!(!accepted(&home));
+            home.choices = selection(mode);
+            home.choices.layers = (mode == Smoke::Explore).then_some(0);
+            assert!(!accepted(&home));
+            home.choices = selection(mode);
+            home.setup.model.files[0].sha256.clear();
+            assert!(!accepted(&home));
+        }
+    }
+
+    #[test]
+    fn only_the_default_trial_can_start_from_the_untouched_first_offer() {
         let walk = Walk::default();
-        walk.quote(&home);
-        assert!(!walk.complete());
-        walk.listed.set(home.setup.model.identity()).unwrap();
-        assert!(!walk.complete());
-        walk.quote(&home);
-        assert!(walk.complete());
-        home.choices.selected = None;
-        walk.quote(&home);
-        assert!(!walk.complete());
-        home.choices.selected = Some(SMOKE_MODEL.into());
-        home.choices.layers = Some(0);
-        walk.quote(&home);
-        assert!(!walk.complete());
-        home.choices.layers = None;
-        home.setup.model.files[0].sha256.clear();
-        walk.quote(&home);
-        assert!(!walk.complete());
+        let mut home = gauge_local::plan::simulate("cpu", &Choices::default()).unwrap();
+        home.setup.blocked = None;
+        walk.quote(&home, Smoke::DefaultTrial);
+        assert!(!walk.start(Smoke::Trial));
+        assert!(!walk.start(Smoke::Explore));
+        assert!(walk.start(Smoke::DefaultTrial));
+        assert!(walk.started());
+        assert!(!walk.start(Smoke::DefaultTrial));
     }
 
     #[test]

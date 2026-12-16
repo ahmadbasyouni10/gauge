@@ -17,6 +17,7 @@ import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview, smallerChoice } from './choice.js'
 import { protectActivation } from './activation.js'
+import { firstAction } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
@@ -49,7 +50,7 @@ let previousFailure: Run | undefined
 let clearConversation: number | undefined
 let view: 'explore' | 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
-let smokeTrial = false
+let smokeTrial: 'measure' | 'test' | undefined
 let light = preference('theme') === 'light'
 const choices: Choices = {
   level: savedLevel(),
@@ -211,18 +212,11 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
       await document.fonts.ready
       requestAnimationFrame(() => requestAnimationFrame(() => {
         document.documentElement.dataset.ready = ''
-        const title = root.querySelector('h1')
-        const test = root.querySelector<HTMLButtonElement>('.decision [data-action="test"]:enabled')
-        const rect = test?.getBoundingClientRect()
-        const visible = !h.machine.busy && !h.setup.blocked && h.fits > 0 &&
-          title?.textContent === h.setup.model.title && !!rect && rect.width > 0 && rect.height > 0 &&
-          rect.bottom <= innerHeight && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth
-        void api.rendered(visible,false,h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : undefined).then(mode => {
-          if (turn !== epoch) return
-          if (mode === 'explore') {
-            void import('./explore-smoke.js').then(m => m.checkSelection(root))
-              .then(ready => api.rendered(ready,true,'explore'))
-              .catch(() => api.rendered(false,true,'explore'))
+        const test = turn === epoch && home === h && !sheet.open && firstAction(root,h)
+        void api.rendered(!!test,false,h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : undefined).then(mode => {
+          if (!mode || turn !== epoch) return
+          if (mode === 'explore' || mode === 'smallTrial' || mode === 'defaultTrial') {
+            void checkPackage(mode,h,turn).catch(() => api.rendered(false,true,'explore'))
             return
           }
           if (mode === 'display') {
@@ -231,12 +225,8 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
               .catch(() => api.rendered(false, true, 'display'))
             return
           }
-          if (mode !== 'trial' && mode !== 'defaultTrial') return
-          smokeTrial = true
-          const authorized = mode === 'defaultTrial'
-            ? !h.choices.selected && h.setup.bundledCpu && h.setup.modelBytes > 0 && h.setup.modelBytes <= 6_000_000_000
-            : (h.setup.model.id === 'q25-05' && h.setup.layers === 0) || (h.setup.installed && !h.setup.runtimeBytes)
-          if (visible && test && authorized) test.click()
+          smokeTrial = 'measure'
+          if (test && home === h && test === firstAction(root,h) && h.setup.installed && !h.setup.runtimeBytes) test.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
       }))
@@ -249,6 +239,22 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
     if (turn === epoch) fail(e, true)
     if (turn === 1 && window.__TAURI__) void api.rendered(false, false, 'profile')
   }
+}
+
+async function checkPackage(mode: 'explore' | 'smallTrial' | 'defaultTrial', initial: Home, turn: number) {
+  const { checkSelection, trialAction } = await import('./explore-smoke.js')
+  if (turn !== epoch || initial !== home || !firstAction(root,initial)) return api.rendered(false,true,'click')
+  if (mode !== 'defaultTrial') {
+    if (!await checkSelection(root)) return api.rendered(false,true,'explore')
+    // One navigation into Explore and one back to a freshly quoted Home.
+    turn += 2
+  }
+  if (turn !== epoch || !home || view !== 'home' || sheet.open) return api.rendered(false,true,'explore')
+  if (mode === 'explore') return api.rendered(!!firstAction(root,home) && home.choices.layers == null,true,'explore')
+  const button = trialAction(root,home,mode === 'smallTrial')
+  if (!button) return api.rendered(false,true,'click')
+  smokeTrial = 'test'
+  button.click()
 }
 
 function closePanel() {
@@ -551,10 +557,14 @@ async function poll(turn: number, job: Job, observed?: Status) {
     switch (state.stage) {
       case 'failed': return workerFailed(state)
       case 'idle': case 'cancelled':
+        if (smokeTrial) return fail('The installed trial stopped before saving a result.')
         if (job === 'chat') return refresh()
         if (job === 'xray') return show('message', notice('X-ray cancelled','The model has stopped. No graph was saved.'))
         return show('message', notice('Test cancelled', 'No result was counted. Verified files stay on disk for next time.'))
       case 'complete':
+        if (smokeTrial && (!state.sessionId || (sessionId && sessionId !== state.sessionId))) {
+          return fail('The completed trial belongs to a different session.')
+        }
         if (job === 'xray') {
           if (!state.graph) return fail('The runtime did not return an operation graph.')
           show('xray',xrayView(home,state.graph))
@@ -575,7 +585,11 @@ async function poll(turn: number, job: Job, observed?: Status) {
           home.reviewable[record.id] = home.setup.model.id
         }
         show('result', result(last,previousFailure,home.setup.localCopyBytes))
-        if (smokeTrial) requestAnimationFrame(() => {
+        if (smokeTrial === 'test') {
+          const check = await import('./explore-smoke.js')
+          const visible = await check.checkResult(root,home,state.run).catch(()=>false)
+          void api.rendered(visible && turn === epoch, true, 'result', undefined, state.run.id)
+        } else if (smokeTrial === 'measure') requestAnimationFrame(() => {
           const visible = !!root.querySelector<HTMLButtonElement>('[data-action="chat"]')?.offsetHeight
           void api.rendered(visible, true, 'result')
         })
