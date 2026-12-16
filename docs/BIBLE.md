@@ -227,3 +227,13 @@ The failed row explains how this answer missed this question. Use the existing 1
 Do not echo generated text. A fixed explanation can identify which book or word position was used. The text of a model reply, its hidden reasoning and tool arguments stay outside test history, tickets and reports.
 
 The reason for changing files comes before the new fit estimate. A measured row gives its denominator and names skipped questions separately. An imported writing sample never implies that this computer ran an answer check. Keep the source check next to its date in Explore. Use the existing 14 px label and 13 px date. A result of that check can occupy the same line until the user opens it. A memory estimate cannot make a separate disk warning disappear.
+
+## Reading a changing desktop
+
+Keep the file’s required memory with the estimate. Free memory belongs to the live instrument. Don’t subtract one from an older reading and present the remainder as current. Update the loading warning only when the risk changes. Preserve focus and the original offer. Invalidate an offer if the required working space disappears. A blocked plan needs a fresh check to become runnable. Never describe a missing reading as a successful measurement.
+
+A successful folder change still needs an updated quote. Keep loading controls unavailable until it arrives. A user following a test without seeing the screen needs one completion announcement with the actual verdict. A keyboard user sending from the button needs a predictable place to continue typing.
+
+## Showing the application in a demo
+
+Keep the demonstration in the real app. Show the decision, a physical change in the estimate and a test with its actual grade. Leave room for a viewer to read the result. Give any cut, simulation, saved measurement or missing sensor its proper meaning. A recording made during capture is a demonstration. It cannot stand in for an instrumented timing study. Use the same graphite, 16 px captions and 24 px gaps for any supporting page. Keep the video free of promotional overlays and system notifications.
