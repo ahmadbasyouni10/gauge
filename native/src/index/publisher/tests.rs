@@ -348,6 +348,36 @@ fn a_new_head_cannot_replace_the_reviewed_revision_and_a_pin_cannot_mask_updates
 }
 
 #[test]
+fn looking_up_new_repositories_keeps_an_offline_review() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (_, body) = example();
+    let query = Query::Revision {
+        repo: body["id"].as_str().unwrap().into(),
+        revision: body["sha"].as_str().unwrap().into(),
+    };
+    let review = serde_json::to_value(trial(&query, &db, body.clone())?)?;
+    for i in 0..17 {
+        let mut other = body.clone();
+        let repo = format!("another/new{i}");
+        other["id"] = json!(repo);
+        trial(&Query::Files { repo }, &db, other)?;
+    }
+    drop(db);
+    assert_eq!(
+        serde_json::to_value(lookup(root.path(), &query, None)?)?,
+        review
+    );
+    for i in [0, 1, 16] {
+        let other = Query::Files {
+            repo: format!("another/new{i}"),
+        };
+        assert_eq!(lookup(root.path(), &other, None)?.is_some(), i > 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()> {
     use crate::{
         plan::{self, Choices},

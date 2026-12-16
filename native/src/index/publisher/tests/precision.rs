@@ -161,6 +161,27 @@ fn only_the_reviewed_path_can_anchor_another_file_after_eviction() -> Result<()>
         other["id"] = json!(repo);
         trial(&Query::Files { repo }, &db, other)?;
     }
+    assert_eq!(
+        serde_json::to_value(lookup(root.path(), &query, None)?)?,
+        report
+    );
+    // Browsing uses its own slots. Fill the review slots with earlier
+    // catalog revisions and prove the verified file outlives the listing.
+    let when = date("2026-12-16T01:01:00Z")?;
+    for n in 0..32 {
+        let repo = chosen.repo.clone();
+        let revision = format!("{n:040x}");
+        let mut older = body.clone();
+        older["sha"] = json!(revision);
+        let pin = Query::Revision {
+            repo: repo.clone(),
+            revision,
+        };
+        let item = pin.parse(&repo, &older.to_string(), when, &catalog)?;
+        let mut cache = Cache::read(&db)?;
+        cache.check_update(&db, &item, &catalog)?;
+        cache.replace(&db, &pin, &repo, item, &cancel)?;
+    }
     drop(db);
     assert!(lookup(root.path(), &query, None)?.is_none());
     let db = History::open(root.path())?;

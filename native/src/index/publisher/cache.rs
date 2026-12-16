@@ -7,8 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use time::OffsetDateTime;
 
 const KEY: &str = "publishers-v1";
-// A separate SQLite row keeps older clients able to read their v1 cache.
-// Both lists still use the same Hugging Face rate limit.
+// The two public feeds have independent dates and one provider rate limit.
 const RECENT: &str = "hub-recent-v1";
 const BUDGET: usize = 2 * 1024 * 1024;
 
@@ -116,6 +115,7 @@ impl Cache {
 
     fn insert(&mut self, item: Record) {
         let max = match item.data {
+            Data::Files(_) if item.pinned => 32,
             Data::Files(_) => 16,
             Data::Release(_) => 64,
             Data::Projects(_) => 1,
@@ -128,14 +128,17 @@ impl Cache {
             // check_update established equal, ordered files. An older reader
             // may have missed the duplicate label on the other view of this
             // commit. Withdraw that offer without refreshing its check time.
-            if item.pinned != saved.pinned
-                && let (Data::Files(old), Data::Files(new)) = (&mut saved.data, &item.data)
-                && old.repo == new.repo
-                && old.revision == new.revision
-            {
-                for (prior, file) in old.files.iter_mut().zip(&new.files) {
-                    prior.ambiguous_quant |= file.ambiguous_quant;
+            if item.pinned != saved.pinned {
+                if let (Data::Files(old), Data::Files(new)) = (&mut saved.data, &item.data)
+                    && old.repo == new.repo
+                    && old.revision == new.revision
+                {
+                    for (prior, file) in old.files.iter_mut().zip(&new.files) {
+                        prior.ambiguous_quant |= file.ambiguous_quant;
+                    }
                 }
+                // Browsing upstream should not use a reviewed revision's slot.
+                return true;
             }
             count += 1;
             count < max
@@ -174,13 +177,29 @@ impl Cache {
         result
     }
 
-    fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
-        let mut payload = serde_json::to_string(&self)?;
-        while payload.len() > BUDGET && self.records.len() > 1 {
-            self.records.pop();
-            payload = serde_json::to_string(&self)?;
+    fn payload(&mut self, limit: usize) -> Result<String> {
+        let payload = serde_json::to_string(&self)?;
+        if payload.len() <= limit {
+            return Ok(payload);
         }
-        write(db, KEY, &payload, cancel)
+        // Prefer the last checked review and tool dates to a browsing backlog.
+        // Keep the item being saved. If it is too large, leave SQLite untouched.
+        let mut size = payload.len();
+        while size > limit && self.records.len() > 1 {
+            let older = &self.records[1..];
+            let index = older
+                .iter()
+                .rposition(|v| !v.pinned && matches!(v.data, Data::Files(_)))
+                .or_else(|| older.iter().rposition(|v| matches!(v.data, Data::Files(_))))
+                .unwrap_or(older.len() - 1);
+            let removed = self.records.remove(index + 1);
+            size -= serde_json::to_vec(&removed)?.len() + 1;
+        }
+        Ok(serde_json::to_string(&self)?)
+    }
+
+    fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
+        write(db, KEY, &self.payload(BUDGET)?, cancel)
     }
 }
 
@@ -193,4 +212,56 @@ fn write(db: &History, key: &str, payload: &str, cancel: &AtomicBool) -> Result<
         ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::hub::HubFiles;
+
+    #[test]
+    fn byte_pressure_protects_the_new_result_and_evicts_old_browsing_first() -> Result<()> {
+        let mut cache = Cache::default();
+        for checked_at in 1..=5 {
+            let data = if checked_at == 1 {
+                Data::Projects(vec![])
+            } else {
+                Data::Files(HubFiles {
+                    repo: format!("group/item{checked_at}"),
+                    revision: "b".repeat(40),
+                    updated: "2026-12-14T03:21:06Z".into(),
+                    source: None,
+                    license: None,
+                    architecture: None,
+                    files: vec![],
+                    unmatched_splits: None,
+                    unmatched_quants: vec![],
+                })
+            };
+            cache.insert(Record {
+                data,
+                checked_at,
+                pinned: checked_at == 2,
+                aliased: false,
+                confirmed: vec![],
+            });
+        }
+        let mut limit = serde_json::to_vec(&cache)?.len();
+        for expected in [vec![5, 4, 2, 1], vec![5, 2, 1], vec![5, 1], vec![5]] {
+            let payload = cache.payload(limit - 1)?;
+            assert!(payload.len() < limit);
+            let saved: Cache = serde_json::from_str(&payload)?;
+            assert_eq!(
+                saved
+                    .records
+                    .iter()
+                    .map(|r| r.checked_at)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            limit = payload.len();
+        }
+        assert_eq!(cache.payload(1)?.len(), limit);
+        Ok(())
+    }
 }
