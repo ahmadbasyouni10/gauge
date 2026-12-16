@@ -328,7 +328,7 @@ export function indexSheet(data: Index) {
     <p>A file or tool can appear before its review. Check GitHub releases in a tool’s details.</p>
     <h3>What counts</h3>
     <p>Each file choice counts once, even if it takes several downloads. The line under a memory estimate shows the share of free memory it would use after leaving room for other apps.</p>
-    <p>A speed test counts as measured. For you also requires evidence on the selected task. A coding study compares a separate set of settings.</p>
+    <p>A speed test or a coding comparison counts once per file, even with several tools. “For you” needs a result for the selected task.</p>
     <h3>Test coverage</h3>
     <p>Chat, structured extraction, tool requests, math and retrieval use short checks. Code repairs use a separate study with hidden tests.</p>
     <p>Planned tests include autocomplete, document Q&amp;A, summaries, translation, writing, image understanding and reading text in images.</p>`)

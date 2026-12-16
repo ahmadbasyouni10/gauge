@@ -969,6 +969,51 @@ test('a direct Harnesses visit starts with the full directory and keeps Tool req
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='browse').length),1)
 })
 
+test('All counts each exact file with a repair study once, even without a writing test',async t=>{
+  const index = repairs()
+  for (const row of index.rows) row.setup.last = null
+  const {page,button,dialog,capture} = await visit(t,index)
+  await button('view','all').press('Enter')
+  assert.match(await page.locator('.catalog-summary').innerText(),/2 measured here/)
+  assert.equal(await page.locator('.catalog-row').filter({hasText:'Code tested'}).count(),2)
+  assert.match(await button('model','q35-9').innerText(),/Code tested/)
+  assert.match(await button('model','q4-35').innerText(),/Code tested/)
+  await button('model','q35-9').press('Enter')
+  await dialog.getByRole('heading',{name:'Code repairs'}).waitFor()
+  assert.match(await dialog.innerText(),/hidden tests/)
+  await capture('repairs-only-file')
+})
+
+for (const [reason,expect] of [
+  ['driver',/Driver changed or unknown.*current graphics driver/s],
+  ['blocked',/Can’t use this pair now.*Leave at least 128 MiB/s],
+  ['tie',/Two pairs tied.*Total times matched/s],
+  ['missed',/No repair passed.*hidden check/s],
+]) {
+  test(`For you tells me why repairs made no pick · ${reason}`,async t=>{
+    const index = repairs()
+    const c = index.coding
+    const {rows} = c.report.study
+    if (reason!=='blocked') c.advice.pick = null
+    if (reason==='driver') c.advice.sameDriver = false
+    if (reason==='blocked') c.blocked = 'Leave at least 128 MiB on the profile drive.'
+    if (reason==='tie') rows[2] = {...rows[3],client:rows[2].client}
+    if (reason==='missed') for (const row of rows) Object.assign(row,{solved:0,reliable:0})
+    const {page,button,capture} = await visit(t,index)
+    await button('view','personal').click()
+    await page.getByLabel('Task').selectOption('code')
+    assert.match(await page.locator('.catalog-empty').innerText(),expect)
+    assert.equal(await page.locator('.catalog-row').count(),0)
+    await capture('repairs-empty-'+reason)
+    if (reason==='missed') {
+      await button('view','top').click()
+      assert.match(await page.locator('.catalog-empty').innerText(),expect)
+    }
+    await button('comparison').press('Enter')
+    await page.locator('.ranking').waitFor()
+  })
+}
+
 test('a repair row names a tool, distinct problems and real study context, separate from attempts',async t=>{
   const {page,button,capture,dialog} = await visit(t,repairs())
   await button('view','top').click()
