@@ -1,6 +1,13 @@
-import { findGpu, gib, memorySize, number, rate as displayRate, time } from './format.js'
+import { appsBlocked, findGpu, gib, memorySize, number, rate as displayRate, time } from './format.js'
 import { sameApps } from './matching.js'
 import type { ChatLevel, Home, Level, Machine, Run, Setup, Task } from './types.js'
+
+function appChange(before: Machine, after: Machine) {
+  if (before.appsKnown === after.appsKnown && before.apps.length === after.apps.length &&
+      before.apps.every(app => after.apps.includes(app))) return null
+  if (!after.appsKnown) return 'appsUnknown'
+  return before.appsKnown ? 'apps' : 'appsRestored'
+}
 
 // The planner owns the budget. A later sample can withdraw this exact offer
 // when the promised space is gone. Only a fresh plan can make another offer.
@@ -8,7 +15,8 @@ export function revisedBlock(h: Home, m: Machine): string | null {
   const s = h.setup
   if (h.machine.busy || m.unavailable) return null
   if (m.busy) return 'busy'
-  if (s.blocked) return null
+  const apps = appChange(h.machine,m)
+  if (s.blocked) return appsBlocked(s.blocked) ? apps : null
   if (m.ramAvailable == null || m.ramAvailable > m.ramTotal) return 'memoryUnknown'
   if (s.ramNeeded + s.reserveRam > m.ramAvailable) return 'memory'
   if (h.machine.unified !== m.unified) return 'placement'
@@ -19,8 +27,7 @@ export function revisedBlock(h: Home, m: Machine): string | null {
     if (m.preferredGpu !== undefined && m.preferredGpu !== m.gpus.indexOf(adapter)) return 'placement'
   }
   if (h.machine.threads !== m.threads || h.machine.platform !== m.platform || h.machine.arch !== m.arch) return 'placement'
-  if (h.machine.appsKnown !== m.appsKnown || h.machine.apps.length !== m.apps.length ||
-      h.machine.apps.some(app => !m.apps.includes(app))) return 'apps'
+  if (apps) return apps
   if (m.diskAvailable == null) return s.modelBytes || s.runtimeBytes || s.localCopyBytes ? 'diskUnknown' : null
   if (s.diskNeeded > m.diskAvailable) return 'disk'
   return null

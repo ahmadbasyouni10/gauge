@@ -159,6 +159,8 @@ function unavailable(h: Home): string {
     case 'memory': return h.machine.unified ? 'Shared memory was low' : 'System memory was low'
     case 'memoryUnknown': return 'Free memory was unknown'
     case 'apps': return 'Open apps changed'
+    case 'appsUnknown': return 'App check unavailable'
+    case 'appsRestored': return 'App check restored'
     case 'placement': return 'Hardware changed'
     case 'sensor': return 'Hardware reading lost'
     case 'cpuPackage': case 'runtimeUnavailable': case 'repairBlocked': return 'Engine unavailable'

@@ -164,6 +164,69 @@ test('a game opening during Compare open apps withdraws the offer behind it',asy
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
+for (const sheet of ['open-apps','setup']) {
+  test('losing and restoring an app scan keeps the offer withdrawn in '+sheet,async t=>{
+    const data=fixture()
+    Object.assign(data.machine,{appsKnown:true,apps:[],gpus:[],preferredGpu:null})
+    Object.assign(data.setup,{backend:'cpu',gpu:null,layers:0,gpuNeeded:0,reserveGpu:0,
+      ramNeeded:7*2**30,runtimeId:'fixture-cpu',last:null})
+    data.history=[]
+    const {action,capture,page,close}=await open(browser,{data,manualClock:true})
+    t.after(close)
+    await page.setViewportSize({width:375,height:685})
+    const dialog=page.getByRole('dialog')
+    const status=dialog.locator(sheet==='setup'?'#setup-reason':'.app-status')
+    await action(sheet).press('Enter')
+    for (const [appsKnown,title,reason] of [
+      [false,'App check unavailable',/couldn’t tell which apps were open/],
+      [true,'App check restored',/can check open apps again/],
+    ]) {
+      await page.evaluate(appsKnown=>{
+        const m=window.data.machine
+        Object.assign(m,{appsKnown,at:m.at+2000})
+      },appsKnown)
+      await page.clock.fastForward(2001)
+      const message=await page.locator('#offer-reason').textContent()
+      assert.match(message,reason)
+      assert.equal(await page.locator('.decision .kicker span').first().textContent(),title)
+      assert.equal(await status.innerText(),message)
+      assert.equal(await page.locator('[data-action="test"],[data-action="chat"],[data-action="xray"]').count(),0)
+      if (sheet==='open-apps') assert.equal(await dialog.locator('h3').innerText(),
+        appsKnown?'No recognized app groups':'App activity unavailable')
+      const name=appsKnown?'restored':'lost'
+      await capture('apps-'+name+'-'+sheet)
+      await page.keyboard.press('Escape')
+      if (sheet==='open-apps') await capture('apps-'+name+'-home')
+      await action(sheet).press('Enter')
+      assert.equal(await status.innerText(),message)
+    }
+    await page.keyboard.press('Escape')
+    await action('refresh').press('Enter')
+    await action('test').waitFor()
+    assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>['home','start'].includes(c.name)).map(c=>c.name)),['home','home'])
+  })
+}
+
+test('a changed app list offers a fresh check beside the focused saved test',async t=>{
+  const {action,dialog,page,capture}=await setup(t)
+  await page.setViewportSize({width:320,height:560})
+  await action('open-apps').press('Enter')
+  const saved=dialog.locator('[data-action="conditions"]')
+  await saved.focus()
+  await page.evaluate(()=>Object.assign(window.data.machine,{apps:['browser','editor'],at:window.data.machine.at+2000}))
+  await dialog.getByText(/Open apps changed/).waitFor()
+  assert.equal(await dialog.locator('h3').innerText(),'Browser, Editor')
+  assert(await saved.evaluate(el=>{
+    const {outlineWidth,outlineOffset}=getComputedStyle(el)
+    const top=el.getBoundingClientRect().top-parseFloat(outlineWidth)-parseFloat(outlineOffset)
+    return el===document.activeElement && top>el.previousElementSibling.getBoundingClientRect().bottom
+  }))
+  await capture('apps-changed-with-history')
+  await dialog.getByRole('button',{name:'Refresh Home'}).press('Enter')
+  await dialog.waitFor({state:'hidden'})
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
 test('a busy computer with too little free memory explains both limits',async t=>{
   const data=fixture()
   Object.assign(data.machine,{appsKnown:true,busy:true,apps:['game'],ramAvailable:384*2**20})

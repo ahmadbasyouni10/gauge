@@ -1,5 +1,5 @@
 import { api } from './bridge.js'
-import { blocked, device, duration, esc, findGpu, graphicsBlocked, memorySize, number, rate, time } from './format.js'
+import { appsBlocked, blocked, device, duration, esc, findGpu, graphicsBlocked, memorySize, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
 import { changes, tests } from './prediction.js'
@@ -37,8 +37,8 @@ const scope = 'Gauge checks for common browsers, editors, music, calls, games, s
 export function openApps(h: Home) {
   const m = h.machine
   const issue = m.busy ? 'Wait until the game or heavy graphics work ends. Gauge won’t close anything.' :
+    appsBlocked(h.setup.blocked) ? blocked(h) :
     !m.appsKnown || m.unavailable || h.setup.blocked === 'sensor' ? 'Gauge needs a reliable app reading to compare tests. Refresh Home to check again.' :
-    h.setup.blocked === 'apps' ? 'Open apps changed. Refresh Home to see which tests still match.' :
     m.apps.includes('inference') ? 'Another AI runtime is open. Wait for it to finish, then refresh Home.' : ''
   const run = h.history.find(r => r.checkLevel === h.choices.level && r.environment &&
     r.environment.platform === m.platform && r.environment.arch === m.arch && r.environment.threads === m.threads &&
@@ -48,7 +48,7 @@ export function openApps(h: Home) {
   sheet('Compare open apps', `<p class="app-caption" id="app-check">Last app check · ${stamp(m.at)}</p>
     <h3 id="app-groups">${esc(appGroups(h))}</h3>
     <p class="app-status" role="status">${issue || 'Test with your usual apps open. Then open or close one kind of app. Save your work before closing anything. In the result, choose “Compare open apps”.'}</p>
-    <div class="app-space">${issue ? '<button class="primary" data-action="refresh">Refresh Home</button>' : ''}${action}</div>
+    <div class="app-space record-actions">${issue ? '<button class="primary" data-action="refresh">Refresh Home</button>' : ''}${action}</div>
     <details><summary>What Gauge can see</summary><p>${scope}</p>
     <p>The estimate uses memory free at the time of the check. Your current setting reserves ${memorySize(h.setup.reserveRam)} of ${m.unified?'shared':'system'} memory${h.setup.reserveGpu ? ` and ${memorySize(h.setup.reserveGpu)} on the graphics card` : ''}.</p></details>`)
 }
@@ -62,11 +62,14 @@ export function withdrawAppCheck(dialog: HTMLDialogElement, h: Home, message: st
   dialog.querySelector('#app-check')!.textContent = 'Last app check · '+stamp(h.machine.at)
   dialog.querySelector('#app-groups')!.textContent = appGroups(h)
   dialog.querySelector('.app-status')!.textContent = message
-  const back = dialog.querySelector<HTMLButtonElement>('.app-space [data-action="close"]')
-  if (back) {
-    back.dataset.action = 'refresh'
-    back.textContent = 'Refresh Home'
-  }
+  const actions = dialog.querySelector('.app-space')!
+  if (actions.querySelector('[data-action="refresh"]')) return
+  // Keep focus on Back when present, or leave the saved test link in place.
+  const button = actions.querySelector<HTMLButtonElement>('[data-action="close"]') ?? document.createElement('button')
+  button.className = 'primary'
+  button.dataset.action = 'refresh'
+  button.textContent = 'Refresh Home'
+  if (!button.isConnected) actions.prepend(button)
 }
 
 function stamp(at: number, withDay = true) {
