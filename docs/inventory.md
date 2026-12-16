@@ -10,7 +10,13 @@ Open **Explore → Models** and choose a task and conversation length. **All fil
 
 **Top** ranks qualifying results by writing speed with matching settings and app categories. For a focused job, it uses one chat question only if no file has a matching three-question result. Once any file has one, only full passes qualify, even if the list is empty. [Code repairs](../coding/README.md) compare solved repairs by model and tool.
 
-**New** uses the original release date. **Hot** needs two activity readings seven days apart. Open the index date to check for updates. The [daily source review](research/freshness.md) runs separately.
+**New** uses the original release date within the last 90 UTC dates, up to the review time. **Hot** needs two activity readings seven days apart. The app labels a week ending before yesterday as historical. Open the index date to check for updates. The [daily source review](research/freshness.md) runs separately.
+
+**Find on Hugging Face** [asks the publisher directly](research/publishers.md). Start with a model name, an exact repository or the public trending list. An optional daily check runs when you open the finder. It never searches for your local terms by itself. A file needs a known layout before Gauge can estimate memory on Home.
+
+To check one tool, open its details and choose **Latest release on GitHub → Check GitHub**. A public project might have no stable releases. A previously observed release keeps the date of its last successful check. The tool and the runtime packaged with Gauge stay unchanged.
+
+**Listed only** means Gauge can read the publisher’s file details but cannot plan a test of that copy. Open a size to check for a disk shortage or a separate reviewed copy. Two files with the same name, precision and rounded size can have different fingerprints. **Back to files** restores your place.
 
 [Rigs like yours](rigs.md) compares the kind of memory, rounded capacity and recognized GPU family on this computer with the reports stored alongside the index. Each row shows the test date and whether it came from the project or a submission. Unknown devices and unusual readings stay separate. Checking a reported file opens its estimate for this computer. The reported grade can never replace a local test.
 
