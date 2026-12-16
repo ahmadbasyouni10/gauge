@@ -17,7 +17,7 @@ import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview, smallerChoice } from './choice.js'
 import { protectActivation } from './activation.js'
-import { firstAction } from './visibility.js'
+import { firstAction, inView } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
@@ -586,8 +586,14 @@ async function sampleHome(snapshot: Home) {
     const note = root.querySelector<HTMLElement>('#offer-load')
     const warning = loadWarning(snapshot,machine) ?? ''
     if (note && note.textContent !== warning) {
+      // A wrapped warning can push the next action past either edge. Respect a
+      // reader who has scrolled away or moved into the sheet during the poll.
+      const focus = sheet.open ? null : root.querySelector<HTMLElement>(':focus-visible')
+      const before = inView(focus) ? focus.getBoundingClientRect() : null
       note.hidden = !warning
       note.textContent = warning
+      if (focus && before && before.top !== focus.getBoundingClientRect().top)
+        focus.scrollIntoView({block:'nearest'})
       announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
     }
   }
