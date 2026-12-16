@@ -311,6 +311,7 @@ mod tests {
                     license: None,
                     architecture: None,
                     dimensions: None,
+                    ambiguous_dimensions: None,
                     files: vec![],
                     unmatched_splits: None,
                     unmatched_quants: vec![],

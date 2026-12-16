@@ -25,6 +25,10 @@ pub struct HubFiles {
     pub architecture: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimensions: Option<Dimensions>,
+    // Compare the publisher's original values when a newly discovered alias
+    // alone blocks an estimate. Never expose or save these as usable settings.
+    #[serde(skip)]
+    pub(super) ambiguous_dimensions: Option<Dimensions>,
     pub license: Option<String>,
     pub files: Vec<HubFile>,
     // Count numbered sets whose filenames alone cannot identify all parts.
@@ -102,6 +106,10 @@ impl Dimensions {
     // The Hub publishes one GGUF summary per repository. Don't apply it
     // to mixed stems, unusual splits or files outside the original series.
     fn covers(self, list: &HubFiles) -> bool {
+        self.matches_series(list) && !list.files.iter().any(|f| f.ambiguous_quant)
+    }
+
+    fn matches_series(self, list: &HubFiles) -> bool {
         let Some((_, name)) = list.source.as_deref().and_then(|s| s.split_once('/')) else {
             return false;
         };
@@ -120,8 +128,7 @@ impl Dimensions {
                 let stem = path
                     .strip_suffix(".GGUF")
                     .and_then(|s| s.strip_suffix(&group.quant));
-                !group.ambiguous_quant
-                    && part.bytes >= self.parameters.div_ceil(8)
+                part.bytes >= self.parameters.div_ceil(8)
                     && part.bytes <= self.parameters * 9
                     && stem
                         .and_then(|s| s.strip_suffix(['-', '.']))
@@ -458,10 +465,28 @@ impl HubFiles {
         })
     }
 
+    fn preserves_dimensions(&self, prior: &Self) -> bool {
+        let Some(old) = prior.dimensions else {
+            return true;
+        };
+        if self.dimensions == Some(old) {
+            return true;
+        }
+        if self.ambiguous_dimensions != Some(old) {
+            return false;
+        }
+        let previously_ambiguous = prior.ambiguous_quants();
+        self.files.iter().any(|f| {
+            f.ambiguous_quant
+                && !previously_ambiguous.contains(f.quant.as_str())
+                && prior.contains_group(f)
+        })
+    }
+
     // Older observations have no split counts or hidden alias information.
     // Allow a refresh to add that evidence, never to erase it at the same pin.
     pub(super) fn preserves_files(&self, prior: &Self) -> bool {
-        (prior.dimensions.is_none() || self.dimensions == prior.dimensions)
+        self.preserves_dimensions(prior)
             && (prior.unmatched_splits.is_none()
                 || (self.unmatched_splits == prior.unmatched_splits
                     && self.unmatched_quants == prior.unmatched_quants))
@@ -717,6 +742,7 @@ pub(super) fn observe(
         source,
         architecture,
         dimensions: None,
+        ambiguous_dimensions: None,
         license,
         files,
         unmatched_splits,
@@ -728,8 +754,13 @@ pub(super) fn observe(
         // must independently identify itself as a text generator.
         && data.pipeline_tag.as_deref() != Some("image-text-to-text")
         && !data.tags.iter().any(|s| matches!(s.as_str(), "image-text-to-text" | "any-to-any"))
+        && let Some(size) = dimensions.filter(|d| d.matches_series(&result))
     {
-        result.dimensions = dimensions.filter(|d| d.covers(&result));
+        if result.files.iter().any(|f| f.ambiguous_quant) {
+            result.ambiguous_dimensions = Some(size);
+        } else {
+            result.dimensions = Some(size);
+        }
     }
     result.validate()?;
     Ok((result, matched, aliased))

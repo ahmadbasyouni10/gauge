@@ -226,6 +226,85 @@ fn a_verified_legacy_alias_is_withdrawn_atomically_and_stays_retired_after_evict
 }
 
 #[test]
+fn a_new_alias_withdraws_an_offer_even_when_it_also_invalidates_an_estimate() -> Result<()> {
+    let (pin, mut body) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: body["id"].as_str().unwrap().into(),
+    };
+    body["gguf"]["total"] = json!(490_000_000);
+    body["gguf"]["context_length"] = json!(32768);
+    body["siblings"][1]["size"] = json!(370_000_000);
+    body["siblings"][1]["lfs"]["size"] = json!(370_000_000);
+    let mut conflict = body.clone();
+    let sibling = |name: String, hash: &str| {
+        json!({
+            "rfilename":name, "size":380_000_000,
+            "lfs":{"size":380_000_000,"sha256":hash.repeat(64)}
+        })
+    };
+    for label in [".Q4_K_S", ".Q4_K_L"] {
+        conflict["siblings"]
+            .as_array_mut()
+            .unwrap()
+            .push(sibling(OTHER.replace("-Q4_K_S", label), "d"));
+    }
+    for refresh in [&head, &pin] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        trial(&pin, &db, body.clone())?;
+        let initial = trial(&head, &db, body.clone())?;
+        initial.memory_request()?;
+        // The original settings may have been checked before the project
+        // reviewed this repository and enabled the extra precision.
+        let mut old: Value = serde_json::from_str(&db.read_index("publishers-v1")?.unwrap())?;
+        old["records"][0]["memory"] = json!({
+            "baseRevision":"b".repeat(40), "checkedAt":initial.record.checked_at,
+            "cacheBytesPerToken":12288, "workspaceBytes":crate::plan::PROCESSOR_WORKSPACE
+        });
+        db.write_index("publishers-v1", &old.to_string(), || Ok(()))?;
+        assert!(
+            lookup(root.path(), &head, None)?
+                .unwrap()
+                .record
+                .memory
+                .is_some()
+        );
+        let chosen = db.selected_catalog(Some(EXTRA))?;
+        remember(&db, chosen.get(EXTRA)?, &AtomicBool::default())?;
+        for change in ["missing", "context", "parameters", "task", "digest", "stem"] {
+            let mut altered = conflict.clone();
+            match change {
+                "missing" => altered["gguf"]["total"] = Value::Null,
+                "context" => altered["gguf"]["context_length"] = json!(4096),
+                "parameters" => altered["gguf"]["total"] = json!(490_000_001),
+                "task" => altered["pipeline_tag"] = json!("image-text-to-text"),
+                "digest" => altered["siblings"][1]["lfs"]["sha256"] = json!("c".repeat(64)),
+                _ => altered["siblings"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(sibling("Foreign-Q3_K_S.gguf".into(), "e")),
+            }
+            assert!(trial(refresh, &db, altered).is_err(), "{change}");
+            assert_eq!(db.read_index("publishers-v1")?, Some(old.to_string()));
+        }
+        let fresh = json!(trial(refresh, &db, conflict.clone())?);
+        assert!(fresh["data"]["value"].get("dimensions").is_none());
+        assert!(!fresh.to_string().contains("ambiguousDimensions"));
+        for scope in [&head, &pin] {
+            let saved = lookup(root.path(), scope, None)?.unwrap();
+            assert!(matches!(saved.choices[1], choices::Choice::Listed));
+            assert!(json!(saved)["data"]["value"].get("dimensions").is_none());
+            assert!(saved.record.memory.is_none());
+            assert!(saved.memory_request().is_err());
+            assert!(trial(scope, &db, body.clone()).is_err());
+        }
+        assert!(verified(&db, &db.catalog()?)?.is_empty());
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn publisher_spelling_is_preserved_through_an_explicit_selection() -> Result<()> {
     for (id, name, quant) in [
         ("phi4-mini", "Phi-4-mini-instruct.BF16.gguf", "BF16"),
