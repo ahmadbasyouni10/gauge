@@ -84,11 +84,11 @@ fn verify_expert_memory(machine: &Machine, s: &Setup, blocks: &[Block]) -> Resul
         .filter(|(free, total)| free <= total)
         .context("Could not read the graphics memory available for this edit.")?
         .0;
-    let kv = u64::from(s.context) * s.model.kv_bytes;
+    let cache = s.context_memory.device();
     let mut required = 0;
     let mut host = 0;
     for b in blocks.iter().filter(|b| b.id == s.model.id) {
-        required = required.max(device_budget(b, kv, s.reserve_gpu)?);
+        required = required.max(device_budget(b, cache, s.reserve_gpu)?);
         host = host.max(b.start_ram_available.saturating_sub(b.min_ram_available));
     }
     ensure!(
@@ -114,7 +114,7 @@ fn observed_same(a: &Block, b: &Block) -> bool {
 
 // The process limit covers host pages. GPU buffers live outside that limit.
 // Round up the loader's MiB and also honor any larger observed peak delta.
-fn device_budget(b: &Block, kv: u64, reserve: u64) -> Result<u64> {
+fn device_budget(b: &Block, cache: u64, reserve: u64) -> Result<u64> {
     let weights = b
         .gpu_buffer_mib
         .filter(|n| n.is_finite() && *n > 0.0)
@@ -125,7 +125,7 @@ fn device_budget(b: &Block, kv: u64, reserve: u64) -> Result<u64> {
         .map_or(0, |(peak, start)| peak.saturating_sub(start));
     let workspace = (weights.ceil() as u64)
         .saturating_mul(MIB)
-        .saturating_add(kv)
+        .saturating_add(cache)
         .saturating_add(768 * MIB);
     Ok(observed.max(workspace).saturating_add(reserve))
 }

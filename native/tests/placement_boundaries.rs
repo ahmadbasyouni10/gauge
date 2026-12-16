@@ -26,6 +26,44 @@ fn options(context: u32) -> Choices {
     }
 }
 
+#[test]
+fn compare_each_reported_cache_buffer_to_the_pinned_loader() {
+    let readings: serde_json::Value =
+        serde_json::from_str(include_str!("../../docs/research/cache-loads.json")).unwrap();
+    assert_eq!(readings["unit"], "MiB");
+    assert_eq!(readings["cache"], "f16");
+    let catalog = Catalog::bundled().unwrap();
+    let mut pc = desktop();
+    pc.platform = "linux".into();
+    for row in readings["loads"].as_array().unwrap() {
+        let id = row["model"].as_str().unwrap();
+        let model = catalog.get(id).unwrap();
+        assert_eq!(model.identity(), readings["sha256"][id]);
+        let context = row["context"].as_u64().unwrap() as u32;
+        let layers = row["layers"].as_u64().unwrap() as u32;
+        let estimate = placement(&pc, model, &options(context), Some(layers)).context_memory;
+        assert!(row.get("hostKv").is_some() || row.get("deviceKv").is_some());
+        for (field, bytes) in [
+            ("hostKv", estimate.host_kv),
+            ("deviceKv", estimate.device_kv),
+            ("hostState", estimate.host_state),
+            ("deviceState", estimate.device_state),
+        ] {
+            // The loader writes two decimal places. Missing rows cannot
+            // substantiate a measurement, including a claim of zero bytes.
+            if let Some(value) = row.get(field) {
+                let difference = value.as_f64().unwrap() - bytes as f64 / MIB as f64;
+                assert!(
+                    difference.abs() <= 0.005,
+                    "{field} off by {difference} MiB in {row}"
+                );
+            } else {
+                assert_eq!(bytes, 0, "No loader row for expected {field} in {row}");
+            }
+        }
+    }
+}
+
 fn settings() -> impl Iterator<Item = Choices> {
     CONTEXTS.into_iter().flat_map(|n| {
         [false, true].map(|reserve| Choices {

@@ -18,6 +18,7 @@ pub struct Projection {
 pub struct Point {
     pub gpu_needed: u64,
     pub ram_needed: u64,
+    pub context_memory: super::CacheBytes,
     pub reserve_gpu: u64,
     pub reserve_ram: u64,
     pub blocked: Option<String>,
@@ -80,6 +81,7 @@ impl Projection {
                 Point {
                     gpu_needed: s.gpu_needed,
                     ram_needed: s.ram_needed,
+                    context_memory: s.context_memory,
                     reserve_gpu: s.reserve_gpu,
                     reserve_ram: s.reserve_ram,
                     blocked: s.blocked,

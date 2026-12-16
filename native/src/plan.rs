@@ -16,6 +16,8 @@ use std::{
 };
 
 pub(crate) mod bundled;
+mod cache;
+pub use cache::CacheBytes;
 mod evidence;
 pub(crate) use evidence::same_setup;
 mod explore;
@@ -142,6 +144,9 @@ pub struct Setup {
     pub disk_needed: u64,
     pub gpu_needed: u64,
     pub ram_needed: u64,
+    pub context_memory: CacheBytes,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_profile_date: Option<&'static str>,
     /// Present when a reviewed tensor list informed the dedicated GPU split.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<LayoutNote>,
@@ -718,7 +723,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         _ => machine.threads.div_ceil(2).clamp(1, 12),
     };
     let weights = v.bytes();
-    let kv = u64::from(c.context) * v.kv_bytes;
+    let cache = cache::Cache::new(v, c.context);
     let reserve_ram = if c.reserve {
         3 * GIB
     } else {
@@ -726,51 +731,56 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
     };
     let reserve_gpu = if c.reserve { 2 * GIB } else { 768 * MIB };
     let gpu_overhead = 768 * MIB;
-    let budget = candidate
-        .and_then(|g| g.free)
-        .unwrap_or_default()
-        .saturating_sub(reserve_gpu + gpu_overhead + kv);
     let max = v.layers + 1;
     let layout = adapter
         .filter(|g| !machine.unified && g.backend == "cuda")
         .and_then(|_| layout::reviewed(v));
-    let auto = if candidate.is_none() {
-        0
-    } else if machine.unified {
-        // Use the smaller CPU workspace if it makes the difference between
-        // keeping and consuming the shared-memory reserve.
-        let cpu = reserve_ram + weights + kv + 512 * MIB;
-        let accelerated = reserve_ram + weights + kv + gpu_overhead;
-        if machine
-            .ram_available
-            .is_some_and(|n| (cpu..accelerated).contains(&n))
-        {
-            0
-        } else {
-            max
-        }
-    } else if let Some(cost) = layout {
-        cost.fit(budget)
-    } else if weights <= budget {
-        max
-    } else {
-        ((u128::from(budget) * u128::from(max) / u128::from(weights)) as u32).min(v.layers)
+    let weight_bytes = |layers| {
+        layout.map_or_else(
+            || weights * u64::from(layers) / u64::from(max),
+            |cost| cost.bytes(layers),
+        )
     };
-    let layers = manual.unwrap_or(auto).min(max);
+    let layers = manual
+        .unwrap_or_else(|| {
+            let Some(card) = candidate else { return 0 };
+            if machine.unified {
+                // Only the workspace differs when every layer shares one pool.
+                let base = reserve_ram + weights + cache.split(0).host();
+                let cpu = base + 512 * MIB;
+                let accelerated = base + gpu_overhead;
+                return if machine
+                    .ram_available
+                    .is_some_and(|n| (cpu..accelerated).contains(&n))
+                {
+                    0
+                } else {
+                    max
+                };
+            }
+            let budget = card
+                .free
+                .unwrap_or_default()
+                .saturating_sub(reserve_gpu + gpu_overhead);
+            layout::fit(max, budget, |n| weight_bytes(n) + cache.split(n).device())
+        })
+        .min(max);
     let gpu = candidate.filter(|_| layers > 0);
     let backend = gpu.map_or("cpu", |g| g.backend.as_str());
     // Retain the full host-side allowance for mapped pages. An unreviewed
     // file gets the size-based approximation, never another file’s layout.
-    let placed = layout.map_or_else(
-        || weights * u64::from(layers) / u64::from(max),
-        |cost| cost.bytes(layers),
-    );
+    let placed = weight_bytes(layers);
+    let context_memory = cache.split(if machine.unified { 0 } else { layers });
+    let host = context_memory.host();
     let (gpu_needed, ram_needed) = if layers == 0 {
-        (0, weights + kv + 512 * MIB)
+        (0, weights + host + 512 * MIB)
     } else if machine.unified {
-        (0, weights + kv + gpu_overhead)
+        (0, weights + host + gpu_overhead)
     } else {
-        (placed + kv + gpu_overhead, weights - placed + 384 * MIB)
+        (
+            placed + context_memory.device() + gpu_overhead,
+            weights - placed + host + 384 * MIB,
+        )
     };
     let available = machine
         .ram_available
@@ -806,9 +816,11 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
         disk_needed: 0,
         gpu_needed,
         ram_needed,
+        context_memory,
+        cache_profile_date: cache.as_of,
         layout: layout.map(|cost| cost.note()),
         loading_ram: (machine.platform == "windows" && gpu_needed > 0)
-            .then_some(weights + 384 * MIB),
+            .then_some(weights + host + 384 * MIB),
         reserve_gpu: if gpu_needed > 0 { reserve_gpu } else { 0 },
         reserve_ram,
         blocked: blocked.map(str::to_owned),

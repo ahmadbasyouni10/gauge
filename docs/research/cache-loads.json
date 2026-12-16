@@ -1,0 +1,31 @@
+{
+  "runtime": "b13171-linux-cuda",
+  "device": "RTX 3060",
+  "os": "Ubuntu under WSL 2",
+  "cache": "f16",
+  "unit": "MiB",
+  "sha256": {
+    "q35-2": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+    "q35-9": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "q25-coder": "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+    "gemma4-e4": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+  },
+  "loads": [
+    {"at":"2026-12-16T03:55:03Z","model":"q35-9","context":4096,"layers":16,"hostKv":64,"deviceKv":64,"hostState":27.22,"deviceState":23.03},
+    {"at":"2026-12-16T03:55:34Z","model":"q35-9","context":32768,"layers":16,"hostKv":512,"deviceKv":512,"hostState":27.22,"deviceState":23.03},
+    {"at":"2026-12-16T03:56:05Z","model":"q35-9","context":4096,"layers":1,"hostKv":128,"hostState":50.25},
+    {"at":"2026-12-16T03:56:36Z","model":"q35-9","context":32768,"layers":1,"hostKv":1024,"hostState":50.25},
+    {"at":"2026-12-16T03:57:08Z","model":"q35-9","context":4096,"layers":2,"hostKv":112,"deviceKv":16,"hostState":50.25},
+    {"at":"2026-12-16T03:57:40Z","model":"q35-9","context":32768,"layers":2,"hostKv":896,"deviceKv":128,"hostState":50.25},
+    {"at":"2026-12-16T03:58:13Z","model":"q35-9","context":4096,"layers":33,"deviceKv":128,"deviceState":50.25},
+    {"at":"2026-12-16T03:58:45Z","model":"q35-9","context":32768,"layers":33,"deviceKv":1024,"deviceState":50.25},
+    {"at":"2026-12-16T03:59:53Z","model":"gemma4-e4","context":4096,"layers":19,"hostKv":104},
+    {"at":"2026-12-16T04:00:20Z","model":"gemma4-e4","context":4096,"layers":20,"hostKv":88,"deviceKv":16},
+    {"at":"2026-12-16T04:00:46Z","model":"gemma4-e4","context":32768,"layers":21,"hostKv":422,"deviceKv":130},
+    {"at":"2026-12-16T04:01:16Z","model":"gemma4-e4","context":4096,"layers":43,"deviceKv":104},
+    {"at":"2026-12-16T04:01:32Z","model":"q35-2","context":4096,"layers":12,"hostKv":24,"deviceKv":24,"hostState":10.7,"deviceState":8.56},
+    {"at":"2026-12-16T04:01:39Z","model":"q35-2","context":8192,"layers":25,"deviceKv":96,"deviceState":19.27},
+    {"at":"2026-12-16T04:02:30Z","model":"q25-coder","context":4096,"layers":16,"hostKv":104,"deviceKv":120},
+    {"at":"2026-12-16T04:02:54Z","model":"q25-coder","context":32768,"layers":29,"deviceKv":1792}
+  ]
+}
