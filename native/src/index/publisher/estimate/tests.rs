@@ -97,7 +97,20 @@ fn only_a_matching_listing_keeps_the_separately_dated_estimate() -> Result<()> {
     let f = Fixture::open()?;
     let mut expected = f.saved()?;
     assert!(expected.get("memory").is_none());
+    let settings = format!("https://huggingface.co/{SOURCE}/blob/{BASE}/config.json");
+    assert!(expected.get("settingsLink").is_none());
+    assert!(!publisher::contains_link(&f.db, &settings)?);
     let report = f.run(10, respond)?;
+    expected["settingsLink"] = json!(settings);
+    assert!(publisher::contains_link(&f.db, &settings)?);
+    for other in [
+        settings.replace("/blob/", "/resolve/"),
+        settings.replace(SOURCE, REPO),
+        settings.replace(BASE, "main"),
+        settings.replace("config.json", "tokenizer.json"),
+    ] {
+        assert!(!publisher::contains_link(&f.db, &other)?);
+    }
     expected["memory"] = json!({
         "checkedAt": f.request.checked_at + 10_000, "baseRevision": BASE,
         "cacheBytesPerToken": 28_672, "workspaceBytes": PROCESSOR_WORKSPACE
@@ -116,6 +129,7 @@ fn only_a_matching_listing_keeps_the_separately_dated_estimate() -> Result<()> {
 
     let next = list(&f.db, 30, "c")?;
     assert!(next.record.memory.is_none());
+    assert!(!publisher::contains_link(&f.db, &settings)?);
     assert_eq!(f.saved()?, json!(next));
     Ok(())
 }

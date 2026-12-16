@@ -27,10 +27,10 @@ pub(super) struct Cache {
 
 impl Cache {
     pub fn contains_link(&self, url: &str) -> bool {
-        self.records
-            .iter()
-            .filter_map(Saved::record)
-            .any(|r| super::link(&r.data).as_deref() == Some(url))
+        self.records.iter().filter_map(Saved::record).any(|r| {
+            super::link(&r.data).as_deref() == Some(url)
+                || r.settings_link().as_deref() == Some(url)
+        })
     }
 
     pub fn read(db: &History) -> Result<Self> {

@@ -425,6 +425,8 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     link: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    settings_link: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cli_window: Option<usize>,
 }
 
@@ -480,6 +482,7 @@ impl Report {
             _ => Vec::new(),
         };
         let link = link(&record.data);
+        let settings_link = record.settings_link();
         let cli_window = match &record.data {
             Data::Release(row) => Listing::GitHubRelease(&row.repo).qwen_code_window(),
             _ => None,
@@ -488,8 +491,21 @@ impl Report {
             record,
             choices,
             link,
+            settings_link,
             cli_window,
         }
+    }
+}
+
+impl Record {
+    fn settings_link(&self) -> Option<String> {
+        let Data::Files(files) = &self.data else {
+            return None;
+        };
+        let source = files.source.as_deref()?;
+        let revision = self.memory.as_ref()?.revision();
+        let url = format!("https://huggingface.co/{source}/blob/{revision}/config.json");
+        super::source_link(&url).then_some(url)
     }
 }
 

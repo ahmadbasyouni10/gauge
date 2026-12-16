@@ -32,6 +32,10 @@ pub(super) struct Memory {
 }
 
 impl Memory {
+    pub(super) fn revision(&self) -> &str {
+        &self.base_revision
+    }
+
     pub(super) fn valid(&self, record: &Record) -> bool {
         record.memory_request().is_some()
             && digest(&self.base_revision, 40)
