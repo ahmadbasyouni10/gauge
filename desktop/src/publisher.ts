@@ -443,10 +443,13 @@ export class Publisher {
         if (focus) {
           const note = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
           const edge = this.dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
+          // A saved list can change the height of the controls after the
+          // first scroll. Fit the final status before restoring its trigger.
+          if (!memory && note.textContent) note.parentElement?.scrollIntoView({block:'nearest'})
           if (memory) {
             const target = note.textContent ? note : this.dialog.querySelector<HTMLElement>('.memory-heading')
             target?.focus()
-          } else if (note.textContent && restore && restore.getBoundingClientRect().top < edge) {
+          } else if (note.textContent && restore && restore.getBoundingClientRect().top < edge+4) {
             note.focus({preventScroll:true})
           } else {
             restore?.focus()

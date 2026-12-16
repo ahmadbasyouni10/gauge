@@ -1436,6 +1436,37 @@ test('New opens its own dated list without sending a query or spending consent f
   await capture('publisher-recent-offline-fixture')
 })
 
+test('a proxy refusal after switching feeds keeps the full saved-list message in view',async t=>{
+  const fail = 'The proxy needs sign-in. Check your network settings.'
+  const {page,dialog,find,capture,online} = await visit(t,{saved:true,old:true,fail})
+  const requests = []
+  for (const [width,height] of [[320,300],[320,380],[375,310],[920,810]]) {
+    await page.setViewportSize({width,height})
+    await find.press('Enter')
+    const stamp = dialog.locator('[data-list-date]')
+    const saved = await stamp.innerText()
+    await dialog.getByRole('button',{name:'New listings'}).press('Enter')
+    await dialog.getByRole('heading',{name:'New on Hugging Face'}).waitFor()
+    await dialog.getByRole('button',{name:'Trending models'}).press('Enter')
+    await dialog.getByRole('heading',{name:'Trending on Hugging Face'}).waitFor()
+    const note = dialog.locator('.publisher-status p')
+    await note.filter({hasText:fail}).waitFor()
+    assert.equal(await note.innerText(),fail+' Showing the last successful check.')
+    assert.equal(await stamp.innerText(),saved)
+    requests.push({kind:'recent'},{kind:'trending'})
+    assert.deepEqual(await online(),requests)
+    await capture(`publisher-proxy-return-${width}x${height}`)
+    const state = await note.evaluate(el=>{
+      const edge = el.closest('dialog').querySelector('.sheet-head').getBoundingClientRect().bottom
+      const inside = node=>node.getBoundingClientRect().top>=edge && node.getBoundingClientRect().bottom<=innerHeight
+      return {message:inside(el), focus:inside(document.activeElement), onMessage:el===document.activeElement}
+    })
+    assert(state.message && state.focus,`${width} × ${height}: ${JSON.stringify(state)}`)
+    if (height===300 || height===810) assert.equal(state.onMessage,height===300)
+    await page.keyboard.press('Escape')
+  }
+})
+
 test('a review can check the latest matching file and return without an online loop',async t=>{
   const {page,dialog,online,capture}=await visit(t,{saved:true,headChanged:true})
   await page.locator('[data-index=model][data-id=q35-08]').click()
