@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use time::Duration;
 
+mod tied;
+
 const REPO: &str = "fixture/Qwen2.5-1.5B-Instruct-GGUF";
 const SOURCE: &str = "Qwen/Qwen2.5-1.5B-Instruct";
 const BASE: &str = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306";
@@ -31,13 +33,17 @@ fn listing(revision: &str) -> Value {
 
 fn list(db: &History, seconds: i64, revision: &str) -> Result<Report> {
     let body = listing(revision);
+    fetch(db, &query(), seconds, &body)
+}
+
+fn fetch(db: &History, query: &Query, seconds: i64, body: &Value) -> Result<Report> {
     publisher::check(
         db,
-        &query(),
+        query,
         &AtomicBool::default(),
         || at(seconds),
         |item| {
-            assert!(matches!(item, Listing::HubFiles(REPO)));
+            assert!(matches!(item, Listing::HubFiles(repo) if body["id"] == repo));
             Ok(body.to_string())
         },
     )
@@ -61,21 +67,34 @@ fn respond(item: Listing<'_>) -> Result<String> {
 struct Fixture {
     db: History,
     root: TempDir,
+    query: Query,
     request: MemoryRequest,
 }
 
 impl Fixture {
     fn open() -> Result<Self> {
+        Self::with_files(&listing("b"))
+    }
+
+    fn with_files(body: &Value) -> Result<Self> {
         let root = tempfile::tempdir()?;
         let db = History::open(root.path())?;
-        let request = list(&db, 0, "b")?.memory_request()?;
-        Ok(Self { db, root, request })
+        let query = Query::Files {
+            repo: body["id"].as_str().unwrap().into(),
+        };
+        let request = fetch(&db, &query, 0, body)?.memory_request()?;
+        Ok(Self {
+            db,
+            root,
+            query,
+            request,
+        })
     }
 
     fn run(&self, seconds: i64, get: impl FnMut(Listing<'_>) -> Result<String>) -> Result<Report> {
         check(
             &self.db,
-            &query(),
+            &self.query,
             &self.request,
             &AtomicBool::default(),
             || at(seconds),
@@ -84,7 +103,7 @@ impl Fixture {
     }
 
     fn saved(&self) -> Result<Value> {
-        let report = publisher::lookup(self.root.path(), &query(), None)?.unwrap();
+        let report = publisher::lookup(self.root.path(), &self.query, None)?.unwrap();
         let id = "hub-aaaaaaaaaaaaaaaaaaaaaaaa";
         assert!(self.db.selected_catalog(Some(id)).is_err());
         assert_eq!(json!(report.choices), json!([{"kind": "listed"}]));
@@ -234,12 +253,14 @@ fn reject_inconsistent_original_before_requesting_config() -> Result<()> {
     let before = f.saved()?;
     for (key, value) in [
         ("id", json!("other/project")),
+        ("modelId", json!("other/project")),
         ("sha", json!("main")),
         ("private", json!(true)),
         ("disabled", json!(true)),
         ("gated", json!(true)),
         ("pipeline_tag", json!("image-text-to-text")),
         ("safetensors", json!({"total": PARAMETERS - 1})),
+        ("safetensors", json!({"total": PARAMETERS + 151_936 * 1536})),
         ("safetensors", json!([PARAMETERS])),
     ] {
         let mut bad = base();

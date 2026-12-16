@@ -458,6 +458,7 @@ impl Report {
     }
 
     fn build(mut record: Record, catalog: &Catalog) -> Self {
+        record.memory = record.memory.map(estimate::Memory::for_report);
         if let Some(list) = choices::with_anchor(&record, catalog) {
             record.data = Data::Files(list);
             record.confirmed.clear();

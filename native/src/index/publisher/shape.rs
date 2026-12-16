@@ -5,7 +5,7 @@ use std::num::{NonZeroU16, NonZeroU32};
 
 // Permit a family default only when the override is absent. An explicit
 // null is ambiguous for these fields (unlike sliding_window on Qwen3).
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(super) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     input: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(input).map(Some)
@@ -70,6 +70,7 @@ pub(super) fn cache_bytes(
     architecture: &str,
     parameters: u64,
     context_limit: u64,
+    extra_parameters: Option<u64>,
 ) -> Option<u64> {
     // Serde can deserialize a struct from a positional array as well.
     if config.len() > 64 * 1024 || !config.trim_start().starts_with('{') {
@@ -122,6 +123,17 @@ pub(super) fn cache_bytes(
     let block = h * (2 * q + 2 * k + 3 * u128::from(c.intermediate_size.get()) + 2) + extra;
     let embeddings = h * u128::from(c.vocab_size.get()) * if c.tie_word_embeddings { 1 } else { 2 };
     let total = embeddings + h + u128::from(layers) * block;
+    // Some Qwen3 sources count both the input matrix and the tied LM head.
+    // The GGUF must still match every unique parameter, including Q/K norms.
+    if let Some(extra) = extra_parameters
+        && !(architecture == "qwen3"
+            && c.attention_bias == Some(false)
+            && c.tie_word_embeddings
+            && c.vocab_size.get() > 1
+            && u128::from(extra) == embeddings)
+    {
+        return None;
+    }
     // Apply the catalog's layer and per-token limits. F16 uses two bytes
     // each for the key and the value at every KV head in every block.
     let bytes = u64::try_from(4 * k * u128::from(layers)).ok()?;
