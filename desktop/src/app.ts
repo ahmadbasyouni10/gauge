@@ -765,6 +765,9 @@ function endChat(error: string | null, game: boolean) {
   close.dataset.action = 'home'
   close.disabled = false
   const form = root.querySelector<HTMLFormElement>('#compose')!
+  // A game can make the composer inert and move focus to the document.
+  // Leave a reader who moved to the conversation or another control there.
+  const composing = form.contains(document.activeElement) || (form.inert && document.activeElement === document.body)
   form.inert = false
   form.dataset.ended = ''
   delete form.dataset.delivery
@@ -792,8 +795,10 @@ function endChat(error: string | null, game: boolean) {
   }
   // A delayed Enter from typing must never start over or erase this chat.
   status.tabIndex = -1
-  if (field.value) field.focus()
-  else status.focus()
+  if (field.value) {
+    if (composing) field.focus({preventScroll:true})
+    keepDraftVisible(field)
+  } else if (composing) status.focus()
   clearConversation = window.setTimeout(() => {
     if (turn === epoch && view === 'ended') void refresh()
   }, 600_000)
