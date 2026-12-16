@@ -112,6 +112,51 @@ impl Fixture {
 }
 
 #[test]
+fn an_older_app_cannot_restore_a_withdrawn_estimate_or_its_settings_link() -> Result<()> {
+    let f = Fixture::open()?;
+    let estimate = f.run(10, respond)?;
+    let url = estimate.settings_link.unwrap();
+    let key = "publishers-v1";
+    let mut data: Value = serde_json::from_str(&f.db.read_index(key)?.unwrap())?;
+    let priced = data["records"][0].clone();
+    let mut conflict = priced.clone();
+    conflict.as_object_mut().unwrap().remove("memory");
+    conflict["checkedAt"] = json!(f.request.checked_at - 1000);
+    let files = conflict["data"]["value"].as_object_mut().unwrap();
+    files.remove("dimensions");
+    files.insert("conflictingSplits".into(), json!(2));
+    for copies in [json!([priced, conflict]), json!([conflict, priced, priced])] {
+        data["records"] = copies;
+        f.db.write_index(key, &data.to_string(), || Ok(()))?;
+        for attempt in 0..2 {
+            let read = f.saved()?;
+            assert_eq!(read["data"]["value"]["conflictingSplits"], 2);
+            assert_eq!(read["checkedAt"], conflict["checkedAt"]);
+            assert!(read.get("settingsLink").is_none() && read.get("memory").is_none());
+            assert!(!publisher::contains_link(&f.db, &url)?);
+            assert!(
+                f.run(20, |_| panic!("no settings request from an older estimate"))
+                    .is_err()
+            );
+            if attempt == 0 {
+                cache_another_listing(&f.db)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cache_another_listing(db: &History) -> Result<()> {
+    let mut other = listing("f");
+    other["id"] = json!("fixture/Other-GGUF");
+    let query = Query::Files {
+        repo: "fixture/Other-GGUF".into(),
+    };
+    fetch(db, &query, 15, &other)?;
+    Ok(())
+}
+
+#[test]
 fn only_a_matching_listing_keeps_the_separately_dated_estimate() -> Result<()> {
     let f = Fixture::open()?;
     let mut expected = f.saved()?;

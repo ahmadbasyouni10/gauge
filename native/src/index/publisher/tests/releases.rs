@@ -65,6 +65,27 @@ fn a_mixed_release_page_selects_the_latest_cli_publication_only() -> Result<()> 
 }
 
 #[test]
+fn a_recent_check_of_an_older_cli_cannot_hide_a_later_release() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let release = trial(&cli(), &db, json!([published(2, "v0.20.1", 13)]))?;
+    let key = "publishers-v1";
+    let mut cached: Value = serde_json::from_str(&db.read_index(key)?.unwrap())?;
+    let good = cached["records"][0].clone();
+    let mut obsolete = good.clone();
+    obsolete["checkedAt"] = json!(release.record.checked_at + 1);
+    obsolete["data"]["value"]["published"] = json!("2026-12-10T12:34:56Z");
+    obsolete["data"]["value"]["tag"] = json!("v0.19.9");
+    obsolete["data"]["value"]["number"] = json!(1);
+    for rows in [json!([good, obsolete]), json!([obsolete, good])] {
+        cached["records"] = rows;
+        db.write_index(key, &cached.to_string(), || Ok(()))?;
+        assert_eq!(json!(lookup(dir.path(), &cli(), None)?), json!(release));
+    }
+    Ok(())
+}
+
+#[test]
 fn an_unusable_or_old_page_preserves_the_last_cli_release_and_check_time() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;

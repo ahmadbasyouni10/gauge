@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use time::OffsetDateTime;
 
+mod copies;
+
 const KEY: &str = "publishers-v1";
 // The two public feeds have independent dates and one provider rate limit.
 const RECENT: &str = "hub-recent-v1";
@@ -38,7 +40,13 @@ impl Cache {
             return Ok(Self::default());
         };
         let mut cache = serde_json::from_str::<Self>(&text).unwrap_or_default();
-        cache.records.retain_mut(|r| r.keep(Record::usable));
+        cache.records.retain_mut(|row| {
+            row.keep(|r| {
+                r.usable()
+                    && (!matches!(r.data, Data::Projects(_)) || r.matches(&Query::Trending, ""))
+            })
+        });
+        copies::reconcile(&mut cache.records);
         cache.trim_opaque();
         Ok(cache)
     }
