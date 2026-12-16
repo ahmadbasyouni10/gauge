@@ -18,7 +18,7 @@ function answer(data,id,failed = false,decode = 21) {
   const names = ['Chat follow-up','Follow instructions','Extract JSON','Call a tool','Calculate totals','Find two records']
   row.ruledOut = failed
   row.answer = {...ref,identity:row.setup.model.files.map(f=>f.sha256).join('.'),
-    id:'test-'+id,title:row.setup.model.title,quant:row.setup.model.quant,decode,apps:[...data.machine.apps],
+    id:'test-'+id,title:row.setup.model.title,quant:row.setup.model.quant,layers:row.setup.layers,decode,apps:[...data.machine.apps],
     environment:{platform,arch,threads,driver,status:'stable'},
     checks:names.map((name,i)=>({name,passed:!failed || i<5,detail:'Fixture only'})),
     checkLevel:'deep',elapsedMs:12_000,output:128,
@@ -81,6 +81,11 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   assert.match(await page.locator('.catalog-summary').innerText(),/1 measured/)
   assert.match(await page.locator('.catalog-summary').innerText(),/10\.0\sGiB GPU budget/)
   assert.match(await button('model','q35-9').innerText(),/Speed only/)
+  assert.match(await button('model','q35-2').innerText(),/2\.0\sGiB GPU/)
+  assert.match(await button('model','q35-9').innerText(),/5\.6\sGiB GPU/)
+  assert.match(await button('model','q35-9-q8_0').innerText(),/9\.7\sGiB GPU/)
+  assert.match(await button('model','q3-coder').innerText(),/GPU \+ RAM/)
+  assert.match(await button('model','q4-35').innerText(),/short · RAM/)
   assert.equal((await calls('browse'))[0].refreshId,null)
   await capture('explore-first-fixture')
   await button('view','personal').press('Enter')
@@ -1146,8 +1151,12 @@ test('an approved cross-volume copy has a cost, a larger time allowance and the 
   const data = indexFixture()
   const row = entry(data,'q4-35')
   const bytes = row.setup.model.files.reduce((a,f)=>a+f.bytes,0)
-  Object.assign(row.setup,{localCopyBytes:bytes,installed:true,modelBytes:0,diskNeeded:bytes+64*1024**2})
-  const {page,button,dialog,action,calls,capture} = await visit(t,data)
+  // Simulate just enough free RAM for this split to reach the copy step.
+  assert.equal(row.setup.blocked,'memory')
+  data.machine.ramAvailable = row.setup.ramNeeded + row.setup.reserveRam
+  assert(data.machine.ramAvailable <= data.machine.ramTotal)
+  Object.assign(row.setup,{blocked:null,localCopyBytes:bytes,installed:true,modelBytes:0,diskNeeded:bytes+64*1024**2})
+  const {page,button,dialog,action,calls,capture} = await visit(t,data,{data:{...fixture(),machine:data.machine}})
   await button('model','q4-35').click()
   assert.match(await dialog.innerText(),/34\.7\sGiB temporary local copy/)
   assert.equal((await calls('start')).length,0)

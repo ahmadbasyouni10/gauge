@@ -1,0 +1,21 @@
+{
+  "q25-05": {"blocked":null,"gpuNeeded":1253446208,"layers":25,"loadingRam":800461376,"ramNeeded":402653184},
+  "q35-08": {"blocked":null,"gpuNeeded":1388155136,"layers":25,"loadingRam":935170304,"ramNeeded":402653184},
+  "q35-2": {"blocked":null,"gpuNeeded":2136473856,"layers":25,"loadingRam":1683489024,"ramNeeded":402653184},
+  "q35-4": {"blocked":null,"gpuNeeded":3680461984,"layers":33,"loadingRam":3143591072,"ramNeeded":402653184},
+  "q35-4-q5_k_m": {"blocked":null,"gpuNeeded":4083180704,"layers":33,"loadingRam":3546309792,"ramNeeded":402653184},
+  "q35-4-q8_0": {"blocked":null,"gpuNeeded":5421927584,"layers":33,"loadingRam":4885056672,"ramNeeded":402653184},
+  "q35-9": {"blocked":null,"gpuNeeded":6036948992,"layers":33,"layout":{"asOf":"2026-12-15T10:32:31.709Z","hostBytes":572129280,"mappedBytes":0},"loadingRam":6083175648,"ramNeeded":985750752},
+  "q35-9-q5_k_m": {"blocked":null,"gpuNeeded":6807128064,"layers":33,"layout":{"asOf":"2026-12-15T10:32:31.709Z","hostBytes":699269120,"mappedBytes":0},"loadingRam":6980494560,"ramNeeded":1112890592},
+  "q35-9-q8_0": {"blocked":null,"gpuNeeded":10467026144,"layers":33,"loadingRam":9930155232,"ramNeeded":402653184},
+  "q25-coder": {"blocked":null,"gpuNeeded":5410746368,"layers":29,"layout":{"asOf":"2026-12-15T10:32:31.709Z","hostBytes":306561024,"mappedBytes":0},"loadingRam":5085727520,"ramNeeded":715168544},
+  "q25-coder-q5_k_m": {"blocked":null,"gpuNeeded":6485019424,"layers":29,"loadingRam":5847485216,"ramNeeded":402653184},
+  "q25-coder-q8_0": {"blocked":null,"gpuNeeded":9138713376,"layers":29,"loadingRam":8501179168,"ramNeeded":402653184},
+  "q3-coder": {"blocked":null,"gpuNeeded":10675658311,"layers":25,"loadingRam":18959342752,"ramNeeded":9491643993},
+  "gemma4-e4": {"blocked":null,"gpuNeeded":6487121024,"layers":43,"loadingRam":5379824768,"ramNeeded":402653184},
+  "q4-35": {"blocked":"memory","gpuNeeded":10460527104,"layers":26,"layout":{"asOf":"2026-12-15T10:32:31.709Z","hostBytes":1017118720,"mappedBytes":21760487424},"loadingRam":37701054944,"ramNeeded":28138108896},
+  "granite4-350m": {"blocked":null,"gpuNeeded":1159732640,"layers":29,"loadingRam":639638944,"ramNeeded":402653184},
+  "smollm3-3": {"blocked":null,"gpuNeeded":3022602784,"layers":37,"loadingRam":2317959712,"ramNeeded":402653184},
+  "ministral3-3": {"blocked":null,"gpuNeeded":3388011808,"layers":27,"loadingRam":2549151008,"ramNeeded":402653184},
+  "phi4-mini": {"blocked":null,"gpuNeeded":3834051552,"layers":33,"loadingRam":2894527456,"ramNeeded":402653184}
+}
