@@ -312,3 +312,11 @@ Put the placement slider between the labeled instruments and the breakdown in a 
 A history shared through GitHub lets a first-time reader use Hot without running a model or sharing a result. Each entry gets its own first and latest observation. If only tools have readings, the app cannot use those dates for models. Keep the [direct publisher route](research/freshness.md#from-a-new-repository-to-an-offline-decision) available during the first week or a gap.
 
 **Removed** a second engine charge, repeated price checks that could approve a stale choice, an ambiguous third filename in split-file details, the generic smaller-file button and two redundant gallery sizes.
+
+## Keep the last successful reading attached to its source
+
+A result imported from llama-bench can tell us how quickly a file wrote text. It can’t say which machine was sitting here, which chat checks passed or whether the file fits right now. Use the recorded graphics card and date. Give local checks precedence. Keep the current device, placement, price, job and focus when the import finishes during a sensor reading. The same file must match every part in order.
+
+A review issue and a Git branch are separate writes. Either can lose a reply. Store enough public data in the issue to [recover the comparison](research/freshness.md#when-a-review-arrives-before-its-history) without relying on a user to rediscover the file, another service or a new database.
+
+**Removed** the replacement of Home after an import, a duplicate detail claim for another task, three similar gallery examples and the assumption that an empty issue list acknowledged a review. A compact status on the test action appears only when the full loading warning would be clipped.

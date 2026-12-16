@@ -133,3 +133,19 @@ I installed the Ubuntu desktop from `e710de4` under WSL2, with software graphics
 - **Earlier profile, network disabled.** An older build checked GitHub at 12:18:28.920 UTC and saved Qwen4 at its publisher’s new revision. After a change of build, both those dates survived. The [two-part receipt](parts-offline.png) shows why a second name for part two doesn’t add another file. [Home](total-offline.png) compared 37.3 GiB including the reserve with 15.2 GiB total. Choosing the smaller 9B showed a fresh 5.4 GiB maximum transfer.
 
 Both profiles exited with no GGUF files, measurements or model servers. The app read public listings during the online check. No one supplied a community result.
+
+## When a review arrives before its history
+
+Suppose a model appears on Trending for one day. GitHub accepts the review, then the job loses the reply or fails to update the branch. Scanning the next day’s page from scratch can lose that model. The [delivery code](../../tools/catalog/delivery.mjs) now checks for an interrupted write **before** looking for new candidates.
+
+1. The workflow puts a recovery record in an HTML comment in the public issue. It holds only the compressed public comparison data and the previous state identifier. The issue is public including this comment. The list of revisions stays legible without decoding it.
+2. The branch stores the issue number and a digest of the normalized issue text. On the next check, the issue and the branch must agree. A new record based on the stored state can restore pending work. Each link must agree with the visible queue, in order. Missing or inconsistent evidence stops the update.
+3. A closed, confirmed issue acknowledges the delivered review. A newer listing, an empty reply or a network timeout cannot do that. The digest checks consistency. It is not a signature. A compromised GitHub account or persistent stale responses before the first observation remain outside that guarantee.
+
+The [offline cases](../../test/signals.test.mjs) cover a partial write, disagreement between GitHub responses, a changed file and a full queue. A separate stress run replayed seven sets of 366 synthetic days from the same reviewed catalog. It interrupted 496 writes or replies and delayed 526 release pages. It checked that visible file pins survived until a simulated acknowledgement. Of six separate size exercises the longest issue was 60,873 characters. A larger change can still exceed the limit. In that case the run must report a failure and leave the old comparison intact.
+
+## What a new install can see
+
+The 16 December 2026 dry run at 13:13:17 UTC checked the metadata for 22 file parts at 15 pinned revisions, the 15 model sources, 20 GitHub projects and 118 links. The Qwen4 repository had moved and the pinned parts still matched. The scan also noticed new llama.cpp, Codex CLI and OpenClaw releases. None of these changes replaced an executable or authorized a new download.
+
+I opened the installed Ubuntu build from `e61a4d7` with an empty history in WSL2. At 13:27 UTC it read [OpenCode](opencode-online.png) and [Qwen Code](qwen-code-online.png) directly from GitHub. The second check separated a command-line release from other products in the same repository. I restarted with no network and tried a refresh. [The earlier OpenCode result](opencode-offline.png) kept its original time. Its heading changed to **Last successful check** and the failed request was visible. No test or installation ran during these lookups.
