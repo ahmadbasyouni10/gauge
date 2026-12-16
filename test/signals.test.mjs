@@ -52,7 +52,7 @@ function fixture() {
   const blobs = new Map()
   const log = []
   const db = {
-    calls, log, blobs, issues: [], sources: {
+    calls, log, blobs, main: a, issues: [], sources: {
       [family]: { ...metadata(family), likes: 0 },
       [weights]: metadata(weights),
       [weights + '/revision/' + a]: { ...metadata(weights), siblings: [file(second), file(first)] },
@@ -64,6 +64,7 @@ function fixture() {
     writes: () => calls.filter(c => ['POST', 'PATCH'].includes(c.method)),
   }
   function repository(path, method, body) {
+    if (path === 'git/ref/heads/main') return ok({ ...ref(db.main), ref: 'refs/heads/main' })
     if (path === 'git/ref/heads/gauge-activity') return db.head ? ok(ref(db.head)) : response(404)
     if (path === 'git/commits/' + db.head) return ok({ sha: db.head, tree: { sha: db.treeID } })
     if (path === 'git/trees/' + db.treeID) return ok({ sha: db.treeID, truncated: false, tree: db.tree })
@@ -115,7 +116,7 @@ function fixture() {
     return response(500)
   }
   db.send = send
-  db.run = (options = {}) => refresh(data, {
+  db.run = (options = {}, catalog = data) => refresh(catalog, {
     mode: '--publish', env: environment, send, now: () => now, pause: async () => {},
     log: line => log.push(line), ...options,
   })
@@ -139,6 +140,7 @@ test('dry run checks source identities, remote shard paths, deduplicated links a
   assert.equal(db.calls.filter(c => c.url === 'https://huggingface.co/' + weights + '/tree/' + a).length, 1)
   assert.equal(db.calls.filter(c => c.url === github + tool + '/releases/latest').length, 1)
   assert.equal(db.calls.filter(c => c.url === hub + '/' + weights + '/revision/' + a + '?blobs=true').length, 1)
+  assert.ok(!db.calls.some(c => c.url === own + 'git/ref/heads/main'))
   for (const c of db.calls) {
     assert.equal(c.redirect, 'manual')
     assert.equal(c.credentials, 'omit')
@@ -930,8 +932,8 @@ test('a low GitHub balance during history reads keeps the last requests for publ
   const baseline = await db.run()
   const parent = db.head
   db.calls.length = 0
-  // Five history reads, three review calls and four writes for a new daily sample.
-  let remaining = 12
+  // Five history reads, three review calls, one main check and four writes for a new daily sample.
+  let remaining = 13
   const send = async (url, options) => {
     const reply = await db.send(url, options)
     if (url.startsWith(github)) reply.headers.set('x-ratelimit-remaining', String(--remaining))
@@ -939,6 +941,7 @@ test('a low GitHub balance during history reads keeps the last requests for publ
   }
   const next = await db.run({ now: () => later, send })
   assert.equal(remaining, 0)
+  assert.equal(db.calls.filter(c => c.url === own + 'git/ref/heads/main').length, 1)
   assert.equal(db.calls.some(c => c.url.startsWith(github + tool)), false)
   assert.match(db.issues[0].body, /Tool vendor\/tool.*reserved for publication/)
   assert.deepEqual(next.notice.state, baseline.notice.state)
@@ -1115,6 +1118,63 @@ test('a foreign tree or corrupt stored blob never resets the history', async () 
     await assert.rejects(db.run({ now: () => later }))
     assert.equal(db.writes().length, 0)
   }
+})
+
+test('a stale main checkout cannot erase a newer review or publish counts during an issue outage', async () => {
+  const db = fixture()
+  const current = structuredClone(data)
+  const guide = doc + '/current'
+  current.tools[0].links.push(link(guide))
+  await db.run({}, current)
+  const moved = url => url === guide && response(200, { 'last-modified': 'Mon, 20 Apr 2026 00:00:00 GMT' })
+  db.override = moved
+  const pending = await db.run({ now: () => later }, current)
+  assert.equal(pending.notice.changed.length, 1)
+  assert.equal(db.issues[0].state, 'open')
+  const saved = structuredClone(db.issues)
+  const parent = db.head
+  const tomorrow = () => '2026-04-21T10:00:00.000Z'
+  for (const outage of [false, true]) {
+    db.calls.length = 0
+    db.override = url => outage && url.startsWith(own + 'issues?') && response(503)
+    const env = { ...environment, GITHUB_SHA: b, GITHUB_RUN_ATTEMPT: '2' }
+    await assert.rejects(db.run({ now: tomorrow, env }), /no longer matches main/)
+    assert.deepEqual(db.writes(), [])
+    assert.deepEqual(db.issues, saved)
+    assert.equal(db.head, parent)
+  }
+  db.override = moved
+  const resumed = await db.run({ now: tomorrow }, current)
+  assert.deepEqual(resumed.notice.changed, pending.notice.changed)
+  assert.deepEqual(db.issues, saved)
+  assert.notEqual(db.head, parent)
+})
+
+test('publication requires the exact main ref and a commit even if the SHA matches', async () => {
+  for (const reply of [response(404), ok(ref(a)), ok({ ref: 'refs/heads/main', object: { type: 'tag', sha: a } })]) {
+    const db = fixture()
+    db.tool.archived = true
+    db.override = url => url === own + 'git/ref/heads/main' && reply
+    await assert.rejects(db.run(), /HTTP 404|Unexpected Git reference/)
+    assert.deepEqual(db.writes(), [])
+  }
+})
+
+test('a counts-only retry checks main again if an issue write failed during a new push', async () => {
+  const db = fixture()
+  await db.run()
+  const parent = db.head
+  db.release.tag_name = 'v2'
+  db.calls.length = 0
+  db.override = url => {
+    if (url === own + 'issues') {
+      db.main = b
+      return response(503)
+    }
+  }
+  await assert.rejects(db.run({ now: () => later }), /no longer matches main/)
+  assert.deepEqual(db.writes().map(c => c.url), [own + 'issues'])
+  assert.equal(db.head, parent)
 })
 
 test('a concurrent ref change, non-fast-forward or issue failure stops publication without a forced retry', async () => {

@@ -4,6 +4,7 @@ import { count, sha } from './signals.mjs'
 import { activityLimit, marker, stateLimit, validateActivity, validateState, wire } from './history.mjs'
 
 const branch = 'heads/gauge-activity'
+const main = 'heads/main'
 const title = 'Review catalog sources'
 const limits = new Map([['activity.json', activityLimit], ['state.json', stateLimit]])
 
@@ -19,9 +20,9 @@ export function authorize(env) {
     'Publishing requires the main catalog workflow in the Gauge repository')
 }
 
-function commitID(ref) {
-  check(ref?.ref === 'refs/' + branch && ref.object?.type === 'commit' && sha(ref.object.sha),
-    'Unexpected activity reference')
+function commitID(ref, expected = branch) {
+  check(ref?.ref === 'refs/' + expected && ref.object?.type === 'commit' && sha(ref.object.sha),
+    'Unexpected Git reference')
   return ref.object.sha
 }
 
@@ -106,20 +107,26 @@ async function notify(own, issue, { active, body }) {
     result.state === state, 'Issue update not confirmed')
 }
 
-export async function publish(own, previous, issue, activity, notice) {
+async function checkHeads(own, parent, source) {
+  check(await head(own) === parent, 'Activity history changed during this check')
+  // Reruns keep their original checkout. A stale catalog could erase newer watches and close the issue.
+  check(commitID(await own('git/ref/' + main), main) === source, 'Catalog check no longer matches main')
+}
+
+export async function publish(own, previous, issue, activity, notice, source) {
   if (activity) validateActivity(activity)
   validateState(notice.state)
-  check(await head(own) === previous.parent, 'Activity history changed during this check')
+  await checkHeads(own, previous.parent, source)
   // Report first. If a write fails, the next run can still rediscover the change.
   await notify(own, issue, notice)
   if (!activity) return
   return commitHistory(own, previous, activity, notice.state)
 }
 
-export async function publishCounts(own, previous, activity) {
+export async function publishCounts(own, previous, activity, source) {
   check(previous.parent && previous.files?.['state.json'], 'Missing source history')
   validateActivity(activity)
-  check(await head(own) === previous.parent, 'Activity history changed during this check')
+  await checkHeads(own, previous.parent, source)
   return commitHistory(own, previous, activity)
 }
 
