@@ -12,7 +12,8 @@ export function comparisonPath(excerpt) {
       note:'The CLI path is gauge explore. The desktop sends the same request through the browse command.',
       why:'One reading keeps the comparison still. Measuring a file requires permission later, on Home.',
       deeper:{label:'Where new releases come from',sections:[
-        {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. Search sends the words you submit. The optional daily check on opening the finder requests only the public trending list.',snippet:excerpt(finder,'const due = page.query.kind',3)},
+        {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.',snippet:excerpt(finder,'const due = page.query.kind',3)},
+        {text:'Try gauge discover --recent --online. Then disconnect and repeat without --online. Both responses show the same last successful check. Gauge verifies the creation order before saving the list. A new repository might package an old model. New in the reviewed index uses the original release date.',snippet:excerpt('native/src/index/publisher/projects.rs','pub(super) fn creation_order(',14)},
         {text:'The latest repository and one reviewed commit have different addresses. A commit is a particular version of a repository. A publisher might have changed only the README since the review.',snippet:excerpt('native/acquire/src/publisher.rs','Self::HubFiles(repo) => Ok((',11)}
       ]},
       link:['#rigs/0','Compare a public report with this machine']
@@ -67,6 +68,8 @@ export function comparisonPath(excerpt) {
       why:'A reviewed index can fall behind. Live lookup lets you see what exists without waiting for other people to run Gauge.',
       deeper:{label:'What if the source goes away?',sections:[
         {text:'Opening a saved list needs no connection. A search query and its results are never saved. A repository you open and its validated file list can be saved.',snippet:excerpt(publisher,'if matches!(query, Query::Search',9)},
+        {text:'The publisher cache reserves separate spaces for up to 32 review listings and 16 latest listings. They share a two MiB limit with tool releases and Trending. The first files dropped under pressure are the oldest unpinned listings. Verified files and their test history live separately.',snippet:excerpt('native/src/index/publisher/cache.rs','fn insert(&mut self, item: Record)',7)},
+        {text:'A GitHub repository can publish more than one product. Qwen Code releases a command-line client, a desktop app and a software development kit. Gauge checks one page of releases and compares the publication dates of stable command-line versions.',snippet:excerpt('native/src/index/publisher/projects.rs','let window = Listing::GitHubRelease(expected)',12)},
         {text:'Older revisions and contradictory metadata cannot replace good results. A refusal from a provider gives Gauge a time to try again. The waiting period survives a restart.',snippet:excerpt('native/src/index/publisher/cache.rs','let seconds = until.saturating_sub',16)}
       ]}
     },
@@ -78,7 +81,8 @@ export function comparisonPath(excerpt) {
       why:'The repository’s total size can refer to a different precision. Using it to quote a smaller download would overstate the cost.',
       deeper:{label:'What if two sources disagree?',sections:[
         {text:'On 16 December 2026 two Qwen3.5 9B Q8_0 files both showed 8.9 GiB. Their sizes differed by 832 bytes and their hashes differed too. Gauge can point to another publisher’s reviewed copy. A test stays with the exact file.',snippet:excerpt('desktop/src/publisher-view.ts','const alternatives = data.rows.filter',10)},
-        {text:'The Qwen4 table is called ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf at the source. The loader needs numbered parts. The two names in File identifiers describe the very same bytes.',snippet:excerpt('desktop/src/panels.ts','export function fileIdentifiers(',5)},
+        {text:'The Qwen4 table is called ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf at the source. The loader needs numbered parts. The two names in File identifiers describe the same bytes. On 16 December the publisher had eight sets with gaps in the numbering. Gauge could confirm both parts of one, IQ3_XXS.',snippet:excerpt('desktop/src/panels.ts','export function fileIdentifiers(',5)},
+        {text:'A publisher can write BF16 as bf16 or use a dot before Q4_K_M. Compare only that final label without regard to case. Keep the rest of the filename exact. A different name might belong to a different model.',snippet:excerpt('native/src/index/publisher/choices.rs',"fn stem<'a>(",7)},
         {text:'The latest files and a reviewed commit are separate requests. If they refer to the same commit, Gauge rejects a change to the files. It also checks a verified copy even when the old listing has left the cache.',snippet:excerpt('native/src/index/publisher/cache.rs','pub fn check_update(',22)},
         {text:'A file can move without changing its contents. The proof for an unusual split includes each path, length and digest in order. A later edit cannot put a new path on an old reading.',snippet:excerpt('native/src/index/hub.rs','pub(super) fn confirmation(',12)}
       ]}

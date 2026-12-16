@@ -202,3 +202,11 @@ Next, make older tests reachable as history grows. Explain when the same file al
 - Removed the 500-row browsing limit, duplicate instructions and a broken link after an unavailable replay. The design review caught a missing job label, inconsistent times and two GPU placements with the same caption. A fresh offline profile opened its first offer in 780 ms on this Linux build.
 
 Next, make a changed publisher revision understandable. A person finding a new upload should be able to tell which files changed and which earlier ones still have reviews.
+
+## Follow the publisher · 16 December 2026 UTC
+
+- The installed Ubuntu app showed [new repositories](research/hub-created.png) within minutes of creation. The [live check and disconnected repeat](research/listings.md) restored both public lists and kept the provider dates. The two Qwen4 files matched at a changed commit. A fresh offline Linux profile on build 604c359 reached its first offer in 1,074 ms.
+- The Linux CLI matched 130 processor estimates to publisher metadata across 13 reviews with the network and GPU removed. This included 11 newly recognized choices. A separate live check put the smallest complete DeepSeek set at 232,979,612,925 bytes. The desktop and daily collector both picked the Qwen Code command-line version published on 15 December.
+- Removed an unintended submission path, mixed cache dates, an eviction conflict, draft add-ons and two ambiguous file labels. Design review asked for the creation time, a specific split confirmation and a clear fit action. The [guide](../Inside-Will-It-Cook.html#explore/6) follows the code and its failure paths.
+
+Next, improve the [memory refusal](research/hub-too-large.png). A repeated check cannot make a 37.3 GiB budget possible on a computer with 15.2 GiB installed.

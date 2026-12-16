@@ -366,7 +366,7 @@ async function inspect(width, height, thorough) {
         if (flow==='explore' && index===5) assert.match(await panel.innerText(),/Duration::days\(7\)/)
         if (flow==='explore' && index===6) assert.match(await panel.innerText(),/await api\.discover/)
         if (flow==='explore' && index===7) assert.match(await panel.innerText(),/fn confirmed/)
-        if (flow==='explore' && index===8) assert.match(await panel.innerText(),/file_type\(&file\.quant\)/)
+        if (flow==='explore' && index===8) assert.match(await panel.innerText(),/stem\(pin, &base\.quant\)\? != stem\(part, &file\.quant\)\?/)
         if (flow==='explore' && index===count-1) assert.match(await panel.innerText(),/reviewLevel.*checkLevel/s)
         if (flow==='rigs' && index===count-1) assert.match(await panel.innerText(),/clipboard\.writeText\(payload\)/)
         if (flow==='activity' && index===count-1) assert.match(await panel.innerText(),/await api\.home\(choices,r\.id\)/)
@@ -382,6 +382,8 @@ async function inspect(width, height, thorough) {
         if (flow==='edit' && index===count-1) assert.match(await panel.innerText(),/line\.textContent/)
         if (await panel.locator('.method').count()) {
           await panel.locator('summary').click()
+          if (flow==='explore' && index===6) assert.match(await panel.innerText(),/qwen_code_window\(\)/)
+          if (flow==='explore' && index===7) assert.match(await panel.innerText(),/file_type\(quant\).*eq_ignore_ascii_case\(quant\)/s)
           if (flow==='test' && index===13) {
             assert.match(await panel.innerText(),/finished: Instant::now\(\)[\s\S]*403,159 millijoules[\s\S]*"mj": 403159/)
           }

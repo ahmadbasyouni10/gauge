@@ -202,3 +202,11 @@ Home needs the evidence for a decision. A person opening Test history might want
 An earlier test of the same file can be worth seeing even when the device changed. Name the earlier device, job and missed check. Keep the old speed and verdict inside the old result. If the same graphics card had a different number of layers, give the count only when the loader confirmed it. A file name alone is never a match.
 
 **Removed** the archive’s dependence on the Home window, a return to the first row after replay, a dead link after a failed recording and theme change, duplicate import instructions and the graphics card label on old processor-only runs.
+
+## Keep useful evidence when the publisher moves
+
+Let people ask Hugging Face directly, even if nobody maintains the shared index for a while. Keep the reviewed list as the offline starting point. Hold an answer to each public request with its own check time. A list of recent uploads, a seven-day change in popularity and an original model release answer three different questions. Putting all three under one freshness date would be misleading.
+
+Two files can keep matching after a repository update. An upload can also be a small draft module that requires a much larger model. Verify paths, byte counts and fingerprints before making an offer. Show partial evidence for a different layout. Never assume two files go together because their precision matches. A [live check](research/listings.md) found both cases. The GitHub check also has to identify which product a release belongs to.
+
+**Removed** accidental submission from a checkbox, a shared eviction limit that dropped a reviewed listing during ordinary browsing, the assumption that a GitHub repository has one product, draft modules masquerading as standalone models and the misleading label “Catalog checked” on the file review date.
