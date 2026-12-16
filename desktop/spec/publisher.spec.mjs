@@ -86,7 +86,7 @@ async function visit(t, options={}, index=indexFixture()) {
         const {model}=window.index.rows.find(r=>r.setup.model.id==='q4-35').setup
         Object.assign(result.data.value,{
           unmatchedSplits:2,unmatchedQuants:['IQ3_XXS','Q3_K'],
-          files:[{quant:model.quant,files:structuredClone(model.files)}],
+          files:[{quant:model.quant,files:model.files.map(f=>({...f,name:f.source.split('/').at(-1)}))}],
         })
         result.choices=[{kind:'indexed',id:model.id}]
       }
@@ -289,35 +289,45 @@ test('a split compares one full set, without adding the engine or pricing a loca
   assert.match(render(),/Check fit on Home/)
 })
 
+async function checkSplitIdentifiers(summary,[first,second]) {
+  await summary.press('Enter')
+  const parts=summary.locator('..').locator(':scope > p')
+  const size=f=>f.bytes.toLocaleString('en-US')+' bytes · SHA-256'
+  assert.deepEqual(await parts.allInnerTexts(),[
+    ['Part 1 on Hugging Face',first.source,size(first),first.sha256].join('\n'),
+    ['Part 2 on Hugging Face',second.source,'Part 2 when loaded',second.name,size(second),second.sha256].join('\n'),
+  ])
+  const selected=await parts.locator('.hash').evaluateAll(names=>names.map(name=>{
+    const selection=getSelection()
+    selection.selectAllChildren(name)
+    const text=selection.toString()
+    selection.removeAllRanges()
+    return text
+  }))
+  assert.deepEqual(selected,[first.source,first.sha256,second.source,second.name,second.sha256])
+  assert(await summary.evaluate(el=>{
+    const sheet=el.closest('dialog')
+    return sheet.scrollWidth<=sheet.clientWidth
+  }))
+}
+
 test('the real split file pairs its loader name with its publisher path in every disclosure',async t=>{
   const index=indexFixture()
   const setup=index.rows.find(r=>r.setup.model.id==='q4-35').setup
   const {model}=setup
-  const part=model.files[1]
-  const report=structuredClone(sample.split)
-  report.data.value.files=[{files:model.files.map(f=>({...f,name:f.source.split('/').at(-1)})),quant:model.quant}]
-  report.choices=[{kind:'indexed',id:model.id}]
-  function check(text){
-    assert(text.includes('Publisher · '+part.source))
-    assert(text.includes('Loader · '+part.name))
-    assert(text.includes(part.sha256))
-  }
-  check(results(report,index,{kind:'files',repo:model.repo}))
+  assert.equal(model.files[0].source,model.files[0].name)
+  assert.equal(model.files[1].source,'ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf')
+  assert.equal(model.files[1].name,'Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf')
   const app=await open(browser,{index,data:{...fixture(),setup}})
   t.after(app.close)
   const {page,action}=app
   await page.setViewportSize({width:320,height:640})
   await action('setup').click()
-  await page.getByText('File identifiers').click()
-  const sheet=page.getByRole('dialog')
-  check(await sheet.innerText())
-  assert(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await checkSplitIdentifiers(page.getByText('File identifiers'),model.files)
   await page.keyboard.press('Escape')
   await action('explore').click()
   await page.locator('[data-index=model][data-id=q4-35]').click()
-  await page.getByText('File names and SHA-256').click()
-  check(await sheet.innerText())
-  assert(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await checkSplitIdentifiers(page.getByText('File names and SHA-256'),model.files)
 })
 
 test('a publisher release near UTC midnight uses the same clock as the local check',async t=>{
@@ -1397,6 +1407,11 @@ test('a reviewed split still needs both exact parts when the live revision is di
   assert.equal(await dialog.locator('[data-publish=choose]').count(),1)
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
   await capture('publisher-shared-fixture')
+  await dialog.locator('.publisher-item > summary').press('Enter')
+  const parts=dialog.getByText('2 files and SHA-256',{exact:true})
+  await checkSplitIdentifiers(parts,catalog.models.find(m=>m.id==='q4-35').files)
+  await parts.evaluate(el=>el.scrollIntoView({block:'start'}))
+  await capture('publisher-shared-identifiers-320')
   const pin=dialog.locator('[data-publish=pinned]')
   await pin.press('Enter')
   await dialog.getByText(/Reviewed version/).waitFor()
@@ -1417,7 +1432,10 @@ test('a changed second path cannot inherit a review from the first file',async()
     report.choices=[{kind:'indexed',id:model.id}]
     const html=results(report,data,{kind:'files',repo:model.repo})
     assert.match(html,/No exact match/)
-    assert.doesNotMatch(html,/still match|Check fit on Home/)
+    assert.doesNotMatch(html,/still match|Check fit on Home|when loaded/)
+    assert(!html.includes(model.files[1].name))
+    assert(html.includes(parts[1].source))
+    assert(html.includes(parts[1].sha256))
   }
 })
 

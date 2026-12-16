@@ -20,9 +20,16 @@ export function rows(entries: [string, string][]) {
 }
 
 export function fileIdentifiers(files: Variant['files'], reviewed = true) {
-  return files.map(f=>`<p class="hash">${reviewed && f.name!==f.source
-    ? `Publisher · ${esc(f.source)}<br>Loader · ${esc(f.name)}`
-    : esc(f.source)}<br>${number(f.bytes)} bytes<br>${esc(f.sha256)}</p>`).join('')
+  return files.map((f,i)=>{
+    const source = esc(f.source)
+    const size = number(f.bytes)+' bytes'
+    if (!reviewed || (files.length===1 && f.name===f.source)) return `<p class="hash">${source}<br>${size}<br>${esc(f.sha256)}</p>`
+    const part = files.length===1 ? 'File' : 'Part '+number(i+1)
+    const loader = f.name===f.source ? '' : `<br><strong>${part} when loaded</strong><br><span class="hash">${esc(f.name)}</span>`
+    // Let the hash wrap in two halves without adding a character to a selection.
+    const hash = `${esc(f.sha256.slice(0,32))}<wbr>${esc(f.sha256.slice(32))}`
+    return `<p><strong>${part} on Hugging Face</strong><br><span class="hash">${source}</span>${loader}<br>${size} · SHA-256<br><span class="hash">${hash}</span></p>`
+  }).join('')
 }
 
 export function levels(h: Home) {
