@@ -271,6 +271,76 @@ test('a discovery page missing the requested metadata cannot look like a healthy
   assert.equal(db.issues[0].state, 'closed')
 })
 
+test('a mixed discovery page flags missing candidate metadata without losing healthy results', async () => {
+  const db = fixture()
+  db.candidates = [{ ...candidate, id: 'elsewhere/vendor' }]
+  await db.run()
+  const incomplete = { ...candidate, id: 'pack/new', downloads: undefined }
+  db.candidates.push(incomplete, candidate)
+  const partial = await db.run({ now: () => later })
+  assert.deepEqual(partial.report.issues, ['GGUF discovery pack/new — missing or invalid metadata'])
+  assert.match(partial.notice.body, /GGUF discovery pack\/new/)
+  assert.deepEqual(partial.notice.state.pending, [other])
+  assert.deepEqual(partial.notice.state.seen, [other])
+  assert.ok(!db.calls.some(c => c.url.includes('/pack/new/')))
+
+  for (const bad of [{ likes: -1 }, { sha: 'bad' }, { gated: null }, { disabled: undefined }, { private: 0 }]) {
+    db.candidates = [candidate, { ...candidate, id: 'pack/new', ...bad }]
+    const failed = await db.run({ now: () => later })
+    assert.deepEqual(failed.report.issues, partial.report.issues)
+  }
+  const excluded = [
+    { id: weights }, { id: 'other/new' }, { id: 'pack/new-mmproj' }, { likes: 0 },
+    { downloads: 99, likes: null }, { private: true }, { disabled: true }, { gated: 'auto' },
+    { tags: [] }, { pipeline_tag: 'image-generation' },
+  ].map((change, i) => ({ ...incomplete, id: 'pack/skip' + i, ...change }))
+  db.candidates = [candidate, { ...incomplete, downloads: 100 }, ...excluded]
+  db.sources['pack/new/revision/' + a] = { ...metadata('pack/new'), siblings: [file(first)] }
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.issues, [])
+  assert.deepEqual(next.notice.state.pending, [other, 'pack/new'])
+})
+
+test('a partial split stays eligible until its complete revision arrives in any order', async () => {
+  const db = fixture()
+  const part = (index, row) => file({ ...row, source: 'dir/model-Q4_K_M-' + index + '-of-00002.gguf' })
+  const one = part('00001', first)
+  const two = part('00002', second)
+  const listing = db.sources[other + '/revision/' + a]
+  for (const siblings of [
+    [one], [two], [one, one], [one, two, two], [one, { ...two, lfs: one.lfs, size: one.size }],
+    [one, { ...two, lfs: null }], [one, { ...two, size: two.size + 1 }],
+    [one, { ...two, rfilename: two.rfilename.replace('dir/', 'Dir/') }],
+    [one, { ...two, rfilename: two.rfilename.replace('of-00002', 'of-00003') }],
+    [one, part('00003', second)], [one, part('00000', second)], [part('1', first)],
+    [{ ...one, rfilename: 'model-1-of-2.gguf' }], [{ ...one, rfilename: 'model-00001-OF-00002.gguf' }],
+    [one, { ...two, rfilename: 'dir/model-Q4_K_M.gguf' }], [file(first), file(first)],
+  ]) {
+    listing.siblings = siblings
+    const failed = await db.run()
+    assert.deepEqual(failed.report.candidates, [])
+    assert.deepEqual(failed.notice.state.seen, [])
+    assert.deepEqual(failed.notice.state.pending, [])
+    assert.match(failed.notice.body, /GGUF candidate pack\/other.*No GGUF/)
+  }
+  db.candidates[0] = { ...candidate, sha: b }
+  db.sources[other + '/revision/' + b] = { ...metadata(other), sha: b, siblings: [two, one] }
+  const complete = await db.run({ now: () => later })
+  assert.deepEqual(complete.report.issues, [])
+  assert.deepEqual(complete.notice.state.pending, [other])
+  assert.deepEqual(complete.notice.state.seen, [other])
+})
+
+test('an incomplete precision does not hide a separate complete file in the same repository', async () => {
+  const db = fixture()
+  db.sources[other + '/revision/' + a].siblings = [
+    file({ ...first, source: 'other-Q4_K_M-00001-of-00002.gguf' }), file(second),
+  ]
+  const result = await db.run()
+  assert.deepEqual(result.report.candidates, [other])
+  assert.deepEqual(result.report.issues, [])
+})
+
 test('a projector-only upload stays eligible when its model follows', async () => {
   const db = fixture()
   db.candidates = [{ ...candidate, pipeline_tag: 'image-text-to-text' },

@@ -160,24 +160,30 @@ function sidecar(path) {
     /^(?:projectors?|adapters?|loras?|(?:dspark|draft|eagle|dflash)\d*)$/.test(part))
 }
 
-async function discover({ indexed, publishers }, request, state, day) {
+async function discover({ indexed, publishers }, request, { state, day, issues }) {
   const url = hub + '?filter=gguf&gated=false&sort=trendingScore&direction=-1&limit=50&' +
     expand([...fields, 'tags', 'pipeline_tag', 'downloads'])
   const rows = await request(url)
   // Check the provider's response before applying the editorial filters.
-  const usable = validList(rows, 50) ? rows.filter(item => repo(item?.id) && available(item) &&
-    sha(item.sha) && typeof item.pipeline_tag === 'string' && Array.isArray(item.tags) &&
-    item.tags.includes('gguf') && popularity(item.likes) && count(item.downloads)) : []
-  check(usable.length, 'Missing or invalid discovery results')
+  const listed = validList(rows, 50) ? rows.filter(item => repo(item?.id) &&
+    typeof item.pipeline_tag === 'string' && Array.isArray(item.tags) && item.tags.includes('gguf')) : []
+  const usable = item => available(item) && sha(item.sha) && popularity(item.likes) && count(item.downloads)
+  check(listed.some(usable), 'Missing or invalid discovery results')
   const known = new Set([...indexed, ...(state?.seen ?? []), ...(state?.pending ?? [])]
     .map(id => id.toLowerCase()))
   const found = []
-  for (const item of usable) {
+  // Report missing evidence only when no known field already rules out the row.
+  for (const item of listed) {
     const [owner, name] = item.id.split('/')
     if (!publishers.has(owner.toLowerCase()) || known.has(item.id.toLowerCase()) || sidecar(name) ||
       !['text-generation', 'image-text-to-text'].includes(item.pipeline_tag) ||
-      item.likes < 20 || item.downloads < 100)
+      item.private === true || item.disabled === true || [true, 'auto', 'manual'].includes(item.gated) ||
+      (popularity(item.likes) && item.likes < 20) || (count(item.downloads) && item.downloads < 100))
       continue
+    if (!usable(item)) {
+      issues.push('GGUF discovery ' + item.id + ' — missing or invalid metadata')
+      continue
+    }
     known.add(item.id.toLowerCase())
     found.push(item)
   }
@@ -185,11 +191,37 @@ async function discover({ indexed, publishers }, request, state, day) {
   return rotate(found, candidateLimit, state ? day : 0).slice(0, candidateLimit)
 }
 
+// Like the desktop listing, group by exact directory and stem before checking
+// the parts. One early shard must not mark the whole repository as seen.
+function hasCompleteGGUF(files) {
+  const groups = new Map()
+  for (const file of files) {
+    const path = file?.rfilename
+    if (!matches(path, /\.gguf$/i) || path.length > 512 || sidecar(path)) continue
+    const name = path.slice(0, -5)
+    const split = /-(\d{5})-of-(\d{5})$/.exec(name)
+    if (!split && /-of-\d*$|-\d{5}-of-/i.test(name)) continue
+    const stem = split ? name.slice(0, split.index) : name
+    if (!stem || stem.endsWith('/')) continue
+    if (!groups.has(stem)) groups.set(stem, [])
+    groups.get(stem).push({
+      file, index: split ? Number(split[1]) : 1, total: split ? Number(split[2]) : 1,
+    })
+  }
+  for (const parts of groups.values()) {
+    if (parts.length > 128) continue
+    parts.sort((a, b) => a.index - b.index)
+    const complete = parts.every(({ file, index, total }, i) =>
+      index === i + 1 && total === parts.length && validBlob(file))
+    if (complete && new Set(parts.map(({ file }) => file.lfs.sha256)).size === parts.length) return true
+  }
+  return false
+}
+
 async function verifyCandidate({ id, sha }, request) {
   const data = model(await request(hub + '/' + id + '/revision/' + sha + '?blobs=true'), id, sha)
-  check(Array.isArray(data.siblings) && data.siblings.some(file =>
-    matches(file?.rfilename, /\.gguf$/i) && !sidecar(file.rfilename) && validBlob(file)),
-    'No GGUF model with public file metadata')
+  check(Array.isArray(data.siblings) && hasCompleteGGUF(data.siblings),
+    'No GGUF model with complete public file metadata')
 }
 
 // Each queue is serial. Independent hosts can proceed during a slow request.
@@ -259,7 +291,7 @@ export async function collect(data, { request, page }, { state, start = new Date
         return info.sha
       }, 'weights/' + id)
     }
-    const found = await probe('GGUF discovery', () => discover(work, request, state, day))
+    const found = await probe('GGUF discovery', () => discover(work, request, { state, day, issues }))
     for (const item of found ?? []) {
       await probe('GGUF candidate ' + item.id, async () => {
         await verifyCandidate(item, request)
