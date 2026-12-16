@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { checked, fixture, open } from './browser.mjs'
-import { catalog } from './catalog-fixture.mjs'
+import { catalog, indexFixture } from './catalog-fixture.mjs'
 
 // Match the planner case in fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests.
-// The 9B is installed. Its Quick failure puts the untested 4B on Home.
-function offers() {
+// The 9B is installed. Its Quick failure puts the 4B on Home.
+function offers(ready) {
   const initial = fixture()
   const {machine,setup} = initial
   machine.appsKnown = true
@@ -22,16 +23,52 @@ function offers() {
     gpuNeeded:modelBytes+896*1024**2,loadingRam:modelBytes+384*1024**2}
   const alternative = {...initial,setup:download,history:[failed],ruledOutChat:1,
     localReviewId:failed.id,reviewable:{[failed.id]:saved.model.id}}
+  if (ready) {
+    const passed = {...checked(),id:'passed-4b',title:model.title,quant:model.quant,
+      identity:model.files.map(f=>f.sha256).join('.')}
+    Object.assign(download,{modelBytes:0,installed:true,last:passed,checkRunId:passed.id})
+    alternative.history.push(passed)
+    alternative.localReviewId=null
+  }
   return {initial,failed,saved,alternative}
 }
 
 const launches = page => page.evaluate(()=>window.commands.filter(c=>c.name==='start').map(({args:{offer}})=>
   [offer.job,offer.model,offer.modelBytes,offer.runtimeBytes]))
 
-for (const route of ['reset','local-review']) {
+// Observe both targets before the document guard runs. A layout change that
+// moves the second control away must not turn this into a passing test.
+async function gestureHits(trigger,gesture,at={}) {
+  const page = trigger.page()
+  await page.evaluate(()=>{
+    window.hits=[]
+    window.addEventListener('click',e=>{
+      const button = e.target.closest('button,input')
+      if (button) window.hits.push([button.dataset.action ?? button.dataset.index ?? button.dataset.publish ?? button.type,e.detail])
+    },true)
+  })
+  if (gesture==='double click') {
+    await trigger.dblclick({...at,delay:70})
+  } else {
+    // Independent clicks can both have detail 1 when a new element appears.
+    const box = await trigger.boundingBox()
+    const x = box.x+(at.position?.x ?? box.width/2)
+    const y = box.y+(at.position?.y ?? box.height/2)
+    await page.mouse.click(x,y)
+    await page.waitForTimeout(100)
+    await page.mouse.click(x,y)
+  }
+  return page.evaluate(()=>window.hits)
+}
+
+for (const [route,job,label] of [
+  ['reset','test','Download & test'],
+  ['reset','chat','Open chat'],
+  ['local-review','test','Test again'],
+]) {
   for (const gesture of ['double click','two separate clicks']) {
-    test(`${route} cannot authorize the new action under the pointer · ${gesture}`,async t=>{
-      const {initial,failed,saved,alternative} = offers()
+    test(`${route} cannot authorize ${label} under the pointer · ${gesture}`,async t=>{
+      const {initial,failed,saved,alternative} = offers(job==='chat')
       const fromResult = route==='reset'
       const {page,action,close} = await open(browser,{data:fromResult ? initial : alternative})
       t.after(close)
@@ -51,34 +88,16 @@ for (const route of ['reset','local-review']) {
       const trigger = action(route)
       await trigger.waitFor()
       const before = await launches(page)
-      // Listen before the guard runs on document. If a layout change moves the
-      // second control away, this is no longer exercising the critical path.
-      await page.evaluate(()=>{
-        window.hits=[]
-        window.addEventListener('click',e=>window.hits.push(
-          [e.target.closest('button')?.dataset.action,e.detail]
-        ),true)
-      })
-      // In this layout the middle of Check alternatives becomes Download & test.
-      // The start of the review link becomes Try it in chat.
+      // The center of Check alternatives becomes Download & test, or Open
+      // chat when the result has been scrolled. The review link becomes Test again.
+      if (job==='chat') await page.evaluate(()=>window.scrollBy(0,126))
       const at = fromResult ? {} : {position:{x:28,y:10}}
-      if (gesture==='double click') {
-        await trigger.dblclick({...at,delay:70})
-      } else {
-        // Independent clicks can both have detail 1 when a new element appears.
-        const box = await trigger.boundingBox()
-        const x = box.x+(at.position?.x ?? box.width/2)
-        const y = box.y+(at.position?.y ?? box.height/2)
-        await page.mouse.click(x,y)
-        await page.waitForTimeout(100)
-        await page.mouse.click(x,y)
-      }
-      assert.deepEqual(await page.evaluate(()=>window.hits),[
-        [route,1],[fromResult ? 'test' : 'chat',gesture==='double click' ? 2 : 1],
+      assert.deepEqual(await gestureHits(trigger,gesture,at),[
+        [route,1],[job,gesture==='double click' ? 2 : 1],
       ])
       assert.deepEqual(await launches(page),before)
-      const target = action(fromResult ? 'test' : 'chat')
-      assert.equal(await target.innerText(),fromResult ? 'Download & test' : 'Try it in chat')
+      const target = action(job)
+      assert.equal(await target.innerText(),label)
       if (gesture==='double click') {
         await target.press('Enter')
       } else {
@@ -86,7 +105,90 @@ for (const route of ['reset','local-review']) {
         await target.click(fromResult ? {} : {position:{x:28,y:34}})
       }
       const next = fromResult ? alternative.setup : saved
-      assert.deepEqual(await launches(page),[...before,[fromResult ? 'test' : 'chat',next.model.id,next.modelBytes,0]])
+      assert.deepEqual(await launches(page),[...before,[job,next.model.id,next.modelBytes,0]])
+    })
+  }
+}
+
+const sample = JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
+
+for (const [from,to] of [['sizes','refresh'],['back','project'],['find','submit'],['find-terms','checkbox']]) {
+  for (const gesture of ['double click','two separate clicks']) {
+    test(`${from} cannot authorize a publisher ${to} under the pointer · ${gesture}`,async t=>{
+      const {page,action,close} = await open(browser,{index:indexFixture()})
+      t.after(close)
+      await page.setViewportSize({width:320,height:from==='sizes' ? 480 : 420})
+      await page.evaluate(sample=>{
+        const bridge=window.__TAURI__.core
+        const invoke=bridge.invoke
+        window.online=[]
+        bridge.invoke=async (name,args)=>{
+          if (name==='reserve_refresh') return String(window.online.length+1)
+          if (name!=='discover') return invoke(name,args)
+          const {query,refreshId}=args
+          if (refreshId) window.online.push(query)
+          if (query.kind==='trending') return sample.projects
+          if (!refreshId) return null
+          return [sample.files,sample.tiny,sample.other].find(r=>r.data.value.repo===query.repo)
+        }
+      },sample)
+      const online=()=>page.evaluate(()=>window.online)
+      await action('explore').click()
+      const find=page.locator('[data-index=find]')
+      await find.waitFor()
+      const dialog=page.getByRole('dialog')
+      let trigger, target, query
+      if (from==='sizes') {
+        await page.locator('[data-index=model][data-id=q35-08]').click()
+        trigger=dialog.locator('[data-index=sizes]')
+        await trigger.scrollIntoViewIfNeeded()
+        target=dialog.locator('[data-publish=refresh]')
+        const {repo,revision}=sample.tiny.data.value
+        query={kind:'revision',repo,revision}
+      } else if (from==='back') {
+        await find.click()
+        const projects=dialog.locator('[data-publish=project]')
+        await projects.last().click()
+        await dialog.locator('.publisher-files').waitFor()
+        assert.deepEqual(await online(),[{kind:'files',repo:sample.other.data.value.repo}])
+        trigger=dialog.locator('[data-publish=back]')
+        target=projects.first()
+        query={kind:'files',repo:sample.files.data.value.repo}
+      } else if (from==='find-terms') {
+        await page.getByRole('searchbox').fill('unlisted model')
+        trigger=page.locator('[data-index=find-terms]')
+        await trigger.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-273))
+        target=dialog.getByRole('checkbox')
+      } else {
+        await page.evaluate(()=>window.scrollBy(0,48))
+        trigger=find
+        target=dialog.locator('button[type=submit]')
+        query={kind:'trending'}
+      }
+      const before=await online()
+      const at=from==='sizes' ? {position:{x:60,y:22}}
+        : to==='checkbox' && gesture==='two separate clicks' ? {position:{x:9,y:24}} : {}
+      assert.deepEqual(await gestureHits(trigger,gesture,at),[[from,1],[to,gesture==='double click'?2:1]])
+      assert.deepEqual(await online(),before)
+      if (to==='checkbox') {
+        assert(!await target.isChecked())
+        assert.equal(await page.evaluate(()=>localStorage.getItem('hubDaily')),null)
+        if (gesture==='double click') await target.press('Space')
+        else await dialog.locator('label.check').click()
+        assert.equal(await page.evaluate(()=>localStorage.getItem('hubDaily')),'yes')
+        await dialog.locator('label.check').click()
+        assert.equal(await page.evaluate(()=>localStorage.getItem('hubDaily')),null)
+        assert.deepEqual(await online(),[])
+        return
+      }
+      if (gesture==='double click') {
+        await target.press('Enter')
+      } else {
+        await page.waitForTimeout(750)
+        await target.click()
+      }
+      await page.waitForFunction(n=>window.online.length>n,before.length)
+      assert.deepEqual(await online(),[...before,query])
     })
   }
 }
