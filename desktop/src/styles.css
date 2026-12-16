@@ -170,6 +170,14 @@ main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 .job-note { margin-top: 8px; font-size: 14px; max-width: 56ch }
 .job + .evidence, .job-note + .evidence { margin-top: 16px }
 @media (forced-colors: active) {
+  /* Keep a button edge inside the existing hit area, separate from focus. */
+  .primary { position: relative }
+  .primary::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    border: 2px solid ButtonText; border-radius: inherit;
+  }
+  .primary:disabled::after { border-color: GrayText }
+  .primary:enabled:hover::after { border-color: Highlight }
   .select-control select { appearance: auto }
   .select-control .icon { display: none }
   :is(.segments, .catalog-sections, .catalog-tabs, .jumps) button[aria-pressed="true"] {
