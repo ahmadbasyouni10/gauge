@@ -52,6 +52,28 @@ test('ranked pairs keep task marks and solved counts in their own columns', asyn
   }
 })
 
+test('mixed repairs keep the observed counts beside advice for a new case', async t => {
+  const home = data()
+  const rows = home.coding.report.study.rows
+  rows[3] = row('large',rows[3].client,'++++-+++++',36)
+  const {page,capture} = await comparison(t,home)
+  assert.match(await page.locator('.trade').innerText(),
+    /4 of 5 repairs solved twice.*Check the proposed fix against a case the tool hasn’t seen.*Cooked for unattended work.*9 of 10 attempts passed/s)
+  await capture('coding-fixture-mixed')
+})
+
+test('a perfect study still asks the reader to check the proposed change', async t => {
+  const home = data()
+  const rows = home.coding.report.study.rows
+  rows[3] = row('large',rows[3].client,'++++++++++',36)
+  home.coding.advice.grades[3] = 'cooking'
+  const {page,capture} = await comparison(t,home)
+  const finding = await page.locator('.trade').innerText()
+  assert.match(finding,/5 of 5 repairs solved twice.*Check the proposed change in your own project.*Cooking for unattended work.*10 of 10 attempts passed/s)
+  assert.doesNotMatch(finding,/Every repair passed every time/)
+  await capture('coding-fixture-perfect')
+})
+
 test('two files with the same model name stay distinct through a narrow repair workflow', async t => {
   const home = data()
   const pairs = home.coding.report.study.rows
@@ -110,6 +132,7 @@ test('the selected pair retains graded misses, ungraded timeouts and local test 
   assert.match(mixed,/Try 1 · Solved.*13 Dec 2026 · 20:23.*Try 2 · Time limit.*13 Dec 2026 · 21:15/s)
   assert.equal(mixed.match(/visible checks/g).length,1)
   assert.equal((await misses.last().innerText()).match(/3\/3 visible checks · 5\/6 hidden/g).length,2)
+  assert.match(await sheet.innerText(),/grader runs hidden checks after submission.*unchanged file or one missed check fails the attempt/s)
   assert.match(await sheet.innerText(),/13 Dec 2026 · 22:07/)
   await capture('coding-repairs-fixture')
   await page.setViewportSize({width:320,height:960})
@@ -123,6 +146,14 @@ test('the selected pair retains graded misses, ungraded timeouts and local test 
   assert.match(await sheet.innerText(),/5 JavaScript repairs, 2 rounds/)
   assert.match(await sheet.innerText(),/b13171-win-cuda.*16,384 tokens.*8 calls · 180 s.*2,048 tokens/s)
   await capture('coding-method-small-fixture')
+  await sheet.getByText('Report and protocol SHA-256').press('Enter')
+  assert.deepEqual(await sheet.locator('.hash').allInnerTexts(),['d'.repeat(64),'e'.repeat(64)])
+  assert.match(await sheet.innerText(),/Temperature 0 · Seed 42.*Try one repair.*temporary copy. Test the suggested change yourself./s)
+  await sheet.getByText(/temporary copy/).scrollIntoViewIfNeeded()
+  assert(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('coding-method-limits-small-fixture')
+  await page.keyboard.press('Escape')
+  assert(await action('method').evaluate(el=>el===document.activeElement))
 })
 
 test('a failed study refresh keeps the previous choice out of the editor',async t=>{
@@ -157,15 +188,22 @@ test('review remains available without local clients, admission or a current win
   const {page,action,capture,close} = await open(browser,{data:home})
   t.after(close)
   const c = home.coding
-  const check = async (name,primary,reason) => {
+  const check = async (name,primary,reason,title) => {
     // Home had a runnable pick. Opening Coding must read the latest assessment.
     await page.evaluate(coding=>{window.data.coding=coding},c)
-    await action('coding').click()
+    await action('coding').press('Enter')
     assert.equal(await page.locator('.coding .primary').getAttribute('data-action'),primary)
+    if (title) assert.equal(await page.locator('.coding h1').innerText(),title)
     assert.equal(await action('edit').count(),0)
     assert.match(await page.locator('.trade').innerText(),reason)
     assert.equal(await page.locator('button.pair-line[aria-current]').count(),c.advice.pick===null ? 0 : 1)
     await capture('coding-fixture-'+name)
+    if (title) {
+      await page.setViewportSize({width:320,height:680})
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      await capture('coding-fixture-'+name+'-320')
+      await page.setViewportSize({width:1220,height:820})
+    }
   }
   c.clients = false
   await check('review-only','attempts',/7 of 10/)
@@ -183,13 +221,15 @@ test('review remains available without local clients, admission or a current win
   c.blocked = null
   c.advice.pick = null
   c.advice.sameDriver = false
-  await check('driver','method',/graphics driver changed/)
+  await check('driver','method',/Repeat the comparison with the current graphics driver/,'Driver changed or unknown')
   await action('home').click()
   c.advice.sameDriver = true
+  await check('unranked','method',/review the recorded setup/,'Can’t rank these pairs')
+  await action('home').click()
   c.advice.sameApps = false
   c.report.local.machine.apps = ['rendering']
   c.report.study.rows[2] = row('large',opencode,'++++-+++T-',45)
-  await check('tie','method',/tied on repairs and attempts solved.*same app groups.*Open apps changed/s)
+  await check('tie','method',/3 of 5 repairs every round.*7 of 10 attempts.*same app groups.*Open apps changed/s,'Two pairs tied')
   assert.equal(await action('method').innerText(),'How it was tested')
   await action('home').click()
   delete c.report.local.machine.appsKnown
@@ -201,9 +241,18 @@ test('review remains available without local clients, admission or a current win
   await action('home').click()
   await page.evaluate(()=>{window.data.machine.appsKnown=true})
   c.advice.sameApps = true
+  c.report.study.rows[2] = row('large',opencode,'++++-+++T-',36)
+  await check('same-time','method',/Total times matched too/,'Two pairs tied')
+  await action('home').click()
+  c.report.study.rows[0] = row('small',opencode,'++++-+++T-',36)
+  await check('three-way','method',/Total times matched too/,'3 pairs tied')
+  await action('home').click()
   c.advice.order = [0,1,2,3]
   c.report.study.rows = c.report.study.rows.map(r=>row(r.modelId,r.client,'----------',12))
-  await check('no-passes','method',/No pairing solved a repair/)
+  await check('no-passes','method',/change the file and pass every visible and hidden check/,'No repair passed')
+  await page.locator('button.pair-line').first().press('Enter')
+  assert.match(await page.getByRole('dialog').innerText(),/0 of 10 attempts solved/)
+  await page.keyboard.press('Escape')
   await action('home').click()
   await page.evaluate(()=>{window.data.coding=null})
   await action('coding').click()
@@ -266,9 +315,15 @@ test('reload retries a lost edit status before offering Home and follows the act
   await page.evaluate(()=>{window.pendingEdit={editId:'edit-b',stopping:false}})
   await cancel.click()
   await reply('stop_edit','Connection lost',true)
+  await page.getByRole('heading',{name:'The coding tool may still be running'}).waitFor()
   await page.getByText(/Couldn’t confirm the stop/).waitFor()
+  assert(await cancel.isEnabled())
   await capture('coding-stop-unconfirmed-fixture')
-  await cancel.click()
+  await page.setViewportSize({width:320,height:680})
+  await capture('coding-stop-unconfirmed-320')
+  assert(await cancel.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  assert(await cancel.isDisabled())
   await reply('stop_edit','Lost acknowledgement',true)
   await page.getByText(/Couldn’t confirm the stop/).waitFor()
   await page.evaluate(()=>{window.pendingEdit.stopping=true})
@@ -286,8 +341,9 @@ test('reload retries a lost edit status before offering Home and follows the act
   await page.locator('.decision').waitFor()
 })
 
-async function editor(t, mapped=false) {
+async function editor(t, mapped=false, platform='windows') {
   const home = data()
+  home.machine.platform = home.coding.report.local.machine.platform = platform
   home.coding.mapped = mapped
   const view = await comparison(t,home)
   const {page,action} = view
@@ -301,26 +357,38 @@ async function editor(t, mapped=false) {
 const proposal = (text, status='complete') => ({pair,suggestion:{text,status,calls:1,wallMs:12000}})
 
 test('edit progress follows the real reservation and a stop overrides late phases', async t => {
-  const {page,submit,cancel,capture,reply} = await editor(t)
+  const {page,action,submit,cancel,capture,reply} = await editor(t)
   const pairing = await page.locator('.editor .kicker').textContent()
-  await submit.click()
-  await page.getByRole('heading',{name:'Checking the setup'}).waitFor()
-  await capture('coding-checking-fixture')
-  await page.evaluate(()=>{window.pendingEdit={editId:'edit-stage',phase:'verifying',stopping:false}})
-  await reply('reserve_edit','edit-stage')
-  const positions = []
+  assert.match(await page.locator('.editor').innerText(),/one temporary file.*won’t run it or save your code.*Up to 3 min after loading · No download/s)
+  await submit.press('Enter')
+  const desktop = [], narrow = []
   for (const [phase,name] of [
-    ['verifying','Verifying the files'],['loading','Loading the model'],['editing','Preparing a change']
+    ['checking','Checking the tested pair'],['verifying','Verifying the files'],
+    ['loading','Loading the model'],['editing','Editing a temporary copy']
   ]) {
-    await page.evaluate(value=>{window.pendingEdit.phase=value},phase)
+    if (phase !== 'checking') {
+      await page.evaluate(phase=>{window.pendingEdit={editId:'edit-stage',phase,stopping:false}},phase)
+      if (phase === 'verifying') await reply('reserve_edit','edit-stage')
+    }
     await page.getByRole('heading',{name}).waitFor()
     assert.equal(await page.locator('.focus .kicker').textContent(),pairing)
-    positions.push((await cancel.boundingBox()).y)
+    assert(await action('history').isDisabled())
+    assert.equal(await action('coding').count(),0)
+    assert.equal(await action('home').count(),0)
+    desktop.push((await cancel.boundingBox()).y)
+    await capture(phase === 'checking' ? 'coding-checking-fixture' : 'coding-'+phase)
+    await page.setViewportSize({width:320,height:640})
+    narrow.push((await cancel.boundingBox()).y)
     assert.equal(await cancel.evaluate(b=>b===document.activeElement),true)
-    await capture('coding-'+phase)
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await capture('coding-'+phase+'-320')
+    await page.setViewportSize({width:1220,height:820})
   }
-  assert.equal(new Set(positions).size,1)
-  await cancel.click()
+  assert.match(await page.locator('.edit-step').innerText(),/up to three minutes to change one file/)
+  assert.equal(new Set(desktop).size,1)
+  assert.equal(new Set(narrow).size,1)
+  await cancel.press('Enter')
+  assert(await cancel.isDisabled())
   await reply('stop_edit')
   await page.getByText('Stopping the edit').waitFor()
   await page.evaluate(()=>{window.pendingEdit.phase='loading'})
@@ -412,12 +480,15 @@ test('review treats both versions as text and copies only the complete suggestio
   assert.equal(await page.evaluate(()=>window.copied),undefined)
   await copy.press('Enter')
   assert.equal(await page.evaluate(()=>window.copied),after)
+  assert(await copy.evaluate(el=>el===document.activeElement && !el.disabled))
   await page.getByText(/Copied the suggestion. Test it before using it/).waitFor()
   await capture('coding-copied-fixture')
   await page.evaluate(()=>{window.refuse=true})
   await action('theme').click()
   await copy.click()
   const fallback = page.getByRole('textbox',{name:'Suggested code'})
+  assert.equal(await fallback.getAttribute('aria-describedby'),'copy-note')
+  assert.equal(await page.locator('#copy-note').innerText(),'Press Ctrl+C to copy the selected change.')
   assert.equal(await fallback.inputValue(),after)
   assert(await fallback.evaluate(el=>el.readOnly && el===document.activeElement &&
     el.selectionStart===0 && el.selectionEnd===el.value.length))
@@ -427,6 +498,68 @@ test('review treats both versions as text and copies only the complete suggestio
   await action('edit').click()
   assert.notEqual(await source.inputValue(),before)
   assert.deepEqual(await calls(page,'start'),[])
+})
+
+for (const [platform,help] of [
+  ['macos','Press ⌘C to copy the selected change.'],
+  ['linux','Press Ctrl+C to copy the selected change.'],
+  ['','Copy the selected change.'],
+]) test('copy failure respects keyboard focus and the shortcut on '+(platform||'an unknown platform'), async t => {
+  const {page,submit,reply,capture} = await editor(t,false,platform)
+  await page.setViewportSize({width:320,height:640})
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{
+    writeText:()=>new Promise((_,reject)=>{window.denyCopy=reject})
+  }}))
+  const text = 'export const present = xs => xs.filter(x => x != null)\n'
+  await submit.press('Enter')
+  await reply('reserve_edit','edit-copy')
+  await reply('suggest',proposal(text))
+  const copy = page.getByRole('button',{name:'Copy suggestion'})
+  const discard = page.getByRole('button',{name:'Discard'})
+  const fallback = page.getByRole('textbox',{name:'Suggested code'})
+  const note = page.locator('#copy-note')
+  await page.setViewportSize({width:320,height:480})
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  assert(await page.locator('.change').evaluate(el=>{
+    const b=el.getBoundingClientRect()
+    return el===document.activeElement && b.top>=4 && b.bottom<=innerHeight-4
+  }))
+  await page.setViewportSize({width:320,height:640})
+  await page.keyboard.press('Tab')
+  assert(await copy.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  assert(await copy.isDisabled())
+  await page.keyboard.press('Tab')
+  assert(await discard.evaluate(el=>el===document.activeElement))
+  await page.evaluate(()=>window.denyCopy('Denied'))
+  await fallback.waitFor()
+  assert(await discard.evaluate(el=>el===document.activeElement))
+  assert.equal(await note.textContent(),'Select the suggested code below and copy it.')
+  await page.keyboard.press('Shift+Tab')
+  assert(await copy.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  await page.evaluate(()=>window.denyCopy('Denied'))
+  assert.equal(await note.textContent(),help)
+  assert.equal(await fallback.inputValue(),text)
+  assert(await fallback.evaluate(el=>el===document.activeElement && el.readOnly &&
+    el.selectionStart===0 && el.selectionEnd===el.value.length))
+  for (const target of [note,fallback]) assert(await target.evaluate(el=>{
+    const b=el.getBoundingClientRect()
+    return b.top>=4 && b.bottom<=innerHeight-4 && b.left>=4 && b.right<=innerWidth-4
+  }))
+  await capture('coding-copy-'+(platform||'unknown')+'-320')
+  await page.keyboard.press('Shift+Tab')
+  assert(await discard.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Enter')
+  assert(await copy.isDisabled())
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await page.locator('.ranking').waitFor()
+  await page.evaluate(()=>window.denyCopy('Denied after discard'))
+  assert.equal(await fallback.count(),0)
+  assert(await page.locator('main').evaluate(el=>el===document.activeElement))
 })
 
 test('cancelling before reservation sends no code, cancelling after dispatch drops late replies', async t => {
@@ -482,6 +615,7 @@ test('a stale pairing or failed client never becomes a proposed edit', async t =
     ['d',proposal(null,'timeout'),/out of time/,'coding-edit-timeout-fixture'],
     ['e',proposal(null,'out of scope'),/single usable file/,'coding-edit-scope-fixture'],
     ['f','The local editor stopped unexpectedly.',/stopped unexpectedly/],
+    ['g',proposal(''),/No code change came back. Your draft is still here./],
   ]) {
     await submit.click()
     await reply('reserve_edit','edit-'+id)
@@ -512,7 +646,7 @@ test('a lost reply restores this edit’s draft only after release and needs fre
   assert.equal(await page.locator('.change').count(),0)
   assert.equal(await page.locator('.decision').count(),0)
   await page.evaluate(()=>{window.pendingEdit=null})
-  await page.getByText(/ended without a suggestion/).waitFor()
+  await page.getByText('No code change came back. Your draft is still here.').waitFor()
   assert.equal(await source.inputValue(),snippet.source)
   assert.equal(await request.inputValue(),snippet.instruction)
   assert.equal(await allow.isChecked(),false)

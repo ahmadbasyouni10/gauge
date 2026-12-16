@@ -26,26 +26,32 @@ function outcome(o: Attempt): string {
   }
 }
 
-function reason(c: Comparison): string {
-  const {study} = c.report
-  const best = pick(c)
-  if (!best) {
-    if (!c.advice.sameDriver) return 'The graphics driver changed or could not be verified. Repeat the comparison before choosing a setup.'
-    if (study.rows.every(r => r.solved === 0)) return 'No pairing solved a repair. Select a pair to see which checks it missed.'
-    const [first,second] = c.advice.order.map(i => study.rows[i])
-    if (first && second && first.reliable === second.reliable && first.solved === second.solved) {
-      if (!c.advice.sameApps) return 'The top two pairs tied on repairs and attempts solved. The time comparison needs the same app groups.'
-      if (first.wallMs === second.wallMs) return 'The top two pairs tied on repairs, attempts solved and total time.'
+function noPick(c: Comparison): [string, string] {
+  const {rows, tasks} = c.report.study
+  const {sameDriver, sameApps, order} = c.advice
+  if (!sameDriver) return ['Driver changed or unknown', 'Repeat the comparison with the current graphics driver before choosing a pair.']
+  if (rows.length && rows.every(r => r.solved === 0)) return ['No repair passed', 'A repair must change the file and pass every visible and hidden check.']
+  const first = rows[order[0]!]
+  if (first) {
+    const tied = rows.filter(r => r.reliable === first.reliable && r.solved === first.solved &&
+      (!sameApps || r.wallMs === first.wallMs)).length
+    if (tied > 1) {
+      const timing = sameApps ? 'Total times matched too.' : 'Comparing times requires the same app groups.'
+      return [`${tied === 2 ? 'Two' : tied} pairs tied`,
+        `Each solved ${first.reliable} of ${tasks.length} repairs every round and passed ${first.solved} of ${first.attempts} attempts. ${timing}`]
     }
-    return 'Gauge can’t confirm this comparison still applies here. Select a pair to review the recorded setup.'
   }
-  const missed = study.tasks.filter(t => !best.outcomes.some(o => o.taskId === t.id && o.solved))
-  if (best.solved === best.attempts) return 'Every repair passed every time. Check the proposed change in your own project before keeping it.'
+  return ['Can’t rank these pairs', 'Select a pair to review the recorded setup.']
+}
+
+function reason(best: Pairing, tasks: Repair[]): string {
+  if (best.solved === best.attempts) return 'Check the proposed change in your own project before keeping it.'
+  const missed = tasks.filter(t => !best.outcomes.some(o => o.taskId === t.id && o.solved))
   if (missed.length > 0 && missed.length <= 2) {
     const names = new Intl.ListFormat('en').format(missed.map(t => phrases[t.id] ?? t.title))
     return `It missed ${names} every time. Review each change.`
   }
-  return 'Some attempts failed. Review each change and run your own tests.'
+  return 'Check the proposed fix against a case the tool hasn’t seen.'
 }
 
 function linkToRuns(row: Pairing, index: number, tasks: Repair[], selected: boolean): string {
@@ -89,10 +95,7 @@ export function coding(c: Comparison, now: Machine): string {
   const size = study.tasks.length
   const times = study.rounds === 2 ? 'twice' : `all ${study.rounds} times`
   const repeats = study.rounds === 2 ? 'Solved twice' : 'Every round'
-  const solved = best && index !== null ? `<strong>${best.reliable} of ${size} repairs solved ${times}</strong>
-    <p>${esc(reason(c))}</p>
-    <p class="note unattended">${grades[verdicts[index]!]} for unattended work. ${best.solved} of ${best.attempts} attempts passed.</p>`
-    : `<p>${esc(reason(c))}</p>`
+  const [title, why] = best ? [best.title, reason(best,study.tasks)] : noPick(c)
   const message = conditions(c,now)
   return `<section class="coding">
     <div class="return">
@@ -102,9 +105,14 @@ export function coding(c: Comparison, now: Machine): string {
     <div class="pick">
       <div>
         <p id="repair-scope" class="kicker">Small JavaScript repairs${best ? ` · ${esc(best.quant)}` : ''}</p>
-        <h1 aria-describedby="repair-scope">${best ? `${esc(best.title)}<br><span>with ${esc(best.client.title)}</span>` : 'No clear pick'}</h1>
+        <h1 aria-describedby="repair-scope">${esc(title)}${best ? `<br><span>with ${esc(best.client.title)}</span>` : ''}</h1>
       </div>
-      <div class="trade">${solved}${message ? `<p class="note">${esc(message)}</p>` : ''}</div>
+      <div class="trade">
+        ${best ? `<strong>${best.reliable} of ${size} repairs solved ${times}</strong>` : ''}
+        <p>${esc(why)}</p>
+        ${best && index !== null ? `<p class="note unattended">${grades[verdicts[index]!]} for unattended work. ${best.solved} of ${best.attempts} attempts passed.</p>` : ''}
+        ${message ? `<p class="note">${esc(message)}</p>` : ''}
+      </div>
       <div class="actions">${next(c)}</div>
     </div>
     <section class="ranking" aria-label="Results by model and coding tool">
@@ -146,7 +154,7 @@ export function attempts(c: Comparison, index: number) {
   sheet(row.client.title + ' · ' + row.title + ' ' + row.quant, `
     <p>${row.solved} of ${row.attempts} attempts solved. ${row.reliable} of ${study.tasks.length} repairs passed in every round.</p>
     <div class="checks repairs">${checks}</div>
-    <p>Each tool can see the starter files and some tests. The grader runs more tests after it submits. One miss or an unchanged file costs the attempt.</p>
+    <p>The tool sees the starter files and visible checks. The grader runs hidden checks after submission. An unchanged file or one missed check fails the attempt.</p>
     <div class="record-actions timing">
       <h3>Measured setup</h3>
       <button class="link" data-action="ticket" data-value="${index}">Kitchen ticket ${icon('next')}</button>
@@ -179,7 +187,7 @@ export function method(c: Comparison) {
       ['Sampling', `Temperature ${policy.temperature} · Seed ${policy.seed}`],
     ])}
     <details><summary>Report and protocol SHA-256</summary><p class="hash">${esc(local.sha256)}</p><p class="hash">${esc(local.protocol)}</p></details>
-    <h3>Try an edit</h3>
-    <p>${c.clients ? 'Use Try one repair when the setup is available. Review the suggestion before using it.' :
+    <h3>Try one repair</h3>
+    <p>${c.clients ? 'The tool edits a temporary copy. Test the suggested change yourself.' :
       'This window can review results. To suggest a change, open Gauge with the isolated clients from your study. See coding/INSTALL.md in the Gauge repository.'}</p>`)
 }

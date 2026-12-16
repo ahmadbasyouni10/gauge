@@ -63,7 +63,7 @@ function difference(before: string, after: string): DocumentFragment {
   return result
 }
 
-function review(root: HTMLElement, row: Pairing, source: string, reply: Proposal['suggestion'], elapsed: number) {
+function review(root: HTMLElement, row: Pairing, source: string, reply: Proposal['suggestion'], elapsed: number, platform: string) {
   const text = reply.text!
   const total = elapsed >= reply.wallMs ? `${duration(elapsed)} including setup.` : 'Setup time excluded.'
   root.innerHTML = `<section class="editor">${heading(row)}
@@ -74,21 +74,48 @@ function review(root: HTMLElement, row: Pairing, source: string, reply: Proposal
       <button class="primary" id="take">${icon('copy')}Copy suggestion</button>
       <button class="link" data-action="coding">Discard</button>
     </div>
-    <p class="editor-note" role="status"></p></section>`
-  root.querySelector('pre')!.append(difference(source,text))
-  const note = root.querySelector<HTMLElement>('[role="status"]')!
-  root.querySelector<HTMLButtonElement>('#take')!.onclick = async () => {
+    <p class="editor-note"><span id="copy-note" role="status"></span></p></section>`
+  // Leave room for the focus outline and its offset even in a short window.
+  function reveal(target: HTMLElement) {
+    const bounds = target.getBoundingClientRect()
+    if (bounds.top < 4 || bounds.bottom + 4 > innerHeight) target.scrollIntoView({block:'center'})
+  }
+  const change = root.querySelector('pre')!
+  change.append(difference(source,text))
+  change.onfocus = () => { if (change.matches(':focus-visible')) reveal(change) }
+  const feedback = root.querySelector<HTMLElement>('.editor-note')!
+  const note = feedback.querySelector<HTMLElement>('#copy-note')!
+  const copy = root.querySelector<HTMLButtonElement>('#take')!
+  const following = () => document.activeElement === copy || document.activeElement === document.body
+  copy.onclick = async () => {
+    copy.disabled = true
+    note.textContent = ''
+    feedback.querySelector('textarea')?.remove()
     try {
       await navigator.clipboard.writeText(text)
+      if (!copy.isConnected) return
       note.textContent = 'Copied the suggestion. Test it before using it.'
+      if (following()) note.scrollIntoView({block:'nearest'})
     } catch {
-      note.textContent = 'Copy the selection with your usual keyboard shortcut.'
+      if (!copy.isConnected) return
+      const shortcut = platform === 'macos' ? '⌘C' : platform === 'windows' || platform === 'linux' ? 'Ctrl+C' : ''
       const area = document.createElement('textarea')
       area.setAttribute('aria-label','Suggested code')
+      area.setAttribute('aria-describedby',note.id)
       area.readOnly = true
       area.value = text
-      note.append(area)
+      feedback.append(area)
+      if (!following()) {
+        note.textContent = 'Select the suggested code below and copy it.'
+        return
+      }
+      note.textContent = shortcut ? `Press ${shortcut} to copy the selected change.` : 'Copy the selected change.'
+      area.focus({preventScroll:true})
       area.select()
+      reveal(feedback)
+    } finally {
+      copy.disabled = false
+      if (copy.isConnected && following()) copy.focus({preventScroll:true})
     }
   }
   root.focus()
@@ -96,6 +123,7 @@ function review(root: HTMLElement, row: Pairing, source: string, reply: Proposal
 }
 
 const messages = {
+  missing: 'No code change came back. Your draft is still here.',
   unchanged: 'The tool left the function unchanged.',
   budget: 'The tool hit its limit before finishing. Try a smaller change.',
   timeout: 'The tool ran out of time. Try a smaller change.',
@@ -103,10 +131,10 @@ const messages = {
 }
 
 const steps = {
-  checking: ['Checking the setup','Gauge is checking the saved result, available memory and current load.'],
-  verifying: ['Verifying the files','Reading the model from disk and checking its fingerprint. Larger files take longer.'],
+  checking: ['Checking the tested pair','Gauge is checking the saved result, available memory and current load.'],
+  verifying: ['Verifying the files','Checking each model file against its saved fingerprint.'],
   loading: ['Loading the model','Starting the local server and checking where the layers run.'],
-  editing: ['Preparing a change','The coding tool has up to three minutes to work on a temporary copy.'],
+  editing: ['Editing a temporary copy','The coding tool has up to three minutes to change one file.'],
 } as const
 
 function waiting(root: HTMLElement, cancel: () => void, stopping = false, row?: Pairing) {
@@ -148,9 +176,10 @@ function waiting(root: HTMLElement, cancel: () => void, stopping = false, row?: 
     },
     failed() {
       if (confirmed) return
-      heading.textContent = 'Edit still pending'
+      heading.textContent = 'The coding tool may still be running'
       status.textContent = 'Couldn’t confirm the stop. Try again or close Gauge.'
       button.disabled = false
+      if (button.isConnected && document.activeElement === document.body) button.focus()
     },
   }
 }
@@ -237,12 +266,12 @@ export function editor(root: HTMLElement, c: Comparison, done: () => void, draft
         return retry('The pairing changed. No suggestion was kept.')
       const suggestion = reply.suggestion
       if (suggestion.status !== 'complete') return retry(messages[suggestion.status])
-      if (!suggestion.text) return retry('The tool returned an empty answer.')
-      review(root,row,snippet.source,suggestion,performance.now() - started)
+      if (!suggestion.text) return retry(messages.missing)
+      review(root,row,snippet.source,suggestion,performance.now() - started,c.report.local.machine.platform)
     } catch (e) {
       // Only this window has the draft, and only for its own reservation.
       const released = (releasedId: string) => releasedId === id
-        ? retry('The edit ended without a suggestion. Your draft is still here.')
+        ? retry(messages.missing)
         : done()
       try {
         const running = await api.editStatus()
