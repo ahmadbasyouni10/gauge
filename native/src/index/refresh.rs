@@ -117,7 +117,7 @@ impl History {
         Ok(Stored::load(self)?.reviewed.catalog)
     }
 
-    pub(crate) fn selected_catalog(&self, selected: Option<&str>) -> Result<Catalog> {
+    pub fn selected_catalog(&self, selected: Option<&str>) -> Result<Catalog> {
         let mut catalog = self.catalog()?;
         super::publisher::include(self, &mut catalog, selected)?;
         Ok(catalog)
