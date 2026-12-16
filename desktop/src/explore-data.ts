@@ -141,6 +141,8 @@ export function separateWriting({setup}: Entry, trial: Run | null): Run | null {
 }
 
 export function tooSlow(row: Entry, trial: Run | null) {
+  // An old slow result still warrants a retest and cannot rank in Top.
+  // Only the planner's matching sample can rule out a file for this setup.
   return row.setup.timing === 'tooSlow' ||
     (trial?.verdict?.reason === 'verySlow' && !separateWriting(row,trial))
 }
@@ -162,7 +164,7 @@ export function success(row: Entry, job: string, level: Level) {
   const a = trialFor(row,task ?? level)
   if (!a?.checkLevel || !a.verdict || a.verdict.grade === 'ungraded') return false
   if (a.environment?.status === 'device') return false
-  if (tooSlow(row,a)) return false
+  if (row.setup.timing === 'tooSlow') return false
   if (check && isChat(a.checkLevel)) return a.checks.some(c => c.name === check && c.passed)
   // Correct answers survive a slow sample. Its original verdict stays on
   // that test, even if another matching writing sample clears the limit.
@@ -177,7 +179,7 @@ export function reviewLevel(data: Index, row: Entry): Level {
   if (!isChat(level)) return level
   const prior = answerFor(row)
   if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&
-      (prior.verdict.reason === 'failed' || tooSlow(row,prior)) &&
+      (prior.verdict.reason === 'failed' || row.setup.timing === 'tooSlow') &&
       tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel
   return level
 }
@@ -228,7 +230,7 @@ export function eligible(index: Index, row: Entry, job: string, top: boolean) {
     const level = purpose(job).level ?? index.choices.level
     const trial = trialFor(row,level)
     if (hasFocused(index,level) && trial?.checkLevel !== level) return false
-    if (!comparable(row,trial) || !sameApps(index,trial)) return false
+    if (!comparable(row,trial) || !sameApps(index,trial) || tooSlow(row,trial)) return false
     const writing = separateWriting(row,trial)
     return !writing || (!sampleWarning(writing) && !changes(row.setup,writing).length && sameApps(index,writing))
   }

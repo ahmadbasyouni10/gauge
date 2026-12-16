@@ -306,6 +306,70 @@ test('Top checks the task’s own apps and driver even when the chat sample matc
   assert.equal(await page.locator('.catalog-row').count(),0)
 })
 
+test('a different driver keeps the answers but calls for a new writing sample at the chosen depth',async t=>{
+  const data = indexFixture()
+  const deep = answer(data,'q35-9',false,2)
+  deep.environment.driver = 'older'
+  deep.elapsedMs = 98_000
+  Object.assign(deep.verdict,{grade:'cooked',reason:'verySlow'})
+  // The planner keeps the decisive test and omits timing for a different driver.
+  const {page,button,dialog,calls,capture} = await visit(t,data)
+  const row = button('model','q35-9')
+  assert.equal(await button('view','personal').getAttribute('aria-pressed'),'true')
+  assert.match(await row.innerText(),/Recheck speed\s+Deep · 6 passed/)
+  assert.doesNotMatch(await row.innerText(),/tokens\/s|Too slow|Cooked/)
+  await capture('explore-recheck-driver')
+  await button('view','top').press('Enter')
+  assert.equal(await page.locator('.catalog-row').count(),0)
+  assert.match(await page.locator('.catalog-empty').innerText(),/driver/)
+  await button('all').press('Enter')
+  await page.setViewportSize({width:320,height:640})
+  assert.match(await row.innerText(),/Recheck speed\s+Deep · 6 passed/)
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await capture('explore-recheck-driver-narrow')
+  await row.press('Enter')
+  assert.match(await dialog.innerText(),/Cooked · Deep chat[\s\S]*2 tokens\/s[\s\S]*graphics driver has changed/)
+  assert.equal(await button('choose').innerText(),'Review a Quick retest')
+  await button('choose').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal((await calls('home')).at(-1).choices.level,'quick')
+  assert.match(await page.locator('.decision .reason').innerText(),/passed the checks.*Test again/)
+  assert.equal(await page.locator('.decision [data-action="chat"]').count(),0)
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('a stale speed cannot hide task answers or erase a failure at another depth',async t=>{
+  const data = indexFixture()
+  const deep = answer(data,'q35-9',true)
+  deep.environment.driver = 'older'
+  const full = extraction(data,'q35-9',2)
+  const clue = quickAfterDeep(data,'q35-2',true,2)
+  clue.apps = entry(data,'q35-2').answer.apps = []
+  for (const trial of [full,clue]) {
+    trial.elapsedMs = 98_000
+    Object.assign(trial.verdict,{grade:'cooked',reason:'verySlow'})
+  }
+  extraction(data,'q35-4',25,true).environment.driver = 'older'
+  const {page,button,dialog,calls,capture} = await visit(t,data)
+  await button('view','personal').press('Enter')
+  assert.equal(await page.locator('.catalog-row').count(),0)
+  await page.getByLabel('Task').selectOption('json')
+  const rows = page.locator('.catalog-row')
+  assert.deepEqual(await rows.evaluateAll(list=>list.map(r=>r.dataset.id)),['q35-9','q35-2'])
+  assert.match(await rows.first().innerText(),/Recheck speed\s+3 of 3 passed/)
+  assert.match(await rows.last().innerText(),/Recheck speed\s+Chat check passed/)
+  await capture('explore-recheck-task')
+  await button('view','top').press('Enter')
+  assert.equal(await rows.count(),0)
+  await button('view','personal').press('Enter')
+  await rows.first().press('Enter')
+  assert.match(await dialog.innerText(),/3 of 3 passed[\s\S]*Find two records[\s\S]*Review test on Home/)
+  await button('choose').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal((await calls('home')).at(-1).choices.level,'json')
+  assert.deepEqual(await calls('start'),[])
+})
+
 test('three JSON answers outweigh one chat answer without changing chat or mixing their speeds',async t=>{
   const data = indexFixture()
   const failedChat = answer(data,'q35-9',true,88)

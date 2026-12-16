@@ -82,12 +82,13 @@ function reason(row: Entry, data: Index, filters: Filters): [reading:string, not
     const missed = answer.checks.filter(c=>!c.passed).length
     const single = task && isChat(answer.checkLevel) && answer.checks.find(c=>c.name === task)
     const writing = separateWriting(row,answer)
-    if (writing) {
-      // A grade includes the original speed. Keep only the answer outcome
-      // beside another test’s rate and show the original verdict in details.
+    if (writing || (!setup.timing && answer.verdict.reason === 'verySlow')) {
+      // The grade belongs to the original speed. Show the dated answers
+      // separately when another test supplies the rate or a retest is due.
       const checks = single ? (single.passed ? 'Chat check passed' : 'Chat check missed') :
         task ? totals(answer) : tests[answer.checkLevel].title + ' · ' +
           (missed ? `${missed} missed` : `${answer.checks.length} passed`)
+      if (!writing) return ['Recheck speed', checks, time(answer.at,true)]
       return [`${rate(writing.decode)} tokens/s`, checks, time(answer.at,true),
         setup.timing === 'tooSlow' ? 'Too slow' : undefined, time(writing.at,true)]
     }
@@ -238,6 +239,11 @@ function empty(data: Index, f: Filters) {
     return none(f.view === 'top' ? 'No comparable passes' : 'No matches yet',
       'Gauge leaves out files that wrote under 3 tokens/s in their latest matching test. Open a file to compare its speed and answers.')
   }
+  if (f.view === 'top' && data.rows.some(r=>{
+    const trial = trialFor(r,level)
+    return trial && (!focused || trial.checkLevel===level) && eligible(data,r,f.job,false) &&
+      appStatus(data,trial)==='driverChanged'
+  })) return none('No comparable passes','The graphics driver changed. Test again on Home to compare writing speeds.')
   if (f.view === 'top') return none('No comparable passes',data.machine.unavailable || !data.machine.appsKnown ?
     'Gauge couldn’t check which apps are open. Reopen Explore to try again.' :
     focused ? 'Top needs all three answers to pass with matching settings and apps. A single chat answer can’t qualify.' :
