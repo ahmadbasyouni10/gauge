@@ -124,7 +124,8 @@ export class Part {
   }
 }
 
-export function telemetry(target = false) {
+export function telemetry(target = false, simulated = false) {
+  const reading = simulated ? 'Simulated' : 'Driver reading'
   return `<div class="telemetry" hidden>
     <p class="no-telemetry">GPU activity, temperature, fan and power readings are unavailable.</p>
     <div class="signal">
@@ -135,8 +136,8 @@ export function telemetry(target = false) {
       </svg>
     </div>
     <div><span>Temperature</span><strong id="heat"></strong><small id="threshold"></small></div>
-    <div><span>${target ? 'Fan target' : 'Fan speed'}</span><strong id="fan"></strong><small>${target ? 'Driver request' : 'Driver reading'}</small></div>
-    <div><span>GPU power</span><strong id="watts"></strong><small>Driver reading</small></div>
+    <div><span>${target ? 'Fan target' : 'Fan speed'}</span><strong id="fan"></strong><small>${target && !simulated ? 'Driver request' : reading}</small></div>
+    <div><span>GPU power</span><strong id="watts"></strong><small>${reading}</small></div>
   </div>`
 }
 

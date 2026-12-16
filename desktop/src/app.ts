@@ -660,7 +660,9 @@ function endChat(error: string | null, game: boolean) {
   status.hidden = false
   status.textContent = error || 'The local model stopped.'
   const bar = root.querySelector<HTMLElement>('.chat-bar')!
-  bar.querySelector('p')!.textContent = 'Model stopped · Messages clear in 10 minutes.'
+  bar.querySelector('p')!.textContent = game
+    ? 'Copy what you need before closing. This chat clears in 10 minutes.'
+    : 'Copy what you need before starting over or closing. This chat clears in 10 minutes.'
   const close = bar.querySelector('button')!
   close.textContent = 'Clear & close'
   close.dataset.action = 'home'
@@ -933,7 +935,7 @@ async function openCoding() {
     if (!h.coding) return show('message',notice('No matching study','The saved runs no longer match this computer.'))
     show('coding',coding(h.coding,h.machine))
   } catch (e) {
-    if (turn === epoch) show('message',notice('Couldn’t check the coding study',String(e),true))
+    if (turn === epoch) show('message',notice('Couldn’t check the coding study',String(e)))
   }
 }
 

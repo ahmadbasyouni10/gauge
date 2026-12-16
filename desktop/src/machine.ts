@@ -82,7 +82,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
     </div>
     <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated placement'}<span id="monitor-status" role="status"></span><span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
     ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
-    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda') : `<div class="controls">
+    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda',!!profile) : `<div class="controls">
       ${slider(h)}
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>

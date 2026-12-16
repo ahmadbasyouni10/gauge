@@ -437,6 +437,8 @@ test('developer profiles never call sample, start or the regular planner',async(
   await panel.locator('select').selectOption('hot')
   await page.locator('[data-simulated=true][data-live=true]').waitFor()
   assert.equal(await page.locator('#heat').innerText(),'92 °C')
+  assert.doesNotMatch(await page.locator('.telemetry').innerText(),/driver (request|reading)/i)
+  assert.equal(await page.locator('.telemetry').getByText('Simulated',{exact:true}).count(),2)
   await shot('simulation')
   const change = await holdNextReply(page,'simulate')
   await panel.locator('select').selectOption('amd')

@@ -25,18 +25,18 @@ function why(data: Index, f: Filters) {
   const {level} = data.choices
   switch (f.view) {
     case 'personal': {
-      if (f.job === 'code') return 'Best measured pair for repairs you’ll review. Check every change.'
-      if (isChat(level)) return `Files that fit and passed at least your ${tests[level].title} chat checks here.`
       const matches = data.rows.filter(r=>eligible(data,r,f.job,false))
       if (!matches.length) return ''
+      if (f.job === 'code') return 'Best measured pair for repairs you’ll review. Check every change.'
+      if (isChat(level)) return `Files that fit and passed at least your ${tests[level].title} chat checks here.`
       if (matches.every(r=>r.focused?.checkLevel === level)) return 'These files fit and passed all three questions here.'
       if (matches.some(r=>r.focused?.checkLevel === level)) return 'Files that fit and passed all three questions come first. Chat results cover one question each.'
       return 'These files fit and passed one question in chat. Choose a file to test all three on Home.'
     }
     case 'top': {
-      if (f.job === 'code') return 'Files with a passing attempt. Their best tools rank by repairs solved every round.'
       const matches = data.rows.filter(r=>eligible(data,r,f.job,true))
       if (!matches.length) return ''
+      if (f.job === 'code') return 'Files with a passing attempt. Their best tools rank by repairs solved every round.'
       const unchecked = matches.some(r => {
         const a = trialFor(r,level)
         return a && appStatus(data,a) === 'unreported'

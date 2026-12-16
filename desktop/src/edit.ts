@@ -80,7 +80,7 @@ function review(root: HTMLElement, row: Pairing, source: string, reply: Proposal
   root.querySelector<HTMLButtonElement>('#take')!.onclick = async () => {
     try {
       await navigator.clipboard.writeText(text)
-      note.textContent = 'Copied the complete function. Run your own checks before keeping it.'
+      note.textContent = 'Copied the suggestion. Test it before using it.'
     } catch {
       note.textContent = 'Copy the selection with your usual keyboard shortcut.'
       const area = document.createElement('textarea')

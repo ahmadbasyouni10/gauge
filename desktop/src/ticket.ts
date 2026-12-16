@@ -47,7 +47,7 @@ function finding(t: Ticket): string {
     case 'firstUnknown': return 'Checks passed. First token wasn’t timed.'
     case 'slow': return 'Checks passed. Wrote under 15 tokens/s.'
     case 'verySlow': return 'Checks passed. Wrote under 3 tokens/s.'
-    case 'placement': return 'Layer placement differed from the plan.'
+    case 'placement': return t.confirmed == null ? 'GPU layer count unconfirmed.' : 'Layer placement differed from the plan.'
     case 'speedOnly': return 'Answer quality wasn’t tested.'
     default: return 'The test record is incomplete.'
   }

@@ -401,7 +401,7 @@ export function chat(h: Home) {
     tools: 'The test checked requests to use a tool. This chat can only return text. No tools are connected.',
   })[level]
   return `<section class="chat">
-    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Clears 10 min after opening or the last reply, even while typing.</p></div>
+    <div class="chat-bar"><div><h1>${esc(h.setup.model.title)}</h1><p>Local chat · ${esc(h.setup.model.quant)} · Stop clears messages and drafts. They also clear 10 min after opening or the last reply, even while typing.</p></div>
     <button class="secondary" data-action="cancel">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">${hint}</p></div>
     <p class="chat-status note" role="status" id="chat-status" hidden></p>
