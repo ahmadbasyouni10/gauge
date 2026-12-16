@@ -143,7 +143,7 @@ async function recordXray({page, action, capture}, showEntry = false) {
   const dialog = page.getByRole('dialog')
   const start = dialog.getByRole('button',{name:'Run X-ray'})
   if (showEntry) {
-    await dialog.getByRole('heading',{name:'Space to run'}).evaluate(el=>el.scrollIntoView({block:'start'}))
+    await dialog.getByRole('heading',{name:'Memory and disk space'}).evaluate(el=>el.scrollIntoView({block:'start'}))
     const button = await start.boundingBox()
     assert(button.y >= 0 && button.y+button.height <= page.viewportSize().height)
     await capture('xray-setup-fixture')

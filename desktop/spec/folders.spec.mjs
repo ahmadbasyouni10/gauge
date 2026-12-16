@@ -11,7 +11,13 @@ async function chooseFolder(page, button, status) {
   await picker.wait()
   assert(await button.isDisabled())
   assert(await status.isVisible())
-  assert.equal(await status.innerText(),'Choose a folder…')
+  const source = await button.getAttribute('data-action')
+  if (source === 'replace-copy') {
+    const {title,quant} = await page.evaluate(()=>window.data.setup.model)
+    assert.equal(await status.innerText(),`Choose a folder with another copy of ${title} · ${quant}…`)
+  } else {
+    assert.equal(await status.innerText(),source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…')
+  }
   return picker
 }
 
@@ -146,7 +152,7 @@ async function pendingFolderQuote(t) {
 test('a folder match waits for the new price before confirming the update or allowing a launch',async t=>{
   const {page,action,status,quote} = await pendingFolderQuote(t)
   await quote.release()
-  await status.filter({hasText:'Home has been updated.'}).waitFor()
+  await status.filter({hasText:'Gauge rechecked the fit on Home.'}).waitFor()
   assert(await action('models').evaluate(el=>el===document.activeElement && !el.disabled))
   await page.keyboard.press('Escape')
   assert(await action('setup').evaluate(el=>el===document.activeElement))

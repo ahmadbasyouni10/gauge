@@ -169,7 +169,7 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       : 'The selected graphics card is unavailable. Your processor may be slower.'
     case 'busy':
     case null: return m.busy ? 'A game or heavy graphics workload was running at the last check. Check again when it ends.' : null
-    default: return 'This setup cannot run with the available resources.'
+    default: return 'Gauge couldn’t confirm this setup will run. Check the memory and engine in Setup details.'
   }
 }
 

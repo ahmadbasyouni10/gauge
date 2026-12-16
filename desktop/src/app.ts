@@ -225,7 +225,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
       selectedFile = undefined
       choices.selected = choices.layers = null
       choices.repairEngine = false
-      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))
+      show('message',notice('Couldn’t confirm a processor-only setup','Check the choices on Home before testing this model.'))
       return
     }
     if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {
@@ -266,7 +266,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
     if (folder && reopen) {
       showDetails(h)
       const {model,modelBytes} = h.setup
-      const outcome = modelBytes ? `${model.title} · ${model.quant} still needs a download.` : 'Home has been updated.'
+      const outcome = modelBytes ? `${model.title} · ${model.quant} still needs a download.` : 'Gauge rechecked the fit on Home.'
       sheet.querySelector<HTMLElement>('.folder-status')!.textContent = folder.feedback + ' ' + outcome
       sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
     }
@@ -968,7 +968,7 @@ async function replaceCopy(button: HTMLButtonElement) {
   const expected = fileKey(model)
   const status = root.querySelector<HTMLElement>('.folder-status')!
   button.disabled = true
-  status.textContent = 'Choose a folder…'
+  status.textContent = `Choose a folder with another copy of ${model.title} · ${model.quant}…`
   try {
     const result = await api.folder('models', home, expected.identity)
     if (turn!==epoch || !root.contains(button)) return
@@ -1022,7 +1022,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     if (xray) { xray.disabled = true; paused.push(xray) }
   }
   button.disabled = true
-  status.textContent = 'Choose a folder…'
+  status.textContent = source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…'
   try {
     const response = await api.folder(source, home)
     if (!response) { status.textContent = ''; return }

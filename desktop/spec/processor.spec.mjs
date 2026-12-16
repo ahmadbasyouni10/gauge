@@ -159,7 +159,7 @@ test('the processor option refuses a replacement file and a reply that still sel
       await page.evaluate(()=>{window.data.setup.model.files[0].sha256='a'.repeat(64)})
     }
     await action('processor').press('Enter')
-    await page.getByRole('heading',{name:swap ? 'File changed':'Processor check changed'}).waitFor()
+    await page.getByRole('heading',{name:swap ? 'File changed':'Couldn’t confirm a processor-only setup'}).waitFor()
     assert.equal(await action('test').count(),0)
     assert.equal((await commands(page,'start')).length,0)
   }

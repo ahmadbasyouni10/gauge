@@ -28,17 +28,17 @@ function preferences(h: Home, offerAlternatives: boolean): string {
       ).join('')}
     </div>
     <p id="priority-note">${({
-      balanced: 'Prefers models already on disk, a quick start and fast replies.',
-      speed: 'Favors faster writing. Without a measurement, it tries a small file.',
+      balanced: 'Prefers models on disk, a quick start and fast replies.',
+      speed: 'Prefers faster replies. Without a speed test, Gauge tries a small file.',
       quality: isChat(c.level) ? 'Favors files that passed more chat checks. Ties favor larger files.' :
         'Tries a larger file if checks tie. Size alone can’t prove quality.',
       quiet: `Uses up to ${h.setup.threads} processor ${h.setup.threads === 1 ? 'thread' : 'threads'}. Fan noise can still vary.`,
     })[c.priority]}</p>
     <div class="app-space">
-      <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Leave room for more apps</span></label>
+      <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Reserve more memory for apps</span></label>
       <button class="link" data-action="open-apps" aria-haspopup="dialog">Compare open apps ${icon('next')}</button>
     </div>
-    ${c.selected && !offerAlternatives ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
+    ${c.selected && !offerAlternatives ? '<button class="link" data-action="reset">Let Gauge choose</button>' : ''}
   </div>`
 }
 
@@ -62,8 +62,6 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
   const level = h.choices.level
   const detail = !isChat(level) && !h.setup.checkRunId ? `<p class="job-note">${tests[level].detail}</p>` : ''
   if (!r && next) return `${detail}<div class="unmeasured">
-    <h2>Before you download</h2>
-    <p>See which checks earlier setups missed and what you can try again.</p>
     <button class="link" data-action="history">Review past tests ${icon('next')}</button></div>`
   if (!r) {
     return detail || `<div class="unmeasured"><p>Gauge times a short reply and checks ${tests[level].count} answers. It unloads the model afterward.</p></div>`
@@ -153,6 +151,20 @@ function capacityReason({setup, machine}: Home) {
     : `Allow about ${needed} with room for other apps. ${system} reports ${total} in total.`
 }
 
+function unavailable(h: Home): string {
+  switch (h.setup.blocked) {
+    case 'disk': return 'Low disk space'
+    case 'diskUnknown': return 'Free disk space unknown'
+    case 'memory': return h.machine.unified ? 'Not enough shared memory' : 'Not enough system memory'
+    case 'memoryUnknown': return 'Free memory unknown'
+    case 'apps': return 'Open apps changed'
+    case 'placement': return 'Hardware changed'
+    case 'sensor': return 'Hardware reading lost'
+    case 'cpuPackage': case 'runtimeUnavailable': case 'repairBlocked': return 'Engine unavailable'
+    default: return 'Can’t test this setup'
+  }
+}
+
 export function recommendation(h: Home, repeat?:string): string {
   const s = h.setup
   const smaller = smallerChoice(h)
@@ -225,13 +237,14 @@ export function recommendation(h: Home, repeat?:string): string {
     : modelConflict ? 'Check model files'
     : engineConflict ? 'Check local engine'
     : canSwitch ? 'Can’t test on this GPU'
-    : smaller ? h.machine.unified ? 'Not enough shared memory' : 'Not enough system memory'
-    : error ? 'Setup unavailable'
+    : error ? unavailable(h)
     : repair ? 'Review engine repair'
     : exhausted ? `Local ${job}`
     : repeat ? 'Repeat test' : s.failedChecks ? missed > 1 ? `Missed ${missed} checks` : 'Failed a check'
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
-    : (h.choices.layers === 0 || s.graphicsIssue) && !next ? `${job} on your processor` : h.choices.selected ? s.model.id.startsWith('hub-') ? 'From Hugging Face' : 'Your selection' : next ? `Next to test for ${job}` :
+    : (h.choices.layers === 0 || s.graphicsIssue) && !next ? `${job} on your processor`
+    : h.choices.selected ? s.model.id.startsWith('hub-') ? 'From Hugging Face' : `Your pick for ${job}`
+    : next ? `Next to test for ${job}` :
       missedElsewhere || (!chat && !proof) ? `Try for ${job}` : `Recommended for ${job}`
   const scope = !chat && !title.includes(job) ? job : ''
   const precision = !exhausted && (proof || different || next || modelConflict || repeated || h.choices.selected) ? s.model.quant : ''
@@ -252,7 +265,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : reason(h) + (missedElsewhere ? ` This file missed a check with ${detail}.` : '')
   const explanation = smaller ? capacityReason(h) : error || (repair
     ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
-    : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
+    : exhausted ? 'Each local setup tested here missed a check or wrote under 3 tokens/s. For non-private questions, try ChatGPT. Gauge won’t send your work.'
     : repeat ? repeat + (s.failedChecks ? ' This setup missed an answer.' : '')
     : failedHere ? summary(failedHere)
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
@@ -457,7 +470,7 @@ export function notice(title: string, message: string, next: keyof typeof recove
   const [action,label] = recovery[next]
   return `<section class="focus"><h1>${esc(title)}</h1><p class="reason" role="alert">${esc(message)}</p>
     <div class="actions"><button class="primary" data-action="${action}">${label}</button>
-      ${canReset ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}</div></section>`
+      ${canReset ? '<button class="link" data-action="reset">Let Gauge choose</button>' : ''}</div></section>`
 }
 
 export function chat(h: Home) {

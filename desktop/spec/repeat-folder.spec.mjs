@@ -68,7 +68,7 @@ test('a local copy changes the price of a repeat without losing the chosen recor
   assert.equal((await commands()).at(-1).args.repeatOf,r.id)
   assert(await action('test').isDisabled())
   await quote.release()
-  await page.locator('.folder-status').filter({hasText:'Home has been updated.'}).waitFor()
+  await page.locator('.folder-status').filter({hasText:'Gauge rechecked the fit on Home.'}).waitFor()
   await page.keyboard.press('Escape')
   assert(await label.isVisible())
   assert.match(await page.locator('.decision').innerText(),/Repeat the Quick test.*browser, music now/)

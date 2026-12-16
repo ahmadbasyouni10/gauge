@@ -161,7 +161,7 @@ test('reported host change stays separate from the planned working buffers',asyn
   await action('setup').click()
   const details = page.locator('.sheet-body')
   assert.match(await details.textContent(),/5\.5\sGiB of system memory/)
-  await details.getByText('Space to run').evaluate(node=>node.scrollIntoView({block:'start'}))
+  await details.getByText('Memory and disk space').evaluate(node=>node.scrollIntoView({block:'start'}))
   await page.locator('#sheet').evaluate(sheet=>sheet.scrollTop-=100)
   await shot('system-load')
   await action('close').click()

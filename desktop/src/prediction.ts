@@ -80,7 +80,7 @@ export function changes(s: Setup, r: Run, m?: Machine): string[] {
 }
 
 export const tests = {
-  quick: {title: 'Quick', count: 3, tokens: 96, detail: 'Follow a conversation, obey instructions and return structured data.'},
+  quick: {title: 'Quick', count: 3, tokens: 96, detail: 'Follow a conversation, obey an instruction and return JSON.'},
   standard: {title: 'Standard', count: 5, tokens: 224, detail: 'Also check a calculation and a request to use a tool. No tool runs.'},
   deep: {title: 'Deep', count: 6, tokens: 256, detail: 'Add a longer document. The model must find two exact records in order.'},
   json: {title: 'JSON extraction', count: 3, tokens: 192, detail: 'Read a packing note, filter orders and apply a correction. The fields and their types must match.'},

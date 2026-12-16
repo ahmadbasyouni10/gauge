@@ -25,7 +25,7 @@ function contents({runs, next, skipped}: HistoryPage, first: boolean) {
   const importTests = `<button class="link" data-action="results">Import earlier Gauge results ${icon('next')}</button>`
   const status = '<p role="status" class="folder-status"></p>'
   if (!runs.length && !skipped && first && !next) {
-    return `<h3>Nothing on the stove.</h3><p>Your first completed test will appear here. Results stay on this computer.</p>
+    return `<h3>Nothing on the stove.</h3><p>Completed tests stay on this computer.</p>
       ${importTests}${status}`
   }
   const newer = `<button class="link" data-action="newer">${icon('back')}Newer tests</button>`
@@ -78,7 +78,7 @@ export class TestHistory {
       const note = imported ? `<p role="status" class="folder-status">${esc(imported)}</p>` : ''
       const back = this.position ? `<button class="link" data-action="history-return">${icon('back')}Back to tests</button>` : ''
       sheet(title, `${note}<p role="alert">Gauge couldn’t read this page of saved tests.</p>
-        <div class="history-pages">${back}<button class="link" data-action="history" data-imported="${esc(imported)}">${back ? 'Newest tests' : 'Try again'} ${icon('next')}</button></div>`)
+        <div class="history-pages">${back}<button class="link" data-action="history" data-imported="${esc(imported)}">${back ? 'Newest tests' : 'Reopen test history'} ${icon('next')}</button></div>`)
     } else {
       sheet(title, contents(page,path.length === 1))
       this.position = {page, path, top:0}

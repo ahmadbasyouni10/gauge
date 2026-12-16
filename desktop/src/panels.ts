@@ -29,7 +29,7 @@ export function levels(h: Home) {
   const transfer = h.setup.modelBytes + h.setup.runtimeBytes > 0
   const list = chatLevels
   const previous = checkedRun(h)
-  sheet('Choose a test', `<p>Each test times a short reply, then checks the tasks below. Choosing one updates the estimate on Home.</p>
+  sheet('Choose a test', `<p>Each test times a short reply before checking the answers. Home updates the time estimate when you choose.</p>
     <div class="levels">${list.map(level => {
       const t = tests[level]
       const selected = level === h.choices.level
@@ -72,7 +72,7 @@ export function details(h: Home) {
     <h3>${tests[h.choices.level].title} test</h3><p>${esc(duration.short)}${transfer ? ' after the download' : ''}</p>
     ${isChat(h.choices.level) ? '' : `<p>${tests[h.choices.level].detail}</p>`}
     <details><summary>How we estimated this</summary><p>${esc(duration.basis)}${transfer ? ' Download time depends on your connection.' : ''}</p></details>
-    <h3>Space to run</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
+    <h3>Memory and disk space</h3><p>Estimated for ${number(s.context)} tokens. ${s.gpuNeeded?esc(placementNote(s)):''} ${s.loadingRam ? 'Windows can also keep a copy of the file in memory while loading it.' : 'Actual use varies as the model loads.'}</p>
     ${rows([
       ...(s.gpuNeeded ? [['Graphics memory', size(s.gpuNeeded)] as [string,string]] : []),
       [h.machine.unified ? 'Shared memory' : 'System memory for processing', size(s.ramNeeded)],

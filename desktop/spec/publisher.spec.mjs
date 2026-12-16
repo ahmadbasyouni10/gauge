@@ -1004,7 +1004,7 @@ for (const route of ['Auto','review','check again','a later choice']) test('a re
     assert(await find.evaluate(button=>button===document.activeElement))
     await page.getByRole('button',{name:'Home',exact:true}).press('Enter')
   } else {
-    await page.getByRole('button',{name:'Return to automatic choice'}).click()
+    await page.getByRole('button',{name:'Let Gauge choose'}).click()
   }
   await page.locator('.decision').waitFor()
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.selected),null)

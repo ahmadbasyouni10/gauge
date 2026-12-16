@@ -152,7 +152,7 @@ test('an import shows the saved page even if the recommendation is slow and then
   await capture('history-import-home-error-fixture')
   await row.press('Enter')
   await action('review').press('Enter')
-  await page.locator('.decision .kicker').filter({hasText:'Your selection'}).waitFor()
+  await page.locator('.decision .kicker').filter({hasText:'Your pick for chat'}).waitFor()
   assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
 
@@ -169,7 +169,7 @@ test('a failed page read keeps the import count and retries the page without imp
   assert.equal(await dialog.getByRole('status').innerText(),summary)
   assert.doesNotMatch(await dialog.innerText(),/Nothing on the stove|Private database path/)
   await capture('history-import-page-error-320-fixture')
-  await dialog.getByRole('button',{name:'Try again'}).press('Enter')
+  await dialog.getByRole('button',{name:'Reopen test history'}).press('Enter')
   await dialog.locator('.history button').waitFor()
   assert.equal(await dialog.getByRole('status').innerText(),summary)
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='choose_folder').length),1)
@@ -199,7 +199,7 @@ test('a duplicate followed by an empty page leaves Close focused and offers anot
   assert(await close.evaluate(el=>el===document.activeElement))
   assert.equal(await dialog.getByRole('status').innerText(),'1 already saved.')
   assert.doesNotMatch(await dialog.innerText(),/Nothing on the stove/)
-  await dialog.getByRole('button',{name:'Try again'}).press('Enter')
+  await dialog.getByRole('button',{name:'Reopen test history'}).press('Enter')
   await dialog.locator('.history button').waitFor()
 })
 
