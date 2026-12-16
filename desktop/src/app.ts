@@ -23,7 +23,7 @@ import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, evidence, graphicsFailure, header, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, evidence, graphicsFailure, header, installedLabel, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -1211,6 +1211,8 @@ function importedSample(h: Home, updated: Home) {
   h.reviewable = updated.reviewable
   h.measured = updated.measured
   h.imported = updated.imported
+  const disk = root.querySelector('#offer-disk')
+  if (disk) disk.textContent = installedLabel(h)
   sample.innerHTML = evidence(h,false)
   if (focused) sample.querySelector('button')?.focus({preventScroll:true})
 }

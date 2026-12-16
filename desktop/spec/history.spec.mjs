@@ -50,6 +50,23 @@ test('a previous 9B miss on the GPU stays visible without grading a new processo
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
+test('an earlier GPU speed names its card and makes no projection for the processor',async t=>{
+  const data = cpuOffer()
+  const run = fixture().setup.last
+  data.history = [run]
+  data.setup.last = run
+  delete data.otherSetupId
+  const {page,action,close,capture} = await open(browser,{data})
+  t.after(close)
+  const note = await action('record').innerText()
+  assert.match(note,/Same file, different settings · RTX 3060[\s\S]+52\.3 tokens\/s/)
+  assert.doesNotMatch(note,/500 tokens|Cooking/)
+  assert.doesNotMatch(await page.locator('.decision').innerText(),/52\.3|On disk/)
+  await capture('speed-other-device')
+  await action('record').press('Enter')
+  assert.match(await page.getByRole('dialog').innerText(),/Different from the setup on Home.*device/)
+})
+
 async function many(t) {
   const data = fixture()
   const {trace, ...archived} = prior

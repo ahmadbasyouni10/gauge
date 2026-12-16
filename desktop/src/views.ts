@@ -56,6 +56,12 @@ function purpose(h: Home) {
   </div>`
 }
 
+export function installedLabel(h: Home) {
+  const {last, checkRunId} = h.setup
+  return last && importedSpeed(last) && !checkRunId && !h.otherSetupId
+    ? 'On disk · Imported speed test' : transfer(h.setup)
+}
+
 export function evidence(h: Home, next: boolean, describedRun?: string): string {
   const proof = checkedRun(h)
   const latest = h.setup.last
@@ -67,12 +73,14 @@ export function evidence(h: Home, next: boolean, describedRun?: string): string 
   if (!r) {
     return detail || `<div class="unmeasured"><p>Gauge times a short reply and checks ${tests[level].count} answers. It unloads the model afterward.</p></div>`
   }
-  const changed = changes(h.setup,r).length
+  const differences = changes(h.setup,r,h.machine)
+  const changed = differences.length
+  const moved = differences.includes('device') || differences.includes('processor')
   const split = h.setup.timing && proof && latest && proof.id !== latest.id
   const earlier = !split && h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
   const imported = importedSpeed(r)
-  const source = imported && testDevice(r)
-  const label = imported ? 'Imported speed test' + (source ? ' · '+esc(source) : '') : !h.setup.runtimeId
+  const source = (imported || moved) && testDevice(r)
+  const label = imported ? 'Imported speed test' : !h.setup.runtimeId
     ? r.checkLevel ? `Earlier ${testName(r.checkLevel)}` : 'Earlier speed test'
     : changed ? (r.checkLevel ? `${testName(r.checkLevel)} · Same file, different settings` : 'Same file, different settings')
     : r.checkLevel ? `${earlier}${testName(r.checkLevel)}` : 'Last speed test'
@@ -81,7 +89,7 @@ export function evidence(h: Home, next: boolean, describedRun?: string): string 
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
   const verdict = r.verdict && !changed && r.id === h.setup.checkRunId && !(h.chatFailureId && r.verdict.grade === 'cooking')
     ? grades[r.verdict.grade] + '<span class="separator"> · </span>' : ''
-  const stamp = `${record}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel && !imported)}</time>${conditions}`
+  const stamp = `${record}${source ? ' · '+esc(source) : ''}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel && !imported)}</time>${conditions}`
   const pace = `${rate(r.decode)} tokens/s`
   const warning = sampleWarning(r)
   if (split) {
@@ -108,7 +116,7 @@ export function evidence(h: Home, next: boolean, describedRun?: string): string 
     <span>
       <span>${stamp}</span>
       <strong>${verdict}<span>${pace}</span></strong>
-      ${imported ? '' : `<span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>`}
+      ${imported || (moved && !warning) ? '' : `<span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>`}
       ${described ? '' : `<span>${esc(finding)}</span>`}
     </span>
     ${icon('next')}</button>`
@@ -237,7 +245,8 @@ export function recommendation(h: Home, repeat?:string): string {
   const depth = `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} ${tested ? `· ${tests[level].count} checks` : 'test'} ${icon('down')}</button>`
   const cost = `<span hidden id="offer-test">${esc(testDetail)}</span>
     ${engineCost ? `<p class="engine-cost">${engineCost}</p>` : ''}<div class="test-cost${tested ? ' retest' : ''}">
-    ${tested ? `<button class="link" data-action="test" ${describe('test')}>${chat ? 'Retest' : 'Retest · 3 checks'}</button>` : engineCost ? '' : `<span>${fileCost}</span>`}
+    ${tested ? `<button class="link" data-action="test" ${describe('test')}>${chat ? 'Retest' : 'Retest · 3 checks'}</button>` : engineCost ? '' :
+      download || s.localCopyBytes ? `<span>${fileCost}</span>` : `<span id="offer-disk">${installedLabel(h)}</span>`}
     ${chat ? depth : tested ? '' : '<span>3 checks</span>'}
     <span>${duration}${s.failedChecks && h.choices.selected && !deeper && !download && !repeat ? ' to retest' : ''}</span>
   </div>`
