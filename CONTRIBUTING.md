@@ -15,6 +15,17 @@ Open `Gauge.html`. Check the five-task results and the separate regression. Move
 
 For [native changes](native/README.md) run `cargo test --locked`, `cargo fmt --all -- --check` and `cargo clippy --all-targets --locked -- -D warnings` in `native`. The [test workflow](.github/workflows/check.yml) targets Linux, Windows and macOS. A passing unit test on a hosted runner cannot establish support for a GPU backend. Report what you actually tested, including WSL versus a native install.
 
+## Review a model without downloading weights
+
+Take the repository and full revision from the catalog issue, then pick one precision from that revision. The [maintainer example](native/examples/review.rs) makes up to three public metadata requests. It prints a JSON report without changing your catalog, launching a model or opening the app database.
+
+```sh
+cargo run --quiet --locked --manifest-path native/Cargo.toml --example review -- \
+  --online bartowski/Qwen2.5-1.5B-Instruct-GGUF 9eadc66189c7641e1ddd226b8267a9119b2ce2d4 Q4_K_M
+```
+
+Check the [review procedure](docs/research/reviewing.md) before proposing an addition. A listing can justify inspecting an exact file. It cannot prove the file is safe to run, the author has the right license, or a particular GPU can use it.
+
 ## Propose a task
 
 1. Start from a small public bug you can redistribute. Use an original minimal reproduction. Keep personal data, employer code and credentials out of prompts, files and test fixtures.

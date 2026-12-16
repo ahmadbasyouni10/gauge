@@ -65,13 +65,14 @@ struct Config {
     _version: Option<String>,
 }
 
-pub(super) fn cache_bytes(
+/// Number of dense blocks and bytes per position for a 16-bit KV cache.
+pub(super) fn cache_layout(
     config: &str,
     architecture: &str,
     parameters: u64,
     context_limit: u64,
     extra_parameters: Option<u64>,
-) -> Option<u64> {
+) -> Option<(u16, u64)> {
     // Serde can deserialize a struct from a positional array as well.
     if config.len() > 64 * 1024 || !config.trim_start().starts_with('{') {
         return None;
@@ -137,7 +138,7 @@ pub(super) fn cache_bytes(
     // Apply the catalog's layer and per-token limits. F16 uses two bytes
     // each for the key and the value at every KV head in every block.
     let bytes = u64::try_from(4 * k * u128::from(layers)).ok()?;
-    (total == u128::from(parameters) && bytes <= 8_388_608).then_some(bytes)
+    (total == u128::from(parameters) && bytes <= 8_388_608).then_some((layers, bytes))
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5NTwMVuFBKk9hOxyAUSN6wjxaX03hcBcwq5srPDHQ90='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Xvd6Zeh9K4GP5BrLq6XKJIpcQhGmMEPrMM4zdRjjABQ='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -2403,6 +2403,14 @@ const book = {
               "line": 137,
               "code": "            Self::HubFiles(repo) => Ok((\n                hub,\n                format!(\"https://huggingface.co/api/models/{repo}?blobs=true\"),\n            )),\n            Self::HubRevision(repo, commit) => Ok((\n                hub,\n                format!(\"https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true\"),\n            )),\n            Self::HubBase(repo) => Ok((\n                Metadata::HubBase,\n                format!("
             }
+          },
+          {
+            "text": "The project checks new repositories even when nobody runs the desktop. A maintainer can inspect the exact revision from the issue. The review example checks one precision, its own file length and the original settings. Only a person can check what the license allows and decide whether the evidence merits a review.",
+            "snippet": {
+              "file": "native/src/index/publisher/estimate/review.rs",
+              "line": 26,
+              "code": "    let request = Listing::HubRevision(repo, revision);\n    request.validate()?;\n    ensure!(\n        crate::model::file_type(quant).is_some(),\n        \"Unsupported GGUF precision.\"\n    );\n    let query = Query::Revision {\n        repo: repo.into(),\n        revision: revision.into(),\n    };\n    let catalog = Catalog::bundled()?;\n    let record = query.parse(repo, &get(request)?, now, &catalog)?;\n    let Data::Files(list) = record.data else {"
+            }
           }
         ]
       },
@@ -2657,15 +2665,15 @@ const book = {
             "text": "Try bartowski/Qwen2.5-1.5B-Instruct-GGUF. Estimate memory compares the parameter count in the GGUF listing with the original weights. A match lets Gauge read config.json at the original model’s exact commit. The one exception below also needs that configuration.",
             "snippet": {
               "file": "native/src/index/publisher/estimate.rs",
-              "line": 231,
-              "code": "    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;\n    ensure!(\n        original.id == *source\n            && original.model_id.as_ref().is_none_or(|id| id == source)\n            && digest(&original.sha, 40)\n            && !original.private\n            && !original.disabled\n            && !original.gated\n            && original.pipeline_tag == \"text-generation\",\n        UNSUPPORTED\n    );\n    let tied_embedding_parameters = original\n        .safetensors\n        .tied_embedding(&arch, size.parameters)?;\n    let config = request(Listing::HubConfig(source, &original.sha))?;\n    let bytes = shape::cache_bytes("
+              "line": 290,
+              "code": "    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;\n    ensure!(\n        original.id == source\n            && original.model_id.as_deref().is_none_or(|id| id == source)\n            && digest(&original.sha, 40)\n            && !original.private\n            && !original.disabled\n            && !original.gated\n            && original.pipeline_tag == \"text-generation\",\n        UNSUPPORTED\n    );\n    let tied_embedding_parameters = original.safetensors.tied_embedding(arch, size.parameters)?;\n    let config = request(Listing::HubConfig(source, &original.sha))?;\n    let (layers, bytes) = shape::cache_layout("
             }
           },
           {
             "text": "Try unsloth/Qwen3-0.6B-GGUF. Its original model shares a table between reading and predicting tokens. The two published parameter counts differ by exactly 151,936 token slots × 1,024 values each. Gauge checks the full model and the size of that shared table. One extra parameter would rule out this estimate.",
             "snippet": {
               "file": "native/src/index/publisher/shape.rs",
-              "line": 128,
+              "line": 129,
               "code": "    if let Some(extra) = extra_parameters\n        && !(architecture == \"qwen3\"\n            && c.attention_bias == Some(false)\n            && c.tie_word_embeddings\n            && c.vocab_size.get() > 1\n            && u128::from(extra) == embeddings)\n    {\n        return None;\n    }"
             }
           },
@@ -2681,7 +2689,7 @@ const book = {
             "text": "For a dense Qwen2 model, two 16-bit vectors per KV head need 4 bytes per position in that head. Multiply by 28 layers, 2 KV heads per layer and 128 values per head. That is 28,672 bytes per token. The published Qwen3 4B Instruct 2507 head width is 128 even though dividing hidden width by head count gives 80.",
             "snippet": {
               "file": "native/src/index/publisher/shape.rs",
-              "line": 107,
+              "line": 108,
               "code": "    let d = c.head_dim.map_or(h / heads, |w| u128::from(w.get()));\n    if !d.is_multiple_of(2) {\n        return None;\n    }\n    let q = heads * d;\n    let k = kv_heads * d;\n    let extra = match (architecture, c.architectures[0].as_str()) {\n        // Qwen2 biases Q, K and V. Qwen3 normalizes Q and K per head and\n        // can project to a wider space than the hidden state.\n        (\"qwen2\", \"Qwen2ForCausalLM\") if q == h && c.attention_bias.is_none() => q + 2 * k,\n        (\"qwen3\", \"Qwen3ForCausalLM\") if c.head_dim.is_some() => 2 * d,\n        (\"llama\", \"LlamaForCausalLM\") if q == h => 0,\n        _ => return None,\n    };\n"
             }
           },

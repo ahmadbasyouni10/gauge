@@ -17,7 +17,7 @@ pub enum Listing<'a> {
     /// Send a public search of 2 to 80 Unicode characters to Hugging Face.
     HubSearch(&'a str),
     HubFiles(&'a str),
-    /// Repository and full commit ID from the reviewed catalog.
+    /// Public repository and exact commit. The desktop requires an existing review.
     HubRevision(&'a str, &'a str),
     /// Access flags, revision and parameter counts for a base model.
     HubBase(&'a str),

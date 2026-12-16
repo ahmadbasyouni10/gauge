@@ -39,6 +39,23 @@ gauge discover --files Qwen/Qwen3-1.7B-GGUF --online --memory
 
 ## Prepare and review a change
 
+### Start with a pinned public file
+
+The discovery issue links to the revision the collector actually saw. A candidate stays at that revision until review. Older entries can say **Revision not recorded**. Never use a newly fetched branch tip as evidence about the earlier file.
+
+From a source checkout, use the [review example](../../native/examples/review.rs). The example never writes an index, opens a profile or requests weights. The `--online` flag allows one pinned listing and up to two checks of the original. Gauge checks the requested commit before going to the original. The second commit identifies the original settings checked today. A publisher can have used different settings when making the conversion.
+
+```sh
+cargo run --quiet --locked --manifest-path native/Cargo.toml --example review -- \
+  --online bartowski/Qwen2.5-1.5B-Instruct-GGUF 9eadc66189c7641e1ddd226b8267a9119b2ce2d4 Q4_K_M
+```
+
+The output is a worksheet. `listing` holds the selected precision, full paths, byte counts, hashes and the publisher’s claims. `settings` holds the calculated layer count, context limit and bytes per KV position. `startedAt` dates the check in milliseconds since the Unix epoch. It deliberately lacks a launch ID, human review, speed and correctness. The calculation is limited to single-file dense layouts whose parameter counts can be checked independently. If this fails, inspect the metadata manually before going further.
+
+On 16 December 2026 at 08:17 UTC I checked both Qwen files above and two other repositories with the example. The Qwen files agreed on every source path, byte count, SHA-256, architecture, original, layer count and cache size with the review. For the [bartowski conversion](https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/tree/9eadc66189c7641e1ddd226b8267a9119b2ce2d4), the Q4_K_M file was 986,048,768 bytes with 28,672 F16 cache bytes per token. For [Unsloth’s Qwen3 0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/tree/50968a4468ef4233ed78cd7c3de230dd1d61a56b), the Q8_0 file used 639,447,744 bytes. Its SHA-256 starts with `e150ed54`. Qwen’s starts with `9465e63a`. The original settings were the same.
+
+### Propose the change
+
 - In [models.json](../../native/data/models.json) give each new file set a permanent ID. Keep every source path, loader name, size and SHA-256 in order. Use the full GGUF commit. Record the publisher’s timestamp separately from the UTC review time. Avoid repurposing an ID or loader name, even if the old file has disappeared.
 - In [families.json](../../native/data/families.json) keep one entry per original. Record release evidence, the original license, terms, a useful limitation and source links. Check the license on both repositories, including any notices, before distributing a copy. Link scores in context. Update the [release table](model-sources.md). Give both changed data files a forward review date.
 - Rebuild the placement fixture and offline guide from the root. Run the [catalog checks](../../native/src/index/refresh_tests.rs) with an empty profile and with a previous review. Test one saved public listing before adding it, after adding it and after withdrawing the review. Validate the source links online once. A dry run uses public API requests.

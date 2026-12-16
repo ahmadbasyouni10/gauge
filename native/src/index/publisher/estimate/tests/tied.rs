@@ -73,6 +73,30 @@ fn run(f: &Fixture, metadata: &Value, config: &Value) -> Result<Value> {
 }
 
 #[test]
+fn a_candidate_needs_the_whole_shared_table_difference() -> Result<()> {
+    use crate::index::publisher::estimate::review::inspect;
+    let repo = "fixture/Qwen3-0.6B-GGUF";
+    let revision = "b".repeat(40);
+    let draft = |total| {
+        inspect(repo, &revision, "Q8_0", at(0), |item| match item {
+            Listing::HubRevision(name, id) if name == repo && id == revision => {
+                Ok(SMALL.files().to_string())
+            }
+            Listing::HubBase("Qwen/Qwen3-0.6B") => Ok(SMALL.original(total).to_string()),
+            Listing::HubConfig("Qwen/Qwen3-0.6B", id) if id == SMALL.revision => {
+                Ok(SMALL.config().to_string())
+            }
+            _ => panic!("unexpected public metadata request"),
+        })
+    };
+    let checked = draft(SMALL.safetensors)?;
+    assert_eq!(checked["settings"]["sharedTableDifference"], 155_582_464);
+    assert_eq!(checked["settings"]["cacheBytesPerTokenF16"], 114_688);
+    assert!(draft(SMALL.safetensors + 1).is_err());
+    Ok(())
+}
+
+#[test]
 fn one_tied_matrix_explains_both_published_counts() -> Result<()> {
     for sample in [SMALL, LARGE] {
         let files = sample.files();

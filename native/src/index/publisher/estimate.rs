@@ -1,6 +1,7 @@
 //! A processor estimate can inform a decision without authorizing a file.
 //! Hold the displayed listing fixed and check only its stated original.
 use super::{Cache, Data, Query, Record, Report, current, shape, space_for_update};
+use crate::index::hub::Dimensions;
 use crate::{catalog::digest, history::History, plan::PROCESSOR_WORKSPACE};
 use anyhow::{Context, Result, ensure};
 use gauge_acquire::{Listing, publisher_data};
@@ -11,6 +12,9 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 use time::OffsetDateTime;
+
+mod review;
+pub use review::review_candidate;
 
 const CHANGED: &str = "The file listing changed. Check the latest files again.";
 const UNSUPPORTED: &str = "The published settings don’t confirm a memory estimate for these files. You can still compare download sizes.";
@@ -142,8 +146,8 @@ struct Weights {
     _rest: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
 }
 
-// The Hub can also break down the total by dtype. For the exception require
-// any supplied counts to agree, without losing duplicate keys to a map.
+// When the Hub also breaks down the total by dtype, check every count
+// without losing duplicate keys to a map.
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "UPPERCASE")]
 struct FloatCounts {
@@ -157,10 +161,6 @@ struct FloatCounts {
 impl Weights {
     fn tied_embedding(&self, arch: &str, parameters: u64) -> Result<Option<u64>> {
         let extra = self.total.checked_sub(parameters).context(UNSUPPORTED)?;
-        if extra == 0 {
-            return Ok(None);
-        }
-        ensure!(possible_embedding(arch, parameters, extra), UNSUPPORTED);
         if let Some(counts) = &self.parameters {
             let sum = u128::from(counts.bf16) + u128::from(counts.f16) + u128::from(counts.f32);
             ensure!(
@@ -168,6 +168,10 @@ impl Weights {
                 UNSUPPORTED
             );
         }
+        if extra == 0 {
+            return Ok(None);
+        }
+        ensure!(possible_embedding(arch, parameters, extra), UNSUPPORTED);
         Ok(Some(extra))
     }
 }
@@ -209,48 +213,23 @@ fn check(
     };
     let size = files.dimensions.context(UNSUPPORTED)?;
     let arch = files.architecture.clone().context(UNSUPPORTED)?;
-    let source = &expected.source;
     // A rate limit can commit the cache while either request is in flight.
     // Never remove the file listing or its earlier estimate before success.
     let active = || -> Result<()> {
         ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
         Ok(())
     };
-    let mut request = |item: Listing<'_>| -> Result<String> {
+    let Settings {
+        revision,
+        bytes,
+        tied_embedding_parameters,
+        ..
+    } = settings(&expected.source, &arch, size, |item| {
         active()?;
         let body = cache.request(db, cancel, false, &now, || get(item));
         active()?;
-        let body = body?;
-        ensure!(
-            body.len() <= 64 * 1024 && body.trim_start().starts_with('{'),
-            UNSUPPORTED
-        );
-        Ok(body)
-    };
-    let metadata = request(Listing::HubBase(source))?;
-    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;
-    ensure!(
-        original.id == *source
-            && original.model_id.as_ref().is_none_or(|id| id == source)
-            && digest(&original.sha, 40)
-            && !original.private
-            && !original.disabled
-            && !original.gated
-            && original.pipeline_tag == "text-generation",
-        UNSUPPORTED
-    );
-    let tied_embedding_parameters = original
-        .safetensors
-        .tied_embedding(&arch, size.parameters)?;
-    let config = request(Listing::HubConfig(source, &original.sha))?;
-    let bytes = shape::cache_bytes(
-        &config,
-        &arch,
-        size.parameters,
-        size.context_limit,
-        tied_embedding_parameters,
-    )
-    .context(UNSUPPORTED)?;
+        body
+    })?;
     let checked_at = (now().unix_timestamp_nanos() / 1_000_000) as i64;
     let mut record = cache.take(query, target).context(CHANGED)?;
     ensure!(
@@ -265,13 +244,13 @@ fn check(
         record
             .memory
             .as_ref()
-            .is_none_or(|m| m.revision() != original.sha
+            .is_none_or(|m| m.revision() != revision
                 || (m.cache_bytes_per_token == bytes
                     && m.tied_embedding_parameters == tied_embedding_parameters)),
         "The original model changed at the same revision. The saved estimate is unchanged."
     );
     let mut memory = Memory {
-        base_revision: original.sha,
+        base_revision: revision,
         cache_bytes_per_token: bytes,
         workspace_bytes: PROCESSOR_WORKSPACE,
         tied_embedding_parameters,
@@ -284,6 +263,57 @@ fn check(
     active()?;
     let record = cache.replace(db, query, target, record, cancel, None)?;
     Report::available(db, record, &reviewed.catalog)
+}
+
+struct Settings {
+    revision: String,
+    layers: u16,
+    bytes: u64,
+    tied_embedding_parameters: Option<u64>,
+}
+
+fn settings(
+    source: &str,
+    arch: &str,
+    size: Dimensions,
+    mut get: impl FnMut(Listing<'_>) -> Result<String>,
+) -> Result<Settings> {
+    let mut request = |item: Listing<'_>| -> Result<String> {
+        let body = get(item)?;
+        ensure!(
+            body.len() <= 64 * 1024 && body.trim_start().starts_with('{'),
+            UNSUPPORTED
+        );
+        Ok(body)
+    };
+    let metadata = request(Listing::HubBase(source))?;
+    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;
+    ensure!(
+        original.id == source
+            && original.model_id.as_deref().is_none_or(|id| id == source)
+            && digest(&original.sha, 40)
+            && !original.private
+            && !original.disabled
+            && !original.gated
+            && original.pipeline_tag == "text-generation",
+        UNSUPPORTED
+    );
+    let tied_embedding_parameters = original.safetensors.tied_embedding(arch, size.parameters)?;
+    let config = request(Listing::HubConfig(source, &original.sha))?;
+    let (layers, bytes) = shape::cache_layout(
+        &config,
+        arch,
+        size.parameters,
+        size.context_limit,
+        tied_embedding_parameters,
+    )
+    .context(UNSUPPORTED)?;
+    Ok(Settings {
+        revision: original.sha,
+        layers,
+        bytes,
+        tied_embedding_parameters,
+    })
 }
 
 #[cfg(test)]

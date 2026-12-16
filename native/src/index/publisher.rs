@@ -23,7 +23,7 @@ mod cache;
 mod choices;
 pub(super) use choices::include;
 mod estimate;
-pub use estimate::{MemoryRequest, estimate};
+pub use estimate::{MemoryRequest, estimate, review_candidate};
 mod projects;
 mod retained;
 mod shape;
