@@ -365,7 +365,7 @@ export function progress(h: Home, job: Status): string {
   const percent = Math.floor(100 * fraction) + '%'
   if (job.stage === 'file') {
     const bytes = h.setup.model.files.reduce((n,file)=>n+file.bytes,0)
-    return `${percent} of the ${fileSize(bytes)} model on disk`
+    return `${percent} of the ${fileSize(bytes)} model`
   }
   if (job.stage === 'verify') return h.setup.localCopyBytes
     ? `${percent} through the temporary copy and file check`
@@ -445,9 +445,17 @@ export function interrupted(h: Home, error: string): string {
     ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files">Check for models on disk</button>'}</section>`
 }
 
-export function notice(title: string, message: string, retry = false, canReset = false) {
+const recovery = {
+  home: ['home','Back to Home'],
+  retry: ['refresh','Try again'],
+  check: ['refresh','Check again'],
+  files: ['files','Browse files'],
+} as const
+
+export function notice(title: string, message: string, next: keyof typeof recovery = 'home', canReset = false) {
+  const [action,label] = recovery[next]
   return `<section class="focus"><h1>${esc(title)}</h1><p class="reason" role="alert">${esc(message)}</p>
-    <div class="actions"><button class="primary" data-action="${retry ? 'refresh' : 'home'}">${retry ? 'Try again' : 'Back to Home'}</button>
+    <div class="actions"><button class="primary" data-action="${action}">${label}</button>
       ${canReset ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}</div></section>`
 }
 

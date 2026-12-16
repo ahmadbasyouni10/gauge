@@ -316,8 +316,12 @@ pub struct Imported {
 
 impl History {
     pub fn open(root: &Path) -> Result<Self> {
-        let db =
-            Connection::open(root.join("gauge.sqlite3")).context("Cannot open saved tests.")?;
+        // SQLite can open a damaged file and fail on the first schema read.
+        Self::initialize(root).context("Cannot open saved tests.")
+    }
+
+    fn initialize(root: &Path) -> rusqlite::Result<Self> {
+        let db = Connection::open(root.join("gauge.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(3))?;
         db.execute_batch(
             "PRAGMA journal_mode=WAL;
@@ -940,6 +944,18 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn damaged_history_explains_what_failed_and_preserves_the_file() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("gauge.sqlite3");
+        let original = b"Unrecognized history format";
+        fs::write(&path, original)?;
+        let failure = History::open(root.path()).err().expect("invalid database");
+        assert_eq!(failure.to_string(), "Cannot open saved tests.");
+        assert_eq!(fs::read(&path)?, original);
+        Ok(())
+    }
 
     #[test]
     fn a_returning_folder_reclaims_priority_without_duplicating_a_link() {

@@ -9,7 +9,7 @@ test('split transfer includes the parts already present, separate from verificat
   const data=fixture()
   data.setup.model.files=[{bytes:2**30},{bytes:2**31}]
   data.setup.modelBytes=2**30
-  assert.match(progress(data,{stage:'file',fraction:2/3}),/^66% of the 3\.0\sGiB model on disk$/)
+  assert.match(progress(data,{stage:'file',fraction:2/3}),/^66% of the 3\.0\sGiB model$/)
   assert.match(progress(data,{stage:'verify',fraction:0.5}),/^50% checked against the published fingerprint$/)
   data.setup.localCopyBytes=2**31
   assert.match(progress(data,{stage:'verify',fraction:0.5}),/^50% through the temporary copy and file check$/)
@@ -201,13 +201,13 @@ test('a saved Arithmetic repeat uses its own checks and new cost despite a more 
   await page.evaluate(()=>{window.stage={stage:'file',job:'test',fraction:0.42}})
   await page.getByRole('heading',{name:'Downloading the model',exact:true}).waitFor()
   assert.equal(await page.getByRole('progressbar').getAttribute('value'),'0.42')
-  assert.match(await page.locator('main .reason').innerText(),/^42% of the 5\.3\sGiB model on disk$/)
+  assert.match(await page.locator('main .reason').innerText(),/^42% of the 5\.3\sGiB model$/)
   assert(await action('cancel').isEnabled())
   await capture('test-downloading-fixture')
   await page.evaluate(()=>{window.stage={stage:'load',job:'test',fraction:null}})
   await page.getByRole('heading',{name:'Loading the model',exact:true}).waitFor()
   assert.equal(await page.locator('progress').getAttribute('value'),null)
-  assert.doesNotMatch(await page.locator('main').innerText(),/%|on disk/)
+  assert.doesNotMatch(await page.locator('main').innerText(),/%|GiB model/)
   assert(await action('cancel').isEnabled())
   await capture('test-loading-model-fixture')
   await page.evaluate(()=>{window.stage={stage:'check',fraction:1/3}})

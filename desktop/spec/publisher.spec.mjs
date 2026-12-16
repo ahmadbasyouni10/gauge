@@ -945,8 +945,8 @@ test('daily consent only refreshes the public list and never sends a local query
   assert.deepEqual(await online(),[{kind:'trending'}])
 })
 
-test('when a publisher offer expires the person can still return to Auto',async t=>{
-  const {page,dialog,find,input,capture}=await visit(t,{retired:true})
+for (const browse of [false,true]) test('a retired publisher offer leads to '+(browse?'local choices':'Auto'),async t=>{
+  const {page,dialog,find,input,capture,online}=await visit(t,{retired:true})
   await find.click()
   await input.fill(tiny)
   await input.press('Enter')
@@ -954,8 +954,19 @@ test('when a publisher offer expires the person can still return to Auto',async 
   await item.locator('summary').first().click()
   await item.locator('[data-publish=choose]').click()
   await page.getByText(/reviewed revision changed/).waitFor()
-  await capture('publisher-retired')
-  await page.getByRole('button',{name:'Return to automatic choice'}).click()
+  assert.equal(await page.getByRole('button',{name:'Try again'}).count(),0)
+  const previous = await online()
+  if (browse) {
+    await page.setViewportSize({width:320,height:500})
+    await capture('publisher-retired')
+    await page.getByRole('button',{name:'Browse files'}).press('Enter')
+    await find.waitFor()
+    assert.equal(await page.locator('[data-index="view"][data-id="all"]').getAttribute('aria-pressed'),'true')
+    assert.deepEqual(await online(),previous)
+    await page.getByRole('button',{name:'Home',exact:true}).press('Enter')
+  } else {
+    await page.getByRole('button',{name:'Return to automatic choice'}).click()
+  }
   await page.locator('.decision').waitFor()
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.selected),null)
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)

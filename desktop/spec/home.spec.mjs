@@ -459,10 +459,17 @@ test('a missing Linux library names the Ubuntu package before offering a downloa
   await close()
 })
 
-test('initial discovery errors offer recovery and never imply lack of memory', async () => {
-  const {page, action, capture, close} = await open(browser, {error:'Cannot open saved tests.'})
+test('initial discovery errors offer recovery and never imply lack of memory', async t => {
+  const {page, action, capture, close} = await open(browser, {initialError:'Cannot open saved tests.'})
+  t.after(close)
   await action('refresh').waitFor()
-  assert.match(await page.getByRole('alert').innerText(),/Cannot open saved/)
+  await page.getByRole('heading',{name:'Can’t open test history'}).waitFor()
+  assert.match(await page.getByRole('alert').innerText(),/which models already passed/)
+  assert.doesNotMatch(await page.locator('main').innerText(),/Error:|memory|VRAM/)
+  assert.equal(await action('refresh').innerText(),'Check again')
   await capture('storage-error')
-  await close()
+  await action('refresh').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').length),2)
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })

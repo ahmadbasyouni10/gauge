@@ -75,6 +75,7 @@ async function visit(t,index = indexFixture(),options = {}) {
 
 test('a search outside Top keeps its words when opening the matching files',async t=>{
   const {page,button,calls,capture} = await visit(t,indexFixture(),{manualClock:true})
+  await page.clock.fastForward(Date.parse(catalog.asOf) - fixture().machine.at + 1000)
   await page.setViewportSize({width:320,height:640})
   const field=page.getByRole('searchbox')
   for (const [query,count] of [['Qwen3.5 9B',3],['9B Q5_K_M',1]]) {

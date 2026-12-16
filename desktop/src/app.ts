@@ -104,9 +104,19 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
 
 function fail(error: unknown, retry = false) {
   if (smokeTrial) void api.rendered(false, true, 'test')
+  const message = error instanceof Error ? error.message : String(error)
+  if (retry && message === 'Cannot open saved tests.') {
+    show('message',notice('Can’t open test history',
+      'Gauge needs the saved tests to check which models already passed here.', 'check'))
+    return
+  }
+  if (retry && home && choices.selected?.startsWith('hub-')) {
+    show('message',notice('Can’t verify this Hugging Face file',message,'files',true))
+    return
+  }
   const title = retry ? choices.selected ? 'Could not check this file' : 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
     : active === 'chat' ? 'Chat couldn’t start' : 'Test stopped'
-  show('message', notice(title, String(error), retry, retry && !!choices.selected))
+  show('message', notice(title, message, retry ? 'retry' : 'home', retry && !!choices.selected))
 }
 
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
@@ -209,7 +219,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
     if (epoch !== turn) return
     const reopen = folder && sheet.open && sheet.contains(folder.button)
     if (reopen) sheet.close()
-    if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,true,true))
+    if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,'retry',true))
     if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
     if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
       selectedFile = undefined
@@ -1108,6 +1118,10 @@ document.addEventListener('click', async event => {
       const files = action === 'files'
       if (!home || (root.hasAttribute('aria-busy') && !(action === 'explore' && folderTurn === epoch))) return
       if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
+      if (files && choices.selected?.startsWith('hub-')) {
+        selectedFile = undefined
+        choices.selected = choices.layers = null
+      }
       ++epoch
       show('explore','')
       choices.repairEngine = false
