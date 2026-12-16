@@ -53,11 +53,15 @@ export function details(h: Home) {
   const space = s.runtimeId ? allowance(s.diskNeeded) : 'Unknown'
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const duration = estimate(s,h.choices.level,h.machine,checkedRun(h))
-  const destination = h.machine.unified ? 'Shared memory' : s.gpu && s.layers ? device(s.gpu) : 'Processor'
-  const explanation = s.gpu && s.layers === model.layers + 1
-    ? `Gauge estimates that all ${model.layers} blocks and the output layer fit on the graphics card.`
+  const destination = s.gpu && s.layers ? device(s.gpu) + (h.machine.unified ? ' · GPU' : '') : 'Processor'
+  const all = s.layers === model.layers + 1
+  const explanation = h.machine.unified
+    ? s.gpu && s.layers
+      ? `The graphics chip uses shared memory for ${all ? 'all' : s.layers + ' of'} ${model.layers + 1} layers, including the output.`
+      : 'The processor uses shared memory for the whole model.'
+    : s.gpu && all ? `Gauge estimates that all ${model.layers} blocks and the output layer fit on the graphics card.`
     : s.gpu && s.layers ? `${s.layers} of ${model.layers+1} layers go on the graphics card, including the output. The rest use your processor.`
-      : 'The estimate uses system memory only.'
+    : 'The estimate uses system memory only.'
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
     ${model.id.startsWith('hub-') ? `<p>This file comes from ${esc(model.repo)}. Gauge uses its size and the model settings from a reviewed copy at the same revision. It checks the bytes and layout before loading.</p>` : ''}
     <p id="setup-reason" aria-live="polite">${esc(blocked(h) ?? explanation + ' Gauge checks free memory again before loading.')}</p>

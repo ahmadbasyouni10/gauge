@@ -24,6 +24,37 @@ async function processor(page,blocked=null) {
 
 const commands = (page,name)=>page.evaluate(name=>window.commands.filter(c=>c.name===name).map(c=>c.args),name)
 
+for (const cpuOnly of [true,false]) {
+  const chip = cpuOnly ? 'Apple M3' : 'Apple M3 Max'
+  const target = cpuOnly ? 'Processor' : chip + ' · GPU'
+  test('Setup details identifies '+target+' separately from shared memory',async t=>{
+    const data = fixture()
+    const gib = 2**30
+    const card = {...data.machine.gpus[0],name:chip,vendor:'apple',backend:'metal',
+      driver:null,total:null,used:null,free:null,temperature:null,thermalLimit:null,fan:null,watts:null,utilization:null}
+    Object.assign(data.machine,{platform:'macos',arch:'aarch64',cpu:chip,gpus:[card],unified:true,
+      ramTotal:(cpuOnly ? 8 : 128)*gib,ramAvailable:(cpuOnly ? 7 : 96)*gib})
+    // Both placements can use the same engine binary on Apple silicon.
+    Object.assign(data.setup,{runtimeId:'fixture-macos-metal-arm64',backend:cpuOnly ? 'cpu' : 'metal',
+      gpu:cpuOnly ? null : card.name,layers:cpuOnly ? 0 : data.setup.model.layers+1,last:null,
+      ramNeeded:6*gib,reserveRam:(cpuOnly ? 1 : 2)*gib,gpuNeeded:0,reserveGpu:0})
+    const {page,action,close,capture} = await open(browser,{data})
+    t.after(close)
+    await action('setup').press('Enter')
+    const sheet = page.getByRole('dialog')
+    await capture(cpuOnly ? 'shared-processor' : 'shared-graphics')
+    const planned = sheet.locator('dl > div').filter({hasText:'Planned device'})
+    assert.equal(await planned.locator('dd').innerText(),target)
+    const reason = await sheet.locator('#setup-reason').innerText()
+    assert.match(reason,cpuOnly ? /processor/i : /graphics chip/i)
+    assert.match(reason,/shared memory/i)
+    assert.doesNotMatch(reason,/graphics card|system memory/i)
+    assert.equal(await sheet.getByText('Shared memory',{exact:true}).count(),1)
+    assert.equal(await sheet.getByText('Graphics memory',{exact:true}).count(),0)
+    assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  })
+}
+
 test('Auto can quote the processor and show sensor readings without offering GPU layers',async t=>{
   const data = fixture()
   data.machine.platform = 'linux'
