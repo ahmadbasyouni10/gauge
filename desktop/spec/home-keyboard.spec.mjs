@@ -160,7 +160,11 @@ test('the full focus ring returns to Home when a live change replaced the dialog
   await tabTo(page,'[data-action=xray]')
   await page.evaluate(()=>{window.data.machine.gpus[0].free=1})
   await page.clock.runFor(2100)
+  await page.getByRole('dialog').evaluate(el=>{
+    window.closedSheet = new Promise(resolve=>el.addEventListener('close',()=>resolve(),{once:true}))
+  })
   await page.keyboard.press('Escape')
+  await page.evaluate(()=>window.closedSheet)
   for (const name of ['setup','refresh']) {
     await page.clock.runFor(100)
     const bounds = await action(name).evaluate(el=>{
