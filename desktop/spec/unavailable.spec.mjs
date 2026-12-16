@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fixture, holdNextReply, open } from './browser.mjs'
+import { browser } from './suite.mjs'
+
+// A timed-out probe has an attempt time but no readings or adapter identity.
+async function unavailable(t) {
+  const data = fixture()
+  Object.assign(data.machine,{unavailable:true,cpu:'',threads:0,gpus:[],ramTotal:0,
+    ramAvailable:null,diskAvailable:null,appsKnown:false,apps:[]})
+  const point = {gpuNeeded:0,reserveGpu:0,ramNeeded:6*2**30,reserveRam:2**29,blocked:'memoryUnknown'}
+  Object.assign(data.setup,point,{gpu:null,backend:'cpu',layers:0,threads:1,last:null})
+  const {id,title,quant,files} = data.setup.model
+  data.projection = {gpu:null,backend:null,auto:0,points:[{...point,measurement:null}],
+    files:[{id,title,quant,bytes:files.reduce((n,f)=>n+f.bytes,0)}]}
+  const ui = await open(browser,{data,manualClock:true})
+  t.after(ui.close)
+  const {page} = ui
+  async function poll(available) {
+    const at = await page.evaluate(available=>{
+      const m = window.data.machine
+      m.at += 2000
+      m.unavailable = !available
+      if (available) Object.assign(m,{cpu:'Fixture CPU',threads:8,ramTotal:16*2**30,ramAvailable:10*2**30})
+      return m.at
+    },available)
+    await page.clock.fastForward(2001)
+    return new Date(at).toISOString()
+  }
+  return {...ui,poll}
+}
+
+test('Home distinguishes the first failed check from a paused reading',async t=>{
+  const {page,action,poll,capture} = await unavailable(t)
+  const stamp = page.locator('#sample')
+  assert.match(await stamp.textContent(),/Check failed/)
+  assert.doesNotMatch(await stamp.getAttribute('title') ?? '',/measured/i)
+  assert.equal(await page.locator('#in-use').textContent(),'Reading unavailable')
+  await capture('first-check-home')
+  await poll(false)
+  assert.doesNotMatch(await stamp.textContent(),/measured|paused/i)
+  const last = await poll(true)
+  assert.match(await stamp.textContent(),/Measured at/)
+  assert.match(await page.locator('.instrument figcaption').innerText(),/Fixture CPU/)
+  assert.equal(await stamp.getAttribute('datetime'),last)
+  await poll(false)
+  assert.equal(await stamp.textContent(),'Sensor paused')
+  assert.equal(await stamp.getAttribute('datetime'),last)
+  assert.match(await page.locator('#in-use').textContent(),/^6\.0 of 16\.0/)
+  assert.equal(await action('test').count(),0)
+})
+
+test('Live waits for its first reading before it can pause on a sample',async t=>{
+  const {page,poll,capture} = await unavailable(t)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const origin = page.locator('.inspector .origin')
+  assert.doesNotMatch(await origin.innerText(),/from readings|measured/i)
+  assert.match(await page.locator('#system .explain').innerText(),/Switch to Live/)
+  assert.equal(await page.locator('#apply,#layers').count(),0)
+  await capture('first-check-preview')
+  const live = page.locator('[data-mode=live]')
+  const pending = await holdNextReply(page,'home')
+  await live.press('Enter')
+  await pending.wait()
+  await pending.fail('Unavailable')
+  await page.locator('#monitor-status').filter({hasText:/couldn’t refresh/i}).waitFor()
+  assert.doesNotMatch(await origin.innerText(),/last reading/i)
+  await live.press('Enter')
+  await page.locator('.inspector[data-live=true]').waitFor()
+  const status = page.locator('#monitor-status')
+  const stamp = page.locator('#basis time')
+  for (const width of [1220,320]) {
+    await page.setViewportSize({width,height:760})
+    await poll(false)
+    assert.match(await status.textContent(),/first reading/)
+    assert.doesNotMatch(await origin.innerText(),/measured|last sample/i)
+    assert.equal(await stamp.count(),0)
+    assert.equal(await page.locator('#system .amount').textContent(),'Usage unknown')
+    assert.equal(await page.locator('#system .breakdown').isVisible(),false)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await capture('first-check-live-'+width)
+  }
+  const last = await poll(true)
+  assert.match(await origin.innerText(),/measured/i)
+  assert.equal(await status.textContent(),'')
+  assert.match(await page.locator('#system figcaption').innerText(),/Fixture CPU/)
+  assert.equal(await stamp.getAttribute('datetime'),last)
+  await poll(false)
+  assert.equal(await status.textContent(),'Readings paused. Showing the last sample.')
+  assert.equal(await stamp.getAttribute('datetime'),last)
+  assert.match(await page.locator('#system .amount').innerText(),/^6\.0 \/ 16\.0/)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})

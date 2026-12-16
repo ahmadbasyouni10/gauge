@@ -71,6 +71,8 @@ export function machineView(h: Home, live: boolean, profile = '') {
   const {machine: m} = h
   const {model:f,context} = h.setup
   const gpu = displayGpu(h)
+  const source = profile ? 'Simulation only' : m.unavailable ? 'Memory check' : live ? 'Measured' : 'Estimated placement'
+  const basis = profile ? 'No tests or downloads' : live ? '' : (m.unavailable ? 'Failed at ' : 'From readings at ')+stamp(m.at)
   return `<section class="inspector" data-live="${live}" data-simulated="${!!profile}">
     <div class="toolbar">
       <div><button class="link" data-action="home">${icon('back')}Home</button>
@@ -81,9 +83,9 @@ export function machineView(h: Home, live: boolean, profile = '') {
         <button data-mode="preview" aria-pressed="${!live}">With model</button>
       </div>
     </div>
-    <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated placement'}<span id="monitor-status" role="status"></span><span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
+    <div class="origin"><div id="reading-source">${source}</div><span id="monitor-status" role="status"></span><span id="basis">${basis}</span></div>
     ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
-    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda',!!profile) : `<div class="controls">
+    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda',!!profile) : m.unavailable ? '' : `<div class="controls">
       ${slider(h)}
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>
@@ -120,14 +122,20 @@ export class Inspector {
   private readonly controller = new AbortController()
   private request = 0
   private current: number
+  private hasReading: boolean
 
   constructor(private host: HTMLElement, private h: Home, readonly live: boolean,
               swap: Switch, apply: (n: number | null) => void, tuning?: Tuning, readonly profile = '') {
     this.current = h.setup.layers
+    this.hasReading = !h.machine.unavailable
     const options = {signal:this.controller.signal}
     const video = host.querySelector<HTMLElement>('#video')
     if (video) this.gpu = new Part(video, tuning)
     this.ram = new Part(host.querySelector<HTMLElement>('#system')!, tuning)
+    if (!this.hasReading) {
+      this.ram.read({total:null,used:null})
+      if (!live) host.querySelector('#system .explain')!.textContent = 'Switch to Live to try again.'
+    }
     this.status = host.querySelector('#monitor-status')!
     this.range = host.querySelector<HTMLInputElement>('#layers')
     const select = host.querySelector<HTMLSelectElement>('#preview-file')
@@ -158,7 +166,7 @@ export class Inspector {
         pending = false
         delete this.status.dataset.checking
         if (auto) auto.disabled = false
-        this.status.textContent = 'Couldn’t refresh memory. Showing the last reading.'
+        this.status.textContent = this.hasReading ? 'Couldn’t refresh memory. Showing the last reading.' : 'Couldn’t refresh memory.'
         if (select) select.value = h.setup.model.id
         if (this.range) this.range.disabled = false
         if (!this.live) this.draw(false)
@@ -195,6 +203,7 @@ export class Inspector {
 
   private draw(drag: boolean) {
     const h = this.h
+    if (h.machine.unavailable) return
     // A processor preview must not change the requested placement on a trip to Live.
     const n = this.range?.valueAsNumber ?? (lostPlacement(h) ? 0 : h.setup.layers)
     const p = h.projection.points[n]!
@@ -250,14 +259,19 @@ export class Inspector {
   sample(machine: Machine) {
     if (!this.live) return
     if (machine.unavailable) return this.stale()
+    if (!this.hasReading) {
+      this.hasReading = true
+      if (!this.profile) this.host.querySelector('#reading-source')!.textContent = 'Measured'
+      if (machine.cpu) this.host.querySelector('#system figcaption strong')!.textContent = device(machine.cpu)
+    }
     this.gpu?.meter.pause(false)
     this.ram.meter.pause(false)
-    const {gpu,ram,sensor:device} = memory(this.h,undefined,machine)
+    const {gpu,ram,sensor} = memory(this.h,undefined,machine)
     this.ram.read(ram)
     if (gpu) this.gpu?.read(gpu)
     else this.gpu?.clearDevice()
-    if (device) this.signal?.sample({...device, ms:machine.at,
-      thermalSlowdown: device.hwThermalSlowdown || device.swThermalSlowdown})
+    if (sensor) this.signal?.sample({...sensor, ms:machine.at,
+      thermalSlowdown: sensor.hwThermalSlowdown || sensor.swThermalSlowdown})
     else {
       this.signal?.interrupt()
       this.signal?.plot([])
@@ -268,7 +282,7 @@ export class Inspector {
 
   stale() {
     this.signal?.interrupt()
-    this.status.textContent = 'Readings paused. Showing the last sample.'
+    this.status.textContent = this.hasReading ? 'Readings paused. Showing the last sample.' : 'Waiting for the first reading…'
     this.gpu?.meter.pause(true)
     this.ram.meter.pause(true)
   }
