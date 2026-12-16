@@ -195,10 +195,30 @@ async fn home(
     Ok(quote)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HardwareSample {
+    #[serde(flatten)]
+    machine: Machine,
+    // Position in this sample's array. Sensor indices need not be consecutive.
+    preferred_gpu: Option<usize>,
+}
+
+impl From<Machine> for HardwareSample {
+    fn from(machine: Machine) -> Self {
+        let preferred_gpu = plan::adapter(&machine)
+            .and_then(|card| machine.gpus.iter().position(|g| std::ptr::eq(g, card)));
+        Self {
+            machine,
+            preferred_gpu,
+        }
+    }
+}
+
 #[tauri::command]
-async fn sample(app: State<'_, Desktop>) -> Result<Machine, String> {
+async fn sample(app: State<'_, Desktop>) -> Result<HardwareSample, String> {
     let dir = app.profile.clone()?;
-    tauri::async_runtime::spawn_blocking(move || sensors::sample(&dir))
+    tauri::async_runtime::spawn_blocking(move || HardwareSample::from(sensors::sample(&dir)))
         .await
         .map_err(|_| "Sensor unavailable.".to_string())
 }
@@ -627,6 +647,28 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sample_reports_the_planners_choice_in_the_current_array() {
+        let mut machine = plan::simulate("amd", &Choices::default()).unwrap().machine;
+        let mut other = machine.gpus[0].clone();
+        other.index = 7;
+        other.name = "Second card".into();
+        other.used = Some(0);
+        other.free = other.total;
+        machine.gpus.push(other);
+
+        let sample = serde_json::to_value(HardwareSample::from(machine.clone())).unwrap();
+        assert_eq!(sample["preferredGpu"], 1);
+        assert_eq!(sample["gpus"][1]["index"], 7);
+        assert_eq!(sample["ramAvailable"], machine.ram_available.unwrap());
+
+        machine.gpus.reverse();
+        assert_eq!(HardwareSample::from(machine.clone()).preferred_gpu, Some(0));
+        machine.gpus.clear();
+        let sample = serde_json::to_value(HardwareSample::from(machine)).unwrap();
+        assert_eq!(sample.get("preferredGpu"), Some(&serde_json::Value::Null));
+    }
 
     #[test]
     fn publisher_folder_requires_the_whole_selected_identity_before_linking() {

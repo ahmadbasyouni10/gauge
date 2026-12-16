@@ -11,11 +11,14 @@ export function revisedBlock(h: Home, m: Machine): string | null {
   if (s.blocked) return null
   if (m.ramAvailable == null || m.ramAvailable > m.ramTotal) return 'memoryUnknown'
   if (s.ramNeeded + s.reserveRam > m.ramAvailable) return 'memory'
+  if (h.machine.unified !== m.unified) return 'placement'
   if (s.gpu) {
     const adapter = findGpu(m,s,h.machine)
     if (!adapter || (s.gpuNeeded && adapter.free == null)) return 'gpuUnknown'
     if (s.gpuNeeded + s.reserveGpu > (adapter.free ?? 0)) return 'gpu'
+    if (m.preferredGpu !== undefined && m.preferredGpu !== m.gpus.indexOf(adapter)) return 'placement'
   }
+  if (h.machine.threads !== m.threads || h.machine.platform !== m.platform || h.machine.arch !== m.arch) return 'placement'
   if (h.machine.appsKnown !== m.appsKnown || h.machine.apps.length !== m.apps.length ||
       h.machine.apps.some(app => !m.apps.includes(app))) return 'apps'
   if (m.diskAvailable == null) return s.modelBytes || s.runtimeBytes || s.localCopyBytes ? 'diskUnknown' : null
