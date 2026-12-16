@@ -17,10 +17,7 @@ if (-not $env:GAUGE_HOME -or $env:GAUGE_RECORD_FIRST_OFFER -cne '1' -or
     ($Mode -ne 'smoke' -and $env:GAUGE_USE_BUNDLED_CPU -cne '1')) {
     throw 'Use the smoke driver to prepare the shortcut test environment.'
 }
-Assert-GaugeSmokeFolder $env:GAUGE_HOME
-if ([IO.Path]::GetDirectoryName($env:GAUGE_HOME) -notin ([string]$env:TEMP).TrimEnd('\'), ([string]$env:TMP).TrimEnd('\')) {
-    throw 'The smoke driver must use its own temporary directory.'
-}
+Assert-GaugeSmokeFolder $env:GAUGE_HOME -CheckParent
 if ($Shortcut -ne (Join-Path ([Environment]::GetFolderPath('Programs')) 'Gauge.lnk') -or
     $App -ne (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Gauge\gauge-desktop.exe')) {
     throw 'Expected the original current-user Gauge shortcut and installation.'
