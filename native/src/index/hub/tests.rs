@@ -137,6 +137,8 @@ fn unknowns_sidecars_and_unsafe_paths_do_not_hide_good_files() {
         "clip-Q4_0",
         "imatrix-Q4_0",
         "eagle3-Q4_0",
+        "dflash-Name-Q4_0",
+        "dflash2/Name-Q4_0",
         "LoRA/A-Q4_0",
         "a.adapter.Q4_0",
         "Projector.F16",
@@ -298,4 +300,162 @@ fn a_plain_name_does_not_make_an_adapter_a_standalone_model() {
     assert!(parse(repo, &input.to_string()).unwrap().files.is_empty());
     cached.repo = repo.into();
     assert!(cached.validate().is_err());
+}
+
+#[test]
+fn one_precision_can_describe_several_independent_sets() {
+    let mut input = response(&[
+        "v2/Model-Q6_K.gguf",
+        "v1/Model-Q6_K.gguf",
+        "Other-Q6_K.gguf",
+        "A-Q6_K-00002-of-00002.gguf",
+        "B-Q6_K-00001-of-00002.gguf",
+        "A-Q6_K-00001-of-00002.gguf",
+        "B-Q6_K-00002-of-00002.gguf",
+        "partial/Model-Q6_K-00001-of-00002.gguf",
+        "different/Model-Q6_K-00002-of-00002.gguf",
+        "broken-Q6_K.gguf",
+    ]);
+    input["siblings"][0]["size"] = json!(128);
+    input["siblings"][0]["lfs"]["size"] = json!(128);
+    input["siblings"][9]["lfs"] = Value::Null;
+    let parsed = read(&input);
+    assert!(parsed.files.iter().all(|group| group.quant == "Q6_K"));
+    let sets = parsed
+        .files
+        .iter()
+        .map(|group| {
+            group
+                .files
+                .iter()
+                .map(|p| p.source.as_str())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sets,
+        [
+            vec!["A-Q6_K-00001-of-00002.gguf", "A-Q6_K-00002-of-00002.gguf"],
+            vec!["B-Q6_K-00001-of-00002.gguf", "B-Q6_K-00002-of-00002.gguf"],
+            vec!["Other-Q6_K.gguf"],
+            vec!["v1/Model-Q6_K.gguf"],
+            vec!["v2/Model-Q6_K.gguf"],
+        ]
+    );
+    input["siblings"].as_array_mut().unwrap().reverse();
+    let saved = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(serde_json::to_value(read(&input)).unwrap(), saved);
+    let mut cached: HubFiles = serde_json::from_value(saved).unwrap();
+    cached.validate().unwrap();
+    cached.files[4].files[0].bytes = 127;
+    assert!(cached.validate().is_err());
+}
+
+#[test]
+fn aliases_invalidate_only_the_conflicting_sets() {
+    let mut input = response(&[
+        "Model-Q4_K_M.gguf",
+        "alias-Q4_K_M.gguf",
+        "Other-Q4_K_M.gguf",
+        "a/Name-Q4_K_M.gguf",
+        "b/name-Q4_K_M.gguf",
+    ]);
+    input["siblings"][1] = blob("alias-Q4_K_M.gguf", 1);
+    let parsed = read(&input);
+    assert_eq!(parsed.files.len(), 1);
+    assert_eq!(parsed.files[0].files[0].source, "Other-Q4_K_M.gguf");
+}
+
+#[test]
+fn a_single_file_and_a_split_with_the_same_stem_are_ambiguous_even_in_cache() {
+    let mut input = response(&[
+        "M-Q4_0.gguf",
+        "M-Q4_0-00001-of-00002.gguf",
+        "M-Q4_0-00002-of-00002.gguf",
+    ]);
+    assert!(read(&input).files.is_empty());
+    let single = input["siblings"].as_array_mut().unwrap().remove(0);
+    let mut cached = read(&input);
+    input["siblings"] = json!([single]);
+    cached.files.extend(read(&input).files);
+    assert_eq!(cached.files.len(), 2);
+    assert!(cached.validate().is_err());
+}
+
+#[test]
+fn complete_sets_can_share_an_identical_tail_but_not_a_head_or_an_inconsistent_part() {
+    let mut input = response(&[
+        "A-Q8_0-00001-of-00003.gguf",
+        "A-Q8_0-00002-of-00003.gguf",
+        "A-Q8_0-00003-of-00003.gguf",
+        "B-Q8_0-00001-of-00003.gguf",
+        "B-Q8_0-00002-of-00003.gguf",
+        "B-Q8_0-00003-of-00003.gguf",
+        "C-IQ3_S-00001-of-00003.gguf",
+        "C-IQ3_S-00002-of-00003.gguf",
+        "C-IQ3_S-00003-of-00003.gguf",
+    ]);
+    for index in [4, 5, 7, 8] {
+        input["siblings"][index]["lfs"] = input["siblings"][index % 3]["lfs"].clone();
+    }
+    let parsed = read(&input);
+    assert_eq!(parsed.files.len(), 3);
+    parsed.validate().unwrap();
+    let mut mismatched = parsed.clone();
+    mismatched.files[2].files[1].bytes += 1;
+    assert!(mismatched.validate().is_err());
+    let mut repeated = parsed;
+    repeated.files[2].files[1].sha256 = repeated.files[2].files[2].sha256.clone();
+    assert!(repeated.validate().is_err());
+
+    let mut fork = input.clone();
+    fork["siblings"][8]["lfs"]["sha256"] = json!("a".repeat(64));
+    assert!(read(&fork).files.is_empty());
+    let mut duplicate = input.clone();
+    duplicate["siblings"][6]["lfs"] = input["siblings"][0]["lfs"].clone();
+    let remaining = read(&duplicate);
+    assert_eq!(remaining.files.len(), 1);
+    assert_eq!(
+        remaining.files[0].files[0].source,
+        "B-Q8_0-00001-of-00003.gguf"
+    );
+
+    input["siblings"][7]["size"] = json!(126);
+    input["siblings"][7]["lfs"]["size"] = json!(126);
+    assert!(read(&input).files.is_empty());
+}
+
+#[test]
+fn an_identically_named_tail_in_two_directories_must_identify_one_digest() {
+    let mut input = response(&[
+        "old/M-Q8_0-00001-of-00002.gguf",
+        "old/M-Q8_0-00002-of-00002.gguf",
+        "new/M-Q8_0-00001-of-00002.gguf",
+        "new/M-Q8_0-00002-of-00002.gguf",
+    ]);
+    input["siblings"][2]["size"] = json!(128);
+    input["siblings"][2]["lfs"]["size"] = json!(128);
+    assert!(read(&input).files.is_empty());
+    input["siblings"][3]["lfs"] = input["siblings"][1]["lfs"].clone();
+    let parsed = read(&input);
+    assert_eq!(parsed.files.len(), 2);
+    let mut cached = parsed;
+    cached.files[1].files[1].sha256 = "d".repeat(64);
+    assert!(cached.validate().is_err());
+}
+
+#[test]
+fn same_precision_groups_still_count_towards_the_snapshot_limit() {
+    let mut input = response(&[]);
+    input["siblings"] = Value::Array(
+        (1..=128)
+            .map(|i| blob(&format!("Model{i}-Q4_K_M.gguf"), i))
+            .collect(),
+    );
+    assert_eq!(read(&input).files.len(), 128);
+    input["siblings"]
+        .as_array_mut()
+        .unwrap()
+        .push(blob("Other-Q4_K_M.gguf", 129));
+    assert!(parse(REPO, &input.to_string()).is_err());
 }

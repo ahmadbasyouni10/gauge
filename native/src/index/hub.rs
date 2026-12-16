@@ -154,8 +154,10 @@ fn auxiliary(path: &str) -> bool {
                 s,
                 "DRAFT" | "CLIP" | "CONTROLNET" | "VAE" | "AUX" | "AUDIO" | "VOCODER"
             )
-            || s.strip_prefix("EAGLE")
-                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            || ["EAGLE", "DFLASH"].iter().any(|prefix| {
+                s.strip_prefix(prefix)
+                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            })
     })
 }
 
@@ -176,7 +178,9 @@ fn known(s: &str) -> bool {
         )
 }
 
-fn quant(source: &str) -> Option<String> {
+// Keep the original case and directories in the stem. Only the precision
+// label is normalized. Shard numbers must never join different paths.
+fn group_key(source: &str) -> Option<(String, &str)> {
     if source.len() > 512 || !source.split('/').all(segment) {
         return None;
     }
@@ -232,7 +236,7 @@ fn quant(source: &str) -> Option<String> {
             }
         }
     }
-    label.map(|s| s.replace("UD_", "UD-"))
+    label.map(|s| (s.replace("UD_", "UD-"), &name[..stem.len()]))
 }
 
 impl Blob {
@@ -249,48 +253,66 @@ impl Blob {
 }
 
 impl HubFile {
-    fn valid(&self) -> bool {
+    fn checked_key(&self) -> Option<(String, &str)> {
         if !(1..=128).contains(&self.files.len()) {
-            return false;
+            return None;
         }
         let first = &self.files[0];
-        if quant(&first.source).as_ref() != Some(&self.quant) {
-            return false;
+        let key = group_key(&first.source)?;
+        if key.0 != self.quant {
+            return None;
         }
         let (_, leaf) = first.source.rsplit_once('/').unwrap_or(("", &first.source));
         let directory = &first.source[..first.source.len() - leaf.len()];
-        let Ok(expected) = model::parts(Path::new(leaf)) else {
-            return false;
-        };
-        expected.len() == self.files.len()
+        let expected = model::parts(Path::new(leaf)).ok()?;
+        (expected.len() == self.files.len()
             && self.files.iter().zip(expected).all(|(part, path)| {
                 path.to_str() == Some(&part.name)
                     && part.source.strip_prefix(directory) == Some(&part.name)
                     && (24..=2_000_000_000_000).contains(&part.bytes)
                     && digest(&part.sha256, 64)
-            })
+            }))
+        .then_some(key)
     }
 }
 
-// Keep every part distinct. As in catalog::Bindings, a local filename and
-// size must also resolve to one digest during a cheap scan.
-fn ambiguous(files: &[HubFile]) -> HashSet<String> {
-    let mut hashes = HashMap::new();
-    let mut names = HashMap::new();
+fn same_tail(a: &[Part], b: &[Part]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.bytes == y.bytes && x.sha256 == y.sha256)
+}
+
+// A cheap scan must still identify each local file by name and size.
+// Complete models can share trailing shards (e.g. Qwen4's table), but
+// never a first shard, a reordered part or a digest with conflicting sizes.
+fn ambiguous(files: &[HubFile]) -> HashSet<usize> {
+    let mut hashes = HashMap::<_, Vec<_>>::new();
+    let mut names = HashMap::<_, Vec<_>>::new();
     let mut conflicts = HashSet::new();
-    for group in files {
-        for part in &group.files {
+    for (row, group) in files.iter().enumerate() {
+        for (position, part) in group.files.iter().enumerate() {
             let key = (part.name.to_ascii_lowercase(), part.bytes);
-            for prior in [
-                hashes.insert(&part.sha256, &group.quant),
-                names.insert(key, &group.quant),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                conflicts.insert(prior.clone());
-                conflicts.insert(group.quant.clone());
-            }
+            names.entry(key).or_default().push((row, position));
+            hashes
+                .entry(&part.sha256)
+                .or_default()
+                .push((row, position));
+        }
+    }
+    for uses in hashes
+        .values()
+        .chain(names.values())
+        .filter(|uses| uses.len() > 1)
+    {
+        let (first, start) = uses[0];
+        let tail = &files[first].files[start..];
+        if start == 0
+            || uses[1..].iter().any(|&(row, position)| {
+                position != start || !same_tail(tail, &files[row].files[position..])
+            })
+        {
+            conflicts.extend(uses.iter().map(|&(row, _)| row));
         }
     }
     conflicts
@@ -311,14 +333,14 @@ impl HubFiles {
                 && self.license.as_deref().is_none_or(license),
             "Invalid model metadata."
         );
-        let mut labels = HashSet::new();
+        let mut keys = HashSet::new();
         ensure!(
             (self.files.is_empty() || !sidecar_repo(&self.repo))
                 && self.files.len() <= MAX_GROUPS
                 && self
                     .files
                     .iter()
-                    .all(|g| g.valid() && labels.insert(&g.quant))
+                    .all(|g| g.checked_key().is_some_and(|key| keys.insert(key)))
                 && self.files.iter().map(|g| g.files.len()).sum::<usize>() <= MAX_PARTS
                 && ambiguous(&self.files).is_empty(),
             "Invalid or ambiguous model files."
@@ -364,20 +386,23 @@ pub fn parse(repo: &str, body: &str) -> Result<HubFiles> {
         .and_then(|g| g.architecture)
         .filter(|s| architecture(s));
 
-    let mut groups = BTreeMap::<String, Vec<Blob>>::new();
+    let mut groups = BTreeMap::<_, Vec<Blob>>::new();
     let adapter = data.tags.iter().any(|tag| {
         matches!(tag.as_str(), "adapter" | "lora" | "peft")
             || tag.starts_with("base_model:adapter:")
     });
     if !adapter && !sidecar_repo(repo) {
         for blob in data.siblings {
-            if let Some(quant) = quant(&blob.rfilename) {
-                groups.entry(quant).or_default().push(blob);
+            if let Some((quant, stem)) = group_key(&blob.rfilename) {
+                groups
+                    .entry((quant, stem.to_owned()))
+                    .or_default()
+                    .push(blob);
             }
         }
     }
     let mut files = Vec::new();
-    for (quant, blobs) in groups {
+    for ((quant, _), blobs) in groups {
         if blobs.len() <= 128
             && let Some(mut parts) = blobs
                 .into_iter()
@@ -389,15 +414,17 @@ pub fn parse(repo: &str, body: &str) -> Result<HubFiles> {
                 quant,
                 files: parts,
             };
-            if group.valid() {
+            if group.checked_key().is_some() {
                 files.push(group);
             }
         }
     }
-    // Some publishers list one object under conflicting precision labels.
-    // Don't infer the real precision from which alias happened to come first.
     let duplicates = ambiguous(&files);
-    files.retain(|g| !duplicates.contains(&g.quant));
+    let files = files
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, group)| (!duplicates.contains(&index)).then_some(group))
+        .collect();
 
     let result = HubFiles {
         repo: data.id,
