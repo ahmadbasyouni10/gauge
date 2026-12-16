@@ -627,7 +627,7 @@ test('a daily response keeps the active preference and scroll position and retur
 test('a late click on Cancel cannot trigger another check when the result wins',async t=>{
   const {page,enter,active,finish,button,dialog,calls} = await setup(t)
   await enter()
-  for (const [width,height] of [[320,420],[1220,820]]) {
+  for (const [width,height] of [[320,220],[320,420],[1220,820]]) {
     await page.setViewportSize({width,height})
     if (!await dialog.isVisible()) await button('about').press('Enter')
     await button('update').press('Enter')
@@ -637,15 +637,56 @@ test('a late click on Cancel cannot trigger another check when the result wins',
     const x=box.x+box.width/2, y=box.y+box.height/2
     assert(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.dataset.index==='cancel',[x,y]))
     await page.mouse.move(x,y)
-    await finish()
+    const error = height===220 ? 'Could not contact GitHub. Check your connection or proxy.' : null
+    await finish(error)
     await button('cancel').waitFor({state:'hidden'})
     const enabled = await button('update').boundingBox()
     assert(enabled.x+enabled.width < box.x)
     await page.mouse.click(x,y)
     assert.equal((await calls('reserve_refresh')).length,count)
     assert.equal(await page.evaluate(()=>localStorage.getItem('indexDaily')),null)
-    assert.match(await dialog.innerText(),/Index and activity checked/)
+    assert.match(await dialog.innerText(),error ? /Could not contact GitHub/ : /Index and activity checked/)
   }
+})
+
+test('a short window reveals a manual update outcome only if the reader stayed on that action',async t=>{
+  const {page,enter,active,finish,button,dialog,check,capture} = await setup(t)
+  await page.setViewportSize({width:320,height:380})
+  await enter()
+  await button('about').press('Enter')
+  const note = dialog.locator('.refresh-note')
+  for (const stop of [false,true]) {
+    await dialog.evaluate(el=>{el.scrollTop=0})
+    await button('update').press('Enter')
+    await active()
+    assert(await note.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+    assert(await button('cancel').evaluate(el=>el===document.activeElement &&
+      el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+    if (stop) {
+      await button('cancel').press('Enter')
+      await note.filter({hasText:'Stopping'}).waitFor()
+    }
+    await finish(stop ? 'Check cancelled.' : 'Could not contact GitHub. Check your connection or proxy.')
+    await note.filter({hasText:/browse your local copy/}).waitFor()
+    assert(await note.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight &&
+      el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+    await capture(stop?'index-stop-short-fixture':'index-offline-short-fixture')
+  }
+  await button('update').press('Enter')
+  await active()
+  await check.focus()
+  await dialog.evaluate(el=>{el.scrollTop=0})
+  await finish('Offline.')
+  await note.filter({hasText:'Offline.'}).waitFor()
+  assert(await check.evaluate(el=>el===document.activeElement))
+  assert.equal(await dialog.evaluate(el=>el.scrollTop),0)
+  // When both cannot fit, keep the focused Cancel control in reach.
+  await page.setViewportSize({width:320,height:260})
+  await button('update').press('Enter')
+  await active()
+  assert(await button('cancel').evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight &&
+    el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+  await finish()
 })
 
 test('a failed retry reports the latest outcome without discarding the preceding success',async t=>{

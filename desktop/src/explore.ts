@@ -8,6 +8,7 @@ import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
 import { fileKey, type FileKey } from './matching.js'
 import { Publisher } from './publisher.js'
+import { inView } from './visibility.js'
 import { previewSheet, reportSheet } from './rigs.js'
 import type { ChatLevel, Choices, Run } from './types.js'
 
@@ -28,6 +29,7 @@ export class Explorer {
   private readingStudy = false
   private readonly allFiles: boolean
   private publisher: Publisher
+  private sourceAttempt = 0
   private restoreFocus?: string
   private back?: {origin:'files'|'index', open:()=>void}
 
@@ -307,10 +309,19 @@ export class Explorer {
       }
       case 'source': {
         const url = button.dataset.url
-        const hint = button.closest('.source-links')?.nextElementSibling
+        const links = button.closest('.source-links')
+        const hint = links?.querySelector('.source-error') ?? links?.nextElementSibling
         if (url && hint?.matches('.source-error')) {
+          const attempt = ++this.sourceAttempt
           hint.textContent = ''
-          void api.openSource(url).catch(e=>{ hint.textContent = `${e} ${url}` })
+          void api.openSource(url).catch(e=>{
+            if (attempt!==this.sourceAttempt || !this.sheet.open || !button.isConnected) return
+            const reveal = document.activeElement===button && inView(button)
+            if (reveal) button.after(hint)
+            else links?.after(hint)
+            hint.textContent = `${e} ${url}`
+            if (reveal && hint.getBoundingClientRect().bottom>innerHeight) hint.scrollIntoView({block:'nearest'})
+          })
         }
         return
       }

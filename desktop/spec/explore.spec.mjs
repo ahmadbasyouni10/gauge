@@ -921,6 +921,42 @@ test('a compatible engine that still needs downloading is listed without denying
   await capture('explore-engine-pending-fixture')
 })
 
+test('a failed source stays beside the focused link without following a reader who moved away',async t=>{
+  const {button,page,dialog,capture} = await visit(t)
+  await page.setViewportSize({width:320,height:380})
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const next = api.invoke
+    window.sources = []
+    api.invoke = (name,args)=>name==='open_source'
+      ? new Promise((_,reject)=>window.sources.push(reject))
+      : next(name,args)
+  })
+  await button('model','q35-9').press('Enter')
+  const links = button('source')
+  const note = dialog.locator('.source-error')
+  await links.first().press('Enter')
+  await page.evaluate(()=>window.sources[0]('No browser.'))
+  await note.filter({hasText:'No browser.'}).waitFor()
+  assert(await note.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert(await links.first().evaluate(el=>el===document.activeElement &&
+    el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+  await capture('explore-source-failure-short-fixture')
+  await page.keyboard.press('Tab')
+  assert(await links.nth(1).evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  await links.nth(2).press('Enter')
+  await dialog.getByRole('button',{name:'Close',exact:true}).focus()
+  await dialog.evaluate(el=>{el.scrollTop=0})
+  await page.evaluate(()=>{
+    window.sources[2]('Current failure.')
+    window.sources[1]('Earlier failure.')
+  })
+  assert.equal(await note.innerText(),'Current failure. '+await links.nth(2).getAttribute('data-url'))
+  assert.equal(await dialog.evaluate(el=>el.scrollTop),0)
+  assert(await dialog.getByRole('button',{name:'Close',exact:true}).evaluate(el=>el===document.activeElement))
+})
+
 test('a model or tool source opens only by deliberate click, leaving a usable link on failure',async t=>{
   const {button,page,calls,dialog,capture} = await visit(t)
   await page.evaluate(()=>{

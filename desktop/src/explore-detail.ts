@@ -299,9 +299,9 @@ export function indexSheet(data: Index) {
       <button data-index="update" class="primary">${icon('refresh')} Check for updates</button>
       <button data-index="cancel" class="link" aria-label="Cancel update" hidden>Cancel</button>
     </div>
+    <p role="status" tabindex="-1" class="refresh-note"></p>
     <p>Up to 4 MiB per check. No model download. Gauge sends no test results or machine details.</p>
     ${dailyControl('index')}
-    <p role="status" tabindex="-1" class="refresh-note"></p>
     <div data-index-additions></div>
     <div data-index-dates>${indexDates(data)}</div>
     <details data-index-revision ${cache.revision?'':'hidden'}><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision ?? '')}</p></details>
