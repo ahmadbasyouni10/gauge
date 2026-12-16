@@ -107,22 +107,41 @@ function study() {
 }
 
 const example = recording(read, variants[0])
-// Preserve the historical sensor readings and rates. Recalculate the illustrated
-// weight split using the current planner’s reviewed CUDA layout.
+// Keep the original readings and speed samples. Rust regenerates today's
+// estimates for this computer in native/tests/catalog_placements.rs.
 const layouts = JSON.parse(read('native/data/layouts.json'))
 const layout = layouts.layouts.find(item=>item.identity === variants[0].sha256)
 assert(layout && layout.blocks.length === variants[0].layers)
 const order = [layout.output, ...layout.blocks.toReversed()]
 assert.equal(order.reduce((sum,n)=>sum+n,0)+layout.host+layout.header+layout.mapped, variants[0].bytes)
+const points = JSON.parse(read('desktop/spec/slider-placements.json'))
+assert.equal(points.length, example.points.length)
 let assigned = 0
-for (const [n,bytes] of order.entries()) {
-  const point = example.points[n+1]
-  assigned += bytes
+for (const [n,forecast] of points.entries()) {
+  const point = example.points[n]
+  if (n) assigned += order[n-1]
   point.placed = assigned
-  point.gpuNeeded = assigned + example.context * variants[0].kvBytes + 768 * 2**20
-  point.ramNeeded = variants[0].bytes - assigned + 384 * 2**20
+  Object.assign(point,forecast)
+  const {hostKv,deviceKv,hostState,deviceState} = forecast.contextMemory
+  assert.equal(hostKv + deviceKv,example.context * variants[0].kvBytes)
+  assert.equal(point.gpuNeeded,assigned+deviceKv+deviceState+(n?768:0)*2**20)
+  assert.equal(point.ramNeeded,variants[0].bytes-assigned+hostKv+hostState+(n?384:512)*2**20)
   assert(point.gpuNeeded + point.reserveGpu <= example.gpuFree && point.ramNeeded + point.reserveRam <= example.ramFree)
 }
+const buffers = JSON.parse(read('docs/research/cache-loads.json'))
+assert.equal(buffers.sha256['q35-9'],variants[0].sha256)
+assert.equal(buffers.cache,example.cache)
+assert.equal(buffers.unit,'MiB')
+example.loads = buffers.loads.filter(row=>row.model==='q35-9')
+for (const reading of example.loads) {
+  const point = points[reading.layers].contextMemory
+  for (const field of ['hostKv','deviceKv','hostState','deviceState']) {
+    const scale = field.endsWith('Kv') ? reading.context/example.context : 1
+    if (!point[field]) assert(!(field in reading))
+    else assert(Math.abs(point[field]*scale/2**20-reading[field])<=.005)
+  }
+}
+example.cacheDate = JSON.parse(read('native/data/cache.json')).asOf
 example.layoutDate = layouts.asOf
 const questions = questionNames(read('native/src/checks.rs'))
 assert.equal(questions.length, 6, 'Review the retest example against the new chat suite')

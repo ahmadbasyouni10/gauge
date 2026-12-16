@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IWi69g8RK55IYGP+bmVO8354UUl/EK3XtSeXD8aRVOA='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PLrZ4K7ZU9Pjuhfz8MhNCyBLLqaLLfKyIzBwk50u4Sk='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -542,7 +542,7 @@ const book = {
       "reject": "Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 314,
+        "line": 319,
         "code": "    let machine = gauge_sensors::preflight(root);\n    let db = History::open(root)?;\n    selection(&db, machine, choices, |catalog| {\n        Ok(Library::scan(root, &db.links()?, catalog))\n    })\n}"
       },
       "note": "The choose function returns a proposal. Checking memory or changing preferences never starts a test.",
@@ -577,7 +577,7 @@ const book = {
             "text": "Quality gives credit for a deeper chat test that passed. The test you selected stays the same. If two files cover the same questions, Quality tries to keep everything on one device, then prefers a larger file. More bytes cannot establish greater accuracy.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 79,
+              "line": 81,
               "code": "    fn evidence_level(&self) -> crate::checks::Level {\n        if self.priority == Priority::Quality && self.level.is_chat() {\n            crate::checks::Level::Deep\n        } else {\n            self.level"
             }
           },
@@ -593,7 +593,7 @@ const book = {
             "text": "Open Setup details after speed decides between two passing files. The other file has two references, one for the answers and one for writing. They can point to the same test. Click either reading to see the recorded trial. No new grade is created.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 595,
+              "line": 600,
               "code": "    let alternative = peer.and_then(|other| {\n        Some(Alternative {\n            checks: other.setup.check_run_id.clone()?,\n            writing: other.setup.last.as_ref()?.id.clone(),\n        })\n    });\n    let peer_id = peer.map(|c| &c.setup.model.id);"
             }
           },
@@ -767,7 +767,7 @@ const book = {
             "text": "On the recorded 9B run, system memory in use rose by as much as 5.45 GiB during the trial. All 33 layers were offloaded. File-backed pages and other apps can still take up system memory. These samples measure the whole machine. The 384 MiB planning allowance for host buffers would miss that change.",
             "snippet": {
               "file": "native/src/trace.rs",
-              "line": 140,
+              "line": 177,
               "code": "    pub(crate) fn memory_change(&self) -> MemoryChange {\n        let Some((before, later)) = self.samples.split_first() else {\n            return MemoryChange::default();\n        };\n        MemoryChange {\n            gaps_excluded: self.samples.iter().any(|s| s.unavailable),\n            ram_bytes: before\n                .ram_available\n                .zip(later.iter().filter_map(|s| s.ram_available).min())\n                .map(|(initial, low)| initial.saturating_sub(low)),\n            // A driver may also reserve VRAM. Compare only observed used bytes.\n            vram_bytes: before\n                .vram_used\n                .zip(later.iter().filter_map(|s| s.vram_used).max())\n                .map(|(initial, high)| high.saturating_sub(initial)),"
             }
           },
@@ -807,7 +807,7 @@ const book = {
             "text": "Playback chooses the last sample at or before the selected instant. The prompt request starts the reading phase. The first token or chunk received starts writing. A later sensor value must never leak into an earlier frame.",
             "snippet": {
               "file": "desktop/src/playback.ts",
-              "line": 20,
+              "line": 21,
               "code": "export function frame(t: Trace, ms: number) {\n  const count = elapsed(arrivals(t), ms, n => n)\n  const loading = elapsed(t.load, ms, p => p.ms)\n  return {\n    count,\n    sample: elapsed(t.samples, ms, s => s.ms)-1,\n    fraction: loading ? t.load[loading-1]!.fraction : null,\n    phase: ms \u003c t.promptMs ? 'load' : count ? 'write' : 'read',\n    placement: t.placement && t.placement.ms \u003c= ms ? t.placement : null,"
             }
           }
@@ -970,7 +970,7 @@ const book = {
             "text": "A partial download already uses some disk space. The publisher may ignore a resume request and send the entire file. The download limit stays high while the extra disk allowance shrinks.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 494,
+              "line": 499,
               "code": "            setup.resumable_bytes = setup.model_bytes.saturating_sub(model_space);\n            setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;\n            check_disk(&mut setup, machine.disk_available);"
             }
           },
@@ -986,7 +986,7 @@ const book = {
             "text": "A card can report its temperature even if the engine lacks its driver. If Gauge already knows that, Auto compares processor options from the start. It never rewrites a manual split.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 380,
+              "line": 385,
               "code": "    let issue = prerequisites::graphics_issue(machine, windows, linux);\n    let mut placement = choices.clone();\n    if issue.is_some() && choices.layers.is_none() && !choices.repair_engine {\n        placement.layers = Some(0);\n    }\n    let mut plans = proposals(machine, cat, lib, &placement, windows, linux);\n    for setup in &mut plans {\n        setup.graphics_issue = issue;"
             }
           },
@@ -994,7 +994,7 @@ const book = {
             "text": "If a failed setup still fits and needs no download, Home can offer a review beside the next candidate. The planner checks the model and engine are both present and uses the failure for the selected job.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 677,
+              "line": 682,
               "code": "    let file = others\n        .iter()\n        .map(|c| &c.setup)\n        .filter(|s| {\n            s.failed_checks\n                && s.blocked.is_none()\n                && s.installed\n                && s.model_bytes == 0\n                && s.local_copy_bytes == 0\n                && s.runtime_bytes == 0\n                && !s.runtime_id.is_empty()\n        })\n        .max_by_key(|s| proofs.get(&s.model.id).map(|r| (r.at, &r.id)))?;\n    proofs.remove(&file.model.id)"
             }
           },
@@ -1133,7 +1133,7 @@ const book = {
             "text": "A GPU failure can lead to a new quote for the same file on the processor. Reviewing that offer cannot start the test. Moving between Live and the preview preserves a manual choice even if the card disappears.",
             "snippet": {
               "file": "desktop/src/machine.ts",
-              "line": 39,
+              "line": 40,
               "code": "function lostPlacement(h: Home) {\n  return h.setup.layers > 0 && h.projection.points.length === 1\n}"
             }
           },
@@ -1196,7 +1196,7 @@ const book = {
       "why": "Each sample gets its own offset. A delayed driver call would make evenly spaced snapshots misleading.",
       "snippet": {
         "file": "native/src/trace.rs",
-        "line": 383,
+        "line": 427,
         "code": "        let sampler = Sampler::start(INTERVAL, move |ready| {\n            let snapshot = gauge_sensors::sample(&root);\n            observe(&snapshot);\n            let mut reading = sensor.read(&snapshot, start.elapsed().as_millis() as u64);\n            reading.observation = Some(Observation::read(&snapshot, &apps, ready));\n            reading\n        })?;\n        Some(Self::new(start, before, target, sampler))"
       },
       "note": "The animation pauses. The worker samples at loading boundaries and waits about 750 ms between periodic readings.",
@@ -1245,7 +1245,7 @@ const book = {
       "why": "Asking the operating system for a port avoids hard-coding one that a different local application may already use.",
       "snippet": {
         "file": "native/runner/src/launch.rs",
-        "line": 214,
+        "line": 216,
         "code": "    cmd.env(\"LLAMA_API_KEY\", key)\n        .args([\n            \"--host\",\n            \"127.0.0.1\",\n            \"--port\",\n            \"0\",\n            \"--offline\",\n            \"--no-webui\","
       },
       "note": "127.0.0.1 stays on this computer. The zero port requests a free port. The server runs offline without its own web interface."
@@ -1329,7 +1329,7 @@ const book = {
             "text": "Separate RTX 3060 run, 15 December 2026 UTC. One Qwen3.5 9B reply took 2,550 ms and the counter rose by 403,159 millijoules. Divide by 3,600 and by 128 to get about 0.87 Wh per 1,000 output tokens. The sample includes reading 45 input tokens and other work on that GPU. A short reading can miss a counter update.",
             "snippet": {
               "file": "desktop/src/playback.ts",
-              "line": 40,
+              "line": 41,
               "code": "  const wh = t.energy.mj / (3600 * r.output)\n  return {\n    rate: wh \u003c .005 ? null : wh.toLocaleString('en-US', {maximumFractionDigits:2}),\n    joules: t.energy.mj \u003c 1000 ? 'under 1' : number(Math.round(t.energy.mj/1000)),\n    measured: t.energy.mj.toLocaleString('en-US'),"
             }
           },
@@ -1632,7 +1632,7 @@ const book = {
             "text": "On the recorded 9B run, system memory in use rose by as much as 5.45 GiB during the trial. All 33 layers were offloaded. File-backed pages and other apps can still take up system memory. These samples measure the whole machine. The 384 MiB planning allowance for host buffers would miss that change.",
             "snippet": {
               "file": "native/src/trace.rs",
-              "line": 140,
+              "line": 177,
               "code": "    pub(crate) fn memory_change(&self) -> MemoryChange {\n        let Some((before, later)) = self.samples.split_first() else {\n            return MemoryChange::default();\n        };\n        MemoryChange {\n            gaps_excluded: self.samples.iter().any(|s| s.unavailable),\n            ram_bytes: before\n                .ram_available\n                .zip(later.iter().filter_map(|s| s.ram_available).min())\n                .map(|(initial, low)| initial.saturating_sub(low)),\n            // A driver may also reserve VRAM. Compare only observed used bytes.\n            vram_bytes: before\n                .vram_used\n                .zip(later.iter().filter_map(|s| s.vram_used).max())\n                .map(|(initial, high)| high.saturating_sub(initial)),"
             }
           },
@@ -1672,7 +1672,7 @@ const book = {
             "text": "Playback chooses the last sample at or before the selected instant. The prompt request starts the reading phase. The first token or chunk received starts writing. A later sensor value must never leak into an earlier frame.",
             "snippet": {
               "file": "desktop/src/playback.ts",
-              "line": 20,
+              "line": 21,
               "code": "export function frame(t: Trace, ms: number) {\n  const count = elapsed(arrivals(t), ms, n => n)\n  const loading = elapsed(t.load, ms, p => p.ms)\n  return {\n    count,\n    sample: elapsed(t.samples, ms, s => s.ms)-1,\n    fraction: loading ? t.load[loading-1]!.fraction : null,\n    phase: ms \u003c t.promptMs ? 'load' : count ? 'write' : 'read',\n    placement: t.placement && t.placement.ms \u003c= ms ? t.placement : null,"
             }
           }
@@ -1721,7 +1721,7 @@ const book = {
             "text": "A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 698,
+              "line": 703,
               "code": "pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result\u003cOption\u003cRun>> {\n    let mut snapshot = evidence::read(\n        db,\n        &h.machine,\n        std::slice::from_ref(&h.setup),\n        h.choices.evidence_level(),\n    )?;\n    let id = &h.setup.model.id;\n    Ok(snapshot\n        .selected\n        .remove(id)\n        .filter(failed)"
             }
           },
@@ -1737,7 +1737,7 @@ const book = {
             "text": "The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.",
             "snippet": {
               "file": "native/src/plan/tests.rs",
-              "line": 1543,
+              "line": 1544,
               "code": "    let levels = [Level::Quick, Level::Standard, Level::Deep];\n    for (required, failed_level) in levels.into_iter().enumerate() {\n        let mut failed = run(&big, 2, 99., None);\n        failed.id = \"failed\".into();\n        set_checks(&mut failed, failed_level, false);\n        for (retested, pass_level) in levels.into_iter().enumerate() {\n            for at in [1, 2, 3] {\n                let mut passed = run(&big, at, 35., None);\n                passed.id = \"passed\".into();\n                set_checks(&mut passed, pass_level, true);\n                let resolved = at > failed.at && retested >= required;\n                for rows in [\n                    vec![passed.clone(), failed.clone()],\n                    vec![failed.clone(), passed.clone()],\n                ] {\n                    let picked = winner(rows);"
             }
           },
@@ -2357,7 +2357,7 @@ const book = {
       "what": "For you checks fit and the job you chose. A single chat question gives a clue until this file has a separate test for that job. All three answers must then pass. If the driver changed, measure speed again before ranking it.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 161,
+        "line": 190,
         "code": "export function success(row: Entry, job: string, level: Level) {\n  const {check,level:task} = purpose(job)\n  if (!isChat(level) && level !== task) return false\n  const a = trialFor(row,task ?? level)\n  if (!a?.checkLevel || !a.verdict || a.verdict.grade === 'ungraded') return false\n  if (a.environment?.status === 'device') return false\n  if (row.setup.timing === 'tooSlow') return false\n  if (check && isChat(a.checkLevel)) return a.checks.some(c => c.name === check && c.passed)\n  // Correct answers survive a slow sample. Its original verdict stays on\n  // that test, even if another matching writing sample clears the limit.\n  if (row.ruledOut || (a.verdict.grade === 'cooked' && a.verdict.reason !== 'verySlow') ||\n      a.verdict.passed !== a.verdict.expected || a.checks.length !== a.verdict.expected || a.checks.some(c=>!c.passed)) return false"
       },
       "note": "As soon as a focused test exists for this job, Top drops the single-question clues. It compares writing speed for passing trials with the same app categories open. Coding uses separate evidence.",
@@ -2377,7 +2377,7 @@ const book = {
             "text": "For that earlier clue the desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
-              "line": 120,
+              "line": 145,
               "code": "export function answerFor(row: Entry, check?: string): Run | null {\n  if (!check) return row.answer?.checkLevel && isChat(row.answer.checkLevel) ? row.answer : null\n  const id = row.taskRunIds?.[check]\n  const trial = id === undefined ? row.answer :\n    row.setup.last?.id === id ? row.setup.last : row.taskRuns?.find(r => r.id === id)\n  return trial?.checkLevel && isChat(trial.checkLevel) && trial.verdict && trial.verdict.grade !== 'ungraded' &&\n    trial.checks.some(c => c.name === check) ? trial : null\n}"
             }
           },
@@ -2385,7 +2385,7 @@ const book = {
             "text": "This branch selects the full test for a job whenever the file has one. An unrelated or later chat result cannot replace it.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
-              "line": 131,
+              "line": 156,
               "code": "export function trialFor(row: Entry, level: Level): Run | null {\n  if (isChat(level)) return answerFor(row)\n  return row.focused?.checkLevel === level ? row.focused : answerFor(row,purpose(level).check)\n}"
             }
           }
@@ -2565,7 +2565,7 @@ const book = {
       "what": "A file choice takes the current job back to Home. Within Chat, a missed Deep question prompts a Deep retest. The model is still unloaded.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 177,
+        "line": 206,
         "code": "export function reviewLevel(data: Index, row: Entry): Level {\n  const level = data.choices.level\n  if (!isChat(level)) return level\n  const prior = answerFor(row)\n  if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&\n      (prior.verdict.reason === 'failed' || row.setup.timing === 'tooSlow') &&\n      tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel\n  return level"
       },
       "note": "Review the new estimate before accepting the test. A changed fingerprint withdraws the action.",
@@ -2983,27 +2983,43 @@ const book = {
       "what": "For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 764,
-        "code": "    let placed = layout.map_or_else(\n        || weights * u64::from(layers) / u64::from(max),\n        |cost| cost.bytes(layers),\n    );\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + kv + 512 * MIB)\n    } else if machine.unified {\n        (0, weights + kv + gpu_overhead)\n    } else {\n        (placed + kv + gpu_overhead, weights - placed + 384 * MIB)"
+        "line": 772,
+        "code": "    let placed = weight_bytes(layers);\n    let context_memory = cache.split(if machine.unified { 0 } else { layers });\n    let host = context_memory.host();\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + host + 512 * MIB)\n    } else if machine.unified {\n        (0, weights + host + gpu_overhead)\n    } else {\n        (\n            placed + context_memory.device() + gpu_overhead,\n            weights - placed + host + 384 * MIB,"
       },
       "note": "Reviewed CUDA files use tensor sizes. When that information is missing the planner divides the file evenly. Both methods leave space for cache and working buffers. A shared-memory computer has one pool.",
       "why": "The slider and the launch check call the same planner. A separate formula in the interface could recommend a split the runner would reject.",
       "deeper": {
-        "label": "How the split earns a speed label",
+        "label": "Follow one layer and check the estimate",
         "sections": [
           {
             "text": "On the CUDA path, check the entire ordered file identity before using a layout. The output moves first, then the final model block and so on. The host keeps the input tables. A file-backed lookup table can use fewer physical pages than the planner reserves.",
             "snippet": {
               "file": "native/src/plan/layout.rs",
               "line": 67,
-              "code": "    fn placement_order(&self) -> impl Iterator\u003cItem = u64> + '_ {\n        std::iter::once(self.output).chain(self.blocks.iter().rev().copied())\n    }\n\n    pub(super) fn bytes(&self, layers: u32) -> u64 {\n        self.placement_order().take(layers as usize).sum()\n    }\n\n    pub(super) fn fit(&self, budget: u64) -> u32 {"
+              "code": "    fn placement_order(&self) -> impl Iterator\u003cItem = u64> + '_ {\n        std::iter::once(self.output).chain(self.blocks.iter().rev().copied())\n    }\n\n    pub(super) fn bytes(&self, layers: u32) -> u64 {\n        self.placement_order().take(layers as usize).sum()\n    }\n}\n\n// Find the last affordable slider position using the same rounded costs\n// as a manual quote. Hybrid caches grow in steps, not a straight line.\npub(super) fn fit(max: u32, budget: u64, cost: impl Fn(u32) -> u64) -> u32 {"
+            }
+          },
+          {
+            "text": "Move the slider by one. The output moves first. The next step brings block 31 of the 9B file with it. That block stores keys and values. Three more steps move recurrent state before another block with keys and values arrives.",
+            "snippet": {
+              "file": "native/src/plan/cache.rs",
+              "line": 155,
+              "code": "    pub fn split(&self, gpu_layers: u32) -> CacheBytes {\n        let first = (self.layers + 1)\n            .saturating_sub(gpu_layers)\n            .min(self.layers);\n        let mut owners = self.layers;\n        let mut host = first;\n        let mut bytes = CacheBytes::default();\n        if let Some(p) = self.profile {\n            owners = p.attention.len() as u32;\n            host = p.attention.partition_point(|&i| i \u003c first) as u32;\n            let end = p.active.unwrap_or(self.layers);\n            let other_host = u64::from(first.min(end) - host);\n            let other_device = u64::from(end - owners) - other_host;\n            bytes.host_kv = other_host * p.window_bytes;\n            bytes.device_kv = other_device * p.window_bytes;\n            bytes.host_state = other_host * p.state_bytes;\n            bytes.device_state = other_device * p.state_bytes;"
+            }
+          },
+          {
+            "text": "Auto asks how many steps it can afford. It checks the same weight and cache costs you see as you drag. Solving for a fraction of the file used to miss valid splits by a single byte.",
+            "snippet": {
+              "file": "native/src/plan/layout.rs",
+              "line": 78,
+              "code": "pub(super) fn fit(max: u32, budget: u64, cost: impl Fn(u32) -> u64) -> u32 {\n    let (mut lo, mut hi) = (0, max + 1);\n    while lo + 1 \u003c hi {\n        let mid = lo.midpoint(hi);\n        if cost(mid) \u003c= budget {\n            lo = mid;\n        } else {\n            hi = mid;\n        }\n    }\n    lo\n}"
             }
           },
           {
             "text": "Rust asks for matching local measurements for each layer count. The newest one supplies a measured speed. A different quantization, cache, device, runtime, context or set of app categories can disqualify a measurement.",
             "snippet": {
               "file": "native/src/plan/projection.rs",
-              "line": 65,
+              "line": 66,
               "code": "                let mut runs = Vec::new();\n                let runtime = if let Some(p) = setup.package.as_ref().filter(|_| layers == 0) {\n                    p.id.as_deref()\n                } else {\n                    gauge_acquire::runtime_id(&s.backend).ok()\n                };\n                if let Some(id) = runtime {\n                    s.runtime_id = id.into();\n                    runs.extend(evidence.matches(&s, m));\n                    if runs.is_empty() {\n                        runs.extend(evidence.legacy(&s, m));\n                    }\n                    runs.sort_by_key(|r| r.at);\n                }\n                let measurement = runs.pop().map(|r| r.id.clone());"
             }
           },
@@ -3024,7 +3040,7 @@ const book = {
       "what": "A step toward the GPU increases its share of the weights. The slider gives the two vessels opposite pushes. A fast drag produces a larger push.",
       "snippet": {
         "file": "desktop/src/machine.ts",
-        "line": 197,
+        "line": 205,
         "code": "    const impulse = drag && max ? (n-this.current)/max : 0\n    if (this.range) this.current = n\n    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)\n    this.ram.read({...ram, sensor:null}, -impulse)"
       },
       "note": "The signed change drives the motion. The planner supplies the amounts. A preview deliberately omits live heat and fan inputs.",
@@ -3619,15 +3635,15 @@ const book = {
             "snippet": {
               "file": "native/src/compare/measured.rs",
               "line": 90,
-              "code": "    for b in blocks.iter().filter(|b| b.id == s.model.id) {\n        required = required.max(device_budget(b, kv, s.reserve_gpu)?);\n        host = host.max(b.start_ram_available.saturating_sub(b.min_ram_available));\n    }\n    ensure!(\n        required > 0 && free >= required,\n        \"This setup needs about {:.1} GiB of free graphics memory including headroom.\",\n        required as f64 / (1024 * MIB) as f64\n    );\n    // Admission already checks the process working set. Its pages can be\n    // part of the observed growth, so enforce both bounds independently.\n    ensure!(\n        machine\n            .ram_available\n            .is_some_and(|n| n >= host.saturating_add(s.reserve_ram)),"
+              "code": "    for b in blocks.iter().filter(|b| b.id == s.model.id) {\n        required = required.max(device_budget(b, cache, s.reserve_gpu)?);\n        host = host.max(b.start_ram_available.saturating_sub(b.min_ram_available));\n    }\n    ensure!(\n        required > 0 && free >= required,\n        \"This setup needs about {:.1} GiB of free graphics memory including headroom.\",\n        required as f64 / (1024 * MIB) as f64\n    );\n    // Admission already checks the process working set. Its pages can be\n    // part of the observed growth, so enforce both bounds independently.\n    ensure!(\n        machine\n            .ram_available\n            .is_some_and(|n| n >= host.saturating_add(s.reserve_ram)),"
             }
           },
           {
-            "text": "For GPU memory, take the larger of the observed increase and the budget for buffers, cache and workspace. Add the display reserve.",
+            "text": "For GPU memory, take the larger of the observed increase and the budget for buffers, cache and workspace. Add the display reserve. The coding recipe uses Q8_0 for the cache but keeps the larger F16 estimate for the memory check.",
             "snippet": {
               "file": "native/src/compare/measured.rs",
               "line": 122,
-              "code": "    let observed = b\n        .peak_vram_used\n        .zip(b.start_vram_used)\n        .map_or(0, |(peak, start)| peak.saturating_sub(start));\n    let workspace = (weights.ceil() as u64)\n        .saturating_mul(MIB)\n        .saturating_add(kv)\n        .saturating_add(768 * MIB);\n    Ok(observed.max(workspace).saturating_add(reserve))"
+              "code": "    let observed = b\n        .peak_vram_used\n        .zip(b.start_vram_used)\n        .map_or(0, |(peak, start)| peak.saturating_sub(start));\n    let workspace = (weights.ceil() as u64)\n        .saturating_mul(MIB)\n        .saturating_add(cache)\n        .saturating_add(768 * MIB);\n    Ok(observed.max(workspace).saturating_add(reserve))"
             }
           },
           {
@@ -3750,276 +3766,481 @@ const book = {
     "points": [
       {
         "gpuNeeded": 0,
-        "ramNeeded": 6351611104,
+        "ramNeeded": 6404302048,
         "reserveGpu": 0,
         "reserveRam": 2147483648,
         "rate": 9.439146011473987,
         "at": 1797312156933,
-        "build": "b13171-win-cpu"
+        "build": "b13171-win-cpu",
+        "placed": 0,
+        "contextMemory": {
+          "deviceKv": 0,
+          "deviceState": 0,
+          "hostKv": 134217728,
+          "hostState": 52690944
+        }
       },
       {
-        "gpuNeeded": 1773895680,
-        "ramNeeded": 5248804064,
+        "gpuNeeded": 1639677952,
+        "ramNeeded": 5435712736,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 9.774746734003129,
         "at": 1797312749449,
         "build": "b13171-win-cuda",
-        "placed": 834371584
+        "placed": 834371584,
+        "contextMemory": {
+          "deviceKv": 0,
+          "deviceState": 0,
+          "hostKv": 134217728,
+          "hostState": 52690944
+        }
       },
       {
-        "gpuNeeded": 1904871424,
-        "ramNeeded": 5117828320,
+        "gpuNeeded": 1787430912,
+        "ramNeeded": 5287959776,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 965347328
+        "placed": 965347328,
+        "contextMemory": {
+          "deviceKv": 16777216,
+          "deviceState": 0,
+          "hostKv": 117440512,
+          "hostState": 52690944
+        }
       },
       {
-        "gpuNeeded": 2047265536,
-        "ramNeeded": 4975434208,
+        "gpuNeeded": 1932020480,
+        "ramNeeded": 5143370208,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 1107741440
+        "placed": 1107741440,
+        "contextMemory": {
+          "deviceKv": 16777216,
+          "deviceState": 2195456,
+          "hostKv": 117440512,
+          "hostState": 50495488
+        }
       },
       {
-        "gpuNeeded": 2189659648,
-        "ramNeeded": 4833040096,
+        "gpuNeeded": 2076610048,
+        "ramNeeded": 4998780640,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 10.014384441021503,
         "at": 1797312782014,
         "build": "b13171-win-cuda",
-        "placed": 1250135552
+        "placed": 1250135552,
+        "contextMemory": {
+          "deviceKv": 16777216,
+          "deviceState": 4390912,
+          "hostKv": 117440512,
+          "hostState": 48300032
+        }
       },
       {
-        "gpuNeeded": 2332053760,
-        "ramNeeded": 4690645984,
+        "gpuNeeded": 2221199616,
+        "ramNeeded": 4854191072,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 1392529664
+        "placed": 1392529664,
+        "contextMemory": {
+          "deviceKv": 16777216,
+          "deviceState": 6586368,
+          "hostKv": 117440512,
+          "hostState": 46104576
+        }
       },
       {
-        "gpuNeeded": 2464110848,
-        "ramNeeded": 4558588896,
+        "gpuNeeded": 2370033920,
+        "ramNeeded": 4705356768,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 1524586752
+        "placed": 1524586752,
+        "contextMemory": {
+          "deviceKv": 33554432,
+          "deviceState": 6586368,
+          "hostKv": 100663296,
+          "hostState": 46104576
+        }
       },
       {
-        "gpuNeeded": 2593528832,
-        "ramNeeded": 4429170912,
+        "gpuNeeded": 2501647360,
+        "ramNeeded": 4573743328,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 1654004736
+        "placed": 1654004736,
+        "contextMemory": {
+          "deviceKv": 33554432,
+          "deviceState": 8781824,
+          "hostKv": 100663296,
+          "hostState": 43909120
+        }
       },
       {
-        "gpuNeeded": 2722946816,
-        "ramNeeded": 4299752928,
+        "gpuNeeded": 2633260800,
+        "ramNeeded": 4442129888,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 11.773400421320869,
         "at": 1797312203280,
         "build": "b13171-win-cuda",
-        "placed": 1783422720
+        "placed": 1783422720,
+        "contextMemory": {
+          "deviceKv": 33554432,
+          "deviceState": 10977280,
+          "hostKv": 100663296,
+          "hostState": 41713664
+        }
       },
       {
-        "gpuNeeded": 2865340928,
-        "ramNeeded": 4157358816,
+        "gpuNeeded": 2777850368,
+        "ramNeeded": 4297540320,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 1925816832
+        "placed": 1925816832,
+        "contextMemory": {
+          "deviceKv": 33554432,
+          "deviceState": 13172736,
+          "hostKv": 100663296,
+          "hostState": 39518208
+        }
       },
       {
-        "gpuNeeded": 2983340544,
-        "ramNeeded": 4039359200,
+        "gpuNeeded": 2912627200,
+        "ramNeeded": 4162763488,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 2043816448
+        "placed": 2043816448,
+        "contextMemory": {
+          "deviceKv": 50331648,
+          "deviceState": 13172736,
+          "hostKv": 83886080,
+          "hostState": 39518208
+        }
       },
       {
-        "gpuNeeded": 3112758528,
-        "ramNeeded": 3909941216,
+        "gpuNeeded": 3044240640,
+        "ramNeeded": 4031150048,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 2173234432
+        "placed": 2173234432,
+        "contextMemory": {
+          "deviceKv": 50331648,
+          "deviceState": 15368192,
+          "hostKv": 83886080,
+          "hostState": 37322752
+        }
       },
       {
-        "gpuNeeded": 3255152640,
-        "ramNeeded": 3767547104,
+        "gpuNeeded": 3188830208,
+        "ramNeeded": 3886560480,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 13.38921803171326,
         "at": 1797312299856,
         "build": "b13171-win-cuda",
-        "placed": 2315628544
+        "placed": 2315628544,
+        "contextMemory": {
+          "deviceKv": 50331648,
+          "deviceState": 17563648,
+          "hostKv": 83886080,
+          "hostState": 35127296
+        }
       },
       {
-        "gpuNeeded": 3384570624,
-        "ramNeeded": 3638129120,
+        "gpuNeeded": 3320443648,
+        "ramNeeded": 3754947040,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 2445046528
+        "placed": 2445046528,
+        "contextMemory": {
+          "deviceKv": 50331648,
+          "deviceState": 19759104,
+          "hostKv": 83886080,
+          "hostState": 32931840
+        }
       },
       {
-        "gpuNeeded": 3502570240,
-        "ramNeeded": 3520129504,
+        "gpuNeeded": 3455220480,
+        "ramNeeded": 3620170208,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 2563046144
+        "placed": 2563046144,
+        "contextMemory": {
+          "deviceKv": 67108864,
+          "deviceState": 19759104,
+          "hostKv": 67108864,
+          "hostState": 32931840
+        }
       },
       {
-        "gpuNeeded": 3644964352,
-        "ramNeeded": 3377735392,
+        "gpuNeeded": 3599810048,
+        "ramNeeded": 3475580640,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 2705440256
+        "placed": 2705440256,
+        "contextMemory": {
+          "deviceKv": 67108864,
+          "deviceState": 21954560,
+          "hostKv": 67108864,
+          "hostState": 30736384
+        }
       },
       {
-        "gpuNeeded": 3774382336,
-        "ramNeeded": 3248317408,
+        "gpuNeeded": 3731423488,
+        "ramNeeded": 3343967200,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 16.22610865206777,
         "at": 1797312173047,
         "build": "b13171-win-cuda",
-        "placed": 2834858240
+        "placed": 2834858240,
+        "contextMemory": {
+          "deviceKv": 67108864,
+          "deviceState": 24150016,
+          "hostKv": 67108864,
+          "hostState": 28540928
+        }
       },
       {
-        "gpuNeeded": 3903800320,
-        "ramNeeded": 3118899424,
+        "gpuNeeded": 3863036928,
+        "ramNeeded": 3212353760,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 2964276224
+        "placed": 2964276224,
+        "contextMemory": {
+          "deviceKv": 67108864,
+          "deviceState": 26345472,
+          "hostKv": 67108864,
+          "hostState": 26345472
+        }
       },
       {
-        "gpuNeeded": 4035857408,
-        "ramNeeded": 2986842336,
+        "gpuNeeded": 4011871232,
+        "ramNeeded": 3063519456,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 3096333312
+        "placed": 3096333312,
+        "contextMemory": {
+          "deviceKv": 83886080,
+          "deviceState": 26345472,
+          "hostKv": 50331648,
+          "hostState": 26345472
+        }
       },
       {
-        "gpuNeeded": 4165275392,
-        "ramNeeded": 2857424352,
+        "gpuNeeded": 4143484672,
+        "ramNeeded": 2931906016,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 3225751296
+        "placed": 3225751296,
+        "contextMemory": {
+          "deviceKv": 83886080,
+          "deviceState": 28540928,
+          "hostKv": 50331648,
+          "hostState": 24150016
+        }
       },
       {
-        "gpuNeeded": 4294693376,
-        "ramNeeded": 2728006368,
+        "gpuNeeded": 4275098112,
+        "ramNeeded": 2800292576,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 16.924419805569066,
         "at": 1797312267850,
         "build": "b13171-win-cuda",
-        "placed": 3355169280
+        "placed": 3355169280,
+        "contextMemory": {
+          "deviceKv": 83886080,
+          "deviceState": 30736384,
+          "hostKv": 50331648,
+          "hostState": 21954560
+        }
       },
       {
-        "gpuNeeded": 4437087488,
-        "ramNeeded": 2585612256,
+        "gpuNeeded": 4419687680,
+        "ramNeeded": 2655703008,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 3497563392
+        "placed": 3497563392,
+        "contextMemory": {
+          "deviceKv": 83886080,
+          "deviceState": 32931840,
+          "hostKv": 50331648,
+          "hostState": 19759104
+        }
       },
       {
-        "gpuNeeded": 4556168448,
-        "ramNeeded": 2466531296,
+        "gpuNeeded": 4555545856,
+        "ramNeeded": 2519844832,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 3616644352
+        "placed": 3616644352,
+        "contextMemory": {
+          "deviceKv": 100663296,
+          "deviceState": 32931840,
+          "hostKv": 33554432,
+          "hostState": 19759104
+        }
       },
       {
-        "gpuNeeded": 4685586432,
-        "ramNeeded": 2337113312,
+        "gpuNeeded": 4687159296,
+        "ramNeeded": 2388231392,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 3746062336
+        "placed": 3746062336,
+        "contextMemory": {
+          "deviceKv": 100663296,
+          "deviceState": 35127296,
+          "hostKv": 33554432,
+          "hostState": 17563648
+        }
       },
       {
-        "gpuNeeded": 4827980544,
-        "ramNeeded": 2194719200,
+        "gpuNeeded": 4831748864,
+        "ramNeeded": 2243641824,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 24.995335516128097,
         "at": 1797312216625,
         "build": "b13171-win-cuda",
-        "placed": 3888456448
+        "placed": 3888456448,
+        "contextMemory": {
+          "deviceKv": 100663296,
+          "deviceState": 37322752,
+          "hostKv": 33554432,
+          "hostState": 15368192
+        }
       },
       {
-        "gpuNeeded": 4957398528,
-        "ramNeeded": 2065301216,
+        "gpuNeeded": 4963362304,
+        "ramNeeded": 2112028384,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 4017874432
+        "placed": 4017874432,
+        "contextMemory": {
+          "deviceKv": 100663296,
+          "deviceState": 39518208,
+          "hostKv": 33554432,
+          "hostState": 13172736
+        }
       },
       {
-        "gpuNeeded": 5076479488,
-        "ramNeeded": 1946220256,
+        "gpuNeeded": 5099220480,
+        "ramNeeded": 1976170208,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 4136955392
+        "placed": 4136955392,
+        "contextMemory": {
+          "deviceKv": 117440512,
+          "deviceState": 39518208,
+          "hostKv": 16777216,
+          "hostState": 13172736
+        }
       },
       {
-        "gpuNeeded": 5218873600,
-        "ramNeeded": 1803826144,
+        "gpuNeeded": 5243810048,
+        "ramNeeded": 1831580640,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 4279349504
+        "placed": 4279349504,
+        "contextMemory": {
+          "deviceKv": 117440512,
+          "deviceState": 41713664,
+          "hostKv": 16777216,
+          "hostState": 10977280
+        }
       },
       {
-        "gpuNeeded": 5348291584,
-        "ramNeeded": 1674408160,
+        "gpuNeeded": 5375423488,
+        "ramNeeded": 1699967200,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 30.380456611086377,
         "at": 1797312281674,
         "build": "b13171-win-cuda",
-        "placed": 4408767488
+        "placed": 4408767488,
+        "contextMemory": {
+          "deviceKv": 117440512,
+          "deviceState": 43909120,
+          "hostKv": 16777216,
+          "hostState": 8781824
+        }
       },
       {
-        "gpuNeeded": 5477709568,
-        "ramNeeded": 1544990176,
+        "gpuNeeded": 5507036928,
+        "ramNeeded": 1568353760,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 4538185472
+        "placed": 4538185472,
+        "contextMemory": {
+          "deviceKv": 117440512,
+          "deviceState": 46104576,
+          "hostKv": 16777216,
+          "hostState": 6586368
+        }
       },
       {
-        "gpuNeeded": 5609766656,
-        "ramNeeded": 1412933088,
+        "gpuNeeded": 5655871232,
+        "ramNeeded": 1419519456,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
-        "placed": 4670242560
+        "placed": 4670242560,
+        "contextMemory": {
+          "deviceKv": 134217728,
+          "deviceState": 46104576,
+          "hostKv": 0,
+          "hostState": 6586368
+        }
       },
       {
-        "gpuNeeded": 5752160768,
-        "ramNeeded": 1270538976,
+        "gpuNeeded": 5800460800,
+        "ramNeeded": 1274929888,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 42.99137362854979,
         "at": 1797312760934,
         "build": "b13171-win-cuda",
-        "placed": 4812636672
+        "placed": 4812636672,
+        "contextMemory": {
+          "deviceKv": 134217728,
+          "deviceState": 48300032,
+          "hostKv": 0,
+          "hostState": 4390912
+        }
       },
       {
-        "gpuNeeded": 5894554880,
-        "ramNeeded": 1128144864,
+        "gpuNeeded": 5945050368,
+        "ramNeeded": 1130340320,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 46.01934479323726,
         "at": 1797312228076,
         "build": "b13171-win-cuda",
-        "placed": 4955030784
+        "placed": 4955030784,
+        "contextMemory": {
+          "deviceKv": 134217728,
+          "deviceState": 50495488,
+          "hostKv": 0,
+          "hostState": 2195456
+        }
       },
       {
-        "gpuNeeded": 6036948992,
+        "gpuNeeded": 6089639936,
         "ramNeeded": 985750752,
         "reserveGpu": 805306368,
         "reserveRam": 2147483648,
         "rate": 52.37534564635095,
         "at": 1797313389252,
         "build": "b13171-win-cuda",
-        "placed": 5097424896
+        "placed": 5097424896,
+        "contextMemory": {
+          "deviceKv": 134217728,
+          "deviceState": 52690944,
+          "hostKv": 0,
+          "hostState": 0
+        }
       }
     ],
     "context": 4096,
@@ -4268,6 +4489,79 @@ const book = {
     ],
     "gpuFree": 11406811136,
     "ramFree": 17274540032,
+    "loads": [
+      {
+        "at": "2026-12-16T03:55:03Z",
+        "model": "q35-9",
+        "context": 4096,
+        "layers": 16,
+        "hostKv": 64,
+        "deviceKv": 64,
+        "hostState": 27.22,
+        "deviceState": 23.03
+      },
+      {
+        "at": "2026-12-16T03:55:34Z",
+        "model": "q35-9",
+        "context": 32768,
+        "layers": 16,
+        "hostKv": 512,
+        "deviceKv": 512,
+        "hostState": 27.22,
+        "deviceState": 23.03
+      },
+      {
+        "at": "2026-12-16T03:56:05Z",
+        "model": "q35-9",
+        "context": 4096,
+        "layers": 1,
+        "hostKv": 128,
+        "hostState": 50.25
+      },
+      {
+        "at": "2026-12-16T03:56:36Z",
+        "model": "q35-9",
+        "context": 32768,
+        "layers": 1,
+        "hostKv": 1024,
+        "hostState": 50.25
+      },
+      {
+        "at": "2026-12-16T03:57:08Z",
+        "model": "q35-9",
+        "context": 4096,
+        "layers": 2,
+        "hostKv": 112,
+        "deviceKv": 16,
+        "hostState": 50.25
+      },
+      {
+        "at": "2026-12-16T03:57:40Z",
+        "model": "q35-9",
+        "context": 32768,
+        "layers": 2,
+        "hostKv": 896,
+        "deviceKv": 128,
+        "hostState": 50.25
+      },
+      {
+        "at": "2026-12-16T03:58:13Z",
+        "model": "q35-9",
+        "context": 4096,
+        "layers": 33,
+        "deviceKv": 128,
+        "deviceState": 50.25
+      },
+      {
+        "at": "2026-12-16T03:58:45Z",
+        "model": "q35-9",
+        "context": 32768,
+        "layers": 33,
+        "deviceKv": 1024,
+        "deviceState": 50.25
+      }
+    ],
+    "cacheDate": "2026-12-16T03:59:53Z",
     "layoutDate": "2026-12-15T10:32:31.709Z"
   },
   "graph": {
@@ -8167,11 +8461,10 @@ function splitPlot(points) {
 }
 
 function splitExample(n) {
-  const {points, context, gpuFree, ramFree} = book.example
-  const {gpuNeeded, ramNeeded, reserveGpu, reserveRam} = points[n]
+  const {points, context, gpuFree, ramFree, loads} = book.example
+  const {gpuNeeded, ramNeeded, reserveGpu, reserveRam, contextMemory:c} = points[n]
   const rate = rateAt(points,n)
   const model = book.variants[0]
-  const kv = context*model.kvBytes
   const placed = points[n].placed
   const measured = rate?.measured
   const bounds = rate?.basis.map(i=>`${i} ${i === 1 ? 'layer' : 'layers'} (${num(points[i].rate,2)} tokens/s)`).join(' and ')
@@ -8180,14 +8473,18 @@ function splitExample(n) {
     : `Estimated from the time per token at ${bounds}.`
   const seconds = rate ? `About ${Math.round(500/rate.speed)} seconds for 500 tokens after startup.` : ''
   const bytes = n
-    ? `The GPU gets ${size(placed)} of weights, ${num(kv/2**20)} MiB of cache and 768 MiB of working space. The host keeps ${size(model.bytes-placed)} of model data and 384 MiB of working space.`
-    : `The CPU gets ${size(model.bytes)} of weights, ${num(kv/2**20)} MiB of cache and 512 MiB of working space.`
+    ? `The GPU gets ${size(placed)} of weights and 768 MiB of working space. The host keeps ${size(model.bytes-placed)} of model data and 384 MiB of working space.`
+    : `The CPU gets ${size(model.bytes)} of weights and 512 MiB of working space.`
+  const load = loads.find(row=>row.context===context && row.layers===n)
+  const kv = n ? `${num(c.deviceKv/2**20)} MiB on the GPU and ${num(c.hostKv/2**20)} MiB in RAM` : `${num(c.hostKv/2**20)} MiB in RAM`
+  const source = load ? `A separate Ubuntu load on ${date(load.at)} confirmed the reported buffers. Each side is rounded independently.` : 'Try 1, 2, 16 or 33 to compare with a separate loader check.'
   return metric(rate ? num(rate.speed,2)+' tokens/s' : 'Speed unknown', basis) +
     `<p>${seconds}</p>` +
     `<div class="scale"><span>Memory estimate</span><span>Needed / available</span></div>` +
     bar('GPU',size(gpuNeeded)+' / '+size(gpuFree-reserveGpu),gpuNeeded/(gpuFree-reserveGpu)) +
     bar('System',size(ramNeeded)+' / '+size(ramFree-reserveRam),ramNeeded/(ramFree-reserveRam)) +
-    `<p>${bytes} Available space excludes the reserve for other apps.</p>`
+    `<p>Estimated KV cache · ${kv}. Recurrent state adds ${num(c.deviceState/2**20,2)} MiB on the GPU and ${num(c.hostState/2**20,2)} MiB in RAM. ${source}</p>
+      <p>${bytes} Available space excludes the reserve for other apps.</p>`
 }
 
 function replayControls(trace) {
@@ -8603,8 +8900,8 @@ const lessons = [
     source: modelName + ' · '+date(example.at),
     controls: splitPlot(example.points) + slider('layers','Layers on GPU',0,example.points.length-1,example.points.length-1),
     render: ({layers}) => splitExample(layers),
-    takeaway: `Memory uses this file’s tensor sizes, reviewed ${date(example.layoutDate)}. Speed comes from the earlier trials. Between two compatible GPU trials, Gauge estimates the time per token. The CPU uses a separate build.`,
-    refs: '<a href="#machine/0">How the liquid moves</a> · '+link(example.file,'Recorded splits')+'<br>'+setupNote,
+    takeaway: `The first step moves only the output. The cache moves with its layers. Memory uses tensor sizes checked ${date(example.layoutDate)} and a cache layout checked ${date(example.cacheDate)}. Speed comes from earlier Windows trials. Between compatible GPU trials, Gauge estimates the time per token.`,
+    refs: '<a href="#machine/0">How the liquid moves</a> · '+link(example.file,'Recorded splits')+' · '+link('docs/research/cache-loads.json','Loader readings')+'<br>'+setupNote,
   },
   {
     id: 'replay', label: 'Replay', title: 'When did the first token arrive?',

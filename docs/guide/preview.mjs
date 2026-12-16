@@ -393,7 +393,7 @@ async function inspect(width, height, thorough) {
             assert.match(await panel.innerText(),/previousFailure\.at >= r\.at.*computer clock/s)
           }
           if (flow==='edit' && index===2) {
-            assert.match(await panel.innerText(),/device_budget\(b, kv, s\.reserve_gpu\).*host\.saturating_add.*observed\.max\(workspace\)/s)
+            assert.match(await panel.innerText(),/device_budget\(b, cache, s\.reserve_gpu\).*host\.saturating_add.*observed\.max\(workspace\)/s)
           }
           if (flow==='coding' && index===2) assert.match(await panel.innerText(),/Q4_K_M.*Q5_K_M.*Object\.freeze/s)
           if (flow==='edit' && index===count-1) assert.match(await panel.innerText(),/Windows MSVC CLI.*Linux CLI.*"graded":false/s)
@@ -434,6 +434,11 @@ async function inspect(width, height, thorough) {
         await check('estimate',true)
         await slider.fill('16')
         assert.match(await result.innerText(),/16\.23 tokens\/s\s+Measured/)
+        assert.match(await result.innerText(),/64 MiB on the GPU and 64 MiB in RAM.*23\.03 MiB on the GPU and 27\.22 MiB in RAM.*Ubuntu/)
+        await slider.fill('1')
+        assert.match(await result.innerText(),/0 MiB on the GPU and 128 MiB in RAM/)
+        await slider.fill('2')
+        assert.match(await result.innerText(),/16 MiB on the GPU and 112 MiB in RAM/)
         await slider.press('Home')
         assert.match(await result.innerText(),/9\.44 tokens\/s\s+Measured/)
       }
