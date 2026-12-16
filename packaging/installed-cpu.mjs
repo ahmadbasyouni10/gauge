@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 
 // Check the catalog embedded by this build before the GUI can accept a transfer.
-export function installedBuild(host, env, model, shortcut) {
+export function freshDispatch(env) {
   assert.equal(env.RUNNER_ENVIRONMENT, 'github-hosted')
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch')
   assert.equal(env.GITHUB_RUN_ATTEMPT, '1', 'Do not repeat a model download on a rerun')
+}
+
+export function installedBuild(host, env, model, shortcut) {
+  freshDispatch(env)
   assert.notEqual(env.GAUGE_DEFAULT_TEST, 'true', 'The larger Windows trial needs a separate dispatch')
   assert.equal(model?.id, 'q25-05')
+  assert.equal(model.title, 'Qwen2.5 0.5B')
+  assert.equal(model.quant, 'Q4_K_M')
   assert.equal(model.files.length, 1)
   assert.equal(model.files[0].bytes, 397_808_192)
   assert.equal(model.files[0].sha256, '6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653')
@@ -38,7 +44,13 @@ export function checkSavedTrial(db, run) {
   assert.equal(row.identity, run.identity)
   assert.equal(row.recorded_at, run.at)
   const saved = JSON.parse(row.payload)
-  for (const key of ['id', 'identity', 'at', 'build', 'backend', 'layers', 'output', 'checkLevel', 'checks']) {
+  assert(!Object.hasOwn(saved, 'verdict'), 'A saved grade could mask a change in scoring')
+  for (const key of ['id', 'identity', 'at', 'title', 'quant', 'method', 'build', 'backend', 'layers',
+    'prompt', 'output', 'firstMs', 'checkMs', 'checkLevel', 'checks']) {
     assert.deepEqual(saved[key], run[key], 'Saved measurement disagrees with the CLI on ' + key)
+  }
+  for (const key of ['prefill', 'decode']) {
+    const rate = saved[key]
+    assert(rate > 0 && Math.abs(rate-run[key]) <= rate * 4 * Number.EPSILON, 'Unexpected saved ' + key)
   }
 }

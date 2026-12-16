@@ -79,12 +79,7 @@ function Close-GaugeLaunch($Process, [IntPtr]$Handle, [datetime]$Started, [strin
 
 function Test-GaugeFirstOpen {
     $script:stage = 'role'
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
-        $PSVersionTable.PSVersion.Major -ne 5 -or -not [Environment]::Is64BitProcess) {
-        throw 'Run this check with non-admin 64-bit Windows PowerShell 5.1.'
-    }
+    Assert-GaugeRestrictedHost
     $script:stage = 'files'
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Gauge.lnk'
     $app = Join-Path $local 'Programs\Gauge\gauge-desktop.exe'

@@ -10,6 +10,27 @@ if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or
     throw 'The shortcut check requires a disposable GitHub-hosted Windows runner.'
 }
 . "$PSScriptRoot\test-path.ps1"
+. "$PSScriptRoot\restricted-host.ps1"
+
+function Grant-GaugeHostedStep([string]$Mode) {
+    # Only this guarded test host can authorize setup and the selected trial.
+    # No grant is created for an unrequested mode. Never overwrite a grant.
+    if ($Mode -in 'smoke-test', 'smoke-default' -and
+        ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
+        throw 'A model download requires a fresh manual dispatch.'
+    }
+    $request = @{
+        id = [guid]::NewGuid().ToString('N')
+        user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        expires = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 60000
+        mode = $Mode
+        name = $package.Name
+        sha256 = if ($Mode -eq 'install') { $hash } else { $expectedApp }
+    }
+    $ticket = Get-GaugePermissionPath $Mode
+    if ([IO.File]::Exists("$ticket.used")) { throw 'A hosted step was already requested.' }
+    New-Item -ItemType File -Path $ticket -Value ($request | ConvertTo-Json -Compress) | Out-Null
+}
 
 function Get-GaugeFileHash([string]$Path) {
     $file = Get-Item -LiteralPath $Path -Force
@@ -90,10 +111,16 @@ function Invoke-GaugeShortcutCheck([int]$Slot) {
     if (-not $Slot -and (Get-GaugeFileHash $file) -ne $script:installedUninstallerHash) {
         throw 'The installed uninstaller changed unexpectedly.'
     }
-    $process = Invoke-GaugeSystemPath {
-        Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+    if ($Slot -eq 1) {
+        Grant-GaugeHostedStep 'install'
+        $code = Invoke-GaugeRestrictedStep 'install'
+    } else {
+        $process = Invoke-GaugeSystemPath {
+            Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+        }
+        $code = $process.ExitCode
     }
-    if ($process.ExitCode -ne 0) { throw "Shortcut setup failed with exit code $($process.ExitCode)." }
+    if ($code -ne 0) { throw "Shortcut setup failed with exit code $code." }
 
     foreach ($path in $preserved.Keys) {
         if ((Get-GaugeFileHash $path) -ne $preserved[$path]) { throw 'Setup changed an unrelated shortcut.' }
@@ -142,25 +169,11 @@ function Get-GaugeDatabaseHash {
 
 function Test-GaugeNormalShortcut {
     # Restrict the runner's own account. The child checks its effective role.
-    $system = [Environment]::SystemDirectory
-    $hostExe = Join-Path $system 'WindowsPowerShell\v1.0\powershell.exe'
-    $helper = Join-Path $PSScriptRoot 'test-first-open.ps1'
     $id = [guid]::NewGuid().ToString('N')
     $folder = Join-Path $local ("Gauge check " + [char]0x03a9 + " $id")
     if (Test-Path -LiteralPath $folder) { throw 'Expected an unused first-open profile.' }
     $result = Join-Path $folder 'result.txt'
-    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $system 'runas.exe'))
-    $start.UseShellExecute = $false
-    $start.CreateNoWindow = $true
-    $start.ArgumentList.Add('/trustlevel:0x20000')
-    $start.ArgumentList.Add("`"$hostExe`" -NoProfile -NonInteractive -WindowStyle Hidden -File `"$helper`" -CheckId $id")
-    $driver = [Diagnostics.Process]::Start($start)
-    try {
-        if (-not $driver.WaitForExit(15000)) { throw 'Timed out starting restricted Windows PowerShell.' }
-        if ($driver.ExitCode -ne 0) { throw "Restricted Windows PowerShell launcher exited with code $($driver.ExitCode)." }
-    } finally {
-        $driver.Dispose()
-    }
+    Start-GaugeRestrictedHost 'test-first-open.ps1' $id
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while (-not [IO.File]::Exists($result)) {
         if ($timer.ElapsedMilliseconds -ge 90000) {
@@ -262,8 +275,8 @@ function Test-GaugeDefaultProfile {
 $expectedApp = Get-GaugeFileHash (Join-Path $env:GAUGE_BIN 'gauge-desktop.exe')
 $shell = New-Object -ComObject WScript.Shell
 
-# When requested, the only trial is the very first launch through Gauge.lnk.
-# Keep the offline shortcut check in its own fresh profile either way.
+# Rehearse the same restricted launch offline before any optional transfer.
+# Each check has its own profile and permission.
 Invoke-GaugeShortcutCheck 1
 if ((Get-GaugeFileHash $cli) -ne (Get-GaugeFileHash (Join-Path $env:GAUGE_BIN 'gauge.exe'))) {
     throw 'Incorrect installed CLI.'
@@ -271,13 +284,31 @@ if ((Get-GaugeFileHash $cli) -ne (Get-GaugeFileHash (Join-Path $env:GAUGE_BIN 'g
 & "$PSScriptRoot\test-binaries.ps1" -Installer $Installer -Installed $dest
 $smoke = Join-Path $PSScriptRoot '..\smoke.mjs'
 $launcher = Join-Path $PSHOME 'pwsh.exe'
-if ($DownloadTest) {
-    & node $smoke $app --smoke-test $primary $launcher
-    if ($LASTEXITCODE -ne 0) { throw 'Start menu CPU trial failed.' }
+# Exercise the DOS alias when the volume creates one. The profile itself
+# must still have its full Unicode name on both sides of the role change.
+$profileParent = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('Gauge smoke ' + [guid]::NewGuid().ToString('N')))
+$files = New-Object -ComObject Scripting.FileSystemObject
+$oldTemp, $oldTmp = $env:TEMP, $env:TMP
+try {
+    $alias = $files.GetFolder($profileParent.FullName).ShortPath
+    $env:TEMP = $env:TMP = if ($alias) { $alias } else { $profileParent.FullName }
+    Grant-GaugeHostedStep 'smoke'
+    & node $smoke $app --smoke $primary $launcher
+    if ($LASTEXITCODE -ne 0) { throw 'Offline Start menu launch failed.' }
+} finally {
+    $env:TEMP, $env:TMP = $oldTemp, $oldTmp
 }
 Test-GaugeNormalShortcut
-& node $smoke $app --smoke $primary $launcher
-if ($LASTEXITCODE -ne 0) { throw 'Offline Start menu launch failed.' }
+$message = 'Installed with /S and opened Gauge.lnk offline under a restricted Windows PowerShell 5.1 account token.'
+Write-Output $message
+Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $message
+if ($DownloadTest) {
+    $mode = if ($env:GAUGE_DEFAULT_TEST -ceq 'true') { 'smoke-default' } else { 'smoke-test' }
+    Grant-GaugeHostedStep $mode
+    & node $smoke $app --smoke-test $primary $launcher
+    if ($LASTEXITCODE -ne 0) { throw 'Start menu CPU trial failed.' }
+    Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'The installed CPU test opened Gauge.lnk under the same restricted role.'
+}
 $elapsed = Invoke-GaugeSystemPath { Test-GaugeDefaultProfile }
 $savedDatabase = Get-GaugeDatabaseHash
 Invoke-GaugeShortcutCheck 0

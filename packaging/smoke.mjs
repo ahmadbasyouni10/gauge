@@ -1,11 +1,12 @@
 // Run the installed GUI before the installed CLI, using a fresh profile and a narrow search path.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkSavedTrial, installedBuild } from './installed-cpu.mjs'
+import { checkSavedTrial, freshDispatch, installedBuild } from './installed-cpu.mjs'
 
 const [installed, mode = '--smoke', shortcut, launcher] = process.argv.slice(2)
 assert(installed && ['--smoke', '--smoke-explore', '--smoke-test'].includes(mode), 'Expected an installed app path and smoke mode')
@@ -15,11 +16,17 @@ const trial = mode === '--smoke-test'
 const installedTrial = trial && process.env.GAUGE_INSTALLED_CPU_TEST === 'true'
 const automatic = trial && process.env.GAUGE_DEFAULT_TEST === 'true'
 const bundled = trial && windows && process.env.GAUGE_CPU_SHA256
+const hostedTrial = trial && (installedTrial || process.env.GITHUB_ACTIONS === 'true')
+if (hostedTrial) {
+  freshDispatch(process.env)
+  assert(!installedTrial || !automatic, 'Select only one trial size')
+  if (windows) assert(shortcut && bundled, 'Only the installed shortcut may start a hosted trial')
+}
 if (automatic) assert(bundled, 'The first-choice test requires the packaged CPU engine')
 assert(!trial || windows || installedTrial, 'Use the manual installed CPU workflow for this host')
 const catalog = trial && JSON.parse(readFileSync(new URL('../native/data/models.json', import.meta.url), 'utf8'))
 const small = trial && catalog.models.find(m => m.id === 'q25-05')
-const expectedBuild = installedTrial
+const expectedBuild = hostedTrial && !automatic
   ? installedBuild(process.platform + '-' + process.arch, process.env, small, shortcut)
   : bundled && 'b13171-win-static-' + bundled
 if (shortcut !== undefined) {
@@ -31,7 +38,10 @@ if (shortcut !== undefined) {
 }
 const app = resolve(installed)
 const cli = join(dirname(app), windows ? 'gauge.exe' : 'gauge')
-const profile = mkdtempSync(join(tmpdir(), 'Gauge Ω '))
+// Windows can supply TEMP with an 8.3 alias. Issue the same full path the
+// shortcut host and the restricted PowerShell process will each verify.
+const temporary = windows ? realpathSync.native(tmpdir()) : tmpdir()
+const profile = mkdtempSync(join(temporary, 'Gauge Ω '))
 const env = { ...process.env }
 for (const key of Object.keys(env)) {
   if (/^(GAUGE|WEBVIEW2|HF|NODE|CARGO|GITHUB|ACTIONS|RUNNER)_/i.test(key) ||
@@ -97,7 +107,11 @@ if (trial) {
   if (automatic || shortcut || installedTrial) {
     let bytes = 0
     for (const file of model.files) {
-      assert.equal(statSync(join(profile,'models',model.id,file.name)).size,file.bytes)
+      const path = join(profile,'models',model.id,file.name)
+      assert.equal(statSync(path).size,file.bytes)
+      const digest = createHash('sha256')
+      for await (const part of createReadStream(path)) digest.update(part)
+      assert.equal(digest.digest('hex'),file.sha256)
       bytes += file.bytes
     }
     assert(bytes > 0 && bytes <= 6_000_000_000)
@@ -106,6 +120,7 @@ if (trial) {
   }
   assert.match(run.id, /^local-/)
   assert.equal(run.identity, model.files.map(f => f.sha256).join('.'))
+  assert.equal(run.title, model.title)
   assert.equal(run.quant, model.quant)
   assert.equal(run.backend, 'cpu')
   assert.equal(run.layers, 0)
@@ -121,13 +136,14 @@ if (trial) {
     : run.decode >= 15 && run.firstMs != null && run.firstMs <= 2000 ? 'cooking' : 'simmering'
   assert.equal(run.verdict.grade, expected)
   if (passed < 3) assert.equal(run.verdict.reason, 'failed')
-  if (installedTrial) {
+  if (hostedTrial) {
     if (!windows) assert(statSync(join(profile, 'runtimes', expectedBuild, 'llama-server')).isFile())
     const { DatabaseSync } = await import('node:sqlite')
     const db = new DatabaseSync(database, { readOnly: true })
     try { checkSavedTrial(db, run) } finally { db.close() }
-    proof = `q25-05 · ${model.files[0].bytes} bytes · ${expectedBuild} · CPU, 0 GPU layers · ` +
-      `${run.output} tokens · ${passed}/3 Quick checks passed · saved result (${expected})`
+    const route = automatic ? 'Auto' : 'Auto → Explore → Home'
+    proof = `${route} · ${model.id} · ${model.files.reduce((n,f)=>n+f.bytes,0)} bytes verified · ${expectedBuild} · CPU · ` +
+      `${run.output} tokens · ${passed}/3 Quick checks passed · displayed and saved (${expected})`
   }
 } else if (explore) {
   for (const dir of ['models', 'runtimes']) {

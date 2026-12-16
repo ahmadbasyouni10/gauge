@@ -254,3 +254,11 @@ The discovery job can collect evidence with no submissions. It records the verif
 A review can disappear while another precision stays. The [remembered digest](../native/src/catalog.rs) prevents a previously reviewed file returning under an inferred personal ID. Preserve the earlier measurement. A new review of the exact bytes under the original identity can restore access. A profile cannot know an update it has never received.
 
 **Removed** reliance on moving candidate links, duplicate calculations of the cache and the assumption that a matching total alone could clear an inconsistent breakdown. The helper emits evidence on standard output. There is no extra settings screen, daily account, catalog write or one-click acceptance of untrusted files.
+
+## Check first use all the way to the answers
+
+A test that replaces the original recommendation could succeed while Auto breaks. Start every package trial on the real first choice. To bound a three-system download, take the small file through Explore and explicitly request CPU placement for the second quote. Check one exact authorization in Rust. A separate Windows trial accepts the untouched CPU recommendation within a larger limit. Keep both modes out of the ordinary UI.
+
+A visible chat button also exists for a speed-only sample. Read the [decision and each failed check](research/ci.md#a-local-run-without-the-network) on screen. Match the session and saved test, independently hash the file and compare the installed CLI with SQLite. A grade is derived each time. An offline error cannot become an answer failure.
+
+**Removed** the forced first selection, the shortcut from a visible Chat button to a passing install check and automatic re-downloads on hosted retries. Kept one native worker. A restricted Windows role is useful evidence about permissions. The hosted image still contains developer tools.

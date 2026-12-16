@@ -46,11 +46,14 @@ jobs:
       GAUGE_DIST: ${{ github.workspace }}/build/distribution
       GAUGE_INSTALLED_CPU_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_cpu_test }}
     steps:
-      - name: Require a fresh dispatch for the small model on all three systems
-        if: env.GAUGE_INSTALLED_CPU_TEST == 'true' && (github.run_attempt != 1 || inputs.windows_default_test)
+      - name: Require a fresh dispatch for any model transfer
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          (((inputs.installed_cpu_test || inputs.windows_cpu_test || inputs.windows_default_test) && github.run_attempt != 1) ||
+           (inputs.windows_default_test && (inputs.installed_cpu_test || inputs.windows_cpu_test)))
         shell: bash
         run: |
-          echo "::error::Use a new dispatch with the Windows default trial off. Check the remaining model budget first."
+          echo "::error::Check the model budget and start a new dispatch. Select the Windows default trial separately."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -32,6 +32,8 @@ mod activity;
 mod device_tests;
 #[cfg(test)]
 mod publisher_tests;
+#[cfg(test)]
+mod trial_tests;
 pub(crate) use activity::guard_coding;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -128,6 +130,76 @@ impl Offer {
             && self.model_bytes == 0
             && self.runtime_bytes == 0
             && self.local_copy_bytes == 0
+    }
+
+    /// The installed small trial authorizes one fresh file and one host's CPU engine.
+    pub fn small_cpu_trial(&self) -> bool {
+        use std::env::consts::{ARCH, OS};
+        self.small_cpu_trial_on(OS, ARCH, option_env!("GAUGE_CPU_SHA256"))
+    }
+
+    fn small_cpu_trial_on(&self, os: &str, arch: &str, packaged_pin: Option<&str>) -> bool {
+        const MODEL_BYTES: u64 = 397_808_192;
+        const SHA256: &str = "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653";
+        // Archive and extraction costs from the approved b13171 pins. Apple
+        // silicon shares one binary between CPU and Metal placements.
+        let packaged = packaged_pin
+            .filter(|pin| crate::catalog::digest(pin, 64))
+            .map(|pin| format!("b13171-win-static-{pin}"));
+        let (archive, expanded) = match (os, arch, self.runtime.as_str()) {
+            ("linux", "x86_64", "b13171-linux-cpu") => (23_947_989, 61_305_854),
+            ("macos", "aarch64", "b13171-macos-metal-arm64") => (17_281_988, 44_905_494),
+            ("windows", "x86_64", id) if packaged.as_deref() == Some(id) => (0, 0),
+            ("windows", "x86_64", "b13171-win-cpu") if packaged_pin.is_none() => {
+                (25_741_203, 67_541_277)
+            }
+            _ => return false,
+        };
+        // A catalog update cannot increase the trial budget or swap the file.
+        let Ok(catalog) = crate::catalog::Catalog::bundled() else {
+            return false;
+        };
+        let Ok(model) = catalog.get("q25-05") else {
+            return false;
+        };
+        let [file] = model.files.as_slice() else {
+            return false;
+        };
+        let choices = Choices {
+            selected: Some(model.id.clone()),
+            layers: Some(0),
+            level: crate::checks::Level::Quick,
+            context: 4096,
+            ..Choices::default()
+        };
+        self.job == Job::Test
+            && !self.speed_only
+            && self.repeat_of.is_none()
+            && self.choices == choices
+            && self.model == model.id
+            && model.title == "Qwen2.5 0.5B"
+            && model.quant == "Q4_K_M"
+            && self.identity == SHA256
+            && file.sha256 == SHA256
+            && self.sources == [model.url(file)]
+            && self.model_bytes == MODEL_BYTES
+            && file.bytes == MODEL_BYTES
+            && self.local_copy_bytes == 0
+            && self.backend == "cpu"
+            && self.layers == 0
+            && self.gpu.is_none()
+            && self.adapter.is_none()
+            && self.gpu_needed == 0
+            && self.reserve_gpu == 0
+            && self.loading_ram.is_none()
+            // At 4096 tokens this file uses 48 MiB of F16 cache. The worker
+            // rechecks the exact thread count and reserve against the host.
+            && self.ram_needed == MODEL_BYTES + 48 * plan::MIB + plan::PROCESSOR_WORKSPACE
+            && (512 * plan::MIB..=2048 * plan::MIB).contains(&self.reserve_ram)
+            && (1..=12).contains(&self.threads)
+            && !self.alternate_engine
+            && self.runtime_bytes == archive
+            && self.disk_needed == MODEL_BYTES + archive + expanded + 64 * plan::MIB
     }
 
     /// Bound the opt-in installed-app test before the worker sees the quote.
