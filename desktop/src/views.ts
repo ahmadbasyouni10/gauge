@@ -18,7 +18,7 @@ export function header(light: boolean, busy: boolean, coding = false, view = 'ho
   </nav>`
 }
 
-function preferences(h: Home): string {
+function preferences(h: Home, offerAlternatives: boolean): string {
   const c = h.choices
   return `<div class="preferences">
     <h2>What matters most?</h2>
@@ -38,7 +38,7 @@ function preferences(h: Home): string {
       <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Leave room for more apps</span></label>
       <button class="link" data-action="open-apps" aria-haspopup="dialog">Compare open apps ${icon('next')}</button>
     </div>
-    ${c.selected ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
+    ${c.selected && !offerAlternatives ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}
   </div>`
 }
 
@@ -175,9 +175,9 @@ export function recommendation(h: Home, repeat?:string): string {
   const answer = proof?.checkLevel && (chat ? isChat(proof.checkLevel) : proof.checkLevel === level)
     ? `${testName(proof.checkLevel)}${s.failedChecks ? ' failed' : ''}. ${summary(proof)}`
     : s.failedChecks ? 'This setup failed an answer check.' : `No matching answer checks for ${job}.`
-  const missed = otherFailure && otherFailure.checkLevel && otherFailure.id !== proof?.id
+  const chatMiss = otherFailure && otherFailure.checkLevel && otherFailure.id !== proof?.id
     ? ` The ${testName(otherFailure.checkLevel)} failed. ${summary(otherFailure)}` : ''
-  const answerDetail = answer + missed + (s.localCopyBytes && level !== 'tools' ? ` ${fileCost}.` : '')
+  const answerDetail = answer + chatMiss + (s.localCopyBytes && level !== 'tools' ? ` ${fileCost}.` : '')
   const describe = (detail: 'test' | 'answers' | 'reason') => {
     const loads = detail === 'test' || (detail === 'answers' && level !== 'tools')
     return `aria-describedby="offer-file offer-precision offer-${detail}${loads && warning && !exhausted ? ' offer-load' : ''}"`
@@ -191,6 +191,10 @@ export function recommendation(h: Home, repeat?:string): string {
   </div>`
   const repeated = h.projection?.files?.some(f => f.title === s.model.title && f.quant !== s.model.quant) ||
     h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)
+  const missed = proof?.checks.filter(c=>!c.passed).length ?? 0
+  const failedHere = !error && !repair && !exhausted && !repeat && s.failedChecks && missed
+    ? proof : undefined
+  const offerAlternatives = !!failedHere && !!h.choices.selected && !deeper && !download
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
     : modelConflict ? 'Check model files'
     : engineConflict ? 'Check local engine'
@@ -198,14 +202,12 @@ export function recommendation(h: Home, repeat?:string): string {
     : error ? 'Setup unavailable'
     : repair ? 'Review engine repair'
     : exhausted ? `Local ${job}`
-    : repeat ? 'Repeat test' : s.failedChecks ? 'Failed a check'
+    : repeat ? 'Repeat test' : s.failedChecks ? missed > 1 ? `Missed ${missed} checks` : 'Failed a check'
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
     : (h.choices.layers === 0 || s.graphicsIssue) && !next ? `${job} on your processor` : h.choices.selected ? s.model.id.startsWith('hub-') ? 'From Hugging Face' : 'Your selection' : next ? `Next to test for ${job}` :
       !chat && !proof ? `Try for ${job}` : `Recommended for ${job}`
   const scope = !chat && !title.includes(job) ? ` · ${job}` : ''
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
-  const failedHere = !error && !repair && !exhausted && !repeat && s.failedChecks && proof?.checks.some(c=>!c.passed)
-    ? proof : undefined
   const nextReason = local && ruledOut === 1 ? earlierChoice(local,s.model.title)
     : `${earlier} missed a check or wrote too slowly.`
   const measuredChat = chat && tested && proof?.checkLevel && proof.verdict &&
@@ -227,11 +229,16 @@ export function recommendation(h: Home, repeat?:string): string {
     engineConflict ? ['repair-engine','Review repair'] :
     canSwitch ? ['processor','Check processor instead'] :
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
+    offerAlternatives ? ['reset','Check alternatives'] :
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
     ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']
   const retest = deeper && !repeat
     ? `<button class="link" data-action="retest" data-value="${deeper}" aria-describedby="offer-file offer-precision">Review ${tests[deeper].title} retest</button>`
     : ''
+  const chatLink = !tested && canChat && level !== 'tools'
+    ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''
+  const secondary = !error && retest ? retest : exhausted || offerAlternatives ?
+    `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : failedHere && failedHere.checkLevel!==level ? 'Test this model' : 'Test again'}</button>` : chatLink
   return `<section class="hero">
     <article class="decision">
       <p class="kicker">${title}${scope}${!exhausted && (proof || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
@@ -247,7 +254,7 @@ export function recommendation(h: Home, repeat?:string): string {
         <div class="actions${canChat && !tested ? ' has-chat' : ''}">
           <button class="primary" data-action="${main[0]}" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}</button>
           ${canSwitch ? '<button class="link" data-action="refresh">Retry graphics</button>' : ''}
-          ${!error && retest ? retest : exhausted ? `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : 'Test again'}</button>` : !tested && canChat && level !== 'tools' ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''}
+          ${secondary}
           <button class="link" data-action="setup" aria-haspopup="dialog" aria-describedby="offer-file offer-precision">Setup details ${icon('next')}</button>
         </div>
         ${local ? reviewLink(local,s.model.title) : ''}
@@ -263,9 +270,10 @@ export function recommendation(h: Home, repeat?:string): string {
       ${local && !s.last ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
         failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}
       ${local ? existingCopy(local) : ''}
+      ${offerAlternatives ? chatLink : ''}
       ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}
     </div>
-    ${preferences(h)}
+    ${preferences(h,offerAlternatives)}
   </section>`
 }
 
