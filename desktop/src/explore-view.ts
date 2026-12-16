@@ -293,7 +293,10 @@ function empty(data: Index, f: Filters) {
     const c = data.coding
     const compare = button('Compare coding tools','comparison')
     if (f.view==='personal' && (!c.advice.sameDriver || c.advice.pick===null)) return none(...noPick(c),compare)
-    if (f.view==='personal' && c.blocked) return none('Can’t use this pair now',c.blocked,compare)
+    if (f.view==='personal' && c.blocked) {
+      const pick = c.advice.pick===null ? undefined : c.report.study.rows[c.advice.pick]
+      return none(pick ? `${pick.client.title} · ${pick.title} ${pick.quant}` : 'Setup unavailable',c.blocked,compare)
+    }
     if (c.report.study.rows.every(p=>!p.solved)) return none(...noRepairPassed,compare)
     return none('No match for repairs',
       'The exact file from the passing comparison isn’t in this list. Check the recorded file and precision.',compare)

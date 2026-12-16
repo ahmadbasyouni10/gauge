@@ -215,7 +215,7 @@ test('review remains available without local clients, admission or a current win
   await page.keyboard.press('Escape')
   await action('home').click()
   c.clients = true
-  c.blocked = 'Leave at least 128 MiB on the profile drive.'
+  c.blocked = 'Keep at least 128 MiB free on the drive where Gauge saves tests.'
   await check('blocked','attempts',/128 MiB/)
   await action('home').click()
   c.blocked = null

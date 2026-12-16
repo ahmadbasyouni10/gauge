@@ -986,7 +986,7 @@ test('All counts each exact file with a repair study once, even without a writin
 
 for (const [reason,expect] of [
   ['driver',/Driver changed or unknown.*current graphics driver/s],
-  ['blocked',/Can’t use this pair now.*Leave at least 128 MiB/s],
+  ['blocked',/Aider · Qwen4.*Keep at least 128 MiB free.*saves tests/s],
   ['tie',/Two pairs tied.*Total times matched/s],
   ['missed',/No repair passed.*hidden check/s],
 ]) {
@@ -996,7 +996,7 @@ for (const [reason,expect] of [
     const {rows} = c.report.study
     if (reason!=='blocked') c.advice.pick = null
     if (reason==='driver') c.advice.sameDriver = false
-    if (reason==='blocked') c.blocked = 'Leave at least 128 MiB on the profile drive.'
+    if (reason==='blocked') c.blocked = 'Keep at least 128 MiB free on the drive where Gauge saves tests.'
     if (reason==='tie') rows[2] = {...rows[3],client:rows[2].client}
     if (reason==='missed') for (const row of rows) Object.assign(row,{solved:0,reliable:0})
     const {page,button,capture} = await visit(t,index)
