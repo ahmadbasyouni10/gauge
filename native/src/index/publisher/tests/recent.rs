@@ -194,6 +194,64 @@ fn a_damaged_or_resorted_page_cannot_replace_the_last_recent_list() -> Result<()
 }
 
 #[test]
+fn inconsistent_hub_identities_never_replace_either_saved_page() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let row = new_repo();
+    let mut duplicate = row.clone();
+    duplicate["id"] = json!("GROUP/Model");
+    let mut changed = duplicate.clone();
+    changed["sha"] = json!("2".repeat(40));
+    let mut hidden = duplicate.clone();
+    hidden["private"] = json!(true);
+    let mut mistimed = duplicate.clone();
+    mistimed["lastModified"] = json!("2026-12-14T03:21:07Z");
+    let mut mixed = row.clone();
+    mixed["modelId"] = json!("private-value");
+    let mut other = row.clone();
+    other["id"] = json!("group/another");
+    let later = date("2026-12-16T02:00:00Z")?;
+    for q in [Query::Trending, Query::Recent] {
+        let first = json!(trial(&q, &db, json!([row, duplicate]))?);
+        assert_eq!(first["data"]["value"].as_array().unwrap().len(), 1);
+        let update = |page: Value| {
+            check(
+                &db,
+                &q,
+                &AtomicBool::default(),
+                || later,
+                |_| Ok(page.to_string()),
+            )
+        };
+        for bad in [
+            json!([row, other, changed]),
+            json!([changed, other, row]),
+            json!([row, hidden]),
+            json!([hidden, row]),
+            json!([row, mistimed]),
+            json!([mixed, other]),
+        ] {
+            let error = update(bad).unwrap_err().to_string();
+            assert_eq!(
+                error,
+                "Hugging Face returned conflicting details for one repository."
+            );
+            assert_eq!(json!(lookup(dir.path(), &q, None)?), first);
+        }
+        // Duplicates must agree within a page. Another request can see a
+        // different ranking, membership, or a force-updated repository.
+        let mut replaced = row.clone();
+        replaced["sha"] = json!("2".repeat(40));
+        replaced["lastModified"] = json!("2026-12-13T20:00:00Z");
+        let next = json!(update(json!([other, replaced]))?);
+        assert_eq!(next["data"]["value"][0]["repo"], other["id"]);
+        assert_eq!(next["data"]["value"][1]["revision"], replaced["sha"]);
+        assert_eq!(json!(lookup(dir.path(), &q, None)?), next);
+    }
+    Ok(())
+}
+
+#[test]
 fn recent_shares_the_hub_cooldown_without_taking_a_trending_record() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;

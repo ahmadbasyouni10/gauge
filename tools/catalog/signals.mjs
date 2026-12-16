@@ -204,33 +204,54 @@ async function discover({ indexed, publishers }, request, { state, day, issues, 
   const usable = item => available(item) && sha(item.sha) && popularity(item.likes) &&
     count(item.downloads) && validTags(item.tags)
   check(listed.some(usable), 'Missing or invalid discovery results')
+  // Never let response order choose between two revisions. Check identities
+  // before filtering by popularity or selecting the day's candidate sample.
+  const byRepo = Map.groupBy(listed, item => item.id.toLowerCase())
+  const conflicting = new Set()
+  for (const item of rows) {
+    if (!repo(item?.id)) continue
+    const key = item.id.toLowerCase()
+    const first = byRepo.get(key)?.[0]
+    if (first && (item.sha !== first.sha || (item.modelId != null && item.modelId !== item.id) ||
+      available(item) !== available(first) || item.pipeline_tag !== first.pipeline_tag ||
+      !Array.isArray(item.tags) || !item.tags.includes('gguf') || adapter(item.tags) !== adapter(first.tags)))
+      conflicting.add(key)
+  }
   // A reviewer may need a replacement for a conflicting upload queued by an
   // older collector. Show only what this page already tells us. Never probe
   // a pending repository, substitute a new pin or infer an old missing one.
   for (const [id, revision] of Object.entries(state?.pendingRevisions ?? {})) {
-    const matches = listed.filter(item => item.id.toLowerCase() === id.toLowerCase())
-    if (matches.length === 1 && usable(matches[0]) && matches[0].sha !== revision)
+    const key = id.toLowerCase()
+    const matches = byRepo.get(key)
+    if (!conflicting.has(key) && matches?.every(usable) && matches[0].sha !== revision)
       pendingHeads[id] = matches[0].sha
   }
   const known = new Set([...indexed, ...(state?.seen ?? []), ...(state?.pending ?? [])]
     .map(id => id.toLowerCase()))
   const found = []
+  let skippedConflict = false
   // Report missing evidence only when no known field already rules out the row.
   for (const item of listed) {
+    const key = item.id.toLowerCase()
     const [owner, name] = item.id.split('/')
-    if (!publishers.has(owner.toLowerCase()) || known.has(item.id.toLowerCase()) || sidecar(name) ||
+    if (!publishers.has(owner.toLowerCase()) || known.has(key) || sidecar(name) ||
       adapter(item.tags) ||
       !['text-generation', 'image-text-to-text'].includes(item.pipeline_tag) ||
       item.private === true || item.disabled === true || [true, 'auto', 'manual'].includes(item.gated) ||
       (popularity(item.likes) && item.likes < 20) || (count(item.downloads) && item.downloads < 100))
       continue
+    if (conflicting.has(key)) {
+      skippedConflict = true
+      continue
+    }
     if (!usable(item)) {
       issues.push('GGUF discovery ' + item.id + ' — missing or invalid metadata')
       continue
     }
-    known.add(item.id.toLowerCase())
+    known.add(key)
     found.push(item)
   }
+  if (skippedConflict) issues.push('GGUF discovery — conflicting repository details')
   // Usually a successful check removes a candidate from tomorrow's list. A full
   // queue cannot save it, so advance only by the three checks made before stopping.
   const step = state?.pending?.length === candidateHistory ? dailyCandidates : candidateLimit

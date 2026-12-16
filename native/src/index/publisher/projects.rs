@@ -61,6 +61,8 @@ pub(super) fn creation_order(items: &[Project]) -> bool {
 #[derive(Deserialize)]
 struct Hit {
     id: String,
+    #[serde(rename = "modelId")]
+    model_id: Option<String>,
     sha: String,
     private: bool,
     gated: serde_json::Value,
@@ -91,6 +93,7 @@ impl Hit {
 }
 
 pub(super) fn projects(body: &str, until: OffsetDateTime, recent: bool) -> Result<Vec<Project>> {
+    const CONFLICT: &str = "Hugging Face returned conflicting details for one repository.";
     let rows: Vec<serde_json::Value> =
         serde_json::from_str(body).context("Hugging Face returned an unreadable list.")?;
     ensure!(
@@ -99,6 +102,7 @@ pub(super) fn projects(body: &str, until: OffsetDateTime, recent: bool) -> Resul
     );
     let total = rows.len();
     let mut parsed = 0;
+    let mut excluded = HashSet::new();
     let mut results: Vec<Project> = Vec::new();
     for data in rows {
         let Ok(row) = serde_json::from_value::<Hit>(data) else {
@@ -120,23 +124,35 @@ pub(super) fn projects(body: &str, until: OffsetDateTime, recent: bool) -> Resul
         }
         parsed += 1;
         if !supported || super::hub::sidecar_repo(&item.repo) {
+            excluded.insert(item.repo.to_ascii_lowercase());
             continue;
         }
-        if let Some(prior) = results
+        // Compare only claims in this reply. A later page can have a new
+        // order, different repositories or a changed branch tip.
+        let prior = results
             .iter()
-            .find(|p| p.repo.eq_ignore_ascii_case(&item.repo))
-        {
-            ensure!(
-                !recent
-                    || (prior.revision == item.revision
-                        && prior.created == item.created
-                        && prior.updated == item.updated),
-                "Hugging Face returned conflicting details for one repository."
-            );
-        } else {
+            .find(|p| p.repo.eq_ignore_ascii_case(&item.repo));
+        ensure!(
+            row.model_id.is_none_or(|id| id == item.repo)
+                && prior.is_none_or(|p| {
+                    p.revision == item.revision
+                        && p.created == item.created
+                        && p.updated == item.updated
+                }),
+            CONFLICT
+        );
+        if prior.is_none() {
             results.push(item);
         }
     }
+    // A duplicate cannot restore a listing marked private or ineligible
+    // elsewhere on the same page. Unrelated filtered rows stay harmless.
+    ensure!(
+        results
+            .iter()
+            .all(|p| !excluded.contains(&p.repo.to_ascii_lowercase())),
+        CONFLICT
+    );
     ensure!(
         total == 0 || parsed > 0,
         "Couldn’t verify any repositories on this list."

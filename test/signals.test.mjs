@@ -301,13 +301,14 @@ test('the issue keeps the exact checked GGUF revision when the repository moves'
   assert.equal(done.notice.state.pendingRevisions, undefined)
 })
 
-test('only one public, verified search row can flag a different head on a pending pin', async () => {
+test('only an unambiguous public revision can flag a different head on a pending pin', async () => {
   const db = fixture()
   const prior = { schema: 1, last: {}, changes: {}, seen: [other], pending: [other],
     pendingRevisions: { [other]: a } }
   const moved = { ...candidate, sha: b }
   for (const rows of [
-    [candidate], [moved, candidate], [{ ...moved, sha: 'main' }], [{ ...moved, gated: true }],
+    [candidate], [moved, candidate], [candidate, moved], [moved, { ...candidate, id: other.toUpperCase() }],
+    [moved, { ...moved, modelId: 'different/project' }], [{ ...moved, sha: 'main' }], [{ ...moved, gated: true }],
     [{ ...moved, disabled: true }], [{ ...moved, private: true }], [{ ...moved, likes: null }],
   ]) {
     db.candidates = [...rows, { ...candidate, id: weights }]
@@ -318,10 +319,44 @@ test('only one public, verified search row can flag a different head on a pendin
     assert.deepEqual(notice.state.pendingRevisions, prior.pendingRevisions)
     assert.doesNotMatch(notice.body, /Hub also lists/)
   }
-  assert.ok(!db.calls.some(c => c.url.includes('/' + other + '/')))
+  db.candidates = [moved, { ...moved, id: other.toUpperCase() }]
+  const repeat = await collect(data, transport({ send: db.send }), { start: later, state: prior })
+  assert.deepEqual(repeat.pendingHeads, { [other]: b })
+  assert.deepEqual(review(prior, repeat, true).state.pendingRevisions, prior.pendingRevisions)
+  assert.ok(!db.calls.some(c => c.url.toLowerCase().includes('/' + other + '/')))
   const report = { watches: {}, issues: [], indexed: [], candidates: [] }
   for (const pendingHeads of [null, [], { [other]: a }, { [other]: 'main' }, { 'pack/unknown': b }]) {
     assert.throws(() => review(prior, { ...report, pendingHeads }, true))
+  }
+})
+
+test('a conflicting discovery hit cannot choose a revision by order or hide other projects', async () => {
+  const good = 'pack/another-model'
+  const healthy = { ...candidate, id: good }
+  const conflict = { ...candidate, id: other.toUpperCase(), sha: b, description: 'private-value' }
+  for (const disputed of [[candidate, conflict], [conflict, candidate],
+    [candidate, { ...conflict, likes: 0 }], [{ ...conflict, tags: [] }, candidate],
+    [candidate, { ...candidate, private: true }], [candidate, { ...candidate, tags: ['gguf', 'lora'] }],
+    [{ ...candidate, modelId: 'private-value' }]]) {
+    const db = fixture()
+    db.candidates = [{ ...candidate, id: weights }]
+    await db.run()
+    db.calls.length = 0
+    db.candidates = [...disputed, healthy, { ...healthy }]
+    db.sources[good + '/revision/' + a] = { ...metadata(good), siblings: [file(first)] }
+    const mixed = await db.run({ now: () => later })
+    assert.deepEqual(mixed.report.candidateRevisions, { [good]: a })
+    assert.deepEqual(mixed.notice.state.pendingRevisions, { [good]: a })
+    assert.deepEqual(mixed.notice.state.seen, [good])
+    assert.deepEqual(mixed.report.issues, ['GGUF discovery — conflicting repository details'])
+    assert.doesNotMatch(JSON.stringify(db.writes()) + db.log.join(), /private-value/)
+    assert.ok(!db.calls.some(c => c.url.toLowerCase().includes('/' + other + '/')))
+    assert.equal(db.calls.filter(c => c.url.includes('/' + good + '/revision/')).length, 1)
+
+    db.candidates = [healthy, candidate, candidate]
+    const fixed = await db.run({ now: () => later })
+    assert.deepEqual(fixed.report.issues, [])
+    assert.deepEqual(fixed.notice.state.pendingRevisions, { [good]: a, [other]: a })
   }
 })
 
