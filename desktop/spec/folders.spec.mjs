@@ -102,6 +102,99 @@ test('choosing a reviewed file in Explore keeps the regular folder scan', async 
   await picker.release(null)
 })
 
+async function pendingFolderQuote(t) {
+  const data = fixture()
+  data.history = []
+  data.measured = 0
+  const modelBytes = data.setup.model.files[0].bytes
+  Object.assign(data.setup,{installed:false,last:null,modelBytes,diskNeeded:data.setup.diskNeeded + modelBytes})
+  const ui = await open(browser,{data,index:indexFixture()})
+  t.after(ui.close)
+  const {page,action} = ui
+  assert.equal(await action('test').innerText(),'Download & test')
+  await action('setup').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const status = dialog.getByRole('status')
+  const picker = await chooseFolder(page,action('models'),status)
+  await page.evaluate(()=>{
+    const s = window.data.setup
+    s.diskNeeded -= s.modelBytes
+    Object.assign(s,{installed:true,modelBytes:0})
+  })
+  const quote = await holdNextReply(page,'home')
+  await picker.release({added:1})
+  await quote.wait()
+  assert.equal(await status.innerText(),'Checking the setup with this folder…')
+  return {...ui,dialog,status,quote}
+}
+
+test('a folder match waits for the new price before confirming the update or allowing a launch',async t=>{
+  const {page,action,status,quote} = await pendingFolderQuote(t)
+  await quote.release()
+  await status.filter({hasText:'Home has been updated.'}).waitFor()
+  assert(await action('models').evaluate(el=>el===document.activeElement && !el.disabled))
+  await page.keyboard.press('Escape')
+  assert(await action('setup').evaluate(el=>el===document.activeElement))
+  assert.equal(await action('test').innerText(),'Test this model')
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded/)
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('closing Setup details cannot launch the old download or hide a failed folder recheck',async t=>{
+  const {page,action,dialog,quote} = await pendingFolderQuote(t)
+  await page.keyboard.press('Escape')
+  assert(await action('test').isDisabled())
+  assert.equal(await page.locator('main').getAttribute('aria-busy'),'true')
+  await action('test').dispatchEvent('click')
+  await quote.fail('Could not check the new folder.')
+  await page.getByRole('alert').filter({hasText:'Could not check the new folder.'}).waitFor()
+  assert(!await dialog.isVisible())
+  assert.equal(await action('test').count(),0)
+  await action('refresh').press('Enter')
+  await action('test').filter({hasText:'Test this model'}).waitFor()
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('a late folder quote cannot reopen a dismissed sheet or steal keyboard focus',async t=>{
+  const {page,dialog,quote} = await pendingFolderQuote(t)
+  await page.keyboard.press('Escape')
+  const task = page.locator('#task')
+  await task.focus()
+  await quote.release()
+  await page.locator('main:not([aria-busy]) .test-cost').filter({hasText:'Already downloaded'}).waitFor()
+  assert(await task.evaluate(el=>el===document.activeElement))
+  assert(!await dialog.isVisible())
+})
+
+test('navigation away from the new folder wins over a late failure',async t=>{
+  const {page,action,quote} = await pendingFolderQuote(t)
+  await page.keyboard.press('Escape')
+  await action('explore').press('Enter')
+  await page.locator('.catalog-row').first().waitFor()
+  await quote.fail('Late failure')
+  assert(await page.locator('.catalog-row').first().isVisible())
+  assert.equal(await page.locator('dialog[open],.decision,[role="alert"]').count(),0)
+})
+
+test('a cancelled folder scan restores the existing test, chat and X-ray without a new offer',async t=>{
+  const {page,action,close} = await open(browser)
+  t.after(close)
+  await action('setup').press('Enter')
+  const picker = await chooseFolder(page,action('models'),page.getByRole('dialog').getByRole('status'))
+  for (const name of ['test','chat','xray']) {
+    assert(await action(name).isDisabled())
+    await action(name).dispatchEvent('click')
+  }
+  await picker.release(null)
+  await page.locator('dialog [data-action="models"]:enabled:focus').waitFor()
+  for (const name of ['test','chat','xray']) assert(await action(name).isEnabled())
+  await page.keyboard.press('Escape')
+  assert(await action('setup').evaluate(el=>el===document.activeElement))
+  const calls = await page.evaluate(()=>window.commands)
+  assert.equal(calls.filter(c=>c.name==='home').length,1)
+  assert(!calls.some(c=>c.name==='start'))
+})
+
 test('import keeps existing history visible and lists only the accepted reports', async t => {
   const data = fixture()
   const {page,action,capture,close} = await open(browser,{

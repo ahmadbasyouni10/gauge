@@ -174,7 +174,18 @@ function pendingChoice() {
   if (note && updated) note.textContent = 'Checking which files fit with this preference…'
 }
 
-async function refresh(restoreFocus?: string, reviewed?: Selection) {
+type FolderUpdate = {button: HTMLButtonElement, feedback: string}
+let folderTurn = -1
+
+function pauseOffer() {
+  root.setAttribute('aria-busy', 'true')
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')]
+    .filter(el=>!el.disabled)
+  for (const button of buttons) button.disabled = true
+  return buttons
+}
+
+async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: FolderUpdate) {
   const turn = ++epoch
   // A retry or an overlapping preference change still means this exact file.
   selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
@@ -185,13 +196,15 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
       ? '<p class="focus" role="status">Checking the saved copy…</p>'
       : '<p class="waiting" role="status">Checking this setup…</p>')
   }
-  root.setAttribute('aria-busy', 'true')
+  pauseOffer()
   if (view === 'home') pendingChoice()
-  if (sheet.open) sheet.close()
-  for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')) el.disabled = true
+  if (folder) folderTurn = turn
+  else if (sheet.open) sheet.close()
   try {
     const h = await api.home(choices)
     if (epoch !== turn) return
+    const reopen = folder && sheet.open && sheet.contains(folder.button)
+    if (reopen) sheet.close()
     if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
     if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
       selectedFile = undefined
@@ -235,8 +248,16 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
       restoreOfferFocus(focus,restoreFocus)
     }
     if (restoreFocus || reviewed) announceOffer(h)
+    if (folder && reopen) {
+      showDetails(h)
+      sheet.querySelector<HTMLElement>('.folder-status')!.textContent = folder.feedback
+      sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+    }
   } catch (e) {
-    if (turn === epoch) fail(e, true)
+    if (turn === epoch) {
+      if (folder && sheet.open && sheet.contains(folder.button)) sheet.close()
+      fail(e, true)
+    }
     if (turn === 1 && window.__TAURI__) void api.rendered(false, false, 'profile')
   }
 }
@@ -918,18 +939,34 @@ function reportSummary(added: number, duplicates: number, skipped: number) {
 }
 
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
+  if (!sheet.open || !sheet.contains(button) || button.disabled) return
   const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
+  // The native picker can finish scanning after Setup details is dismissed.
+  // Keep the old price withdrawn until cancellation or a fresh quote.
+  const paused = source === 'models' ? pauseOffer() : undefined
+  if (paused) {
+    folderTurn = turn
+    const xray = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
+    if (xray) { xray.disabled = true; paused.push(xray) }
+  }
   button.disabled = true
   status.textContent = 'Choose a folder…'
   try {
     const response = await api.folder(source, home)
     if (!response) { status.textContent = ''; return }
     const {added, duplicates, skipped} = response
-    const feedback = source === 'results'
-      ? reportSummary(added,duplicates,skipped)
-      : added ? `Found ${added} matching file set${added === 1 ? '' : 's'}. Home has been updated.`
-        : 'No complete file matches. Choose the folder that contains the GGUF files.'
+    if (source === 'models') {
+      if (turn !== epoch || view !== 'home') return
+      if (!added) {
+        status.textContent = 'No complete file matches. Choose the folder that contains the GGUF files.'
+        return
+      }
+      const found = `Found ${added} matching file set${added === 1 ? '' : 's'}.`
+      status.textContent = 'Checking the setup with this folder…'
+      return await refresh('[data-action="setup"]', undefined, {button,feedback:found + ' Home has been updated.'})
+    }
+    const feedback = reportSummary(added,duplicates,skipped)
     status.textContent = feedback
     if (added > 0 && home && turn === epoch) {
       const read = ++folderRead
@@ -948,9 +985,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
         explorer?.historyChanged(home.history,button)
       }
       if (sheet.open && sheet.contains(button)) {
-        if (source === 'results') {
-          if (!await saved.open()) return
-        } else showDetails(home)
+        if (!await saved.open()) return
         sheet.querySelector<HTMLElement>('.folder-status')!.textContent = feedback
         sheet.querySelector<HTMLElement>(`[data-action="${source}"]`)?.focus()
       }
@@ -959,6 +994,12 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     status.textContent = String(e)
   } finally {
     button.disabled = false
+    if (paused && turn === epoch) {
+      root.removeAttribute('aria-busy')
+      for (const el of paused) el.disabled = false
+      if (sheet.open && sheet.contains(button)) button.focus()
+      else if (document.activeElement === document.body) restoreOfferFocus('[data-action="setup"]','')
+    }
   }
 }
 
@@ -1009,7 +1050,7 @@ document.addEventListener('click', async event => {
     case 'harnesses': {
       const tools = action === 'harnesses'
       const files = action === 'files'
-      if (!home || root.hasAttribute('aria-busy')) return
+      if (!home || (root.hasAttribute('aria-busy') && !(action === 'explore' && folderTurn === epoch))) return
       if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
       ++epoch
       show('explore','')
