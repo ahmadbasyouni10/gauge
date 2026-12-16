@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-a3r7mbQCoT2sqam/gHLWkmMIDhcAbUr+n//Zr9lEyis='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JRj36caFObEeaaMtAyrQZ/atMinw1PgSlzg/xe+cEuU='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -1858,7 +1858,7 @@ const book = {
         "code": "export function summary(r: Run): string {\n  const v = r.verdict\n  if (v?.reason === 'incomplete') return 'The record is incomplete. Run a fresh test for a verdict.'\n  if (!v || !v.expected) return 'Answer quality wasn’t tested.'\n  const count = totals(r)\n  const missed = missedNames(r)\n  if (missed) return `${count}. Missed ${missed}.`"
       },
       "why": "A named failure gives you a reason to choose another setup. A writing rate alone cannot answer this question.",
-      "note": "Separate recording · 2026-12-15 UTC. Qwen3.5 9B Q4_K_M on an RTX 3060 wrote 52.4 tokens/s, about 10 seconds for 500 tokens after startup. This older test measured speed only. It has no verdict.",
+      "note": "One pass, two misses and three skips. The example ends here. To see actual model results, open the measured Deep trials below.",
       "deeper": {
         "label": "Check the example against the desktop test",
         "sections": [
@@ -1868,14 +1868,6 @@ const book = {
               "file": "desktop/spec/checks.spec.mjs",
               "line": 46,
               "code": "  await page.evaluate(run=>{window.stage={stage:'complete',run}},checked('cooked','deep'))\n  await page.getByRole('heading',{name:'Cooked'}).waitFor()\n  await page.getByText(/3 more checks were skipped/).waitFor()\n  assert.match(await page.locator('.reason').innerText(),/1 passed, 2 failed, 3 skipped.*Follow instructions.*Extract JSON/)\n  assert.deepEqual(await page.locator('.checks b').allInnerTexts(),['Passed','Failed','Failed'])\n  assert.equal(await page.locator('.checks img').count(),0)\n  assert.equal(await page.locator('.checks details[open]').count(),2)\n  assert.equal(await page.locator('main .primary').getAttribute('data-action'),'reset')"
-            }
-          },
-          {
-            "text": "For the separate recording, the desktop divides the reply length by the measured rate. This assumes a steady pace.",
-            "snippet": {
-              "file": "desktop/src/format.ts",
-              "line": 83,
-              "code": "export function writing(run: Run): string {\n  const s = 500 / run.decode\n  if (s \u003c 1) return 'under a second'\n  if (s \u003c 1.5) return '1 second'"
             }
           }
         ]
@@ -2157,7 +2149,7 @@ const book = {
         "code": "        let mut wrong: Value = serde_json::from_str(json).unwrap();\n        wrong[\"meta\"][\"sha256\"] = Value::String(\"f\".repeat(64));\n        assert!(legacy(wrong, &cat).is_err());"
       },
       "edit": "Insert these lines immediately before the existing assignment to the wrong hash. The original report has one part.",
-      "patch": "        let mut extra = wrong.clone();\n        extra[\"meta\"][\"shardSha256\"] = serde_json::json!([\n            wrong[\"meta\"][\"sha256\"], \"0\".repeat(64)\n        ]);\n        assert!(legacy(extra, &cat).is_err());",
+      "patch": "        let mut extra = wrong.clone();\n        extra[\"meta\"][\"shardSha256\"] = serde_json::json!([wrong[\"meta\"][\"sha256\"], \"0\".repeat(64)]);\n        assert!(legacy(extra, &cat).is_err());",
       "check": "cargo test --manifest-path native/Cargo.toml archive_import",
       "expect": "The extra part changes the identity. No incomplete match should enter the database."
     },
@@ -9086,6 +9078,7 @@ const date = t => new Date(t).toLocaleDateString('en-GB', { timeZone:'UTC', day:
 const size = n => num(n/2**30, 2) + ' GiB'
 const { variants, study, timing, example, graph } = book
 const modelName = variants[0].title + ' · ' + variants[0].quant
+const replayRate = example.points.at(-1).rate
 const setupNote = [example.gpu, num(example.context)+' tokens of context', example.cache.toUpperCase()+' cache',
   example.threads+' threads', example.apps.join(', ')+' open'].map(esc).join(' · ')
 const catalog = link(book.catalogFile, 'File catalog') + ' · ' + date(book.asOf)
@@ -9203,7 +9196,7 @@ const lessons = [
   },
   {
     id: 'replay', label: 'Replay', title: 'When did the first token arrive?',
-    intro: 'Scrub one recorded test, from the start of loading to the last sample before release. The instrument holds each reading until the next sample arrives.',
+    intro: `This recording measured speed only. At ${num(replayRate,1)} tokens/s, 500 tokens would take about ${Math.round(500/replayRate)} seconds after startup. No answers were checked. Move the playhead to see the last sensor reading at that instant.`,
     source: modelName + ' · '+date(example.trace.startedAt),
     controls: replayControls(example.trace),
     render: ({clock}) => replayExample(clock),
@@ -9364,11 +9357,11 @@ function setTheme(light) {
 setTheme(false)
 theme.addEventListener('click', () => setTheme(!document.documentElement.classList.contains('light')))
 
-function snippet({ file, line, code }) {
+function snippet({ file, line, code }, exact = false) {
   const last = line + code.split('\n').length - 1
   const lines = last > line ? `L${line}–${last}` : `L${line}`
-  // Keep the exact source in the book, trimming common indentation for display.
-  const indent = Math.min(...code.split('\n').filter(s => s.trim()).map(s => s.match(/^ */)[0].length))
+  // Keep the original indentation beside a proposed edit so the source is copyable.
+  const indent = exact ? 0 : Math.min(...code.split('\n').filter(s => s.trim()).map(s => s.match(/^ */)[0].length))
   const text = code.split('\n').map(s=>s.slice(indent)).join('\n')
   return `<figure class="inspect">
     <figcaption class="source">${link(file + '#L' + line, file)}<span>${lines}</span></figcaption>
@@ -9477,7 +9470,7 @@ function review(index) {
       <article class="lesson" id="reading" tabindex="-1" aria-labelledby="detail">
         <div class="kicker">Edit ${step(index)} · ${esc(page.label)}</div>
         <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.what)}</p>
-        ${snippet(page.snippet)}
+        ${snippet(page.snippet,true)}
         <p>${esc(page.edit)}</p>
         <pre class="inspect">${esc(page.patch)}</pre>
         <h3>Check the change</h3>

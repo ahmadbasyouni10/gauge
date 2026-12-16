@@ -6,7 +6,7 @@ import { ticketPath } from './ticket.mjs'
 import { openChatPath } from './open-chat.mjs'
 
 // Name one unambiguous source line and either the last marker or the number of lines.
-export function manual(excerpt, example) {
+export function manual(excerpt) {
   const app = 'desktop/src/app.ts'
   const bridge = 'desktop/src/bridge.ts'
   const plan = 'native/src/plan.rs'
@@ -215,8 +215,6 @@ export function manual(excerpt, example) {
   ]
 
   const [hardware, , , screen, command, , runtime, archive, decision] = system
-  const measured = example.points.at(-1).rate
-  const stamp = new Date(example.trace.startedAt).toISOString().slice(0,10)
   const test = [
     {...screen,
       what: 'Select Chat, choose Deep and click “Test this model” on the installed file. The button carries data-action="test". The click handler in app.ts passes that value to start. A previous failure can change the label to “Test again”.',
@@ -492,10 +490,9 @@ export function manual(excerpt, example) {
       what: 'This synthetic Deep result opens the two misses, “Follow instructions” and “Extract JSON”, and offers “Check alternatives”.',
       snippet: excerpt(results, 'export function summary(r:', 'return `${count}. Missed'),
       why: 'A named failure gives you a reason to choose another setup. A writing rate alone cannot answer this question.',
-      note: `Separate recording · ${stamp} UTC. Qwen3.5 9B Q4_K_M on an RTX 3060 wrote ${measured.toFixed(1)} tokens/s, about ${Math.round(500/measured)} seconds for 500 tokens after startup. This older test measured speed only. It has no verdict.`,
+      note: 'One pass, two misses and three skips. The example ends here. To see actual model results, open the measured Deep trials below.',
       deeper: {label: 'Check the example against the desktop test', sections: [
         {text: 'The browser test supplies the Deep result. Its assertions cover both failed names, three skips and the action.', snippet: excerpt('desktop/spec/checks.spec.mjs', "checked('cooked','deep'))", 'getAttribute(\'data-action\')')},
-        {text: 'For the separate recording, the desktop divides the reply length by the measured rate. This assumes a steady pace.', snippet: excerpt('desktop/src/format.ts', 'export function writing(', 4)}
       ]},
       link: ['#concepts/trials', 'Inspect Deep trials on Windows and Linux']
     }
@@ -635,7 +632,7 @@ export function manual(excerpt, example) {
       what: 'An earlier report may have a correct first file but a different set of parts. Check that import matches the entire ordered set.',
       snippet: excerpt(history, 'let mut wrong: Value', 3),
       edit: 'Insert these lines immediately before the existing assignment to the wrong hash. The original report has one part.',
-      patch: '        let mut extra = wrong.clone();\n        extra["meta"]["shardSha256"] = serde_json::json!([\n            wrong["meta"]["sha256"], "0".repeat(64)\n        ]);\n        assert!(legacy(extra, &cat).is_err());',
+      patch: '        let mut extra = wrong.clone();\n        extra["meta"]["shardSha256"] = serde_json::json!([wrong["meta"]["sha256"], "0".repeat(64)]);\n        assert!(legacy(extra, &cat).is_err());',
       check: 'cargo test --manifest-path native/Cargo.toml archive_import',
       expect: 'The extra part changes the identity. No incomplete match should enter the database.'
     },

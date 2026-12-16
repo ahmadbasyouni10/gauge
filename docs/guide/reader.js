@@ -11,11 +11,11 @@ function setTheme(light) {
 setTheme(false)
 theme.addEventListener('click', () => setTheme(!document.documentElement.classList.contains('light')))
 
-function snippet({ file, line, code }) {
+function snippet({ file, line, code }, exact = false) {
   const last = line + code.split('\n').length - 1
   const lines = last > line ? `L${line}–${last}` : `L${line}`
-  // Keep the exact source in the book, trimming common indentation for display.
-  const indent = Math.min(...code.split('\n').filter(s => s.trim()).map(s => s.match(/^ */)[0].length))
+  // Keep the original indentation beside a proposed edit so the source is copyable.
+  const indent = exact ? 0 : Math.min(...code.split('\n').filter(s => s.trim()).map(s => s.match(/^ */)[0].length))
   const text = code.split('\n').map(s=>s.slice(indent)).join('\n')
   return `<figure class="inspect">
     <figcaption class="source">${link(file + '#L' + line, file)}<span>${lines}</span></figcaption>
@@ -124,7 +124,7 @@ function review(index) {
       <article class="lesson" id="reading" tabindex="-1" aria-labelledby="detail">
         <div class="kicker">Edit ${step(index)} · ${esc(page.label)}</div>
         <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.what)}</p>
-        ${snippet(page.snippet)}
+        ${snippet(page.snippet,true)}
         <p>${esc(page.edit)}</p>
         <pre class="inspect">${esc(page.patch)}</pre>
         <h3>Check the change</h3>

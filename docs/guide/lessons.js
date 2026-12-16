@@ -6,6 +6,7 @@ const date = t => new Date(t).toLocaleDateString('en-GB', { timeZone:'UTC', day:
 const size = n => num(n/2**30, 2) + ' GiB'
 const { variants, study, timing, example, graph } = book
 const modelName = variants[0].title + ' · ' + variants[0].quant
+const replayRate = example.points.at(-1).rate
 const setupNote = [example.gpu, num(example.context)+' tokens of context', example.cache.toUpperCase()+' cache',
   example.threads+' threads', example.apps.join(', ')+' open'].map(esc).join(' · ')
 const catalog = link(book.catalogFile, 'File catalog') + ' · ' + date(book.asOf)
@@ -123,7 +124,7 @@ const lessons = [
   },
   {
     id: 'replay', label: 'Replay', title: 'When did the first token arrive?',
-    intro: 'Scrub one recorded test, from the start of loading to the last sample before release. The instrument holds each reading until the next sample arrives.',
+    intro: `This recording measured speed only. At ${num(replayRate,1)} tokens/s, 500 tokens would take about ${Math.round(500/replayRate)} seconds after startup. No answers were checked. Move the playhead to see the last sensor reading at that instant.`,
     source: modelName + ' · '+date(example.trace.startedAt),
     controls: replayControls(example.trace),
     render: ({clock}) => replayExample(clock),

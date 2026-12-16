@@ -18,7 +18,7 @@ const browser = await chromium.launch({
 })
 const failures = []
 
-async function checkSources(panel) {
+async function checkSources(panel, exact = false) {
   const samples = await panel.locator('figure.inspect').evaluateAll(figures => figures.map(figure=>{
     const link = figure.querySelector('a')
     return [link.getAttribute('href'), link.textContent, figure.querySelector('pre').textContent]
@@ -28,7 +28,7 @@ async function checkSources(panel) {
     const first = Number(href.split('#L')[1])-1
     assert(first >= 0 && href === file+'#L'+(first+1))
     const source = read(file).split('\n').slice(first, first+text.split('\n').length)
-    const indent = Math.min(...source.filter(s=>s.trim()).map(s=>s.match(/^ */)[0].length))
+    const indent = exact ? 0 : Math.min(...source.filter(s=>s.trim()).map(s=>s.match(/^ */)[0].length))
     assert.equal(text,source.map(line=>line.slice(indent)).join('\n'),href)
   }
 }
@@ -354,7 +354,11 @@ async function inspect(width, height, thorough) {
         await checkSources(panel)
         if (flow==='sensor' && index===5) assert.match(await panel.innerText(),/home === snapshot/)
         if (flow==='test' && index===2) assert.match(await panel.innerText(),/\.start\(app\.profile/)
-        if (flow==='test' && index===count-1) assert.match(await panel.innerText(),/52\.4 tokens\/s.*10 seconds/)
+        if (flow==='test' && index===count-1) {
+          const end = await panel.innerText()
+          assert.match(end,/synthetic Deep.*One pass, two misses and three skips/s)
+          assert.doesNotMatch(end,/tokens\/s/)
+        }
         if (flow==='test' && index===5) assert.match(await panel.innerText(),/Interruption::Game/)
         if (flow==='test' && index===6) assert.match(await panel.innerText(),/digest == part.sha256/)
         if (flow==='test' && index===7) assert.match(await panel.innerText(),/Sha256::new/)
@@ -445,6 +449,7 @@ async function inspect(width, height, thorough) {
         assert.match(await result.innerText(),/9\.44 tokens\/s\s+Measured/)
       }
       if (id === 'replay') {
+        assert.match(await page.locator('article').innerText(),/speed only.*52\.4 tokens\/s.*10 seconds.*No answers were checked/s)
         await page.getByRole('button',{name:'Start',exact:true}).click()
         assert.match(await result.innerText(),/Loading.*No report yet/s)
         await page.getByRole('button',{name:'Prompt',exact:true}).click()
@@ -514,7 +519,7 @@ async function inspect(width, height, thorough) {
     await visit('review')
     for(let i=0;i<5;i++) {
       await visit('review/'+i)
-      await checkSources(page.locator('article'))
+      await checkSources(page.locator('article'),true)
         if (i===4) {
           const commands = await page.locator('pre.command').innerText()
           assert.match(commands, /pnpm --dir desktop run check\npnpm --dir desktop run build\n/)

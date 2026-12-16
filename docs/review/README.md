@@ -32,3 +32,11 @@ node desktop/spec/profiles.mjs ../profiles.json ../profiles
 ```
 
 Review the inputs before distributing a gallery. Only declared direct-child PNGs are read. Keep input folders still during the build. Paths with links, hard-linked images, metadata-bearing PNGs and partial or corrupt files fail validation. Limits are 512 images, 4 MiB each, 128 MiB total, 8 million pixels per image and 8,192 pixels per side. The check compares image bytes, timestamps, descriptions and routes, then tests keyboard use, a 320 px viewport, forced colors, a broken link and a missing image.
+
+## A reader tried the guide
+
+On 16 December 2026 a fresh reviewer opened [Inside Gauge](../../Inside-Will-It-Cook.html) from a local file in Edge with external requests blocked. The reviewer had the product rules, no project code or prior discussion. They followed the 23 steps from a test to a verdict, the eight steps from sensor to display and the source checks. They distinguished the locked worker from the window, writing time from grading time, and the last observed temperature from an interpolation.
+
+Using only [First edits → File identity](../../Inside-Will-It-Cook.html#review/2), the reviewer applied an extra-shard check at the correct line of `native/src/history.rs` in an isolated checkout. I checked the diff independently. The only change added a second hash to a one-part import and asserted that the importer rejected it. `cargo test --manifest-path native/Cargo.toml archive_import` exercised that test successfully. I left the exercise out of the main checkout so a new reader can still make it.
+
+Two points of friction changed the guide. The indentation of code next to an edit is now exact. I tried the formatted insertion a second time, including `cargo fmt --manifest-path native/Cargo.toml --all -- --check`. The preview checks those original lines against the files, including leading spaces. The walkthrough’s synthetic failure used to share a page with a real writing rate. The reading now appears only with [the actual replay](../../Inside-Will-It-Cook.html#concepts/replay). The final test step ends with the synthetic outcome.
