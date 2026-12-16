@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { activityLimit, review, sample, wire } from './history.mjs'
-import { check, IssueUnavailable, Problem, transport } from './network.mjs'
+import { check, github, IssueUnavailable, Problem, transport } from './network.mjs'
 import { authorize, findIssue, publish, publishCounts, readBranch } from './publish.mjs'
 import { collect } from './signals.mjs'
 import { reconcile } from './delivery.mjs'
@@ -23,8 +23,19 @@ export async function refresh(data, {
   const session = { send, pause, token, limited: new Set(), quota: {} }
   const { own } = transport({ ...session, publish: write, deadline: 10 * 60_000 })
   const previous = await readBranch(own)
+  let issue, failure, saved
+  try {
+    issue = await findIssue(own, previous)
+    saved = reconcile(previous, issue)
+  } catch (error) {
+    if (!(error instanceof IssueUnavailable) || !write || !previous.parent) throw error
+    failure = error
+  }
   const start = now()
-  const report = await collect(data, transport({ ...session, reserve: 25 }), { state: previous.state, start })
+  // Recover before scanning. This keeps the last confirmed release date and
+  // leaves the daily discovery allowance for repositories nobody has seen.
+  const state = saved?.state ?? previous.state
+  const report = await collect(data, transport({ ...session, reserve: 25 }), { state, start })
   const asOf = now()
   const { stats, likes, stars, candidates, issues } = report
   if (env.GAUGE_PROVIDER_CHECK === 'failure') issues.push('Public dashboard provider check failed')
@@ -42,10 +53,10 @@ export async function refresh(data, {
   log('History ' + (activity?.days.length ?? 0) + ' UTC days, ' + bytes + ' bytes')
   for (const id of candidates) log('Candidate ' + id + ' at ' + report.candidateRevisions[id])
   for (const reason of issues) log('Check failed — ' + reason)
+  check(!session.limited.has(new URL(github).host), 'Rate limited')
   try {
-    const issue = await findIssue(own, previous.state)
-    const { open, pins } = reconcile(previous, issue)
-    const notice = review(previous.state, report, open, pins)
+    if (failure) throw failure
+    const notice = review(state, report, saved.open)
     for (const change of notice.changed) log('Review — ' + change)
     if (write) {
       const commit = await publish(own, previous, issue, activity, notice, env.GITHUB_SHA, session.quota)

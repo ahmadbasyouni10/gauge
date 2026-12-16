@@ -105,7 +105,7 @@ export function candidateLine(id, revision, head) {
   return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')' + hint
 }
 
-export function review(previous, report, open, deliveredPins = new Map()) {
+export function review(previous, report, open) {
   if (previous) validateState(previous)
   const last = {}
   const releaseDates = {}
@@ -145,16 +145,6 @@ export function review(previous, report, open, deliveredPins = new Map()) {
   for (const id of pending.values()) {
     const revision = previous.pendingRevisions?.[id]
     if (revision) revisions[id] = revision
-  }
-  // Retire indexed files before admitting a recovered pin, then consider
-  // fresh candidates. A changed Trending page cannot replace a delivered pin.
-  for (const [id, revision] of deliveredPins) {
-    const key = id.toLowerCase()
-    if (indexed.has(key)) continue
-    check(open && !pending.has(key) && pending.size < candidateHistory, 'Conflicting delivered review')
-    pending.set(key, id)
-    seen.set(key, id)
-    revisions[id] = revision
   }
   check(Array.isArray(report.candidates) && report.candidates.length <= dailyCandidates &&
     report.candidates.every(repo) && keyed(report.candidates).size === report.candidates.length &&

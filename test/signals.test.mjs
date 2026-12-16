@@ -412,6 +412,10 @@ test('a full queue of the longest names keeps every link and leaves overflow eli
     issues: Array(500).fill('Check ' + ids[0]) }
   const full = review(prior, report, true)
   assert.deepEqual(full.state, prior)
+  const previous = { state: prior, files: { 'state.json': { sha: a } } }
+  const body = message(previous, null, full)
+  assert.ok(body.length <= 65_536)
+  assert.deepEqual(reconcile(previous, { state: 'open', body }).state, prior)
   assert.match(full.body, /full list in the workflow log/)
   assert.match(full.body, /queue full/)
   assert.equal(full.body.match(/files not checked/g)?.length, 50)
@@ -1404,7 +1408,8 @@ test('only complete, unique pins in the pending section can be restored', () => 
     candidateRevisions: { [candidateId]: a } }, false)
   const body = message(previous, null, notice)
   const unchanged = { state: 'open', body }
-  assert.deepEqual(reconcile(previous, unchanged).pins, new Map([[candidateId, a]]))
+  assert.deepEqual(reconcile(previous, unchanged).state, notice.state)
+  assert.deepEqual(reconcile(previous, unchanged).state.pendingRevisions, { [candidateId]: a })
   assert.throws(() => reconcile(previous, { ...unchanged, body: body + 'x' }), /Unconfirmed/)
   for (const appended of [' Â· Hub also lists unverified', '\n' + body.split('\n').at(-1), '\n- other']) {
     const bad = message(previous, null, { ...notice, body: notice.body + appended })
@@ -1427,6 +1432,138 @@ test('a missing activity branch cannot reset or close a known issue', async () =
   db.override = undefined
   const recovered = await db.run({ now: third })
   assert.deepEqual(recovered.notice.state.pendingRevisions, { [candidateId]: a })
+})
+
+const lostWrite = db => (url, opts) => url === own + 'git/blobs' ? response(503) : db.send(url, opts)
+
+test('a delivered CLI change survives the previous release or an unavailable source on retry', async () => {
+  const old = cliRelease(17, 'v1.0.0', '07')
+  const current = cliRelease(18, 'v1.0.1', '08')
+  for (const delayed of [[old], response(503)]) {
+    const db = fixture()
+    await db.run({}, cliSource(db, [old]))
+    const parent = db.head
+    const run = db.run({ now: () => later, send: lostWrite(db) }, cliSource(db, [current]))
+    await assert.rejects(run, /HTTP 503/)
+    assert.equal(db.head, parent)
+    const next = await db.run({ now: third }, cliSource(db, delayed))
+    assert.match(next.report.issues.join(), /older Qwen Code CLI release|HTTP 503/)
+    assert.equal(next.notice.state.last[cliKey], 'v1.0.1 (18)')
+    assert.equal(next.notice.state.releaseDates[cliKey], current.published_at)
+    assert.equal(db.issues[0].state, 'open')
+    assert.match(db.issues[0].body, /v1\.0\.0 \(17\) to v1\.0\.1 \(18\)/)
+  }
+})
+
+function listingPage(db, ids) {
+  db.candidates = ids.map(id => {
+    db.sources[id + '/revision/' + a] = { ...metadata(id), siblings: [file(first)] }
+    return { ...candidate, id }
+  })
+}
+
+test('recovery reserves daily discovery slots for the next new files', async () => {
+  const db = fixture()
+  await db.run()
+  const delivered = ['pack/one', 'pack/two', 'pack/three']
+  listingPage(db, delivered)
+  await assert.rejects(db.run({ now: () => later, send: lostWrite(db) }), /HTTP 503/)
+  const fresh = ['pack/four', 'pack/five']
+  listingPage(db, [...delivered, ...fresh])
+  db.calls.length = 0
+  const retry = await db.run({ now: third })
+  assert.deepEqual(retry.report.candidates, fresh)
+  for (const id of delivered) assert(!db.calls.some(c => c.url.startsWith(hub + '/' + id + '/')))
+  db.candidates = []
+  const after = await db.run({ now: third })
+  assert.deepEqual(after.notice.state.pending, [...delivered, ...fresh])
+})
+
+test('a failed write after reopening an acknowledged full queue cannot resurrect its 100 entries', async () => {
+  const db = fixture()
+  let day = Date.parse(now)
+  const tick = (send = db.send) => {
+    const at = new Date(day).toISOString()
+    day += 86_400_000
+    return db.run({ now: () => at, send })
+  }
+  await tick()
+  const ids = Array.from({ length: 100 }, (_, i) => 'pack/P' + i)
+  for (let i = 0; i < ids.length; i += 3) {
+    listingPage(db, ids.slice(i, i + 3))
+    const result = await tick()
+    assert.deepEqual(result.notice.state.pending, ids.slice(0, i + 3))
+  }
+  db.issues[0].state = 'closed'
+  listing(db, b)
+  await assert.rejects(tick(lostWrite(db)), /HTTP 503/)
+  assert.equal(db.issues[0].state, 'open')
+  assert.doesNotMatch(db.issues[0].body, /pack\/P0/)
+  listingPage(db, ids.slice(-3))
+  for (let i = 0; i < 3; i++) {
+    const result = await tick()
+    assert.deepEqual(result.notice.state.pending, [candidateId])
+    assert.deepEqual(result.notice.state.pendingRevisions, { [candidateId]: b })
+    assert.equal(result.activity.days.length, 35)
+  }
+})
+
+test('a stale issue read cannot replace a delivery already visible on the issue list', async () => {
+  const db = fixture()
+  await db.run()
+  listing(db, a, 'pack/initial')
+  await db.run({ now: () => later })
+  const previous = structuredClone(db.issues[0])
+  listing(db, a, 'pack/following')
+  await assert.rejects(db.run({ now: third, send: lostWrite(db) }), /HTTP 503/)
+  listing(db, b, 'pack/next')
+  db.calls.length = 0
+  db.override = (url, opts) => url === own + 'issues/5' && opts.method === 'GET' && ok(previous)
+  await assert.rejects(db.run({ now: third }), /Inconsistent catalog review/)
+  assert.deepEqual(db.writes(), [])
+  db.override = undefined
+  const retry = await db.run({ now: third })
+  assert.deepEqual(retry.notice.state.pending, ['pack/initial', 'pack/following', 'pack/next'])
+})
+
+test('one stale list after the first delivery cannot create a duplicate review', async () => {
+  const db = fixture()
+  await db.run()
+  listing(db, a)
+  await assert.rejects(db.run({ now: () => later, send: lostWrite(db) }), /HTTP 503/)
+  listing(db, b, 'pack/next')
+  db.calls.length = 0
+  db.override = url => url.startsWith(own + 'issues?') && !url.includes('direction=asc') && ok([])
+  await assert.rejects(db.run({ now: third }), /appeared during this check/)
+  assert.deepEqual(db.writes(), [])
+  assert.equal(db.issues.length, 1)
+  db.override = undefined
+  const retry = await db.run({ now: third })
+  assert.deepEqual(retry.notice.state.pending, [candidateId, 'pack/next'])
+})
+
+test('documentation rotates into spare requests even when every guaranteed slot belongs to a listing', async () => {
+  const db = fixture()
+  const models = Array.from({ length: 88 }, (_, i) => {
+    const repo = 'pack/model-' + i
+    db.sources[repo] = metadata(repo)
+    db.sources[repo + '/revision/' + a] = { ...metadata(repo), siblings: entry.files.map(file) }
+    return { ...entry, repo }
+  })
+  const tools = Array.from({ length: 12 }, (_, i) => ({ id: 'site' + i, repo: i === 0 ? tool : null,
+    links: Array.from({ length: 16 }, (_, j) => link(doc + '/' + i + '/' + j)) }))
+  const requested = new Set()
+  for (const day of [0, 16]) {
+    db.calls.length = 0
+    const start = new Date(Date.parse(now) + day * 86_400_000).toISOString()
+    const run = await collect({ ...data, models, tools }, transport({ send: db.send }), { start })
+    assert.equal(run.stats.links, 282)
+    assert.equal(run.stats.verified, 176)
+    assert.equal(run.stats.skippedLinks, 16)
+    assert(db.calls.length <= scanBudget)
+    for (const c of db.calls) if (c.method === 'HEAD') requested.add(c.url)
+  }
+  assert.equal(requested.size, 282)
 })
 
 test('an old closure and an empty list cannot acknowledge a newer pin or create a duplicate issue', async () => {
@@ -1488,8 +1625,8 @@ test('a new index frees a slot for an earlier delivery before considering todayâ
   const report = { watches: {}, indexed: [ids[0]], issues: [], candidates: [candidateId],
     candidateRevisions: { [candidateId]: b } }
   const first = review(state, report, true)
-  const { pins } = reconcile(previous, { state: 'open', body: message(previous, null, first) })
-  const next = review(state, { ...report, candidates: [other], candidateRevisions: { [other]: a } }, true, pins)
+  const recovered = reconcile(previous, { state: 'open', body: message(previous, null, first) })
+  const next = review(recovered.state, { ...report, candidates: [other], candidateRevisions: { [other]: a } }, true)
   assert.deepEqual(next.state.pending, [...ids.slice(1), candidateId])
   assert.deepEqual(next.state.pendingRevisions, { [candidateId]: b })
   assert.ok(!next.state.seen.includes(other))

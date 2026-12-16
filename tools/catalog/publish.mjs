@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { check, github, Problem, project } from './network.mjs'
 import { count, sha } from './signals.mjs'
 import { activityLimit, marker, stateLimit, validateActivity, validateState, wire } from './history.mjs'
-import { delivered, message, normalizedBody, pendingReview } from './delivery.mjs'
+import { delivered, message, normalizedBody, pendingReview, verifyListing } from './delivery.mjs'
 
 const branch = 'heads/gauge-activity'
 const main = 'heads/main'
@@ -86,14 +86,12 @@ function verified(issue, number) {
   return issue
 }
 
-export async function findIssue(own, state) {
+export async function findIssue(own, previous = {}, order = '') {
+  const { state } = previous
   const number = state?.delivery?.issue
-  // After an acknowledgement the issue may be absent from a cached list.
-  // Never mistake that for permission to create a second one.
-  if (number && !pendingReview(state)) return verified(await own('issues/' + number), number)
   let found
   for (let page = 1; page <= 5; page++) {
-    const list = await own('issues?state=all&creator=github-actions%5Bbot%5D&per_page=20&page=' + page)
+    const list = await own('issues?state=all&creator=github-actions%5Bbot%5D&per_page=20' + order + '&page=' + page)
     check(Array.isArray(list) && list.length <= 20, 'Invalid issue list')
     for (const issue of list) {
       if (issue?.pull_request || issue?.user?.login !== 'github-actions[bot]' ||
@@ -105,8 +103,12 @@ export async function findIssue(own, state) {
     }
     if (list.length < 20) {
       // A stale closed listing must never acknowledge a newer open review.
-      if (found && state) return verified(await own('issues/' + found.number), found.number)
-      return found
+      if (!state) return found
+      if (!found && (!number || pendingReview(state))) return
+      const id = found?.number ?? number
+      const issue = verified(await own('issues/' + id), id)
+      if (found) verifyListing(previous, found, issue)
+      return issue
     }
   }
   throw new Problem('Unable to rule out a duplicate review issue')
@@ -133,6 +135,11 @@ async function checkHeads(own, parent, source) {
 export async function publish(own, previous, issue, activity, notice, source, quota = {}) {
   if (activity) validateActivity(activity)
   validateState(notice.state)
+  if (!issue && notice.active && (pendingReview(notice.state) || (quota.github ?? Infinity) >= 9)) {
+    // A response to the very first POST could have been lost. Recheck
+    // using a second list order before creating the only review issue.
+    check(!await findIssue(own, previous, '&direction=asc'), 'A catalog review appeared during this check')
+  }
   await checkHeads(own, previous.parent, source)
   const current = await notify(own, issue, { active: notice.active, body: message(previous, issue, notice) })
   if (!activity) return
