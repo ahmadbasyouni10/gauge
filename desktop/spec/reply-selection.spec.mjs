@@ -49,7 +49,7 @@ test('one keyboard action selects only the latest rendered reply and leaves copy
   const code = 'function print() {\n  return "<img src=x>"\n}'
   const expected = lines+'\n\n'+code
   await send('Show the full example.',lines+'\n\n```js\n'+code+'\n```',{truncated:true})
-  assert.equal(await log.getByText(/reply reached its limit/).count(),1)
+  assert.equal(await log.getByText(/reached the reply limit/).count(),1)
   assert.equal(await log.locator('button,img,a').count(),0)
   assert.equal(await select.count(),1)
   assert(await draft.evaluate(el=>el===document.activeElement && el.form.getBoundingClientRect().bottom+4<=innerHeight))

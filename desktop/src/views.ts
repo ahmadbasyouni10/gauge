@@ -332,7 +332,7 @@ export function recommendation(h: Home, repeat?:string): string {
 
 function stageName(job: Status, xray: boolean, copy: boolean) {
   return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
-    idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
+    idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing the local engine',
     device: 'Checking the engine',
     file: 'Downloading the model', verify: copy && job.fraction !== null ? 'Copying and checking files' : 'Checking the model file', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
@@ -355,13 +355,12 @@ export function working(h: Home, job: Status, kind: Job): string {
 function waitReason(stage: Status['stage'], layers?: number): string {
   switch (stage) {
     case 'preflight': return 'Checking the space left by other apps before loading the model.'
-    case 'runtime': return 'Checking the local engine and its files.'
+    case 'runtime': return 'Gauge is getting llama.cpp ready to load the model.'
     case 'device': return layers ? 'Gauge checks that the engine can see the selected graphics card.'
       : 'Gauge checks that the engine starts without loading the model.'
     case 'file': return 'If the connection drops, Gauge will try to resume.'
     case 'verify': return 'Checking the file against its published fingerprint.'
-    case 'load': return 'The engine is opening the model in memory.'
-    case 'prompt': case 'generate': return 'Gauge pauses its animations while it times the reply.'
+    case 'prompt': case 'generate': return 'Gauge pauses animation while it times the reply.'
     case 'check': return 'The model is answering short questions on this computer.'
     case 'saving': return 'The model is unloaded. History keeps the results without the replies.'
     case 'stopping': return 'Waiting for the local engine to stop.'
@@ -387,7 +386,7 @@ export function progress(h: Home, job: Status): string {
 }
 
 export function sessionCopy(status?: Status): [title: string, reason: string, action: string] {
-  if (!status) return ['Checking the active session', 'The window lost contact with the worker. The model may still be using memory.', 'Stop']
+  if (!status) return ['Checking whether the model is running', 'Gauge lost contact with the local engine. The model may still be using memory.', 'Stop']
   const {job,stage} = status
   if (stage === 'saving' || stage === 'stopping') return [stageName(status,false,false),waitReason(stage),'']
   if (stage === 'ready' || stage === 'reply') {

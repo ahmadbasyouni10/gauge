@@ -118,7 +118,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
       ${slider(h)}
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>
-        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Review processor' : 'Use setup'}</button>`}
+        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Review processor' : 'Review on Home'}</button>`}
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>

@@ -29,7 +29,7 @@ const groups: Record<string,string> = {
 }
 
 function names(apps: string[]) {
-  return apps.map(app => Object.hasOwn(groups,app) ? groups[app] : 'Other').join(', ') || 'No known groups'
+  return apps.map(app => Object.hasOwn(groups,app) ? groups[app] : 'Other').join(', ') || 'No recognized app groups'
 }
 
 const scope = 'Gauge checks for common browsers, editors, music, calls, games, streaming, rendering and AI apps. It saves categories locally. It can’t see tabs, tell how busy an app is or detect every program.'
@@ -47,7 +47,7 @@ export function openApps(h: Home) {
     issue ? '' : '<button class="link" data-action="close">Back to the recommendation</button>'
   sheet('Compare open apps', `<p class="app-caption">Last app check · ${stamp(m.at)}</p>
     <h3>${m.appsKnown && !m.unavailable ? esc(names(m.apps)) : 'App activity unavailable'}</h3>
-    <p class="app-status">${issue || 'Test with your usual apps open. Then open one more kind of app, or save your work and close one. Choose “Compare open apps” in the result to repeat the test.'}</p>
+    <p class="app-status">${issue || 'Test with your usual apps open. Then open or close one kind of app. Save your work before closing anything. In the result, choose “Compare open apps”.'}</p>
     <div class="app-space">${issue ? '<button class="primary" data-action="refresh">Refresh Home</button>' : ''}${action}</div>
     <details><summary>What Gauge can see</summary><p>${scope}</p>
     <p>The estimate uses memory free at the time of the check. Your current setting reserves ${memorySize(h.setup.reserveRam)} of ${m.unified?'shared':'system'} memory${h.setup.reserveGpu ? ` and ${memorySize(h.setup.reserveGpu)} on the graphics card` : ''}.</p></details>`)
@@ -105,7 +105,7 @@ function pair(p: Extract<Comparison,{kind:'pair'}>, run: Run) {
 
 function single(r: Reading, repeat:boolean, missingBaseline:boolean) {
   return `<p class="app-finding">${missingBaseline ? 'The test you chose no longer matches.' :
-    repeat ? 'One more test to compare.' : 'No matching test within seven days.'}</p>
+    repeat ? 'Run this test with different apps open.' : 'No matching test within seven days.'}</p>
     ${rows([['App groups detected',names(r.apps)],['Writing',rate(r.decode)+' tokens/s'],['Measured',stamp(r.at)]])}
     ${repeat ? `<p data-repeat-hint>Repeat this test within seven days. ${r.apps.length ?
       'Save your work and close one app group, or open a new one.' : 'Try opening a browser or your music player first.'}</p>
@@ -193,7 +193,7 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
   const unavailable = (reason:string, useAuto=false)=>{
     const hints=dialog.querySelectorAll('[data-repeat-hint]')
     if (hints.length) {
-      dialog.querySelector('.app-finding')!.textContent='This test can’t be repeated here.'
+      dialog.querySelector('.app-finding')!.textContent='Can’t repeat these test settings'
       hints.forEach(el=>el.remove())
     }
     message.textContent=reason

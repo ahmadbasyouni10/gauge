@@ -53,9 +53,10 @@ function explanation(r: Run): string {
   const pace = `At this speed a 500-token reply would take about ${writing(r)} after startup.`
   switch (r.verdict?.reason) {
     case 'failed': return summary(r)
-    case 'passed': return `It passed all ${r.verdict.expected} checks. The writing sample started within two seconds.`
-    case 'late': return `The answers passed. The writing sample started after ${duration(r.firstMs)}.`
-    case 'firstUnknown': return 'All answers passed. The time to start replying wasn’t recorded.'
+    case 'passed': case 'late': case 'firstUnknown': {
+      const start = r.firstMs == null ? 'Time to first token wasn’t recorded.' : `The first token arrived in ${duration(r.firstMs)}.`
+      return `All ${r.verdict.expected} checks passed. ${start}`
+    }
     case 'slow': return `The answers passed. ${pace}`
     case 'verySlow': return `${pace} Try a smaller model.`
     case 'incomplete': return 'The test record is incomplete. Check the details before testing again.'
@@ -90,7 +91,11 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
   const chatLabel = task && !tools && passed ? tryLabel(task)
     : passed && !missedLevel ? 'Open chat' : 'Try it in chat'
   const speedOnly = !r.checks.length && !r.checkLevel
-  const title = speedOnly ? rate(r.decode) + ' tokens/s' : grades[verdict?.grade ?? 'ungraded']
+  const title = speedOnly ? rate(r.decode) + ' tokens/s'
+    : chatMiss && passed && task ? `${tests[task].title} passed`
+    : clockConflict ? 'Check the test dates'
+    : missedLevel ? `${tests[missedLevel].title} needs a retest`
+    : grades[verdict?.grade ?? 'ungraded']
   const label = r.checkLevel ? testName(r.checkLevel) : 'Writing speed'
   const reply = rate(r.decode) + ' tokens/s'
   return `<section class="result">
@@ -98,9 +103,9 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
     <div class="result-body">
       <div>
         <p class="kicker">${esc(r.title)} · ${esc(r.quant)} · ${label}</p>
-        <h1>${chatMiss && passed ? 'Task passed' : missedLevel ? 'More to check' : title}</h1>
+        <h1>${title}</h1>
         <p class="reason">${chatMiss && task
-          ? `${passed ? `All 3 ${{json:'JSON extraction',tools:'tool request',math:'arithmetic',recall:'record lookup'}[task]} checks passed.` : esc(explanation(r))} The ${chatMiss} chat test failed.`
+          ? `${esc(explanation(r))} The ${chatMiss} chat test failed.`
           : missedLevel
           ? (clockConflict
             ? 'A failed test has the same or a later date. Check the computer clock before retesting.'

@@ -67,7 +67,7 @@ function explain(node: Operation) {
   if (node.stage === 'output' && node.op === 'MUL_MAT') {
     return 'The last matrix multiplication produces scores. The sampler can then choose a token.'
   }
-  return descriptions.get(node.op) ?? 'This recording captures the output shape and any buffer label the runtime supplied.'
+  return descriptions.get(node.op) ?? 'llama.cpp reported the output shape. A buffer label appears when available.'
 }
 
 const elements = (shape: Shape) => shape.reduce((n, d) => n * BigInt(d), 1n)

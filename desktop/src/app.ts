@@ -325,8 +325,8 @@ function motionPanel() {
         const picker = tuning.querySelector('select')!
         picker.value = current.profile
         const shown = picker.selectedOptions[0]?.text
-        tuning.querySelector('[data-status]')!.textContent = 'Could not load this profile.' +
-          (shown ? ` Still showing “${shown}”.` : '')
+        const error = profile ? 'Couldn’t load that simulated computer.' : 'Couldn’t read this computer.'
+        tuning.querySelector('[data-status]')!.textContent = error + (shown ? ` Still showing “${shown}”.` : '')
       }
     }
   }, () => {
@@ -453,7 +453,7 @@ function updateRecovery(status?: Status, warning?: string) {
     stop.hidden = !action
     if (stop.textContent !== action) stop.textContent = action
   }
-  if (!status && stop?.hidden) warning = 'Waiting for confirmation from the worker.'
+  if (!status && stop?.hidden) warning = 'Waiting for the local engine to report its status.'
   if (heading && heading.textContent !== title) heading.textContent = title
   if (message && message.textContent !== (warning ?? reason)) message.textContent = warning ?? reason
 }
@@ -612,7 +612,7 @@ function workerFailed(state: Status) {
   if (home && active==='test' && state.retryDownload && state.error) {
     return show('message', interrupted(home, state.error))
   }
-  return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
+  return fail(state.error || 'The local engine stopped. Check free memory before loading this model again.')
 }
 
 async function poll(turn: number, job: Job, observed?: Status) {
@@ -837,12 +837,12 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     const partial = log.lastElementChild!
     partial.toggleAttribute('data-pending', !value)
     if (value) answer(partial, value)
-    else partial.textContent = 'Reading…'
+    else partial.textContent = `Waiting for ${home!.setup.model.title}…`
   }
   if (done && truncated) {
     const note = document.createElement('p')
     note.className = 'note'
-    note.textContent = 'The reply reached its limit. Ask the model to continue.'
+    note.textContent = `${home!.setup.model.title} reached the reply limit. Ask it to continue.`
     log.append(note)
   }
   if (follow) log.scrollTop = log.scrollHeight

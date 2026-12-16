@@ -87,8 +87,8 @@ test('a narrow pass keeps the failed chat question visible and never offers to f
   await page.evaluate(stage=>{window.stage=stage},{
     stage:'complete',run:measured('json'),previousFailure:checked('cooked','deep'),
   })
-  await page.getByRole('heading',{name:'Task passed'}).waitFor()
-  assert.match(await page.locator('.reason').innerText(),/All 3 JSON extraction checks passed.*Deep chat test failed/)
+  await page.getByRole('heading',{name:'JSON extraction passed'}).waitFor()
+  assert.match(await page.locator('.reason').innerText(),/All 3 checks passed\. The first token arrived in .*Deep chat test failed/)
   assert.equal(await action('retest').count(),0)
   assert.equal(await page.locator('main .primary').count(),1)
   await capture('job-different-result')
