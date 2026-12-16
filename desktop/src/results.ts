@@ -77,6 +77,13 @@ export function checkList(r: Run): string {
     ${remaining && r.verdict?.reason === 'failed' ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after ${r.checks.length - r.verdict.passed} misses.</p>` : ''}`
 }
 
+function recordedTime(at: number) {
+  const date = new Date(at)
+  if (!Number.isFinite(date.getTime())) return 'Date missing'
+  const stamp = date.toISOString()
+  return `<time datetime="${stamp}">${stamp.slice(0,-1).replace('T',' ')} UTC</time>`
+}
+
 export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): string {
   const verdict = r.verdict
   const passed = verdict?.grade === 'cooking' || verdict?.grade === 'simmering'
@@ -108,13 +115,15 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
           ? `${esc(explanation(r))} The ${chatMiss} chat test failed.`
           : missedLevel
           ? (clockConflict
-            ? 'A failed test has the same or a later date. Check the computer clock before retesting.'
+            ? (previousFailure.at === r.at ? 'The pass and failure have the same time.' : 'The failure is dated later than this pass.') + ' Check the computer clock before retesting.'
             : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)
           : esc(explanation(r))}</p>
         ${previousFailure && chatMiss ? chatFailure(previousFailure,true) : previousFailure && missedLevel
           ? `<button class="link" data-action="record" data-id="${esc(previousFailure.id)}">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
         ${tools ? '<p class="note">No tools ran. The built-in chat only returns text.</p>' : ''}
-        <p class="note">Measured ${time(r.at)}. The model is unloaded.</p>
+        <p class="note">${clockConflict
+          ? `<span class="test-times"><span>Pass</span>${recordedTime(r.at)}<span>Fail</span>${recordedTime(previousFailure.at)}</span>`
+          : `Measured ${time(r.at)}. `}The model is unloaded.</p>
         ${localCopyBytes && !tools ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}

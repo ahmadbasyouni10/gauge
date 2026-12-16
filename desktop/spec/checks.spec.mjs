@@ -242,20 +242,33 @@ test('completion can expose a failure saved by the CLI after Home opened', async
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
 })
 
-test('a pass recorded before a same-depth miss cannot clear it', async t => {
+for (const delta of [5000,1,0]) test('a pass no later than a same-depth miss cannot clear it · '+delta+' ms', async t => {
   const {page,action,capture,close} = await open(browser)
   t.after(close)
   const previousFailure = {...checked('cooked'),id:'before-clock-change'}
   const run = checked()
-  run.at = previousFailure.at - 5000
+  run.at = previousFailure.at - delta
   await action('test').click()
   await action('cancel').waitFor()
   await page.evaluate(([run,previousFailure])=>{window.stage={stage:'complete',run,previousFailure}},[run,previousFailure])
   await page.getByRole('heading',{name:'Check the test dates'}).waitFor()
   assert.match(await page.locator('.reason').innerText(),/computer clock/)
+  assert.match(await page.locator('.reason').innerText(), delta ? /later than this pass/ : /same time/)
+  const stamps = await page.locator('.note time').evaluateAll(nodes=>nodes.map(t=>[t.dateTime,t.textContent]))
+  assert.deepEqual(stamps,[run,previousFailure].map(({at})=>{
+    const iso = new Date(at).toISOString()
+    return [iso,iso.replace('T',' ').replace('Z',' UTC')]
+  }))
   assert.equal(await page.locator('main .primary').getAttribute('data-action'),'retest')
   await page.getByText('See the failed test').waitFor()
-  await capture('clock-change')
+  if (delta===5000) await capture('clock-change')
+  else {
+    await page.setViewportSize({width:320,height:640})
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))
+    const [pass,fail] = await page.locator('.note time').evaluateAll(times=>times.map(t=>t.getBoundingClientRect().left))
+    assert.equal(pass,fail)
+    await capture(delta ? 'clock-ms-320' : 'clock-tie-320')
+  }
 })
 
 test('no endorsement follows an incomplete sample or mismatched placement', async t => {

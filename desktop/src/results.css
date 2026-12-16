@@ -35,6 +35,7 @@
 }
 .result .reason { max-width: 36ch }
 .result .note { margin-top: 16px }
+.test-times { display: grid; grid-template-columns: auto 1fr; gap: 0 16px }
 .result .actions { margin-top: 32px }
 .pace {
   display: flex; flex-wrap: wrap; gap: 16px 48px;

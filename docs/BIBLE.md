@@ -251,3 +251,7 @@ If the machine changes while Setup details is open, keep the reader in place and
 Keep the file size with the download progress. Count every part, including what was already on disk, and call verification a separate step. Use the existing 20 px reason, 48 px stage and 1 px dividers. Describe what the next action checks. A changed publisher listing needs a new choice. A failed history read says what information is missing. Keep a blocked recommendation’s reason and its loading warning available to the keyboard at the control and in the update announcement.
 
 State when a chat draft will be erased where someone types. Keep the model’s name and its limits with the empty conversation. A keyboard selection belongs to one answer. It must never take the user’s prompt with it.
+
+## When time changes the answer
+
+A failed test with a later or identical timestamp can keep a passing result out of Auto. Let the user compare both times on the result, down to the recorded millisecond in UTC. Use the existing 14 px note and tabular figures. Only those conflicting results need this precision. Match the exact wording and outcome in the interactive retest example.
