@@ -98,7 +98,7 @@ export function memoryBudget(m: Machine, s: Setup) {
     s.blocked==='memoryUnknown' ? null : m.ramAvailable,m.ramTotal)
   const gpu = s.blocked==='gpuUnknown' ? undefined : findGpu(m,s)
   const graphics = !m.unified && s.gpuNeeded > 0 ? budget('GPU',s.gpuNeeded,s.reserveGpu,gpu?.free,gpu?.total) : null
-  return {pools:graphics ? [graphics,host] : [host], mark:graphics && s.blocked!=='memory' ? graphics : host}
+  return {host, pools:graphics ? [graphics,host] : [host], mark:graphics && s.blocked!=='memory' ? graphics : host}
 }
 
 export const age = (value: string, reference = Date.now()) => reference - Date.parse(value)

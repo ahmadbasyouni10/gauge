@@ -134,20 +134,39 @@ function speedNote(data: Index, row: Entry, trial: Run | null) {
 
 const poolLabels = {GPU:'Graphics',RAM:'System',shared:'Shared'}
 
-function fit({machine}: Index, {setup:s}: Entry, {pools}: ReturnType<typeof memoryBudget>) {
-  const short = pools.some(p=>p.short)
-  const unknown = pools.some(p=>p.room===null)
-  const answer = short ? 'It won’t fit.' : unknown ? 'Gauge couldn’t confirm a fit.' :
-    s.blocked || machine.busy ? 'This setup is blocked.' :
-    s.graphicsIssue ? 'It should fit on your processor.' : s.loadingRam ? 'It should fit once loaded.' : 'It should fit.'
+type Budget = ReturnType<typeof memoryBudget>
+
+function fitFinding({machine}: Index, {setup:s}: Entry, {pools,host}: Budget) {
+  const reserve = 'Available memory excludes the reserve for other apps.'
+  if (pools.some(p=>p.short)) return 'It won’t fit. '+reserve
+  if (pools.some(p=>p.room===null)) return 'Gauge couldn’t confirm a fit. '+reserve
+  if (s.blocked || machine.busy) return 'This setup is blocked. '+reserve
+  if (!s.loadingRam || host.room===null) return (s.graphicsIssue?'It should fit on your processor. ':'It should fit. ')+reserve
+
+  // Windows can release cached file pages. A high loading estimate
+  // warrants a warning even when the model fits while running.
+  const loading = `Loading may use ${memorySize(s.loadingRam)} of RAM`
+  if (s.loadingRam<=host.room) return `It should fit. ${loading}, within the space left after the reserve for other apps.`
+  if (machine.ramAvailable!=null && s.loadingRam<=machine.ramAvailable)
+    return `It should fit while running. After reserving space for other apps, ${memorySize(host.room)} is available. ${loading} and dip into that reserve. Windows can release cached file pages.`
+  return `It should fit while running. ${loading}, above the ${memorySize(host.room)} available after the reserve. The model may still load if Windows frees cached file pages.`
+}
+
+function fit(data: Index, row: Entry, budget: Budget) {
+  const {machine} = data
+  const {setup:s} = row
+  const {pools,mark} = budget
+  const rounded = (s.blocked==='memory' || s.blocked==='gpu') && !!mark.short && mark.room!==null &&
+    memorySize(mark.need)===memorySize(mark.room)
+  const answer = rounded ? `The ${poolLabels[mark.pool].toLowerCase()} figures match only after rounding.` : fitFinding(data,row,budget)
   return `<h3>Will it fit?</h3>
-    <p>${answer} Available memory excludes the reserve for other apps.</p>
+    <p>${esc(answer)}</p>
     <table class="file-memory" aria-label="Estimated memory use">
-      <thead><tr><th scope="col">Memory</th><th scope="col">Needed</th><th scope="col">Available</th></tr></thead>
+      <thead><tr><th scope="col">Memory</th><th scope="col">To run</th><th scope="col">Available</th></tr></thead>
       <tbody>${pools.map(({pool,need,room,short})=>{
         const available = room===null ? 'Unknown' : memorySize(room)
         const tight = room!==null && room-need<gib/10
-        const difference = short ? memorySize(short)+' short' :
+        const difference = rounded && pool===mark.pool ? '' : short ? memorySize(short)+' short' :
           tight ? room===need ? 'Exact fit' : memorySize(room-need)+' left' : ''
         return `<tr><th scope="row">${poolLabels[pool]}</th><td>${esc(memorySize(need))}</td>
           <td>${esc(available)}${difference?`<span>${esc(difference)}</span>`:''}</td></tr>`
@@ -196,19 +215,21 @@ export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
   const caution = tooSlow(row,trial) || (check ? focused : chat)?.verdict?.reason === 'failed'
   const action = check ? 'Review test on Home' : caution ? `Review a ${test.title} retest` : 'Choose on Home'
   const processor = graphicsBlocked(s.blocked)
+  const memory = fit(data,row,budget)
+  const warnFirst = !problem && s.loadingRam!=null && machine.ramAvailable!=null && s.loadingRam>machine.ramAvailable
   const heading = !chat && s.last?.checkLevel && !isChat(s.last.checkLevel) ? tests[s.last.checkLevel].title :
     depth ? depth+' chat' : 'Chat'
   const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
   const back = fromPublisher ? `<button class="link study-back" data-index="listing">${icon('next')} Back to files</button>
     <p class="publisher-title">GGUF from ${esc(m.repo)}</p>` : ''
   sheet(m.title, `${back}${writing}${result}${check ? recheck+lead : lead+recheck}
+    ${warnFirst ? memory : ''}
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (processor||s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">${processor ? 'Check processor instead' : 'Review on Home'} ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
       <p>${offer} · <span class="file-measure">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
-    ${fit(data,row,budget)}
+    ${warnFirst ? '' : memory}
     ${s.layout?.mappedBytes ? `<p>${esc(placementNote(s))}</p>` : ''}
-    ${s.loadingRam ? `<p>Windows may use about ${memorySize(s.loadingRam)} of system memory while loading, including the file.</p>` : ''}
     ${focused ? `<h3>${test.title} on this computer</h3>${observed(data,row,focused,stale)}${single}` : ''}
     ${chat || !focused ? `<h3>${heading} on this computer</h3>${observed(data,row,chat,stale)}` : ''}
     ${repairs(data,row)}
