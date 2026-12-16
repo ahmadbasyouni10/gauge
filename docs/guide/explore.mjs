@@ -6,13 +6,13 @@ export function comparisonPath(excerpt) {
   const finder = 'desktop/src/publisher.ts'
   return [
     {
-      id:'library', title:'Open Explore without a transfer',
+      id:'library', title:'Start with files Gauge knows how to test',
       what:'Explore starts with reviewed files it can compare immediately. It clears a hand-picked layer count so every file gets its own automatic fit check. Find on Hugging Face looks beyond that list.',
       snippet:excerpt('native/src/plan/explore.rs','choices.layers = None;','let machine = gauge_sensors::preflight(root)'),
-      note:'The CLI path is gauge explore. The desktop sends the same request through the browse command.',
+      note:'The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under the index date.',
       why:'One reading keeps the comparison still. Measuring a file requires permission later, on Home.',
       deeper:{label:'Where new releases come from',sections:[
-        {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.',snippet:excerpt(finder,'const due = page.query.kind',3)},
+        {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.',snippet:excerpt(finder,'if (optedIn && !this.input',3)},
         {text:'Try gauge discover --recent --online. Then disconnect and repeat without --online. Both responses show the same last successful check. Gauge verifies the creation order before saving the list. A new repository might package an old model. New in the reviewed index uses the original release date.',snippet:excerpt('native/src/index/publisher/projects.rs','pub(super) fn creation_order(',14)},
         {text:'The latest repository and one reviewed commit have different addresses. A commit is a particular version of a repository. A publisher might have changed only the README since the review.',snippet:excerpt('native/acquire/src/publisher.rs','Self::HubFiles(repo) => Ok((',11)}
       ]},
@@ -40,10 +40,16 @@ export function comparisonPath(excerpt) {
     },
     {
       id:'files', title:'Ask GitHub for one revision',
-      what:'Check for updates fetches the reviewed index. A commit identifier pins the three core files and the optional Rigs file during the check.',
+      what:'Under the index date, Check for updates reads GitHub. A commit identifier pins the three core files and the optional Rigs file during the check.',
       snippet:excerpt(refresh,'let rev = head.object.sha;','.context("Unrecognized tools index.")?'),
       note:'The index can describe support. It cannot replace the executable, start the worker or approve a download.',
-      why:'If a maintainer edits the catalog during the request, following a moving branch could mix a new model with old documentation.'
+      why:'If a maintainer edits the catalog during the request, following a moving branch could mix a new model with old documentation.',
+      deeper:{label:'Why an update does not move the row you are reading',sections:[
+        {text:'The reviewed list and two Hugging Face lists each have their own switch. A daily check runs when you open that view. If Gauge cannot save the attempt, it leaves the network alone. A manual check still works.',snippet:excerpt('desktop/src/daily.ts','export function beginDaily(',10)},
+        {text:'Suppose the publisher moves a model up one row while you are reaching for a different one. The existing rows keep their original order until you choose Show updates. The new list is already here. Applying it costs no extra request.',snippet:excerpt(finder,'private compareList(',12)},
+        {text:'The reply waits for a change of view or opening and closing the index details. This keeps the result underneath a mouse pointer still while you read it. A file sent to Home must still match its fingerprint.',snippet:excerpt('desktop/src/index-check.ts','open(data: Index) {','if (next) this.apply(next)')},
+        {text:'A separate GitHub job samples public activity and checks the files. It runs independently of the app. If a provider asks for a pause, the reader and publisher share that limit. A skipped page remains a gap.',snippet:excerpt('tools/catalog/refresh.mjs','const session = { send','const asOf = now()')}
+      ]}
     },
     {
       id:'archive', title:'Keep a copy for offline use',
@@ -56,9 +62,13 @@ export function comparisonPath(excerpt) {
     {
       id:'archive', title:'Count seven days, even with gaps',
       what:'Hot looks up a second saved date exactly seven days earlier. It compares increases in likes for a model or stars for a project.',
-      snippet:excerpt('native/src/index/activity.rs','let start = parse_day(&latest.day)?','out.stars = changes('),
-      note:'With a missing date there is no ranking. A week ending before yesterday is historical. New checks the last 90 UTC dates against the original release date and the end of the review period.',
-      why:'Seven observations could span weeks. A popularity trend also says nothing about speed on this computer.'
+      snippet:excerpt('native/src/index/activity.rs','let start = parse_day(&latest.day)?','out.earlier_stars ='),
+      note:'If the latest week has no comparable likes, Gauge can show a clearly dated earlier week. Stars have their own dates. A flat or falling count is a comparison and takes priority over an older gain.',
+      why:'Seven observations could span weeks. A popularity trend also says nothing about speed on this computer.',
+      deeper:{label:'What happens if a day goes missing?',sections:[
+        {text:'The reader looks for the newest pair of dates exactly seven days apart with at least one matching source. It never fills in a row with data from a different week.',snippet:excerpt('native/src/index/activity.rs','for last in self.days.iter().rev().skip(1)',12)},
+        {text:'New looks at the last 90 UTC dates. It checks both the release and the review date. At midnight the heading and rows change together without an extra request.',snippet:excerpt(ranking,'export function releaseWindow(',5)}
+      ]}
     },
     {
       id:'screen', title:'Ask the publisher directly',
@@ -70,6 +80,7 @@ export function comparisonPath(excerpt) {
         {text:'Opening a saved list needs no connection. A search query and its results are never saved. A repository you open and its validated file list can be saved.',snippet:excerpt(publisher,'if matches!(query, Query::Search',9)},
         {text:'The publisher cache reserves separate spaces for up to 32 review listings and 16 latest listings. They share a two MiB limit with tool releases and Trending. The first files dropped under pressure are the oldest unpinned listings. Verified files and their test history live separately.',snippet:excerpt('native/src/index/publisher/cache.rs','fn insert(&mut self, item: Record)',7)},
         {text:'A GitHub repository can publish more than one product. Qwen Code releases a command-line client, a desktop app and a software development kit. Gauge checks one page of releases and compares the publication dates of stable command-line versions.',snippet:excerpt('native/src/index/publisher/projects.rs','let window = Listing::GitHubRelease(expected)',12)},
+        {text:'A publisher might leave a file out of a partial reply. More complete data at the same commit may add it later, even if it sorts first. Every old file still needs the same ordered parts and hashes. If two files now claim one precision, Gauge can withdraw that choice.',snippet:excerpt('native/src/index/hub.rs','pub(super) fn preserves_groups(',17)},
         {text:'Older revisions and contradictory metadata cannot replace good results. A refusal from a provider gives Gauge a time to try again. The waiting period survives a restart.',snippet:excerpt('native/src/index/publisher/cache.rs','let seconds = until.saturating_sub',16)}
       ]}
     },

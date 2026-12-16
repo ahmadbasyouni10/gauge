@@ -64,6 +64,107 @@ test('a June check of unchanged December notes cannot make a December release ne
   await offline()
 })
 
+test('a day missing likes keeps one named earlier week, while stars stay current',async t=>{
+  const index = indexFixture()
+  index.trends = {captures:6,since:'2027-06-08',through:'2027-06-15',likes:{},
+    stars:{'Aider-AI/aider':{from:2,to:3}},
+    earlierLikes:{since:'2027-06-06',through:'2027-06-13',changes:{
+      [source(index,'q35-4')]:{from:8,to:18},[source(index,'q35-9')]:{from:2,to:4}}},
+    earlierStars:{since:'2027-06-06',through:'2027-06-13',changes:{'Aider-AI/aider':{from:2,to:42}}}}
+  const {page,view,ids,why,capture,offline} = await visit(t,index)
+  await view('hot')
+  assert.deepEqual(await ids(),['q35-4','q35-9'])
+  assert.match(await why(),/Earlier week.*likes.*6 Jun 2027 to 13 Jun 2027 UTC.*ending 15 Jun 2027/s)
+  assert.match(await page.locator('.reading').first().innerText(),/\+10/)
+  await capture('earlier-week-fixture')
+  await page.setViewportSize({width:320,height:640})
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await capture('earlier-week-narrow-fixture')
+  await page.getByRole('combobox',{name:'Explore by'}).selectOption('harness')
+  await view('hot')
+  assert.deepEqual(await ids(),['aider'])
+  assert.match(await why(),/GitHub stars.*8 Jun 2027 to 15 Jun 2027 UTC/)
+  assert.doesNotMatch(await why(),/Earlier|Hugging Face|Historical/)
+  assert.match(await page.locator('.reading').innerText(),/^\+1 star$/)
+  await offline()
+})
+
+test('flat readings beat earlier increases and a repository in another section proves nothing here',async t=>{
+  const index = indexFixture()
+  const key = source(index,'q35-4')
+  index.trends = {captures:4,since:'2027-06-08',through:'2027-06-15',
+    likes:{[key]:{from:8,to:8}}, stars:{'Aider-AI/aider':{from:5,to:4}},
+    earlierLikes:{since:'2027-06-06',through:'2027-06-13',changes:{[key]:{from:3,to:12}}}}
+  const {page,view,ids,why,empty,capture,offline} = await visit(t,index)
+  await view('hot')
+  assert.deepEqual(await ids(),[])
+  assert.match(await why(),/8 Jun 2027 to 15 Jun 2027 UTC/)
+  assert.match(await empty(),/No recorded gains/)
+  await page.locator('[data-index="section"][data-id="runtime"]').press('Enter')
+  await view('hot')
+  assert.match(await empty(),/No matching counts/)
+  assert.doesNotMatch(await empty(),/No recorded gains/)
+  await capture('missing-tool-week-fixture')
+  await page.locator('[data-index="counts"]').press('Enter')
+  assert.match(await page.getByRole('dialog').innerText(),/4 MiB/)
+  await offline()
+})
+
+test('a fallback must be a whole earlier week with dates that exist',async t=>{
+  const index = indexFixture()
+  const changes = {[source(index,'q35-4')]:{from:1,to:10}}
+  index.trends = {captures:4,since:null,through:'2027-06-14',likes:{},stars:{},
+    earlierLikes:{since:'2027-06-08',through:'2027-06-15',changes},
+    earlierStars:{since:'2027-02-29',through:'2027-03-08',changes:{'Aider-AI/aider':{from:2,to:3}}}}
+  const {page,view,ids,why,empty,offline} = await visit(t,index)
+  await view('hot')
+  assert.deepEqual(await ids(),[])
+  assert.match(await empty(),/Missing the earlier reading/)
+  await page.locator('[data-index="section"][data-id="harness"]').click()
+  await view('hot')
+  assert.deepEqual(await ids(),[])
+  assert.doesNotMatch(await why(),/Earlier week/)
+  await offline()
+})
+
+test('a night left on New advances rows and dates without replacing the search input',async t=>{
+  const index = releases('2027-06-15T12:00:00Z',{
+    'q35-2':'2027-03-18T02:00:00Z','q35-4':'2027-03-19T13:55:00Z',
+  })
+  const {page,view,why,ids,offline} = await visit(t,index,'2027-06-15T23:59:59Z')
+  await view('new')
+  assert.deepEqual(await ids(),['q35-4','q35-2'])
+  const input = page.getByRole('searchbox')
+  await input.fill('Qwe')
+  await page.clock.setFixedTime(new Date('2027-06-16T00:00:01Z'))
+  await input.press('n')
+  assert.deepEqual(await ids(),['q35-4'])
+  assert.match(await why(),/19 Mar 2027 to 16 Jun 2027 UTC.*15 Jun 2027/s)
+  assert.equal(await input.inputValue(),'Qwen')
+  assert(await input.evaluate(el=>el===document.activeElement && el.selectionStart===4))
+  await page.clock.setFixedTime(new Date('2027-06-17T00:00:01Z'))
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+  assert.deepEqual(await ids(),[])
+  assert.match(await why(),/20 Mar 2027 to 17 Jun 2027 UTC/)
+  assert(await input.evaluate(el=>el===document.activeElement))
+  await offline()
+})
+
+test('a visible Hot tab ages automatically without losing the focused row',async t=>{
+  const index = indexFixture()
+  index.trends = {captures:2,since:'2027-06-07',through:'2027-06-14',
+    likes:{[source(index,'q35-4')]:{from:8,to:9}},stars:{}}
+  const {page,view,why,offline} = await visit(t,index,'2027-06-15T23:59:59Z')
+  await view('hot')
+  const row = page.locator('.catalog-row')
+  await row.focus()
+  await page.clock.setFixedTime(new Date('2027-06-16T00:00:00Z'))
+  await page.locator('.catalog-why').filter({hasText:'Historical week'}).waitFor({timeout:4000})
+  assert.match(await why(),/14 Jun 2027 UTC/)
+  assert(await row.evaluate(el=>el===document.activeElement))
+  await offline()
+})
+
 test('New includes the first UTC day and stops at the review even with a newer file index',async t=>{
   const index = releases('2027-06-10T12:00:00Z',{
     'q35-2':'2027-03-17T23:59:59Z','q35-4':'2027-03-18T00:00:00Z',

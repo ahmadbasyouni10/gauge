@@ -1,6 +1,7 @@
 import { esc, fileSize, memorySize, number, time } from './format.js'
 import { days, publisherTime, type Entry, type Index } from './explore-data.js'
 import { sources } from './explore-detail.js'
+import { dailyControl } from './daily.js'
 import { icon } from './icons.js'
 import { fileIdentifiers, rows } from './panels.js'
 import { testName } from './prediction.js'
@@ -44,7 +45,7 @@ export function queryFor(text: string, feed:Feed='trending'): Lookup | null {
   return {kind:'search',text:q}
 }
 
-export function findForm(text: string, daily: boolean, feed: Feed) {
+export function findForm(text: string, feed: Feed) {
   const recent = feed==='recent'
   return `<div class="publisher-search">
     <form>
@@ -56,12 +57,12 @@ export function findForm(text: string, daily: boolean, feed: Feed) {
       </div>
     </form>
     <p>Hugging Face gets your text when you submit it. Up to 1 MiB per check. No model download.</p>
-    <label class="check"><input type="checkbox" name="daily" ${daily?'checked':''}>Refresh ${recent?'new listings':'trending'} daily on open</label>
-    <p role="status" data-preference hidden></p>
+    ${dailyControl(feed)}
   </div>`
 }
 
-export function queryLabel(text: string, feed:Feed) {
+export function queryLabel(text: string, feed:Feed, refresh=false) {
+  if (!text.trim() && refresh) return feed==='recent' ? 'Refresh new listings' : 'Refresh trending'
   if (!text.trim()) return feed==='recent' ? 'Show new listings' : 'Show trending models'
   return queryFor(text)?.kind === 'files' ? 'Check files' : 'Search Hugging Face'
 }
@@ -70,7 +71,11 @@ function list(projects: Project[], query: Lookup, data: Index) {
   const recent = query.kind==='recent'
   const title = query.kind === 'search' ? `Results for “${esc(query.text)}”` :
     recent ? 'New on Hugging Face' : 'Trending on Hugging Face'
-  if (!projects.length) return `<h3>${title}</h3><p>No public text models found. Try a shorter name or an exact repository.</p>`
+  if (!projects.length) {
+    const hint = query.kind==='search' ? 'No public text models found. Try a shorter name or an exact repository.' :
+      `No public text models in ${recent?'these new listings':'this trending list'}. Try a model name or publisher/repository.`
+    return `<h3>${title}</h3><p>${hint}</p>`
+  }
   const reviewed = data.rows.filter(r=>!r.publisherCheckedAt).map(r=>r.setup.model)
   const dates = recent ? 'Dates show when each listing was created. The original model can be older.'
     : 'Choose one to check files. Dates show when the publisher last updated the repository.'
@@ -82,7 +87,7 @@ function list(projects: Project[], query: Lookup, data: Index) {
       const label = known.some(m=>m.revision===revision) ? ' ·&nbsp;In&nbsp;Gauge' : known.length ? ' · Reviewed version available' : ''
       const stamp = recent ? created : updated
       return `<button data-publish="project" data-row="${index}">
-        <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${stamp ? publisherTime(stamp,!recent) : 'Date missing'}${label}</small></span>
+        <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${stamp ? `<time class="file-measure">${publisherTime(stamp,!recent)}</time>` : 'Date missing'}${label}</small></span>
         <span class="sr">Check files</span>${icon('next')}</button>`
     }).join('')}</div>`
 }
@@ -205,7 +210,7 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   const fit = budget==null ? null : listing.files.filter(f=>required(f)<=budget).length
   const heading = fit==null ? 'Estimated memory use' : fit===0 ? 'No files fit this memory budget' :
     fit===1 && listing.files.length===1 ? 'This file may fit in memory' :
-    fit===listing.files.length ? `Each of the ${fit} files may fit` : `${fit} of ${listing.files.length} may fit in memory`
+    fit===listing.files.length ? `${fit} files may fit, one at a time` : `${fit} of ${listing.files.length} may fit in memory`
   const pool = unified ? 'shared' : 'system'
   const room = budget==null ? 'Available memory is unknown, so Gauge can’t check fit.' :
     `${memorySize(budget)} of ${pool} memory left after allowing for other apps.`
@@ -213,11 +218,12 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   const reading: [string,string][] = budget==null || reserve==null ? [] :
     [['Set aside for apps',memorySize(reserve)],['Memory read',publisherTime(at)]]
   const exact = (n:number) => n%2**20===0 ? number(n/2**20)+' MiB' : number(n)+' bytes'
-  const body = `<p>Processor estimate for ${number(context)} tokens${capped}. ${room} Gauge can’t run these files yet.</p>
+  const body = `<p>Gauge can’t run these files yet. Processor estimate for ${number(context)} tokens${capped}. ${room}</p>
     <details class="memory-method"><summary>How this was estimated<small class="publisher-date">Settings checked · ${publisherTime(m.checkedAt)}</small></summary>
       <p>File size plus a 16-bit conversation cache and space for the engine. The original settings match the published model size and context limit. Gauge hasn’t inspected the weights.</p>
-      ${rows([['Original',request.source],['Original revision',m.baseRevision],['Parameters',number(parameters)],['Cache per token',number(m.cacheBytesPerToken)+' bytes'],
-        ['Cache positions',number(positions)],['Conversation cache',exact(cache)],['Engine allowance',exact(m.workspaceBytes)],...reading])}
+      ${rows([['Parameters',number(parameters)],['Cache per token',number(m.cacheBytesPerToken)+' bytes'],
+        ['Cache positions',number(positions)],['Conversation cache',exact(cache)],['Engine allowance',exact(m.workspaceBytes)],...reading,
+        ['Original',request.source],['Original revision',m.baseRevision]])}
       <button class="link" data-publish="estimate">Recheck settings · up to 128 KiB</button>
     </details>`
   const label = (file: FileSet) => {
@@ -257,9 +263,9 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
     ${memory ? publisher : ''}`
 }
 
-export function checkedOn(report: Publication, live = false) {
+export function checkedOn(report: Publication, live = false, earlier = false) {
   const age = Date.now()-report.checkedAt
-  const when = age < -600_000 ? 'Check system clock' :
+  const when = age < -600_000 ? 'Check system clock' : earlier ? 'Earlier check' :
     !live && report.data.kind==='release' ? 'Last successful check' : age > days || !live ? 'Last checked' : 'Checked'
   return `${when} · ${publisherTime(report.checkedAt)}`
 }
@@ -273,6 +279,6 @@ export function results(report: Publication, data: Index, query: Lookup, live = 
     : `<h3>${esc(d.value.tag)}</h3><p>${release}<br>Published <time class="file-measure">${publisherTime(d.value.published)}</time></p>
       ${report.cliWindow ? `<p>Gauge checks up to ${number(report.cliWindow)} recent releases. Desktop and SDK versions are separate.</p>` : ''}
       <p>Checking releases leaves installed tools unchanged.</p>`
-  return `${d.kind==='projects'?`<p class="publisher-date">${checkedOn(report, live)}</p>`:''}${body}
+  return `${d.kind==='projects'?`<p class="publisher-date" data-list-date>${checkedOn(report, live)}</p>`:''}${body}
     ${report.link ? sources([{title:d.kind==='files'?'Files at this revision':'Releases on GitHub',url:report.link}]):''}`
 }

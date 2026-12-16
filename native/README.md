@@ -91,6 +91,8 @@ Some repositories publish several products. For Qwen Code, `cliWindow` is the ma
 
 `gauge explore --level json` compares files for JSON extraction with Auto placement. In each row, `focused` holds a matching three-question result when available. `answer` holds the separate chat result. `taskRunIds` points to individual chat questions whose latest attempt differs from that result. Look up those IDs in `setup.last` or `taskRuns`. `gauge explore --refresh` checks the index on GitHub without submitting a measurement.
 
+`trends.likes` and `trends.stars` compare matching public repositories for `trends.since` and `trends.through`. If one map is empty, the optional `earlierLikes` or `earlierStars` object under `trends` may have a previous week with its own `since`, `through` and `changes`. Each entry has a `from` and `to` count, including zeroes. Keep the two windows separate. `cache.checkedAt` tells you when the check succeeded locally. The [activity dates](../docs/research/freshness.md) describe when the project observed the counts.
+
 In each entry of `rigs.reports`, read `report.level` before matching `report.checks` to `rigs.checkNames` for chat or `rigs.taskNames[level]` for a focused job. Shared reports never count as local tests.
 
 `gauge rig --preview ID --output report.json` writes the public subset of a recorded local chat or focused test to a new file. Review its contents before any [manual submission](../docs/rigs.md). `gauge rig --check report.json` checks it against the catalog and reports built into this CLI. For review, use a fresh build of main. A duplicate or flagged submission returns a review with the reason even if its structure is valid.

@@ -3,7 +3,7 @@ const startsWork = [
   '[data-index="update"]', '[data-index="source"]', 'button[type="submit"]',
   '[data-publish="refresh"]', '[data-publish="project"]', '[data-publish="estimate"]',
   '[data-publish="latest"]', '[data-publish="switch"]',
-  '.publisher-search input[name="daily"]:checked',
+  'input[data-daily]:checked',
 ].join(',')
 
 // Replacing a screen can reset the browser's click count in the middle of a
@@ -17,7 +17,7 @@ export function protectActivation() {
     }
     // A label forwards the same click to its checkbox. Count it once, when
     // the new checked state is available. Turning checks off is always allowed.
-    if (event.target instanceof HTMLLabelElement && event.target.matches('.publisher-search .check')) return
+    if (event.target instanceof HTMLLabelElement && event.target.control?.matches('input[data-daily]')) return
     const {clientX:x, clientY:y, timeStamp:at} = event
     const previous = last
     const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement|HTMLInputElement>(startsWork) : null

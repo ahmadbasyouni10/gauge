@@ -3,6 +3,7 @@ import { comparableRelease, count, popularity, repo, sha, tag } from './signals.
 
 export const activityLimit = 768 * 1024
 export const stateLimit = 256 * 1024
+const candidateHistory = 100
 export const wire = (data) => JSON.stringify(data) + '\n'
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const exact = (value, keys) => record(value) &&
@@ -69,8 +70,8 @@ export function validateState(data) {
     record(data.last) && record(data.changes) &&
     Object.entries(data.last).every(observation) && Object.entries(data.changes).every(observation) &&
     Object.keys(data.changes).every(key => Object.hasOwn(data.last, key)) &&
-    Array.isArray(data.seen) && data.seen.length <= 100 && data.seen.every(repo) &&
-    Array.isArray(data.pending) && data.pending.length <= 100 && data.pending.every(repo) &&
+    Array.isArray(data.seen) && data.seen.length <= candidateHistory && data.seen.every(repo) &&
+    Array.isArray(data.pending) && data.pending.length <= candidateHistory && data.pending.every(repo) &&
     Buffer.byteLength(wire(data)) <= stateLimit, 'Invalid source history')
 }
 
@@ -94,32 +95,45 @@ export function review(previous, report, open) {
       changed.push(label + ' changed from ' + baseline + ' to ' + last[key])
     }
   }
-  const seen = new Set(previous?.seen)
-  const pending = new Set(open ? previous?.pending : [])
+  const keyed = ids => new Map(ids?.map(id => [id.toLowerCase(), id]))
+  const seen = keyed(previous?.seen)
+  const pending = keyed(open ? previous?.pending : [])
+  const indexed = keyed(report.indexed)
+  for (const key of indexed.keys()) pending.delete(key)
+  const overflow = []
   for (const id of report.candidates) {
-    if (previous && !seen.has(id)) pending.add(id)
-    seen.add(id)
+    const key = id.toLowerCase()
+    if (indexed.has(key) || seen.has(key) || pending.has(key)) continue
+    // Do not evict an unacknowledged review or mark an unsaved candidate as seen.
+    if (pending.size === candidateHistory) {
+      overflow.push(id)
+      continue
+    }
+    if (previous) pending.set(key, id)
+    seen.set(key, id)
   }
-  for (const id of report.indexed) pending.delete(id)
-  const state = { schema: 1, last, changes, seen: [...seen].slice(-100), pending: [...pending].slice(-100) }
+  const state = { schema: 1, last, changes, seen: [...seen.values()].slice(-candidateHistory),
+    pending: [...pending.values()] }
   validateState(state)
 
-  const lines = [marker, 'The daily check leaves the reviewed index and runtime pins untouched.',
-    'Please review the changes below and close this issue to acknowledge them. Use comments for notes.']
-  let active = false
-  for (const [title, items] of [
-    ['Sources that need a check', report.issues],
-    ['Changes since review', changed],
-    ['New GGUF repositories for review', state.pending],
-  ]) {
-    if (!items.length) continue
-    active = true
-    lines.push('', '## ' + title, '')
-    for (const item of items) lines.push('- ' + code(item))
+  function section(title, items) {
+    if (!items.length) return ''
+    return '\n\n## ' + title + '\n\n' + items.map(item => '- ' + code(item)).join('\n')
   }
-  if (!active) lines.splice(1, 2, 'The current checks passed. No outstanding changes remain.')
-  let body = lines.join('\n')
-  if (body.length > 60_000)
-    body = body.slice(0, body.lastIndexOf('\n', 60_000)) + '\n\nSee the full list in the workflow log.'
-  return { state, active, body, changed }
+  const details = section('Sources that need a check', report.issues) + section('Changes since review', changed)
+  // Today's log lists every failure and change, but only today's candidates.
+  // Leave room for the whole pending queue before shortening the logged details.
+  const queue = section('New GGUF repositories for review', state.pending) +
+    section('GGUF review queue full. These candidates could not be saved', overflow)
+  const active = Boolean(details || queue)
+  const intro = active
+    ? ['The daily check leaves the reviewed index and runtime pins untouched.',
+      'Please review the changes below and close this issue to acknowledge them. Use comments for notes.']
+    : ['The current checks passed. No outstanding changes remain.']
+  let body = [marker, ...intro].join('\n') + details
+  if (body.length + queue.length > 60_000) {
+    const more = '\n\nSee the full list in the workflow log.'
+    body = body.slice(0, body.lastIndexOf('\n', 60_000 - queue.length - more.length)) + more
+  }
+  return { state, active, body: body + queue, changed }
 }

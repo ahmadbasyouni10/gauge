@@ -34,7 +34,7 @@ jobs:
           node-version: '24.24.0'
           package-manager-cache: false
       - name: Exercise the catalog and publication safeguards offline
-        run: node --test test/signals.test.mjs test/check-providers.test.mjs
+        run: node --test test/signals.test.mjs test/check-providers.test.mjs test/catalog-coverage.test.mjs
       - name: Check the public dashboard feeds
         id: providers
         continue-on-error: true

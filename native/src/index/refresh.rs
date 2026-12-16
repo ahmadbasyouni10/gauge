@@ -77,14 +77,17 @@ impl Stored {
                 .is_some_and(|id| digest(id, 40))
             && saved.cache.checked_at.is_some_and(|v| v > 0)
         {
-            if saved.reviewed.validate().is_err()
-                || saved.reviewed.follows(&bundled).is_err()
-                || saved.bindings.record(&bundled.catalog).is_err()
-                || saved.bindings.record(&saved.reviewed.catalog).is_err()
-            {
+            // A newer bundled review can supersede the displayed index without
+            // freeing retired IDs, file names or URLs for different bytes.
+            let consistent = saved.reviewed.validate().is_ok()
+                && saved.bindings.record(&bundled.catalog).is_ok()
+                && saved.bindings.record(&saved.reviewed.catalog).is_ok();
+            if !consistent || saved.reviewed.follows(&bundled).is_err() {
                 saved.reviewed = bundled;
                 saved.cache = Cache::default();
-                saved.bindings = Bindings::default();
+                if !consistent {
+                    saved.bindings = Bindings::default();
+                }
             }
             return Ok(saved);
         }

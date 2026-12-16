@@ -54,11 +54,25 @@ function quotedAdapter({machine, setup}: Home) {
   return { index, vendor, driver, total }
 }
 
+// A successful Stop only signals cancellation. The native reader owns its
+// one slot until the actual browse or discover reply, even across navigation.
+let reading: Promise<void> | undefined
+function read<T>(id: string|null, response: Promise<T>) {
+  if (id!==null) {
+    function release() { if (reading===done) reading = undefined }
+    const done = response.then(release,release)
+    reading = done
+  }
+  return response
+}
+
 export const api = {
   home,
-  browse: (choices: Choices, refreshId: string | null = null) => call<Index>('browse', {choices, refreshId}),
+  pendingRefresh: () => reading,
+  browse: (choices: Choices, refreshId: string | null = null) =>
+    read(refreshId,call<Index>('browse', {choices, refreshId})),
   discover: (query:Lookup, refreshId:string | null=null, memory?:MemoryRequest) =>
-    call<Publication|null>('discover',{query,refreshId,...(memory && {memory})}),
+    read(refreshId,call<Publication|null>('discover',{query,refreshId,...(memory && {memory})})),
   reserveRefresh: () => call<string>('reserve_refresh'),
   cancelRefresh: (id: string) => call<void>('cancel_refresh', {id}),
   openSource: (url: string) => call<void>('open_source', {url}),

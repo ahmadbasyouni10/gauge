@@ -33,6 +33,13 @@ pub struct Change {
     pub to: u32,
 }
 
+#[derive(Serialize)]
+pub struct EarlierWeek {
+    pub since: String,
+    pub through: String,
+    pub changes: BTreeMap<String, Change>,
+}
+
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Trends {
@@ -41,6 +48,10 @@ pub struct Trends {
     pub since: Option<String>,
     pub likes: BTreeMap<String, Change>,
     pub stars: BTreeMap<String, Change>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub earlier_likes: Option<EarlierWeek>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub earlier_stars: Option<EarlierWeek>,
 }
 
 fn changes(from: &BTreeMap<String, u32>, to: &BTreeMap<String, u32>) -> BTreeMap<String, Change> {
@@ -117,6 +128,32 @@ impl Activity {
         Ok(as_of)
     }
 
+    fn on_day(&self, day: Date) -> Option<&Daily> {
+        let day = day.to_string();
+        self.days.iter().find(|entry| entry.day == day)
+    }
+
+    // Take a whole week per source, even if its only matches fell or stayed flat.
+    fn earlier_week(
+        &self,
+        counts: fn(&Daily) -> &BTreeMap<String, u32>,
+    ) -> Result<Option<EarlierWeek>> {
+        for last in self.days.iter().rev().skip(1) {
+            let Some(first) = self.on_day(parse_day(&last.day)? - Duration::days(7)) else {
+                continue;
+            };
+            let changes = changes(counts(first), counts(last));
+            if !changes.is_empty() {
+                return Ok(Some(EarlierWeek {
+                    since: first.day.clone(),
+                    through: last.day.clone(),
+                    changes,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
     pub(super) fn trends(&self, now: OffsetDateTime) -> Result<Trends> {
         ensure!(
             self.validate()? <= now + Duration::minutes(10),
@@ -131,16 +168,125 @@ impl Activity {
         };
         out.through = Some(latest.day.clone());
         let start = parse_day(&latest.day)? - Duration::days(7);
-        let Some(first) = self
-            .days
-            .iter()
-            .find(|r| parse_day(&r.day).ok() == Some(start))
-        else {
-            return Ok(out);
-        };
-        out.since = Some(first.day.clone());
-        out.likes = changes(&first.likes, &latest.likes);
-        out.stars = changes(&first.stars, &latest.stars);
+        if let Some(first) = self.on_day(start) {
+            out.since = Some(first.day.clone());
+            out.likes = changes(&first.likes, &latest.likes);
+            out.stars = changes(&first.stars, &latest.stars);
+        }
+        if out.likes.is_empty() {
+            out.earlier_likes = self.earlier_week(|day| &day.likes)?;
+        }
+        if out.stars.is_empty() {
+            out.earlier_stars = self.earlier_week(|day| &day.stars)?;
+        }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn stream(end: u32) -> Activity {
+        let first = parse_day("2024-02-23").unwrap();
+        let day = |n| (first + Duration::days(i64::from(n) - 1)).to_string();
+        Activity {
+            schema: 1,
+            as_of: format!("{}T23:59:59Z", day(end)),
+            days: (1..=end)
+                .map(|n| Daily {
+                    day: day(n),
+                    likes: BTreeMap::from([("A/model".into(), n)]),
+                    stars: BTreeMap::from([("B/tool".into(), n + 10)]),
+                })
+                .collect(),
+        }
+    }
+
+    fn read(activity: &Activity) -> Result<Value> {
+        let now = date("2024-03-04T00:00:00Z")?;
+        Ok(serde_json::to_value(activity.trends(now)?)?)
+    }
+
+    #[test]
+    fn missing_likes_on_day_nine_keep_the_latest_stars() -> Result<()> {
+        let mut activity = stream(9);
+        activity.days[8].likes.clear();
+        assert_eq!(
+            read(&activity)?,
+            json!({
+                "captures": 9, "since": "2024-02-24", "through": "2024-03-02",
+                "likes": {}, "stars": {"B/tool": {"from": 12, "to": 19}},
+                "earlierLikes": {"since": "2024-02-23", "through": "2024-03-01",
+                    "changes": {"A/model": {"from": 1, "to": 8}}}
+            })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gaps_cannot_turn_six_or_eight_utc_days_into_a_week() -> Result<()> {
+        let mut activity = stream(9);
+        activity.days.remove(1);
+        let trends = read(&activity)?;
+        assert_eq!(trends["through"], "2024-03-02");
+        assert!(trends["since"].is_null());
+        for metric in ["earlierLikes", "earlierStars"] {
+            assert_eq!(trends[metric]["since"], "2024-02-23");
+            assert_eq!(trends[metric]["through"], "2024-03-01");
+        }
+        activity.days.remove(0);
+        let trends = read(&activity)?;
+        assert!(trends.get("earlierLikes").is_none() && trends.get("earlierStars").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn disjoint_sources_choose_independent_weeks_without_mixing_ids() -> Result<()> {
+        let mut activity = stream(10);
+        activity.days[9].likes = BTreeMap::from([("C/new".into(), 7)]);
+        activity.days[9].stars.clear();
+        activity.days[8].likes = BTreeMap::from([("D/other".into(), 8)]);
+        activity.days[8].stars.insert("B/tool".into(), 10);
+        activity.days[0].stars.insert("E/past".into(), 1);
+        activity.days[7].stars.insert("E/past".into(), 9);
+        let trends = read(&activity)?;
+        assert_eq!(trends["since"], "2024-02-25");
+        assert_eq!(trends["likes"], json!({}));
+        assert_eq!(trends["stars"], json!({}));
+        assert_eq!(trends["earlierLikes"]["through"], "2024-03-01");
+        assert_eq!(
+            trends["earlierStars"],
+            json!({
+                "since": "2024-02-24", "through": "2024-03-02",
+                "changes": {"B/tool": {"from": 12, "to": 10}}
+            })
+        );
+        activity.days.remove(0);
+        assert!(read(&activity)?.get("earlierLikes").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn flat_or_falling_counts_supersede_older_gains() -> Result<()> {
+        let mut activity = stream(9);
+        activity.days[8].likes.insert("A/model".into(), 2);
+        activity.days[8].stars.insert("B/tool".into(), 0);
+        let trends = read(&activity)?;
+        assert_eq!(trends["likes"]["A/model"], json!({"from": 2, "to": 2}));
+        assert_eq!(trends["stars"]["B/tool"], json!({"from": 12, "to": 0}));
+        assert!(trends.get("earlierLikes").is_none() && trends.get("earlierStars").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_history_is_rejected_before_looking_back() {
+        let mut activity = stream(9);
+        activity.days[8].likes.clear();
+        activity.days[3].day = "2024-02-30".into();
+        assert!(read(&activity).is_err());
+        activity.days.clear();
+        assert!(read(&activity).is_err());
     }
 }

@@ -40,6 +40,8 @@ To [save a result as an image](docs/research/kitchen-ticket.png), open **Test hi
 
 Open [Explore](docs/inventory.md) to compare files on this computer. Pick a task under **For you** to see what passed here. Choose **All files** to see failures and files you haven’t tested. A selection goes back to Home for a fresh estimate.
 
+Open the index date in Explore to [check GitHub](docs/research/freshness.md) for the latest reviewed list. To check once a day when you open Explore, turn on the checkbox there. The first recommendation works offline. You don’t need a community result to try a file.
+
 For [new listings](docs/research/listings.md), open **Explore → New → Find on Hugging Face**. Check the latest public files directly or paste a repository like `unsloth/Qwen3.5-0.8B-GGUF`. Gauge can [check other sizes](docs/research/publishers.md) of a reviewed model. For some unfamiliar files, **[Estimate memory](docs/research/memory.md)** checks the original model’s settings without downloading weights. Other files keep their size and source. **GitHub releases** checks a tool without installing it.
 
 In Explore, [Rigs like yours](docs/rigs.md) compares reviewed reports by hardware. The five initial reports came from Gauge’s own Windows tests. You can inspect the exact data before sharing a result. Submitting it takes a separate action on GitHub.

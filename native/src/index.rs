@@ -204,7 +204,7 @@ impl Reviewed {
     }
 
     fn validate(&self) -> Result<()> {
-        self.catalog.validate()?;
+        self.catalog.validate_published()?;
         ensure!(
             self.catalog
                 .models

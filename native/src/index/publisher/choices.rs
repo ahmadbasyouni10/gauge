@@ -105,12 +105,16 @@ fn additional(list: &HubFiles, file: &HubFile, base: &Variant) -> Option<Variant
         return None;
     }
     Some(Variant {
-        id: format!("hub-{}", part.sha256.get(..24)?),
+        id: id(part),
         updated: list.updated.clone(),
         quant: file.quant.clone(),
         files: file.files.clone(),
         ..base.clone()
     })
+}
+
+pub(super) fn id(part: &Part) -> String {
+    format!("hub-{:.24}", part.sha256)
 }
 
 pub(super) fn anchor<'a>(list: &HubFiles, catalog: &'a Catalog) -> Option<&'a Variant> {
@@ -139,10 +143,7 @@ pub(super) fn candidates<'a>(
     catalog: &'a Catalog,
 ) -> impl Iterator<Item = Option<Variant>> + 'a {
     let anchor = anchor(list, catalog);
-    let mut counts = HashMap::new();
-    for file in &list.files {
-        *counts.entry(&file.quant).or_insert(0) += 1;
-    }
+    let ambiguous = list.ambiguous_quants();
     let known = catalog
         .models
         .iter()
@@ -150,7 +151,7 @@ pub(super) fn candidates<'a>(
         .map(|p| &p.sha256)
         .collect::<HashSet<_>>();
     list.files.iter().map(move |f| {
-        if f.ambiguous_quant || counts[&f.quant] != 1 {
+        if ambiguous.contains(f.quant.as_str()) {
             return None;
         }
         let m = additional(list, f, anchor?)?;
@@ -211,13 +212,18 @@ pub(in crate::index) fn include(
         "The file ID is ambiguous. Choose the file again."
     );
     let listings = Cache::read(db)?.files(catalog);
+    let proof = super::retained::proofs(db, catalog)?;
+    ensure!(
+        !proof.withdrawn.contains(id),
+        "The publisher lists more than one file at this precision. Choose another file."
+    );
     let (checked, candidate) = {
         // The same artifact can appear in a pinned response, the latest
         // listing and the user's verified copy. Accept exact agreement only.
         let mut matching = listings
             .iter()
             .flat_map(|(at, files)| candidates(files, catalog).flatten().map(move |m| (*at, m)))
-            .chain(super::verified(db, catalog)?)
+            .chain(proof.models)
             .filter(|(_, m)| m.id == id);
         let (mut checked, first) = matching.next().context(
             "Check this file on Hugging Face again. Its listing or reviewed revision changed.",

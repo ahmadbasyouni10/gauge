@@ -1,0 +1,421 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {holdNextReply,open} from './browser.mjs'
+import {indexFixture} from './catalog-fixture.mjs'
+import {browser} from './suite.mjs'
+
+const now = Date.parse('2026-12-16T06:00:00Z')
+const day = 86_400_000
+
+async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checkedAt=null}={}) {
+  const index = indexFixture()
+  index.cache.checkedAt = checkedAt
+  const ui = await open(browser,{index})
+  t.after(ui.close)
+  const {page,action} = ui
+  await page.clock.setFixedTime(new Date(now))
+  await page.evaluate(({daily,hold,holdHub,refuse})=>{
+    if (daily) localStorage.setItem('indexDaily','yes')
+    if (holdHub) localStorage.setItem('hubDaily','yes')
+    if (refuse) Storage.prototype.setItem=()=>{ throw Error('Full') }
+    const bridge = window.__TAURI__.core
+    const run = bridge.invoke
+    let seq = 0
+    window.activeRefresh = null
+    bridge.invoke = async(name,args)=>{
+      if (name==='reserve_refresh') {
+        if (window.activeRefresh) throw 'The index is already updating.'
+        window.commands.push({name,args})
+        if (hold) await new Promise(resolve=>{window.grant=resolve})
+        return String(++seq)
+      }
+      if (name==='cancel_refresh') {
+        window.commands.push({name,args})
+        return
+      }
+      if (name==='discover') {
+        window.commands.push({name,args})
+        if (holdHub && args.refreshId) {
+          window.activeRefresh = args.refreshId
+          await new Promise(resolve=>{window.releaseHub=resolve})
+          window.activeRefresh = null
+        }
+        return null
+      }
+      if (name==='browse' && args.refreshId) {
+        window.commands.push({name,args})
+        window.activeRefresh = args.refreshId
+        return new Promise((resolve,reject)=>{
+          window.finish = (error,change=false)=>{
+            window.activeRefresh = null
+            if (error) return reject(error)
+            const next = structuredClone(window.index)
+            if (change) next.rows.reverse()
+            next.cache = {checkedAt:Date.now(),revision:'c'.repeat(40),activityCurrent:true}
+            next.trends = {captures:1,through:'2026-12-15',since:null,likes:{},stars:{}}
+            window.index = next
+            resolve({...next,choices:args.choices})
+          }
+        })
+      }
+      return run(name,args)
+    }
+  },{daily,hold,holdHub,refuse})
+  const button = key=>page.locator(`[data-index="${key}"]`)
+  const calls = name=>page.evaluate(name=>window.commands.filter(c=>c.name===name).map(c=>c.args),name)
+  const enter = async()=>{
+    await action('explore').press('Enter')
+    await button('about').waitFor()
+  }
+  const leave = async()=>{
+    await action('home').press('Enter')
+    await page.locator('.decision').waitFor()
+  }
+  const dialog = page.getByRole('dialog')
+  const close = async()=>{
+    await dialog.evaluate(el=>{window.closedSheet=new Promise(resolve=>el.addEventListener('close',()=>resolve(),{once:true}))})
+    await page.keyboard.press('Escape')
+    await page.evaluate(()=>window.closedSheet)
+    await dialog.waitFor({state:'hidden'})
+  }
+  const check = dialog.getByRole('checkbox',{name:/Check GitHub daily/})
+  const active = () => page.waitForFunction(()=>!!window.activeRefresh)
+  const finish = (error=null,change=false)=>page.evaluate(([error,change])=>window.finish(error,change),[error,change])
+  const pendingImport = async()=>{
+    await action('history').press('Enter')
+    const pick = await holdNextReply(page,'choose_folder')
+    await action('results').press('Enter')
+    await pick.wait()
+    const home = await holdNextReply(page,'home')
+    await pick.release({added:1,skipped:0,duplicates:0})
+    await home.wait()
+    await close()
+    return home
+  }
+  return {...ui,button,calls,enter,leave,close,dialog,check,active,finish,pendingImport}
+}
+
+for (const daily of [true,false]) {
+  test(`a late history import leaves the ${daily?'daily':'manual'} check usable until dismissal`,async t=>{
+    const {enter,pendingImport,button,active,finish,dialog,calls,close} = await setup(t,{daily})
+    await enter()
+    const imported = await pendingImport()
+    await button('about').press('Enter')
+    if (!daily) await button('update').press('Enter')
+    await active()
+    await imported.release()
+    await finish('Offline.')
+    assert.deepEqual(await calls('cancel_refresh'),[])
+    await dialog.getByText(/Offline\..*still browse/).waitFor()
+    assert(await button('update').isEnabled())
+    assert(await button('cancel').isHidden())
+    assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,'1'])
+    await close()
+    await button('about').waitFor()
+    assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,'1',null])
+    assert.deepEqual(await calls('start'),[])
+  })
+}
+
+for (const missing of [true,false]) {
+  test(`a late import cannot replace an open file when the next quote ${missing?'fails':'names a different file'}`,async t=>{
+    const {page,action,enter,pendingImport,button,active,finish,calls} = await setup(t,{daily:true})
+    await enter()
+    await active()
+    const imported = await pendingImport()
+    const old = 'q35-9-q5_k_m'
+    await page.locator(`main [data-index=model][data-id="${old}"]`).press('Enter')
+    await page.evaluate(id=>{window.index.rows=window.index.rows.filter(r=>r.setup.model.id!==id)},old)
+    await finish()
+    await button('about').getByText('GitHub checked').waitFor()
+    await imported.release()
+    const quote = await holdNextReply(page,'home')
+    await button('choose').press('Enter')
+    await quote.wait()
+    assert.equal((await calls('home')).at(-1).choices.selected,old)
+    // A rejected quote and a quote for a replacement file both require a fresh choice.
+    if (missing) await quote.fail('This file is absent from the current catalog.')
+    else await quote.release()
+    await page.getByRole('heading',{name:missing?'Could not check this file':'File changed'}).waitFor()
+    await action(missing?'reset':'home').press('Enter')
+    await page.locator('.decision').waitFor()
+    assert.equal((await calls('home')).at(-1).choices.selected,null)
+    assert.deepEqual(await calls('start'),[])
+  })
+}
+
+test('index consent starts after the next local list and a background reply never moves a row under the pointer',async t=>{
+  const {page,enter,leave,button,check,calls,close,active,finish,capture,dialog} = await setup(t)
+  await enter()
+  await button('about').press('Enter')
+  assert(!(await check.isChecked()))
+  await check.press('Space')
+  assert(await check.isChecked())
+  assert.deepEqual(await calls('reserve_refresh'),[])
+  await close()
+  await leave()
+  await enter()
+  await active()
+  const search = page.getByRole('searchbox')
+  await search.fill('Qwen')
+  const results = page.locator('[data-index="model"]')
+  const ids = ()=>results.evaluateAll(rows=>rows.map(row=>row.dataset.id))
+  const first = await ids()
+  assert(first.length>2)
+  await capture('daily-check-progress')
+  await finish(null,true)
+  await button('about').getByText('GitHub checked').waitFor()
+  assert.deepEqual(await ids(),first)
+  assert(await search.evaluate(el=>el===document.activeElement))
+  await capture('daily-check-ready')
+  await button('about').press('Enter')
+  assert.match(await dialog.innerText(),/Index and activity checked\. Showing earlier rig reports\..*16 Dec 2026.*GMT-5/s)
+  assert(await check.isChecked())
+  await capture('daily-check-received')
+  await close()
+  assert.deepEqual(await ids(),[first[0],...first.slice(1).reverse()])
+  assert.equal(await search.inputValue(),'Qwen')
+  assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,null,'1'])
+  assert.deepEqual(await calls('discover'),[])
+  assert.deepEqual(await calls('start'),[])
+  await leave()
+  await enter()
+  assert.equal((await calls('reserve_refresh')).length,1)
+  await button('about').press('Enter')
+  await check.uncheck()
+  await close()
+  await leave()
+  await page.clock.setFixedTime(new Date(now+2*day))
+  await enter()
+  assert.equal((await calls('reserve_refresh')).length,1)
+})
+
+test('dismissing file details leaves the scheduled index check alone in either completion order',async t=>{
+  const {page,enter,leave,active,finish,dialog,close,button,calls} = await setup(t,{daily:true})
+  for (const closeFirst of [true,false]) {
+    await enter()
+    await active()
+    await button('model').first().press('Enter')
+    const title = await dialog.locator('h2').innerText()
+    if (closeFirst) {
+      await close()
+      assert.deepEqual(await calls('cancel_refresh'),[])
+    }
+    await finish(null,true)
+    await button('about').getByText('GitHub checked').waitFor()
+    if (!closeFirst) {
+      assert.equal(await dialog.locator('h2').innerText(),title)
+      await close()
+    }
+    await button('about').press('Enter')
+    assert.match(await dialog.innerText(),closeFirst ? /Index and activity checked/ : /Only past activity is available/)
+    await close()
+    await leave()
+    await page.clock.setFixedTime(new Date(now+2*day))
+  }
+  assert.deepEqual(await calls('cancel_refresh'),[])
+  assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,'1',null,'2'])
+})
+
+test('a second manual check waits for an earlier stop and ignores its late result',async t=>{
+  const {page,enter,active,finish,dialog,close,button,calls} = await setup(t)
+  await enter()
+  await button('about').press('Enter')
+  await button('update').press('Enter')
+  await active()
+  await close()
+  await page.waitForFunction(()=>window.commands.some(c=>c.name==='cancel_refresh'))
+  await button('about').press('Enter')
+  await button('update').press('Enter')
+  assert.equal((await calls('reserve_refresh')).length,1)
+  await finish('Old message')
+  await active()
+  assert.equal((await calls('reserve_refresh')).length,2)
+  assert.doesNotMatch(await dialog.innerText(),/Old message|already updating/)
+  await finish()
+  assert.match(await dialog.innerText(),/Index and activity checked/)
+  assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+})
+
+test('a successful manual or CLI index check suppresses the next daily request for 24 hours',async t=>{
+  const {page,enter,leave,active,finish,calls,button} = await setup(t,{daily:true,checkedAt:now-day+1})
+  await enter()
+  assert.deepEqual(await calls('reserve_refresh'),[])
+  await leave()
+  await page.clock.setFixedTime(new Date(now+1))
+  await enter()
+  await active()
+  await finish('Could not reach GitHub.')
+  assert.match(await button('about').innerText(),/GitHub check failed/)
+  await button('about').press('Enter')
+  assert.match(await page.getByRole('dialog').innerText(),/Could not reach GitHub.*still browse/s)
+  await page.keyboard.press('Escape')
+  await leave()
+  await enter()
+  assert.equal((await calls('reserve_refresh')).length,1)
+  await button('about').press('Enter')
+  await button('update').press('Enter')
+  await active()
+  await finish()
+  assert.deepEqual((await calls('browse')).filter(c=>c.refreshId).map(c=>c.refreshId),['1','2'])
+})
+
+test('turning daily checks off before GitHub is contacted releases the reservation and leaves no request',async t=>{
+  const {page,enter,button,calls,check,dialog,capture} = await setup(t,{daily:true,hold:true})
+  await enter()
+  await page.waitForFunction(()=>!!window.grant)
+  await button('about').press('Enter')
+  await page.setViewportSize({width:320,height:640})
+  assert(await button('cancel').isVisible())
+  await capture('daily-check-cancel-320')
+  await check.press('Space')
+  await page.evaluate(()=>window.grant())
+  await dialog.getByText(/before contacting GitHub/).waitFor()
+  assert.match(await button('about').innerText(),/Check cancelled/)
+  assert(!(await check.isChecked()))
+  assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+  assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null])
+  assert.equal(await page.evaluate(()=>localStorage.getItem('indexDaily')),null)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+})
+
+test('leaving a pending daily check cannot repaint Home or reopen Explore',async t=>{
+  const {page,enter,leave,calls,active,finish} = await setup(t,{daily:true})
+  await enter()
+  await active()
+  await leave()
+  await finish(null,true)
+  assert(await page.locator('.decision').isVisible())
+  assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+  assert.equal(await page.locator('.catalog').count(),0)
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('daily checks pause when the profile cannot record a time and manual access still works',async t=>{
+  const {enter,button,calls,dialog,check,close,active,finish,capture} = await setup(t,{daily:true,refuse:true})
+  await enter()
+  await button('about').press('Enter')
+  assert.match(await dialog.innerText(),/Daily checks paused/)
+  assert(await check.isChecked())
+  assert.deepEqual(await calls('reserve_refresh'),[])
+  await capture('daily-check-storage')
+  await check.press('Space')
+  await check.press('Space')
+  assert(!(await check.isChecked()))
+  await close()
+  await button('about').press('Enter')
+  assert.match(await dialog.innerText(),/Daily checks are off/)
+  await button('update').press('Enter')
+  await active()
+  await finish()
+  assert.equal((await calls('reserve_refresh')).length,1)
+})
+
+test('a publisher request waits for the cancelled GitHub reader to release the native slot',async t=>{
+  const {page,enter,button,calls,dialog,active,finish} = await setup(t,{daily:true})
+  await enter()
+  await active()
+  await button('find').press('Enter')
+  await dialog.getByRole('button',{name:'Show trending models'}).press('Enter')
+  assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+  assert.equal((await calls('reserve_refresh')).length,1)
+  await finish('Update cancelled.')
+  await dialog.getByText(/No publisher response/).waitFor()
+  assert.deepEqual((await calls('discover')).map(c=>c.refreshId),[null,'2'])
+  assert.deepEqual(await calls('start'),[])
+  assert.equal(await page.locator('.refresh-note').count(),0)
+})
+
+test('a GitHub check waits for a cancelled Hugging Face read even after leaving Explore',async t=>{
+  const {page,enter,leave,active,finish,button,calls,dialog,close} = await setup(t,{holdHub:true})
+  await enter()
+  await button('find').press('Enter')
+  await active()
+  await close()
+  await leave()
+  await enter()
+  await button('about').press('Enter')
+  await button('update').press('Enter')
+  await button('cancel').waitFor()
+  assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+  assert.equal((await calls('reserve_refresh')).length,1)
+  await page.evaluate(()=>window.releaseHub())
+  await active()
+  assert.deepEqual((await calls('browse')).map(c=>c.refreshId),[null,null,'2'])
+  await finish()
+  assert.match(await dialog.innerText(),/Index and activity checked/)
+  assert.doesNotMatch(await dialog.innerText(),/No publisher response|already updating/)
+})
+
+test('a daily response keeps the active preference and scroll position and returns focus after dismissal',async t=>{
+  const {page,enter,leave,active,finish,button,dialog,close,check} = await setup(t,{daily:true})
+  for (const [width,height,error] of [[320,420,null],[1220,820,'Offline.']]) {
+    await page.setViewportSize({width,height})
+    await enter()
+    await active()
+    await button('about').press('Enter')
+    await check.focus()
+    await dialog.evaluate(el=>{el.scrollTop=120})
+    const top = await dialog.evaluate(el=>el.scrollTop)
+    assert(top>0)
+    await finish(error,true)
+    await dialog.getByText(error ? /Offline/ : /Index and activity checked/).first().waitFor()
+    assert(await check.evaluate(el=>el===document.activeElement))
+    assert.equal(await dialog.evaluate(el=>el.scrollTop),top)
+    await close()
+    await page.waitForFunction(()=>document.activeElement?.dataset.index==='about')
+    await leave()
+    await page.clock.setFixedTime(new Date(now+2*day))
+  }
+})
+
+test('a late click on Cancel cannot trigger another check when the result wins',async t=>{
+  const {page,enter,active,finish,button,dialog,calls} = await setup(t)
+  await enter()
+  for (const [width,height] of [[320,420],[1220,820]]) {
+    await page.setViewportSize({width,height})
+    if (!await dialog.isVisible()) await button('about').press('Enter')
+    await button('update').press('Enter')
+    await active()
+    const count = (await calls('reserve_refresh')).length
+    const box = await button('cancel').boundingBox()
+    const x=box.x+box.width/2, y=box.y+box.height/2
+    assert(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.dataset.index==='cancel',[x,y]))
+    await page.mouse.move(x,y)
+    await finish()
+    await button('cancel').waitFor({state:'hidden'})
+    const enabled = await button('update').boundingBox()
+    assert(enabled.x+enabled.width < box.x)
+    await page.mouse.click(x,y)
+    assert.equal((await calls('reserve_refresh')).length,count)
+    assert.equal(await page.evaluate(()=>localStorage.getItem('indexDaily')),null)
+    assert.match(await dialog.innerText(),/Index and activity checked/)
+  }
+})
+
+test('a failed retry reports the latest outcome without discarding the preceding success',async t=>{
+  const {page,enter,active,finish,button,dialog,close} = await setup(t)
+  await enter()
+  await button('about').press('Enter')
+  await button('update').press('Enter')
+  await active()
+  await finish(null,true)
+  await dialog.getByText(/Index and activity checked/).waitFor()
+  const dates = dialog.locator('[data-index-dates]')
+  const top = (await dates.boundingBox()).y
+  await button('update').press('Enter')
+  await active()
+  assert.equal((await dates.boundingBox()).y,top)
+  await finish('Could not connect.')
+  await dialog.getByText(/Could not connect/).waitFor()
+  assert.equal((await dates.boundingBox()).y,top)
+  assert(await dialog.locator('.refresh-note[data-failed]').isVisible())
+  assert.match(await button('about').innerText(),/GitHub check failed/)
+  assert.match(await dialog.innerText(),/Last successful check.*16 Dec 2026/s)
+  await close()
+  assert(await button('about').evaluate(el=>el===document.activeElement))
+  await button('about').press('Enter')
+  assert.match(await dialog.innerText(),/Could not connect.*Last successful check.*16 Dec 2026/s)
+  await dialog.locator('[data-index-revision] summary').press('Enter')
+  assert.equal(await page.locator('[data-index-revision] .hash').innerText(),'c'.repeat(40))
+})

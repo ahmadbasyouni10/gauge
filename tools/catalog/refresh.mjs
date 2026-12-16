@@ -19,10 +19,11 @@ export async function refresh(data, {
   const authenticated = write || (env.GITHUB_ACTIONS === 'true' && env.GITHUB_TOKEN)
   if (authenticated) authorize(env)
   const token = authenticated ? env.GITHUB_TOKEN : undefined
-  const { own } = transport({ send, pause, token, publish: write, deadline: 10 * 60_000 })
+  const session = { send, pause, token, limited: new Set(), quota: {} }
+  const { own } = transport({ ...session, publish: write, deadline: 10 * 60_000 })
   const previous = await readBranch(own)
   const start = now()
-  const report = await collect(data, transport({ send, token, reserve: 25 }))
+  const report = await collect(data, transport({ ...session, reserve: 25 }), { state: previous.state, start })
   const asOf = now()
   const { stats, likes, stars, candidates, issues } = report
   if (env.GAUGE_PROVIDER_CHECK === 'failure') issues.push('Public dashboard provider check failed')

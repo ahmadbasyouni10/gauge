@@ -180,8 +180,8 @@ fn check(
     });
     ensure!(record.valid(), UNSUPPORTED);
     active()?;
-    let record = cache.replace(db, query, target, record, cancel)?;
-    Ok(Report::build(record, &reviewed.catalog))
+    let record = cache.replace(db, query, target, record, cancel, None)?;
+    Report::available(db, record, &reviewed.catalog)
 }
 
 #[cfg(test)]

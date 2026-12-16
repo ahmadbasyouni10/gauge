@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { readFileSync } from 'node:fs'
-import { pageURL, transport, github, hub, project } from '../tools/catalog/network.mjs'
+import { pageURL, transport, github, hub, project, scanBudget } from '../tools/catalog/network.mjs'
 import { collect } from '../tools/catalog/signals.mjs'
 import { marker, review, sample, validateActivity, validateState } from '../tools/catalog/history.mjs'
 import { findIssue } from '../tools/catalog/publish.mjs'
@@ -127,6 +127,7 @@ test('dry run checks source identities, remote shard paths, deduplicated links a
   const { report, notice, activity } = await db.run({ mode: undefined, env: { GITHUB_TOKEN: 'ignore-local' } })
   assert.deepEqual(report.stats, {
     weights: 1, revisions: 1, files: 2, verified: 2, sources: 1, tools: 1, links: 3,
+    skippedLinks: 0, maxRequests: 21,
   })
   assert.deepEqual(report.candidates, [other])
   assert.deepEqual(report.issues, [])
@@ -147,20 +148,20 @@ test('dry run checks source identities, remote shard paths, deduplicated links a
   }
 })
 
-test('all reviewed files and official links have coverage without any network calls', async () => {
+test('the offline scan covers every file daily and all official links within one rotation', async () => {
   const load = name => JSON.parse(readFileSync(new URL('../native/data/' + name + '.json', import.meta.url)))
   const { models } = load('models')
   const { tools } = load('directory')
   const { families } = load('families')
-  const pending = new Set([...families, ...tools].flatMap(row => row.links.map(l => pageURL(l.url))))
+  const listings = new Set()
   const current = new Map()
   for (const row of models) {
-    pending.add('https://huggingface.co/' + row.repo + '/tree/' + row.revision)
+    listings.add('https://huggingface.co/' + row.repo + '/tree/' + row.revision)
     const key = row.repo + '/revision/' + row.revision
     if (!current.has(key)) current.set(key, new Map())
     for (const part of row.files) current.get(key).set(part.source, file(part))
   }
-  const expectedLinks = pending.size
+  let pending
   const send = async (url, { method, headers }) => {
     if (method === 'HEAD') {
       assert.equal(headers.Range, undefined)
@@ -179,14 +180,41 @@ test('all reviewed files and official links have coverage without any network ca
     if (url === cliPage) return ok([cliRelease(1, 'v1.0.0')])
     return ok({ ...fixture().tool, full_name: url.slice(github.length) })
   }
-  const report = await collect({ models, tools, families }, transport({ token: 'fixture', send }))
-  assert.deepEqual(report.issues, [])
-  assert.equal(report.stats.verified, models.flatMap(row => row.files).length)
-  assert.equal(report.stats.revisions, current.size)
-  assert.equal(report.stats.links, expectedLinks)
-  assert.equal(Object.keys(report.likes).length, new Set(models.map(row => row.source)).size)
-  assert.equal(Object.keys(report.stars).length, new Set(tools.map(row => row.repo).filter(Boolean)).size)
-  assert.equal(pending.size, 0)
+  const extra = { id: 'more', repo: null, links: Array.from({ length: 14 }, (_, n) => link(doc + '/' + n)) }
+  for (const rows of [tools, [...tools, extra]]) {
+    const links = [...families, ...rows].flatMap(row => row.links.map(l => pageURL(l.url)))
+    const expected = new Set([...listings, ...links])
+    let remaining = expected
+    let days = 1
+    for (let day = 0; day < days; day++) {
+      pending = new Set(expected)
+      const start = new Date(Date.parse(now) + day * 86_400_000).toISOString()
+      const report = await collect({ models, tools: rows, families }, transport({ token: 'fixture', send }), { start })
+      const { stats } = report
+      assert.equal(stats.verified, models.flatMap(row => row.files).length)
+      assert.equal(stats.revisions, current.size)
+      assert.equal(stats.links, expected.size)
+      assert.equal(Object.keys(report.likes).length, new Set(models.map(row => row.source)).size)
+      assert.equal(Object.keys(report.stars).length, new Set(tools.map(row => row.repo).filter(Boolean)).size)
+      assert.ok(stats.maxRequests <= scanBudget)
+      assert.ok(pending.isDisjointFrom(listings))
+      assert.equal(stats.skippedLinks, pending.size)
+      const skipped = [...pending].map(url => {
+        const key = 'page/' + createHash('sha256').update(url).digest('hex')
+        assert.equal(report.watches[key].value, null)
+        return report.watches[key].label + ' — skipped for the ' + scanBudget + '-request limit'
+      })
+      assert.deepEqual(report.issues, skipped.sort())
+      if (pending.size) {
+        assert.ok(stats.maxRequests + 3 > scanBudget)
+        const docs = expected.size - listings.size
+        assert.ok(docs > pending.size)
+        if (!day) days = Math.ceil(docs / (docs - pending.size))
+      }
+      remaining = remaining.intersection(pending)
+    }
+    assert.equal(remaining.size, 0)
+  }
 })
 
 test('a missing revision page needs review even if every pinned file still verifies', async () => {
@@ -197,6 +225,155 @@ test('a missing revision page needs review even if every pinned file still verif
   assert.equal(report.stats.verified, 2)
   assert.equal(report.issues.length, 1)
   assert.match(notice.body, /Files pack\/model-GGUF.*HTTP 404/)
+})
+
+test('a steady trending page reaches new GGUFs while pending and acknowledged IDs stay out', async () => {
+  const db = fixture()
+  const ids = [...'ABCDE'].map(letter => 'pack/' + letter)
+  db.candidates = ids.map(id => ({ ...candidate, id }))
+  for (const id of ids) db.sources[id + '/revision/' + a] = { ...metadata(id), siblings: [file(first)] }
+  const baseline = await db.run()
+  assert.deepEqual(baseline.report.candidates, ids.slice(0, 3))
+  assert.equal(baseline.notice.active, false)
+  db.calls.length = 0
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.candidates, ids.slice(3))
+  assert.deepEqual(next.notice.state.pending, ids.slice(3))
+  assert.deepEqual(next.notice.state.seen, ids)
+  const probes = db.calls.filter(c => c.url.startsWith(hub + '/pack/') &&
+    c.url.includes('/revision/') && !c.url.includes(weights))
+  assert.deepEqual(probes.map(c => c.url), ids.slice(3).map(id => hub + '/' + id + '/revision/' + a + '?blobs=true'))
+  db.candidates = [weights, family, ...ids].map(id => ({ ...candidate, id: id.toUpperCase() }))
+  const retry = await db.run({ now: () => later })
+  assert.deepEqual(retry.report.candidates, [])
+  assert.deepEqual(retry.report.issues, [])
+  assert.deepEqual(retry.notice.state.pending, ids.slice(3))
+  db.issues[0].state = 'closed'
+  const acknowledged = await db.run({ now: () => later })
+  assert.deepEqual(acknowledged.notice.state.pending, [])
+  assert.equal(acknowledged.notice.active, false)
+})
+
+test('a discovery page missing the requested metadata cannot look like a healthy empty search', async () => {
+  const db = fixture()
+  const baseline = await db.run()
+  db.candidates = [{ id: 'pack/new', tags: ['gguf'] }, { id: 'other/vendor', tags: ['gguf'] }]
+  const failed = await db.run({ now: () => later })
+  assert.match(failed.notice.body, /GGUF discovery.*invalid discovery results/)
+  assert.deepEqual(failed.notice.state, baseline.notice.state)
+  assert.equal(failed.activity.days.length, 2)
+
+  // A valid page without eligible publishers or popular models needs no review.
+  db.candidates = [{ ...candidate, id: 'other/vendor' }, { ...candidate, id: 'pack/new', likes: 0 }]
+  const recovered = await db.run({ now: () => later })
+  assert.deepEqual(recovered.report.candidates, [])
+  assert.deepEqual(recovered.report.issues, [])
+  assert.equal(db.issues[0].state, 'closed')
+})
+
+test('a mixed discovery page flags missing candidate metadata without losing healthy results', async () => {
+  const db = fixture()
+  db.candidates = [{ ...candidate, id: 'elsewhere/vendor' }]
+  await db.run()
+  const incomplete = { ...candidate, id: 'pack/new', downloads: undefined }
+  db.candidates.push(incomplete, candidate)
+  const partial = await db.run({ now: () => later })
+  assert.deepEqual(partial.report.issues, ['GGUF discovery pack/new — missing or invalid metadata'])
+  assert.match(partial.notice.body, /GGUF discovery pack\/new/)
+  assert.deepEqual(partial.notice.state.pending, [other])
+  assert.deepEqual(partial.notice.state.seen, [other])
+  assert.ok(!db.calls.some(c => c.url.includes('/pack/new/')))
+
+  for (const bad of [{ likes: -1 }, { sha: 'bad' }, { gated: null }, { disabled: undefined }, { private: 0 }]) {
+    db.candidates = [candidate, { ...candidate, id: 'pack/new', ...bad }]
+    const failed = await db.run({ now: () => later })
+    assert.deepEqual(failed.report.issues, partial.report.issues)
+  }
+  const excluded = [
+    { id: weights }, { id: 'other/new' }, { id: 'pack/new-mmproj' }, { likes: 0 },
+    { downloads: 99, likes: null }, { private: true }, { disabled: true }, { gated: 'auto' },
+    { tags: [] }, { pipeline_tag: 'image-generation' },
+  ].map((change, i) => ({ ...incomplete, id: 'pack/skip' + i, ...change }))
+  db.candidates = [candidate, { ...incomplete, downloads: 100 }, ...excluded]
+  db.sources['pack/new/revision/' + a] = { ...metadata('pack/new'), siblings: [file(first)] }
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.issues, [])
+  assert.deepEqual(next.notice.state.pending, [other, 'pack/new'])
+})
+
+test('a partial split stays eligible until its complete revision arrives in any order', async () => {
+  const db = fixture()
+  const part = (index, row) => file({ ...row, source: 'dir/model-Q4_K_M-' + index + '-of-00002.gguf' })
+  const one = part('00001', first)
+  const two = part('00002', second)
+  const listing = db.sources[other + '/revision/' + a]
+  for (const siblings of [
+    [one], [two], [one, one], [one, two, two], [one, { ...two, lfs: one.lfs, size: one.size }],
+    [one, { ...two, lfs: null }], [one, { ...two, size: two.size + 1 }],
+    [one, { ...two, rfilename: two.rfilename.replace('dir/', 'Dir/') }],
+    [one, { ...two, rfilename: two.rfilename.replace('of-00002', 'of-00003') }],
+    [one, part('00003', second)], [one, part('00000', second)], [part('1', first)],
+    [{ ...one, rfilename: 'model-1-of-2.gguf' }], [{ ...one, rfilename: 'model-00001-OF-00002.gguf' }],
+    [one, { ...two, rfilename: 'dir/model-Q4_K_M.gguf' }], [file(first), file(first)],
+  ]) {
+    listing.siblings = siblings
+    const failed = await db.run()
+    assert.deepEqual(failed.report.candidates, [])
+    assert.deepEqual(failed.notice.state.seen, [])
+    assert.deepEqual(failed.notice.state.pending, [])
+    assert.match(failed.notice.body, /GGUF candidate pack\/other.*No GGUF/)
+  }
+  db.candidates[0] = { ...candidate, sha: b }
+  db.sources[other + '/revision/' + b] = { ...metadata(other), sha: b, siblings: [two, one] }
+  const complete = await db.run({ now: () => later })
+  assert.deepEqual(complete.report.issues, [])
+  assert.deepEqual(complete.notice.state.pending, [other])
+  assert.deepEqual(complete.notice.state.seen, [other])
+})
+
+test('an incomplete precision does not hide a separate complete file in the same repository', async () => {
+  const db = fixture()
+  db.sources[other + '/revision/' + a].siblings = [
+    file({ ...first, source: 'other-Q4_K_M-00001-of-00002.gguf' }), file(second),
+  ]
+  const result = await db.run()
+  assert.deepEqual(result.report.candidates, [other])
+  assert.deepEqual(result.report.issues, [])
+})
+
+test('a projector-only upload stays eligible when its model follows', async () => {
+  const db = fixture()
+  db.candidates = [{ ...candidate, pipeline_tag: 'image-text-to-text' },
+    { ...candidate, id: 'pack/model-MMPROJ-GGUF' }]
+  const extras = ['mmproj-F16.gguf', 'vision/MMProjQwen-Q8_0.gguf', 'projectors/image.gguf',
+    'adapter/model.gguf', 'model-LoRA.gguf'].map(source => file({ ...first, source }))
+  db.sources[other + '/revision/' + a].siblings = extras
+  const baseline = await db.run()
+  assert.deepEqual(baseline.report.candidates, [])
+  assert.deepEqual(baseline.notice.state.seen, [])
+  assert.match(baseline.notice.body, /GGUF candidate pack\/other.*No GGUF/)
+  assert.ok(!db.calls.some(c => c.url.includes('model-MMPROJ-GGUF')))
+
+  db.candidates[0].sha = b
+  db.sources[other + '/revision/' + b] = { ...metadata(other), sha: b,
+    siblings: [...extras, file({ ...second, source: 'model-Vision-Instruct-Q4_K_M.gguf' })] }
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.candidates, [other])
+  assert.deepEqual(next.notice.state.pending, [other])
+  assert.deepEqual(next.report.issues, [])
+})
+
+test('a newly indexed family leaves the pending list even if its case changed', async () => {
+  const db = fixture()
+  const alias = family.toUpperCase()
+  const prior = { schema: 1, last: {}, changes: {}, seen: [alias, other], pending: [alias, other] }
+  db.candidates = [{ ...candidate, id: alias }]
+  const report = await collect(data, transport({ send: db.send }), { start: now, state: prior })
+  assert.deepEqual(report.candidates, [])
+  assert.deepEqual(report.issues, [])
+  const notice = review(prior, report, true)
+  assert.deepEqual(notice.state.pending, [other])
+  assert.ok(!notice.body.includes(alias))
 })
 
 test('missing, duplicate, substituted or damaged pin metadata cannot verify both files', async () => {
@@ -498,12 +675,12 @@ test('invalid Qwen pages retain the last CLI observation without loosening ordin
   }
 })
 
-test('rate limits stop calls to that host, keep old days intact and recover without fake zeroes', async () => {
+test('a Hub limit stops only that host, keeps old days intact and recovers without fake zeroes', async () => {
   const db = fixture()
   const initial = await db.run()
   db.override = url => {
     if (url.startsWith(hub)) return response(429)
-    if (url.startsWith(github + tool)) return response(403, { 'x-ratelimit-remaining': '0' })
+    if (url.startsWith(github + tool)) return response(503)
   }
   db.calls.length = 0
   const failed = await db.run({ now: () => later })
@@ -518,6 +695,93 @@ test('rate limits stop calls to that host, keep old days intact and recover with
   assert.equal(result.activity.days.length, 2)
   assert.equal(db.issues.length, 1)
   assert.equal(db.issues[0].state, 'closed')
+})
+
+test('a GitHub limit stops the entire refresh from contacting its API again until the next run', async () => {
+  const db = fixture()
+  const initial = await db.run()
+  const head = db.head
+  const privateText = 'private-value\n::warning::' + environment.GITHUB_TOKEN
+  for (const options of [{ mode: '--dry', env: {} }, { mode: '--dry' }, { mode: '--publish' }]) {
+    for (const limited of [
+      response(429, { 'retry-after': '60' }),
+      response(403, { 'x-ratelimit-remaining': '0' }),
+      response(403, { 'retry-after': '30', 'x-ratelimit-remaining': '99' }),
+      response(503, { 'retry-after': 'Tue, 15 Dec 2026 11:00:22 GMT' }),
+      new Response('You have exceeded a secondary rate limit. ' + privateText, { status: 403 }),
+      Response.json({ message: 'You have exceeded a secondary rate limit. ' + privateText }, { status: 403 }),
+      Response.json({ message: 'API rate limit exceeded for ' + privateText }, { status: 403 }),
+      Response.json({ message: 'You have exceeded a secondary rate limit.' },
+        { status: 403, headers: { 'x-ratelimit-remaining': '24' } }),
+      Response.json(db.tool, { headers: { 'x-ratelimit-remaining': '0' } }),
+    ]) {
+      db.calls.length = 0
+      db.log.length = 0
+      db.override = url => url === github + tool && limited
+      await assert.rejects(db.run({ ...options, now: () => later }), { message: 'Rate limited' })
+      const api = db.calls.filter(c => c.url.startsWith(github))
+      assert.equal(api.at(-1).url, github + tool)
+      assert.equal(api.filter(c => c.url === github + tool).length, 1)
+      assert.ok(db.calls.some(c => c.url.startsWith(hub + '?')))
+      assert.deepEqual(db.writes(), [])
+      assert.equal(db.head, head)
+      assert.deepEqual(db.issues, [])
+      assert.doesNotMatch(db.log.join(), /private-value|::warning::|test-only-token/)
+    }
+  }
+  db.override = undefined
+  const recovered = await db.run({ now: () => later })
+  assert.deepEqual(recovered.activity.days, [...initial.activity.days,
+    { day: later.slice(0, 10), likes: { [family]: 0 }, stars: { [tool]: 123 } }])
+})
+
+test('a final history read that uses the last GitHub request also stops the scan', async () => {
+  const db = fixture()
+  const refURL = own + 'git/ref/heads/gauge-activity'
+  db.override = url => url === refURL && response(404, { 'x-ratelimit-remaining': '0' })
+  await assert.rejects(db.run(), /Rate limited/)
+  assert.deepEqual(db.calls.filter(c => c.url.startsWith(github)).map(c => c.url), [refURL])
+  assert.deepEqual(db.writes(), [])
+})
+
+test('a low GitHub balance during history reads keeps the last requests for publication', async () => {
+  const db = fixture()
+  const baseline = await db.run()
+  const parent = db.head
+  db.calls.length = 0
+  // Five history reads, three review calls and four writes for a new daily sample.
+  let remaining = 12
+  const send = async (url, options) => {
+    const reply = await db.send(url, options)
+    if (url.startsWith(github)) reply.headers.set('x-ratelimit-remaining', String(--remaining))
+    return reply
+  }
+  const next = await db.run({ now: () => later, send })
+  assert.equal(remaining, 0)
+  assert.equal(db.calls.some(c => c.url.startsWith(github + tool)), false)
+  assert.match(db.issues[0].body, /Tool vendor\/tool.*reserved for publication/)
+  assert.deepEqual(next.notice.state, baseline.notice.state)
+  assert.deepEqual(next.activity.days[1], { day: later.slice(0, 10), likes: { [family]: 0 }, stars: {} })
+  assert.notEqual(db.head, parent)
+  assert.equal(db.writes().at(-1).url, own + 'git/refs/heads/gauge-activity')
+})
+
+test('a denied tool and a low positive scan allowance both leave GitHub publication available', async () => {
+  for (const [reply, reason] of [
+    [Response.json({ message: 'Resource not accessible by integration' }, { status: 403 }), /HTTP 403/],
+    [Response.json({ message: 'Repository access denied. private-value' }, { status: 403 }), /HTTP 403/],
+    [Response.json(fixture().tool, { headers: { 'x-ratelimit-remaining': '24' } }), /reserv/i],
+  ]) {
+    const db = fixture()
+    db.override = url => url === github + tool && reply
+    const { report, notice } = await db.run()
+    assert.equal(report.issues.length, 1)
+    assert.match(notice.body, reason)
+    assert.doesNotMatch(db.log.join() + notice.body, /private-value/)
+    assert.equal(db.calls.some(c => c.url.endsWith('/releases/latest')), false)
+    assert.equal(db.issues.length, 1)
+    assert.ok(db.head)
+  }
 })
 
 test('midnight, legacy failures and malformed counts generate a review without an empty branch', async () => {
@@ -751,6 +1015,7 @@ test('issue fallback requires an explicit outage, a valid sample and the unchang
     () => response(401), () => response(404), () => response(422), () => response(429),
     () => response(403, { 'x-ratelimit-remaining': '0' }), () => response(403, { 'retry-after': '30' }),
     () => Response.json({ message: 'You have exceeded a secondary rate limit.' }, { status: 403 }),
+    () => new Response('Resource not accessible by integration', { status: 403 }),
     () => response(503, { 'retry-after': '30' }), () => ok({}), () => { throw new Error('offline') },
   ]) {
     db.calls.length = 0
@@ -800,15 +1065,16 @@ test('a changed official page date prompts review and redirect chains cannot esc
 
 test('the scan leaves request capacity for publication and stops at a hard budget', async () => {
   const calls = []
-  const net = transport({ token: 'fixture', reserve: 25, budget: 2, send: async url => {
+  const net = transport({ token: 'fixture', reserve: 25, budget: 3, send: async url => {
     calls.push(url)
-    return Response.json({}, { headers: { 'x-ratelimit-remaining': '24' } })
+    return Response.json({}, { headers: { 'x-ratelimit-remaining': calls.length === 1 ? '25' : '24' } })
   } })
   await net.request(github + tool)
-  await assert.rejects(net.request(github + tool), /Rate limited/)
+  await net.request(github + tool + '/releases/latest')
+  await assert.rejects(net.request(github + tool), /reserved for publication/)
   await net.request(hub + '/' + family)
   await assert.rejects(net.request(hub + '/' + family), /budget exhausted/)
-  assert.deepEqual(calls, [github + tool, hub + '/' + family])
+  assert.deepEqual(calls, [github + tool, github + tool + '/releases/latest', hub + '/' + family])
 })
 
 test('the activity file remains bounded even when every individual map is valid', () => {
@@ -1016,23 +1282,41 @@ test('vLLM backoff never overrides hard stops, other sites, the scan budget or t
   }
 })
 
-test('the scan reserves a timeout and a separate vLLM retry before contacting a source', async () => {
-  // 147 distinct pages with two redirects each, three model calls and six discovery calls total 450.
+test('the scan budgets for both retries and skips only excess documentation', async () => {
+  // Three model calls, six discovery calls and 147 pages with redirects leave no retry.
   const tools = Array.from({ length: 9 }, (_, i) => ({
     id: 'site' + i, repo: null, links: Array.from({ length: 16 }, (_, j) => link(doc + '/' + i + '/' + j)),
   }))
   const db = fixture()
-  await assert.rejects(collect({ ...data, tools }, transport({ send: db.send })), /request budget/)
-  assert.equal(db.calls.length, 0)
+  const scan = () => collect({ ...data, tools }, transport({ send: db.send }), { start: now })
+  const full = await scan()
+  assert.equal(full.stats.maxRequests, 448)
+  assert.equal(full.stats.skippedLinks, 1)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 146)
+  assert.equal(full.stats.verified, 2)
+  assert.equal(full.issues.length, 1)
+  assert.match(full.issues[0], /skipped.*450-request limit/)
 
   // Trade one page for two API calls. Exactly one extra request fits.
   tools[0].links.pop()
   tools[0].repo = tool
-  const report = await collect({ ...data, tools }, transport({ send: db.send }))
+  const report = await scan()
   assert.deepEqual(report.issues, [])
+  assert.equal(report.stats.maxRequests, 450)
+  assert.equal(report.stats.skippedLinks, 0)
   tools[0].links[0] = link(guides[0])
   db.calls.length = 0
-  await assert.rejects(collect({ ...data, tools }, transport({ send: db.send })), /request budget/)
+  const withRetry = await scan()
+  assert.equal(withRetry.stats.skippedLinks, 1)
+  assert.equal(withRetry.stats.maxRequests, 448)
+  assert.equal(db.calls.filter(c => c.method === 'HEAD').length, 145)
+  assert.equal(withRetry.issues.length, 1)
+  assert.match(withRetry.issues[0], /skipped.*450-request limit/)
+
+  // Required metadata and pinned listings must still fit before making any request.
+  db.calls.length = 0
+  const models = Array.from({ length: 100 }, (_, n) => ({ ...entry, repo: weights + n }))
+  await assert.rejects(collect({ ...data, models }, transport({ send: db.send })), /request budget/)
   assert.equal(db.calls.length, 0)
 })
 

@@ -251,8 +251,14 @@ fn read_metadata(client: &Agent, url: &str, request: Metadata) -> Result<String>
     let timeout = || anyhow!("{provider} timed out. Check your connection or proxy.");
     let total =
         Duration::from_secs(15).min(client.config().timeouts().global.unwrap_or(Duration::MAX));
-    let mut response = client
-        .get(url)
+    let mut get = client.get(url);
+    // Match tools/catalog/network.mjs. The index also reads raw files from a separate host.
+    if url.starts_with("https://api.github.com/repos/") {
+        get = get
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2026-03-10");
+    }
+    let mut response = get
         .config()
         // DNS and TCP setup precede the socket that shutdown() can interrupt.
         .timeout_resolve(Some(Duration::from_secs(2)))

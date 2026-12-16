@@ -1,0 +1,179 @@
+import { api } from './bridge.js'
+import { beginDaily, changeDaily, markAttempt } from './daily.js'
+import { olderWeek, type Index } from './explore-data.js'
+import { indexDates, indexSheet } from './explore-detail.js'
+
+interface Request {
+  automatic: boolean
+  cancelled: boolean
+  id?: string
+}
+
+const checking = 'Checking the published index on GitHub…'
+
+function receipt(next: Index, cancelled: boolean) {
+  const result = cancelled ? 'The index was saved before the stop reached it.' :
+    olderWeek(next.trends.through) ? 'Index checked. Only past activity is available.' :
+    next.cache.activityCurrent ? 'Index and activity checked.' :
+    'Index checked. No new activity readings were available.'
+  if (!next.rigs) return result+' Rig reports are unavailable.'
+  return result+(next.rigs.revision!==next.cache.revision ? ' Showing earlier rig reports.' : '')
+}
+
+// A completed daily check can change the order or identity of the rows.
+// Hold that response until the next view change or a visit to the index sheet.
+export class IndexCheck {
+  private current?: Request
+  private ready?: Index
+  private note = ''
+  private label = ''
+  private failed = false
+
+  constructor(private root: HTMLElement, private sheet: HTMLDialogElement, signal: AbortSignal,
+    private apply: (data: Index)=>void) {
+    sheet.addEventListener('input', e=>{
+      const field = e.target
+      if (!(field instanceof HTMLInputElement) || field.dataset.daily!=='index') return
+      changeDaily('index',field,sheet)
+      if (!field.checked && this.current?.automatic) void this.cancel()
+    },{signal})
+  }
+
+  daily(data: Index) {
+    if (beginDaily('index',data.cache.checkedAt)) this.start(data,true)
+  }
+
+  start(data: Index, automatic = false) {
+    if (this.current) return
+    const req: Request = {automatic,cancelled:false}
+    this.current = req
+    this.failed = false
+    this.note = checking
+    if (!automatic) this.progress(true)
+    this.status('Checking GitHub…')
+    void this.check(data,req)
+  }
+
+  private async check(data: Index, req: Request) {
+    const active = () => this.current===req
+    const stopped = () => req.cancelled || (!req.automatic && !this.inSheet())
+    try {
+      const pending = api.pendingRefresh()
+      if (pending) {
+        await pending
+        if (!active()) return
+        if (stopped()) return this.finish('Update cancelled before contacting GitHub.')
+      }
+      const id = await api.reserveRefresh()
+      if (!active() || stopped()) {
+        await api.cancelRefresh(id)
+        if (active()) this.finish('Update cancelled before contacting GitHub.')
+        return
+      }
+      req.id = id
+      if (!req.automatic) markAttempt('index')
+      const next = await api.browse(data.choices,id)
+      if (!active()) return
+      if (next.choices.level!==data.choices.level) throw 'The index returned a different test. Try again.'
+      this.finish(receipt(next,req.cancelled),next)
+    } catch (error) {
+      if (active()) this.finish(`${error} You can still browse your local copy.`)
+    }
+  }
+
+  private inSheet() {
+    return this.sheet.open && !!this.sheet.querySelector('.refresh-note')
+  }
+
+  private finish(note: string, next?: Index) {
+    const stopped = this.current?.cancelled
+    this.current = undefined
+    this.failed = !next && !stopped
+    this.note = note
+    if (next) this.ready = next
+    this.status(next ? 'GitHub checked' : stopped ? 'Check cancelled' : 'GitHub check failed')
+    if (!this.inSheet()) return
+    if (next) {
+      this.sheet.querySelector<HTMLElement>('[data-index-dates]')!.innerHTML = indexDates(next)
+      const revision = this.sheet.querySelector<HTMLDetailsElement>('[data-index-revision]')!
+      revision.hidden = !next.cache.revision
+      revision.querySelector('.hash')!.textContent = next.cache.revision ?? ''
+    }
+    this.progress(false)
+  }
+
+  open(data: Index) {
+    indexSheet(this.ready ?? data)
+    this.progress(!!this.current)
+  }
+
+  dismiss() {
+    if (!this.sheet.querySelector('.refresh-note')) return
+    this.release()
+    const next = this.take()
+    if (next) this.apply(next)
+  }
+
+  take() {
+    const ready = this.ready
+    this.ready = undefined
+    if (!this.current) this.status('')
+    return ready
+  }
+
+  private status(label: string) {
+    this.label = label
+    this.paint()
+  }
+
+  paint() {
+    const status = this.root.querySelector<HTMLElement>('[data-index-status]')
+    if (status) status.textContent = this.label
+  }
+
+  private progress(busy: boolean) {
+    const button = this.sheet.querySelector<HTMLButtonElement>('[data-index="update"]')!
+    const cancel = this.sheet.querySelector<HTMLButtonElement>('[data-index="cancel"]')!
+    const focus = document.activeElement
+    this.feedback(this.note)
+    cancel.hidden = !busy
+    cancel.disabled = !!this.current?.cancelled
+    button.disabled = busy
+    if (busy && focus===button) cancel.focus()
+    if (!busy && focus===cancel) this.sheet.querySelector<HTMLElement>('.refresh-note')?.focus({preventScroll:true})
+  }
+
+  private feedback(text:string) {
+    this.note = text
+    const el = this.sheet.querySelector<HTMLElement>('.refresh-note')
+    if (el) {
+      el.toggleAttribute('data-failed',this.failed)
+      el.textContent = text
+    }
+  }
+
+  async cancel() {
+    const request = this.current
+    if (!request || request.cancelled) return
+    request.cancelled = true
+    const button = this.sheet.querySelector<HTMLButtonElement>('[data-index="cancel"]')
+    if (button) {
+      button.disabled = true
+      this.feedback('Stopping the update…')
+    }
+    if (request.id) {
+      try { await api.cancelRefresh(request.id) }
+      catch {
+        if (this.current===request) this.feedback('Couldn’t confirm the stop. Waiting for the update to finish.')
+      }
+    }
+  }
+
+  release() {
+    if (!this.current) return
+    void this.cancel()
+    this.current = undefined
+    this.note = ''
+    this.status('')
+  }
+}

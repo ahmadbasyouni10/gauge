@@ -2,6 +2,7 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path};
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -29,7 +30,7 @@ pub struct Variant {
     pub files: Vec<Part>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Part {
     pub source: String,
@@ -60,14 +61,33 @@ pub(crate) fn digest(s: &str, len: usize) -> bool {
 }
 
 impl Catalog {
+    fn packaged() -> Result<&'static Self> {
+        static DATA: LazyLock<serde_json::Result<Catalog>> =
+            LazyLock::new(|| serde_json::from_str(include_str!("../data/models.json")));
+        DATA.as_ref()
+            .map_err(|err| anyhow::anyhow!(err.to_string()))
+    }
+
     pub fn bundled() -> Result<Self> {
-        Self::parse(include_str!("../data/models.json"))
+        let cat = Self::packaged()?;
+        cat.validate_published()?;
+        Ok(cat.clone())
     }
 
     pub fn parse(json: &str) -> Result<Self> {
         let cat: Self = serde_json::from_str(json)?;
-        cat.validate()?;
+        cat.validate_published()?;
         Ok(cat)
+    }
+
+    // A local catalog can describe staged files. Accepting a published
+    // catalog also grants authority to map remote paths to loader slots.
+    pub(crate) fn validate_published(&self) -> Result<()> {
+        self.validate()?;
+        for model in &self.models {
+            model.validate_origins()?;
+        }
+        Ok(())
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -194,7 +214,16 @@ impl Bindings {
                     model.identity()
                 ),
             )?;
-            for part in &model.files {
+            for (index, part) in model.files.iter().enumerate() {
+                // The first loader name fixes the other local paths. Changing
+                // it would hide a complete download under the previous name.
+                if index == 0 {
+                    self.pin(format!("loader/{}", model.id), part.name.clone())?;
+                }
+                self.pin(
+                    format!("slot/{}", part.sha256),
+                    format!("{index}/{}", model.files.len()),
+                )?;
                 self.pin(
                     format!("file/{}/{}", part.name.to_ascii_lowercase(), part.bytes),
                     part.sha256.clone(),
@@ -220,6 +249,31 @@ pub(crate) fn display_text(s: &str, max: usize) -> bool {
 }
 
 impl Variant {
+    fn validate_origins(&self) -> Result<()> {
+        let expected = crate::model::parts(Path::new(&self.files[0].source))?;
+        ensure!(
+            expected.len() == self.files.len(),
+            "The publisher’s first file does not match the shard count."
+        );
+        if expected
+            .iter()
+            .zip(&self.files)
+            .all(|(path, part)| path == Path::new(&part.source))
+        {
+            return Ok(());
+        }
+        // Some publishers store an auxiliary shard under a separate name.
+        // Accept that mapping only for the exact bytes and order we ship.
+        ensure!(
+            Catalog::packaged()?
+                .models
+                .iter()
+                .any(|m| m.repo == self.repo && m.files == self.files),
+            "The publisher’s files do not form a reviewed split."
+        );
+        Ok(())
+    }
+
     pub fn identity(&self) -> String {
         self.files
             .iter()
@@ -257,5 +311,73 @@ mod tests {
         c.models.pop();
         c.models[0].files[0].name = "../model.gguf".into();
         assert!(Catalog::parse(&serde_json::to_string(&c).unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_new_id_cannot_reverse_shards_under_the_correct_local_names() -> Result<()> {
+        let mut catalog = Catalog::bundled()?;
+        let split = catalog.models.iter_mut().find(|v| v.id == "q4-35").unwrap();
+        split.id = "reordered".into();
+        let names: Vec<_> = split.files.iter().map(|f| f.name.clone()).collect();
+        split.files.reverse();
+        for (part, name) in split.files.iter_mut().zip(names) {
+            part.name = name;
+        }
+        assert!(catalog.validate_published().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn split_origins_need_a_complete_layout_or_an_exact_packaged_exception() -> Result<()> {
+        let mut catalog = Catalog::bundled()?;
+        let model = catalog.models.iter_mut().find(|m| m.id == "q4-35").unwrap();
+        model.revision = "4".repeat(40);
+        let mut regular = model.clone();
+        for (i, part) in regular.files.iter_mut().enumerate() {
+            part.source = format!("weights/file-{:05}-of-00002.gguf", i + 1);
+        }
+        catalog.validate_published()?;
+        catalog.models = vec![regular.clone()];
+        catalog.validate_published()?;
+        for origin in [
+            "weights/file-00002-of-00003.gguf",
+            "weights/file-00001-of-00002.gguf",
+            "weights/other-00002-of-00002.gguf",
+            "other/file-00002-of-00002.gguf",
+            "weights/other.gguf",
+        ] {
+            catalog.models[0].files[1].source = origin.into();
+            assert!(catalog.validate_published().is_err(), "{origin}");
+        }
+        catalog.models[0].files.truncate(1);
+        catalog.models[0].files[0].name = "single.gguf".into();
+        assert!(catalog.validate_published().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_same_id_must_keep_its_local_name_and_digests_keep_their_positions() -> Result<()> {
+        let before = Catalog::bundled()?;
+        let mut renamed = before.get("q35-9")?.clone();
+        renamed.files[0].name = "replacement.gguf".into();
+        let mut reordered = before.get("q4-35")?.clone();
+        reordered.id = "changed".into();
+        reordered.revision = "2".repeat(40);
+        reordered.files.reverse();
+        for (i, part) in reordered.files.iter_mut().enumerate() {
+            part.name = format!("model-{:05}-of-00002.gguf", i + 1);
+            part.source = part.name.clone();
+        }
+        for variant in [renamed, reordered] {
+            let next = Catalog {
+                as_of: before.as_of.clone(),
+                models: vec![variant],
+            };
+            next.validate_published()?;
+            let mut bindings = Bindings::default();
+            bindings.record(&before)?;
+            assert!(bindings.record(&next).is_err());
+        }
+        Ok(())
     }
 }

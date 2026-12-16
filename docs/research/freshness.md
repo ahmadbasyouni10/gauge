@@ -4,13 +4,15 @@ The [catalog workflow](../../.github/workflows/providers.yml) is scheduled every
 
 ## If nobody else runs Gauge
 
-The [desktop finder](publishers.md) can ask Hugging Face about public models and GitHub about one tool release without waiting for a user submission, a new build or this workflow. Search runs on request. [New listings and Trending](listings.md) each offer a daily check when that list opens. All catalog dates belong to the source observation. A successful check of an unchanged file cannot make an old week current.
+The [desktop finder](publishers.md) can ask Hugging Face about public models and GitHub about one tool release without waiting for a user submission, a new build or this workflow. Search runs on request. [New listings and Trending](listings.md) each offer a daily check when that list opens. On a fresh install, choose **Explore → the index date → Check for updates** to read the latest reviewed list on GitHub. The checkbox there runs the same check on opening Explore. All three switches start off. All catalog dates belong to the source observation. A successful check of an unchanged file cannot make an old week current.
+
+A published review must preserve the [download mapping](../../native/src/catalog.rs). The reader checks that the publisher paths identify the complete, ordered set. A separately named auxiliary part is accepted only when its repository, filenames, sizes, order and hashes match a set shipped with Gauge. Saved bindings keep a renamed loader or a new file ID from repurposing those bytes in another position. Retiring a file does not release its ID for reuse.
 
 [GitHub can delay or drop scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). It can also disable a schedule after 60 days of **repository inactivity** in a public repository. That clock measures repository activity. Gauge has no usage counter. The maintainer can [enable the workflow again](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows). A missed day stays missing. No automatic request tries to reconstruct it.
 
 ## Running a check
 
-- `node --test test/signals.test.mjs` runs offline. An in-memory GitHub service exercises first publication, retries, bad inputs, concurrent changes and issue handling. The coverage test uses every reviewed row.
+- `node --test test/signals.test.mjs test/catalog-coverage.test.mjs test/check-providers.test.mjs` runs offline. An in-memory GitHub service exercises first publication, retries, bad inputs, concurrent changes and issue handling. The coverage test uses every reviewed row.
 - `node tools/catalog/refresh.mjs --dry` checks live public metadata and compares it with the existing branch. Omitting the flag does the same thing. Local checks are anonymous and can exhaust GitHub’s shared request allowance. The separate `node server/check-providers.mjs` checks public searches in the older dashboard.
 - In Actions, choose **Check catalog sources**, select **main** and check **dry** for the read-only path. Leave **dry** clear to run the same `--publish` step as the schedule. Both paths run the offline tests and the dashboard check first. A source failure makes the run fail after it reports the problem. Successful counts can still be saved.
 
@@ -22,7 +24,7 @@ The [desktop finder](publishers.md) can ask Hugging Face about public models and
 | [families.json](../../native/data/families.json) | Check each original public model identity, revision and like count. | A new family revision can change a claim. Likes describe the original model across its file variants. |
 | [directory.json](../../native/data/directory.json) | Check public GitHub repository identity, availability, star count and [latest stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). For [Qwen Code](listings.md#which-release) check the newest stable CLI among up to 12 releases. | A new release ID or edited tag prompts review. A repository with no stable release can still have stars. An entry without a repository has no star observation. |
 | Official links and pinned file listings | Send HTTPS HEAD requests to each distinct page, including the Hub revision pages Explore generates. Drop fragment identifiers. Check the Last-Modified date when available. | A failed page or changed date needs review. A successful HEAD cannot verify a particular anchor or the truth of the page. A site rebuild can change the date. |
-| Public GGUF discovery | Consider the first 50 trending Hub results. Require a publisher already represented in the index, public ungated text-capable GGUF metadata, at least 20 likes and 100 downloads. Inspect at most five candidate revisions for a real GGUF file entry with LFS metadata. | Up to three unindexed repositories go into the review sample. These editorial filters limit review volume. They do not measure fit, safety or answer quality. |
+| Public GGUF discovery | Consider the first 50 trending Hub results. Require a publisher already represented in the index, public ungated text-capable GGUF metadata, at least 20 likes and 100 downloads. Inspect up to five unseen revisions for a complete file or split set with matching LFS sizes and distinct fingerprints. | Up to three unindexed repositories go into the review sample. Sidecars, incomplete uploads and invalid replies can’t mark a project as seen. These editorial filters limit review volume. They do not measure fit, safety or answer quality. |
 
 ## Reading the feed
 
@@ -31,6 +33,8 @@ The public file is [activity.json](https://raw.githubusercontent.com/ahmadbasyou
 Only observed integer totals between 0 and 4,294,967,295 enter the maps. A larger total is flagged and skipped. A reported zero counts. A missing value stays absent. Retries may replace or fill counts on that same UTC day. A failed day stays missing, a run crossing UTC midnight skips the sample and an all-failed check retains the previous timestamp. Older measurements are never backfilled. Hot needs the same key on two dates exactly seven UTC days apart. One successful day cannot establish growth.
 
 The workflow warns above 80% of the 768 KiB feed limit and refuses to replace the feed with an oversized file. Earlier commits can retain older public observations. The separate `state.json` stores comparison values and a bounded list of GGUF candidates. The app never needs it.
+
+The desktop and CLI keep the last good week separately for stars and likes. When the newest two dates have no matching keys for one metric, the reader searches older observations for a complete week. A flat or falling count is still a match. Gauge never selects an earlier rise in its place. An [earlier comparison](../../Inside-Will-It-Cook.html#explore/5) carries both of its own dates. A reader that has only seen one day shows no weekly result.
 
 ## Handling a review
 
@@ -44,7 +48,11 @@ On an established branch, a confirmed issue-service outage or permission refusal
 
 The source scan permits at most 450 requests in five minutes, with a ten-second request timeout, at most four requests in flight and a 2 MiB JSON response limit. The [transport](../../tools/catalog/network.mjs) permits only the reviewed public sites. A documentation redirect stays on the same HTTPS origin for at most two hops. API redirects are rejected. The Actions token goes only to GitHub’s API. Fetched descriptions, release notes, commands, attachments and model files never run.
 
+Each run budgets for all metadata, model revision links, discovery and retries before choosing documentation links. The limit includes up to two redirects for each page. Extra pages rotate by UTC date. Every skipped page appears as a failure and keeps its previous observation. An impossible plan fails before the source scan. In a controlled run the first day covered 146 of 147 pages and the second day reached the one it missed. A review can hold up to 100 pending candidates. If the queue is full, the next repository stays eligible and the issue names the overflow.
+
 [A hosted check](https://github.com/ahmadbasyouni10/gauge/actions/runs/49527804946) verified the 20 model files and hit rate limits on GitHub search and vLLM documentation. The separate dashboard check uses a read-only Actions token and can wait for one short GitHub search reset. The desktop and dashboard never receive this token.
+
+GitHub API requests ask for [version 2026-03-10](https://docs.github.com/en/rest/about-the-rest-api/api-versions). A partial JSON response can be a valid list of older releases, so the collector refuses partial responses before comparing versions. The authenticated scan reserves GitHub requests for publication when the [remaining allowance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit) falls below 25. A rate limit, an exhausted quota or a request to wait stops publication too.
 
 The source scan stops new requests to a rate-limited host. If a source links to the live vLLM documentation, those checks take turns. One HTTP 429 on that site can spend one additional anonymous HEAD request within the original budget. Honor a valid Retry-After of at most a minute or wait one minute if absent. A malformed or longer wait, exhausted quota, second refusal or expired budget stops the check for that host.
 
@@ -63,3 +71,19 @@ The [first hosted publication](https://github.com/ahmadbasyouni10/gauge/actions/
 After switching those links to the [reviewed release](harnesses.md) and checking the Azure page separately, the anonymous dry run at 12:12 UTC reached all 108 links. GitHub rate-limited the unauthenticated repository checks after four star counts. This dry run published nothing.
 
 The [hosted dry run](https://github.com/ahmadbasyouni10/gauge/actions/runs/49544430875) at 12:52 UTC reached the vLLM sources. Azure timed out even on a one-byte GET. Replaced the blog with [Microsoft’s dated release entry](model-sources.md) and removed the special request. The [Codex options page](https://learn.chatgpt.com/docs/developer-commands) also reported a new modification time. A second review still found the local provider options for Ollama and LM Studio. A date alone cannot establish what changed.
+
+On 16 December at 06:44:23 UTC the anonymous dry run at `e7b16ed` verified all 20 pinned files, all 13 family like totals and 20 star totals. It reached all 108 official links without skipping any. The discovery pass found [a new GGUF repository](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF). The release checks identified [Codex CLI rust-v0.178.0](https://github.com/openai/codex/releases/tag/rust-v0.178.0) and [OpenClaw v2026.12.12](https://github.com/openclaw/openclaw/releases/tag/v2026.12.12). The Qwen4 repository head changed while the two pinned parts still matched. This check read metadata only and did not publish a new day.
+
+The Linux CLI read 19 choices on first launch. At 06:20 UTC `gauge explore --refresh` read [main at f3af8db](https://github.com/ahmadbasyouni10/gauge/commit/f3af8db6663f44ca2c9f1e2fd2255fd66a7dd166) and the 15 December public counts. Disabling the network and repeating `gauge explore` returned the same revision and check time. `gauge discover --release codex-cli --online` and a disconnected repeat without `--online` returned the same release data byte for byte.
+
+### An installed check and a disconnected restart
+
+The Debian package from `46fef17` ran on Ubuntu under WSL with a private profile, a virtual display and no GPU. The first recommendation with no network took 995 ms from launch in this trial. Here is the follow-up with the network available.
+
+1. [Turn on the daily check](daily-first.png). A separate local read still returned 19 rows and no check date. Saving a preference made no request for a file.
+2. Go Home and open Explore again. [The app checked GitHub](daily-github.png) at 07:05:00 UTC on 16 December 2026. The index and rig reports matched [main at 123146b](https://github.com/ahmadbasyouni10/gauge/commit/123146b74e7094ed8faaea9bbca508b402f2ed50). The latest public counts were still for 15 December.
+3. Open [Hot](daily-week.png). The earliest possible week ends on 22 December. Check [Trending on Hugging Face](daily-hub.png) directly. It returned 41 public results at 07:05 UTC. The listing for [Qwen4](daily-pair.png) had moved to `6a7eea27` but both IQ3_XXS fingerprints still matched.
+4. Restart with a copy of the same private app data and webview preferences, with networking disabled. The saved preference, file count, revision and last successful check all returned. [A manual retry failed](daily-offline.png). The check time stayed at 1797404700589 milliseconds since the Unix epoch both before and after the failed retry.
+5. Reopen Trending. All 41 rows were still there. Opening [the same Qwen4 file](daily-saved.png) identified the failed connection and showed the last successful check. **Check fit on Home** [compared 37.3 GiB with the 15.2 GiB available to Linux](daily-quote.png). This processor-only profile had no access to the Windows GPU or its model files.
+
+Neither run downloaded model weights or opened a model worker. The shared GitHub job, a live desktop request and a saved reading are three different things. These screenshots show actual installed data. Tests with deliberate interruptions and different weeks use controlled responses.

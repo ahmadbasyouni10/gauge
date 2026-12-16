@@ -917,7 +917,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       } else {
         home.history = updated.history
         home.reviewable = updated.reviewable
-        explorer?.historyChanged(home.history)
+        explorer?.historyChanged(home.history,button)
       }
       if (sheet.open && sheet.contains(button)) {
         if (source === 'results') {

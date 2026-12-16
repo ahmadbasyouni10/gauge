@@ -491,6 +491,134 @@ fn cannot_revive_a_retired_id_for_different_bytes() {
 }
 
 #[test]
+fn a_newer_bundled_directory_keeps_retired_ids_and_saved_activity() -> Result<()> {
+    let (dir, db) = profile();
+    let bundled = db.catalog()?;
+    let publish = |db: &History, version, catalog: &Catalog| {
+        update(db, &AtomicBool::default(), |url, _| {
+            if url == MAIN {
+                return Ok(head(version));
+            }
+            if url.ends_with("models.json") {
+                return Ok(serde_json::to_string(catalog)?);
+            }
+            if version > 2 && url.ends_with("activity.json") {
+                anyhow::bail!("No new observations.");
+            }
+            file(url)
+        })
+    };
+    // Add and retire a file that was never part of the bundled catalog.
+    let mut original = bundled.clone();
+    let mut model = original.models[0].clone();
+    model.id = "retired".into();
+    model.files[0].name = "original.gguf".into();
+    model.files[0].source = "original.gguf".into();
+    model.files[0].sha256 = "a".repeat(64);
+    original.models.push(model);
+    publish(&db, 1, &original)?;
+    publish(&db, 2, &bundled)?;
+
+    // The app shipped a newer tool review without changing the file list.
+    let mut saved: Stored = serde_json::from_str(&db.read_index(CACHE)?.unwrap())?;
+    saved.reviewed.directory.as_of = "2026-12-15T12:05:49Z".into();
+    saved.reviewed.validate()?;
+    // A pre-upgrade profile has no per-loader or per-shard position keys.
+    let mut legacy = serde_json::to_value(&saved)?;
+    legacy["bindings"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| !key.starts_with("loader/") && !key.starts_with("slot/"));
+    let payload = serde_json::to_string(&legacy)?;
+    db.write_index(CACHE, &payload, || Ok(()))?;
+    drop(db);
+
+    let db = History::open(dir.path())?;
+    let local = current(&db)?;
+    assert!(local.cache.revision.is_none() && local.cache.checked_at.is_none());
+    assert_eq!(local.trends.captures, 3);
+    assert!(local.reviewed.catalog.get("retired").is_err());
+    // A new name and URL leave only the retired ID in common.
+    let mut changed = original.clone();
+    let part = &mut changed.models.last_mut().unwrap().files[0];
+    part.name = "replacement.gguf".into();
+    part.source = "replacement.gguf".into();
+    part.sha256 = "b".repeat(64);
+    assert!(publish(&db, 3, &changed).is_err());
+    assert_eq!(db.read_index(CACHE)?, Some(payload));
+    let refreshed = publish(&db, 4, &bundled)?;
+    assert!(!refreshed.cache.activity_current);
+    assert_eq!(refreshed.trends.captures, 3);
+    drop(db);
+
+    let reopened = History::open(dir.path())?;
+    assert!(publish(&reopened, 5, &changed).is_err());
+    publish(&reopened, 6, &original)?;
+    assert!(reopened.catalog()?.get("retired").is_ok());
+    Ok(())
+}
+
+#[test]
+fn conflicting_bindings_in_an_older_copy_cannot_block_a_fresh_review() -> Result<()> {
+    let (_dir, db) = profile();
+    let publish = || update(&db, &AtomicBool::default(), |url, _| file(url));
+    publish()?;
+    let mut saved: Value = serde_json::from_str(&db.read_index(CACHE)?.unwrap())?;
+    saved["reviewed"]["directory"]["asOf"] = json!("2026-12-15T12:05:49Z");
+    saved["bindings"]["id/q35-9"] = json!("conflict");
+    db.write_index(CACHE, &saved.to_string(), || Ok(()))?;
+    let local = current(&db)?;
+    assert!(local.cache.revision.is_none());
+    assert_eq!(local.trends.captures, 3);
+    assert!(publish()?.cache.revision.is_some());
+    Ok(())
+}
+
+#[test]
+fn a_changed_origin_cannot_reorder_shards_or_replace_a_managed_path() -> Result<()> {
+    let (_dir, db) = profile();
+    let token = AtomicBool::default();
+    update(&db, &token, |url, _| file(url))?;
+    let before = db.read_index(CACHE)?.unwrap();
+    for change in ["renamed", "reversed", "different attachment"] {
+        let mut next = db.catalog()?;
+        let m = next.models.iter_mut().find(|m| m.id == "q4-35").unwrap();
+        match change {
+            "renamed" => {
+                for (i, part) in m.files.iter_mut().enumerate() {
+                    part.name = format!("new-{:05}-of-00002.gguf", i + 1);
+                }
+            }
+            "reversed" => {
+                m.id = "new-variant".into();
+                let names: Vec<_> = m.files.iter().map(|p| p.name.clone()).collect();
+                m.files.reverse();
+                for (f, name) in m.files.iter_mut().zip(names) {
+                    f.name = name;
+                }
+            }
+            _ => {
+                m.id = "new-attachment".into();
+                m.revision = "b".repeat(40);
+                m.files[1].sha256 = "a".repeat(64);
+            }
+        }
+        let result = update(&db, &token, |url, _| {
+            if url == MAIN {
+                return Ok(head(9));
+            }
+            if url.ends_with("models.json") {
+                return Ok(serde_json::to_string(&next)?);
+            }
+            file(url)
+        });
+        assert!(result.is_err(), "{change}");
+        assert_eq!(db.read_index(CACHE)?.as_deref(), Some(before.as_str()));
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_split_and_ambiguous_discovery_cannot_reach_the_launcher() {
     let original = Catalog::bundled().unwrap();
     for case in 0..=8 {

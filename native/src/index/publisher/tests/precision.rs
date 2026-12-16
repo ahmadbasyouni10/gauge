@@ -34,6 +34,277 @@ fn aliased() -> Result<(Query, Value)> {
 }
 
 #[test]
+fn a_complete_response_repairs_a_partial_pin_without_refreshing_the_other_scope() -> Result<()> {
+    let (pin, full) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: full["id"].as_str().unwrap().into(),
+    };
+    let mut partial = full.clone();
+    partial["siblings"][1]["lfs"] = Value::Null;
+    for (refresh, other) in [(&head, &pin), (&pin, &head)] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let earlier = json!(trial(other, &db, partial.clone())?);
+        trial(refresh, &db, partial.clone())?;
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        let later = date("2026-12-16T02:00:00Z")?;
+        let update = |query, input: &Value| {
+            check(
+                &db,
+                query,
+                &AtomicBool::default(),
+                || later,
+                |_| Ok(input.to_string()),
+            )
+        };
+        let repaired = json!(update(refresh, &full)?);
+        assert!(repaired["checkedAt"].as_i64() > earlier["checkedAt"].as_i64());
+        assert_eq!(
+            repaired["choices"][1],
+            json!({"kind":"additional", "id":EXTRA})
+        );
+        assert_eq!(json!(lookup(root.path(), other, None)?), earlier);
+        let selected = db.selected_catalog(Some(EXTRA))?;
+        assert_eq!(selected.get(EXTRA)?.files[0].source, OTHER);
+        assert!(db.selected_catalog(None)?.get(EXTRA).is_err());
+        // A matching digest at a renamed path isn't proof of the old URL.
+        for query in [refresh, other] {
+            for field in ["path", "size", "hash", "metadata"] {
+                let mut bad = full.clone();
+                let part = &mut bad["siblings"][1];
+                match field {
+                    "path" => part["rfilename"] = json!(OTHER.replace("-Q4", ".Q4")),
+                    "size" => {
+                        part["size"] = json!(1024);
+                        part["lfs"]["size"] = json!(1024);
+                    }
+                    "hash" => part["lfs"]["sha256"] = json!("b".repeat(64)),
+                    _ => bad["cardData"]["base_model"] = json!("other/name"),
+                }
+                assert!(update(query, &bad).is_err(), "{field}");
+            }
+            assert!(update(query, &partial).is_err());
+        }
+        assert_eq!(json!(lookup(root.path(), refresh, None)?), repaired);
+        assert_eq!(json!(lookup(root.path(), other, None)?), earlier);
+        assert_eq!(json!(update(other, &full)?)["choices"], repaired["choices"]);
+    }
+    Ok(())
+}
+
+#[test]
+fn newly_visible_duplicates_withdraw_only_their_own_precision_across_scopes() -> Result<()> {
+    let (pin, mut partial) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: partial["id"].as_str().unwrap().into(),
+    };
+    let sibling = |name: String, hash: &str| {
+        json!({
+            "rfilename": name, "size": 2000, "lfs":{"size":2000, "sha256":hash.repeat(64)}
+        })
+    };
+    partial["siblings"]
+        .as_array_mut()
+        .unwrap()
+        .push(sibling(OTHER.replace("Q4", "Q5"), "b"));
+    let mut full = partial.clone();
+    full["siblings"].as_array_mut().unwrap().extend([
+        sibling(OTHER.replace("Q4", "Q3"), "c"),
+        sibling(OTHER.replace("-Q4", ".Q4"), "d"),
+    ]);
+    for (refresh, other) in [(&head, &pin), (&pin, &head)] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        trial(other, &db, partial.clone())?;
+        trial(refresh, &db, partial.clone())?;
+        let chosen = db.selected_catalog(Some(EXTRA))?.get(EXTRA)?.clone();
+        remember(&db, &chosen, &AtomicBool::default())?;
+        let report = json!(trial(refresh, &db, full.clone())?);
+        assert_eq!(report["choices"][0]["kind"], "additional");
+        assert_eq!(report["choices"][2]["kind"], "listed");
+        assert_eq!(report["choices"][3]["kind"], "listed");
+        assert_eq!(report["choices"][4]["kind"], "additional");
+        let prior = json!(lookup(root.path(), other, None)?);
+        assert_eq!(prior["choices"].as_array().unwrap().len(), 3);
+        assert_eq!(prior["choices"][1]["kind"], "listed");
+        assert_eq!(prior["choices"][2]["kind"], "additional");
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        assert!(
+            db.selected_catalog(Some("hub-bbbbbbbbbbbbbbbbbbbbbbbb"))
+                .is_ok()
+        );
+        assert!(trial(other, &db, partial.clone()).is_err());
+        assert_eq!(
+            json!(trial(other, &db, full.clone())?)["choices"],
+            report["choices"]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_verified_legacy_alias_is_withdrawn_atomically_and_stays_retired_after_eviction() -> Result<()>
+{
+    let (pin, mut body) = aliased()?;
+    let head = Query::Files {
+        repo: body["id"].as_str().unwrap().into(),
+    };
+    let clean = body.clone();
+    body["siblings"][2]["rfilename"] = json!(OTHER.replace("-Q4_K_S", ".Q4_K_S"));
+    for (refresh, other) in [(&head, &pin), (&pin, &head)] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let before = trial(other, &db, body.clone())?.record.checked_at;
+        trial(refresh, &db, body.clone())?;
+        let mut legacy: Value = serde_json::from_str(&db.read_index("publishers-v1")?.unwrap())?;
+        for record in legacy["records"].as_array_mut().unwrap() {
+            record["data"]["value"]["files"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("ambiguousQuant");
+        }
+        db.write_index("publishers-v1", &legacy.to_string(), || Ok(()))?;
+        let selected = db.selected_catalog(Some(EXTRA))?;
+        remember(&db, selected.get(EXTRA)?, &AtomicBool::default())?;
+        let retained = db.read_index(retained::KEY)?;
+        let later = date("2026-12-16T02:00:00Z")?;
+        let update = || {
+            check(
+                &db,
+                refresh,
+                &AtomicBool::default(),
+                || later,
+                |_| Ok(body.to_string()),
+            )
+        };
+        let writer = rusqlite::Connection::open(root.path().join("gauge.sqlite3"))?;
+        writer.execute_batch(
+            "CREATE TRIGGER refuse_proof BEFORE INSERT ON catalog_copies
+            WHEN NEW.name='hub-verified-v1' BEGIN SELECT RAISE(ABORT, 'write failed'); END;",
+        )?;
+        assert!(update().is_err());
+        assert_eq!(db.read_index("publishers-v1")?, Some(legacy.to_string()));
+        assert_eq!(db.read_index(retained::KEY)?, retained);
+        writer.execute_batch("DROP TRIGGER refuse_proof;")?;
+        let fresh = update()?;
+        assert!(matches!(fresh.choices[0], choices::Choice::Listed));
+        let prior = lookup(root.path(), other, None)?.unwrap();
+        assert_eq!(prior.record.checked_at, before);
+        assert!(matches!(prior.choices[0], choices::Choice::Listed));
+        let saved: Value = serde_json::from_str(&db.read_index(retained::KEY)?.unwrap())?;
+        assert_eq!(saved[0]["checkedAt"], before);
+        assert_eq!(
+            saved[0]["data"]["value"]["files"][0]["ambiguousQuant"],
+            true
+        );
+        assert!(verified(&db, &db.catalog()?)?.is_empty());
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        db.write_index(
+            "publishers-v1",
+            &serde_json::to_string(&Cache::default())?,
+            || Ok(()),
+        )?;
+        drop(db);
+        let db = History::open(root.path())?;
+        assert!(trial(other, &db, clean.clone()).is_err());
+        let mut changed = body.clone();
+        changed["siblings"][1]["lfs"]["sha256"] = json!("b".repeat(64));
+        assert!(trial(other, &db, changed).is_err());
+        assert!(trial(other, &db, body.clone()).is_ok());
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        let (second, mut different) = example();
+        different["siblings"][1]["lfs"]["sha256"] = json!("a".repeat(24) + &"c".repeat(40));
+        let second_report = trial(&second, &db, different)?;
+        assert!(matches!(second_report.choices[1], choices::Choice::Listed));
+        assert!(matches!(
+            lookup(root.path(), &second, None)?.unwrap().choices[1],
+            choices::Choice::Listed
+        ));
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_new_alias_withdraws_an_offer_even_when_it_also_invalidates_an_estimate() -> Result<()> {
+    let (pin, mut body) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: body["id"].as_str().unwrap().into(),
+    };
+    body["gguf"]["total"] = json!(490_000_000);
+    body["gguf"]["context_length"] = json!(32768);
+    body["siblings"][1]["size"] = json!(370_000_000);
+    body["siblings"][1]["lfs"]["size"] = json!(370_000_000);
+    let mut conflict = body.clone();
+    let sibling = |name: String, hash: &str| {
+        json!({
+            "rfilename":name, "size":380_000_000,
+            "lfs":{"size":380_000_000,"sha256":hash.repeat(64)}
+        })
+    };
+    for label in [".Q4_K_S", ".Q4_K_L"] {
+        conflict["siblings"]
+            .as_array_mut()
+            .unwrap()
+            .push(sibling(OTHER.replace("-Q4_K_S", label), "d"));
+    }
+    for refresh in [&head, &pin] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        trial(&pin, &db, body.clone())?;
+        let initial = trial(&head, &db, body.clone())?;
+        initial.memory_request()?;
+        // The original settings may have been checked before the project
+        // reviewed this repository and enabled the extra precision.
+        let mut old: Value = serde_json::from_str(&db.read_index("publishers-v1")?.unwrap())?;
+        old["records"][0]["memory"] = json!({
+            "baseRevision":"b".repeat(40), "checkedAt":initial.record.checked_at,
+            "cacheBytesPerToken":12288, "workspaceBytes":crate::plan::PROCESSOR_WORKSPACE
+        });
+        db.write_index("publishers-v1", &old.to_string(), || Ok(()))?;
+        assert!(
+            lookup(root.path(), &head, None)?
+                .unwrap()
+                .record
+                .memory
+                .is_some()
+        );
+        let chosen = db.selected_catalog(Some(EXTRA))?;
+        remember(&db, chosen.get(EXTRA)?, &AtomicBool::default())?;
+        for change in ["missing", "context", "parameters", "task", "digest", "stem"] {
+            let mut altered = conflict.clone();
+            match change {
+                "missing" => altered["gguf"]["total"] = Value::Null,
+                "context" => altered["gguf"]["context_length"] = json!(4096),
+                "parameters" => altered["gguf"]["total"] = json!(490_000_001),
+                "task" => altered["pipeline_tag"] = json!("image-text-to-text"),
+                "digest" => altered["siblings"][1]["lfs"]["sha256"] = json!("c".repeat(64)),
+                _ => altered["siblings"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(sibling("Foreign-Q3_K_S.gguf".into(), "e")),
+            }
+            assert!(trial(refresh, &db, altered).is_err(), "{change}");
+            assert_eq!(db.read_index("publishers-v1")?, Some(old.to_string()));
+        }
+        let fresh = json!(trial(refresh, &db, conflict.clone())?);
+        assert!(fresh["data"]["value"].get("dimensions").is_none());
+        assert!(!fresh.to_string().contains("ambiguousDimensions"));
+        for scope in [&head, &pin] {
+            let saved = lookup(root.path(), scope, None)?.unwrap();
+            assert!(matches!(saved.choices[1], choices::Choice::Listed));
+            assert!(json!(saved)["data"]["value"].get("dimensions").is_none());
+            assert!(saved.record.memory.is_none());
+            assert!(saved.memory_request().is_err());
+            assert!(trial(scope, &db, body.clone()).is_err());
+        }
+        assert!(verified(&db, &db.catalog()?)?.is_empty());
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn publisher_spelling_is_preserved_through_an_explicit_selection() -> Result<()> {
     for (id, name, quant) in [
         ("phi4-mini", "Phi-4-mini-instruct.BF16.gguf", "BF16"),
@@ -179,8 +450,8 @@ fn only_the_reviewed_path_can_anchor_another_file_after_eviction() -> Result<()>
         };
         let item = pin.parse(&repo, &older.to_string(), when, &catalog)?;
         let mut cache = Cache::read(&db)?;
-        cache.check_update(&db, &item, &catalog)?;
-        cache.replace(&db, &pin, &repo, item, &cancel)?;
+        let retained = cache.check_update(&db, &item, &catalog)?;
+        cache.replace(&db, &pin, &repo, item, &cancel, retained)?;
     }
     drop(db);
     assert!(lookup(root.path(), &query, None)?.is_none());

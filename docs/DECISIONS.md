@@ -218,3 +218,15 @@ A new upload can be interesting before anyone uses it. For an unfamiliar file, a
 A virtual machine can know its own memory allowance. It cannot tell us the size of the physical computer from that reading. Name the reporting system. When an offer exceeds even that total, give a route to the smaller file with the same job and its own download decision.
 
 **Removed** the futile retry when a smaller choice is available, the physical memory claim, an estimate explanation hidden after a long list of files and a row icon that showed through the header.
+
+## Stay useful on the first install
+
+A new installation has no personal history. A new project may have no submissions at all. Start with a reviewed offer on disk, use direct [Hugging Face and GitHub checks](research/freshness.md) for current information and keep the source dates. The daily collector watches for new projects, changed files and broken sources even when nobody opens the app. A popular file still needs a review before it can enter Auto. A new desktop installation makes no automatic request to a publisher.
+
+Treat the three optional daily checks independently. A successful check of the index says nothing about when the people who publish the models last changed them. A missing day of activity can leave an older pair worth reading. Give the dates, keep the two metrics separate and never backfill an observation.
+
+A background request can finish between a pointer moving and a click. Keep each visible file bound to its original publisher, ordered parts and price until a deliberate change. A cancellation signal does not release the reader until the native reply. A late history import waits for an unrelated open sheet to close. Home checks the choice again and a missing file withdraws the offer.
+
+Remember which parts belong together across reviews, including files retired from the current list. An update may add a revision without changing a file. It must preserve the meaning of a download ID, the local filename used to start it and each part’s position. New split names must identify one complete ordered set. The original Qwen4 pair uses a different naming scheme. Recognize it by its reviewed paths, sizes and fingerprints.
+
+**Removed** a shared failure limit that rejected the whole scan on growth, partial uploads counted as seen, a misleading release downgrade on a partial reply, accidental opt-in from a double click and a moving update button. A file preview no longer cancels an unrelated GitHub check.

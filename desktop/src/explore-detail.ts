@@ -5,6 +5,7 @@ import { fileIdentifiers, rows, sheet } from './panels.js'
 import { answerComparison, answerFor, appStatus, day, memoryBudget, olderWeek, pairs, publisherTime, purpose, recheckSpeed, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run } from './types.js'
 import { icon } from './icons.js'
+import { dailyControl } from './daily.js'
 
 export function sources(links: Link[]) {
   return `<div class="source-links">${links.map(l =>
@@ -272,17 +273,28 @@ export function toolSheet(data: Index, tool: Tool) {
     <p>Reviewed ${day(data.directory.asOf)}.</p>${sources(tool.links)}`)
 }
 
-export function indexSheet(data: Index, note = '') {
+export function indexDates(data: Index) {
   const {cache} = data
-  sheet('About this index',`<p>The reviewed list works offline. For new releases, use Find on Hugging Face under Models or check GitHub in a tool’s details.</p>
-    <div class="actions"><button data-index="update" class="primary">${icon('refresh')} Check for updates</button></div>
-    <p>Fetch up to 4 MiB of catalog data from GitHub. No model downloads. Gauge sends no test results or machine details.</p>
-    <p role="status" class="refresh-note">${esc(note)}</p>
-    ${rows([['Model files',day(data.catalogDate)],['Model notes',day(data.families.asOf)],['Tools',day(data.directory.asOf)],
-      ['Activity through',data.trends.through ? day(data.trends.through) + (olderWeek(data.trends.through) ? ' · Historical' : '') : 'No readings'],
-      ['Rig reports',data.rigs ? day(data.rigs.asOf) + (data.rigs.revision !== cache.revision ? ' · Earlier copy' : '') : 'Unavailable'],
-      ['Last update check',cache.checkedAt?time(cache.checkedAt):'Bundled copy']])}
-    ${cache.revision?`<details><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision)}</p></details>`:''}
+  return rows([['Model files',day(data.catalogDate)],['Model notes',day(data.families.asOf)],['Tools',day(data.directory.asOf)],
+    ['Activity through',data.trends.through ? day(data.trends.through) + (olderWeek(data.trends.through) ? ' · Historical' : '') : 'No readings'],
+    ['Rig reports',data.rigs ? day(data.rigs.asOf) + (data.rigs.revision !== cache.revision ? ' · Earlier copy' : '') : 'Unavailable'],
+    cache.checkedAt?['Last successful check',publisherTime(cache.checkedAt)]:['Index source','Bundled copy']])
+}
+
+export function indexSheet(data: Index) {
+  const {cache} = data
+  sheet('About this index',`<p>Gauge checks GitHub for the reviewed list of models and tools, activity counts and test reports. Your saved copy works offline.</p>
+    <div class="actions index-actions">
+      <button data-index="update" class="primary">${icon('refresh')} Check for updates</button>
+      <button data-index="cancel" class="link" aria-label="Cancel update" hidden>Cancel</button>
+    </div>
+    <p>Up to 4 MiB per check. No model download. Gauge sends no test results or machine details.</p>
+    ${dailyControl('index')}
+    <p role="status" tabindex="-1" class="refresh-note"></p>
+    <div data-index-dates>${indexDates(data)}</div>
+    <details data-index-revision ${cache.revision?'':'hidden'}><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision ?? '')}</p></details>
+    <h3>Check a publisher directly</h3>
+    <p>Use Find on Hugging Face under Models or check GitHub in a tool’s details. A new release can appear there before the review.</p>
     <h3>What counts</h3>
     <p>Each file choice counts once, even if it takes several downloads. The line under a memory estimate shows the share of free memory it would use after leaving room for other apps.</p>
     <p>A speed test counts as measured. For you also requires evidence on the selected task. A coding study compares a separate set of settings.</p>
