@@ -175,3 +175,9 @@ The question is “Which other files can I get, and can I try this one here?” 
 Say what a request sends and how large it can be before going online. Typing in local search stays local. Never send a machine reading, path, chat, private token or result to a publisher. Going back cancels unfinished work. Keep an older list usable and dated when a source is offline or asks us to wait. A date on a repository describes that repository. It cannot tell us when the original model was released.
 
 The publisher reports what exists. Gauge separately checks what it can run. Compare ordered hashes, not titles. A file size alone cannot establish fit. Keep unrecognized models visible with their sizes, a source and a reason when they cannot be tested. An additional file for a reviewed model requires a matching publisher, revision, architecture and base model, a known layout and a fresh explicit choice. A discovery cannot enter Auto or install an engine. A GitHub release tag has its own date, apart from Gauge’s tested or installed versions.
+
+## Following memory across devices
+
+Show a file’s estimated need beside the space available after the reserve, using the existing 14 px tabular figures and 1 px dividers. Say when the estimate fits. Keep the reading date visible and give a time zone when quoting a publisher. If an older result cannot tell us how fast the file will run now, say why when we know.
+
+Use the same byte calculation for Auto and the slider. Moving the output alone leaves the conversation in system memory. Only a block that stores the conversation moves that part of it. Keep projected bytes apart from a loader’s rounded buffer sizes and from peak memory readings. On a shared computer show one pool. Explain these distinctions inside the existing 16 px reading text and 14 px breakdown, never with a new gauge or color. A missing reading stays missing.
