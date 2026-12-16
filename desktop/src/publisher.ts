@@ -104,6 +104,16 @@ export class Publisher {
     void this.read(page,false)
   }
 
+  keepListing() {
+    const page = this.page
+    if (!page || !this.active(page) || this.request) return
+    this.leave()
+    return ()=>{
+      this.open(page)
+      this.dialog.querySelector<HTMLElement>('[data-index="from-publisher"]')?.focus()
+    }
+  }
+
   private returnTo(page: Page, index?:number) {
     return ()=>{
       this.open(page)
@@ -129,7 +139,10 @@ export class Publisher {
     } else {
       head = findForm(this.input,preference('hubDaily')==='yes')
     }
-    sheet(query.kind==='release'?'GitHub release':'Hugging Face',`<section class="publisher">
+    const known = query.kind==='files' || query.kind==='revision'
+      ? page.data.rows.find(r=>r.setup.model.repo===query.repo)?.setup.model.title : null
+    const title = known && known.length<=22 ? known : query.kind==='release'?'GitHub release':'Hugging Face'
+    sheet(title,`<section class="publisher">
       ${back}<div class="publisher-head">${head}</div>
       <div class="publisher-status"><p role="status"></p><button class="link" data-publish="cancel" hidden>Cancel</button></div>
       <div class="sr" role="status" data-outcome></div>

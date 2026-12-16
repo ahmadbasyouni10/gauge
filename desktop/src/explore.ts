@@ -26,6 +26,7 @@ export class Explorer {
   private readingStudy = false
   private readonly allFiles: boolean
   private publisher: Publisher
+  private returnToFiles?: ()=>void
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
@@ -45,7 +46,10 @@ export class Explorer {
     root.addEventListener('input', e => this.search(e),{signal})
     root.addEventListener('change',e => this.change(e),{signal})
     sheet.addEventListener('close', () => {
-      if (!sheet.open) this.abandon()
+      if (!sheet.open) {
+        this.returnToFiles = undefined
+        this.abandon()
+      }
     },{signal})
     void this.load('read',defaults)
   }
@@ -213,10 +217,16 @@ export class Explorer {
     switch (index) {
       case 'find': this.publisher.find(data); return
       case 'find-terms': this.publisher.find(data,f.search); return
+      case 'listing': {
+        const back = this.returnToFiles
+        this.returnToFiles = undefined
+        back?.()
+        return
+      }
       case 'sizes': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row) this.publisher.files(data,row.setup.model.repo,()=>{
-          fileSheet(data,row)
+          fileSheet(data,row,!!this.returnToFiles)
           this.sheet.querySelector<HTMLElement>('[data-index="sizes"]')?.focus()
         },row.setup.model.revision)
         return
@@ -258,9 +268,13 @@ export class Explorer {
         if (c && item!=null) attempts(c,item)
         return
       }
-      case 'model': case 'choose': {
+      case 'model': case 'from-publisher': case 'choose': {
         const row = data.rows.find(r=>r.setup.model.id===id)
-        if (row && index==='model') fileSheet(data,row)
+        if (row && index!=='choose') {
+          if (index==='from-publisher') this.returnToFiles = this.publisher.keepListing()
+          if (this.root.contains(button)) this.returnToFiles = undefined
+          fileSheet(data,row,!!this.returnToFiles)
+        }
         if (row && index==='choose' && !data.machine.busy) {
           const {blocked} = row.setup
           const processor = graphicsBlocked(blocked)

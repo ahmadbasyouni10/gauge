@@ -388,6 +388,25 @@ test('a partial split and a search miss never inherit a catalog result',async t=
   await capture('publisher-files-320')
 })
 
+test('an incomplete split can open the reviewed file and return to the public results offline', async t=>{
+  const {page,dialog,find,input,online}=await visit(t)
+  await page.setViewportSize({width:375,height:600})
+  await find.click()
+  await input.fill('qwen4')
+  await input.press('Enter')
+  const project=dialog.locator('[data-publish=project][data-row="2"]')
+  await project.press('Enter')
+  const local=dialog.locator('[data-index=from-publisher]')
+  await local.press('Enter')
+  await dialog.getByText('Will it fit?').waitFor()
+  await dialog.locator('[data-index=listing]').press('Enter')
+  assert(await local.evaluate(el=>el===document.activeElement))
+  await dialog.locator('[data-publish=back]').press('Enter')
+  assert.equal(await input.inputValue(),'qwen4')
+  assert(await project.evaluate(el=>el===document.activeElement))
+  assert.deepEqual(await online(),[{kind:'search',text:'qwen4'},{kind:'files',repo:sample.split.data.value.repo}])
+})
+
 test('a model page can look up other sizes offline and a changed file blocks the handoff',async t=>{
   const {page,capture,dialog,online}=await visit(t,{saved:true,changed:true})
   await page.locator('[data-index=model][data-id=q35-08]').click()

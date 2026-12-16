@@ -3,6 +3,8 @@ import { day, days, type Entry, type Index } from './explore-data.js'
 import { sources } from './explore-detail.js'
 import { icon } from './icons.js'
 import { rows } from './panels.js'
+import { testName } from './prediction.js'
+import { summary } from './results.js'
 import type { Variant } from './types.js'
 
 export type Lookup = {kind:'trending'} | {kind:'search', text:string} |
@@ -74,7 +76,9 @@ function knownCopy(data: Index, repo: string, item: FileSet, choice: Choice) {
 function fileItem(item: FileSet, index: number, choice: Choice, known: Entry|undefined, allListed:boolean, sameLabel:boolean) {
   const label = known ? known.setup.installed ? 'On disk' : known.publisherCheckedAt ? 'Added here' : 'Reviewed'
     : choice.kind==='additional' ? 'Check fit' : 'Listed only'
-  const note = choice.kind === 'additional'
+  const trial = known?.focused ?? known?.answer
+  const note = trial?.checkLevel && trial.verdict?.reason==='failed' ?
+    `${esc(testName(trial.checkLevel))} · ${time(trial.at)}. ${esc(summary(trial))}` : choice.kind === 'additional'
     ? 'Gauge knows the layout of this version. Home will estimate the memory it needs before you decide whether to test it.'
     : known ? 'The file fingerprints match the reviewed copy. Check the current memory estimate on Home.'
     : 'Gauge doesn’t have a verified layout for this file. Its size alone can’t tell you if it fits.'
@@ -99,7 +103,7 @@ function files(listing: Listing, report: Publication, data: Index) {
   const count = ordered.filter(f=>f.known || f.choice.kind==='additional').length
   const known = data.rows.find(r=>r.setup.model.repo===listing.repo)
   return `${!ordered.length ? `<p>No complete file sets could be confirmed from this listing. Some split files need a separate check.</p>
-      ${known?`<button class="link" data-index="model" data-id="${esc(known.setup.model.id)}">See the version in Gauge ${icon('next')}</button>`:''}` :
+      ${known?`<button class="link" data-index="from-publisher" data-id="${esc(known.setup.model.id)}">See the version in Gauge ${icon('next')}</button>`:''}` :
     `<h3>${number(ordered.length)} ${ordered.length===1?'version':'versions'}${count?' · '+count+' to check on Home':' · Listed only'}</h3>
       <p>${count?'Smaller files use less memory but can miss more answers.':'Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.'}</p>
       ${known && known.setup.model.revision!==listing.revision ? `<p>The publisher is on a different revision. Other sizes may be available for the version in Gauge.</p>

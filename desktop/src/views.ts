@@ -187,7 +187,7 @@ export function recommendation(h: Home, repeat?:string): string {
     ${engineCost ? `<p class="engine-cost">${engineCost}</p>` : ''}<div class="test-cost${tested ? ' retest' : ''}">
     ${tested ? `<button class="link" data-action="test" ${describe('test')}>${chat ? 'Retest' : 'Retest · 3 checks'}</button>` : engineCost ? '' : `<span>${fileCost}</span>`}
     ${chat ? depth : tested ? '' : '<span>3 checks</span>'}
-    <span>${duration}</span>
+    <span>${duration}${s.failedChecks && h.choices.selected && !deeper && !download && !repeat ? ' to retest' : ''}</span>
   </div>`
   const repeated = h.projection?.files?.some(f => f.title === s.model.title && f.quant !== s.model.quant) ||
     h.history.some(r => r.title === s.model.title && r.quant !== s.model.quant)

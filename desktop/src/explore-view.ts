@@ -210,7 +210,7 @@ function empty(data: Index, f: Filters) {
     const missing = f.section === 'models' ? lookFurther : none
     const week = hasWeek(data.trends)
     const hint = f.section === 'models' && !(week && olderWeek(through)) ? ' Check what’s trending now.' : ''
-    if (!through) return missing('Waiting for two readings','Gauge has no saved counts yet.'+hint)
+    if (!through) return missing('No weekly comparison yet','Gauge has no saved counts yet.'+hint)
     if (!week) return missing('Missing the earlier reading',
       `Gauge has counts for ${day(through)} UTC. It needs a reading from exactly seven days earlier.`+hint)
     const metric = f.section === 'models' ? 'likes' : 'stars'

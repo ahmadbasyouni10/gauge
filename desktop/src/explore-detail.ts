@@ -121,7 +121,7 @@ function speedNote(data: Index, row: Entry, trial: Run | null) {
     <p>${source} · <time class="file-measure">${time(sample.at)}</time>. ${limit} ${driver}</p>`
 }
 
-export function fileSheet(data: Index, row: Entry) {
+export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
   const s = row.setup
   const m = s.model
   const family = data.families.families.find(f => f.source === m.source)!
@@ -160,7 +160,8 @@ export function fileSheet(data: Index, row: Entry) {
   const heading = !chat && s.last?.checkLevel && !isChat(s.last.checkLevel) ? tests[s.last.checkLevel].title :
     depth ? depth+' chat' : 'Chat'
   const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
-  sheet(m.title, `${writing}${result}${lead}
+  const back = fromPublisher ? `<button class="link study-back" data-index="listing">${icon('next')} Back to files</button>` : ''
+  sheet(m.title, `${back}${writing}${result}${lead}
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (processor||s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">${processor ? 'Check processor instead' : 'Review on Home'} ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
