@@ -72,7 +72,7 @@ function why(data: Index, f: Filters): string | [string,string] {
   }
 }
 
-function reason(row: Entry, data: Index, filters: Filters, gain: number): [reading:string, note:string, date?:string, scope?:string, writingDate?:string] {
+function reason(row: Entry, data: Index, filters: Filters, gain: number): [reading:string, note:string, date?:string, scope?:string, readingDate?:string] {
   const {setup} = row
   const m = setup.model
   if (filters.view === 'new') {
@@ -86,24 +86,28 @@ function reason(row: Entry, data: Index, filters: Filters, gain: number): [readi
   if (answer?.checkLevel && answer.verdict) {
     const missed = answer.checks.filter(c=>!c.passed).length
     const attempted = answer.checks.length
-    const skipped = answer.verdict.expected - attempted
-    const misses = `${missed} of ${attempted} missed` + (skipped > 0 ? ` · ${skipped} skipped` : '')
     const single = task && isChat(answer.checkLevel) && answer.checks.find(c=>c.name === task)
     const writing = separateWriting(row,answer)
+    const scope = single ? 'One chat question' : isChat(answer.checkLevel) ? tests[answer.checkLevel].title+' chat' : undefined
+    if (missed && !single && answer.verdict.reason==='failed') {
+      const sample = writing ?? answer
+      const speed = (writing && setup.timing === 'tooSlow' ? 'Too slow · ' : '') + rate(sample.decode) + ' tokens/s'
+      return [totals(answer), speed, time(sample.at,true), scope,
+        writing ? time(answer.at,true) : undefined]
+    }
     if (writing || recheckSpeed(row,answer)) {
       // The grade belongs to the original speed. Show the dated answers
       // separately when another test supplies the rate or a retest is due.
       const checks = single ? (single.passed ? 'Chat check passed' : 'Chat check missed') :
         task ? totals(answer) : tests[answer.checkLevel].title + ' · ' +
-          (missed ? misses : `${attempted} passed`)
+          (missed ? totals(answer) : `${attempted} passed`)
       if (!writing) return ['Recheck speed', checks, time(answer.at,true)]
       return [`${rate(writing.decode)} tokens/s`, checks, time(answer.at,true),
         setup.timing === 'tooSlow' ? 'Too slow' : undefined, time(writing.at,true)]
     }
     const detail = single ? (single.passed ? 'Passed this check' : 'Missed this check') :
       answer.verdict.reason === 'verySlow' ? 'Too slow' : task ? totals(answer) :
-      missed ? misses : grades[answer.verdict.grade]
-    const scope = single ? 'One chat question' : isChat(answer.checkLevel) ? tests[answer.checkLevel].title+' chat' : undefined
+      missed ? totals(answer) : grades[answer.verdict.grade]
     return [`${rate(answer.decode)} tokens/s`, detail, time(answer.at,true), scope]
   }
   const sample = setup.last
@@ -156,7 +160,7 @@ function budget(row: Entry, data: Index) {
 function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   const s = row.setup
   const m = s.model
-  const [result, note, date, scope, writingDate] = reason(row,data,filters,gain)
+  const [result, note, date, scope, readingDate] = reason(row,data,filters,gain)
   const repairs = filters.job === 'code' && ['personal','top'].includes(filters.view)
   const best = repairs && pairs(data,row)[0]
   if (best && data.coding) {
@@ -172,7 +176,7 @@ function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   return `<button class="catalog-row" data-index="model" data-id="${esc(m.id)}" aria-haspopup="dialog">
     <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}</small></span>
     ${budget(row,data)}
-    <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}${stamp(writingDate)}
+    <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}${stamp(readingDate)}
       <small>${esc(note)}${stamp(date)}</small>
     </span>${icon('next')}</button>`
 }
