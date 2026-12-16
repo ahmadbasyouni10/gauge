@@ -390,6 +390,7 @@ export class Publisher {
     this.busy(true,!!memory)
     this.note(memory ? 'Checking model settings…' : page.query.kind==='release' ? 'Checking GitHub…' : 'Checking Hugging Face…',!!focused)
     if (focused || memory) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
+    let failed = false
     try {
       // A stop can reach GitHub's reader after it has saved a new review.
       // Keep its reply and wait before asking even for a saved file listing.
@@ -433,6 +434,7 @@ export class Publisher {
       if (req.cancelled || !compared) this.note(req.cancelled ? 'The response arrived before cancellation.' : '')
       this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = page.updates ? 'Choose Show updated list to see the changes.' : detail
     } catch (e) {
+      failed = true
       if (active()) this.note((e instanceof Error ? e.message : String(e))+(memory ? page.report?.memory ? ' Keeping the previous estimate.' : '' :
         page.report && page.report.data.kind!=='release'?' Showing the last successful check.':''))
     } finally {
@@ -443,9 +445,9 @@ export class Publisher {
         if (focus) {
           const note = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
           const edge = this.dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
-          // A saved list can change the height of the controls after the
-          // first scroll. Fit the final status before restoring its trigger.
-          if (!memory && note.textContent) note.parentElement?.scrollIntoView({block:'nearest'})
+          // Fit the final error after Cancel disappears. A normal refresh
+          // must leave the same switch under the pointer.
+          if (failed && !memory && note.textContent) note.parentElement?.scrollIntoView({block:'nearest'})
           if (memory) {
             const target = note.textContent ? note : this.dialog.querySelector<HTMLElement>('.memory-heading')
             target?.focus()
