@@ -86,8 +86,15 @@ fn auto_and_manual_agree_at_each_byte_boundary() {
 fn context_growth_counts_once_and_windows_loading_includes_the_host_share() {
     let pc = desktop();
     for model in Catalog::bundled().unwrap().models {
+        // See docs/research/cache-sources.md. At these lengths Gemma's sliding
+        // windows are full. Qwen4's indexer keys grow with its attention cache.
+        let per_token = match model.id.as_str() {
+            "gemma4-e4" => 16_384,
+            "q4-35" => 25_600,
+            _ => model.kv_bytes,
+        };
         for &context in &CONTEXTS[1..] {
-            let added = u64::from(context - CONTEXTS[0]) * model.kv_bytes;
+            let added = u64::from(context - CONTEXTS[0]) * per_token;
             let mut previous_gpu = 0;
             for layers in 0..=model.layers + 1 {
                 let case = format!("{} {context} tokens, {layers} layers", model.id);
@@ -116,15 +123,12 @@ fn context_growth_counts_once_and_windows_loading_includes_the_host_share() {
 }
 
 #[test]
-fn qwen35_9b_charges_only_offloaded_attention_blocks() {
+fn context_growth_follows_the_blocks_that_store_attention_keys_and_values() {
     let pc = desktop();
     let catalog = Catalog::bundled().unwrap();
-    // b13171 moves the output first. Adding 4096 tokens costs 16 MiB
-    // per attention block. At 16 layers, four of eight are on the card.
-    // Q4_K_M has reviewed weight spans. Q8_0 uses the same attention blocks.
-    for (id, spans) in [("q35-9", true), ("q35-9-q8_0", false)] {
+    let check = |id: &str, spans: bool, total_mib: u64, points: &[(u32, u64)]| {
         let model = catalog.get(id).unwrap();
-        for (layers, gpu_mib) in [(1, 0), (2, 16), (5, 16), (16, 64), (33, 128)] {
+        for &(layers, gpu_mib) in points {
             let quote = |n| placement(&pc, model, &options(n), Some(layers));
             let short = quote(4096);
             let long = quote(8192);
@@ -132,9 +136,17 @@ fn qwen35_9b_charges_only_offloaded_attention_blocks() {
             let gpu = long.gpu_needed - short.gpu_needed;
             let ram = long.ram_needed - short.ram_needed;
             assert_eq!(gpu, gpu_mib * MIB, "{id} {layers} layers");
-            assert_eq!(ram, (128 - gpu_mib) * MIB, "{id} {layers} layers");
+            assert_eq!(ram, (total_mib - gpu_mib) * MIB, "{id} {layers} layers");
         }
-    }
+    };
+    // b13171 moves the output first. Adding 4096 tokens costs 16 MiB
+    // per Qwen3.5 attention block, with or without reviewed weight spans.
+    let qwen = &[(1, 0), (2, 16), (5, 16), (16, 64), (33, 128)];
+    check("q35-9", true, 128, qwen);
+    check("q35-9-q8_0", false, 128, qwen);
+    // Skip Gemma's 18 sharing blocks and Qwen4's prediction block.
+    check("gemma4-e4", false, 64, &[(19, 0), (20, 16)]);
+    check("q4-35", true, 100, &[(2, 0), (3, 10)]);
 }
 
 #[test]
