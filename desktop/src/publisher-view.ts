@@ -22,6 +22,7 @@ type Release = {repo:string, tag:string, published:string, number:number}
 type Choice = {kind:'indexed'|'additional', id:string} | {kind:'listed'}
 export type Publication = {
   checkedAt:number
+  cliWindow?:number
   link?:string
   choices?:Choice[]
   data: {kind:'projects',value:Project[]} | {kind:'files', value:Listing} | {kind:'release',value:Release}
@@ -74,10 +75,10 @@ function list(projects: Project[], query: Lookup, data: Index) {
     <div class="options publisher-list">${projects.map(({repo,revision,updated,created},index)=>{
       const [publisher,name] = repo.split('/')
       const known = reviewed.filter(m=>m.repo===repo)
-      const label = known.some(m=>m.revision===revision) ? ' · In Gauge' : known.length ? ' · Reviewed version available' : ''
+      const label = known.some(m=>m.revision===revision) ? ' ·&nbsp;In&nbsp;Gauge' : known.length ? ' · Reviewed version available' : ''
       const stamp = recent ? created : updated
       return `<button data-publish="project" data-row="${index}">
-        <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${stamp ? publisherTime(stamp,true) : 'Date missing'}${label}</small></span>
+        <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${stamp ? publisherTime(stamp,!recent) : 'Date missing'}${label}</small></span>
         <span class="sr">Check files</span>${icon('next')}</button>`
     }).join('')}</div>`
 }
@@ -115,7 +116,7 @@ function listedFile(data: Index, listing: Listing, item: FileSet, index: number,
 type FileRow = {file:FileSet, index:number, choice:Choice, known?:Entry}
 
 function fileItem({file:item,index,choice,known}: FileRow, allListed:boolean, sameLabel:boolean, help:string) {
-  const label = known ? known.setup.installed ? 'On disk' : known.publisherCheckedAt ? 'Added here' : 'Reviewed'
+  const label = known ? known.setup.installed ? 'On disk' : known.publisherCheckedAt ? 'Added here' : 'Reviewed · Check fit'
     : choice.kind==='additional' ? 'Check fit' : 'Listed only'
   const failures = [known?.focused, known?.answer].flatMap(trial=>
     trial?.checkLevel && trial.verdict?.reason==='failed' ? [trial] : [])
@@ -146,7 +147,7 @@ function splits(listing:Listing, items:FileRow[]) {
   return `<details class="publisher-splits">
     <summary>Split files · ${count===1?'1 set':number(count)+' sets'}</summary>
     <p>These sets have gaps in their numbered files. A part can have another name or serve several sizes.</p>
-    ${found.length ? `<p>Verified pairing available for ${esc(found.join(', '))}.</p>` : ''}
+    ${found.length ? `<p>Gauge confirmed a complete set for ${esc(found.join(', '))}.</p>` : ''}
     ${unknown.length ? `<p>No verified pairing for ${esc(unknown.join(', '))}.</p>` : ''}
   </details>`
 }
@@ -204,9 +205,12 @@ export function checkedOn(report: Publication, live = false) {
 
 export function results(report: Publication, data: Index, query: Lookup, live = false, fromReview = false) {
   const d = report.data
+  const release = report.cliWindow ? live ? 'Stable command-line release' : 'Last known command-line release'
+    : live ? 'Latest release on GitHub' : 'Last known release'
   const body = d.kind==='projects' ? list(d.value,query,data)
     : d.kind==='files' ? files(d.value,report,data,fromReview)
-    : `<h3>${esc(d.value.tag)}</h3><p>${live?'Latest release on GitHub':'Last known release'} · Published <time class="file-measure">${publisherTime(d.value.published)}</time>.</p>
+    : `<h3>${esc(d.value.tag)}</h3><p>${release} · Published <time class="file-measure">${publisherTime(d.value.published)}</time>.</p>
+      ${report.cliWindow ? `<p>Gauge checks up to ${number(report.cliWindow)} recent releases. Desktop and SDK versions are separate.</p>` : ''}
       <p>This check doesn’t install or change the version Gauge uses.</p>`
   return `${d.kind==='projects'?`<p class="publisher-date">${checkedOn(report, live)}</p>`:''}${body}
     ${report.link ? sources([{title:d.kind==='files'?'Files at this revision':'Releases on GitHub',url:report.link}]):''}`

@@ -345,6 +345,8 @@ pub struct Report {
     choices: Vec<choices::Choice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     link: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cli_window: Option<usize>,
 }
 
 impl Report {
@@ -378,10 +380,15 @@ impl Report {
             _ => Vec::new(),
         };
         let link = link(&record.data);
+        let cli_window = match &record.data {
+            Data::Release(row) => Listing::GitHubRelease(&row.repo).qwen_code_window(),
+            _ => None,
+        };
         Self {
             record,
             choices,
             link,
+            cli_window,
         }
     }
 }

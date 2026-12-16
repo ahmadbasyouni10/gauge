@@ -240,6 +240,11 @@ export const supplemental = {
     'publisher-changed': 'A different file arrived before the quote',
     'publisher-check-pin': 'Confirm a check at the reviewed revision',
     'publisher-pinned': 'The reviewed revision after a successful check',
+    'publisher-recent-320-fixture': 'When new repositories appeared, at 320 px',
+    'publisher-recent-offline-fixture': 'A saved list of new arrivals after a failed refresh',
+    'publisher-sizes-fixture': 'A choice between the reviewed revision and the latest files',
+    'publisher-latest-fixture': 'Which files still match after a publisher update',
+    'publisher-shared-fixture': 'One confirmed set among split files with different names',
     'publisher-retired': 'An expired offer can return to the automatic choice',
   },
   'about-this-index': {
@@ -249,6 +254,7 @@ export const supplemental = {
   'harnesses-and-bundles': {
     'publisher-github-first': 'What checking GitHub sends',
     'publisher-release': 'Public release date and tag',
+    'publisher-command-320-fixture': 'Qwen Code command-line release separated from other products',
     'publisher-release-zone-320': 'GitHub release time and local offset at 320 px',
     'publisher-github-unavailable': 'The last known release after an unsuccessful check',
     'explore-harness-hot-fixture': 'Harness activity over seven days',

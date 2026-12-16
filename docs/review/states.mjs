@@ -532,7 +532,7 @@ export const screens = [
     name: 'Hugging Face',
     job: 'Find a public model and see which of its files this computer can check.',
     source: 'Public Hugging Face listings, the reviewed model layouts and a fresh memory estimate on Home.',
-    freshness: 'Search is explicit. Refresh trending on open is optional. Each listing has its own check date. The reviewed commit and the latest listing stay separate.',
+    freshness: 'New listings and Trending each have an optional daily refresh when opened. Search requires a submission. The two lists, the reviewed commit and the latest files keep separate dates.',
     states: {
       first: { shot: 'publisher-first', note: 'Opening the finder directly starts with an empty query. Review search can carry words over without submitting them.' },
       loading: { shot: 'publisher-checking', note: 'A new check disables choices from the previous one. Cancel stays available.' },

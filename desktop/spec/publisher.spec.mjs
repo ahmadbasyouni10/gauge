@@ -72,6 +72,12 @@ async function visit(t, options={}) {
       const kind=query.kind
       const result=structuredClone(kind==='files'||kind==='revision'?Object.values(sample).find(r=>r.data.kind==='files'&&r.data.value.repo.toLowerCase()===query.repo.toLowerCase())
         :kind==='release'?sample.release:sample.projects)
+      if (kind==='release' && query.tool==='qwen-code') {
+        result.cliWindow=12
+        result.link='https://github.com/QwenLM/qwen-code/releases'
+        result.checkedAt=1797398167959
+        result.data.value={repo:'QwenLM/qwen-code',tag:'v0.30.3',published:'2026-12-15T19:20:46Z',number:483759281}
+      }
       if (kind==='recent') {
         if (refreshId) result.checkedAt=Date.now()
         result.data.value=result.data.value.slice(0,1)
@@ -289,7 +295,7 @@ test('group exact copies ahead of reviewed files before sorting other options by
   const text=await rows.allInnerTexts()
   assert.equal(await dialog.locator('.publisher-title').innerText(),project)
   assert.match(text[0],/Q8_0\s+On disk/)
-  assert.match(text[1],/Q4_K_M\s+Reviewed/)
+  assert.match(text[1],/Q4_K_M\s+Reviewed · Check fit/)
   assert.match(text[2],/Q4_K_S\s+Check fit/)
   assert.match(text[3],/UD-Q4_K_XL\s+Listed only/)
   await capture('publisher-on-disk')
@@ -580,6 +586,26 @@ test('a tool release has its own date and no path to installation',async t=>{
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
 })
 
+test('a repository with many products identifies the command-line version and the search limit',async t=>{
+  const {page,capture,dialog,online}=await visit(t)
+  await page.setViewportSize({width:320,height:690})
+  await page.getByRole('combobox',{name:'Explore by'}).selectOption('harness')
+  await page.locator('[data-index=tool][data-id=qwen-code]').press('Enter')
+  await dialog.locator('[data-index=release]').press('Enter')
+  assert.deepEqual(await online(),[])
+  await dialog.locator('[data-publish=refresh]').press('Enter')
+  await dialog.getByText('v0.30.3').waitFor()
+  assert.deepEqual(await online(),[{kind:'release',tool:'qwen-code',repo:'QwenLM/qwen-code'}])
+  assert.match(await dialog.innerText(),/Stable command-line release[\s\S]*up to 12 recent releases/)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-command-320-fixture')
+  await page.evaluate(()=>window.scenario.fail='No stable release found.')
+  await dialog.locator('[data-publish=refresh]').press('Enter')
+  await dialog.getByText('No stable release found.').waitFor()
+  assert.match(await dialog.innerText(),/Last known command-line release/)
+  assert.doesNotMatch(await dialog.innerText(),/Latest release/)
+})
+
 test('a file outside the index stays listed and the source opens only on request',async t=>{
   const {page,dialog,find,capture,calls}=await visit(t,{light:true})
   await find.click()
@@ -812,7 +838,7 @@ test('New opens its own dated list without sending a query or spending consent f
   await dialog.getByRole('heading',{name:'New on Hugging Face'}).waitFor()
   const list=dialog.locator('.publisher-list')
   assert.equal(await list.locator('button').count(),1)
-  assert.match(await list.innerText(),/21 Dec 2025/)
+  assert.match(await list.innerText(),/21 Dec 2025 · 05:15\sGMT-5/)
   assert.doesNotMatch(await list.innerText(),/2 Mar/)
   assert.deepEqual((await calls()).map(c=>c.args.query),[{kind:'recent'}])
   const daily=dialog.getByRole('checkbox')
@@ -872,7 +898,7 @@ test('a reviewed split still needs both exact parts when the live revision is di
   await input.press('Enter')
   await dialog.getByText(/Both files for IQ3_XXS still match/).waitFor()
   await dialog.getByText('Split files · 2 sets').press('Enter')
-  assert.match(await dialog.innerText(),/Verified pairing available for IQ3_XXS\.[\s\S]*No verified pairing for Q3_K\./)
+  assert.match(await dialog.innerText(),/Gauge confirmed a complete set for IQ3_XXS\.[\s\S]*No verified pairing for Q3_K\./)
   assert.equal(await dialog.locator('[data-publish=choose]').count(),1)
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
   await capture('publisher-shared-fixture')

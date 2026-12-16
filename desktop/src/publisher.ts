@@ -160,7 +160,7 @@ export class Publisher {
       const review = query.kind==='revision'
       const title = `<p class="publisher-title">${esc(repo)}</p>`
       head = github ? `${title}
-        <p class="before-check">Check GitHub for the latest published release. Up to 1 MiB. No installation.</p>
+        <p class="before-check">Check GitHub for a published version of this tool. Up to 1 MiB. No installation.</p>
         <div class="publisher-check"><span class="publisher-date"></span>
           <button class="primary" data-publish="refresh">Check GitHub</button></div>` :
         `${title}<p class="publisher-scope">${review?'Reviewed version · '+esc(query.revision.slice(0,8)):'Publisher files'}</p>

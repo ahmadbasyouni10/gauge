@@ -38,6 +38,7 @@ fn a_mixed_release_page_selects_the_latest_cli_publication_only() -> Result<()> 
         draft,
     ];
     let first = serde_json::to_value(trial(&cli(), &db, json!(page))?)?;
+    assert_eq!(first["cliWindow"], 12);
     assert_eq!(
         first["data"]["value"],
         json!({
