@@ -12,6 +12,8 @@ use ureq::http::HeaderMap;
 #[derive(Clone, Copy)]
 pub enum Listing<'a> {
     HubTrending,
+    /// Public GGUF repositories ordered by repository creation time.
+    HubRecent,
     /// Send a public search of 2 to 80 Unicode characters to Hugging Face.
     HubSearch(&'a str),
     HubFiles(&'a str),
@@ -55,7 +57,7 @@ pub fn publisher_data(cancel: &AtomicBool, query: Listing<'_>) -> Result<String>
 }
 
 // Expanding "gguf" would include publisher-supplied chat templates.
-const MODELS: &str = "https://huggingface.co/api/models?filter=gguf&sort=trendingScore&direction=-1&limit=48\
+const FIELDS: &str = "&direction=-1&limit=48\
     &expand[]=sha&expand[]=createdAt&expand[]=private&expand[]=gated&expand[]=pipeline_tag\
     &expand[]=disabled&expand[]=lastModified&expand[]=tags";
 
@@ -63,7 +65,7 @@ impl Listing<'_> {
     /// Apply the same public-input rules before reading a cache or going online.
     pub fn validate(self) -> Result<()> {
         match self {
-            Self::HubTrending => Ok(()),
+            Self::HubTrending | Self::HubRecent => Ok(()),
             Self::HubFiles(repo) | Self::GitHubRelease(repo) => check_repo(repo),
             Self::HubRevision(repo, commit) => {
                 check_repo(repo)?;
@@ -97,10 +99,15 @@ impl Listing<'_> {
 
     fn endpoint(self) -> Result<(Origin, String)> {
         self.validate()?;
+        let models = |sort: &str| {
+            format!("https://huggingface.co/api/models?filter=gguf&sort={sort}{FIELDS}")
+        };
         match self {
-            Self::HubTrending => Ok((Origin::HuggingFace, MODELS.to_owned())),
+            Self::HubTrending => Ok((Origin::HuggingFace, models("trendingScore"))),
+            Self::HubRecent => Ok((Origin::HuggingFace, models("createdAt"))),
             Self::HubSearch(text) => {
-                let mut url = format!("{MODELS}&search=");
+                let mut url = models("trendingScore");
+                url.push_str("&search=");
                 for b in text.trim().bytes() {
                     if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
                         url.push(b as char);

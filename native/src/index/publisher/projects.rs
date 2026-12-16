@@ -11,14 +11,48 @@ pub struct Project {
     pub repo: String,
     pub revision: String,
     pub updated: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+}
+
+fn timestamp(value: &str) -> Option<OffsetDateTime> {
+    // Bound fractional seconds before parsing or keeping publisher text.
+    if value.len() > "2000-01-01T00:00:00.000000000+00:00".len() {
+        return None;
+    }
+    date(value).ok()
 }
 
 impl Project {
     pub(super) fn valid(&self, until: OffsetDateTime) -> bool {
+        let Some(updated) = timestamp(&self.updated) else {
+            return false;
+        };
         repo(&self.repo)
             && digest(&self.revision, 40)
-            && date(&self.updated).is_ok_and(|when| when <= until)
+            && updated <= until
+            && self
+                .created
+                .as_deref()
+                .is_none_or(|s| timestamp(s).is_some_and(|created| created <= updated))
     }
+}
+
+// If the Hub stops honoring the sort, sorting that arbitrary page locally
+// would still label an unrelated sample as the newest repositories.
+pub(super) fn creation_order(items: &[Project]) -> bool {
+    let mut previous = None;
+    let mut seen = HashSet::new();
+    for item in items {
+        let Some(created) = item.created.as_deref().and_then(timestamp) else {
+            return false;
+        };
+        if previous.is_some_and(|t| created > t) || !seen.insert(item.repo.to_ascii_lowercase()) {
+            return false;
+        }
+        previous = Some(created);
+    }
+    !items.is_empty()
 }
 
 // The search endpoint can mix image, embedding, voice and language files.
@@ -32,6 +66,8 @@ struct Hit {
     disabled: bool,
     #[serde(rename = "lastModified")]
     updated: String,
+    #[serde(default, rename = "createdAt")]
+    created: serde_json::Value,
     pipeline_tag: Option<String>,
     tags: Vec<String>,
 }
@@ -53,7 +89,7 @@ impl Hit {
     }
 }
 
-pub(super) fn projects(body: &str, until: OffsetDateTime) -> Result<Vec<Project>> {
+pub(super) fn projects(body: &str, until: OffsetDateTime, recent: bool) -> Result<Vec<Project>> {
     let rows: Vec<serde_json::Value> =
         serde_json::from_str(body).context("Hugging Face returned an unreadable list.")?;
     ensure!(
@@ -62,8 +98,7 @@ pub(super) fn projects(body: &str, until: OffsetDateTime) -> Result<Vec<Project>
     );
     let total = rows.len();
     let mut parsed = 0;
-    let mut seen = HashSet::new();
-    let mut results = Vec::new();
+    let mut results: Vec<Project> = Vec::new();
     for data in rows {
         let Ok(row) = serde_json::from_value::<Hit>(data) else {
             continue;
@@ -73,12 +108,31 @@ pub(super) fn projects(body: &str, until: OffsetDateTime) -> Result<Vec<Project>
             repo: row.id,
             revision: row.sha,
             updated: row.updated,
+            created: match (recent, row.created) {
+                (true, serde_json::Value::String(s)) => Some(s),
+                (true, _) => continue,
+                (false, _) => None,
+            },
         };
         if !item.valid(until) {
             continue;
         }
         parsed += 1;
-        if supported && seen.insert(item.repo.to_ascii_lowercase()) {
+        if !supported {
+            continue;
+        }
+        if let Some(prior) = results
+            .iter()
+            .find(|p| p.repo.eq_ignore_ascii_case(&item.repo))
+        {
+            ensure!(
+                !recent
+                    || (prior.revision == item.revision
+                        && prior.created == item.created
+                        && prior.updated == item.updated),
+                "Hugging Face returned conflicting details for one repository."
+            );
+        } else {
             results.push(item);
         }
     }

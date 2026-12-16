@@ -31,11 +31,33 @@ pub(crate) use retained::{for_comparison, remember, verified};
 #[derive(Deserialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Query {
+    #[serde(deserialize_with = "no_arguments")]
     Trending,
-    Search { text: String },
-    Files { repo: String },
-    Revision { repo: String, revision: String },
-    Release { tool: String, repo: Option<String> },
+    #[serde(deserialize_with = "no_arguments")]
+    Recent,
+    Search {
+        text: String,
+    },
+    Files {
+        repo: String,
+    },
+    Revision {
+        repo: String,
+        revision: String,
+    },
+    Release {
+        tool: String,
+        repo: Option<String>,
+    },
+}
+
+// Serde ignores extra fields on internally tagged unit variants by default.
+// Neither public feed takes a search term, path or repository.
+fn no_arguments<'de, D: serde::Deserializer<'de>>(input: D) -> Result<(), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+    Empty::deserialize(input).map(|_| ())
 }
 
 impl Query {
@@ -55,7 +77,7 @@ impl Query {
             }
         };
         let target = match self {
-            Self::Trending => "",
+            Self::Trending | Self::Recent => "",
             Self::Search { text } => {
                 ensure!(
                     display_text(text, 80) && text.chars().count() >= 2,
@@ -104,6 +126,7 @@ impl Query {
     fn listing<'a>(&'a self, target: &'a str) -> Listing<'a> {
         match self {
             Self::Trending => Listing::HubTrending,
+            Self::Recent => Listing::HubRecent,
             Self::Search { .. } => Listing::HubSearch(target),
             Self::Files { .. } => Listing::HubFiles(target),
             Self::Revision { revision, .. } => Listing::HubRevision(target, revision),
@@ -121,11 +144,16 @@ impl Query {
         let until = now + Duration::minutes(10);
         let mut confirmed = Vec::new();
         let data = match self {
-            Self::Trending | Self::Search { .. } => {
-                let hits = projects::projects(body, until)?;
+            Self::Trending | Self::Recent | Self::Search { .. } => {
+                let recent = matches!(self, Self::Recent);
+                let hits = projects::projects(body, until, recent)?;
                 ensure!(
-                    !matches!(self, Self::Trending) || !hits.is_empty(),
+                    matches!(self, Self::Search { .. }) || !hits.is_empty(),
                     "No public text models could be verified on this list."
+                );
+                ensure!(
+                    !recent || projects::creation_order(&hits),
+                    "Hugging Face did not return repositories in creation order."
                 );
                 Data::Projects(hits)
             }
@@ -190,7 +218,12 @@ impl Record {
         }
         let until = when + Duration::minutes(10) + Duration::SECOND;
         match &self.data {
-            Data::Projects(s) => s.len() <= 48 && s.iter().all(|p| p.valid(until)),
+            Data::Projects(s) => {
+                !self.pinned
+                    && self.confirmed.is_empty()
+                    && s.len() <= 48
+                    && s.iter().all(|p| p.valid(until))
+            }
             Data::Files(list) => {
                 list.validate().is_ok()
                     && date(&list.updated).is_ok_and(|d| d <= until)
@@ -205,7 +238,10 @@ impl Record {
 
     fn matches(&self, query: &Query, target: &str) -> bool {
         match (&self.data, query) {
-            (Data::Projects(_), Query::Trending) => true,
+            (Data::Projects(v), Query::Trending) => {
+                !v.is_empty() && v.iter().all(|p| p.created.is_none())
+            }
+            (Data::Projects(v), Query::Recent) => projects::creation_order(v),
             (Data::Files(v), Query::Files { .. }) => !self.pinned && v.repo == target,
             (Data::Files(v), Query::Revision { revision, .. }) => {
                 self.pinned && v.repo == target && &v.revision == revision
@@ -347,14 +383,10 @@ fn check(
         return Ok(Report::build(record, &reviewed.catalog));
     }
     cache.check_update(db, &record, &reviewed.catalog)?;
-    if let Some(previous) = cache.take(query, target) {
+    if let Some(previous) = cache.saved(db, query, target)? {
         record.follows(&previous, &reviewed.catalog)?;
     }
-    cache.insert(record);
-    cache.save(db, cancel)?;
-    let saved = cache
-        .take(query, target)
-        .context("Couldn’t read the new listing.")?;
+    let saved = cache.replace(db, query, target, record, cancel)?;
     Ok(Report::build(saved, &reviewed.catalog))
 }
 
@@ -374,7 +406,7 @@ pub fn lookup(root: &Path, query: &Query, online: Option<&AtomicBool>) -> Result
     let reviewed = current(&db)?.reviewed;
     let target = query.target(&reviewed)?;
     Ok(Cache::read(&db)?
-        .take(query, target)
+        .saved(&db, query, target)?
         .map(|r| Report::build(r, &reviewed.catalog)))
 }
 

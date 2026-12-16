@@ -16,6 +16,10 @@ fn search_stays_in_one_parameter_and_omits_templates() -> Result<()> {
         trending,
         "https://huggingface.co/api/models?filter=gguf&sort=trendingScore&direction=-1&limit=48&expand[]=sha&expand[]=createdAt&expand[]=private&expand[]=gated&expand[]=pipeline_tag&expand[]=disabled&expand[]=lastModified&expand[]=tags"
     );
+    let (origin, recent) = Listing::HubRecent.endpoint()?;
+    assert!(matches!(origin, Origin::HuggingFace));
+    assert_eq!(recent, trending.replace("trendingScore", "createdAt"));
+    let _: ureq::http::Uri = recent.parse()?;
     let (_, search) = Listing::HubSearch("  Qwen3.5 中文 +a&limit  ").endpoint()?;
     assert_eq!(
         search,
@@ -138,12 +142,12 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
     let cancel = AtomicBool::new(true);
     let err = repository_get(&client, &cancel, &files, 123).unwrap_err();
     assert_eq!(err.to_string(), "Invalid index source.");
-    assert_eq!(
-        publisher_data(&cancel, Listing::HubTrending)
-            .unwrap_err()
-            .to_string(),
-        "Cancelled."
-    );
+    for query in [Listing::HubTrending, Listing::HubRecent] {
+        assert_eq!(
+            publisher_data(&cancel, query).unwrap_err().to_string(),
+            "Cancelled."
+        );
+    }
     let error =
         crate::repository_data::<()>(&cancel, |_| panic!("cancelled before update")).unwrap_err();
     assert_eq!(error.to_string(), "Cancelled.");
@@ -466,6 +470,7 @@ fn streaming_limit_includes_exactly_one_mib() -> Result<()> {
 fn live_publisher_metadata() -> Result<()> {
     for (name, query, key) in [
         ("trending", Listing::HubTrending, "\"sha\""),
+        ("recent", Listing::HubRecent, "\"createdAt\""),
         ("search", Listing::HubSearch("Qwen3.5"), "\"createdAt\""),
         (
             "files",

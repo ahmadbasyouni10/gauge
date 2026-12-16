@@ -66,10 +66,14 @@ enum Command {
     },
     /// Inspect public Hugging Face files or a GitHub release. Reads the last local copy by default.
     #[command(after_help = "gauge discover --online
+gauge discover --recent --online
 gauge discover --search Qwen3.5 --online
 gauge discover --files unsloth/Qwen3.5-9B-GGUF --online
 gauge discover --release opencode --online")]
     Discover {
+        /// List public GGUF repositories by creation date. The default list is Trending.
+        #[arg(long, conflicts_with_all = ["search", "files", "revision", "release"])]
+        recent: bool,
         /// Send this public query to Hugging Face. Searches are never cached.
         #[arg(long, requires = "online", conflicts_with_all = ["files","release"])]
         search: Option<String>,
@@ -369,6 +373,7 @@ fn execute(command: Command) -> Result<Value> {
             Ok(serde_json::to_value(index)?)
         }
         Command::Discover {
+            recent,
             search,
             files,
             revision,
@@ -376,7 +381,9 @@ fn execute(command: Command) -> Result<Value> {
             online,
         } => {
             use gauge_local::index::publisher::{Query, lookup};
-            let query = if let Some(text) = search {
+            let query = if recent {
+                Query::Recent
+            } else if let Some(text) = search {
                 Query::Search { text }
             } else if let Some(repo) = files {
                 match revision {
@@ -708,6 +715,16 @@ mod tests {
     fn discovery_requires_consent_for_searches_and_only_one_target() {
         let parse = |args: &str| Cli::try_parse_from(args.split_whitespace());
         assert!(parse("gauge discover").is_ok());
+        assert!(parse("gauge discover --recent").is_ok());
+        assert!(parse("gauge discover --recent --online").is_ok());
+        for other in [
+            "--search qwen",
+            "--files owner/repo",
+            "--revision abc",
+            "--release opencode",
+        ] {
+            assert!(parse(&format!("gauge discover --recent {other} --online")).is_err());
+        }
         assert!(parse("gauge discover --files owner/project").is_ok());
         assert!(parse("gauge discover --search qwen").is_err());
         assert!(parse("gauge discover --search qwen --online").is_ok());

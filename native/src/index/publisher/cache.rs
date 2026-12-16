@@ -1,12 +1,15 @@
 use super::{Catalog, Data, Query, Record, choices, verified};
 use crate::history::History;
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::PublisherLimited;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use time::OffsetDateTime;
 
 const KEY: &str = "publishers-v1";
+// A separate SQLite row keeps older clients able to read their v1 cache.
+// Both lists still use the same Hugging Face rate limit.
+const RECENT: &str = "hub-recent-v1";
 const BUDGET: usize = 2 * 1024 * 1024;
 
 // Keep the installable index independent of public discovery. Search terms
@@ -47,6 +50,34 @@ impl Cache {
         Some(self.records.remove(index))
     }
 
+    pub fn saved(&mut self, db: &History, query: &Query, target: &str) -> Result<Option<Record>> {
+        if matches!(query, Query::Recent) {
+            return Ok(db
+                .read_index(RECENT)?
+                .and_then(|text| serde_json::from_str::<Record>(&text).ok())
+                .filter(|r| r.valid() && r.matches(query, target)));
+        }
+        Ok(self.take(query, target))
+    }
+
+    pub fn replace(
+        &mut self,
+        db: &History,
+        query: &Query,
+        target: &str,
+        item: Record,
+        cancel: &AtomicBool,
+    ) -> Result<Record> {
+        if matches!(query, Query::Recent) {
+            write(db, RECENT, &serde_json::to_string(&item)?, cancel)?;
+            return Ok(item);
+        }
+        self.insert(item);
+        self.save(db, cancel)?;
+        self.take(query, target)
+            .context("Couldn’t read the new listing.")
+    }
+
     // A head and an explicit pin have separate freshness timestamps, but
     // they cannot describe different bytes at the same immutable URL.
     pub fn check_update(&self, db: &History, item: &Record, catalog: &Catalog) -> Result<()> {
@@ -73,7 +104,7 @@ impl Cache {
         Ok(())
     }
 
-    pub fn insert(&mut self, item: Record) {
+    fn insert(&mut self, item: Record) {
         let max = match item.data {
             Data::Files(_) => 16,
             Data::Release(_) => 64,
@@ -121,19 +152,23 @@ impl Cache {
         result
     }
 
-    pub fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
+    fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
         let mut payload = serde_json::to_string(&self)?;
         while payload.len() > BUDGET && self.records.len() > 1 {
             self.records.pop();
             payload = serde_json::to_string(&self)?;
         }
-        ensure!(
-            payload.len() <= BUDGET,
-            "This list is too large to keep offline."
-        );
-        db.write_index(KEY, &payload, || {
-            ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
-            Ok(())
-        })
+        write(db, KEY, &payload, cancel)
     }
+}
+
+fn write(db: &History, key: &str, payload: &str, cancel: &AtomicBool) -> Result<()> {
+    ensure!(
+        payload.len() <= BUDGET,
+        "This list is too large to keep offline."
+    );
+    db.write_index(key, payload, || {
+        ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
+        Ok(())
+    })
 }

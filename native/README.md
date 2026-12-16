@@ -70,11 +70,15 @@ Use [direct publisher checks](../docs/research/publishers.md) even when the inde
 
 ```sh
 gauge discover --online
+gauge discover --recent --online
+gauge discover --recent
 gauge discover --search "Qwen3.5 9B" --online
 gauge discover --files unsloth/Qwen3.5-0.8B-GGUF --online
 gauge discover --files unsloth/Qwen3.5-0.8B-GGUF --revision 6ab461498e2023f6e3c1baea90a8f0fe38ab64d0 --online
 gauge discover --release opencode --online
 ```
+
+`gauge discover` defaults to Hugging Face Trending. `--recent --online` asks Hugging Face for up to 48 GGUF repositories, newest first. Gauge keeps public text models with valid dates and full commit IDs. Each list has its own saved copy and `checkedAt` time in Unix milliseconds. In a recent row, `created` and `updated` are the repository’s creation and last change in UTC. The original model may be older.
 
 Match each row of `data.value.files` with its entry in `choices` by position. A row marked `indexed` or `additional` has an ID for `gauge recommend --model ID`. Only an exact reviewed repository and commit can supply `--revision`. Use `gauge discover --files OWNER/REPO` without that flag to read the separately saved latest listing. Checking a release cannot update an executable.
 
