@@ -560,9 +560,11 @@ export function manual(excerpt) {
       id: 'screen', title: 'Refresh the active view',
       what: 'The desktop requests a snapshot while Home is visible. Only the current recommendation gets the update.',
       why: 'Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.',
-      snippet: excerpt(app, 'async function sampleHome(', 'if (focus) restoreOfferFocus(focus,fallback)'),
+      snippet: excerpt(app, 'async function sampleHome(', 'panel = instrumentPanel(origin)'),
       note: 'Home and Inspect memory make separate requests. If a game starts, the memory budget fails or Gauge loses the reading, Home withdraws the old offer. A recovery doesn’t authorize a new one.',
       deeper:{label:'What changes between readings?',sections:[
+        {text:'At high zoom a shorter decision can put the new reason above the screen. When the person was on the action, keep the explanation and the retry together.',snippet:excerpt(app,'if (sheet.open) withdrawOffer(home,message)','if (top < 0) window.scrollBy')},
+        {text:'A saved writing speed may arrive a few seconds later. Gauge updates the measurement for that exact file, leaving the sensor and the reviewed price alone.',snippet:excerpt(app,'function importedSample(', 'sample.innerHTML = evidence(h,false)')},
         {text:'Home estimates how much a setup needs. The meter shows current use. On Windows the loader can briefly need extra space, so the warning can change while the test button stays focused.',snippet:excerpt(app,'const warning = loadWarning(snapshot,machine)','panel.pause(!!paused)')},
         {text:'Find exactly one matching card. Then compare the same visible device details as the first reading. Free space can change between samples.',snippet:excerpt('desktop/src/format.ts','export function findGpu(', 'origin.unified === machine.unified')},
         {text:'The app sends the public device fields with the offer. It does not collect a hardware serial number. Two cards identical in every reported field remain indistinguishable.',snippet:excerpt(bridge,'function quotedAdapter(', 'return { index, vendor, driver, total }')},
