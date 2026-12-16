@@ -1,5 +1,5 @@
 import { api } from './bridge.js'
-import { beginDaily, changeDaily, markAttempt } from './daily.js'
+import { beginDaily, changeDaily, dailyReminder, markAttempt } from './daily.js'
 import { checkIndexTask, olderWeek, type Entry, type Index } from './explore-data.js'
 import { indexAdditions, indexDates, indexSheet } from './explore-detail.js'
 import { fileKey } from './matching.js'
@@ -130,8 +130,10 @@ export class IndexCheck {
   }
 
   open(data: Index) {
-    indexSheet(this.ready ?? data)
+    const shown = this.ready ?? data
+    indexSheet(shown)
     this.progress(!!this.current,true)
+    dailyReminder('index',shown.cache.checkedAt,this.sheet.querySelector<HTMLElement>('.refresh-note')!)
   }
 
   dismiss() {

@@ -4,7 +4,7 @@ import { esc } from './format.js'
 import { icon } from './icons.js'
 import type { FileKey } from './matching.js'
 import { sheet } from './panels.js'
-import { beginDaily, changeDaily, enabled, markAttempt } from './daily.js'
+import { beginDaily, changeDaily, dailyReminder, enabled, markAttempt } from './daily.js'
 import { checkedOn, findForm, memoryRequest, queryFor, queryLabel, results, reviewLabel, type Feed, type Lookup, type MemoryRequest, type Publication } from './publisher-view.js'
 
 type Choose = (id:string, key:FileKey)=>void
@@ -318,6 +318,7 @@ export class Publisher {
     if (!current()) return
     if (page.localError) this.note(page.localError)
     else if (this.dialog.querySelector('.publisher-status p')?.textContent===reading) this.note('')
+    if (optedIn && !this.input) dailyReminder(this.feed,saved?.checkedAt,this.dialog.querySelector<HTMLElement>('.publisher-status p')!)
     if (saved) this.show(page,saved)
     // A queued check must not lock the search box or spend today's attempt
     // if the person starts a search or leaves before its turn.
