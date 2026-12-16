@@ -76,6 +76,7 @@ async function visit(t,index = indexFixture(),options = {}) {
 test('first visit stays offline, keeps speed history and distinguishes missing evidence from no fit',async t=>{
   const {page,button,calls,capture} = await visit(t)
   const models = page.locator('.catalog-row')
+  assert.match(await button('about').innerText(),/^Sources & updates\s+(Older index|Index|Future index) · /)
   assert.equal(await models.count(),catalog.models.length)
   assert.equal(await models.first().getAttribute('data-id'),'q35-9')
   assert.match(await page.locator('.catalog-summary').innerText(),/1 measured/)

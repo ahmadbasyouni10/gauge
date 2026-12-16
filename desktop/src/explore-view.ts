@@ -336,7 +336,9 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       <div role="group" aria-label="Explore by" class="catalog-sections">
         ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
       </div>
-      <button data-index="about" class="index-date link" aria-haspopup="dialog"><span><span data-index-date>${indexDate(data,f)}</span><span data-index-status role="status"></span></span>${icon('next')}</button>
+      <button data-index="about" class="index-date link" aria-haspopup="dialog">
+        <span><span data-index-status role="status"></span><span>Sources &amp; updates</span><span data-index-date>${indexDate(data,f)}</span></span>${icon('next')}
+      </button>
     </div>
     <div class="catalog-body">
       <div class="catalog-head">`
@@ -362,7 +364,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       ${scope ? `<p class="catalog-why">${scope}</p>` : ''}
       ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
-        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${fits} estimated fits · ${samples}</span>
+        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${number(fits)} may fit · ${samples}</span>
         ${scope ? budgetNote(data) : ''}
         <label>Conversation length <span class="select-control"><select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
           `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select>${icon('down')}</span></label></div>`:''}
