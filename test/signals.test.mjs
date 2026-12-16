@@ -275,20 +275,50 @@ test('the issue keeps the exact checked GGUF revision when the repository moves'
   assert.doesNotMatch(JSON.stringify(db.writes()) + db.log.join(), /untrusted text|@everyone/)
   assert.equal(db.calls.filter(c => c.url.includes('/' + id + '/')).length, 1)
 
-  // Rewrite the issue for an unrelated change, using the saved branch as the only evidence.
+  // A changed search result can annotate the issue. The saved revision
+  // remains the sole evidence for the link, even on an unrelated edit.
   db.calls.length = 0
   db.candidates = [{ ...candidate, id: id.toLowerCase(), sha: a }]
   db.release.tag_name = 'v1.2'
   const moved = await db.run({ now: () => later })
   assert.deepEqual(moved.report.candidates, [])
+  assert.deepEqual(moved.report.pendingHeads, { [id]: a })
   assert.deepEqual(moved.notice.state.pendingRevisions, { [id]: b })
   assert.match(db.issues[0].body, /v1\.2/)
-  assert.ok(db.issues[0].body.includes(line))
+  assert.ok(db.issues[0].body.includes(line + ' · Hub also lists `' + a + '` (files not checked)'))
+  assert.ok(!db.issues[0].body.includes('/tree/' + a))
+  assert.ok(!JSON.stringify(moved.activity).includes(a))
   assert.ok(!db.calls.some(c => c.url.toLowerCase().includes('/' + id.toLowerCase() + '/')))
   db.issues[0].state = 'closed'
   const done = await db.run({ now: () => later })
   assert.deepEqual(done.notice.state.pending, [])
+  assert.equal(done.notice.active, false)
+  assert.ok(!done.notice.body.includes(id))
   assert.equal(done.notice.state.pendingRevisions, undefined)
+})
+
+test('only one public, verified search row can flag a different head on a pending pin', async () => {
+  const db = fixture()
+  const prior = { schema: 1, last: {}, changes: {}, seen: [other], pending: [other],
+    pendingRevisions: { [other]: a } }
+  const moved = { ...candidate, sha: b }
+  for (const rows of [
+    [candidate], [moved, candidate], [{ ...moved, sha: 'main' }], [{ ...moved, gated: true }],
+    [{ ...moved, disabled: true }], [{ ...moved, private: true }], [{ ...moved, likes: null }],
+  ]) {
+    db.candidates = [...rows, { ...candidate, id: weights }]
+    const report = await collect(data, transport({ send: db.send }), { start: later, state: prior })
+    assert.deepEqual(report.pendingHeads, {})
+    assert.deepEqual(report.issues, [])
+    const notice = review(prior, report, true)
+    assert.deepEqual(notice.state.pendingRevisions, prior.pendingRevisions)
+    assert.doesNotMatch(notice.body, /Hub also lists/)
+  }
+  assert.ok(!db.calls.some(c => c.url.includes('/' + other + '/')))
+  const report = { watches: {}, issues: [], indexed: [], candidates: [] }
+  for (const pendingHeads of [null, [], { [other]: a }, { [other]: 'main' }, { 'pack/unknown': b }]) {
+    assert.throws(() => review(prior, { ...report, pendingHeads }, true))
+  }
 })
 
 test('a legacy review stays unpinned beside an exact revision until each item leaves the queue', () => {
@@ -337,12 +367,15 @@ test('a full queue of the longest names keeps every link and leaves overflow eli
     pendingRevisions: Object.fromEntries(pending.map(id => [id, a])) }
   const report = { watches: {}, indexed: [], candidates,
     candidateRevisions: Object.fromEntries(candidates.map(id => [id, b])),
+    pendingHeads: Object.fromEntries(pending.slice(0, 50).map(id => [id, b])),
     issues: Array(500).fill('Check ' + ids[0]) }
   const full = review(prior, report, true)
   assert.deepEqual(full.state, prior)
   assert.match(full.body, /full list in the workflow log/)
   assert.match(full.body, /queue full/)
+  assert.equal(full.body.match(/files not checked/g)?.length, 50)
   assert.ok(full.body.length <= 60_000)
+  assert.throws(() => review(prior, { ...report, pendingHeads: { ...report.pendingHeads, [pending[50]]: b } }, true))
   assert.throws(() => review(prior, { ...report, candidateRevisions: {
     ...report.candidateRevisions, [candidates[0]]: 'main',
   } }, true))
@@ -442,6 +475,69 @@ test('an incomplete precision does not hide a separate complete file in the same
   const result = await db.run()
   assert.deepEqual(result.report.candidates, [other])
   assert.deepEqual(result.report.issues, [])
+})
+
+test('conflicting middle shards cannot consume a review before an independent set arrives', async () => {
+  // Same capture as native/src/index/hub/tests.rs. Simulate only the three
+  // conflicting sets arriving first, then the complete 77-entry response.
+  const capture = JSON.parse(readFileSync(new URL('../native/src/index/hub/tests/flash-next.json', import.meta.url)))
+  const { id, sha, siblings } = capture
+  const conflicts = siblings.filter(f => /^(Q8_0|UD-Q5_K_XL|UD-Q6_K_XL)\//.test(f.rfilename))
+  assert.equal(conflicts.length, 18)
+  const db = fixture()
+  const source = 'unsloth/base'
+  const catalog = { ...data, models: [{ ...entry, source }], families: [{ source, links: [link(card)] }] }
+  db.sources[source] = { ...metadata(source), likes: 20 }
+  db.candidates = [{ ...candidate, id: weights }]
+  await db.run({ now: () => '2026-12-13T11:17:00Z' }, catalog)
+  db.candidates = [{ ...candidate, id, sha: a, pipeline_tag: capture.pipeline_tag }, candidate]
+  db.sources[id + '/revision/' + a] = { ...capture, sha: a, siblings: conflicts }
+  const initial = await db.run({ now: () => '2026-12-14T11:17:00Z' }, catalog)
+  assert.deepEqual(initial.report.candidates, [other])
+  assert.deepEqual(initial.notice.state.seen, [other])
+  assert.deepEqual(initial.notice.state.pendingRevisions, { [other]: a })
+  assert.match(initial.notice.body, /GGUF candidate unsloth\/Qwen3\.8-Flash-Next-GGUF.*conflict/i)
+
+  db.candidates[0].sha = sha
+  db.sources[id + '/revision/' + sha] = capture
+  const recovered = await db.run({ now: () => '2026-12-15T11:17:00Z' }, catalog)
+  assert.deepEqual(recovered.report.issues, [])
+  assert.deepEqual(recovered.report.candidateRevisions, { [id]: sha })
+  assert.deepEqual(recovered.notice.state.pendingRevisions, { [other]: a, [id]: sha })
+  assert.ok(db.issues[0].body.includes('/' + other + '/tree/' + a))
+  assert.ok(db.issues[0].body.includes('/' + id + '/tree/' + sha))
+  assert.doesNotMatch(db.issues[0].body, /conflict/i)
+  assert.equal(db.calls.filter(c => c.url.startsWith(hub + '/' + id + '/revision/')).length, 2)
+  assert.equal(recovered.activity.days.length, 3)
+})
+
+test('complete sets may share only an identical tail starting at the same later position', async () => {
+  const db = fixture()
+  const listing = db.sources[other + '/revision/' + a]
+  const parts = (stem, hashes) => [...hashes].map((hash, i) => file({ ...first, sha256: hash.repeat(64),
+    source: stem + '-0000' + (i + 1) + '-of-0000' + hashes.length + '.gguf' }))
+  const left = parts('Model-Q4_K_M', 'abc')
+  const right = parts('Model-Q8_0', 'dbc')
+  const local = file({ ...first, source: 'dir/model-Q4_K_M.gguf' })
+  for (const siblings of [
+    [...left, ...parts('Model-Q8_0', 'ade')],
+    [...left, ...parts('Model-Q8_0', 'db')],
+    [...left, ...parts('Model-Q8_0', 'dc')],
+    [...left, ...right, ...parts('Model-Q6_K', 'ebf')],
+    [...left, ...right.slice(0, 2), { ...right[2], size: 130, lfs: { ...right[2].lfs, size: 130 } }],
+    [local, file({ ...first, source: 'alias-Q8_0.gguf' })],
+    [local, file({ ...second, bytes: first.bytes, source: 'other/MODEL-q4_k_m.gguf' })],
+  ]) {
+    listing.siblings = siblings
+    const result = await db.run()
+    assert.deepEqual(result.report.candidates, [])
+    assert.deepEqual(result.notice.state.seen, [])
+    assert.match(result.notice.body, /conflict/i)
+  }
+  listing.siblings = [...left, ...right].reverse()
+  const result = await db.run()
+  assert.deepEqual(result.report.issues, [])
+  assert.deepEqual(result.report.candidates, [other])
 })
 
 test('a projector-only upload stays eligible when its model follows', async () => {

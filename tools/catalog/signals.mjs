@@ -60,6 +60,7 @@ async function releaseOf(id, request) {
 
 const candidateLimit = 5
 export const dailyCandidates = 3
+export const trendingLimit = 50
 
 export function treeURL(id, revision) {
   check(repo(id) && sha(revision), 'Invalid model revision')
@@ -184,16 +185,24 @@ function auxiliary(path) {
       !(part === 'vision' && parts[i + 1] === 'instruct')))
 }
 
-async function discover({ indexed, publishers }, request, { state, day, issues }) {
-  const url = hub + '?filter=gguf&gated=false&sort=trendingScore&direction=-1&limit=50&' +
+async function discover({ indexed, publishers }, request, { state, day, issues, pendingHeads }) {
+  const url = hub + '?filter=gguf&gated=false&sort=trendingScore&direction=-1&limit=' + trendingLimit + '&' +
     expand([...fields, 'tags', 'pipeline_tag', 'downloads'])
   const rows = await request(url)
   // Check the provider's response before applying the editorial filters.
-  const listed = validList(rows, 50) ? rows.filter(item => repo(item?.id) &&
+  const listed = validList(rows, trendingLimit) ? rows.filter(item => repo(item?.id) &&
     typeof item.pipeline_tag === 'string' && Array.isArray(item.tags) && item.tags.includes('gguf')) : []
   const usable = item => available(item) && sha(item.sha) && popularity(item.likes) &&
     count(item.downloads) && validTags(item.tags)
   check(listed.some(usable), 'Missing or invalid discovery results')
+  // A reviewer may need a replacement for a conflicting upload queued by an
+  // older collector. Show only what this page already tells us. Never probe
+  // a pending repository, substitute a new pin or infer an old missing one.
+  for (const [id, revision] of Object.entries(state?.pendingRevisions ?? {})) {
+    const matches = listed.filter(item => item.id.toLowerCase() === id.toLowerCase())
+    if (matches.length === 1 && usable(matches[0]) && matches[0].sha !== revision)
+      pendingHeads[id] = matches[0].sha
+  }
   const known = new Set([...indexed, ...(state?.seen ?? []), ...(state?.pending ?? [])]
     .map(id => id.toLowerCase()))
   const found = []
@@ -217,6 +226,23 @@ async function discover({ indexed, publishers }, request, { state, day, issues }
   return rotate(found, candidateLimit, state ? day : 0).slice(0, candidateLimit)
 }
 
+// Match ambiguous() in native/src/index/hub.rs. Two precisions can share a
+// trailing table, but not their first shard or a middle part with different
+// successors. Check every use before accepting any one of the sets.
+function sharedTail(uses) {
+  const { parts, position } = uses[0]
+  if (position === 0) return false
+  for (const use of uses) {
+    if (use.position !== position || use.parts.length !== parts.length) return false
+    for (let i = position; i < parts.length; i++) {
+      const a = parts[i].file
+      const b = use.parts[i].file
+      if (a.size !== b.size || a.lfs.sha256 !== b.lfs.sha256) return false
+    }
+  }
+  return true
+}
+
 // Like the desktop listing, group by exact directory and stem before checking
 // the parts. One early shard must not mark the whole repository as seen.
 function hasCompleteGGUF(files) {
@@ -234,14 +260,31 @@ function hasCompleteGGUF(files) {
       file, index: split ? Number(split[1]) : 1, total: split ? Number(split[2]) : 1,
     })
   }
+  const claims = new Map()
+  const eligible = new Set()
   for (const parts of groups.values()) {
     if (parts.length > 128) continue
     parts.sort((a, b) => a.index - b.index)
     const complete = parts.every(({ file, index, total }, i) =>
       index === i + 1 && total === parts.length && candidateBlob(file))
-    if (complete && new Set(parts.map(({ file }) => file.lfs.sha256)).size === parts.length) return true
+    if (!complete) continue
+    eligible.add(parts)
+    for (const [position, { file }] of parts.entries()) {
+      const name = file.rfilename.slice(file.rfilename.lastIndexOf('/') + 1).toLowerCase()
+      for (const key of [file.lfs.sha256, file.size + '/' + name]) {
+        if (!claims.has(key)) claims.set(key, [])
+        claims.get(key).push({ parts, position })
+      }
+    }
   }
-  return false
+  if (!eligible.size) return false
+  for (const uses of claims.values()) {
+    if (uses.length > 1 && !sharedTail(uses)) {
+      for (const { parts } of uses) eligible.delete(parts)
+    }
+  }
+  check(eligible.size, 'No GGUF set passed. Part hashes or local names conflict.')
+  return true
 }
 
 async function verifyCandidate({ id, sha }, request) {
@@ -268,6 +311,7 @@ export async function collect(data, network, { state, start = new Date().toISOSt
   const stars = {}
   const issues = []
   const candidateRevisions = {}
+  const pendingHeads = {}
   const watches = {}
   const stats = {
     weights: work.weights.size, revisions: work.pins.size,
@@ -322,7 +366,7 @@ export async function collect(data, network, { state, start = new Date().toISOSt
         return info.sha
       }, 'weights/' + id)
     }
-    const found = await probe('GGUF discovery', () => discover(work, request, { state, day, issues }))
+    const found = await probe('GGUF discovery', () => discover(work, request, { state, day, issues, pendingHeads }))
     for (const item of found ?? []) {
       await probe('GGUF candidate ' + item.id, async () => {
         const revision = await verifyCandidate(item, request)
@@ -380,6 +424,6 @@ export async function collect(data, network, { state, start = new Date().toISOSt
   await Promise.all([models(), tools(), links(entries), links(work.vllmPages).then(() => links(entries))])
   // Only spend unused capacity now. Recheck the balance after each extra page.
   await links(work.overflow, true)
-  return { likes, stars, stats, candidates: Object.keys(candidateRevisions), candidateRevisions,
+  return { likes, stars, stats, candidates: Object.keys(candidateRevisions), candidateRevisions, pendingHeads,
     watches, indexed: work.indexed, issues: issues.sort() }
 }

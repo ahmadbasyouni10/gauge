@@ -1,5 +1,5 @@
 import { check } from './network.mjs'
-import { comparableRelease, count, dailyCandidates, popularity, repo, sha, tag, treeURL } from './signals.mjs'
+import { comparableRelease, count, dailyCandidates, popularity, repo, sha, tag, treeURL, trendingLimit } from './signals.mjs'
 
 export const activityLimit = 768 * 1024
 export const stateLimit = 256 * 1024
@@ -109,6 +109,12 @@ export function review(previous, report, open) {
   const seen = keyed(previous?.seen)
   const pending = keyed(open ? previous?.pending : [])
   const indexed = keyed(report.indexed)
+  // A search result can annotate a saved pin for this run only.
+  const { pendingHeads = {} } = report
+  check(record(pendingHeads) && Object.keys(pendingHeads).length <= trendingLimit &&
+    Object.entries(pendingHeads).every(([id, head]) => sha(head) &&
+      Object.hasOwn(previous?.pendingRevisions ?? {}, id) && head !== previous.pendingRevisions[id]),
+    'Invalid pending repository observation')
   for (const key of indexed.keys()) pending.delete(key)
   const revisions = {}
   for (const id of pending.values()) {
@@ -141,7 +147,8 @@ export function review(previous, report, open) {
   function candidate(id) {
     if (!Object.hasOwn(revisions, id)) return code(id) + ' · Revision not recorded'
     const revision = revisions[id]
-    return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')'
+    const hint = pendingHeads[id] ? ' · Hub also lists ' + code(pendingHeads[id]) + ' (files not checked)' : ''
+    return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')' + hint
   }
   function section(title, items, format = code) {
     if (!items.length) return ''
