@@ -41,9 +41,11 @@
 .catalog-body:has(.catalog-empty :is([data-index="find"],[data-index="find-terms"])) .find-model { display: none }
 .publisher-title, .publisher h3, .publisher-item { overflow-wrap: anywhere }
 .publisher-title { color: var(--ink); font-size: 16px }
+.sheet-head h2:has(.publisher-owner) { min-width: 0 }
+.sheet-head .publisher-owner { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .publisher-head .primary { margin-top: 16px }
 .publisher-actions { display: flex; align-items: center; gap: 4px 24px; flex-wrap: wrap; margin-top: 16px }
-.publisher-actions .primary { margin-top: 0; min-width: min(200px,100%) }
+.publisher-actions [type="submit"] { margin-top: 0; min-width: min(200px,100%) }
 .publisher-actions [hidden] { display: none }
 .publisher-head .check { margin-top: 4px }
 .publisher-search .catalog-search { width: 100% }

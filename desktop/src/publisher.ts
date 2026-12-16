@@ -229,8 +229,9 @@ export class Publisher {
       }
     }
     const listed = !!query && sameList(page.query,query) && !!page.report
-    this.dialog.querySelector('button[type="submit"]')!.textContent = listed && page.updates
-      ? 'Show updated list' : queryLabel(this.input,this.feed,listed)
+    const submit = this.dialog.querySelector('button[type="submit"]')!
+    submit.textContent = listed && page.updates ? 'Show updated list' : queryLabel(this.input,this.feed,listed)
+    submit.className = listed && !page.updates && query.kind===this.feed ? 'secondary' : 'primary'
     if (!page.updates || !page.report) return
     const description = listed ? 'Showing the previous Hugging Face list.' : page.query.kind==='search'
       ? 'Return to the previous search to see its update.' : 'Clear the search to return to this update.'
@@ -307,6 +308,13 @@ export class Publisher {
     const pending = out.querySelector('.publisher-status')
     if (pending) out.before(pending)
     out.innerHTML = report ? results(report,page.data,page.query,live,page.parent==='review') : ''
+    // Keep the original publisher visible beside offers to review another copy.
+    if (report?.data.kind==='files' && out.querySelector('.publisher-item [data-index="from-publisher"]')) {
+      const owner = document.createElement('small')
+      owner.className = 'publisher-owner'
+      owner.textContent = report.data.value.repo.split('/')[0]!
+      this.dialog.querySelector('#heading')!.append(owner)
+    }
     if (report?.data.kind==='projects') {
       page.listIndex = page.data
       this.findAction(page)
