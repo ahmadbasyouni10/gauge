@@ -139,7 +139,7 @@ function Invoke-GaugeShortcutCheck([int]$Slot, [switch]$KeepRegistration) {
     $command = '"' + $uninstaller + '"'
     if ($entry.DisplayName -cne 'Gauge' -or $entry.DisplayVersion -cne $version -or
         $entry.InstallLocation -ne $dest -or $entry.DisplayIcon -ne $app -or
-        $entry.UninstallString -ne $command -or $entry.QuietUninstallString -ne "$command /S") {
+        $entry.UninstallString -ne $command -or $entry.QuietUninstallString -cne "$command /S") {
         throw 'Incorrect current-user registration.'
     }
     $text = Get-Content -LiteralPath $record -Raw
@@ -360,6 +360,31 @@ $custom = Get-GaugeFileHash $second
 Invoke-GaugeShortcutCheck 2
 if ((Get-GaugeFileHash $second) -ne $custom) { throw 'The update recreated a customized shortcut.' }
 
+# Both an unreadable link and one which can be read but not deleted must
+# block uninstall before any file, shortcut or registration is lost.
+$probe = Join-Path $scratch 'remove-gauge.exe'
+[IO.File]::Copy($uninstaller, $probe, $false)
+if ((Get-GaugeFileHash $probe) -ne $installedUninstallerHash) { throw 'Unexpected uninstall probe.' }
+$before = Get-GaugeRegistrationState
+$beforeFiles = Get-ChildItem -LiteralPath $dest -Recurse -File -Force | Get-FileHash
+foreach ($sharing in 'Read','None') {
+    $handle = [IO.File]::Open($second, 'Open', 'Read', $sharing)
+    try {
+        $child = Start-Process -FilePath $probe -ArgumentList "/S _?=$dest" -WindowStyle Hidden -PassThru -Wait
+        if ($child.ExitCode -ne 14) { throw "Locked shortcut allowed uninstall or failed late ($($child.ExitCode))." }
+        if ($sharing -eq 'None') { Assert-GaugeRegistrationFailure 14 }
+    } finally {
+        $handle.Dispose()
+    }
+    $afterFiles = Get-ChildItem -LiteralPath $dest -Recurse -File -Force | Get-FileHash
+    if ((Compare-Object $beforeFiles $afterFiles -Property Path,Hash) -or
+        (Get-GaugeRegistrationState) -cne $before -or (Get-GaugeFileHash $second) -ne $custom) {
+        throw 'A rejected uninstall changed the installation.'
+    }
+}
+if ((Get-GaugeFileHash $probe) -ne $installedUninstallerHash) { throw 'Uninstall probe changed.' }
+Remove-Item -LiteralPath $probe
+
 # Leave a valid newer registration without a program folder, just as after
 # preserving an interrupted installation under a backup name.
 if ((Get-GaugeFileHash $uninstaller) -ne $installedUninstallerHash -or
@@ -416,6 +441,9 @@ Set-ItemProperty -LiteralPath $registration -Name DisplayVersion -Value $version
 # Change just one ownership signal at a time. Leave the last fixture in
 # the disposable account so uninstall must preserve the retargeted entry.
 $entry = Get-ItemProperty -LiteralPath $registration
+Set-ItemProperty -LiteralPath $registration -Name QuietUninstallString -Value ($entry.QuietUninstallString -creplace '/S$', '/s')
+Assert-GaugeRegistrationFailure 15
+Set-ItemProperty -LiteralPath $registration -Name QuietUninstallString -Value $entry.QuietUninstallString
 foreach ($field in 'DisplayName', 'DisplayVersion', 'DisplayIcon', 'InstallLocation', 'UninstallString', 'QuietUninstallString') {
     Set-ItemProperty -LiteralPath $registration -Name $field -Value $target
     Assert-GaugeRegistrationFailure 15

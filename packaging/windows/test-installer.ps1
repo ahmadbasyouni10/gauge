@@ -212,6 +212,12 @@ if (-not $PreviousInstaller) {
         Assert-GaugeRejectedUpdate 14 -Locked $locked -Uninstall
     }
     Test-GaugeInterruptedSetup -Installed
+    # A confirmation window can belong to an older temporary uninstaller.
+    $saved = [IO.File]::ReadAllBytes($record)
+    $newer = [IO.File]::ReadAllText($record) -replace '(?m)^version=[0-9.]+', 'version=65535.65535.65535'
+    [IO.File]::WriteAllText($record, $newer, [Text.Encoding]::ASCII)
+    Assert-GaugeRejectedUpdate 16 -Uninstall
+    [IO.File]::WriteAllBytes($record, $saved)
     Assert-GaugePayload $uninstaller $uninstallProbe
     Remove-Item -LiteralPath $uninstallProbe
 }

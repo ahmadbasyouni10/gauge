@@ -86,6 +86,11 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+; Hold the same lock while the user is reading the confirmation page.
+Function un.onInit
+  !insertmacro SetupContext
+FunctionEnd
+
 ; WebView2 registers under the 32-bit machine key or the current user's key.
 Function DetectWebView
   SetRegView 32
@@ -210,12 +215,12 @@ FunctionEnd
   !insertmacro ExistingFiles CheckFree
 !macroend
 
-!macro CheckInterrupted
+!macro CheckInterrupted status
   System::Call 'kernel32::GetFileAttributesW(w "${BACKUP_DIR}") i.r0'
   System::Call 'kernel32::GetFileAttributesW(w "${STAGING_DIR}") i.r1'
   ${If} $0 != -1
   ${OrIf} $1 != -1
-    !insertmacro StopSetup 17 "An earlier Gauge setup stopped partway through. Close Gauge. In File Explorer, open %LOCALAPPDATA%\Programs and rename the whole Gauge folder to an unused backup name. Keep that backup and run the same or a newer installer."
+    !insertmacro StopSetup 17 "${status} Close Gauge. In File Explorer, open %LOCALAPPDATA%\Programs and rename the whole Gauge folder to an unused backup name. Keep that backup and run the same or a newer installer."
   ${EndIf}
 !macroend
 
@@ -260,6 +265,18 @@ Function ${prefix}FindShortcut
   ${If} $0 != 0
     Return
   ${EndIf}
+  ; A sharing violation is not evidence that a link was retargeted. Never
+  ; silently orphan a locked link during an update or removal.
+  System::Call 'kernel32::CreateFileW(w "$ShortcutPath", i 0x80000000, i 7, p 0, i 3, i 0x00200000, p 0) p.r0 ?e'
+  Pop $1
+  ${If} $0 = -1
+    ${If} $1 = 2
+    ${OrIf} $1 = 3
+      Return
+    ${EndIf}
+    !insertmacro StopSetup 14 "Windows could not read the Gauge shortcut. Close any program using it and retry."
+  ${EndIf}
+  System::Call 'kernel32::CloseHandle(p r0)'
 
   System::Call 'ole32::CoInitialize(p 0) i.r0'
   ${If} $0 != 0
@@ -343,7 +360,7 @@ Function CheckFolder
     ${EndIf}
   ${EndIf}
   ; A first install or an interrupted backup can leave no root record.
-  !insertmacro CheckInterrupted
+  !insertmacro CheckInterrupted "An earlier Gauge setup stopped partway through."
   ${If} $OldVersion == ""
     FindFirst $0 $1 "$INSTDIR\*"
     ${DoWhile} $1 != ""
@@ -478,7 +495,7 @@ Function ${prefix}InspectRegistration
   ${OrIf} $1 != "$INSTDIR\${DESKTOP}"
   ${OrIf} $2 != "$INSTDIR"
   ${OrIf} $3 != '"$INSTDIR\Uninstall.exe"'
-  ${OrIf} $4 != '"$INSTDIR\Uninstall.exe" /S'
+  ${OrIf} $4 S!= '"$INSTDIR\Uninstall.exe" /S'
   ${OrIf} $5 != 1
   ${OrIf} $6 != 1
   ${OrIf} $RegisteredVersion == ""
@@ -615,6 +632,9 @@ Section "Gauge"
 !endif
   RMDir "${BACKUP_DIR}"
   RMDir "${STAGING_DIR}"
+  ; The new installation is committed. An unexpected file or an open
+  ; handle can still prevent cleanup and block a later update.
+  !insertmacro CheckInterrupted "Gauge was installed, but setup could not clear its temporary folders."
   SetErrorLevel 0
   Goto done
 
@@ -652,7 +672,6 @@ done:
 SectionEnd
 
 Section "Uninstall"
-  !insertmacro SetupContext
   !insertmacro CheckTarget "$INSTDIR" 16 1
   StrCpy $Scope "isolated"
   ${If} $INSTDIR == "$LOCALAPPDATA\Programs\Gauge"
@@ -661,11 +680,26 @@ Section "Uninstall"
   ${If} ${FileExists} "$INSTDIR\${RECORD}"
     !insertmacro ReadRecord
   ${EndIf}
-  !insertmacro CheckInterrupted
+  !insertmacro CheckInterrupted "An earlier Gauge setup stopped partway through."
   ${If} $OldVersion == ""
     !insertmacro StopSetup 15 "The Gauge install record is missing. No files were removed."
   ${EndIf}
+  ${If} $OldVersion != "${VERSION}"
+    !insertmacro StopSetup 16 "This uninstaller is from a different version. Remove the current copy of Gauge from Installed apps."
+  ${EndIf}
   Call un.FindShortcut
+  ${If} $ShortcutSlot != ""
+    System::Call 'kernel32::GetFileAttributesW(w "$ShortcutPath") i.r0'
+    IntOp $0 $0 & 0x411 ; reparse point, directory or read-only file
+    ${If} $0 != 0
+      !insertmacro StopSetup 14 "Windows could not remove the Gauge shortcut. Check its permissions and retry."
+    ${EndIf}
+    System::Call 'kernel32::CreateFileW(w "$ShortcutPath", i 0x10000, i 7, p 0, i 3, i 0x00200000, p 0) p.r0'
+    ${If} $0 = -1
+      !insertmacro StopSetup 14 "The Gauge shortcut is in use. Close the program using it and retry."
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r0)'
+  ${EndIf}
   ClearErrors
   Delete "$INSTDIR\${DESKTOP}"
   ${If} $OldCli == "1"
@@ -685,7 +719,11 @@ Section "Uninstall"
   ${EndIf}
   ${If} $Scope == "user"
     ${If} $ShortcutSlot != ""
+      ClearErrors
       Delete "$ShortcutPath"
+      ${If} ${Errors}
+        !insertmacro StopSetup 18 "Windows could not remove the Gauge shortcut. Close programs using it and retry the uninstall."
+      ${EndIf}
     ${EndIf}
     Call un.InspectRegistration
     ${If} $Registration == "owned"
