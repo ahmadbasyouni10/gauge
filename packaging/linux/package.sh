@@ -11,14 +11,34 @@ root="$stage/gauge-desktop"
 version=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 arch=$(dpkg --print-architecture)
-install -Dm755 "$bin/gauge-desktop" "$root/usr/bin/gauge-desktop"
-install -Dm755 "$bin/gauge" "$root/usr/bin/gauge"
+# The package name uses dpkg's native architecture, even on a multiarch host.
+elf_target() {
+  LC_ALL=C readelf -h "$1" | awk '/^[[:space:]]*(Class|Data|Machine):/'
+}
+native=$(elf_target "$(command -v dpkg)")
+for exe in gauge-desktop gauge; do
+  install -Dm755 "$bin/$exe" "$root/usr/bin/$exe"
+  actual=$(elf_target "$root/usr/bin/$exe")
+  if [[ -z "$actual" || "$actual" != "$native" ]]; then
+    echo "$exe does not match the $arch package architecture." >&2
+    exit 1
+  fi
+done
 install -Dm644 desktop/src-tauri/icons/128x128.png "$root/usr/share/icons/hicolor/128x128/apps/gauge-desktop.png"
 entry="$root/usr/share/applications/com.gauge.local.desktop"
-install -Dm644 packaging/linux/com.gauge.local.desktop "$entry"
+mkdir -p "$root/usr/share/applications"
+# Existing Windows worktrees can retain CRLF after the checkout rules change.
+sed 's/\r$//' packaging/linux/com.gauge.local.desktop >"$entry"
 desktop-file-validate "$entry"
 mkdir -p "$root/usr/share/doc/gauge-desktop" "$root/DEBIAN" "$stage/debian" "$out"
-cat LICENSE web/Inter-LICENSE.txt >"$root/usr/share/doc/gauge-desktop/copyright"
+{
+  printf 'Gauge\n\n'
+  cat LICENSE
+  printf '\nInter (inter.woff2)\n\n'
+  cat web/Inter-LICENSE.txt
+  printf '\nllama.cpp (X-ray bindings)\n\n'
+  cat native/xray/LICENSE-llama.cpp
+} >"$root/usr/share/doc/gauge-desktop/copyright"
 cd "$stage"
 cat >debian/control <<'EOF'
 Source: gauge-desktop
