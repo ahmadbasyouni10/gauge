@@ -73,6 +73,14 @@ function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
   top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'ended' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
     view === 'home' && !!home?.coding, view)
+  if (view === 'home') syncReviewActions()
+}
+
+function syncReviewActions() {
+  const waiting = root.hasAttribute('aria-busy')
+  for (const el of top.querySelectorAll<HTMLButtonElement>('[data-action="history"],[data-action="coding"]')) {
+    el.disabled = waiting
+  }
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
@@ -95,9 +103,9 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   }
   view = page
   announce.textContent = ''
-  tools()
   root.innerHTML = content
   root.removeAttribute('aria-busy')
+  tools()
   if (focus) root.focus({preventScroll: true})
   if (!preserveScroll) window.scrollTo({top: 0})
 }
@@ -188,7 +196,6 @@ function pendingChoice() {
 }
 
 type FolderUpdate = {button: HTMLButtonElement, feedback: string}
-let folderTurn = -1
 
 // The new quote can insert an X-ray action or change the download explanation.
 // Keep the reader's control at the same height, using only the new sheet's data.
@@ -218,8 +225,9 @@ function rememberSetup() {
 
 function pauseOffer() {
   root.setAttribute('aria-busy', 'true')
-  const buttons = [...root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')]
-    .filter(el=>!el.disabled)
+  // Explore makes its own request. Preferences can supersede this one.
+  if (view === 'home') syncReviewActions()
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('button:enabled:not([data-action="priority"])')]
   for (const button of buttons) button.disabled = true
   return buttons
 }
@@ -238,8 +246,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
   }
   pauseOffer()
   if (view === 'home') pendingChoice()
-  if (folder) folderTurn = turn
-  else if (sheet.open) sheet.close()
+  if (!folder && sheet.open) sheet.close()
   try {
     const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)
     if (epoch !== turn) return
@@ -1066,7 +1073,6 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   // Keep the old price withdrawn until cancellation or a fresh quote.
   const paused = source === 'models' ? pauseOffer() : undefined
   if (paused) {
-    folderTurn = turn
     const xray = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
     if (xray) { xray.disabled = true; paused.push(xray) }
   }
@@ -1132,6 +1138,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     button.disabled = false
     if (paused && turn === epoch) {
       root.removeAttribute('aria-busy')
+      syncReviewActions()
       for (const el of paused) el.disabled = false
       if (document.activeElement === document.body) {
         if (sheet.open && sheet.contains(button)) button.focus()
@@ -1190,7 +1197,7 @@ document.addEventListener('click', async event => {
       const tools = action === 'harnesses'
       const files = action === 'files' || action === 'publisher'
       const review = action === 'publisher' ? selectedFile?.publisher : undefined
-      if (!home || (root.hasAttribute('aria-busy') && !(action === 'explore' && folderTurn === epoch))) return
+      if (!home || (root.hasAttribute('aria-busy') && action !== 'explore')) return
       if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
       if (files && choices.selected?.startsWith('hub-')) {
         selectedFile = undefined
