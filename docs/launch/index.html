@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; font-src 'self' file:; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Why Qwen3.5 9B got “Cooked” · Gauge</title>
+<style>
+@font-face{font-family:Inter;src:url(../../web/inter.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root{--bg:#131516;--text:#f4f4ed;--muted:#b7bdbe;--rule:#363b3e;--active:#ffad55;--raised:#1b1e20;--sp:8px;--gap:24px;--side:32px}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1280px;padding:0 var(--side) var(--side);background:var(--bg);color:var(--text);font:440 16px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:var(--sp) var(--gap);flex-wrap:wrap;min-height:64px;color:var(--muted)}
+header{border-bottom:1px solid var(--rule)}
+header strong{letter-spacing:-.02em;color:var(--text)}
+header strong span{color:var(--active)}
+h1{font-size:36px;line-height:1.08;letter-spacing:-.04em;margin:var(--side) 0 var(--gap);font-weight:620}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:var(--side);align-items:start}
+video{display:block;width:100%;aspect-ratio:1220/880;background:#101213;border:1px solid var(--rule);border-radius:10px}
+figure{margin:0;min-width:0}
+figcaption{margin-top:16px;color:var(--muted)}
+ol{list-style:none;margin:0;padding:0}
+li{border-top:1px solid var(--rule)}
+button{width:100%;min-height:44px;font:inherit;line-height:1.5;color:inherit;background:none;display:grid;text-align:left;grid-template-columns:auto 1fr;gap:16px;padding:16px var(--sp);border:none;cursor:pointer}
+li:first-child{border-top:none}
+button:hover,button:focus-visible{background:var(--raised)}
+button[aria-current] strong{color:var(--active);text-decoration:underline;text-underline-offset:4px}
+button span:first-child{font-family:ui-monospace,monospace;color:var(--muted)}
+button span+span{color:var(--muted)}
+button strong{color:var(--text);display:block;font-weight:620;margin-bottom:4px}
+a{color:var(--active);text-underline-offset:4px;display:inline-flex;min-height:44px;align-items:center}
+:focus-visible{outline:2px solid var(--active);outline-offset:2px}
+footer{border-top:1px solid var(--rule);margin-top:var(--gap)}
+details{border-top:1px solid var(--rule);margin-top:var(--gap)}
+summary{font-weight:620;padding:16px 0;cursor:pointer}
+details p{max-width:64ch;margin:0 0 16px}
+details code{overflow-wrap:anywhere;font-size:14px}
+@media(max-width:1000px){main{grid-template-columns:1fr}ol{display:grid;grid-template-columns:repeat(2,1fr);gap:0 var(--gap)}li:first-child{border-top:1px solid var(--rule)}}
+@media(max-width:640px){:root{--side:16px}header{padding:var(--sp) 0;font-size:14px}h1{font-size:26px}ol{display:block}footer{margin-top:var(--sp)}button{padding-inline:0}}
+</style>
+<header><strong><span>Gauge</span> &nbsp; Desktop recording</strong><span>16 Dec 2026 &nbsp;·&nbsp; RTX 3060 &nbsp;·&nbsp; 45 seconds</span></header>
+<h1>Why Qwen3.5 9B got “Cooked”</h1>
+<main>
+  <figure>
+    <video src="Gauge-45s.mp4" poster="placement.jpg" controls playsinline preload="metadata" aria-label="Local model test, silent screen recording" aria-describedby="scope"></video>
+    <figcaption id="scope">One uncut run on Ubuntu under WSL2. The preview shows where the larger model would go. Only the 9B runs. Recording the desktop can affect the speed.</figcaption>
+    <p id="problem" role="status" hidden>Playback is unavailable here. Open the MP4 in your video player or read the steps beside it.</p>
+  </figure>
+  <nav aria-label="Play from a chapter">
+    <ol>
+      <li><button data-start="0"><span>0:00</span><span><strong>The file already on disk</strong>Gauge finds Qwen3.5 9B Q4_K_M and estimates how much graphics memory it needs.</span></button></li>
+      <li><button data-start="4"><span>0:04</span><span><strong>Move the layers</strong>The slider shifts the estimate between system and graphics memory. No model has loaded yet.</span></button></li>
+      <li><button data-start="13"><span>0:13</span><span><strong>Exceed both budgets</strong>Qwen4 35B needs two files. At 41 layers on the GPU, the estimate is 4.3 GiB over its graphics budget.</span></button></li>
+      <li><button data-start="22"><span>0:22</span><span><strong>Test the 9B</strong>Gauge checks the file, starts llama.cpp, times one reply and checks three answers.</span></button></li>
+      <li><button data-start="35"><span>0:35</span><span><strong>The wrong word</strong>52.7 tokens/s. Two answers passed. The model chose the third word instead of the fourth. Gauge unloaded it.</span></button></li>
+    </ol>
+  </nav>
+</main>
+<details>
+  <summary>Repeat the demo on your PC</summary>
+  <p><strong>Find the 9B.</strong> In Gauge choose Chat and Quick. Already have the model? In Setup details, choose the folder with <code>Qwen3.5-9B-Q4_K_M.gguf</code>. If Home picks another model, find Qwen3.5 9B Q4_K_M in Explore and review it on Home.</p>
+  <p><strong>Preview the split.</strong> Open Inspect memory, choose With model and drag the slider. Pick Qwen4 35B A3B to try a larger file. Watch the space left in each memory pool. Your machine may have a single pool or fit both models.</p>
+  <p><strong>Test the 9B.</strong> Go back to Home and check the name and transfer size before starting. Use the recording if you’re offline and missing a file, or if a game is running. The test unloads the model when it finishes. If you open chat afterward, copy what you need and use Stop &amp; free memory.</p>
+</details>
+<footer>
+  <a href="../../Inside-Will-It-Cook.html#test/0">Follow the test through the code</a>
+  <a href="./Gauge-45s.mp4">Open the MP4</a>
+  <a href="https://github.com/ahmadbasyouni10/gauge/tree/main/docs/launch">Run details on GitHub</a>
+</footer>
+<script>
+const movie = document.querySelector('video')
+const chapters = Array.from(document.querySelectorAll('button[data-start]'))
+const problem = document.getElementById('problem')
+function mark() {
+  const current = chapters.findLast(item => Number(item.dataset.start) <= movie.currentTime)
+  if (current?.hasAttribute('aria-current')) return
+  for (const button of chapters) {
+    if (current === button) button.setAttribute('aria-current','time')
+    else button.removeAttribute('aria-current')
+  }
+}
+function unavailable() {
+  problem.hidden = false
+  for (const button of chapters) button.disabled = true
+}
+for (const button of chapters) button.addEventListener('click',async () => {
+  movie.currentTime = Number(button.dataset.start)
+  mark()
+  try {
+    await movie.play()
+    if (movie.getBoundingClientRect().top < 0) movie.scrollIntoView({block:'nearest'})
+  } catch (error) {
+    if (error.name === 'NotSupportedError') unavailable()
+  }
+})
+movie.addEventListener('error',unavailable)
+if (movie.error) unavailable()
+movie.addEventListener('timeupdate',mark)
+movie.addEventListener('seeking',mark)
+mark()
+</script>
+</html>
