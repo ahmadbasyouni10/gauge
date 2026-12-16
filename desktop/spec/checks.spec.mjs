@@ -86,7 +86,7 @@ test('a completion from another session cannot replace or announce a result', as
   const {page,action,close}=await open(browser,{manualClock:true})
   t.after(close)
   await action('test').press('Enter')
-  await page.getByRole('heading',{name:'Checking file integrity'}).waitFor()
+  await page.getByRole('heading',{name:'Checking the model file'}).waitFor()
   await page.evaluate(run=>{window.stage={stage:'complete',sessionId:'other',run}},checked())
   await page.clock.runFor(300)
   assert.match(await page.getByRole('alert').innerText(),/different session/)

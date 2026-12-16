@@ -28,7 +28,7 @@ Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system pro
 
 Open **Test history** to replay a run or find older tests. Coming from the browser version? Choose **Import earlier Gauge results** and pick your original `runs` folder. A speed test tells you how fast the file wrote. It can’t tell you if an answer was right.
 
-To test one job, change **What do you need?** under the first recommendation. Try JSON extraction, tool requests, arithmetic or record lookup. Each asks [three questions](docs/research/checks.md). A tool test checks what the model would request. Nothing runs on its behalf. [Inspect the answers](Inside-Will-It-Cook.html#concepts/jobs) from five measured files in the offline guide.
+To test one job, change **What should the model do?** under the first recommendation. Try JSON extraction, tool requests, arithmetic or record lookup. Each asks [three questions](docs/research/checks.md). A tool test checks what the model would request. Nothing runs on its behalf. [Inspect the answers](Inside-Will-It-Cook.html#concepts/jobs) from five measured files in the offline guide.
 
 Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Stop clears the conversation and draft. They also clear ten minutes after opening chat or receiving the last reply, even if you’re typing.
 

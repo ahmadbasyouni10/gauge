@@ -69,7 +69,7 @@ test('checking existing parts and copying them have different progress even if t
   t.after(close)
   await action('test').press('Enter')
   await page.evaluate(()=>{window.stage = {stage:'verify',fraction:null}})
-  await page.getByRole('heading',{name:'Checking file integrity'}).waitFor()
+  await page.getByRole('heading',{name:'Checking the model file'}).waitFor()
   assert.equal(await page.locator('progress').getAttribute('value'),null)
   await page.evaluate(()=>{window.stage = {stage:'verify',fraction:0.6}})
   await page.getByRole('heading',{name:'Copying and checking files'}).waitFor()

@@ -245,3 +245,9 @@ A reader who tabs away while Gauge checks a file owns the new focus. The check m
 Keep model text inert in a conversation. Offer the keyboard a way to select one answer for copying, including code and newlines, without selecting the prompt or surrounding controls. Use the existing link treatment, a 44 px hit area and 14 px reading scale. No clipboard reads, automatic writes, extra network requests or retained conversation after clearing.
 
 If the machine changes while Setup details is open, keep the reader in place and withdraw the forward pass action. Show the reason in the same space. A lost sample cannot authorize a job. A folder can match other files while the selected model still needs a transfer. Name the remaining download in that case.
+
+## Costs and recovery
+
+Keep the file size with the download progress. Count every part, including what was already on disk, and call verification a separate step. Use the existing 20 px reason, 48 px stage and 1 px dividers. Describe what the next action checks. A changed publisher listing needs a new choice. A failed history read says what information is missing. Keep a blocked recommendation’s reason and its loading warning available to the keyboard at the control and in the update announcement.
+
+State when a chat draft will be erased where someone types. Keep the model’s name and its limits with the empty conversation. A keyboard selection belongs to one answer. It must never take the user’s prompt with it.

@@ -77,6 +77,25 @@ test('a later choice announces its own file and retest. Chat retains the earlier
   assert.ok(await page.evaluate(()=>document.activeElement.id==='task' && !window.commands.some(c=>c.name==='start')))
 })
 
+test('reserving memory announces the actual shortage with the next action',async t=>{
+  const {page,action,close} = await open(browser,{manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:320,height:640})
+  await page.evaluate(()=>{
+    window.data.setup.blocked = 'memory'
+    window.data.machine.ramAvailable = 1024**2
+  })
+  await action('reserve').press('Space')
+  await action('refresh').waitFor()
+  const reason = await page.locator('#offer-reason').innerText()
+  const message = await page.locator('#announce').textContent()
+  assert.match(reason,/1\sMiB/)
+  assert(message.includes(reason))
+  assert.match(message,/Check again/)
+  assert.equal(await action('test').count(),0)
+  assert.ok(await action('reserve').evaluate(button=>document.activeElement===button))
+})
+
 test('a missing reading withdraws the action without losing the focused preference',async t=>{
   const {page,action,close} = await open(browser,{manualClock:true})
   t.after(close)

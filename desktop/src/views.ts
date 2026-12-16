@@ -1,6 +1,6 @@
 import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
-import { allowance, blocked, device, esc, graphicsBlocked, number, rate, reason, size, testDevice, time, transfer, writing } from './format.js'
+import { allowance, blocked, device, esc, fileSize, graphicsBlocked, number, rate, reason, size, testDevice, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
@@ -21,14 +21,14 @@ export function header(light: boolean, busy: boolean, coding = false, view = 'ho
 function preferences(h: Home, offerAlternatives: boolean): string {
   const c = h.choices
   return `<div class="preferences">
-    <h2>What matters most?</h2>
-    <div class="segments" role="group" aria-label="What matters most" aria-describedby="priority-note">
+    <h2 id="priority-label">How should Gauge choose?</h2>
+    <div class="segments" role="group" aria-labelledby="priority-label" aria-describedby="priority-note">
       ${Object.entries({balanced:'Balanced', speed:'Speed', quality:'Quality', quiet:'Quiet'}).map(([value,label]) =>
         `<button data-action="priority" data-value="${value}" aria-pressed="${c.priority === value}">${label}</button>`
       ).join('')}
     </div>
     <p id="priority-note">${({
-      balanced: 'Favors files on disk that start replying quickly and write fast.',
+      balanced: 'Prefers models already on disk, a quick start and fast replies.',
       speed: 'Favors faster writing. Without a measurement, it tries a small file.',
       quality: isChat(c.level) ? 'Favors files that passed more chat checks. Ties favor larger files.' :
         'Tries a larger file if checks tie. Size alone can’t prove quality.',
@@ -45,7 +45,7 @@ function preferences(h: Home, offerAlternatives: boolean): string {
 function purpose(h: Home) {
   const level = h.choices.level
   return `<div class="job">
-    <label for="task">What do you need?</label>
+    <label for="task">What should the model do?</label>
     <div class="select-control">
       <select id="task">
         <option value="chat" ${isChat(level) ? 'selected' : ''}>Chat</option>
@@ -321,7 +321,7 @@ function stageName(job: Status, xray: boolean, copy: boolean) {
   return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing llama.cpp',
     device: 'Checking the engine',
-    file: 'Downloading the model', verify: copy && job.fraction !== null ? 'Copying and checking files' : 'Checking file integrity', load: 'Loading the model',
+    file: 'Downloading the model', verify: copy && job.fraction !== null ? 'Copying and checking files' : 'Checking the model file', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',
@@ -358,9 +358,19 @@ function waitReason(stage: Status['stage'], layers?: number): string {
 
 export function progress(h: Home, job: Status): string {
   const fraction = job.fraction ?? 0
-  const count = tests[h.choices.level].count
-  if (job.stage === 'check') return `${Math.round(fraction * count)} of ${count} answers checked`
-  return `${Math.floor(100 * fraction)}% complete`
+  if (job.stage === 'check') {
+    const count = tests[h.choices.level].count
+    return `${Math.round(fraction * count)} of ${count} answers checked`
+  }
+  const percent = Math.floor(100 * fraction) + '%'
+  if (job.stage === 'file') {
+    const bytes = h.setup.model.files.reduce((n,file)=>n+file.bytes,0)
+    return `${percent} of the ${fileSize(bytes)} model on disk`
+  }
+  if (job.stage === 'verify') return h.setup.localCopyBytes
+    ? `${percent} through the temporary copy and file check`
+    : `${percent} checked against the published fingerprint`
+  return `${percent} complete`
 }
 
 export function sessionCopy(status?: Status): [title: string, reason: string, action: string] {

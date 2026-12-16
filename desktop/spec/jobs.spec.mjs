@@ -22,7 +22,7 @@ function measured(level) {
 async function setup(t, options={}) {
   const ui=await open(browser,options)
   t.after(ui.close)
-  return {...ui,picker:ui.page.getByRole('combobox',{name:'What do you need?'})}
+  return {...ui,picker:ui.page.getByRole('combobox',{name:'What should the model do?'})}
 }
 
 test('job preferences persist without changing the previous chat depth or accepting an offer',async t=>{

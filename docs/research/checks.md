@@ -1,6 +1,6 @@
 # Local answer checks v1
 
-On Home, choose **Chat** or one of four jobs under **What do you need?** Each test starts with the same [writing sample](../../native/src/session.rs) of up to 128 tokens about how a bicycle turns. Gauge times the answer checks separately. Each request starts fresh with temperature 0, seed 123 and prompt caching off. Only **Chat follow-up** includes a fixed exchange. No answer feeds the next question.
+On Home, choose **Chat** or one of four jobs under **What should the model do?** Each test starts with the same [writing sample](../../native/src/session.rs) of up to 128 tokens about how a bicycle turns. Gauge times the answer checks separately. Each request starts fresh with temperature 0, seed 123 and prompt caching off. Only **Chat follow-up** includes a fixed exchange. No answer feeds the next question.
 
 ## Chat
 

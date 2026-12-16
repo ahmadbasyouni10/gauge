@@ -124,12 +124,14 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
 function announceOffer(h: Home) {
   const primary = root.querySelector<HTMLButtonElement>('.decision .primary')!
   const test = root.querySelector('#offer-test')?.textContent
+  const reason = root.querySelector('#offer-reason')!.textContent
+  const warning = root.querySelector('#offer-load')?.textContent
   const detail = primary.dataset.action === 'test' ? test :
     primary.dataset.action === 'chat' || primary.dataset.action === 'harnesses'
       ? `${root.querySelector('#offer-answers')!.textContent} Retest. ${test}`
-      : test ? `Retest. ${test}` : `${testName(h.choices.level)}. No test is ready.`
+      : test ? `${reason} Retest. ${test}` : reason
   const {title, quant} = h.setup.model
-  announce.textContent = `Recommendation updated. ${title}, ${quant}. ${primary.textContent}. ${detail}`
+  announce.textContent = `Recommendation updated. ${title}, ${quant}. ${primary.textContent}. ${detail}` + (warning ? ' ' + warning : '')
 }
 
 // Quoting replaces Home and its header. Respect a Tab press made while Rust was reading the machine.
