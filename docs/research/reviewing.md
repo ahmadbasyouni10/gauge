@@ -54,3 +54,9 @@ node docs/guide/build.mjs --check
 
 - Review the diff and let all three platform checks finish. A compatible installed reader follows one main commit for the reviewed files. New architectures, engine releases and additional supported settings may require executable changes. A data refresh cannot install code. On the earlier build open **Explore → index date → Check for updates**, or run `gauge explore --refresh` and then `gauge explore` offline. A matching public listing keeps its original date. Check that Home asks before any transfer.
 - To retire a choice, remove its entry and any unused family in a newer review. Simply reverting the dates would make the client reject the update. If another reviewed precision still anchors the exact revision, an otherwise eligible file may remain available for manual inspection. For a problem with a conversion, remove every affected anchor and test existing personal copies. An offline computer cannot learn of a withdrawal until it reconnects. Preserve local files and historical results.
+
+## Restart with a newer bundled index
+
+I installed the Ubuntu package at `37cec17` in an isolated WSL filesystem and launched it in a software-rendered display. A fresh profile showed its recommendation in 801 ms. I then copied a test profile from the earlier `51ccc48` installation and disconnected networking. The original 19 reviews and one personal file became 21 reviews and one personal file. The two saved listings kept their times, 07:51:33.144 and 07:51:33.348 UTC on 16 December 2026. Both acquired an indexed choice. Each processor quote returned the exact bytes above, no engine download and no earlier result.
+
+The single [Qwen3.5 0.8B Q4_K_S](publishers.md) already on disk kept its full SHA-256. Its Quick test, the failed answers and the link to run the same file again survived. The index said it came with the app and had no network check date. A package update alone cannot claim to have checked GitHub.

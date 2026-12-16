@@ -238,3 +238,11 @@ Two publishers can count a table differently. For dense Qwen3, accept a larger o
 Any reader can be the last one to write the local database. When two versions leave different descriptions at the same commit, match the ordered paths, lengths and hashes of the conflicting copies. Apply withdrawals to the latest file, an exact revision and a verified choice before considering the check time. Carry the withdrawal into the next successful transaction. A read must leave the database unchanged.
 
 **Removed** a memory guess for overlapping parts, an apparent offer for adapter uploads, a misleading rounded disk comparison, an unearned settings link and duplicate choices saved by older readers. The daily collector no longer treats a tokenizer or an ngram table as a ready model. It can discover the completed upload later.
+
+## Give a new review a path to Home
+
+A model can be old and the review new. Use the [difference between file identities](../desktop/src/index-check.ts) to tell someone what an update added. Compare ordered SHA-256 values and precision, even if the total row count stays the same. A review can arrive while someone is reading a different file. Keep the row under the pointer still. Give a new search the current review as soon as the user asks. Home checks the file and the current cost again.
+
+A directory inspection can establish that the stored shapes, offsets and original settings agree. It cannot establish a quality score, inference speed or GPU layout. The [two files from Qwen](research/reviewing.md) use the existing proportional projection. We kept Qwen’s original release, the GGUF repository change, the review and the last successful check separate.
+
+**Removed** a stale “Listed only” state after a daily update, a hard-coded count and the assumption that every documentation page needs both allowed redirects on every scan. Extra checks spend only available requests. Reuse About this index and the existing file sheet. No second release list, announcement banner or extra permission.
