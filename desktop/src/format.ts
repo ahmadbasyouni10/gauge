@@ -115,6 +115,13 @@ function shortfall(gap: number) {
 }
 
 export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
+  const issue = setupIssue(home)
+  if (!home.machine.busy) return issue
+  return issue ? 'Wait for the game or heavy graphics work to end. ' + issue
+    : 'A game or heavy graphics workload was running at the last check. Check again when it ends.'
+}
+
+function setupIssue(home: Pick<Home,'setup'|'machine'>): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
   switch (s.blocked) {
@@ -168,7 +175,7 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       ? 'Gauge can’t confirm the graphics card is ready for this test. Replies may be slower on your processor.'
       : 'The selected graphics card is unavailable. Your processor may be slower.'
     case 'busy':
-    case null: return m.busy ? 'A game or heavy graphics workload was running at the last check. Check again when it ends.' : null
+    case null: return null
     default: return 'Gauge couldn’t confirm this setup will run. Check the memory and engine in Setup details.'
   }
 }

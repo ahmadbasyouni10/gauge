@@ -20,7 +20,7 @@ import { protectActivation } from './activation.js'
 import { firstAction } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
-import { compareApps, openApps, repeatApps, repeatNote, repeatQuote } from './conditions.js'
+import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
 import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
@@ -491,7 +491,7 @@ async function monitor() {
 
 function homeVisible() {
   if (view !== 'home' || document.hidden || root.hasAttribute('aria-busy')) return false
-  return !sheet.open || (home === detailOffer && !!sheet.querySelector('#setup-reason'))
+  return !sheet.open || !!sheet.querySelector('#app-check') || (home === detailOffer && !!sheet.querySelector('#setup-reason'))
 }
 
 function withdrawPass(h: Home, message: string) {
@@ -507,12 +507,18 @@ function withdrawPass(h: Home, message: string) {
     button.setAttribute('aria-describedby','xray-note')
     button.textContent = 'Check again'
   }
-  // Updating Home replaced the original dialog trigger. Keep the reading
-  // position in the sheet and restore that control only on dismissal.
+}
+
+// Updating Home replaced the original dialog trigger. Keep the reading
+// position in the sheet and restore that control only on dismissal.
+function withdrawOffer(h: Home, message: string) {
+  const apps = !!sheet.querySelector('#app-check')
+  if (apps) withdrawAppCheck(sheet,h,message)
+  else withdrawPass(h,message)
   sheet.addEventListener('close',()=>{
     const focus = document.activeElement
     if (home===h && view==='home' && !sheet.open && (focus===document.body || sheet.contains(focus))) {
-      root.querySelector<HTMLElement>('[data-action="setup"]')?.focus()
+      root.querySelector<HTMLElement>(apps?'[data-action="open-apps"]':'[data-action="setup"]')?.focus()
     }
   }, {once:true})
 }
@@ -534,7 +540,7 @@ async function sampleHome(snapshot: Home) {
     show('home', recommendation(home), false, true)
     panel = instrumentPanel(origin)
     const message = root.querySelector('.reason')!.textContent
-    if (sheet.open) withdrawPass(home,message)
+    if (sheet.open) withdrawOffer(home,message)
     else announce.textContent = message
     if (focus) restoreOfferFocus(focus,fallback)
   } else if (!paused && snapshot.setup.loadingRam) {
