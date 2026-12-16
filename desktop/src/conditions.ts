@@ -155,6 +155,35 @@ export async function compareApps(h: Home, r: Run, dialog:HTMLDialogElement) {
 function subset(a:string[],b:string[]) { return a.every(s=>b.includes(s)) }
 function sameGroups(a:string[],b:string[]) { return a.length===b.length && subset(a,b) }
 
+type RepeatIssue = {issue:'setup'|'graphics'|'paused'|'groups', message:string}
+
+// Review the same recording on each quote, including after changing folders.
+// Native review verifies the recording. The app also needs a different, nested
+// set of app groups before it can offer to run the comparison.
+export async function repeatQuote(choices:Choices, r:Run):Promise<Home|RepeatIssue> {
+  const next = await api.home(choices,r.id)
+  if (!next) return {issue:'setup',message:'Gauge couldn’t verify the same setup. Start a new comparison on Home.'}
+  const {setup:s,machine:m} = next
+  const reason = blocked(next)
+  if (reason) return {issue:graphicsBlocked(s.blocked) ? 'graphics' : 'paused',message:reason}
+  if (!m.appsKnown || m.unavailable) return {issue:'paused',message:'Gauge can’t check open apps right now.'}
+  if (m.apps.includes('inference')) return {issue:'paused',message:'Another AI runtime is open. Wait for it to finish.'}
+  const env = r.environment
+  const device = s.gpu ? findGpu(m,s) : undefined
+  if (!env || changes(s,r).length || next.choices.level!==r.checkLevel || m.arch!==env.arch ||
+      m.platform!==env.platform || m.cpu!==r.cpu || m.threads!==env.threads ||
+      (s.gpu && (!device || device.driver!==env.driver))) {
+    return {issue:'setup',message:'This computer or the setup has changed. Start a new comparison on Home.'}
+  }
+  if (sameGroups(m.apps,r.apps)) {
+    return {issue:'groups',message:'Still the same app groups. Open or close one kind of app and check again.'}
+  }
+  if (!subset(m.apps,r.apps) && !subset(r.apps,m.apps)) {
+    return {issue:'groups',message:`${names(m.apps)} now. Keep the earlier groups open and add one, or close one without adding another.`}
+  }
+  return {...next,repeatOf:r.id}
+}
+
 export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog:HTMLDialogElement):Promise<Home|undefined> {
   const id=modelId(h,r)
   const env = r.environment
@@ -177,30 +206,12 @@ export async function repeatApps(h:Home, r:Run, button:HTMLButtonElement, dialog
   button.disabled = true
   message.textContent = 'Checking memory, apps and the model file…'
   try {
-    const next=await api.home(choices,r.id)
+    const next=await repeatQuote(choices,r)
     if (!current()) return
-    if (!next) {
-      unavailable('Gauge couldn’t verify the same setup. Start a new comparison on Home.')
-      return
-    }
-    const {setup:s,machine:m}=next
-    const device = s.gpu ? findGpu(m,s) : undefined
-    const reason=blocked(next)
-    const pause = !!reason || !m.appsKnown || m.unavailable || m.apps.includes('inference')
-    dialog.querySelectorAll<HTMLElement>('[data-repeat-hint]').forEach(el=>el.hidden=pause)
-    if (reason && graphicsBlocked(s.blocked)) unavailable(reason,true)
-    else if (reason) message.textContent=reason
-    else if (!m.appsKnown || m.unavailable) message.textContent='Gauge can’t check open apps right now.'
-    else if (m.apps.includes('inference')) message.textContent='Another AI runtime is open. Wait for it to finish.'
-    else if (changes(s,r).length || next.choices.level!==r.checkLevel || m.arch!==env.arch ||
-      m.platform!==env.platform || m.cpu!==r.cpu || m.threads!==env.threads ||
-      (s.gpu && (!device || device.driver!==env.driver))) {
-      unavailable('This computer or the setup has changed. Start a new comparison on Home.')
-    } else if (sameGroups(m.apps,r.apps)) {
-      message.textContent=`Still the same app groups. Open or close one kind of app and check again.`
-    } else if (!subset(m.apps,r.apps) && !subset(r.apps,m.apps)) {
-      message.textContent=`${names(m.apps)} now. Keep the earlier groups open and add one, or close one without adding another.`
-    } else return {...next,repeatOf:r.id}
+    if (!('issue' in next)) return next
+    dialog.querySelectorAll<HTMLElement>('[data-repeat-hint]').forEach(el=>el.hidden=next.issue==='paused')
+    if (next.issue==='setup' || next.issue==='graphics') unavailable(next.message,next.issue==='graphics')
+    else message.textContent=next.message
   } catch {
     if (current()) message.textContent='Couldn’t check the setup again. Reopen Home to check the available models.'
   } finally {

@@ -20,7 +20,7 @@ import { protectActivation } from './activation.js'
 import { firstAction } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
-import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
+import { compareApps, openApps, repeatApps, repeatNote, repeatQuote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
 import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
@@ -42,7 +42,7 @@ let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
-type Selection = FileKey & {id?: string, localOnly?: boolean}
+type Selection = FileKey & {id?: string, localOnly?: boolean, repeat?: Run}
 let selectedFile: Selection | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
@@ -112,7 +112,8 @@ function fail(error: unknown, retry = false) {
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   if (sheet.open) sheet.close()
   home = h
-  selectedFile = h.choices.selected ? fileKey(h.setup.model) : undefined
+  // A repeat can come from an older history page, outside the Home response.
+  selectedFile = h.choices.selected ? {...fileKey(h.setup.model),repeat} : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
   panel = instrumentPanel(h.machine)
   panel.readings(h.machine, h.setup)
@@ -190,6 +191,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
   // A retry or an overlapping preference change still means this exact file.
   selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
   const expected = selectedFile
+  const repeat = expected?.repeat?.checkLevel === choices.level ? expected.repeat : undefined
   const origin = document.activeElement
   if (view !== 'home' && view !== 'loading') {
     show('loading', expected?.localOnly
@@ -201,10 +203,11 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
   if (folder) folderTurn = turn
   else if (sheet.open) sheet.close()
   try {
-    const h = await api.home(choices)
+    const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)
     if (epoch !== turn) return
     const reopen = folder && sheet.open && sheet.contains(folder.button)
     if (reopen) sheet.close()
+    if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,true,true))
     if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
     if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
       selectedFile = undefined
@@ -220,7 +223,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
       return
     }
     const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))
-    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
+    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus,repeat)
     if (turn === 1) {
       await document.fonts.ready
       requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -601,6 +604,7 @@ async function poll(turn: number, job: Job, observed?: Status) {
           return
         }
         if (!state.run) return fail('The test finished without a measurement.')
+        if (selectedFile?.repeat) selectedFile = fileKey(home.setup.model)
         last = state.run
         previousFailure = state.previousFailure
         if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {
@@ -917,8 +921,9 @@ async function replaceCopy(button: HTMLButtonElement) {
       return
     }
     choices.selected = model.id
-    if (!choices.repairEngine) choices.layers = null
-    await refresh(undefined, expected)
+    const repeat = selectedFile?.repeat
+    if (!choices.repairEngine && !repeat) choices.layers = null
+    await refresh(undefined, {...expected,repeat})
   } catch (e) {
     status.textContent = String(e)
   } finally {
@@ -971,7 +976,9 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       const read = ++folderRead
       const updated = await api.home(choices)
       if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
-      if (view === 'home') {
+      // An imported speed sample can update history, never replace an
+      // explicitly reviewed comparison with an ordinary recommendation.
+      if (view === 'home' && !home.repeatOf) {
         if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
         home = updated
         panel?.dispose()
