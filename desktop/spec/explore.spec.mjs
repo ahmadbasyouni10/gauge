@@ -262,7 +262,7 @@ test('one task is not a complete grade, and different foreground apps exclude a 
   assert.equal(await list.count(),2)
   assert.equal(await list.first().getAttribute('data-id'),'q35-9')
   await list.first().click()
-  assert.match(await dialog.innerText(),/Extract JSON passed\. The full chat test fell short\./)
+  assert.match(await dialog.innerText(),/Extract JSON passed\. The full chat test missed a check\./)
   assert.match(await dialog.innerText(),/Cooked/)
   await page.keyboard.press('Escape')
   await page.getByLabel('Task').selectOption('recall')
@@ -333,7 +333,7 @@ test('task rows, ranking, version details and retest respect the separate dates 
   await capture('explore-task-top')
   await row.press('Enter')
   const lead = dialog.locator('.sheet-body > p').first()
-  assert.match(await lead.innerText(),/Extract JSON passed\. The earlier Deep test fell short\.\s+Quick · 22 Aug 2025 · 13:30 · 21 tokens\/s/)
+  assert.match(await lead.innerText(),/Extract JSON passed\. The earlier Deep test missed a check\.\s+Quick · 22 Aug 2025 · 13:30 · 21 tokens\/s/)
   assert.match(await lead.innerText(),/Both fields matched\. Same settings and app categories\./)
   assert.match(await dialog.innerText(),/Cooked · Deep chat · 5 Aug 2025/)
   assert.match(await dialog.innerText(),/Deep chat on this computer\s+Measured here on 5 Aug 2025/)
@@ -604,6 +604,20 @@ test('a passing chat clue under the writing minimum explains an empty task list'
   await button('all').click()
   await button('model','q35-9').click()
   assert.match(await dialog.innerText(),/Latest matching speed · 2\.5 tokens\/s[\s\S]*Extract JSON passed[\s\S]*Find two records[\s\S]*Review test on Home/)
+})
+
+test('a slow chat verdict never invents a missed answer beside a passing question',async t=>{
+  const data = indexFixture()
+  const chat = answer(data,'q35-9',false,2.5)
+  Object.assign(chat.verdict,{grade:'cooked',reason:'verySlow'})
+  const {page,button,dialog,capture} = await visit(t,data)
+  await page.setViewportSize({width:320,height:640})
+  await page.getByLabel('Task').selectOption('json')
+  await button('model','q35-9').press('Enter')
+  assert.match(await dialog.innerText(),/Extract JSON passed\. Writing was under 3 tokens\/s in the full chat test\.[\s\S]*6 of 6 passed[\s\S]*2\.5 tokens\/s/)
+  assert(await dialog.getByText('3 tokens/s',{exact:true}).evaluate(el=>el.getClientRects().length===1))
+  assert.doesNotMatch(await dialog.innerText(),/missed a check|fell short|didn’t pass/)
+  await capture('explore-task-slow-chat-320')
 })
 
 test('an early stop offers the missing task directly and returns to the selected file on Home',async t=>{

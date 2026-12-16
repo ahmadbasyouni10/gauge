@@ -79,9 +79,13 @@ function chatQuestions(data: Index, row: Entry, check?: string, explained?: Run 
     const prior = row.answer?.checks.find(c => c.name === name)
     if (!check && result.passed && prior?.passed !== false) return ''
     const chat = row.answer
-    const note = check && result.passed && chat?.verdict?.grade === 'cooked' ?
-      a.at > chat.at && chat.checkLevel ? ` The earlier ${tests[chat.checkLevel].title} test fell short.` :
-        ' The full chat test fell short.' : ''
+    let note = ''
+    if (check && result.passed && chat?.verdict?.grade === 'cooked') {
+      const which = a.at > chat.at && chat.checkLevel ? `earlier ${tests[chat.checkLevel].title}` : 'full chat'
+      const missed = chat.verdict.reason==='failed' && chat.checks.some(c=>!c.passed)
+      note = chat.verdict.reason==='verySlow' ? ` Writing was under <span class="file-measure">3 tokens/s</span> in the ${which} test.` :
+        ` The ${which} test ${missed?'missed a check':'didn’t pass'}.`
+    }
     const source = a.id === row.answer?.id && !check ? '' :
       `<br>${tests[a.checkLevel].title} · ${time(a.at)} · <span class="file-measure">${rate(a.decode)} tokens/s</span><br>${esc(result.detail)} ${explained?.id===a.id ? '' : conditions[appStatus(data,a)]}`
     return `<p><b>${esc(question(name))} ${result.passed?'passed':'failed'}.</b>${note}${source}</p>`
