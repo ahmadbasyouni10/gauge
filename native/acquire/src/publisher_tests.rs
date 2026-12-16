@@ -10,6 +10,75 @@ use std::{
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
 #[test]
+fn only_github_rest_metadata_requests_pin_the_api_version_and_media_type() -> Result<()> {
+    use ureq::{
+        Body, SendBody,
+        http::{Request, Response},
+        middleware::MiddlewareNext,
+    };
+
+    // Inspect the actual request before transport. Never resolve the public hosts.
+    let client = |github: bool| {
+        Agent::config_builder()
+            .proxy(None)
+            .middleware(move |req: Request<SendBody>, _: MiddlewareNext| {
+                assert_eq!(req.method(), "GET");
+                let field = |name| header(req.headers(), name).unwrap();
+                assert_eq!(
+                    field("x-github-api-version"),
+                    github.then_some("2026-03-10")
+                );
+                assert_eq!(
+                    field("accept"),
+                    github.then_some("application/vnd.github+json")
+                );
+                for key in ["authorization", "proxy-authorization", "cookie"] {
+                    assert_eq!(field(key), None);
+                }
+                Ok(Response::builder()
+                    .header("X-Repo-Commit", COMMIT)
+                    .header("Content-Length", "2")
+                    .body(Body::builder().data(b"{}".to_vec()))?)
+            })
+            .build()
+            .new_agent()
+    };
+    let api = client(true);
+    let plain = client(false);
+    let head = "https://api.github.com/repos/owner/project/git/ref/heads/main";
+    for limit in [0, 2_097_153] {
+        let err = repository_get(&api, &AtomicBool::new(false), head, limit).unwrap_err();
+        assert_eq!(err.to_string(), "Invalid index source.");
+    }
+    assert_eq!(read_metadata(&api, head, Metadata::Index(2))?, "{}");
+    let err = read_metadata(&api, head, Metadata::Index(1)).unwrap_err();
+    assert_eq!(err.to_string(), "The metadata exceeds the size limit.");
+    for (agent, listing) in [
+        (&api, Listing::GitHubRelease("ggml-org/llama.cpp")),
+        (&api, Listing::GitHubRelease("QwenLM/qwen-code")),
+        (&plain, Listing::HubTrending),
+        (&plain, Listing::HubFiles("owner/model")),
+        (&plain, Listing::HubBase("owner/model")),
+        (&plain, Listing::HubConfig("owner/model", COMMIT)),
+    ] {
+        let (request, url) = listing.endpoint()?;
+        assert_eq!(read_metadata(agent, &url, request)?, "{}");
+    }
+    // Probe the header rule directly even for URLs rejected by the public entry points.
+    for url in [
+        "https://raw.githubusercontent.com/owner/project/main/index.json",
+        "https://github.com/ggml-org/llama.cpp/releases/download/tag/file",
+        "http://api.github.com/repos/owner/project",
+        "https://api.github.com.example/repos/owner/project",
+        "https://api.github.com:8443/repos/owner/project",
+        "https://api.github.com/graphql",
+    ] {
+        assert_eq!(read_metadata(&plain, url, Metadata::Index(2))?, "{}");
+    }
+    Ok(())
+}
+
+#[test]
 fn search_stays_in_one_parameter_and_omits_templates() -> Result<()> {
     let (_, trending) = Listing::HubTrending.endpoint()?;
     assert_eq!(
@@ -501,7 +570,8 @@ fn refuse_redirects_encoded_partial_and_malformed_bodies() -> Result<()> {
 
 #[test]
 fn streaming_limit_includes_exactly_one_mib() -> Result<()> {
-    check_streaming_limit(Listing::HubTrending, 1024 * 1024, "")
+    check_streaming_limit(Listing::HubTrending, 1024 * 1024, "")?;
+    check_streaming_limit(Listing::GitHubRelease("QwenLM/qwen-code"), 1024 * 1024, "")
 }
 
 #[test]
