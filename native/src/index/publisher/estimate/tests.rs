@@ -233,6 +233,37 @@ fn another_complete_file_can_keep_an_unchanged_original_estimate() -> Result<()>
 }
 
 #[test]
+fn a_new_alias_can_retire_the_last_file_but_not_change_its_evidence() -> Result<()> {
+    let f = Fixture::open()?;
+    let initial = json!(f.run(1, respond)?);
+    let settings = initial["settingsLink"].as_str().unwrap();
+    let mut reply = listing("b");
+    let mut alias = reply["siblings"][0].clone();
+    alias["rfilename"] = json!("Qwen2.5-1.5B-Instruct-Q2_0.gguf");
+    reply["siblings"].as_array_mut().unwrap().push(alias);
+    for (key, value) in [("context_length", 8192), ("total", PARAMETERS + 1)] {
+        let mut changed = reply.clone();
+        changed["gguf"][key] = json!(value);
+        assert!(fetch(&f.db, &f.query, 2, &changed).is_err());
+        assert_eq!(f.saved()?, initial);
+    }
+    let refreshed = fetch(&f.db, &f.query, 3, &reply)?;
+    assert!(refreshed.choices.is_empty());
+    assert!(refreshed.memory_request().is_err());
+    assert!(refreshed.record.memory.is_none());
+    assert!(!publisher::contains_link(&f.db, settings)?);
+    assert!(list(&f.db, 4, "b").is_err());
+    assert_eq!(
+        json!(publisher::lookup(f.root.path(), &f.query, None)?),
+        json!(refreshed)
+    );
+    // Another commit can remove an alias. A memory check is separate.
+    assert!(list(&f.db, 5, "c")?.memory_request().is_ok());
+    assert!(!publisher::contains_link(&f.db, settings)?);
+    Ok(())
+}
+
+#[test]
 fn a_changed_layout_requires_a_new_original_revision() -> Result<()> {
     let f = Fixture::open()?;
     let first = json!(f.run(1, respond)?);

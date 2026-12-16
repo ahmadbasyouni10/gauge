@@ -171,7 +171,7 @@ impl Query {
                 }
                 confirmed = extra;
                 aliased = identical;
-                Data::Files(listing)
+                Data::Files(Box::new(listing))
             }
             Self::Release { .. } => Data::Release(projects::release(target, body, until)?),
         };
@@ -200,7 +200,7 @@ impl Query {
 )]
 enum Data {
     Projects(Vec<Project>),
-    Files(HubFiles),
+    Files(Box<HubFiles>),
     Release(Release),
 }
 
@@ -274,8 +274,8 @@ impl Record {
         let mut changed = false;
         for file in &mut old.files {
             if !already_ambiguous.contains(&file.quant)
-                && ambiguous.contains(file.quant.as_str())
-                && new.contains_group(file)
+                && (new.hides_group(file)
+                    || (ambiguous.contains(file.quant.as_str()) && new.contains_group(file)))
             {
                 file.ambiguous_quant = true;
                 changed = true;
@@ -303,6 +303,7 @@ impl Record {
             Data::Files(list) => {
                 if hub::sidecar_repo(&list.repo) {
                     list.files.clear();
+                    list.conflicts.clear();
                     list.conflicting_splits = None;
                     list.unmatched_splits = None;
                     list.unmatched_quants.clear();
@@ -334,6 +335,7 @@ impl Record {
             Data::Files(list) => {
                 list.validate().is_ok()
                     && (list.excluded.is_none() || self.confirmed.is_empty())
+                    && !list.files.iter().any(|f| list.hides_group(f))
                     && date(&list.updated).is_ok_and(|d| d <= until)
                     && (!self.aliased || self.confirmed.len() == 1)
                     && list.files.len() + self.confirmed.len() <= 128
@@ -373,6 +375,7 @@ impl Record {
             ensure!(
                 !new.files.is_empty()
                     || !self.confirmed.is_empty()
+                    || (new.revision == prior.revision && !new.conflicts.is_empty())
                     || (prior.files.is_empty() && old.confirmed.is_empty()),
                 "The publisher no longer lists any complete files Gauge recognizes."
             );
@@ -460,12 +463,14 @@ impl Report {
     fn build(mut record: Record, catalog: &Catalog) -> Self {
         record.memory = record.memory.map(estimate::Memory::for_report);
         if let Some(list) = choices::with_anchor(&record, catalog) {
-            record.data = Data::Files(list);
+            record.data = Data::Files(Box::new(list));
             record.confirmed.clear();
         }
         record.aliased = false;
         let choices = match &mut record.data {
             Data::Files(v) => {
+                // Conflict fingerprints are cache evidence, not publisher files.
+                v.conflicts.clear();
                 let mut choices = choices::list(v, catalog);
                 // Only show the reviewed pairing. Never let an alias teach
                 // Gauge a new filename convention or an alternative layout.

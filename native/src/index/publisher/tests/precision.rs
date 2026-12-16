@@ -143,6 +143,85 @@ fn newly_visible_duplicates_withdraw_only_their_own_precision_across_scopes() ->
 }
 
 #[test]
+fn a_newly_recognized_alias_retires_the_exact_previous_offer() -> Result<()> {
+    // The previous Hub reader skipped Q2_0. With both names recognized,
+    // neither spelling of these bytes may remain an additional precision.
+    let (pin, mut earlier) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: earlier["id"].as_str().unwrap().into(),
+    };
+    let mut separate = earlier["siblings"][1].clone();
+    separate["rfilename"] = json!(OTHER.replace("Q4_K_S", "Q5_K_S"));
+    separate["lfs"]["sha256"] = json!("b".repeat(64));
+    earlier["siblings"].as_array_mut().unwrap().push(separate);
+    let mut full = earlier.clone();
+    let mut alias = full["siblings"][1].clone();
+    alias["rfilename"] = json!(OTHER.replace("Q4_K_S", "Q2_0"));
+    full["siblings"].as_array_mut().unwrap().push(alias);
+    for (refresh, other) in [(&pin, &head), (&head, &pin)] {
+        for verified_before in [false, true] {
+            let root = tempfile::tempdir()?;
+            let db = History::open(root.path())?;
+            let original = trial(refresh, &db, earlier.clone())?;
+            let chosen = db.selected_catalog(Some(EXTRA))?;
+            if verified_before {
+                trial(other, &db, earlier.clone())?;
+                remember(&db, chosen.get(EXTRA)?, &AtomicBool::default())?;
+            }
+            for change in ["path", "size", "hash"] {
+                let mut changed = full.clone();
+                for i in [1, 3] {
+                    let file = &mut changed["siblings"][i];
+                    match change {
+                        "path" => {
+                            file["rfilename"] =
+                                json!(file["rfilename"].as_str().unwrap().replace("-Q", ".Q"));
+                        }
+                        "size" => {
+                            file["size"] = json!(1100);
+                            file["lfs"]["size"] = json!(1100);
+                        }
+                        _ => file["lfs"]["sha256"] = json!("c".repeat(64)),
+                    }
+                }
+                assert!(trial(refresh, &db, changed).is_err(), "{change}");
+                assert_eq!(json!(lookup(root.path(), refresh, None)?), json!(original));
+                db.selected_catalog(Some(EXTRA))?;
+            }
+            let current = json!(trial(refresh, &db, full.clone())?);
+            assert_eq!(current["choices"].as_array().unwrap().len(), 2);
+            assert!(current["data"]["value"].get("conflicts").is_none());
+            assert!(db.selected_catalog(Some(EXTRA)).is_err());
+            db.selected_catalog(Some("hub-bbbbbbbbbbbbbbbbbbbbbbbb"))?;
+            drop(db);
+            let db = History::open(root.path())?;
+            assert_eq!(json!(lookup(root.path(), refresh, None)?), current);
+            if verified_before {
+                let prior = lookup(root.path(), other, None)?.unwrap();
+                assert!(matches!(prior.choices[1], choices::Choice::Listed));
+                assert!(verified(&db, &db.catalog()?)?.is_empty());
+                db.write_index(
+                    "publishers-v1",
+                    &serde_json::to_string(&Cache::default())?,
+                    || Ok(()),
+                )?;
+            }
+            // Even without the other scope, a later partial response must
+            // never silently turn the same alias back into an offer.
+            for query in [refresh, other] {
+                assert!(trial(query, &db, earlier.clone()).is_err());
+                assert!(db.selected_catalog(Some(EXTRA)).is_err());
+                assert_eq!(
+                    json!(trial(query, &db, full.clone())?)["choices"],
+                    current["choices"]
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_verified_legacy_alias_is_withdrawn_atomically_and_stays_retired_after_eviction() -> Result<()>
 {
     let (pin, mut body) = aliased()?;

@@ -54,6 +54,10 @@ pub(super) fn check_update(
                 && new.preserves_groups(old)
                 && chosen.is_none_or(|m| {
                     new.ambiguous_quants().contains(m.quant.as_str())
+                        || old
+                            .files
+                            .iter()
+                            .any(|f| choices::same(f, &m) && new.hides_group(f))
                         || choices::candidates(new, catalog)
                             .flatten()
                             .any(|v| choices::same_choice(&v, &m))
@@ -170,6 +174,9 @@ pub(crate) fn remember(db: &History, model: &Variant, cancel: &AtomicBool) -> Re
         })
         .context("The file listing changed. Check this file on Hugging Face again.")?;
     let anchor = choices::anchor(&files, &catalog).context("The reviewed layout changed.")?;
+    // Retain proof of the two selected paths only. Any later collision on
+    // either path is checked against the complete group in this receipt.
+    files.conflicts.clear();
     files
         .files
         .retain(|f| choices::same(f, anchor) || choices::same(f, model));
@@ -179,7 +186,7 @@ pub(crate) fn remember(db: &History, model: &Variant, cancel: &AtomicBool) -> Re
         aliased: false,
         pinned: true,
         checked_at,
-        data: Data::Files(files),
+        data: Data::Files(Box::new(files)),
     };
     ensure!(
         item.valid(),

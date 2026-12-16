@@ -51,7 +51,7 @@ pub(super) fn with_anchor(record: &Record, catalog: &Catalog) -> Option<HubFiles
     if list.files.iter().any(|f| f.quant == model.quant) {
         return None;
     }
-    let mut list = list.clone();
+    let mut list = list.as_ref().clone();
     list.files.push(HubFile {
         quant: model.quant.clone(),
         files: model.files.clone(),

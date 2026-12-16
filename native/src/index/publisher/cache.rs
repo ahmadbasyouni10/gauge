@@ -58,7 +58,7 @@ impl Cache {
             .filter_map(|r| {
                 let restored = choices::with_anchor(&r, catalog);
                 match r.data {
-                    Data::Files(v) => Some((r.checked_at, restored.unwrap_or(v))),
+                    Data::Files(v) => Some((r.checked_at, restored.unwrap_or(*v))),
                     _ => None,
                 }
             })
@@ -311,7 +311,7 @@ mod tests {
             let data = if checked_at == 1 {
                 Data::Projects(vec![])
             } else {
-                Data::Files(HubFiles {
+                Data::Files(Box::new(HubFiles {
                     repo: format!("group/item{checked_at}"),
                     revision: "b".repeat(40),
                     updated: "2026-12-14T03:21:06Z".into(),
@@ -322,11 +322,12 @@ mod tests {
                     architecture: None,
                     dimensions: None,
                     ambiguous_dimensions: None,
+                    conflicts: vec![],
                     files: vec![],
                     conflicting_splits: None,
                     unmatched_splits: None,
                     unmatched_quants: vec![],
-                })
+                }))
             };
             cache.insert(Record {
                 memory: None,

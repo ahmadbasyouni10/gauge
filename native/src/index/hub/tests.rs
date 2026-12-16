@@ -44,6 +44,16 @@ fn hidden_split_conflicts_withdraw_a_repository_wide_memory_estimate() {
     assert!(ambiguous.dimensions.is_none());
     assert!(ambiguous.preserves_files(&prior));
     assert!(!prior.preserves_files(&ambiguous));
+    item["siblings"]
+        .as_array_mut()
+        .unwrap()
+        .push(blob("Name-Q2_0-00001-of-00002.gguf", 7));
+    let mixed = read(&item);
+    assert_eq!(mixed.unmatched_splits, Some(1));
+    assert!(mixed.preserves_files(&prior));
+    assert!(mixed.dimensions.is_none());
+    item["gguf"]["total"] = json!(257);
+    assert!(!read(&item).preserves_files(&prior));
     ambiguous.dimensions = prior.dimensions;
     assert!(ambiguous.validate().is_err());
 }
@@ -303,6 +313,36 @@ fn conflicting_counts_exclude_single_files_and_incomplete_sets() {
         result.conflicting_splits = Some(n);
         assert!(result.validate().is_err());
     }
+}
+
+#[test]
+fn hidden_groups_preserve_the_exact_shard_order_across_a_restart() {
+    let mut input = response(&[
+        "Name-Q8_0-00001-of-00003.gguf",
+        "Name-Q8_0-00002-of-00003.gguf",
+        "Name-Q8_0-00003-of-00003.gguf",
+    ]);
+    let prior = read(&input);
+    input["siblings"]
+        .as_array_mut()
+        .unwrap()
+        .push(blob("Name-Q2_0.gguf", 1));
+    let current = read(&input);
+    assert!(current.files.is_empty());
+    let mut saved: HubFiles = serde_json::from_value(json!(current)).unwrap();
+    saved.validate().unwrap();
+    assert!(saved.preserves_files(&prior));
+    assert!(!prior.preserves_files(&saved));
+    for (i, id) in [(1, 3), (2, 2)] {
+        input["siblings"][i]["lfs"]["sha256"] = json!(format!("{id:064x}"));
+    }
+    let reordered = read(&input);
+    assert!(!reordered.preserves_files(&prior));
+    assert!(!reordered.preserves_files(&saved));
+    saved.conflicts.reverse();
+    assert!(saved.validate().is_err());
+    saved.conflicts = vec!["invalid".into()];
+    assert!(saved.validate().is_err());
 }
 
 #[test]

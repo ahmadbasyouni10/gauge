@@ -25,10 +25,15 @@ pub struct HubFiles {
     pub architecture: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimensions: Option<Dimensions>,
-    // Compare the publisher's original values when a newly discovered alias
-    // alone blocks an estimate. Never expose or save these as usable settings.
+    // Compare the original values when new conflicts block an estimate.
+    // Never expose or save these as usable settings.
     #[serde(skip)]
     pub(super) ambiguous_dimensions: Option<Dimensions>,
+    // Fingerprints of groups hidden by local-name or content collisions.
+    // A later reader can learn of an alias at an unchanged revision. Keep
+    // enough to retire a former offer, never to reconstruct a file from it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) conflicts: Vec<String>,
     pub license: Option<String>,
     // A publisher's name for a custom license is display metadata. Keep
     // the Hub's "other" marker separate from reviewed license identifiers.
@@ -126,10 +131,13 @@ impl Dimensions {
     // The Hub publishes one GGUF summary per repository. Don't apply it
     // to mixed stems, unusual splits or files outside the original series.
     fn covers(self, list: &HubFiles) -> bool {
-        self.matches_series(list) && !list.ambiguous_series()
+        !list.files.is_empty()
+            && list.unmatched_splits.is_none()
+            && !list.ambiguous_series()
+            && self.matches_visible_files(list)
     }
 
-    fn matches_series(self, list: &HubFiles) -> bool {
+    fn matches_visible_files(self, list: &HubFiles) -> bool {
         let Some((_, name)) = list.source.as_deref().and_then(|s| s.split_once('/')) else {
             return false;
         };
@@ -138,8 +146,6 @@ impl Dimensions {
             Some("qwen2" | "qwen3" | "llama")
         ) && (1..=1_000_000_000_000).contains(&self.parameters)
             && (256..=16_777_216).contains(&self.context_limit)
-            && !list.files.is_empty()
-            && list.unmatched_splits.is_none()
             && list.files.iter().all(|group| {
                 let [part] = group.files.as_slice() else {
                     return false;
@@ -479,10 +485,23 @@ impl HubFiles {
             return false;
         }
         let ambiguous = self.ambiguous_quants();
-        prior.files.iter().all(|old| {
-            (!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))
-                && self.contains_group(old)
-        })
+        prior
+            .conflicts
+            .iter()
+            .all(|id| self.conflicts.binary_search(id).is_ok())
+            && prior.files.iter().all(|old| {
+                self.hides_group(old)
+                    || ((!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))
+                        && self.contains_group(old))
+            })
+    }
+
+    pub(super) fn hides_group(&self, old: &HubFile) -> bool {
+        !self.conflicts.is_empty()
+            && self
+                .conflicts
+                .binary_search(&group_fingerprint(&old.quant, &old.files))
+                .is_ok()
     }
 
     pub(super) fn contains_group(&self, old: &HubFile) -> bool {
@@ -511,7 +530,9 @@ impl HubFiles {
         if self.ambiguous_dimensions != Some(old) {
             return false;
         }
-        if self.conflicting_splits.is_some() && prior.conflicting_splits.is_none() {
+        if (self.conflicting_splits.is_some() && prior.conflicting_splits.is_none())
+            || prior.files.iter().any(|f| self.hides_group(f))
+        {
             return true;
         }
         let previously_ambiguous = prior.ambiguous_quants();
@@ -559,7 +580,8 @@ impl HubFiles {
         let sidecar = sidecar_repo(&self.repo);
         let empty = self.files.is_empty()
             && self.unmatched_splits.is_none()
-            && self.conflicting_splits.is_none();
+            && self.conflicting_splits.is_none()
+            && self.conflicts.is_empty();
         ensure!(
             (empty || (self.excluded.is_none() && !sidecar))
                 && (self.excluded != Some(Exclusion::Component) || sidecar)
@@ -572,13 +594,18 @@ impl HubFiles {
                 && ambiguous(&self.files).is_empty(),
             "Invalid or ambiguous model files."
         );
-        // An incomplete set requires at least its head, a conflicting
-        // split at least two parts. Neither count includes visible files.
+        // Each hidden group needs at least one part, each conflicting split
+        // two. An older record may have a split count without fingerprints.
+        let splits = usize::from(self.conflicting_splits.unwrap_or_default());
         let minimum_siblings = part_count
             + usize::from(self.unmatched_splits.unwrap_or_default())
-            + 2 * usize::from(self.conflicting_splits.unwrap_or_default());
+            + splits
+            + splits.max(self.conflicts.len());
         ensure!(
-            self.conflicting_splits != Some(0) && minimum_siblings <= MAX_SIBLINGS,
+            self.conflicting_splits != Some(0)
+                && minimum_siblings <= MAX_SIBLINGS
+                && self.conflicts.windows(2).all(|w| w[0] < w[1])
+                && self.conflicts.iter().all(|id| digest(id, 64)),
             "Invalid split file counts."
         );
         ensure!(
@@ -625,10 +652,14 @@ fn confirmed<'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec<&'a V
 // A file can move without changing its digest. A prior observation covers
 // only the ordered publisher paths and lengths seen at that time.
 pub(super) fn confirmation(model: &Variant) -> String {
+    group_fingerprint(&model.quant, &model.files)
+}
+
+fn group_fingerprint(quant: &str, parts: &[Part]) -> String {
     let mut hash = Sha256::new();
-    hash.update((model.quant.len() as u64).to_be_bytes());
-    hash.update(&model.quant);
-    for part in &model.files {
+    hash.update((quant.len() as u64).to_be_bytes());
+    hash.update(quant);
+    for part in parts {
         hash.update((part.source.len() as u64).to_be_bytes());
         hash.update(&part.source);
         hash.update(part.bytes.to_be_bytes());
@@ -798,6 +829,11 @@ pub(super) fn observe(
         .iter()
         .map(|&i| files[i].quant.clone())
         .collect::<HashSet<_>>();
+    let mut conflicts = duplicates
+        .iter()
+        .map(|&i| group_fingerprint(&files[i].quant, &files[i].files))
+        .collect::<Vec<_>>();
+    conflicts.sort_unstable();
     let files: Vec<_> = files
         .into_iter()
         .enumerate()
@@ -816,6 +852,7 @@ pub(super) fn observe(
         architecture,
         dimensions: None,
         ambiguous_dimensions: None,
+        conflicts,
         license,
         license_name,
         excluded,
@@ -825,17 +862,21 @@ pub(super) fn observe(
         unmatched_quants,
     };
     // Excluded aliases don't disqualify unrelated, unambiguous files.
-    if matched.is_empty()
-        // Some converters list only the conversational tag. The original
-        // must independently identify itself as a text generator.
-        && data.pipeline_tag.as_deref() != Some("image-text-to-text")
-        && !data.tags.iter().any(|s| matches!(s.as_str(), "image-text-to-text" | "any-to-any"))
-        && let Some(size) = dimensions.filter(|d| d.matches_series(&result))
+    // Some converters list only the conversational tag. The original
+    // must independently identify itself as a text generator.
+    if data.pipeline_tag.as_deref() != Some("image-text-to-text")
+        && !data
+            .tags
+            .iter()
+            .any(|s| matches!(s.as_str(), "image-text-to-text" | "any-to-any"))
+        && let Some(size) = dimensions
     {
-        if result.ambiguous_series() {
-            result.ambiguous_dimensions = Some(size);
-        } else {
+        if matched.is_empty() && size.covers(&result) {
             result.dimensions = Some(size);
+        } else if !result.conflicts.is_empty() && size.matches_visible_files(&result) {
+            // All previously visible files may now have aliases. Another
+            // incomplete split must not revive an estimate for those bytes.
+            result.ambiguous_dimensions = Some(size);
         }
     }
     result.validate()?;
