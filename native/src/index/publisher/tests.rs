@@ -75,6 +75,40 @@ fn local_spelling_corrects_case_without_changing_an_unrelated_query() -> Result<
 }
 
 #[test]
+fn conflicting_siblings_never_lend_settings_to_another_precision() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (query, file) = example();
+    let Data::Files(list) = trial(&query, &db, file)?.record.data else {
+        unreachable!()
+    };
+    let mut catalog = Catalog::bundled()?;
+    let mut sibling = catalog.get("q35-08")?.clone();
+    sibling.id = "sibling".into();
+    sibling.quant = "Q8_0".into();
+    sibling.files[0].name = "Qwen3.5-0.8B-Q8_0.gguf".into();
+    sibling.files[0].source = sibling.files[0].name.clone();
+    sibling.files[0].sha256 = "d".repeat(64);
+    catalog.models.push(sibling);
+    catalog.validate()?;
+    assert_eq!(choices::candidates(&list, &catalog).flatten().count(), 1);
+    catalog.models.last_mut().unwrap().kv_bytes += 1;
+    for _ in 0..2 {
+        assert!(
+            choices::candidates(&list, &catalog)
+                .flatten()
+                .next()
+                .is_none()
+        );
+        let known = serde_json::to_value(choices::list(&list, &catalog))?;
+        assert_eq!(known[0]["kind"], "indexed");
+        assert_eq!(known[1]["kind"], "listed");
+        catalog.models.reverse();
+    }
+    Ok(())
+}
+
+#[test]
 fn an_explicit_choice_can_only_extend_the_exact_reviewed_release() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;

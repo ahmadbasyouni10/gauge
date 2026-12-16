@@ -60,12 +60,30 @@ fn additional(list: &HubFiles, file: &HubFile, base: &Variant) -> Option<Variant
 }
 
 pub(super) fn anchor<'a>(list: &HubFiles, catalog: &'a Catalog) -> Option<&'a Variant> {
-    catalog.models.iter().find(|m| {
-        m.repo == list.repo
-            && m.revision == list.revision
-            && m.files.len() == 1
-            && list.files.iter().any(|f| same(f, m))
-    })
+    let mut matches = catalog
+        .models
+        .iter()
+        .filter(|m| m.repo == list.repo && m.revision == list.revision && m.files.len() == 1);
+    // A partial listing can omit one of the reviewed precisions. Never let
+    // catalog order decide which conflicting layout another file inherits.
+    let first = matches.next()?;
+    let mut anchor = list.files.iter().any(|f| same(f, first)).then_some(first);
+    for m in matches {
+        if m.source != first.source
+            || m.architecture != first.architecture
+            || m.layers != first.layers
+            || m.kv_bytes != first.kv_bytes
+            || m.experts != first.experts
+            || m.license != first.license
+            || m.family != first.family
+        {
+            return None;
+        }
+        if anchor.is_none() && list.files.iter().any(|f| same(f, m)) {
+            anchor = Some(m);
+        }
+    }
+    anchor
 }
 
 pub(super) fn candidates<'a>(

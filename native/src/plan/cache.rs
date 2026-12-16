@@ -100,17 +100,27 @@ impl Reviewed {
     }
 
     fn profile(&self, v: &Variant) -> Option<&Profile> {
-        // A second precision at the same conversion revision can share cache
-        // geometry. It must never borrow a different file's weight spans.
+        // A refreshed catalog may point at the identical bytes in a newer
+        // revision. Unknown files can share geometry only at the pinned revision.
+        let original = self.catalog.models.iter().find(|m| {
+            m.quant == v.quant
+                && m.files
+                    .iter()
+                    .map(|f| (&f.sha256, f.bytes))
+                    .eq(v.files.iter().map(|f| (&f.sha256, f.bytes)))
+        });
         self.index.profiles.iter().find(|p| {
             p.anchors.iter().any(|id| {
                 self.catalog.get(id).is_ok_and(|base| {
+                    let same_conversion =
+                        |m: &Variant| m.repo == base.repo && m.revision == base.revision;
                     base.source == v.source
-                        && base.repo == v.repo
-                        && base.revision == v.revision
                         && base.layers == v.layers
                         && base.architecture == v.architecture
-                        && (p.bytes_per_token.is_none() || base.kv_bytes == v.kv_bytes)
+                        && base.experts == v.experts
+                        && (p.bytes_per_token.is_none_or(|k| k == v.kv_bytes)
+                            || base.kv_bytes == v.kv_bytes)
+                        && (same_conversion(v) || original.is_some_and(same_conversion))
                 })
             })
         })
@@ -184,6 +194,7 @@ mod tests {
         let data = Reviewed::read().unwrap();
         let mut file = data.catalog.get("q35-9").unwrap().clone();
         file.id = "another-precision".into();
+        file.files[0].sha256 = "c".repeat(64);
         assert!(data.profile(&file).is_some());
         let edits: [fn(&mut Variant); 5] = [
             |v| v.revision = "d".repeat(40),
@@ -200,6 +211,27 @@ mod tests {
         let mut gemma = data.catalog.get("gemma4-e4").unwrap().clone();
         gemma.kv_bytes += 1;
         assert!(data.profile(&gemma).is_none());
+        gemma.kv_bytes = 16_384;
+        assert!(data.profile(&gemma).is_some());
+    }
+
+    #[test]
+    fn unchanged_files_keep_their_profile_across_a_refresh() {
+        let data = Reviewed::read().unwrap();
+        for id in ["q35-9", "q35-9-q5_k_m", "q35-9-q8_0", "gemma4-e4", "q4-35"] {
+            let mut file = data.catalog.get(id).unwrap().clone();
+            let before = Cache::new(&file, 32768).split(2);
+            file.revision = "e".repeat(40);
+            assert!(data.profile(&file).is_some());
+            assert_eq!(before, Cache::new(&file, 32768).split(2));
+            file.files.reverse();
+            if file.files.len() > 1 {
+                assert!(data.profile(&file).is_none());
+                file.files.reverse();
+            }
+            file.files[0].bytes += 1;
+            assert!(data.profile(&file).is_none());
+        }
     }
 
     #[test]
