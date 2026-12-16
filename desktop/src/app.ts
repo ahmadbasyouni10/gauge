@@ -841,7 +841,6 @@ root.addEventListener('submit', async event => {
   const message = checkDraft(field)
   if (!message) return
   form.dataset.delivery = 'sending'
-  form.querySelector('button')!.disabled = true
   const log = root.querySelector<HTMLElement>('#messages')!
   log.querySelector('.waiting')?.remove()
   const user = messageLine('You')
@@ -853,6 +852,9 @@ root.addEventListener('submit', async event => {
   log.append(user, partial)
   log.scrollTop = log.scrollHeight
   field.value = ''
+  const send = form.querySelector('button')!
+  if (document.activeElement === send) field.focus()
+  send.disabled = true
   const turn = ++epoch
   // Either a rejected message or a lost acknowledgement can reject this
   // promise. Only the matching worker reply can prove delivery.
