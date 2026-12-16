@@ -1,5 +1,7 @@
+mod cache;
+
 use crate::{
-    Event, Launch, check_cancel, port,
+    CacheBuffers, Event, Launch, check_cancel, port,
     process::{Deadline, Owned},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -280,7 +282,21 @@ enum Notice {
     Port(u16),
     Placement(u32, u32),
     ModelBuffers(u64, u64),
+    CacheBuffers(Option<CacheBuffers>, Option<CacheBuffers>),
     Failure(&'static str),
+}
+
+fn hundredths(amount: &str) -> Option<u64> {
+    let (whole, fraction) = amount.split_once('.')?;
+    if fraction.len() != 2
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(u64::from(whole.parse::<u32>().ok()?) * 100 + fraction.parse::<u64>().ok()?)
 }
 
 fn notice(line: &str) -> Option<Notice> {
@@ -294,6 +310,13 @@ fn notice(line: &str) -> Option<Notice> {
     }
     if let Some(rest) = line.strip_prefix("load_tensors: offloaded ") {
         let (done, total) = rest.strip_suffix(" layers to GPU")?.split_once('/')?;
+        if !done
+            .bytes()
+            .chain(total.bytes())
+            .all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
         let (done, total) = (done.parse().ok()?, total.parse().ok()?);
         return (done <= total && total > 0).then_some(Notice::Placement(done, total));
     }
@@ -331,11 +354,7 @@ struct ModelBuffers {
 impl ModelBuffers {
     fn add(mut self, row: &str, selected: &str) -> Option<Self> {
         let (name, size) = row.split_once(" model buffer size =")?;
-        let (whole, fraction) = size.trim().strip_suffix(" MiB")?.split_once('.')?;
-        if fraction.len() != 2 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let amount = u64::from(whole.parse::<u32>().ok()?) * 100 + fraction.parse::<u64>().ok()?;
+        let amount = hundredths(size.trim().strip_suffix(" MiB")?)?;
         let name = name.trim();
         if matches!(name, "CPU" | "CPU_Mapped" | "CUDA_Host" | "Vulkan_Host") {
             self.host = self.host.checked_add(amount)?;
@@ -380,30 +399,38 @@ impl Diagnostics {
             .context("Missing runtime diagnostics.")?;
         let (tx, rx) = mpsc::sync_channel(32);
         let selected = selected.to_owned();
-        // Never log, persist or forward raw lines. Keep draining the pipe
-        // during inference, including long metadata and malformed UTF-8.
-        thread::Builder::new().spawn(move || {
-            let mut reader = BufReader::new(input);
-            let mut line = Vec::new();
-            let mut pending = None;
-            while let Ok(n) = (&mut reader).take(4096).read_until(b'\n', &mut line) {
-                if n == 0 {
+        thread::Builder::new().spawn(move || Self::drain(input, &selected, tx))?;
+        Ok(Self(rx))
+    }
+
+    // Never log, persist or forward raw lines. Keep draining the pipe
+    // during inference, including long metadata and malformed UTF-8.
+    fn drain(input: impl Read, selected: &str, tx: mpsc::SyncSender<Notice>) {
+        let mut reader = BufReader::new(input);
+        let mut line = Vec::new();
+        let mut pending = None;
+        let mut cache = cache::Capture::default();
+        while let Ok(n) = (&mut reader).take(4096).read_until(b'\n', &mut line) {
+            if n == 0 {
+                break;
+            }
+            let event = if line.last() != Some(&b'\n') && n == 4096 {
+                pending = None;
+                if reader.skip_until(b'\n').is_err() {
                     break;
                 }
-                if line.last() != Some(&b'\n') && n == 4096 {
-                    pending = None;
-                    if reader.skip_until(b'\n').is_err() {
-                        break;
-                    }
-                } else if let Some(event) =
-                    loader_notice(&String::from_utf8_lossy(&line), &selected, &mut pending)
-                {
-                    let _ = tx.try_send(event);
-                }
-                line.clear();
+                cache.discard()
+            } else {
+                let row = String::from_utf8_lossy(&line);
+                let event = loader_notice(&row, selected, &mut pending);
+                let report = cache.observe(row.trim(), selected, event.as_ref());
+                event.or(report)
+            };
+            if let Some(event) = event {
+                let _ = tx.try_send(event);
             }
-        })?;
-        Ok(Self(rx))
+            line.clear();
+        }
     }
 
     pub fn poll(&self, progress: &dyn Fn(Event)) -> Result<Option<u16>> {
@@ -420,6 +447,9 @@ impl Diagnostics {
                     host_mib: host as f64 / 100.,
                     device_mib: device as f64 / 100.,
                 }),
+                Notice::CacheBuffers(kv, recurrent) => {
+                    progress(Event::CacheBuffers { kv, recurrent })
+                }
             }
         }
         Ok(port)
