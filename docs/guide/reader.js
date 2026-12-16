@@ -116,6 +116,9 @@ function sidebar(group, items, index) {
 
 function review(index) {
   const page = book.edits[index]
+  const setup = page.check.startsWith('cargo ') ?
+    'Use a Rust toolchain in the terminal where you’ll run the check. Try <code>cargo --version</code>. If you installed Rust in WSL, open the checkout in Ubuntu. The first build may fetch dependencies.' :
+    'Use PowerShell with Node 24, pnpm and Microsoft Edge. In a new checkout, run <code>pnpm --dir desktop install --frozen-lockfile --ignore-scripts</code> first.'
   return title('Your first edit', 'Make one change, then check it from the repository root.') + `
     <div class="split">
       <div>${sidebar('review', book.edits, index)}
@@ -124,13 +127,14 @@ function review(index) {
       <article class="lesson" id="reading" tabindex="-1" aria-labelledby="detail">
         <div class="kicker">Edit ${step(index)} · ${esc(page.label)}</div>
         <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.what)}</p>
+        <p class="muted">${setup}</p>
         ${snippet(page.snippet,true)}
         <p>${esc(page.edit)}</p>
         <pre class="inspect">${esc(page.patch)}</pre>
         <h3>Check the change</h3>
         <pre class="inspect command">${page.check.split('\n').map(line => line.split(' ').map(s => `<span>${esc(s)}</span>`).join(' ')).join('\n')}</pre>
         <p>${esc(page.expect)}</p>
-        <p class="muted">If the edit changes a quoted line, rebuild this page with <code>node docs/guide/build.mjs</code>. Verify it with <code>node docs/guide/build.mjs <span class="unit">--check</span></code>.</p>
+        <p class="muted">After any source edit, use Node 24 to check this page with <code>node docs/guide/build.mjs <span class="unit">--check</span></code>. If a line moved or changed, run <code>node docs/guide/build.mjs</code> and check again.</p>
         ${pager('review', index, book.edits.length, ['#system','Back to map'])}
       </article>
     </div>`

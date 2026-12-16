@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Jv0J1ikwS7czS8+4Xwo7USZuel1Es7/pbOaTngyLQ2A='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0rwKtB9FE5W8UEfUil4L7Cjz5GU8O08GYXs3qcBsbz0='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -741,7 +741,7 @@ const book = {
       "id": "archive",
       "label": "History",
       "title": "Save the evidence locally",
-      "what": "SQLite keeps the setup, timing and individual checks. The recording lives in a separate table. Rust recomputes the verdict when it reads the row.",
+      "what": "The Rust worker grades a test before saving it. SQLite keeps the setup, timing and individual checks, with the recording in a second table. Reading a saved test calculates the verdict again.",
       "why": "Recomputing from the checks keeps an old label from overriding missing evidence. A repeated import cannot insert the same ID twice.",
       "reject": "Seeding personal history with a public sample would make another computer’s speed look like yours.",
       "snippet": {
@@ -1678,7 +1678,7 @@ const book = {
       "id": "archive",
       "label": "History",
       "title": "Save the evidence locally",
-      "what": "SQLite keeps the setup, timing and individual checks. The recording lives in a separate table. Rust recomputes the verdict when it reads the row.",
+      "what": "The Rust worker grades a test before saving it. SQLite keeps the setup, timing and individual checks, with the recording in a second table. Reading a saved test calculates the verdict again.",
       "why": "Recomputing from the checks keeps an old label from overriding missing evidence. A repeated import cannot insert the same ID twice.",
       "reject": "Seeding personal history with a public sample would make another computer’s speed look like yours.",
       "snippet": {
@@ -2146,7 +2146,7 @@ const book = {
     {
       "label": "CLI help",
       "title": "Say what a recommendation costs",
-      "what": "Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.",
+      "what": "Explain that a recommendation does not download weights. This change needs no GPU or model.",
       "snippet": {
         "file": "native/src/main.rs",
         "line": 103,
@@ -2155,7 +2155,7 @@ const book = {
       "edit": "Replace the documentation line above Recommend with this line.",
       "patch": "    /// Suggest a setup from memory and local tests without downloading model files.",
       "check": "cargo run --manifest-path native/Cargo.toml -- --help",
-      "expect": "Look for the new sentence beside recommend. Leave the options and JSON output unchanged. Cargo may download build dependencies on the first run."
+      "expect": "Look for the new sentence beside recommend. Leave the options and JSON output unchanged."
     },
     {
       "label": "Missing sensor",
@@ -2208,7 +2208,7 @@ const book = {
         "line": 180,
         "code": "    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check your system monitor and try again.'"
       },
-      "edit": "Replace this message. Keep the condition. Run these commands from the repository root in PowerShell with Node 24, pnpm and Microsoft Edge. Run pnpm --dir desktop install --frozen-lockfile first on a new checkout.",
+      "edit": "Replace the message. Keep the condition. Run the following commands from the repository root.",
       "patch": "    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
       "check": "pnpm --dir desktop run check\npnpm --dir desktop run build\n$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop/spec/home.spec.mjs",
       "expect": "The first command checks types. The build copies your change into the app. The browser check opens Home at 320 px with a missing reading. It checks the system monitor advice, the visible “Check again” button and the absence of a launch. To pin the new wording too, add /available RAM/ to the copy checks in that test. The inspector uses different text."
@@ -2417,14 +2417,14 @@ const book = {
     {
       "id": "library",
       "title": "Start with files Gauge knows how to test",
-      "what": "Explore starts with reviewed files it can compare immediately. It clears a hand-picked layer count so every file gets its own automatic fit check. Find on Hugging Face looks beyond that list.",
+      "what": "For new files, choose New → Find on Hugging Face. For coding tools, open a harness and check GitHub releases. Both work without a single community report.",
       "snippet": {
         "file": "native/src/plan/explore.rs",
         "line": 159,
         "code": "    choices.layers = None;\n    choices.selected = None;\n    choices.repair_engine = false;\n    choices.validate_context()?;\n    crate::library::recover(root, None);\n    let db = History::open(root)?;\n    let source = match refresh {\n        Some(cancel) => index::refresh(root, cancel)?,\n        None => index::current(&db)?,\n    };\n    let mut catalog = source.reviewed.catalog.clone();\n    let mut additions = index::publisher::for_comparison(&db, &mut catalog)?;\n    let library = Library::scan(root, &db.links()?, &catalog);\n    let machine = gauge_sensors::preflight(root);"
       },
-      "note": "The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under Sources & updates.",
-      "why": "One reading keeps the comparison still. Measuring a file requires permission later, on Home.",
+      "note": "The desktop browse command and gauge explore start with a reviewed list that works offline. Sources & updates can check GitHub daily. Each publisher list has its own refresh setting.",
+      "why": "Explore takes one new reading and clears any manual layer count. Each file gets its own automatic fit check under the same conditions. Starting a test requires permission on Home.",
       "deeper": {
         "label": "Where new releases come from",
         "sections": [
@@ -2729,7 +2729,7 @@ const book = {
       "what": "Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.",
       "snippet": {
         "file": "desktop/src/publisher.ts",
-        "line": 417,
+        "line": 418,
         "code": "      const report = await api.discover(page.query,id,memory)\n      if (!active()) return\n      if (!report) throw page.query.kind==='release' ? 'GitHub didn’t return a release.' :\n        memory ? 'Hugging Face didn’t return the model settings.' : 'Hugging Face didn’t return a listing.'\n      if (memory) {\n        const result = memoryRequest(page.query,report)\n        if (!report.memory || result?.checkedAt!==memory.checkedAt || result.revision!==memory.revision || result.source!==memory.source) {\n          throw 'The file listing changed. Check the latest files again.'\n        }"
       },
       "note": "This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. If a listing offers Estimate memory, checking the original model takes up to 128 KiB more. None of these steps installs anything.",
@@ -9579,6 +9579,9 @@ function sidebar(group, items, index) {
 
 function review(index) {
   const page = book.edits[index]
+  const setup = page.check.startsWith('cargo ') ?
+    'Use a Rust toolchain in the terminal where you’ll run the check. Try <code>cargo --version</code>. If you installed Rust in WSL, open the checkout in Ubuntu. The first build may fetch dependencies.' :
+    'Use PowerShell with Node 24, pnpm and Microsoft Edge. In a new checkout, run <code>pnpm --dir desktop install --frozen-lockfile --ignore-scripts</code> first.'
   return title('Your first edit', 'Make one change, then check it from the repository root.') + `
     <div class="split">
       <div>${sidebar('review', book.edits, index)}
@@ -9587,13 +9590,14 @@ function review(index) {
       <article class="lesson" id="reading" tabindex="-1" aria-labelledby="detail">
         <div class="kicker">Edit ${step(index)} · ${esc(page.label)}</div>
         <h2 id="detail">${esc(page.title)}</h2><p>${esc(page.what)}</p>
+        <p class="muted">${setup}</p>
         ${snippet(page.snippet,true)}
         <p>${esc(page.edit)}</p>
         <pre class="inspect">${esc(page.patch)}</pre>
         <h3>Check the change</h3>
         <pre class="inspect command">${page.check.split('\n').map(line => line.split(' ').map(s => `<span>${esc(s)}</span>`).join(' ')).join('\n')}</pre>
         <p>${esc(page.expect)}</p>
-        <p class="muted">If the edit changes a quoted line, rebuild this page with <code>node docs/guide/build.mjs</code>. Verify it with <code>node docs/guide/build.mjs <span class="unit">--check</span></code>.</p>
+        <p class="muted">After any source edit, use Node 24 to check this page with <code>node docs/guide/build.mjs <span class="unit">--check</span></code>. If a line moved or changed, run <code>node docs/guide/build.mjs</code> and check again.</p>
         ${pager('review', index, book.edits.length, ['#system','Back to map'])}
       </article>
     </div>`

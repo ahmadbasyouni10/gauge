@@ -7,10 +7,10 @@ export function comparisonPath(excerpt) {
   return [
     {
       id:'library', title:'Start with files Gauge knows how to test',
-      what:'Explore starts with reviewed files it can compare immediately. It clears a hand-picked layer count so every file gets its own automatic fit check. Find on Hugging Face looks beyond that list.',
+      what:'For new files, choose New → Find on Hugging Face. For coding tools, open a harness and check GitHub releases. Both work without a single community report.',
       snippet:excerpt('native/src/plan/explore.rs','choices.layers = None;','let machine = gauge_sensors::preflight(root)'),
-      note:'The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under Sources & updates.',
-      why:'One reading keeps the comparison still. Measuring a file requires permission later, on Home.',
+      note:'The desktop browse command and gauge explore start with a reviewed list that works offline. Sources & updates can check GitHub daily. Each publisher list has its own refresh setting.',
+      why:'Explore takes one new reading and clears any manual layer count. Each file gets its own automatic fit check under the same conditions. Starting a test requires permission on Home.',
       deeper:{label:'Where new releases come from',sections:[
         {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.',snippet:excerpt(finder,'if (optedIn && !this.input && current()',3)},
         {text:'Try gauge discover --recent --online. Then disconnect and repeat without --online. Both responses show the same last successful check. Gauge verifies the creation order before saving the list. A new repository might package an old model. New in the reviewed index uses the original release date.',snippet:excerpt('native/src/index/publisher/projects.rs','pub(super) fn creation_order(',14)},

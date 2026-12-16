@@ -152,7 +152,7 @@ export function manual(excerpt) {
     },
     {
       id: 'archive', label: 'History', title: 'Save the evidence locally',
-      what: 'SQLite keeps the setup, timing and individual checks. The recording lives in a separate table. Rust recomputes the verdict when it reads the row.',
+      what: 'The Rust worker grades a test before saving it. SQLite keeps the setup, timing and individual checks, with the recording in a second table. Reading a saved test calculates the verdict again.',
       why: 'Recomputing from the checks keeps an old label from overriding missing evidence. A repeated import cannot insert the same ID twice.',
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
       snippet: excerpt(history, 'let mut summary = run.clone()', 'let encoded ='),
@@ -615,12 +615,12 @@ export function manual(excerpt) {
   const edits = [
     {
       label: 'CLI help', title: 'Say what a recommendation costs',
-      what: 'Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.',
+      what: 'Explain that a recommendation does not download weights. This change needs no GPU or model.',
       snippet: excerpt('native/src/main.rs', 'Recommend(Selection),', 2, -1),
       edit: 'Replace the documentation line above Recommend with this line.',
       patch: '    /// Suggest a setup from memory and local tests without downloading model files.',
       check: 'cargo run --manifest-path native/Cargo.toml -- --help',
-      expect: 'Look for the new sentence beside recommend. Leave the options and JSON output unchanged. Cargo may download build dependencies on the first run.'
+      expect: 'Look for the new sentence beside recommend. Leave the options and JSON output unchanged.'
     },
     {
       label: 'Missing sensor', title: 'Keep a real zero',
@@ -653,7 +653,7 @@ export function manual(excerpt) {
       label: 'Memory estimate', title: 'Explain a missing memory reading',
       what: 'Make the blocked state actionable without promising that a retry will fix a driver problem.',
       snippet: excerpt('desktop/src/format.ts', "case 'memoryUnknown':", 1),
-      edit: 'Replace this message. Keep the condition. Run these commands from the repository root in PowerShell with Node 24, pnpm and Microsoft Edge. Run pnpm --dir desktop install --frozen-lockfile first on a new checkout.',
+      edit: 'Replace the message. Keep the condition. Run the following commands from the repository root.',
       patch: "    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
       check: "pnpm --dir desktop run check\npnpm --dir desktop run build\n$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop/spec/home.spec.mjs",
       expect: 'The first command checks types. The build copies your change into the app. The browser check opens Home at 320 px with a missing reading. It checks the system monitor advice, the visible “Check again” button and the absence of a launch. To pin the new wording too, add /available RAM/ to the copy checks in that test. The inspector uses different text.'
