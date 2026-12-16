@@ -277,7 +277,10 @@ export class Inspector {
       // Zoom can move the rail between the two diagrams while it still owns
       // the keyboard. Honour its scroll margins without interrupting a drag.
       const revealSplit = () => {
-        if (this.range?.matches(':focus-visible')) this.range.scrollIntoView({block:'nearest'})
+        if (!this.range?.matches(':focus-visible')) return
+        const {top} = this.range.getBoundingClientRect()
+        const {bottom} = host.querySelector('.ends')!.getBoundingClientRect()
+        if (top<4 || bottom>innerHeight) this.range.scrollIntoView({block:'nearest'})
       }
       window.addEventListener('resize',revealSplit,options)
       this.range?.addEventListener('keydown', event => {
@@ -340,7 +343,7 @@ export class Inspector {
     const advice = warning ? warning.note
       : speed ? `${speed.measured ? 'Measured' : 'Estimated'}${lostPlacement(h) ? ' on processor' : ''} · ${time(speed.when, true)}`
       : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
-      : this.range ? 'Test this layer split on Home.' : 'Test this model on Home.'
+      : this.range ? 'Test this split on Home.' : 'Test this model on Home.'
     if (note.textContent !== advice) note.textContent = advice
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked

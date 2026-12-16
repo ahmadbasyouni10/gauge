@@ -422,7 +422,11 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
   for (const [width,height] of [[1220,820],[940,720],[610,540],[380,820],[320,640]]) {
     await page.setViewportSize({width,height})
     await slider.focus()
+    // The resize handler can reveal an offscreen focus before the next paint.
+    // Measure from the first settled frame, then require the rail to stay put.
+    await (await slider.elementHandle()).waitForElementState('stable')
     const first = await slider.boundingBox()
+    assert(first.y>=4 && first.y+first.height+4<=height,`Hidden split at ${width} px`)
     const columns = () => page.locator('.breakdown dt:visible').evaluateAll(items =>
       items.map(e => [e.getBoundingClientRect().left,e.getBoundingClientRect().top+scrollY]))
     const atRight = await columns()
