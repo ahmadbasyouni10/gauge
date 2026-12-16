@@ -22,6 +22,7 @@ $arguments = "/S /ISOLATED /D=$dest"
 $app = Join-Path $dest 'gauge-desktop.exe'
 $record = Join-Path $dest 'gauge-install.ini'
 $uninstaller = Join-Path $dest 'Uninstall.exe'
+$uninstallProbe = Join-Path $dest 'uninstall-probe.exe'
 $fixture = Join-Path $dest 'saved-result.json'
 $cpu = Join-Path $dest 'cpu'
 $server = Join-Path $cpu 'llama-server.exe'
@@ -116,11 +117,68 @@ function Assert-GaugeCpuPayload([switch]$Legacy) {
     }
 }
 
-function Assert-GaugeRejectedUpdate([int]$Expected, [string]$Setup = $Installer) {
-    $old = Get-ChildItem -LiteralPath $dest -File -Force -Recurse | Get-FileHash
-    Invoke-GaugeSetupTest $Setup $arguments $Expected
-    $restored = Get-ChildItem -LiteralPath $dest -File -Force -Recurse | Get-FileHash
-    if (Compare-Object $old $restored -Property Path,Hash) { throw 'Rejected update changed installed files.' }
+function Get-GaugeInstallState {
+    $folder = Get-Item -LiteralPath $dest -Force
+    if ($folder.FullName -ne (Join-Path ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) $leaf) -or
+        -not $folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Expected the isolated temporary installation folder.'
+    }
+    foreach ($item in Get-ChildItem -LiteralPath $dest -Force -Recurse) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link in the test folder.' }
+        $hash = if ($item.PSIsContainer) { 'directory' } else { (Get-FileHash -LiteralPath $item.FullName).Hash }
+        "$hash $($item.FullName)"
+    }
+}
+
+function Assert-GaugeRejectedUpdate([int]$Expected, [string]$Setup = $Installer, [string]$Locked, [switch]$Uninstall) {
+    $old = @(Get-GaugeInstallState)
+    # The updater can still read the record. The removal check also
+    # exercises a fully exclusive handle, including on the record itself.
+    $share = if ($Uninstall) { 'None' } else { 'Read' }
+    $handle = if ($Locked) { [IO.File]::Open($Locked, 'Open', 'Read', $share) }
+    try {
+        if ($Uninstall) {
+            # Run a separate copy directly to get the child's real exit code.
+            Invoke-GaugeSetupTest $uninstallProbe "/S _?=$dest" $Expected
+        } else {
+            Invoke-GaugeSetupTest $Setup $arguments $Expected
+        }
+    } finally {
+        if ($handle) { $handle.Dispose() }
+    }
+    $restored = @(Get-GaugeInstallState)
+    if (Compare-Object $old $restored -CaseSensitive) { throw 'Rejected setup changed the installation folder.' }
+}
+
+function Test-GaugeInterruptedSetup([switch]$Installed) {
+    foreach ($name in '.gauge-next', '.gauge-previous') {
+        $work = New-Item -Path (Join-Path $dest $name) -ItemType Directory
+        $partial = Join-Path $work.FullName 'gauge-desktop.exe'
+        [IO.File]::WriteAllText($partial, 'interrupted setup fixture')
+        Assert-GaugeRejectedUpdate 17
+        if ($Installed) {
+            Assert-GaugeRejectedUpdate 17 -Uninstall
+            if ($name -eq '.gauge-previous') {
+                # The root record and locks take precedence over leftovers.
+                Assert-GaugeRejectedUpdate 14 -Locked $record
+                $saved = [IO.File]::ReadAllBytes($record)
+                $text = [IO.File]::ReadAllText($record)
+                $partialRecord = Join-Path $work.FullName 'gauge-install.ini'
+                [IO.File]::Move($record, $partialRecord)
+                Assert-GaugeRejectedUpdate 17 -Uninstall
+                [IO.File]::Move($partialRecord, $record)
+                [IO.File]::WriteAllText($record, $text.Replace('scope=isolated', 'scope=user'), [Text.Encoding]::ASCII)
+                Assert-GaugeRejectedUpdate 15
+                Assert-GaugeRejectedUpdate 15 -Uninstall
+                $newer = $text -replace '(?m)^version=[0-9.]+', 'version=65535.65535.65535'
+                [IO.File]::WriteAllText($record, $newer, [Text.Encoding]::ASCII)
+                Assert-GaugeRejectedUpdate 16
+                [IO.File]::WriteAllBytes($record, $saved)
+            }
+        }
+        Remove-Item -LiteralPath $partial
+        [IO.Directory]::Delete($work.FullName)
+    }
 }
 
 $before = Get-GaugeRegistrationState
@@ -129,6 +187,13 @@ Assert-GaugeInstallerChecksum $Installer
 if ($PreviousInstaller) {
     $PreviousInstaller = (Get-Item -LiteralPath $PreviousInstaller).FullName
     Assert-GaugeInstallerChecksum $PreviousInstaller
+} else {
+    New-Item -Path $dest -ItemType Directory | Out-Null
+    [IO.File]::WriteAllText($fixture, '{"sentinel":true}')
+    Test-GaugeInterruptedSetup
+    Assert-GaugeRejectedUpdate 15
+    Remove-Item -LiteralPath $fixture
+    [IO.Directory]::Delete($dest)
 }
 $first = if ($PreviousInstaller) { $PreviousInstaller } else { $Installer }
 Invoke-GaugeSetupTest $first $arguments
@@ -139,8 +204,23 @@ if ($PreviousInstaller -and [version]$initialVersion -lt [version]'0.3.0') {
     Assert-GaugeCpuPayload
 }
 [IO.File]::WriteAllText($fixture, '{"sentinel":true}')
-$handle = [IO.File]::Open($app, 'Open', 'Read', 'Read')
-try { Assert-GaugeRejectedUpdate 14 } finally { $handle.Dispose() }
+Assert-GaugeRejectedUpdate 14 -Locked $app
+if (-not $PreviousInstaller) {
+    [IO.File]::Copy($uninstaller, $uninstallProbe, $false)
+    foreach ($locked in $uninstaller, $record) {
+        Assert-GaugeRejectedUpdate 14 -Locked $locked
+        Assert-GaugeRejectedUpdate 14 -Locked $locked -Uninstall
+    }
+    Test-GaugeInterruptedSetup -Installed
+    # A confirmation window can belong to an older temporary uninstaller.
+    $saved = [IO.File]::ReadAllBytes($record)
+    $newer = [IO.File]::ReadAllText($record) -replace '(?m)^version=[0-9.]+', 'version=65535.65535.65535'
+    [IO.File]::WriteAllText($record, $newer, [Text.Encoding]::ASCII)
+    Assert-GaugeRejectedUpdate 16 -Uninstall
+    [IO.File]::WriteAllBytes($record, $saved)
+    Assert-GaugePayload $uninstaller $uninstallProbe
+    Remove-Item -LiteralPath $uninstallProbe
+}
 Invoke-GaugeSetupTest $Installer $arguments
 $installedVersion = Assert-GaugeInstallRecord $Installer
 if ($PreviousInstaller) {
@@ -150,31 +230,20 @@ if ($PreviousInstaller) {
 Assert-GaugePayload $DesktopExe $app
 Assert-GaugeCpuPayload
 $metadata = Get-Content -LiteralPath $record -Raw
-$collision = if ($metadata -match '(?m)^loader=1\r?$') {
+if ($metadata -match '(?m)^loader=1\r?$') {
     Assert-GaugePayload (Join-Path $source 'WebView2Loader.dll') (Join-Path $dest 'WebView2Loader.dll')
-    'loader'
-} elseif ($env:GAUGE_CPU_SHA256 -and $metadata -match '(?m)^cli=1\r?$') {
-    'cli'
 }
-if ($collision) {
-    # Both files activate after the CPU bundle. Force a collision and check
-    # that rollback also restores all three CPU files.
+foreach ($component in 'cli', 'loader') {
+    if ($metadata -notmatch "(?m)^$component=1\r?$") { continue }
+    # An older build may have left this name to someone else. Catch it
+    # before activation. The hosted shortcut check exercises rollback.
     $originalRecord = [IO.File]::ReadAllBytes($record)
-    $notice = Join-Path $dest 'llama-NOTICES.txt'
-    $originalNotice = $null
-    if ($env:GAUGE_CPU_SHA256) { $originalNotice = [IO.File]::ReadAllBytes($notice) }
-    try {
-        if ($originalNotice) { [IO.File]::WriteAllText($notice, 'previous notice fixture') }
-        [IO.File]::WriteAllText($record, $metadata.Replace("$collision=1", "$collision=0"), [Text.Encoding]::ASCII)
-        Assert-GaugeRejectedUpdate 18
-    } finally {
-        [IO.File]::WriteAllBytes($record, $originalRecord)
-        if ($originalNotice) { [IO.File]::WriteAllBytes($notice, $originalNotice) }
-    }
+    [IO.File]::WriteAllText($record, $metadata.Replace("$component=1", "$component=0"), [Text.Encoding]::ASCII)
+    Assert-GaugeRejectedUpdate 15
+    [IO.File]::WriteAllBytes($record, $originalRecord)
 }
 if ($env:GAUGE_CPU_SHA256) {
-    $handle = [IO.File]::Open($server, 'Open', 'Read', 'Read')
-    try { Assert-GaugeRejectedUpdate 14 } finally { $handle.Dispose() }
+    Assert-GaugeRejectedUpdate 14 -Locked $server
 
     # Simulate an older install with no claim to the server or notices. Both
     # collisions must be harmless. Remove only our verified test payload.
@@ -241,4 +310,5 @@ if ($before -ne (Get-GaugeRegistrationState)) { throw 'Isolated uninstall change
 if ($PreviousInstaller) {
     Write-Output "Isolated installer upgrade from $initialVersion to $installedVersion and downgrade rejection passed."
 }
-Write-Output 'Isolated installation, locked update, replacement and uninstall checks passed.'
+Write-Output 'Isolated installation, locked files, replacement and uninstall checks passed.'
+if (-not $PreviousInstaller) { Write-Output 'Interrupted setup kept all files before and after the install record appeared.' }

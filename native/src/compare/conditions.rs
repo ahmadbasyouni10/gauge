@@ -39,9 +39,12 @@ pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) 
         s.local_copy_bytes == 0,
         "Coding needs the split model in one folder with numbered filenames. Link that folder to avoid a temporary copy."
     );
+    let Some(available) = m.disk_available else {
+        anyhow::bail!("Gauge couldn’t read the free space on the drive where it saves tests.");
+    };
     ensure!(
-        m.disk_available.is_some_and(|n| n >= 128 * MIB),
-        "Leave at least 128 MiB on the profile drive."
+        available >= 128 * MIB,
+        "Keep at least 128 MiB free on the drive where Gauge saves tests."
     );
     if let Some(cap) = working_set_mib {
         let required = (u64::from(cap) + 2048) * MIB;
@@ -216,6 +219,23 @@ mod tests {
         let cat = Catalog::bundled().unwrap();
         let setup = plan::placement(&host, cat.get("q35-9").unwrap(), &Choices::default(), None);
         (host, setup)
+    }
+
+    #[test]
+    fn missing_disk_readings_are_distinct_from_low_space() {
+        let mut h = plan::simulate("cpu", &Choices::default()).unwrap();
+        h.setup.model_bytes = 0;
+        h.setup.installed = true;
+        h.setup.blocked = None;
+        h.machine.apps_known = true;
+        h.machine.disk_available = None;
+        let error = admit(&h, false, None).unwrap_err();
+        assert!(error.to_string().contains("couldn’t read"));
+        h.machine.disk_available = Some(128 * MIB - 1);
+        let error = admit(&h, false, None).unwrap_err();
+        assert!(error.to_string().contains("128 MiB"));
+        h.machine.disk_available = Some(128 * MIB);
+        assert!(admit(&h, false, None).is_ok());
     }
 
     #[test]

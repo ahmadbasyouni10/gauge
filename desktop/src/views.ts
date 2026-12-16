@@ -5,7 +5,7 @@ import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
-import { importedSpeed } from './explore-data.js'
+import { day, importedSpeed, olderIndex } from './explore-data.js'
 import { checkedRun, comparison, condition, localReview, otherSetup, smallerChoice } from './choice.js'
 
 export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
@@ -339,6 +339,10 @@ export function recommendation(h: Home, repeat?:string): string {
         ${watchLoading ? '<span class="load-cue" aria-hidden="true"></span>' : ''}
         ${modelConflict ? '<p class="folder-status" role="status"></p>' : ''}
       </div>
+      ${!repeat && !h.publisherCheckedAt && olderIndex(h.catalogDate) ? `<div class="review-age">
+        <span id="file-list-date">List last reviewed ${day(h.catalogDate)}</span>
+        <button class="link" data-action="new-listings" aria-describedby="file-list-date" aria-haspopup="dialog">New listings on Hugging Face ${icon('next')}</button>
+      </div>` : ''}
     </article>
     ${instrument(h)}
   </section>

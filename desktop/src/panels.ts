@@ -99,8 +99,8 @@ export function details(h: Home) {
     ${observed ? `<p>${esc(observed)}</p>` : ''}
     ${s.bundledCpu && s.runtimeId ? `<details><summary id="setup-runtime">CPU engine fingerprint</summary><p class="hash">${esc(s.runtimeId)}</p></details>` : ''}
     ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `<h3>Inside a forward pass</h3>
-      <p id="xray-note">Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
-      <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
+      <p id="xray-note">Reload the model to trace a short prompt and one token. X-ray doesn’t time or save the run.</p>
+      <button class="link" data-action="xray" aria-describedby="xray-note">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>
     <p>Gauge checks common Ollama, LM Studio and Hugging Face folders. Choose the folder with your GGUF files to check it first.</p>
     <button class="link" data-action="models">Choose model folder ${icon('next')}</button>

@@ -1140,6 +1140,7 @@ dependencies = [
  "gauge-local",
  "open",
  "png",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",

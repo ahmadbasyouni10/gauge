@@ -26,11 +26,13 @@ function outcome(o: Attempt): string {
   }
 }
 
-function noPick(c: Comparison): [string, string] {
+export const noRepairPassed = ['No repair passed', 'A repair must change the file and pass every visible and hidden check.'] as const
+
+export function noPick(c: Comparison): readonly [string, string] {
   const {rows, tasks} = c.report.study
   const {sameDriver, sameApps, order} = c.advice
   if (!sameDriver) return ['Driver changed or unknown', 'Repeat the comparison with the current graphics driver before choosing a pair.']
-  if (rows.length && rows.every(r => r.solved === 0)) return ['No repair passed', 'A repair must change the file and pass every visible and hidden check.']
+  if (rows.length && rows.every(r => r.solved === 0)) return noRepairPassed
   const first = rows[order[0]!]
   if (first) {
     const tied = rows.filter(r => r.reliable === first.reliable && r.solved === first.solved &&

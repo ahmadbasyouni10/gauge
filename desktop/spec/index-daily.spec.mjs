@@ -124,6 +124,195 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
   return {...ui,button,calls,enter,leave,close,dialog,check,active,finish,pendingImport}
 }
 
+test('Check GitHub keeps cost and privacy in view before the first request',async t=>{
+  const {page,button,enter,close,dialog,calls,capture,check} = await setup(t)
+  await enter()
+  for (const [width,height] of [[240,270],[320,270],[320,420],[640,360],[1220,820]]) {
+    await page.setViewportSize({width,height})
+    await button('about').press('Enter')
+    await page.keyboard.press('Tab')
+    const update = button('update')
+    if (!await update.evaluate(el=>el===document.activeElement)) await page.keyboard.press('Tab')
+    const note = dialog.locator('#index-disclosure')
+    assert.match(await note.innerText(),/4 MiB.*No model download.*No tests or device details sent/)
+    assert.equal(await check.getAttribute('aria-describedby'),'index-disclosure')
+    assert.equal(await update.getAttribute('aria-describedby'),'index-disclosure')
+    await capture(`github-disclosure-${width}-${height}`)
+    const rects = await update.evaluate(el=>{
+      const d = el.closest('dialog')
+      return {focused:el===document.activeElement,top:d.querySelector('.sheet-body > p:first-child').getBoundingClientRect().top,
+        edge:d.querySelector('.sheet-head').getBoundingClientRect().bottom,bottom:el.getBoundingClientRect().bottom}
+    })
+    assert.ok(rects.focused && rects.top>=rects.edge && rects.bottom<=height-4,JSON.stringify(rects))
+    await close()
+  }
+  assert.deepEqual(await calls('reserve_refresh'),[])
+})
+
+test('Hugging Face explains a search before any keyboard action can send it',async t=>{
+  const {page,button,enter,close,dialog,calls,capture} = await setup(t)
+  await enter()
+  for (const [width,height] of [[240,270],[320,270],[320,420],[640,360],[1220,820]]) {
+    await page.setViewportSize({width,height})
+    await button('find').filter({visible:true}).first().press('Enter')
+    const query = dialog.getByRole('searchbox')
+    await query.focus()
+    const note = dialog.locator('#hub-disclosure')
+    assert.match(await note.innerText(),/Hugging Face gets your search.*1 MiB.*No model download/)
+    assert.equal(await dialog.getByRole('checkbox').getAttribute('aria-describedby'),'hub-cost')
+    for (const el of [query,dialog.locator('[type="submit"]'),dialog.locator('[data-publish="switch"]')]) {
+      if (el!==query) await page.keyboard.press('Tab')
+      assert.equal(await el.getAttribute('aria-describedby'),'hub-disclosure')
+      assert.ok(await el.evaluate(target=>{
+        const dialog = target.closest('dialog')
+        const heading = dialog.querySelector('.sheet-head').getBoundingClientRect()
+        const note = dialog.querySelector('#hub-disclosure').getBoundingClientRect()
+        const box = target.getBoundingClientRect()
+        return target===document.activeElement && Math.min(box.top,note.top)>=heading.bottom &&
+          Math.max(box.bottom,note.bottom)<=innerHeight-4 && dialog.scrollWidth<=dialog.clientWidth
+      }),`${width} × ${height} · ${await el.getAttribute('type')}`)
+      if (await el.getAttribute('type')==='submit') await capture(`search-disclosure-${width}-${height}`)
+    }
+    await close()
+  }
+  assert.deepEqual(await calls('reserve_refresh'),[])
+  // Opening the form reads the on-disk trend list once. Only a reserved
+  // refresh can ask the publisher for data.
+  assert.deepEqual(await calls('discover'),Array(5).fill({query:{kind:'trending'},refreshId:null}))
+})
+
+for (const width of [320,1220]) {
+  test(`a fresh install after 90 days offers new listings before a download at ${width}px`,async t=>{
+    const {page,dialog,button,action,enter,leave,close,calls,capture} = await setup(t)
+    await page.setViewportSize({width,height:width===320?660:820})
+    await page.evaluate(now=>{
+      const {data,index} = window
+      data.catalogDate = index.catalogDate = new Date(now).toISOString()
+      Object.assign(data,{history:[],reviewable:{},measured:0})
+      Object.assign(data.setup,{last:null,installed:false,modelBytes:data.setup.model.files[0].bytes})
+      for (const row of index.rows) row.setup.last = null
+    },now)
+    const link = action('new-listings')
+    await page.clock.setFixedTime(new Date(now+30*day))
+    await enter()
+    await leave()
+    assert.equal(await link.count(),0)
+    await page.clock.setFixedTime(new Date(now+90*day))
+    await enter()
+    await leave()
+    const main = page.locator('.decision')
+    assert.match(await main.innerText(),/List last reviewed 16 Dec 2026/)
+    assert.match(await link.innerText(),/New listings on Hugging Face/)
+    assert(await action('test').evaluate(el=>el.getBoundingClientRect().bottom <= innerHeight))
+    assert(await link.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth))
+    assert.equal((await calls('discover')).length,0)
+    await capture('older-review-home-'+width)
+    await link.press('Enter')
+    await dialog.getByRole('button',{name:'Show new listings'}).waitFor()
+    assert.deepEqual((await calls('discover')).map(q=>[q.query.kind,q.refreshId]),[['recent',null]])
+    assert.equal((await calls('reserve_refresh')).length,0)
+    await capture('older-review-finder-'+width)
+    await close()
+    assert(await button('find').filter({visible:true}).evaluate(el=>el===document.activeElement))
+    assert.equal(await page.locator('[data-index="view"][data-id="new"]').getAttribute('aria-pressed'),'true')
+    await leave()
+    assert(await link.isVisible())
+    assert(!await page.evaluate(()=>window.commands.some(c=>['start','open_source','reserve_refresh'].includes(c.name))))
+  })
+}
+
+test('a newly checked older list keeps its date and offers a direct path to the publisher and back',async t=>{
+  const {page,dialog,button,action,enter,leave,active,finish,calls,capture,close} = await setup(t)
+  await page.clock.setFixedTime(new Date(now+90*day))
+  await page.setViewportSize({width:320,height:500})
+  await enter()
+  await button('about').press('Enter')
+  const link = dialog.getByRole('button',{name:'New listings on Hugging Face'})
+  await button('update').press('Enter')
+  await active()
+  assert(await link.isDisabled())
+  await finish()
+  await link.focus()
+  await capture('older-review-checked')
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('button',{name:'Show new listings'}).waitFor()
+  assert.deepEqual((await calls('discover')).map(q=>[q.query.kind,q.refreshId]),[['recent',null]])
+  assert.equal((await calls('reserve_refresh')).length,1)
+  await dialog.getByRole('button',{name:'Trending models'}).press('Enter')
+  await dialog.getByRole('button',{name:'Back to index'}).press('Enter')
+  assert(await link.evaluate(el=>el===document.activeElement))
+  assert.match(await dialog.innerText(),/Model files\s+16 Dec 2026/)
+  assert.match(await dialog.innerText(),/Last successful check\s+16 Mar 2027/)
+  assert.deepEqual((await calls('discover')).map(q=>[q.query.kind,q.refreshId]),
+    [['recent',null],['trending',null],['trending','2']])
+  await close()
+  await leave()
+  assert(await action('new-listings').isVisible())
+  assert.equal((await calls('start')).length,0)
+})
+
+for (const state of ['reserving','checking','offline','cleared','project']) {
+  test(`Back to index survives a publisher search while ${state}`,async t=>{
+    const {page,button,calls,enter,dialog} = await setup(t)
+    await page.setViewportSize({width:320,height:480})
+    await enter()
+    await button('about').press('Enter')
+    await button('recent').press('Enter')
+    const search = dialog.getByRole('searchbox')
+    const gate = await holdNextReply(page,state==='reserving'?'reserve_refresh':'discover')
+    await search.fill('qwen')
+    await search.press('Enter')
+    await gate.wait()
+    const back = dialog.getByRole('button',{name:'Back to index'})
+    if (state==='offline') {
+      await gate.fail('Publisher offline.')
+      await dialog.getByText(/Publisher offline/).waitFor()
+    } else if (state==='project' || state==='cleared') {
+      const {repo,revision,updated} = saved.data.value
+      await gate.release({checkedAt:now,data:{kind:'projects',value:[{repo,revision,updated}]}})
+      const model = dialog.locator('[data-publish="project"]')
+      await model.waitFor()
+      if (state==='project') {
+        await model.press('Enter')
+        await dialog.getByRole('button',{name:'Back',exact:true}).press('Enter')
+        assert(await model.evaluate(el=>el===document.activeElement))
+      } else {
+        await search.fill('')
+        await search.press('Enter')
+        await dialog.locator('[data-publish="cancel"]').waitFor({state:'hidden'})
+      }
+    }
+    await back.press('Enter')
+    assert(await dialog.getByRole('heading',{name:'About this index'}).isVisible())
+    if (state==='reserving' || state==='checking') {
+      await gate.release()
+      await page.waitForFunction(()=>window.commands.some(c=>c.name==='cancel_refresh'))
+      assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
+      const sent = (await calls('discover')).filter(req=>req.refreshId)
+      assert.equal(sent.length,state==='reserving'?0:1)
+    }
+    assert(await button('recent').evaluate(el=>el===document.activeElement))
+    assert.deepEqual(await calls('start'),[])
+  })
+}
+
+test('leaving Home while the list is loading cancels the route to new listings',async t=>{
+  const {page,action,enter,leave,dialog,calls} = await setup(t)
+  await page.clock.setFixedTime(new Date(now+90*day))
+  await enter()
+  await leave()
+  const gate = await holdNextReply(page,'browse')
+  await action('new-listings').press('Enter')
+  await gate.wait()
+  await action('history').press('Enter')
+  await dialog.getByRole('heading',{name:'Test history'}).waitFor()
+  await gate.release()
+  await page.locator('.catalog').waitFor()
+  assert(await dialog.getByRole('heading',{name:'Test history'}).isVisible())
+  assert.deepEqual(await calls('discover'),[])
+  assert.deepEqual(await calls('reserve_refresh'),[])
+})
+
 test('review additions compare the ordered files and precision, excluding personal copies',()=>{
   const before = indexFixture()
   const next = structuredClone(before)

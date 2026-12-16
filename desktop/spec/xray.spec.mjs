@@ -133,6 +133,12 @@ test('X-ray reaches the last retained operation and discloses truncation', async
     assert.ok(Math.max(...top) - Math.min(...top) <= 1, 'Controls moved while stepping at '+width)
     assert.ok(positions.every(p => p[1] <= width && p[2] < 24), 'Clipped chart at '+width)
     if (width === 380) await capture('xray-narrow')
+    if (width === 240) {
+      const home = page.locator('.xray .toolbar [data-action="home"]')
+      assert.ok(await home.evaluate(el=>el.scrollWidth<=el.clientWidth && el.offsetHeight<=48))
+      await page.evaluate(()=>window.scrollTo(0,0))
+      await capture('xray-240')
+    }
   }
   await close()
 })

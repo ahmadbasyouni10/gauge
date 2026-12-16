@@ -422,7 +422,11 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
   for (const [width,height] of [[1220,820],[940,720],[610,540],[380,820],[320,640]]) {
     await page.setViewportSize({width,height})
     await slider.focus()
+    // The resize handler can reveal an offscreen focus before the next paint.
+    // Measure from the first settled frame, then require the rail to stay put.
+    await (await slider.elementHandle()).waitForElementState('stable')
     const first = await slider.boundingBox()
+    assert(first.y>=4 && first.y+first.height+4<=height,`Hidden split at ${width} px`)
     const columns = () => page.locator('.breakdown dt:visible').evaluateAll(items =>
       items.map(e => [e.getBoundingClientRect().left,e.getBoundingClientRect().top+scrollY]))
     const atRight = await columns()
@@ -451,6 +455,32 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
   assert.ok(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
   await action('reset').click()
   await close()
+})
+
+test('zooming with the keyboard on the split keeps the placement in reach',async t=>{
+  const {page,close,capture:shot} = await open(browser,{data:capture()})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  await slider.press('ArrowLeft')
+  for (const [width,height] of [[610,410],[320,350],[240,270],[800,421],[801,270],[1200,480]]) {
+    await page.setViewportSize({width,height})
+    await page.keyboard.press('Home')
+    assert.equal(await slider.inputValue(),'0')
+    for (const key of ['End','PageDown','ArrowLeft']) {
+      await page.keyboard.press(key)
+      const state = await slider.evaluate(el=>{
+        const {top,bottom} = el.getBoundingClientRect()
+        const output = document.querySelector('.ends').getBoundingClientRect()
+        return {focused:el===document.activeElement,top,bottom,output:output.bottom}
+      })
+      assert(state.focused && state.top>=4 && state.bottom+4<=height && state.output<=height,
+        width+' px '+JSON.stringify(state))
+    }
+    if (width===610 || width===240) await shot('keyboard-split-resized-'+width,{viewport:true})
+    await page.evaluate(()=>scrollTo(0,0))
+  }
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
 
 test('at 200% zoom each memory reading stays under its own vessel while moving layers',async t=>{

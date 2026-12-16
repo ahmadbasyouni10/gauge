@@ -315,3 +315,14 @@ Next, verify how imported speed samples are labeled throughout Explore and how a
 - Removed a misplaced recovery hint, the duplicate file instruction, a prediction for another device and an unnecessary redraw after importing a result. The design review rejected a full-page capture that showed an empty card offscreen. Checking the first visible frame in both motion modes confirmed the copper level.
 
 Next, test an interrupted desktop installation, locked files and a previous installation before preparing the downloadable preview.
+
+## A new installation with an older list · 16 December 2026 UTC
+
+- [Ninety simulated days](research/freshness.md#ninety-days-without-a-new-review) exposed a full review queue. The desktop now links straight from Home to new listings when the reviewed choices are more than 30 days old. The GitHub check and the list retain separate dates. The search notice precedes the action and is linked to all three controls.
+- A late import stays on its page while someone reads a test. Files tested with coding tools count once each. Ties, mismatched drivers, storage limits and failed repairs give different reasons.
+- A keyboard review found the Setup details heading hiding why X-ray stopped. At 240 × 270 the first line and the focused action now stay together. Deliberately scrolling away leaves the reader in place.
+- The first full run caught the proxy error scrolling below the window when the focus ring returned. Keeping the switch still after a refusal also keeps the full reason visible at 320 × 380. A second review shortened the GitHub notice so the destination, limit, privacy statement and full Check GitHub button fit together at 240 × 270.
+- Windows changes cover an interruption, a locked shortcut, a stale uninstaller, a replaced registration and recovery from a backup. The four setup configurations compiled locally. The [installer checks](../packaging/windows/test-shortcut.ps1) require a disposable Windows runner.
+- Removed a repeated search hint, the generic repair message, one unneeded refresh and a focus jump. The [decision log](DECISIONS.md#an-old-recommendation-on-a-new-computer) explains the tradeoffs.
+
+Next, test clock corrections and recovery when a publisher refuses a request. Verify installed packages and the public refresh before publishing the preview.

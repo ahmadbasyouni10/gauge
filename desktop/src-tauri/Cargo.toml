@@ -17,6 +17,10 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 tempfile = "3.27"
 
+[target.'cfg(windows)'.dependencies]
+# The dialog plugin uses rfd too, but its AppHandle may not exist yet.
+rfd = { version = "0.18", default-features = false }
+
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
