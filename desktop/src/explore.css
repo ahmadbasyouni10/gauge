@@ -59,6 +59,9 @@
 .publisher-results .publisher-status { min-height: 48px; margin-top: 16px }
 .publisher-results .publisher-status p:not(:empty) { padding-top: 0; margin: 0 }
 .publisher-results details { scroll-margin-top: 16px }
+.publisher-results .memory-method { margin-top: 4px }
+.memory-method summary { padding-block: 8px }
+.memory-method small { display: block; margin-top: 4px; font-weight: 440 }
 .publisher-results .memory-heading:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .publisher-results p.publisher-date { font-size: 12px }
 .publisher-list strong { color: var(--ink); font-weight: 550; font-size: 16px }

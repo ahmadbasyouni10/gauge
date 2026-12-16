@@ -204,7 +204,8 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes
   const fit = budget==null ? null : listing.files.filter(f=>required(f)<=budget).length
   const heading = fit==null ? 'Estimated memory use' : fit===0 ? 'No files fit this memory budget' :
-    `${fit} of ${listing.files.length} may fit in memory`
+    fit===1 && listing.files.length===1 ? 'This file may fit in memory' :
+    fit===listing.files.length ? `Each of the ${fit} files may fit` : `${fit} of ${listing.files.length} may fit in memory`
   const pool = unified ? 'shared' : 'system'
   const room = budget==null ? 'Available memory is unknown, so Gauge can’t check fit.' :
     `${memorySize(budget)} of ${pool} memory left after allowing for other apps.`
@@ -213,8 +214,7 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
     [['Set aside for apps',memorySize(reserve)],['Memory read',publisherTime(at)]]
   const exact = (n:number) => n%2**20===0 ? number(n/2**20)+' MiB' : number(n)+' bytes'
   const body = `<p>Processor estimate for ${number(context)} tokens${capped}. ${room} Gauge can’t run these files yet.</p>
-    <p class="publisher-date">Settings checked · ${publisherTime(m.checkedAt)}</p>`
-  const method = `<details><summary>How this was estimated</summary>
+    <details class="memory-method"><summary>How this was estimated<small class="publisher-date">Settings checked · ${publisherTime(m.checkedAt)}</small></summary>
       <p>File size plus a 16-bit conversation cache and space for the engine. The original settings match the published model size and context limit. Gauge hasn’t inspected the weights.</p>
       ${rows([['Original',request.source],['Original revision',m.baseRevision],['Parameters',number(parameters)],['Cache per token',number(m.cacheBytesPerToken)+' bytes'],
         ['Cache positions',number(positions)],['Conversation cache',exact(cache)],['Engine allowance',exact(m.workspaceBytes)],...reading])}
@@ -225,7 +225,7 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
     const compare = budget==null ? '' : memory<=budget ? ' · Within budget' : ' · Over budget'
     return `Est. ${fileSize(memory)} RAM${compare}`
   }
-  return {heading,body,method,label}
+  return {heading,body,label}
 }
 
 function files(listing: Listing, report: Publication, data: Index, fromReview:boolean, query: Lookup) {
@@ -254,7 +254,7 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
     <div class="publisher-files">${ordered.map(row=>fileItem(row,count===0,
       listing.files.some(other=>other!==row.file && other.quant===row.file.quant),
       row.choice.kind==='listed'?listedFile(data,listing,row.file,row.index,!reviewed.length):'',memory?.label?.(row.file))).join('')}</div>
-    ${memory ? (memory.method??'')+publisher : ''}`
+    ${memory ? publisher : ''}`
 }
 
 export function checkedOn(report: Publication, live = false) {

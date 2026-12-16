@@ -43,7 +43,7 @@ for (const layers of [null,0,12]) {
     const {page,action,capture,h,next} = await capacity(t,layers)
     const offer = page.locator('.decision')
     assert.equal(await offer.locator('h1').innerText(),h.setup.model.title)
-    assert.match(await offer.locator('#offer-reason').innerText(),/24\.0\sGiB\.\s+Qwen3\.5 4B \(Q4_K_M\) should fit/)
+    assert.match(await offer.locator('#offer-reason').innerText(),/Windows reports 24\.0\sGiB in total\.\s+Qwen3\.5 4B \(Q4_K_M\) should fit/)
     assert.equal(await action('test').count(),0)
     if (layers == null) await capture('smaller-file-fixture')
     if (layers === 0) {

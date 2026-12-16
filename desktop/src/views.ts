@@ -147,8 +147,10 @@ function reviewLink(local: Run, title: string) {
 function capacityReason({setup, machine}: Home) {
   const needed = size(setup.ramNeeded + setup.reserveRam)
   const total = size(machine.ramTotal)
+  const system = machine.platform==='linux' ? 'Linux' : machine.platform==='windows' ? 'Windows' :
+    machine.platform==='macos' ? 'macOS' : 'Your system'
   return needed === total ? `This setup would take up nearly all ${total}, leaving too little for other apps.`
-    : `Allow about ${needed} with room for other apps. This computer has ${total}.`
+    : `Allow about ${needed} with room for other apps. ${system} reports ${total} in total.`
 }
 
 export function recommendation(h: Home, repeat?:string): string {

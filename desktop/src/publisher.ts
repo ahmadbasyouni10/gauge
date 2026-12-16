@@ -45,12 +45,15 @@ export class Publisher {
   constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose) {
     dialog.addEventListener('click',event => this.click(event),{signal})
     const reveal = (item: Element|null) => {
-      if (dialog.open && item?.matches('.publisher-item[open]')) item.scrollIntoView({block:'nearest'})
+      if (!dialog.open || !item?.matches('.publisher-item[open],.memory-method[open]')) return
+      const edge = dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
+      const tall = item.getBoundingClientRect().height > dialog.getBoundingClientRect().bottom - edge - 32
+      item.scrollIntoView({block:tall?'start':'nearest'})
     }
     dialog.addEventListener('toggle',event=>{
       if (event.target instanceof HTMLDetailsElement) reveal(event.target)
     },{signal,capture:true})
-    window.addEventListener('resize',()=>reveal(dialog.querySelector('.publisher-item[open]:focus-within')),{signal})
+    window.addEventListener('resize',()=>reveal(dialog.querySelector('.publisher-item[open]:focus-within,.memory-method[open]:focus-within')),{signal})
     dialog.addEventListener('close',()=>{ if (!dialog.open) this.leave() },{signal})
     signal.addEventListener('abort',()=>this.leave(),{once:true})
     dialog.addEventListener('submit',event=>{
