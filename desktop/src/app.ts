@@ -572,10 +572,23 @@ const loadVisibility = new IntersectionObserver(entries=>{
 
 function watchLoadWarning(h: Home, machine = h.machine) {
   loadVisibility.disconnect()
-  const note = root.querySelector('#offer-load:not([hidden])')
+  const note = root.querySelector<HTMLElement>('#offer-load')
   const cue = root.querySelector('.load-cue')
   const button = root.querySelector<HTMLElement>('.decision .primary')
   if (!note || !cue || !button || machine.ramAvailable == null || !h.setup.loadingRam) return
+  if (note.hidden) {
+    delete note.dataset.side
+    delete button.dataset.load
+    cue.textContent = ''
+    return
+  }
+  // Keep the heading in place. Only use space above the actions if the
+  // heading has scrolled away and the full note would run off the bottom.
+  // Hold that choice across resizes and changes in wording.
+  if (!note.dataset.side) {
+    const pastTitle = root.querySelector('#offer-file')!.getBoundingClientRect().bottom <= 0
+    note.dataset.side = pastTitle && note.getBoundingClientRect().bottom > innerHeight ? 'above' : 'below'
+  }
   const reserve = machine.ramAvailable >= h.setup.loadingRam
   cue.textContent = reserve ? 'Loading may use your reserve' : 'Low RAM while loading'
   button.dataset.load = reserve ? 'May use reserve' : 'Low RAM at load'
@@ -583,22 +596,29 @@ function watchLoadWarning(h: Home, machine = h.machine) {
   loadVisibility.observe(cue)
 }
 
-function updateLoadWarning(note: HTMLElement, warning: string) {
+function updateLoadWarning(note: HTMLElement, warning: string, h: Home, machine: Home['machine']) {
   // Read the current target after the poll. A Tab, a scroll away or an open
   // sheet takes precedence over the control the reader was on at the start.
   const focus = root.querySelector<HTMLElement>(':focus-visible')
   const hover = root.querySelector<HTMLElement>('button:hover, select:hover, .check:hover')
-  const target = sheet.open ? null : inView(focus) ? focus : inView(hover) ? hover : null
+  const active = inView(focus) ? focus : inView(hover) ? hover : null
+  const primary = root.querySelector<HTMLElement>('.decision .primary')
+  const target = sheet.open ? null : active ?? (inView(primary) ? primary : null)
   const before = target?.getBoundingClientRect().top
   const decision = note.parentElement!
+  const controls = decision.querySelector<HTMLElement>('.test')!
+  const above = note.dataset.side === 'above'
   decision.style.marginBlock = ''
+  if (above || !target) controls.style.paddingBlockStart = ''
   note.hidden = !warning
   note.textContent = warning
+  watchLoadWarning(h,machine)
   if (!target || before === undefined) return
   const shift = () => target.getBoundingClientRect().top - before
   const delta = shift()
   if (!delta) return
-  window.scrollBy(0,delta)
+  // Keep an idle title still using the available space, never by scrolling.
+  if (active) window.scrollBy(0,delta)
 
   // A short page can have no scroll range. A centered grid item moves by
   // half its margin until the spare space runs out. Keep the frame intact.
@@ -607,8 +627,12 @@ function updateLoadWarning(note: HTMLElement, warning: string) {
   const frame = decision.parentElement!
   const start = frame.getBoundingClientRect().top + parseFloat(getComputedStyle(frame).paddingTop)
   const spare = Math.max(0,decision.getBoundingClientRect().top - start)
+  if (!active && !spare) return
   const offset = Math.min(Math.abs(left),spare)
   if (left > 0) decision.style.marginBlockEnd = 2*offset+'px'
+  // After a resize the title may be back in view. Keep the vacated space
+  // where the warning was instead of pushing the title down with the action.
+  else if (above && !spare && controls.contains(target)) controls.style.paddingBlockStart = -left+'px'
   else decision.style.marginBlockStart = offset-left+'px'
 }
 
@@ -637,8 +661,7 @@ async function sampleHome(snapshot: Home) {
     const note = root.querySelector<HTMLElement>('#offer-load')
     const warning = loadWarning(snapshot,machine) ?? ''
     if (note && note.textContent !== warning) {
-      updateLoadWarning(note,warning)
-      watchLoadWarning(snapshot,machine)
+      updateLoadWarning(note,warning,snapshot,machine)
       announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
     }
   }

@@ -80,10 +80,12 @@ for (const installed of [true,false]) {
     const {page,action} = await home(t,240,270,{installed,pointer:true})
     const button = action('test')
     const cue = page.locator('.load-cue')
-    for (const [width,height] of [[240,270],[1220,820]]) {
+    for (const [width,height] of [[240,270],[320,539],[640,1600],[1220,820]]) {
       await page.setViewportSize({width,height})
+      if (width!==240) await page.evaluate(()=>scrollTo(0,0))
       await button.scrollIntoViewIfNeeded()
       const box = await button.boundingBox()
+      const title = await page.locator('#offer-file').boundingBox()
       const pt = {x:box.x+box.width/2,y:box.y+box.height/2}
       await page.mouse.move(pt.x,pt.y)
       assert(!await button.evaluate(el=>el.matches(':focus-visible')))
@@ -98,11 +100,55 @@ for (const installed of [true,false]) {
           assert.equal(await cue.getAttribute('aria-hidden'),'true')
         } else await cue.waitFor({state:'hidden'})
         assert.deepEqual(await button.boundingBox(),box)
+        if (width!==240) assert.deepEqual(await page.locator('#offer-file').boundingBox(),title)
         assert(await button.evaluate((el,p)=>el.matches(':hover') && document.elementFromPoint(p.x,p.y)===el,pt))
       }
     }
   })
 }
+
+test('an idle Home uses the space below the actions without moving the quote or scrolling',async t=>{
+  const {page} = await home(t,1220,820,{pointer:true})
+  const quote = () => page.evaluate(()=>[scrollY,...['#offer-file','.test-cost','.decision .primary','.instrument']
+    .map(selector=>document.querySelector(selector).getBoundingClientRect().top)])
+  const before = await quote()
+  for (const free of [7,4,10]) {
+    await advance(page,free)
+    assert.deepEqual(await quote(),before)
+    if (free < 10) {
+      const note = await page.locator('#offer-load').boundingBox()
+      const buttons = await page.locator('.decision .actions').boundingBox()
+      assert(note.y >= buttons.y + buttons.height + 8)
+    }
+  }
+})
+
+test('a narrow window keeps the header when the full warning fits below the actions',async t=>{
+  const {page,action} = await home(t,320,539,{installed:true})
+  const button = await action('test').boundingBox()
+  const title = await page.locator('#offer-file').boundingBox()
+  await advance(page,7)
+  for (const height of [539,540,539]) {
+    await page.setViewportSize({width:320,height})
+    const note = await page.locator('#offer-load').boundingBox()
+    assert(note.y>button.y+button.height && note.y+note.height<=height)
+    assert.equal(await page.evaluate(()=>scrollY),0)
+    assert.deepEqual(await action('test').boundingBox(),button)
+    assert.deepEqual(await page.locator('#offer-file').boundingBox(),title)
+    await checkFocus(page,'test')
+  }
+  await advance(page,10)
+  assert.equal(await page.evaluate(()=>scrollY),0)
+  assert.deepEqual(await action('test').boundingBox(),button)
+  // The controls still fit but the full explanation no longer does.
+  await page.setViewportSize({width:320,height:480})
+  await advance(page,4)
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.decision .primary'),'::before').content.includes('Low RAM'))
+  assert.equal(await page.evaluate(()=>scrollY),0)
+  assert.deepEqual(await page.locator('#offer-file').boundingBox(),title)
+  assert.deepEqual(await action('test').boundingBox(),button)
+  await checkFocus(page,'test')
+})
 
 test('scrolling to the full loading warning retires the cue without changing the accessible action',async t=>{
   const {page,action} = await home(t,240)
@@ -139,6 +185,21 @@ test('a warning already on Home clears without moving the action at the top scro
   await checkFocus(page,'test')
 })
 
+test('clearing the warning after a resize preserves the heading that came back into view',async t=>{
+  const {page,action} = await home(t,320,270,{installed:true})
+  await action('test').evaluate(el=>el.scrollIntoView({block:'center'}))
+  await advance(page,7)
+  await page.setViewportSize({width:320,height:480})
+  await page.evaluate(()=>scrollTo(0,0))
+  const title = await page.locator('#offer-file').boundingBox()
+  const button = await action('test').boundingBox()
+  assert((await page.locator('#offer-load').boundingBox()).y<button.y)
+  await advance(page,10)
+  assert.deepEqual(await action('test').boundingBox(),button)
+  assert.deepEqual(await page.locator('#offer-file').boundingBox(),title)
+  await checkFocus(page,'test')
+})
+
 test('a late reading respects scrolling away from the focused action',async t=>{
   const {page} = await home(t,240)
   const poll = await holdNextReply(page,'sample')
@@ -169,9 +230,11 @@ test('a delayed warning follows the next Tab to Setup details',async t=>{
 test('a warning leaves a visible action and the open setup sheet in place',async t=>{
   const {page,action} = await home(t,320,540)
   const position = () => page.evaluate(()=>[scrollY,document.querySelector('dialog').scrollTop,document.activeElement.id])
+  const homePosition = await position()
   const before = await action('test').boundingBox()
   await advance(page,7)
   await checkFocus(page,'test')
+  assert.deepEqual(await position(),homePosition)
   assert.deepEqual(await action('test').boundingBox(),before)
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
