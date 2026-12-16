@@ -30,6 +30,8 @@ use std::{
 mod activity;
 #[cfg(all(test, unix))]
 mod device_tests;
+#[cfg(test)]
+mod publisher_tests;
 pub(crate) use activity::guard_coding;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -724,11 +726,22 @@ fn prepare(
         before_transfer()?;
         p.check()
     };
-    let local = || {
+    // A publisher alternative is a single file. Check its layout as soon
+    // as its hash passes, before resolving the engine if it is already here.
+    let check_layout = |path: &Path| -> Result<()> {
+        if s.model.id.starts_with("hub-") {
+            p.stage(Stage::Verify, None);
+            crate::model::check_layout(path, &s.model, s.context, cancel)?;
+        }
+        Ok(())
+    };
+    let local = || -> Result<Prepared> {
         p.stage(Stage::Verify, Some(0.0));
-        lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
+        let model = lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {
             p.stage(Stage::Verify, Some(done as f64 / total as f64))
-        })
+        })?;
+        check_layout(&model.first)?;
+        Ok(model)
     };
     let (model, dir, transfer) = if s.local_copy_bytes > 0 {
         // A bad split cache must not cost an engine download either. The
@@ -774,6 +787,7 @@ fn prepare(
                 .map_err(model_error)?
                 {
                     verified.hold(path, asset.bytes)?;
+                    check_layout(path)?;
                     before += asset.bytes;
                 } else {
                     missing.push((asset, path));
@@ -801,6 +815,7 @@ fn prepare(
             })
             .map_err(model_error)?;
             verified.hold(path, asset.bytes)?;
+            check_layout(path)?;
             before += asset.bytes;
         }
         (verified.finish(&paths, cancel)?, dir, transfer)
@@ -858,7 +873,8 @@ fn execute(
     let launch = &prepared.spec;
     p.check()?;
     if h.setup.model.id.starts_with("hub-") {
-        crate::model::check_layout(&launch.model, &h.setup.model, launch.context, &p.cancelled)?;
+        // Engine setup can take minutes after verification of a local file.
+        prepared.model.recheck(&p.cancelled)?;
         crate::index::publisher::remember(&History::open(root)?, &h.setup.model, &p.cancelled)?;
         p.check()?;
     }
@@ -1362,10 +1378,7 @@ mod tests {
     }
 
     fn fixture() -> Home {
-        let temp = tempfile::tempdir().unwrap();
-        let mut home = plan::build(temp.path(), &Choices::default()).unwrap().0;
-        home.machine.unavailable = false;
-        home.machine.busy = false;
+        let mut home = plan::simulate("cpu", &Choices::default()).unwrap();
         home.setup.blocked = None;
         home
     }
