@@ -413,7 +413,7 @@ test('missing sensors leave a reachable memory check on a narrow Home',async t=>
 })
 
 test('missing sensors, low storage, busy desktop and incomplete records stay explicit', async () => {
-  for (const [kind, text] of [['disk',/disk space/],['memory',/Close other apps/],['busy',/workload is running/],['gpuUnknown',/can’t confirm the graphics card is ready/]]) {
+  for (const [kind, text] of [['disk',/disk space/],['memory',/was free at the last check\. Close other apps/],['busy',/heavy graphics workload was running at the last check/],['gpuUnknown',/can’t confirm the graphics card is ready/]]) {
     const data = fixture()
     if (kind === 'busy') data.machine.busy = true
     else data.setup.blocked = kind

@@ -1187,7 +1187,7 @@ test('a machine with too little installed memory gets a smaller alternative, nev
   const {button,dialog} = await visit(t,index)
   await button('model','q4-35').click()
   assert.match(await dialog.innerText(),/Try a smaller model/)
-  assert.match(await dialog.innerText(),/GiB of [0-9.]+\sGiB is free/)
+  assert.match(await dialog.innerText(),/15\.0\sGiB of 31\.1\sGiB was free at the last check/)
   assert.doesNotMatch(await dialog.innerText(),/Close other apps/)
 })
 

@@ -6,8 +6,9 @@ import type { ChatLevel, Home, Level, Machine, Run, Setup, Task } from './types.
 // when the promised space is gone. Only a fresh plan can make another offer.
 export function revisedBlock(h: Home, m: Machine): string | null {
   const s = h.setup
-  if (s.blocked || h.machine.busy || m.unavailable) return null
+  if (h.machine.busy || m.unavailable) return null
   if (m.busy) return 'busy'
+  if (s.blocked) return null
   if (m.ramAvailable == null || m.ramAvailable > m.ramTotal) return 'memoryUnknown'
   if (s.ramNeeded + s.reserveRam > m.ramAvailable) return 'memory'
   if (s.gpu) {
@@ -37,14 +38,14 @@ export function sampleWarning(r: Run): string | null {
   return null
 }
 
-export function loadWarning(h: Home): string | null {
+export function loadWarning(h: Home, machine = h.machine): string | null {
   const {loadingRam, reserveRam} = h.setup
-  const {ramAvailable} = h.machine
+  const {ramAvailable} = machine
   if (!loadingRam || ramAvailable == null || ramAvailable >= loadingRam+reserveRam) return null
   if (ramAvailable >= loadingRam) {
     return `Loading may use ${memorySize(loadingRam)} of system memory, leaving less than the ${memorySize(reserveRam)} reserve.`
   }
-  return `Loading may use ${memorySize(loadingRam)} of system memory. Only ${memorySize(ramAvailable)} is free. Closing apps can help.`
+  return `Loading may use ${memorySize(loadingRam)} of system memory, more than is free. Closing apps can help.`
 }
 
 export function memoryObservation(r: Run): string | null {

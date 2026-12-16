@@ -38,6 +38,7 @@ export function openApps(h: Home) {
   const m = h.machine
   const issue = m.busy ? 'Wait until the game or heavy graphics work ends. Gauge won’t close anything.' :
     !m.appsKnown || m.unavailable ? 'Gauge needs a reliable app reading to compare tests. Refresh Home to check again.' :
+    h.setup.blocked === 'apps' ? 'Open apps changed. Refresh Home to see which tests still match.' :
     m.apps.includes('inference') ? 'Another AI runtime is open. Wait for it to finish, then refresh Home.' : ''
   const run = h.history.find(r => r.checkLevel === h.choices.level && r.environment &&
     r.environment.platform === m.platform && r.environment.arch === m.arch && r.environment.threads === m.threads &&

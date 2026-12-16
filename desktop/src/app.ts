@@ -11,7 +11,7 @@ import { Tuner, tuningPanel } from './tuning.js'
 import { Playback, replayFailure, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
-import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
+import { isChat, loadWarning, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { preference, savedLevel, savedPriority, savePreference } from './preferences.js'
 import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
@@ -452,6 +452,15 @@ async function sampleCurrentView() {
           panel = instrumentPanel(snapshot.machine)
           announce.textContent = root.querySelector('.reason')!.textContent
           if (focus) restoreOfferFocus(focus,fallback)
+        } else if (snapshot.setup.loadingRam) {
+          // File caching can cross the reserve while the working buffers still fit.
+          const note = root.querySelector<HTMLElement>('#offer-load')
+          const warning = loadWarning(snapshot,machine) ?? ''
+          if (note && note.textContent !== warning) {
+            note.hidden = !warning
+            note.textContent = warning
+            announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
+          }
         }
         panel?.pause(false)
         panel?.readings(machine,snapshot.setup)

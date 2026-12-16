@@ -174,6 +174,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const tooSlow = s.timing === 'tooSlow'
   const checkSpeed = !s.timing && proof?.verdict?.reason === 'verySlow'
   const exhausted = !error && h.noGoodChat
+  const watchLoading = !error && !exhausted && s.loadingRam
   const ruledOut = h.ruledOutChat ?? 0
   const next = !error && !exhausted && !proof && !h.choices.selected && ruledOut > 0
   const local = next && localReview(h)
@@ -205,7 +206,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const describe = (detail: 'test' | 'answers' | 'reason') => {
     const loads = detail === 'test' || (detail === 'answers' && level !== 'tools')
     const caution = missedElsewhere && detail === 'test' ? ' offer-reason' : ''
-    return `aria-describedby="offer-file offer-precision offer-${detail}${caution}${loads && warning && !exhausted ? ' offer-load' : ''}"`
+    return `aria-describedby="offer-file offer-precision offer-${detail}${caution}${loads && watchLoading ? ' offer-load' : ''}"`
   }
   const depth = `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} ${tested ? `· ${tests[level].count} checks` : 'test'} ${icon('down')}</button>`
   const cost = `<span hidden id="offer-test">${esc(testDetail)}</span>
@@ -285,7 +286,7 @@ export function recommendation(h: Home, repeat?:string): string {
       ${canChat ? `<span hidden id="offer-answers">${esc(answerDetail)}</span>` : ''}
       <p class="reason" id="offer-reason">${esc(explanation)}${smaller ?
         ` <span>${esc(smaller.title)} (${esc(smaller.quant)}) should fit${h.choices.layers ? ' with automatic placement' : ''}.</span>` : ''}</p>
-      ${!error && !exhausted && warning ? `<p class="note load-note" id="offer-load">${esc(warning)}</p>` : ''}
+      ${watchLoading ? `<p class="note load-note" id="offer-load" ${warning ? '' : 'hidden'}>${esc(warning ?? '')}</p>` : ''}
       <div class="test">
         ${exhausted ? `<p class="note">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}</p>` : ''}
         ${error || (exhausted && deeper) ? '' : !tested ? cost : s.localCopyBytes ? `<p>${fileCost}</p>` : ''}

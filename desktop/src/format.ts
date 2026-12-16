@@ -110,6 +110,10 @@ export function graphicsDetail(issue: string | null | undefined) {
   }
 }
 
+function shortfall(gap: number) {
+  return gap < 1024**2 ? number(gap) + (gap === 1 ? ' byte' : ' bytes') : 'about ' + number(gap/1024**2) + ' MiB'
+}
+
 export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
@@ -141,11 +145,15 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       const free = graphics ? gpu?.free : m.ramAvailable
       const estimate = `Allow about ${size(needed)} of ${pool} memory, including room for other apps.`
       if (total && total < needed) {
-        const capacity = free == null ? `Gauge can see only ${size(total)}` : `${size(free)} of ${size(total)} is free`
+        if (size(total) === size(needed)) return `${estimate} Even with all apps closed, this computer is ${shortfall(needed-total)} short. Try a smaller model.`
+        const capacity = free == null ? `Gauge could see only ${size(total)}` : `${size(free)} of ${size(total)} was free at the last check`
         return `${estimate} ${capacity}. Try a smaller model.`
       }
       if (free == null) return `${estimate} Check free memory and try again.`
-      return `${estimate} ${size(free)} is free. Close other apps and check again.`
+      if (free < needed && size(free) === size(needed)) {
+        return `${estimate} The last check was ${shortfall(needed-free)} short. Close other apps and check again.`
+      }
+      return `${estimate} ${size(free)} was free at the last check. Close other apps and check again.`
     }
     case 'memoryUnknown': return 'Gauge can’t read free system memory. Check your system monitor and try again.'
     case 'disk': {
@@ -158,7 +166,7 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       ? 'Gauge can’t confirm the graphics card is ready for this test. Replies may be slower on your processor.'
       : 'The selected graphics card is unavailable. Your processor may be slower.'
     case 'busy':
-    case null: return m.busy ? 'A game or heavy graphics workload is running. Close it before testing.' : null
+    case null: return m.busy ? 'A game or heavy graphics workload was running at the last check. Check again when it ends.' : null
     default: return 'This setup cannot run with the available resources.'
   }
 }
@@ -170,14 +178,14 @@ export function reason(home: Home, identify = false): string {
   const usage = `${name} should fit in about ${size(s.ramNeeded)} of system memory.`
   if (s.graphicsIssue) return `${usage} Gauge can’t use the graphics card here, so replies may be slower.`
   if (s.bundledCpu) return `${usage} The processor test uses the engine included in the app.`
-  if (m.unified) return `${name} should fit in shared memory, leaving about ${size((m.ramAvailable ?? 0) - s.ramNeeded)} for your other apps.`
+  if (m.unified) return `${name} should fit in about ${size(s.ramNeeded)} of shared memory.`
   if (!gpu || !s.layers) {
     if (!m.gpus.length && identify) return `${name} should run on your processor using about ${size(s.ramNeeded)} of system memory.`
     return m.gpus.length ? `${usage} Replies may be slower on your processor.` :
       `${usage} Your processor can do the work without a graphics card.`
   }
   if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of ${identify ? name : 'the model'}. Replies may be slower when your processor shares the work.`
-  return `${name} should fit on your ${device(gpu.name)} with about ${size((gpu.free ?? 0) - s.gpuNeeded)} of graphics memory left after loading.`
+  return `${name} should fit on your ${device(gpu.name)} using about ${size(s.gpuNeeded)} of graphics memory.`
 }
 
 export function transfer(s: Setup): string {

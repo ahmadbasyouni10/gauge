@@ -7,7 +7,7 @@
 .test-cost.retest .link { margin-block: 0 }
 .test .engine-cost { margin-bottom: 8px; text-wrap: pretty }
 .load-note { margin-top: 12px; max-width: 52ch }
-.load-note + .test { margin-top: 16px }
+.load-note:not([hidden]) + .test { margin-top: 16px }
 .missed-record { margin-top: 8px; text-align: left; overflow-wrap: anywhere }
 .support .missed-record { width: 100%; justify-content: space-between }
 .missed-record span span { display: block; font-weight: 440; color: var(--soft) }
