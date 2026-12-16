@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { checkSavedTrial, installedBuild } from '../packaging/installed-cpu.mjs'
+import { checkSavedTrial, freshDispatch, installedBuild } from '../packaging/installed-cpu.mjs'
 
 const { models } = JSON.parse(readFileSync(new URL('../native/data/models.json', import.meta.url)))
 const small = models.find(m => m.id === 'q25-05')
@@ -19,6 +19,10 @@ test('the three installed trials require their pinned builds and a single Window
 })
 
 test('refuse reruns, competing defaults and a changed catalog before opening the GUI', () => {
+  const larger = { ...env, GAUGE_DEFAULT_TEST:'true' }
+  freshDispatch(larger)
+  assert.throws(() => freshDispatch({ ...larger, GITHUB_RUN_ATTEMPT:'2' }))
+  assert.throws(() => installedBuild('linux-x64', env, { ...small, quant:'Q8_0' }))
   for (const change of [{ GITHUB_EVENT_NAME: 'push' }, { RUNNER_ENVIRONMENT: 'self-hosted' },
     { GITHUB_RUN_ATTEMPT: '2' }, { GAUGE_DEFAULT_TEST: 'true' }]) {
     assert.throws(() => installedBuild('linux-x64', { ...env, ...change }, small))
@@ -38,11 +42,13 @@ test('the saved measurement must match history even if the CLI skips a broken ro
   const run = {
     id: 'local-1-' + identity.slice(0, 12), identity, at: 1, method: 'llama-server · writing v1',
     build: 'b13171-linux-cpu', backend: 'cpu', layers: 0, gpu: '', depth: 0, repeats: 1,
-    output: 128, checkLevel: 'quick', checks: [{ name: 'Fixture', passed: false }],
+    prompt: 2, output: 128, prefill: 147.2, decode: 26.91, checkMs: 18, firstMs: 21,
+    checkLevel: 'quick', checks: [{ name: 'Fixture', passed: false }],
   }
   insert.run(run.id, run.at, identity, JSON.stringify(run))
   checkSavedTrial(db, run)
-  for (const change of [{ output: 127 }, { build: 'different' }, { checks: [] }, { reportedLayers: 1 }]) {
+  for (const change of [{ output: 127 }, { build: 'different' }, { checks: [] }, { reportedLayers: 1 },
+    { firstMs: 22 }, { checkMs: 11 }, { decode: 26.92 }, { prefill: 147.1 }]) {
     assert.throws(() => checkSavedTrial(db, { ...run, ...change }))
   }
   insert.run('other', 2, identity, 'broken')
