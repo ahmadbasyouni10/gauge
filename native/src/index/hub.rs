@@ -688,9 +688,12 @@ pub(super) fn observe(
         unmatched_splits,
         unmatched_quants,
     };
+    // Excluded aliases don't disqualify unrelated, unambiguous files.
     if matched.is_empty()
-        && duplicates.is_empty()
-        && data.pipeline_tag.as_deref() == Some("text-generation")
+        // Some converters list only the conversational tag. The original
+        // must independently identify itself as a text generator.
+        && data.pipeline_tag.as_deref() != Some("image-text-to-text")
+        && !data.tags.iter().any(|s| matches!(s.as_str(), "image-text-to-text" | "any-to-any"))
     {
         result.dimensions = dimensions.filter(|d| d.covers(&result));
     }

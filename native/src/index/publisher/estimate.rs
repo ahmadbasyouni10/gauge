@@ -80,6 +80,9 @@ struct Original {
 #[derive(Deserialize)]
 struct Weights {
     total: u64,
+    // Require a named total. Without flatten, Serde also accepts [total].
+    #[serde(flatten)]
+    _rest: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
 }
 
 pub fn estimate(
@@ -112,7 +115,7 @@ fn check(
     let reviewed = current(db)?.reviewed;
     let target = query.target(&reviewed)?;
     let mut cache = Cache::read(db)?;
-    let saved = cache.get(query, target).context(CHANGED)?;
+    let saved = cache.revisit(query, target).context(CHANGED)?;
     ensure!(saved.memory_request().as_ref() == Some(expected), CHANGED);
     let Data::Files(files) = &saved.data else {
         anyhow::bail!(CHANGED)
