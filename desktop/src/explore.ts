@@ -205,9 +205,9 @@ export class Explorer {
     this.searchTimer = window.setTimeout(()=>{
       if (document.activeElement !== field) return status.replaceChildren()
       const count = this.root.querySelectorAll('.catalog-results .catalog-row').length
-      const alternative = this.root.querySelector('.catalog-empty:has([data-index="all"]) h2')
+      const empty = this.root.querySelector('.catalog-empty h2')
       const text = count ? `${count} ${count===1?'match':'matches'} in this list.` :
-        alternative && field.value.trim() ? alternative.textContent+'.' : 'No matches in this list.'
+        empty ? empty.textContent+'.' : ''
       if (status.textContent !== text) status.textContent = text
     },250)
     if (this.day!==Math.floor(Date.now()/days)) {

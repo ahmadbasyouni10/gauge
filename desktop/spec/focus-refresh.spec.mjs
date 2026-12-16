@@ -212,7 +212,7 @@ test('local search announces the settled count once without leaving the field',a
   const {page,action,close} = await open(browser,{...laptop(),manualClock:true})
   t.after(close)
   await action('explore').press('Enter')
-  const search = page.getByRole('searchbox',{name:'Search models'})
+  const search = page.getByRole('searchbox',{name:'Search files'})
   await search.focus()
   await page.evaluate(()=>{
     window.counts = []
@@ -228,7 +228,7 @@ test('local search announces the settled count once without leaving the field',a
   await page.clock.runFor(500)
   await page.keyboard.type('zz')
   await page.clock.runFor(4200)
-  assert.deepEqual(await page.evaluate(()=>window.counts),['1 match in this list.','No matches in this list.'])
+  assert.deepEqual(await page.evaluate(()=>window.counts),['1 match in this list.','No matching files in Gauge.'])
   assert(await focused(page,'input[type=search]'))
   await search.press('Escape')
   await page.clock.runFor(500)

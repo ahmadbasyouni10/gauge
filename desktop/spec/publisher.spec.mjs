@@ -778,7 +778,7 @@ test('a tool release has its own date and no path to installation',async t=>{
 test('a repository with many products identifies the command-line version and the search limit',async t=>{
   const {page,capture,dialog,online}=await visit(t)
   await page.setViewportSize({width:320,height:690})
-  await page.getByRole('combobox',{name:'Explore by'}).selectOption('harness')
+  await page.getByRole('combobox',{name:'Explore section'}).selectOption('harness')
   await page.locator('[data-index=tool][data-id=qwen-code]').press('Enter')
   await dialog.locator('[data-index=release]').press('Enter')
   assert.deepEqual(await online(),[])

@@ -80,7 +80,7 @@ test('a day missing likes keeps one named earlier week, while stars stay current
   await page.setViewportSize({width:320,height:640})
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await capture('earlier-week-narrow-fixture')
-  await page.getByRole('combobox',{name:'Explore by'}).selectOption('harness')
+  await page.getByRole('combobox',{name:'Explore section'}).selectOption('harness')
   await view('hot')
   assert.deepEqual(await ids(),['aider'])
   assert.match(await why(),/GitHub stars.*8 Jun 2027 to 15 Jun 2027 UTC/)

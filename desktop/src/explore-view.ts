@@ -201,7 +201,8 @@ function empty(data: Index, f: Filters) {
     if (f.view !== 'all') {
       const files = f.section === 'models'
       const all = {...f,view:'all'} as const
-      const count = (files ? list(data,all) : toolList(data,all)).length
+      const study = f.section==='benchmark' && studyLink(f.search)
+      const count = files ? list(data,all).length : toolList(data,all).length + (study ? 1 : 0)
       if (count) {
         const kind = files ? 'files' : sections[f.section].toLowerCase()
         const heading = `${number(count)} ${count===1?'match':'matches'} in All ${kind}`
@@ -209,8 +210,8 @@ function empty(data: Index, f: Filters) {
         return none(heading,note,button('Show matching '+kind,'all'))
       }
     }
-    if (f.section !== 'models') return none('No matches in this list','Try part of the name or repository.',clear)
-    return none('No matches in this list','Try a shorter name or a file type like Q4_K_M. Your search stays here until you send it.',
+    if (f.section !== 'models') return none('No matching '+sections[f.section].toLowerCase(),'Try part of the name or repository.',clear)
+    return none('No matching files in Gauge','Try a shorter name or a file type like Q4_K_M. Your search stays here until you send it.',
       `<div class="actions">
         <button class="secondary" data-index="find-terms" aria-haspopup="dialog">Review Hugging Face search</button>
         <button class="link" data-index="clear">Clear search</button>
@@ -339,7 +340,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const added = data.rows.filter(r=>r.publisherCheckedAt).length
   const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')
   const fits = data.rows.filter(r=>!r.setup.blocked).length
-  const label = 'Search '+sections[f.section].toLowerCase()
+  const label = models ? 'Search files' : 'Search '+sections[f.section].toLowerCase()
   const select = `<span class="select-control"><select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || (task && data.coding)).map(([key,v])=>
       `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>${icon('down')}</span>`
@@ -347,7 +348,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const heading = `<section class="catalog">
     <div class="catalog-menu">
       <h1>Explore</h1>
-      <div role="group" aria-label="Explore by" class="catalog-sections">
+      <div role="group" aria-label="Explore section" class="catalog-sections">
         ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
       </div>
       <button data-index="about" class="index-date link" aria-haspopup="dialog">
@@ -360,18 +361,18 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       <button class="link study-back" data-index="benchmarks">${icon('next')} Back to benchmarks</button>
     </div>${burntPile()}</div></section>`
   const filters = `${heading}<h2>${sections[f.section]}</h2>
-        <span class="select-control"><select aria-label="Explore by" data-filter="section">
+        <span class="select-control"><select aria-label="Explore section" data-filter="section">
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>${icon('down')}</span>`
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
   const scope = explanation(data,f)
   return `${filters}
         ${models ? findModels('link find-model') : ''}
-        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?'Search index':'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
+        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?label:'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
         <span class="sr" role="status" data-search-status></span>
       </div>
       <div class="catalog-controls">
-        <div class="catalog-tabs" role="group" aria-label="Show">
+        <div class="catalog-tabs" role="group" aria-label="${sections[f.section]} view">
           ${Object.entries(modes).map(([k,v])=>`<button data-index="view" data-id="${k}" aria-pressed="${k===f.view}">${v}</button>`).join('')}
         </div>
         ${models ? select : ''}
