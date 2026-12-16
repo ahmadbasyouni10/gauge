@@ -145,6 +145,7 @@ export class Inspector {
     let pending = false
     const load = async (id: string | null, mode: boolean, focus: string) => {
       const turn = ++this.request
+      const origin = document.activeElement
       pending = true
       this.status.dataset.checking = 'true'
       if (auto) auto.disabled = true
@@ -160,7 +161,20 @@ export class Inspector {
           this.status.textContent = 'Catalog file changed. Check it again on Home.'
           return
         }
-        swap(next, mode, focus)
+        // A Tab during the check belongs to the reader. Rebuilding the inspector
+        // also replaces the header and returns the viewport to the top.
+        const active = document.activeElement
+        const moved = active && active !== origin && [
+          'header [data-action=history]', 'header [data-action=theme]', '.toolbar [data-action=home]',
+          '[data-mode=live]', '[data-mode=preview]', '#preview-file', '.method summary',
+        ].find(selector => active.matches(selector))
+        const reading = active?.closest('.method[open]')
+        swap(next, mode, moved ? '' : focus)
+        if (moved) {
+          if (reading) host.querySelector('.method')?.setAttribute('open','')
+          const target = document.querySelector<HTMLElement>(moved) ?? host.querySelector<HTMLElement>(focus)
+          target?.focus()
+        }
       } catch {
         if (turn !== this.request) return
         pending = false

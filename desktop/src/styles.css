@@ -174,6 +174,9 @@ main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 @media (forced-colors: active) {
   .select-control select { appearance: auto }
   .select-control .icon { display: none }
+  :is(.segments, .catalog-sections, .catalog-tabs, .jumps) button[aria-pressed="true"] {
+    text-decoration: underline 2px; text-underline-offset: 4px;
+  }
 }
 .app-space { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px }
 .app-caption, .app-pair small { color: var(--muted); font-size: 12px; font-weight: 440 }
