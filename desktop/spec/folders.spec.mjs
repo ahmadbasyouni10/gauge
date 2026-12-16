@@ -586,6 +586,55 @@ for (const where of ['close','record','scroll']) {
   })
 }
 
+for (const where of ['Older tests','on the list','in the record','back on the list']) {
+  test(`history keeps the new result reachable when an import finishes ${where}`,async t=>{
+    const {page,action,close,capture} = await open(browser)
+    t.after(close)
+    await page.setViewportSize({width:640,height:360})
+    await page.evaluate(()=>{
+      const [run] = window.data.history
+      window.archive = Array.from({length:48},(_,i)=>({...run,id:'old-'+i,at:run.at-60000*i}))
+    })
+    await action('history').press('Enter')
+    const dialog = page.getByRole('dialog')
+    const picker = await chooseFolder(page,action('results'),dialog.getByRole('status'))
+    const row = dialog.locator('[data-id="old-20"]').first()
+    const older = action('older')
+    const back = dialog.locator('[data-action="history"][data-id]')
+    if (where==='Older tests') await older.focus()
+    else {
+      await row.focus()
+      if (where!=='on the list') await page.keyboard.press('Enter')
+      if (where==='back on the list') await back.press('Enter')
+    }
+    const top = (await (where==='Older tests'?older:where==='in the record'?back:row).boundingBox()).y
+    await page.evaluate(()=>{
+      const [run] = window.archive
+      window.archive.unshift({...run,id:'arrived',at:run.at+60000})
+    })
+    await picker.release({added:1,duplicates:0,skipped:0})
+    await page.waitForFunction(()=>window.commands.filter(c=>c.name==='home').length===2)
+    if (where==='Older tests') {
+      assert(await older.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().top>=
+        document.querySelector('.sheet-head').getBoundingClientRect().bottom+4))
+      assert.equal((await older.boundingBox()).y,top)
+      await capture('import-before-older')
+      await page.keyboard.press('Enter')
+      await action('newer').waitFor()
+      return
+    }
+    if (where==='on the list') await page.keyboard.press('Enter')
+    if (where!=='back on the list') await back.press('Enter')
+    assert(await row.evaluate(el=>el===document.activeElement))
+    const link = dialog.getByRole('button',{name:'Show updated tests'})
+    assert(await link.isVisible())
+    assert.equal(await dialog.getByRole('status').innerText(),'1 measurement added.')
+    await link.press('Enter')
+    assert.equal(await dialog.locator('.history button').first().getAttribute('data-id'),'arrived')
+    assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='choose_folder').length),1)
+  })
+}
+
 test('import keeps existing history visible and lists only the accepted reports', async t => {
   const data = fixture()
   const {page,action,capture,close} = await open(browser,{

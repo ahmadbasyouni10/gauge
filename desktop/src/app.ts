@@ -1238,6 +1238,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   button.disabled = true
   status.textContent = source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…'
   const scroll = sheet.scrollTop
+  const imported = source==='results' ? saved.importing(button,scroll) : undefined
   try {
     const response = await api.folder(source, home)
     if (!response) return notify('')
@@ -1251,6 +1252,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     }
     const feedback = reportSummary(added,duplicates,skipped)
     if (!added && !duplicates) return notify(feedback)
+    const page = imported?.(feedback,!!home && turn===epoch)
     if (!home || turn !== epoch) return
     // The import is committed. Read its page independently of the recommendation,
     // including when another import has already saved these measurements.
@@ -1258,7 +1260,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     const offer = home
     const reading = panel?.latest
     const quote = added ? api.review(choices,home).catch(()=>null) : undefined
-    const trigger = await saved.afterImport(button,scroll,feedback)
+    const trigger = await page
     if (!quote) return
     const updated = await quote
     if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
