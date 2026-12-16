@@ -210,3 +210,11 @@ Let people ask Hugging Face directly, even if nobody maintains the shared index 
 Two files can keep matching after a repository update. An upload can also be a small draft module that requires a much larger model. Verify paths, byte counts and fingerprints before making an offer. Show partial evidence for a different layout. Never assume two files go together because their precision matches. A [live check](research/listings.md) found both cases. The GitHub check also has to identify which product a release belongs to.
 
 **Removed** accidental submission from a checkbox, a shared eviction limit that dropped a reviewed listing during ordinary browsing, the assumption that a GitHub repository has one product, draft modules masquerading as standalone models and the misleading label “Catalog checked” on the file review date.
+
+## Make a useful estimate without an earlier test
+
+A new upload can be interesting before anyone uses it. For an unfamiliar file, ask for the original settings only when the public listing identifies one suitable text model. Require the parameter counts and context to agree. [Show the arithmetic](research/memory.md) and its limits. Leave the file out of automatic picks until the runtime and file have a review. A head width inferred from model size alone would have missed more than a third of the cache in one live check.
+
+A virtual machine can know its own memory allowance. It cannot tell us the size of the physical computer from that reading. Name the reporting system. When an offer exceeds even that total, give a route to the smaller file with the same job and its own download decision.
+
+**Removed** the futile retry when a smaller choice is available, the physical memory claim, an estimate explanation hidden after a long list of files and a row icon that showed through the header.

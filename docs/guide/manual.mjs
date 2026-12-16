@@ -255,7 +255,9 @@ export function manual(excerpt, example) {
         {text: 'Gauge compares the approved sources and engine download size. Even if the same filename exists on a different host, a changed URL needs another review.',snippet:excerpt(session, 's.local_copy_bytes <= self.local_copy_bytes', 's.runtime_bytes <= self.runtime_bytes')},
         {text: 'A card can report its temperature even if the engine lacks its driver. If Gauge already knows that, Auto compares processor options from the start. It never rewrites a manual split.',snippet:excerpt(plan,'let issue = prerequisites::graphics_issue(', 'setup.graphics_issue = issue;')},
         {text: 'If a failed setup still fits and needs no download, Home can offer a review beside the next candidate. The planner checks the model and engine are both present and uses the failure for the selected job.',snippet:excerpt(plan,'let file = others','proofs.remove(&file.model.id)')},
-        {text: 'Clicking Review asks for a fresh quote. The window compares the ordered file hashes again. If a copy has gone missing, review stops here and no test starts.',snippet:excerpt(app,'if (expected && !matchesFile', 'showOffer(h,!restoreFocus')}
+        {text: 'Clicking Review asks for a fresh quote. The window compares the ordered file hashes again. If a copy has gone missing, review stops here and no test starts.',snippet:excerpt(app,'if (expected && (!matchesFile', 'showOffer(h,!restoreFocus')},
+        {text: 'Closing apps can free memory, up to the amount physically installed. When the selected file needs even more, Rust looks for a smaller reviewed file that fits and has no disqualifying result for this job.',snippet:excerpt(plan,'} else if let Some((bytes, identity)) = &limit',15)},
+        {text: 'Check smaller file asks for another price and memory reading. It keeps your job and a processor-only choice. A hand-picked split goes back to Auto because two models can have different numbers of layers. This branch never calls start.',snippet:excerpt(app,"case 'smaller': {",9)}
       ]}
     },
     {
