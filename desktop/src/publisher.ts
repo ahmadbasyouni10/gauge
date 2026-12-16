@@ -1,10 +1,10 @@
 import { api } from './bridge.js'
-import { days, type Index } from './explore-data.js'
+import type { Index } from './explore-data.js'
 import { esc } from './format.js'
 import { icon } from './icons.js'
 import type { FileKey } from './matching.js'
 import { sheet } from './panels.js'
-import { preference, savePreference } from './preferences.js'
+import { beginDaily, changeDaily, enabled, markAttempt } from './daily.js'
 import { checkedOn, findForm, memoryRequest, queryFor, queryLabel, results, type Feed, type Lookup, type MemoryRequest, type Publication } from './publisher-view.js'
 
 type Choose = (id:string, key:FileKey)=>void
@@ -18,18 +18,7 @@ interface Page {
   back?: ()=>void
   parent?: 'latest'|'review'
 }
-const feeds = {
-  trending: {daily:'hubDaily', attempt:'hubAttempt'},
-  recent: {daily:'hubRecentDaily', attempt:'hubRecentAttempt'},
-} as const
 const reading = 'Looking for a saved copy…'
-
-function dueToday(attempt:string|null, checkedAt?:number) {
-  const now = Date.now()
-  // A corrected clock must not block an opted-in refresh for months.
-  const valid = (at:number) => Number.isSafeInteger(at) && at<=now+600_000 ? at : 0
-  return now-Math.max(valid(Number(attempt)),valid(checkedAt??0))>=days
-}
 interface Request {
   id?: string
   cancelled: boolean
@@ -42,13 +31,14 @@ export class Publisher {
   private input = ''
   private feed: Feed = 'trending'
 
-  constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose) {
+  constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose,
+    private releaseIndex: ()=>Promise<void>|undefined) {
     dialog.addEventListener('click',event => this.click(event),{signal})
     const reveal = (item: Element|null) => {
       if (!dialog.open || !item?.matches('.publisher-item[open],.memory-method[open]')) return
       const edge = dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
       const tall = item.getBoundingClientRect().height > dialog.getBoundingClientRect().bottom - edge - 32
-      item.scrollIntoView({block:tall?'start':'nearest'})
+      item.scrollIntoView({block:tall || item.matches('.memory-method')?'start':'nearest'})
     }
     dialog.addEventListener('toggle',event=>{
       if (event.target instanceof HTMLDetailsElement) reveal(event.target)
@@ -78,12 +68,7 @@ export class Publisher {
       const input = event.target
       if (!(input instanceof HTMLInputElement) || !input.closest('.publisher-search')) return
       if (input.name==='daily') {
-        const saved = savePreference(feeds[this.feed].daily,input.checked?'yes':'no')
-        const status = this.dialog.querySelector<HTMLElement>('[data-preference]')!
-        status.hidden = saved
-        status.textContent = saved ? '' : input.checked ? 'Daily checks are on for this window only. Gauge couldn’t save this preference.'
-          : 'Checks are off here. Gauge couldn’t save this change. Check the setting next time you open Gauge.'
-        if (!saved) status.scrollIntoView({block:'nearest'})
+        changeDaily(this.feed,input,this.dialog)
         return
       }
       this.input = input.value
@@ -175,7 +160,7 @@ export class Publisher {
           ${review && !page.parent ? `<button class="link" data-publish="latest">Check latest files ${icon('next')}</button>` : ''}
         </div>`
     } else {
-      head = findForm(this.input,preference(feeds[this.feed].daily)==='yes',this.feed)
+      head = findForm(this.input,this.feed)
     }
     const title = query.kind==='release'?'GitHub release':query.kind==='revision'
       ? this.fileTitle(page.data,query.repo,query.revision) : 'Hugging Face'
@@ -244,6 +229,7 @@ export class Publisher {
 
   private async read(page: Page, online:boolean) {
     const revision = this.revision
+    const optedIn = page.query.kind===this.feed && enabled(this.feed)
     const current = () => this.active(page) && this.revision===revision
     page.local = api.discover(page.query).catch(e=>{
       page.localError = String(e)
@@ -257,10 +243,9 @@ export class Publisher {
     if (page.localError) this.note(page.localError)
     else if (this.dialog.querySelector('.publisher-status p')?.textContent===reading) this.note('')
     if (saved) this.show(page,saved)
-    const {daily,attempt} = feeds[this.feed]
-    const due = page.query.kind===this.feed && !this.input && preference(daily)==='yes' &&
-      dueToday(preference(attempt),saved?.checkedAt)
-    if (due && savePreference(attempt, String(Date.now()))) await this.fetch(page)
+    if (optedIn && !this.input && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {
+      await this.fetch(page)
+    }
   }
 
   private busy(on:boolean, memory = false) {
@@ -298,6 +283,12 @@ export class Publisher {
     if (!page.report && page.local) void this.restore(page)
     if (focused || memory) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
     try {
+      const pending = this.releaseIndex()
+      if (pending) await pending
+      if (!active() || req.cancelled) {
+        if (active()) this.note('Cancelled before the request started.')
+        return
+      }
       const id = await api.reserveRefresh()
       if (!active() || req.cancelled) {
         await api.cancelRefresh(id)
@@ -305,7 +296,7 @@ export class Publisher {
         return
       }
       req.id=id
-      if (page.query.kind===this.feed) savePreference(feeds[this.feed].attempt,String(Date.now()))
+      if (page.query.kind===this.feed) markAttempt(this.feed)
       const report = await api.discover(page.query,id,memory)
       if (!active()) return
       if (!report) throw new Error('No publisher response.')

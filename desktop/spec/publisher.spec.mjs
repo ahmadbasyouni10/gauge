@@ -78,8 +78,8 @@ async function visit(t, options={}) {
         result.checkedAt=1797398167959
         result.data.value={repo:'QwenLM/qwen-code',tag:'v0.30.3',published:'2026-12-15T19:20:46Z',number:483759281}
       }
+      if (refreshId && (kind==='recent' || (kind==='trending' && options.fresh))) result.checkedAt=Date.now()
       if (kind==='recent') {
-        if (refreshId) result.checkedAt=Date.now()
         result.data.value=result.data.value.slice(0,1)
         result.data.value[0].created='2025-12-21T10:15:00Z'
       }
@@ -783,12 +783,47 @@ test('daily refresh fails closed when attempts cannot be saved',async t=>{
   })
   await find.click()
   await dialog.getByRole('checkbox').waitFor()
+  await dialog.getByText(/Daily checks paused/).waitFor()
   assert(await dialog.getByRole('checkbox').isChecked())
   await dialog.getByRole('checkbox').uncheck()
   assert.equal(await page.evaluate(()=>localStorage.getItem('hubDaily')),null)
   assert.deepEqual(await online(),[])
   await dialog.getByRole('button',{name:'Show trending models'}).click()
   await dialog.locator('.publisher-list').waitFor()
+  assert.deepEqual(await online(),[{kind:'trending'}])
+})
+
+test('a checkbox that cannot be saved stays off and explains why after reopening',async t=>{
+  const {page,dialog,find,online,capture}=await visit(t)
+  await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new Error('storage full')}})
+  await find.press('Enter')
+  const check = dialog.getByRole('checkbox')
+  await check.press('Space')
+  assert(!(await check.isChecked()))
+  assert.match(await dialog.innerText(),/Daily checks are off in this window/)
+  await page.keyboard.press('Escape')
+  await find.press('Enter')
+  assert(!(await check.isChecked()))
+  assert.match(await dialog.innerText(),/Daily checks are off in this window/)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hubDaily')),null)
+  assert.deepEqual(await online(),[])
+  await capture('daily-hub-storage')
+})
+
+test('enabling a daily list during a slow local read takes effect at the next visit',async t=>{
+  const {page,dialog,find,online}=await visit(t,{slowRead:true,saved:true,old:true,fresh:true})
+  await find.press('Enter')
+  await page.waitForFunction(()=>!!window.finishRead)
+  await dialog.getByRole('checkbox').press('Space')
+  await page.evaluate(()=>window.finishRead())
+  await dialog.locator('.publisher-list').waitFor()
+  assert.deepEqual(await online(),[])
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>{window.finishRead=null})
+  await find.press('Enter')
+  await page.waitForFunction(()=>!!window.finishRead)
+  await page.evaluate(()=>window.finishRead())
+  await dialog.getByText(/^Checked ·/).waitFor()
   assert.deepEqual(await online(),[{kind:'trending'}])
 })
 

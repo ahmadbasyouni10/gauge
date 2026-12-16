@@ -1,8 +1,9 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
 import { advanceDay, catalogView, entries } from './explore-view.js'
-import { days, eligible, matches, olderWeek, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
-import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
+import { days, eligible, matches, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
+import { fileSheet, toolSheet } from './explore-detail.js'
+import { IndexCheck } from './index-check.js'
 import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
 import { fileKey, type FileKey } from './matching.js'
@@ -11,8 +12,6 @@ import { previewSheet, reportSheet } from './rigs.js'
 import type { ChatLevel, Choices, Run } from './types.js'
 
 type Pick = (choices: Choices, expected: FileKey) => void
-type Mode = 'read' | 'refresh'
-interface Refresh { id?: string, cancelled: boolean }
 
 export class Explorer {
   private data?: Index
@@ -23,8 +22,7 @@ export class Explorer {
   private day = 0
   private midnight?: number
   private serial = 0
-  private update?: Refresh
-  private message = ''
+  private readonly index: IndexCheck
   private readingStudy = false
   private readonly allFiles: boolean
   private publisher: Publisher
@@ -37,13 +35,17 @@ export class Explorer {
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
     const signal = this.lifetime.signal
+    this.index = new IndexCheck(root,sheet,signal,data=>{
+      this.data = data
+      this.render('[data-index="about"]')
+    })
     this.publisher = new Publisher(sheet,signal,(selected,expected)=>{
       const data = this.data
       if (!data) return
       const row = data.rows.find(row=>row.setup.model.id===selected)
       const level = row ? reviewLevel(data,row) : data.choices.level
       this.choose({...data.choices,selected,level,layers:null},expected)
-    })
+    },()=>this.index.release())
     document.addEventListener('click',e => this.click(e),{signal})
     document.addEventListener('visibilitychange',this.checkDay,{signal})
     window.addEventListener('pageshow',this.checkDay,{signal})
@@ -53,11 +55,11 @@ export class Explorer {
     sheet.addEventListener('close', () => {
       if (!sheet.open) {
         this.returnToFiles = undefined
-        this.abandon()
+        this.index.release()
         this.checkDay()
       }
     },{signal})
-    void this.load('read',defaults)
+    void this.load(defaults)
   }
 
   get coding() {
@@ -68,58 +70,29 @@ export class Explorer {
     this.history = history
     // Supersede even an unfinished task or context change with a local read.
     const choices = this.pending ?? this.data?.choices
-    if (choices) void this.load('read',choices)
+    if (choices) void this.load(choices)
   }
 
   dispose() {
     ++this.serial
     clearTimeout(this.midnight)
     this.lifetime.abort()
-    this.abandon()
+    this.index.release()
   }
 
-  private abandon() {
-    if (this.update) {
-      ++this.serial
-      void this.cancel()
-      this.update = undefined
-    }
-  }
-
-  private async load(mode: Mode, choices: Choices, focus?: string) {
-    if (this.update) {
-      if (mode==='refresh') return
-      this.abandon()
-    }
+  private async load(choices: Choices, focus?: string) {
+    this.index.release()
+    this.index.take()
     const ticket = ++this.serial
     const first = !this.data
-    const request: Refresh | undefined = mode==='refresh' ? {cancelled:false} : undefined
-    const active = () => ticket === this.serial
-    this.message = ''
-    if (request) {
-      this.update = request
-      const button = this.sheet.querySelector<HTMLButtonElement>('[data-index="update"]')!
-      button.dataset.index = 'cancel'
-      button.textContent = 'Cancel update'
-      this.feedback('Checking the published index on GitHub…')
-    } else {
-      this.pending = choices
-      this.root.innerHTML = '<p class="waiting" role="status">Checking which files fit…</p>'
-    }
+    this.pending = choices
+    this.root.innerHTML = '<p class="waiting" role="status">Checking which files fit…</p>'
     try {
-      if (request) {
-        const id = await api.reserveRefresh()
-        if (!active() || request.cancelled || !this.sheet.open) {
-          await api.cancelRefresh(id)
-          if (active() && this.sheet.open) indexSheet(this.data!, 'Update cancelled before contacting GitHub.')
-          return
-        }
-        request.id = id
-      }
-      const data = await api.browse(choices,request?.id ?? null)
-      if (!active()) return
-      if (data.choices.level !== choices.level) throw 'The index returned a different test. Try again.'
+      const data = await api.browse(choices)
+      if (ticket!==this.serial) return
+      if (data.choices.level!==choices.level) throw 'The index returned a different test. Try again.'
       this.data = data
+      this.pending = undefined
       if (!isChat(choices.level)) this.filters.job = choices.level
       else if (!data.coding || this.filters.job !== 'code') this.filters.job = 'chat'
       if (first && !this.allFiles && this.filters.section === 'models') {
@@ -129,50 +102,14 @@ export class Explorer {
           (!isChat(choices.level) && (skipped(r,choices.level) || trialFor(r,choices.level)?.verdict)))
         if (relevant) this.filters.view = 'personal'
       }
-      if (request) {
-        this.message = request.cancelled ? 'The index was saved before the stop reached it.' :
-          olderWeek(data.trends.through) ? 'Index checked. Only past activity is available.' :
-          data.cache.activityCurrent ? 'Index and activity checked. See the dates below.' :
-          'Index checked. No new activity readings were available.'
-        if (this.sheet.open && this.sheet.querySelector('.refresh-note')) indexSheet(data,this.message)
-      }
       this.render(focus)
-      this.pending = undefined
+      if (first) this.index.daily(data)
     } catch (error) {
-      if (!active()) return
-      if (!request) {
-        this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>
-          <p class="reason">${esc(error)}</p><button class="secondary" data-index="retry">Try again</button></section>`
-        if (!this.sheet.open && !document.activeElement?.closest('header')) {
-          this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
-        }
-        return
-      }
-      this.message = `${error} You can still browse your local copy.`
-      if (this.sheet.open && this.sheet.querySelector('.refresh-note')) indexSheet(this.data!,this.message)
-    } finally {
-      if (active()) this.update = undefined
-    }
-  }
-
-  private feedback(text: string) {
-    const el = this.sheet.querySelector<HTMLElement>('.refresh-note')
-    if (el) el.textContent = text
-  }
-
-  private async cancel() {
-    const request = this.update
-    if (!request || request.cancelled) return
-    request.cancelled = true
-    const button = this.sheet.querySelector<HTMLButtonElement>('[data-index="cancel"]')
-    if (button) {
-      button.disabled = true
-      this.feedback('Stopping the update…')
-    }
-    if (request.id) {
-      try { await api.cancelRefresh(request.id) }
-      catch {
-        if (this.update === request) this.feedback('Couldn’t confirm the stop. Waiting for the update to finish.')
+      if (ticket!==this.serial) return
+      this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>
+        <p class="reason">${esc(error)}</p><button class="secondary" data-index="retry">Try again</button></section>`
+      if (!this.sheet.open && !document.activeElement?.closest('header')) {
+        this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
       }
     }
   }
@@ -191,9 +128,12 @@ export class Explorer {
   }
 
   private render(focus?: string) {
+    this.data = this.index.take() ?? this.data
     if (!this.data) return
+    if (this.filters.job==='code' && !this.data.coding) this.filters.job = 'chat'
     if (this.filters.job === 'code' && !['personal','top'].includes(this.filters.view)) this.filters.job = 'chat'
     this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy)
+    this.index.paint()
     this.scheduleMidnight()
     if (this.sheet.open || document.activeElement?.closest('header')) return
     if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
@@ -218,7 +158,7 @@ export class Explorer {
     else return
     const focus = `select[data-filter="${el.dataset.filter}"]`
     if (spec.level===this.data.choices.level && spec.context===this.data.choices.context) this.render(focus)
-    else void this.load('read',spec,focus)
+    else void this.load(spec,focus)
   }
 
   private search(event: Event) {
@@ -235,7 +175,7 @@ export class Explorer {
     const button = (e.target as Element).closest<HTMLButtonElement>('button[data-index]')
     if (!button || !(this.root.contains(button) || this.sheet.contains(button))) return
     const {index,id} = button.dataset
-    if (index === 'retry' && this.pending) return void this.load('read',this.pending)
+    if (index === 'retry' && this.pending) return void this.load(this.pending)
     const data = this.data
     if (!data) return
     const f = this.filters
@@ -321,9 +261,9 @@ export class Explorer {
         if (url && hint) void api.openSource(url).catch(e=>{ hint.textContent = `${e} ${url}` })
         return
       }
-      case 'counts': case 'about': this.abandon(); indexSheet(data,this.message); return
-      case 'update': void this.load('refresh', data.choices,'[data-index="about"]'); return
-      case 'cancel': void this.cancel(); return
+      case 'counts': case 'about': this.index.open(data); return
+      case 'update': this.index.start(data); return
+      case 'cancel': void this.index.cancel(); return
       case 'comparison':
         if (this.sheet.open) this.sheet.close()
         this.compare()

@@ -232,6 +232,7 @@ export const supplemental = {
     'explore-vulkan-file': 'Unknown Vulkan driver',
   },
   'hugging-face': {
+    'daily-hub-storage': 'Failure to save a preference leaves daily checks off',
     'publisher-details-zone-320': 'Publisher dates include a time zone',
     'publisher-review-search': 'Check the wording before sending a public query',
     'publisher-projects': 'Public repositories with update dates',
@@ -262,6 +263,11 @@ export const supplemental = {
     'publisher-retired': 'An expired offer can return to the automatic choice',
   },
   'about-this-index': {
+    'daily-check-progress': 'Checking GitHub while a search stays on this computer',
+    'daily-check-ready': 'The new response waits until the next view change',
+    'daily-check-received': 'An opted-in daily check with separate publication dates',
+    'daily-check-cancel-320': 'Stop a daily check in a narrow window',
+    'daily-check-storage': 'Daily requests paused when a check time cannot be saved',
     'explore-saved-fixture': 'An update completed during a stop request',
     'explore-index-historical-fixture': 'A fresh check with older observations',
   },
