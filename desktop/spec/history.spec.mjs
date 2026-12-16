@@ -185,8 +185,15 @@ test('an earlier Deep miss and a later Quick pass at another split can’t predi
   const {page,action,close,capture} = await open(browser,{data})
   t.after(close)
   assert.equal(await action('record').getAttribute('data-id'),deep.id)
+  assert.match(await action('record').innerText(),/RTX 3060 · 16 layers/)
+  assert.match(await page.locator('main').innerText(),/missed a check with 16 layers on the GPU/)
   assert.doesNotMatch(await page.locator('main').innerText(),/47\.7|500 tokens/)
   await capture('prior-offload-depth-fixture')
+  await action('history').press('Enter')
+  const history = page.locator('.history button')
+  assert.match(await history.first().innerText(),/Cooking · Quick chat/)
+  assert.match(await history.last().innerText(),/Cooked · Deep chat/)
+  await page.keyboard.press('Escape')
   await page.evaluate(()=>{
     const s = window.data.setup
     s.last = {...s.last,layers:s.layers,reportedLayers:s.layers,decode:31.1,checkLevel:undefined,verdict:undefined,checks:[]}

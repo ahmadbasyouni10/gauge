@@ -95,8 +95,12 @@ export function question(name: string): string {
   return name === 'Call a tool' ? 'Write a tool request' : name
 }
 
+export function testTitle(level: Level): string {
+  return tests[level].title + (isChat(level) ? ' chat' : '')
+}
+
 export function testName(level: Level): string {
-  return tests[level].title + (isChat(level) ? ' chat test' : ' test')
+  return testTitle(level) + ' test'
 }
 
 export function estimate(s: Setup, level: Level, machine: Machine, proof?: Run | null): {short: string, basis: string} {

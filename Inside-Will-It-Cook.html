@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-doPQfnjVPi1ahW70SS061i1OTj4MKgEr+SHXjSVr1l4='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/u3M2E4hjx49KrKH6wt+QqK0y5avyl0dAqaUsf27bvY='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -609,7 +609,7 @@ const book = {
             "text": "The first estimate allows time for file checks, startup, writing and answer checks. Deep budgets one longer prompt. Record lookup budgets three. Downloads take extra time. To use a previous duration, check for a complete graded test at this level with matching settings, app groups and device information.",
             "snippet": {
               "file": "desktop/src/prediction.ts",
-              "line": 118,
+              "line": 122,
               "code": "  const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)\n  const assumed = s.gpu && s.layers > s.model.layers ? 15 : 3\n  const rate = measured && measured \u003c assumed ? measured : assumed\n  const setup = 15\n  const tokens = output + test.tokens\n  const documents = level === 'recall' ? 3 : level === 'deep' ? 1 : 0\n  const prompt = documents * Math.min(20_480, s.context)\n  const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125\n  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)"
             }
           }
@@ -640,7 +640,7 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 247,
+              "line": 251,
               "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
             }
           },
@@ -648,7 +648,7 @@ const book = {
             "text": "The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 274,
+              "line": 278,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${main[0]}\" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}\u003c/button>"
             }
           },
@@ -878,7 +878,7 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 247,
+              "line": 251,
               "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
             }
           },
@@ -886,7 +886,7 @@ const book = {
             "text": "The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 274,
+              "line": 278,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${main[0]}\" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}\u003c/button>"
             }
           },
@@ -1394,7 +1394,7 @@ const book = {
             "text": "The window turns the fraction back into a count for the selected level.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 339,
+              "line": 343,
               "code": "export function progress(h: Home, job: Status): string {\n  const fraction = job.fraction ?? 0\n  const count = tests[h.choices.level].count\n  if (job.stage === 'check') return `${Math.round(fraction * count)} of ${count} answers checked`"
             }
           }

@@ -122,12 +122,12 @@ function existingCopy(r: Run) {
     </span>${icon('next')}</button>`
 }
 
-function priorAnswers(r: Run) {
+function priorAnswers(r: Run, split: string) {
   if (!r.checkLevel) return ''
   const on = testDevice(r)
   return `<button class="evidence brief" data-action="record" data-id="${esc(r.id)}">
     <span>
-      <b>Same file, different setup${on ? ' · '+esc(on) : ''}</b>
+      <b>Same file, different setup${on ? ' · '+esc(on) : ''}${split ? ' · '+split : ''}</b>
       <span>${testName(r.checkLevel)}<span class="separator"> · </span><time>${time(r.at)}</time></span>
       <span>${esc(summary(r))}</span>
     </span>${icon('next')}</button>`
@@ -228,10 +228,14 @@ export function recommendation(h: Home, repeat?:string): string {
   const measuredChat = chat && tested && proof?.checkLevel && proof.verdict &&
     `It passed all ${proof.verdict.expected} ${tests[proof.checkLevel].title} chat checks.` +
     (s.timing && s.last && proof.id !== s.last.id ? ` A separate writing test measured ${rate(s.last.decode)} tokens/s.` : '')
-  const priorGpu = different?.gpu && !s.layers && !s.graphicsIssue && !s.bundledCpu && !h.machine.unified
+  const priorGpu = different?.gpu && different.backend !== 'cpu' && !s.layers && !s.graphicsIssue && !s.bundledCpu && !h.machine.unified
+  const split = different?.gpu && different.gpu === s.gpu && different.backend === s.backend &&
+    different.reportedLayers && different.reportedLayers !== s.layers
+    ? different.reportedLayers + (different.reportedLayers === 1 ? ' layer' : ' layers') : ''
+  const detail = split ? split + ' on the GPU' : 'a different setup'
   const fit = missedElsewhere && priorGpu
     ? `It should fit on your processor using about ${size(s.ramNeeded)} of memory. It missed a check with the ${device(different.gpu)}.`
-    : reason(h) + (missedElsewhere ? ' This file missed a check with a different setup.' : '')
+    : reason(h) + (missedElsewhere ? ` This file missed a check with ${detail}.` : '')
   const explanation = error || (repair
     ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
     : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
@@ -286,7 +290,7 @@ export function recommendation(h: Home, repeat?:string): string {
   <section class="support">
     <div>
       ${purpose(h)}
-      ${different ? priorAnswers(different) : ''}
+      ${different ? priorAnswers(different,split) : ''}
       ${!showSample || (local && !s.last) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
         failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}
       ${local ? existingCopy(local) : ''}

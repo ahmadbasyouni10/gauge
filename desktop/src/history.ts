@@ -2,14 +2,14 @@ import { api } from './bridge.js'
 import { esc, number, rate, testDevice, time } from './format.js'
 import { icon } from './icons.js'
 import { sheet } from './panels.js'
-import { tests } from './prediction.js'
+import { testTitle } from './prediction.js'
 import { grades } from './results.js'
 import type { HistoryPage, Home, Run } from './types.js'
 
 const title = 'Test history'
 
 function scope(r: Run) {
-  if (r.verdict && r.checkLevel) return grades[r.verdict.grade] + ' · ' + tests[r.checkLevel].title
+  if (r.verdict && r.checkLevel) return grades[r.verdict.grade] + ' · ' + testTitle(r.checkLevel)
   return r.depth ? `Speed only · ${number(r.depth)} prior tokens` : 'Speed only'
 }
 
