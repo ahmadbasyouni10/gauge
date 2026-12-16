@@ -48,6 +48,23 @@ function history(r) {
   return h
 }
 
+test('the saved Ubuntu split replays as measured on a computer with different live readings', async t => {
+  const r = read('../../docs/research/cache-trial.json')
+  const {page,action,capture,close} = await open(browser,{data:history(r)})
+  t.after(close)
+  await action('record').click()
+  assert.match(await page.locator('.sheet-body').innerText(),/Follow instructions/)
+  await action('replay').click()
+  await page.locator('#playhead').press('End')
+  await page.locator('.method summary').click()
+  const table = page.getByRole('table',{name:'Buffers reported by the loader'})
+  assert.deepEqual(await table.getByRole('cell').allTextContents(),
+    ['2,703.38','2,703.53','64.00','64.00','27.22','23.03'])
+  assert.match(await page.locator('.method').innerText(),/b13171-linux-cuda/)
+  assert.ok(await page.evaluate(()=>!window.commands.some(c=>c.name==='start'||c.name==='sample')))
+  await capture('cache-recording')
+})
+
 test('phase jumps and pauses announce the playhead without speaking each frame', async t => {
   const r = recordings.trials[1]
   const {page,action,close} = await open(browser,{data:history(r)})

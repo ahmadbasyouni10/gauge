@@ -25,7 +25,7 @@ export function estimateTable(h: Home) {
   const review = h.setup.cacheProfileDate
   const basis = review ? `Cache layout checked ${time(review,true)}.` : 'Assumes each model layer stores the same share.'
   return table(`Estimated conversation memory · ${number(h.setup.context)} tokens`,rows,shared,separate) +
-    `<p>${separate?'The first step moves only the output. Conversation memory moves with the layers that store it. ':''}The KV cache keeps keys and values from earlier tokens.${memory.hostState?' Other layers update a fixed-size summary called recurrent state.':''} ${basis}</p>`
+    `<p>${separate?'The first step toward the GPU moves only the output. Conversation memory moves with the layers that store it. ':''}The KV cache keeps keys and values from earlier tokens.${memory.hostState?' Other layers update a fixed-size summary called recurrent state.':''} ${basis}</p>`
 }
 
 // Only the cells change during a drag. Keep the table and its reading order.

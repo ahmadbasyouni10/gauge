@@ -2,7 +2,7 @@
 
 On a dedicated GPU, the first step moves the output. The attention cache stays in system memory. For Qwen3.5 9B the second step moves one eighth of that cache.
 
-Checked 16 December 2026 UTC against [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa) and the [15 December catalog](../../native/data/models.json) at `0851811`. These are estimates from published code and configurations. This check used no weights or inference.
+Checked 16 December 2026 UTC against [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa) and the [15 December catalog](../../native/data/models.json) at `0851811`. The first step used published code and configurations. A [separate measurement](#check-the-estimate-on-a-real-card) compared the resulting estimates with four installed files.
 
 ## Follow the block
 
@@ -39,3 +39,31 @@ Global blocks 5, 11, 17 and 23 each use 4,096 bytes per token. The 20 sliding bl
 Use Qwen3.5 9B with `N = 32`, `g = 16` and 4,096 tokens. Blocks 17–31 include four KV blocks and 11 linear blocks. Each side holds `4 × 4,096 × 4,096` bytes of KV, or 64 MiB. Add 23.03 MiB of recurrent state on the GPU and 27.22 MiB on the CPU.
 
 For a loader comparison, sum [KV](https://github.com/ggml-org/llama.cpp/blob/b13171/src/llama-kv-cache.cpp#L276-L290) and [RS](https://github.com/ggml-org/llama.cpp/blob/b13171/src/llama-memory-recurrent.cpp#L151-L155) buffer lines separately per device in one context. A device may report multiple KV buffers. The figures exclude weights, workspace and other programs. Conversion settings can change block counts, including [optional prediction layers](https://github.com/ggml-org/llama.cpp/blob/b13171/conversion/qwen.py#L334-L340). Check the GGUF before applying these counts to another conversion. Peak use remains unknown.
+
+## Check the estimate on a real card
+
+At 03:55–04:03 UTC on 16 December, I used four verified GGUFs on an RTX 3060 in Ubuntu under WSL2. One server ran at a time, offline, on loopback with an ephemeral key. I checked the runtime tree and model digests, asked for each split explicitly and stopped the server after initialization. I sent no prompt. The [loader readings](cache-loads.json) include the hashes and times. The [integration check](../../native/tests/placement_boundaries.rs) compares each reported side with the current planner to within half the loader’s last decimal place.
+
+| File | GPU steps | Context | KV in RAM, MiB | KV on GPU, MiB | Recurrent state in RAM / GPU, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen3.5 9B Q4_K_M | 1 | 32,768 | 1,024 | — | 50.25 / — |
+| Same file | 2 | 32,768 | 896 | 128 | 50.25 / — |
+| Same file | 16 | 32,768 | 512 | 512 | 27.22 / 23.03 |
+| Same file | 33 | 32,768 | — | 1,024 | — / 50.25 |
+| Gemma 4 E4B | 19 | 4,096 | 104 | — | — / — |
+| Same file | 20 | 4,096 | 88 | 16 | — / — |
+| Same file | 21 | 32,768 | 422 | 130 | — / — |
+| Qwen3.5 2B | 12 | 4,096 | 24 | 24 | 10.70 / 8.56 |
+| Qwen2.5 Coder 7B | 16 | 4,096 | 104 | 120 | — / — |
+
+A dash means there was no row for that side. For Qwen3.5 2B the state rows add up to 19.26 MiB while the loader’s total says 19.27. It rounded three numbers independently. Gemma’s 104 MiB included 40 MiB for 20 windows. Its last 18 blocks borrowed storage. For these settings, switching from 19 to 20 moved one full-length cache. At 21, one window also moved. On a path that pads the values, allow another 20 MiB across the 20 windows.
+
+The local measurements cover these 16 loads with one build on one GPU. The Qwen4 calculation remains a source estimate. Different attention implementations, extra slots, padding or a different converter can change the numbers. The replay stores rounded loader values separately from whole-system readings. A saved result never inherits a buffer size from this study.
+
+## Go from the quote to a recording
+
+At 04:13 UTC a [separate Quick chat test](cache-trial.json) ran offline in an isolated Ubuntu profile with the same RTX 3060. This check used the development CLI at `238bb00` and the downloaded b13171 server. The file was on the mounted Windows volume. Verification alone reads several GiB. The full run took 153.93 seconds in this debug build. The machine recording starts after verification. It spans 39.74 seconds, including 29.84 seconds before the prompt. Avoid using this timing to predict a packaged install.
+
+With the verified Qwen3.5 9B Q4_K_M file and matching engine already installed, run `gauge recommend --model q35-9 --layers 16 --context 4096`. Inspect `setup.contextMemory` in bytes. If the three transfer and staging fields are zero, `gauge test --model q35-9 --layers 16 --context 4096` can run offline. Use the returned ID with `gauge replay ID`. New transfers require the exact quote. A different GPU or a busy computer can change what fits.
+
+The saved recording matched the CLI’s test output. It had 64 MiB of KV on each device and 27.22 MiB of recurrent state on the host versus 23.03 MiB on the card. The loader confirmed 16 of 33 layers. It reported 2,703.38 MiB of model buffers on the host and 2,703.53 on the GPU. The 128-token writing trial reached 13.55 tokens/s. The model answered the follow-up and returned the correct JSON, but chose the third word instead of the fourth. It earned **Cooked**. The worker exited and its lock was available again.
