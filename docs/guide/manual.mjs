@@ -152,7 +152,7 @@ export function manual(excerpt) {
     },
     {
       id: 'archive', label: 'History', title: 'Save the evidence locally',
-      what: 'SQLite keeps the setup, timing and individual checks. The recording lives in a separate table. Rust recomputes the verdict when it reads the row.',
+      what: 'The Rust worker grades a test before saving it. SQLite keeps the setup, timing and individual checks, with the recording in a second table. Reading a saved test calculates the verdict again.',
       why: 'Recomputing from the checks keeps an old label from overriding missing evidence. A repeated import cannot insert the same ID twice.',
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
       snippet: excerpt(history, 'let mut summary = run.clone()', 'let encoded ='),
@@ -560,9 +560,11 @@ export function manual(excerpt) {
       id: 'screen', title: 'Refresh the active view',
       what: 'The desktop requests a snapshot while Home is visible. Only the current recommendation gets the update.',
       why: 'Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.',
-      snippet: excerpt(app, 'async function sampleHome(', 'if (focus) restoreOfferFocus(focus,fallback)'),
+      snippet: excerpt(app, 'async function sampleHome(', 'panel = instrumentPanel(origin)'),
       note: 'Home and Inspect memory make separate requests. If a game starts, the memory budget fails or Gauge loses the reading, Home withdraws the old offer. A recovery doesn’t authorize a new one.',
       deeper:{label:'What changes between readings?',sections:[
+        {text:'At high zoom a shorter decision can put the new reason above the screen. When the person was on the action, keep the explanation and the retry together.',snippet:excerpt(app,'if (sheet.open) withdrawOffer(home,message)','if (top < 0) window.scrollBy')},
+        {text:'A saved writing speed may arrive a few seconds later. Gauge updates the measurement for that exact file, leaving the sensor and the reviewed price alone.',snippet:excerpt(app,'function importedSample(', 'sample.innerHTML = evidence(h,false)')},
         {text:'Home estimates how much a setup needs. The meter shows current use. On Windows the loader can briefly need extra space, so the warning can change while the test button stays focused.',snippet:excerpt(app,'const warning = loadWarning(snapshot,machine)','panel.pause(!!paused)')},
         {text:'Find exactly one matching card. Then compare the same visible device details as the first reading. Free space can change between samples.',snippet:excerpt('desktop/src/format.ts','export function findGpu(', 'origin.unified === machine.unified')},
         {text:'The app sends the public device fields with the offer. It does not collect a hardware serial number. Two cards identical in every reported field remain indistinguishable.',snippet:excerpt(bridge,'function quotedAdapter(', 'return { index, vendor, driver, total }')},
@@ -613,12 +615,12 @@ export function manual(excerpt) {
   const edits = [
     {
       label: 'CLI help', title: 'Say what a recommendation costs',
-      what: 'Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.',
+      what: 'Explain that a recommendation does not download weights. This change needs no GPU or model.',
       snippet: excerpt('native/src/main.rs', 'Recommend(Selection),', 2, -1),
       edit: 'Replace the documentation line above Recommend with this line.',
       patch: '    /// Suggest a setup from memory and local tests without downloading model files.',
       check: 'cargo run --manifest-path native/Cargo.toml -- --help',
-      expect: 'Look for the new sentence beside recommend. Leave the options and JSON output unchanged. Cargo may download build dependencies on the first run.'
+      expect: 'Look for the new sentence beside recommend. Leave the options and JSON output unchanged.'
     },
     {
       label: 'Missing sensor', title: 'Keep a real zero',
@@ -651,7 +653,7 @@ export function manual(excerpt) {
       label: 'Memory estimate', title: 'Explain a missing memory reading',
       what: 'Make the blocked state actionable without promising that a retry will fix a driver problem.',
       snippet: excerpt('desktop/src/format.ts', "case 'memoryUnknown':", 1),
-      edit: 'Replace this message. Keep the condition. Run these commands from the repository root in PowerShell with Node 24, pnpm and Microsoft Edge. Run pnpm --dir desktop install --frozen-lockfile first on a new checkout.',
+      edit: 'Replace the message. Keep the condition. Run the following commands from the repository root.',
       patch: "    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
       check: "pnpm --dir desktop run check\npnpm --dir desktop run build\n$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop/spec/home.spec.mjs",
       expect: 'The first command checks types. The build copies your change into the app. The browser check opens Home at 320 px with a missing reading. It checks the system monitor advice, the visible “Check again” button and the absence of a launch. To pin the new wording too, add /available RAM/ to the copy checks in that test. The inspector uses different text.'

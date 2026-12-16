@@ -1,7 +1,9 @@
 import { api } from './bridge.js'
-import { esc, number, rate, testDevice, time } from './format.js'
+import { esc, number, rate, testDevice } from './format.js'
+import { testTimes } from './local-identities.js'
 import { icon } from './icons.js'
 import { sheet } from './panels.js'
+import { importedSpeed } from './explore-data.js'
 import { testTitle } from './prediction.js'
 import { grades } from './results.js'
 import type { HistoryPage, Home, Run } from './types.js'
@@ -10,15 +12,16 @@ const title = 'Test history'
 
 function scope(r: Run) {
   if (r.verdict && r.checkLevel) return grades[r.verdict.grade] + ' · ' + testTitle(r.checkLevel)
-  return r.depth ? `Speed only · ${number(r.depth)} prior tokens` : 'Speed only'
+  const label = importedSpeed(r) ? 'Imported speed test' : 'Speed only'
+  return r.depth ? `${label} · ${number(r.depth)} prior tokens` : label
 }
 
-function row(r: Run) {
+function row(r: Run, stamp: string) {
   const hardware = testDevice(r)
   return `<button data-action="record" data-id="${esc(r.id)}">
     <span><b>${esc(r.title)}</b><small>${esc(r.quant)} · ${scope(r)}</small></span>
     <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}
-    <small><time>${time(r.at)}</time>${hardware ? ' · ' + esc(hardware) : ''}</small></button>`
+    <small><time>${esc(stamp)}</time>${hardware ? ' · ' + esc(hardware) : ''}</small></button>`
 }
 
 function contents({runs, next, skipped}: HistoryPage, first: boolean) {
@@ -31,10 +34,11 @@ function contents({runs, next, skipped}: HistoryPage, first: boolean) {
   const newer = `<button class="link" data-action="newer">${icon('back')}Newer tests</button>`
   const older = `<button class="link" data-action="older">Older tests ${icon('next')}</button>`
   const issue = skipped === 1 ? '1 saved test couldn’t be read.' : `${number(skipped)} saved tests couldn’t be read.`
+  const times = testTimes(runs)
   return `<div class="history-pages">${first ? importTests : newer}${next ? older : ''}</div>
     ${first ? status : ''}
     ${skipped ? `<p class="history-note">${issue} The records on disk are unchanged.</p>` : ''}
-    ${runs.length ? `<div class="history">${runs.map(row).join('')}</div>` : skipped ? '' : '<p>No earlier tests remain.</p>'}`
+    ${runs.length ? `<div class="history">${runs.map((r,i)=>row(r,times[i]!.stamp)).join('')}</div>` : skipped ? '' : '<p>No earlier tests remain.</p>'}`
 }
 
 type Position = {page: HistoryPage, path: (string|null)[], top: number}

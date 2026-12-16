@@ -76,6 +76,8 @@ export class Explorer {
         if (restore && (document.activeElement===document.body || sheet.contains(document.activeElement))) {
           this.target(restore)?.focus()
         }
+        // A resized window can move the native dialog opener out of view.
+        this.root.querySelector('[data-index]:focus')?.scrollIntoView({block:'nearest'})
         this.checkDay()
       }
     },{signal})
@@ -179,9 +181,11 @@ export class Explorer {
     if (!result?.added) {
       const picker = this.root.querySelector('[data-index="folder"]')
       if (picker) {
+        const follow = document.activeElement===picker && inView(picker)
         picker.removeAttribute('aria-disabled')
         this.root.querySelector<HTMLElement>('#disk-result')!.textContent =
-          result===null ? previous : result ? 'No complete GGUF match in that folder.' : 'Couldn’t check that folder.'
+          result===null ? previous : result ? 'No complete GGUF match in that folder.' : 'Gauge couldn’t check for GGUF files. Choose a local folder.'
+        if (follow) picker.scrollIntoView({block:'nearest'})
       }
       return
     }
@@ -378,9 +382,14 @@ export class Explorer {
       case 'model': case 'from-publisher': case 'choose': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row && index!=='choose') {
-          if (index==='model') this.restoreFocus = `.catalog-results [data-index="model"][data-id="${CSS.escape(row.setup.model.id)}"]`
-          const open = index==='from-publisher' && this.publisher.keepListing(button.dataset.row)
-          this.back = open ? {origin:'files',open} : undefined
+          // Switching versions inside the sheet keeps both its Back link and its opener.
+          if (index==='from-publisher') {
+            const open = this.publisher.keepListing(button.dataset.row)
+            this.back = open ? {origin:'files',open} : undefined
+          } else if (this.root.contains(button)) {
+            this.back = undefined
+            this.restoreFocus = `.catalog-results [data-index="model"][data-id="${CSS.escape(row.setup.model.id)}"]`
+          }
           fileSheet(data,row,this.back?.origin)
         }
         if (row && index==='choose' && !data.machine.busy) {

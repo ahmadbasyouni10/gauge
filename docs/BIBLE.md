@@ -255,3 +255,7 @@ State when a chat draft will be erased where someone types. Keep the model’s n
 ## When time changes the answer
 
 A failed test with a later or identical timestamp can keep a passing result out of Auto. Let the user compare both times on the result, down to the recorded millisecond in UTC. Use the existing 14 px note and tabular figures. Only those conflicting results need this precision. Match the exact wording and outcome in the interactive retest example.
+
+## Reading a report while the computer changes
+
+A report can add evidence about the same file. It cannot replace a price, interrupt the sensor reading, grant a pass, change a selection or steal focus from someone reading another test. Keep the reason for a withdrawn action and its retry together when the user was on that action. Use the existing text, rail, hairline and ink roles in system high contrast. Look for missing marks in actual pixels. In a list of otherwise identical tests, add precision to the conflicting dates. Keep local test identifiers out of public images and shared reports.

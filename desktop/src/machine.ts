@@ -57,10 +57,10 @@ function slider(h: Home) {
   </div>`
   if (!max || h.machine.unified) return `<div class="no-split">
     <h2>${h.machine.unified ? 'One shared pool' : 'Using the processor'}</h2>
-    <p>${h.machine.unified ? 'The processor and graphics chip use the same memory. Moving layers won’t free a second pool.'
+    <p>${h.machine.unified ? 'The processor and graphics chip share this memory. Moving work between them won’t add space.'
       : h.setup.graphicsIssue ? 'The graphics card reports its memory, but the engine can’t use it. See Setup details on Home.'
       : h.machine.gpus.length ? 'Gauge couldn’t confirm a usable graphics card and its free memory.'
-      : 'No separate graphics memory is available to split this model across.'}</p>
+      : 'The whole model runs in system memory.'}</p>
   </div>`
   return `<div class="split">
     <div><h2><label for="layers">Where the model runs</label></h2>
@@ -158,7 +158,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
         ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
       </div><div>
         <h3>Reading the bands</h3>
-        <p>${profile ? 'Simulated' : time(m.at)} · Dark shows current use. Bright shows what fits. Combined includes any spill. Each figure rounds separately.</p>
+        <p>${profile ? 'Simulated' : time(m.at)} · Dark shows current use. Bright shows what fits. “Model needs” includes any spill. Each figure rounds separately.</p>
         <p>The dashed line marks usable space after the reserve and any unreported bytes. Stripes show how much of the reserve fits.</p>
         <p id="reserve-detail" hidden></p>
         ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} layers plus the output. The dot above marks Auto. Below, stripes mark unavailable splits and dots mean a missing reading.</p>` : ''}
@@ -331,7 +331,7 @@ export class Inspector {
     const advice = warning ? warning.note
       : speed ? `${speed.measured ? 'Measured' : 'Estimated'}${lostPlacement(h) ? ' on processor' : ''} · ${time(speed.when, true)}`
       : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
-      : this.range ? 'Test this split to measure it.' : 'Test this setup to measure it.'
+      : this.range ? 'Time this split from Home.' : 'Time a reply from Home.'
     if (note.textContent !== advice) note.textContent = advice
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked

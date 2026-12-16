@@ -43,8 +43,14 @@ export class Publisher {
     dialog.addEventListener('click',event => this.click(event),{signal})
     const reveal = (item: Element|null) => {
       if (!dialog.open || !item?.matches('.publisher-item[open],.memory-method[open]')) return
+      // The queued toggle can arrive after Back restored a button or focus moved on.
+      const focus = document.activeElement
+      if (focus && dialog.contains(focus) && !item.contains(focus)) return
       const edge = dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
       const tall = item.getBoundingClientRect().height > dialog.getBoundingClientRect().bottom - edge - 32
+      if (tall && focus && item.contains(focus) && focus!==item.querySelector('summary')) {
+        return focus.scrollIntoView({block:'nearest'})
+      }
       item.scrollIntoView({block:tall || item.matches('.memory-method')?'start':'nearest'})
     }
     dialog.addEventListener('toggle',event=>{
@@ -223,8 +229,9 @@ export class Publisher {
       }
     }
     const listed = !!query && sameList(page.query,query) && !!page.report
-    this.dialog.querySelector('button[type="submit"]')!.textContent = listed && page.updates
-      ? 'Show updated list' : queryLabel(this.input,this.feed,listed)
+    const submit = this.dialog.querySelector('button[type="submit"]')!
+    submit.textContent = listed && page.updates ? 'Show updated list' : queryLabel(this.input,this.feed,listed)
+    submit.className = listed && !page.updates && query.kind===this.feed ? 'secondary' : 'primary'
     if (!page.updates || !page.report) return
     const description = listed ? 'Showing the previous Hugging Face list.' : page.query.kind==='search'
       ? 'Return to the previous search to see its update.' : 'Clear the search to return to this update.'
@@ -301,6 +308,13 @@ export class Publisher {
     const pending = out.querySelector('.publisher-status')
     if (pending) out.before(pending)
     out.innerHTML = report ? results(report,page.data,page.query,live,page.parent==='review') : ''
+    // Keep the original publisher visible beside offers to review another copy.
+    if (report?.data.kind==='files' && out.querySelector('.publisher-item [data-index="from-publisher"]')) {
+      const owner = document.createElement('small')
+      owner.className = 'publisher-owner'
+      owner.textContent = report.data.value.repo.split('/')[0]!
+      this.dialog.querySelector('#heading')!.append(owner)
+    }
     if (report?.data.kind==='projects') {
       page.listIndex = page.data
       this.findAction(page)
@@ -376,6 +390,7 @@ export class Publisher {
     this.busy(true,!!memory)
     this.note(memory ? 'Checking model settings…' : page.query.kind==='release' ? 'Checking GitHub…' : 'Checking Hugging Face…',!!focused)
     if (focused || memory) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
+    let failed = false
     try {
       // A stop can reach GitHub's reader after it has saved a new review.
       // Keep its reply and wait before asking even for a saved file listing.
@@ -419,6 +434,7 @@ export class Publisher {
       if (req.cancelled || !compared) this.note(req.cancelled ? 'The response arrived before cancellation.' : '')
       this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = page.updates ? 'Choose Show updated list to see the changes.' : detail
     } catch (e) {
+      failed = true
       if (active()) this.note((e instanceof Error ? e.message : String(e))+(memory ? page.report?.memory ? ' Keeping the previous estimate.' : '' :
         page.report && page.report.data.kind!=='release'?' Showing the last successful check.':''))
     } finally {
@@ -429,10 +445,13 @@ export class Publisher {
         if (focus) {
           const note = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
           const edge = this.dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
+          // Fit the final error after Cancel disappears. A normal refresh
+          // must leave the same switch under the pointer.
+          if (failed && !memory && note.textContent) note.parentElement?.scrollIntoView({block:'nearest'})
           if (memory) {
             const target = note.textContent ? note : this.dialog.querySelector<HTMLElement>('.memory-heading')
             target?.focus()
-          } else if (note.textContent && restore && restore.getBoundingClientRect().top < edge) {
+          } else if (note.textContent && restore && restore.getBoundingClientRect().top < edge+4) {
             note.focus({preventScroll:true})
           } else {
             restore?.focus()

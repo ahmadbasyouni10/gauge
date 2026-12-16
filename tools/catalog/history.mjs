@@ -64,7 +64,7 @@ function observation([key, value]) {
 
 export function validateState(data) {
   const fields = ['schema', 'last', 'changes', 'seen', 'pending']
-  for (const key of ['pendingRevisions', 'releaseDates']) {
+  for (const key of ['pendingRevisions', 'releaseDates', 'delivery']) {
     if (record(data) && Object.hasOwn(data, key)) fields.push(key)
   }
   check(exact(data, fields) && data.schema === 1 &&
@@ -74,6 +74,11 @@ export function validateState(data) {
     Array.isArray(data.seen) && data.seen.length <= candidateHistory && data.seen.every(repo) &&
     Array.isArray(data.pending) && data.pending.length <= candidateHistory && data.pending.every(repo) &&
     Buffer.byteLength(wire(data)) <= stateLimit, 'Invalid source history')
+  if (Object.hasOwn(data, 'delivery')) {
+    const d = data.delivery
+    check(exact(d, ['issue', 'digest']) && Number.isSafeInteger(d.issue) && d.issue > 0 &&
+      typeof d.digest === 'string' && /^[0-9a-f]{64}$/.test(d.digest), 'Invalid review delivery')
+  }
   // Older runs retained only the tag and ID. Never infer a date from either.
   if (Object.hasOwn(data, 'releaseDates')) {
     check(record(data.releaseDates) && Object.entries(data.releaseDates).every(([key, at]) =>
@@ -91,7 +96,32 @@ export function validateState(data) {
 }
 
 export const marker = '<!-- gauge-catalog-watch-v1 -->'
+export const pendingTitle = 'New GGUF repositories for review'
+const overflowTitle = 'GGUF review queue full. These candidates could not be saved'
 const code = (s) => '`' + s + '`'
+
+export function candidateLine(id, revision, head) {
+  if (!revision) return code(id) + ' · Revision not recorded'
+  const hint = head ? ' · Hub also lists ' + code(head) + ' (files not checked)' : ''
+  return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')' + hint
+}
+
+// Always retain the complete named queue and overflow. Only source details
+// repeated in the run log may be shortened to leave room for the receipt.
+export function fitBody(body, limit) {
+  if (body.length <= limit) return body
+  const more = '\n\nSee the full list in the workflow log.'
+  const start = [pendingTitle, overflowTitle].reduce((at, title) => {
+    const pos = body.indexOf('\n\n## ' + title + '\n\n')
+    return pos === -1 ? at : Math.min(pos, at)
+  }, body.length)
+  const rest = body.slice(start)
+  const details = body.slice(0, start)
+  const end = details.lastIndexOf('\n', limit - rest.length - more.length)
+  check(end > marker.length && end + more.length + rest.length <= limit,
+    'Catalog review exceeds the issue size limit')
+  return details.slice(0, end).trimEnd() + more + rest
+}
 
 export function review(previous, report, open) {
   if (previous) validateState(previous)
@@ -114,6 +144,12 @@ export function review(previous, report, open) {
     }
   }
   const seen = keyed(previous?.seen)
+  // An item can wait for review longer than the rolling discovery history.
+  // Keep newly acknowledged names ahead of older, already reviewed ones.
+  if (!open) for (const id of previous?.pending ?? []) {
+    seen.delete(id.toLowerCase())
+    seen.set(id.toLowerCase(), id)
+  }
   const pending = keyed(open ? previous?.pending : [])
   const indexed = keyed(report.indexed)
   // A search result can annotate a saved pin for this run only.
@@ -152,12 +188,7 @@ export function review(previous, report, open) {
   if (pins.length) state.pendingRevisions = Object.fromEntries(pins.map(id => [id, revisions[id]]))
   validateState(state)
 
-  function candidate(id) {
-    if (!Object.hasOwn(revisions, id)) return code(id) + ' · Revision not recorded'
-    const revision = revisions[id]
-    const hint = pendingHeads[id] ? ' · Hub also lists ' + code(pendingHeads[id]) + ' (files not checked)' : ''
-    return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')' + hint
-  }
+  const candidate = id => candidateLine(id, revisions[id], pendingHeads[id])
   function section(title, items, format = code) {
     if (!items.length) return ''
     return '\n\n## ' + title + '\n\n' + items.map(item => '- ' + format(item)).join('\n')
@@ -165,17 +196,13 @@ export function review(previous, report, open) {
   const details = section('Sources that need a check', report.issues) + section('Changes since review', changed)
   // Today's log lists every failure and change, but only today's candidates.
   // Leave room for the whole pending queue before shortening the logged details.
-  const queue = section('New GGUF repositories for review', state.pending, candidate) +
-    section('GGUF review queue full. These candidates could not be saved', overflow, candidate)
+  const queue = section(pendingTitle, state.pending, candidate) +
+    section(overflowTitle, overflow, candidate)
   const active = Boolean(details || queue)
   const intro = active
     ? ['The daily check leaves the reviewed index and runtime pins untouched.',
       'Please review the changes below and close this issue to acknowledge them. Use comments for notes.']
     : ['The current checks passed. No outstanding changes remain.']
-  let body = [marker, ...intro].join('\n') + details
-  if (body.length + queue.length > 60_000) {
-    const more = '\n\nSee the full list in the workflow log.'
-    body = body.slice(0, body.lastIndexOf('\n', 60_000 - queue.length - more.length)) + more
-  }
-  return { state, active, body: body + queue, changed }
+  const body = fitBody([marker, ...intro].join('\n') + details + queue, 60_000)
+  return { state, active, body, changed }
 }

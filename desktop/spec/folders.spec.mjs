@@ -21,6 +21,124 @@ async function chooseFolder(page, button, status) {
   return picker
 }
 
+async function folderInView(button, status) {
+  assert(await button.evaluate(el=>document.activeElement===el && !el.disabled))
+  for (const target of [button,status]) {
+    const box = await target.evaluate(el=>{
+      const {top,bottom} = el.getBoundingClientRect()
+      const head = el.closest('dialog')?.querySelector('.sheet-head')?.getBoundingClientRect().bottom ?? 0
+      return {top,bottom,head,height:innerHeight}
+    })
+    assert(box.top>=box.head+4 && box.bottom<=box.height-4,JSON.stringify(box))
+  }
+}
+
+for (const [width,height] of [[240,270],[320,460],[1220,820]]) {
+  test(`folder replies stay beside their keyboard action at ${width}px`,async t=>{
+    const {page,action,close,capture} = await open(browser)
+    t.after(close)
+    await page.setViewportSize({width,height})
+    for (const setup of [true,false]) {
+      if (setup) await action('setup').press('Enter')
+      else {
+        await action('test').press('Enter')
+        await action('cancel').waitFor()
+        await page.evaluate(()=>{window.stage={stage:'failed',interruption:'modelCopy'}})
+        await action('replace-copy').waitFor()
+      }
+      const button = action(setup?'models':'replace-copy')
+      const status = page.locator(setup?'dialog .folder-status':'main .folder-status')
+      const help = page.getByText(/Gauge will check it before use\./)
+      // Tabbing puts the picker against the bottom of some windows.
+      for(let i=0;i<8 && !await button.evaluate(el=>el===document.activeElement);i++) await page.keyboard.press('Tab')
+      assert(await button.evaluate(el=>el===document.activeElement))
+      const initial = await button.boundingBox()
+      if (!setup) assert(await help.isVisible())
+      const picker = await chooseFolder(page,button,status)
+      if (!setup) assert(await help.isHidden())
+      await picker.release({added:0})
+      await status.filter({hasText:setup?'No matching model':'No complete copy'}).waitFor()
+      await folderInView(button,status)
+      if (!setup) {
+        assert(await help.isHidden())
+        assert.deepEqual(await button.boundingBox(),initial)
+        const result = await status.boundingBox()
+        const gap = initial.y-result.y-result.height
+        assert(gap>=12 && gap<=24, 'The result belongs immediately above the retry')
+      }
+      await capture('folder-'+(setup?'setup':'replacement')+'-miss-'+width)
+      const again = await chooseFolder(page,button,status)
+      await again.fail('The folder check was interrupted.')
+      await status.filter({hasText:'interrupted'}).waitFor()
+      await folderInView(button,status)
+      if (setup) await page.keyboard.press('Escape')
+      else {
+        assert(await help.isHidden())
+        assert.deepEqual(await button.boundingBox(),initial)
+        const cancelled = await chooseFolder(page,button,status)
+        await cancelled.release(null)
+        await help.waitFor()
+        assert(await status.isHidden())
+        await folderInView(button,help)
+        assert.deepEqual(await button.boundingBox(),initial)
+      }
+    }
+    assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
+  })
+}
+
+test('a replacement result respects a reader who tabs or scrolls away',async t=>{
+  const {page,action,close} = await open(browser)
+  t.after(close)
+  await page.setViewportSize({width:320,height:360})
+  await action('test').press('Enter')
+  await action('cancel').waitFor()
+  await page.evaluate(()=>{window.stage={stage:'failed',interruption:'modelCopy'}})
+  const button = action('replace-copy')
+  const status = page.locator('main .folder-status')
+  for (const tab of [true,false]) {
+    const picker = await chooseFolder(page,button,status)
+    if (tab) await page.keyboard.press('Tab')
+    else await page.evaluate(()=>scrollTo(0,0))
+    const y = await page.evaluate(()=>scrollY)
+    await picker.release({added:0})
+    await status.filter({hasText:'No complete copy'}).waitFor()
+    assert.equal(await page.evaluate(()=>scrollY),y)
+    if (tab) assert(await action('home').evaluate(el=>el===document.activeElement))
+  }
+})
+
+test('scrolling away from the picker keeps the reading position across the scan and the new price',async t=>{
+  const {page,action,close,capture} = await open(browser)
+  t.after(close)
+  await page.setViewportSize({width:320,height:460})
+  const dialog = page.getByRole('dialog')
+  const status = dialog.getByRole('status')
+  const button = action('models')
+  await action('setup').press('Enter')
+  for (const step of ['miss','match','price']) {
+    const picker = await chooseFolder(page,button,status)
+    const quote = step==='price' && await holdNextReply(page,'home')
+    if (quote) {
+      await picker.release({added:1})
+      await quote.wait()
+    }
+    const scroll = await dialog.evaluate(el=>{
+      el.scrollTop = 120
+      return el.scrollTop
+    })
+    if (quote) await quote.release()
+    else await picker.release({added:step==='match'?1:0})
+    await status.filter({hasText:step==='miss'?'No matching model':'Gauge rechecked'}).waitFor()
+    assert.equal(await dialog.evaluate(el=>el.scrollTop),scroll)
+    assert(!await button.evaluate(el=>el===document.activeElement))
+    if (quote) await capture('folder-price-stayed-320')
+  }
+  await page.keyboard.press('Escape')
+  assert(await action('setup').evaluate(el=>el===document.activeElement))
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
 async function publisherChoice(t, blocked = null) {
   const index = indexFixture()
   const ui = await open(browser,{index})

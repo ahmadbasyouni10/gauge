@@ -5,6 +5,7 @@ import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
+import { importedSpeed } from './explore-data.js'
 import { checkedRun, comparison, condition, localReview, otherSetup, smallerChoice } from './choice.js'
 
 export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
@@ -55,7 +56,13 @@ function purpose(h: Home) {
   </div>`
 }
 
-function evidence(h: Home, next: boolean, describedRun?: string): string {
+export function installedLabel(h: Home) {
+  const {last, checkRunId} = h.setup
+  return last && importedSpeed(last) && !checkRunId && !h.otherSetupId
+    ? 'On disk · Imported speed test' : transfer(h.setup)
+}
+
+export function evidence(h: Home, next: boolean, describedRun?: string): string {
   const proof = checkedRun(h)
   const latest = h.setup.last
   const r = proof ?? latest
@@ -66,10 +73,14 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
   if (!r) {
     return detail || `<div class="unmeasured"><p>Gauge times a short reply and checks ${tests[level].count} answers. It unloads the model afterward.</p></div>`
   }
-  const changed = changes(h.setup,r).length
+  const differences = changes(h.setup,r,h.machine)
+  const changed = differences.length
+  const moved = differences.includes('device') || differences.includes('processor')
   const split = h.setup.timing && proof && latest && proof.id !== latest.id
   const earlier = !split && h.setup.last && h.setup.last.at > r.at ? 'Earlier ' : ''
-  const label = !h.setup.runtimeId
+  const imported = importedSpeed(r)
+  const source = (imported || moved) && testDevice(r)
+  const label = imported ? 'Imported speed test' : !h.setup.runtimeId
     ? r.checkLevel ? `Earlier ${testName(r.checkLevel)}` : 'Earlier speed test'
     : changed ? (r.checkLevel ? `${testName(r.checkLevel)} · Same file, different settings` : 'Same file, different settings')
     : r.checkLevel ? `${earlier}${testName(r.checkLevel)}` : 'Last speed test'
@@ -78,7 +89,7 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
   const record = h.noGoodChat ? `${esc(r.title)} · ${esc(r.quant)} · ${label}` : label
   const verdict = r.verdict && !changed && r.id === h.setup.checkRunId && !(h.chatFailureId && r.verdict.grade === 'cooking')
     ? grades[r.verdict.grade] + '<span class="separator"> · </span>' : ''
-  const stamp = `${record}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel)}</time>${conditions}`
+  const stamp = `${record}${source ? ' · '+esc(source) : ''}<span class="separator"> · </span><time>${time(r.at, !r.checkLevel && !imported)}</time>${conditions}`
   const pace = `${rate(r.decode)} tokens/s`
   const warning = sampleWarning(r)
   if (split) {
@@ -90,7 +101,8 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
         <span><b>${rate(latest.decode)} tokens/s</b> · About ${writing(latest)} for 500 tokens</span></span>${icon('next')}</button>`
   }
   const other = !proof && r.checkLevel && !(isChat(level) && isChat(r.checkLevel)) && r.checkLevel !== level
-  const finding = !other || r.id === h.chatFailureId ? summary(r) :
+  const finding = imported ? 'This test didn’t check answers.' :
+    !other || r.id === h.chatFailureId ? summary(r) :
     changed ? 'The selected task hasn’t been checked with these settings.' :
     `${isChat(level)?'Chat':tests[level].title} answers haven’t been checked for this setup.`
   if (detail && !h.noGoodChat && !warning) {
@@ -104,7 +116,7 @@ function evidence(h: Home, next: boolean, describedRun?: string): string {
     <span>
       <span>${stamp}</span>
       <strong>${verdict}<span>${pace}</span></strong>
-      <span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>
+      ${imported || (moved && !warning) ? '' : `<span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>`}
       ${described ? '' : `<span>${esc(finding)}</span>`}
     </span>
     ${icon('next')}</button>`
@@ -233,7 +245,8 @@ export function recommendation(h: Home, repeat?:string): string {
   const depth = `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} ${tested ? `· ${tests[level].count} checks` : 'test'} ${icon('down')}</button>`
   const cost = `<span hidden id="offer-test">${esc(testDetail)}</span>
     ${engineCost ? `<p class="engine-cost">${engineCost}</p>` : ''}<div class="test-cost${tested ? ' retest' : ''}">
-    ${tested ? `<button class="link" data-action="test" ${describe('test')}>${chat ? 'Retest' : 'Retest · 3 checks'}</button>` : engineCost ? '' : `<span>${fileCost}</span>`}
+    ${tested ? `<button class="link" data-action="test" ${describe('test')}>${chat ? 'Retest' : 'Retest · 3 checks'}</button>` : engineCost ? '' :
+      download || s.localCopyBytes ? `<span>${fileCost}</span>` : `<span id="offer-disk">${installedLabel(h)}</span>`}
     ${chat ? depth : tested ? '' : '<span>3 checks</span>'}
     <span>${duration}${s.failedChecks && h.choices.selected && !deeper && !download && !repeat ? ' to retest' : ''}</span>
   </div>`
@@ -323,6 +336,7 @@ export function recommendation(h: Home, repeat?:string): string {
         </div>
         ${local ? reviewLink(local,s.model.title) : ''}
         ${tested ? cost : ''}
+        ${watchLoading ? '<span class="load-cue" aria-hidden="true"></span>' : ''}
         ${modelConflict ? '<p class="folder-status" role="status"></p>' : ''}
       </div>
     </article>
@@ -332,8 +346,8 @@ export function recommendation(h: Home, repeat?:string): string {
     <div>
       ${purpose(h)}
       ${different ? priorAnswers(different,split) : ''}
-      ${!showSample || (local && !s.last) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
-        failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}
+      <div id="file-sample">${!showSample || (local && !s.last) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
+        failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}</div>
       ${local ? existingCopy(local) : ''}
       ${offerAlternatives ? chatLink : ''}
       ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}
@@ -438,12 +452,14 @@ export function wrongCopy(h: Home): string {
   return `<section class="focus"><p class="kicker">${esc(title)} · ${esc(quant)}</p>
     <h1>Couldn’t verify this copy</h1>
     <p class="reason" role="alert">Gauge couldn’t match this file to the publisher’s record. It left the file untouched.</p>
-    <p class="note">Choose a folder with another copy of this model. Gauge will check it before use.</p>
-    <div class="actions">
-      <button class="primary" data-action="replace-copy">Choose another folder</button>
-      <button class="link" data-action="home">Back to Home</button>
+    <div id="copy-guidance">
+      <p role="status" class="folder-status note"></p>
+      <p class="note">The folder needs another copy of the model, including every part. Gauge will check it before use.</p>
     </div>
-    <p role="status" class="folder-status"></p></section>`
+    <div class="actions">
+      <button class="primary" data-action="replace-copy" aria-describedby="copy-guidance">Choose another folder</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div></section>`
 }
 
 export function graphicsFailure(h: Home, reason: string | null): string {

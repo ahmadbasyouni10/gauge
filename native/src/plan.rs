@@ -227,7 +227,11 @@ pub struct Home {
     pub local_review_id: Option<String>,
     /// Saved result ID to catalog ID. A title alone never identifies a file.
     pub reviewable: HashMap<String, String>,
+    /// Indexed files with a saved measurement, including imported speed tests.
     pub measured: usize,
+    /// Subset of measured files represented only by an imported speed test.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imported: Option<usize>,
     pub catalog_date: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publisher_checked_at: Option<i64>,
@@ -611,6 +615,7 @@ fn select(
         .filter(|s| indexed(&s.model) && s.blocked.is_none())
         .count();
     let mut measured = 0;
+    let mut imported = 0;
     let mut ruled_out_chat = 0;
     let limit = oversized(&machine, choices, &plans);
     let mut smaller: Option<evidence::Candidate> = None;
@@ -621,7 +626,14 @@ fn select(
         let is_chat = model.family == "chat";
         let reviewed = indexed(model);
         if reviewed {
-            measured += usize::from(s.last.is_some());
+            if let Some(last) = &s.last {
+                measured += 1;
+                // As in Explore, local answers take precedence. A focused job
+                // can have a separate chat result outside the recent history.
+                if last.method == "llama-bench" && !chat.contains_key(&model.id) {
+                    imported += 1;
+                }
+            }
             ruled_out_chat += usize::from(is_chat && c.ruled_out());
         }
         if choices
@@ -720,6 +732,7 @@ fn select(
         fits,
         no_good_chat,
         measured,
+        imported: (imported > 0).then_some(imported),
         catalog_date: cat.as_of.clone(),
         publisher_checked_at: None,
         history,

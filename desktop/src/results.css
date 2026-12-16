@@ -6,8 +6,24 @@
 .test-cost.retest { margin-top: 16px }
 .test-cost.retest .link { margin-block: 0 }
 .test .engine-cost { margin-bottom: 8px; text-wrap: pretty }
-.load-note { margin-top: 12px; max-width: 52ch }
-.load-note:not([hidden]) + .test { margin-top: 16px }
+.decision:has(.load-note) { display: flex; flex-direction: column }
+.load-note { order: 1; margin-top: 8px; max-width: 52ch }
+.load-note[data-side=above] { order: 0; margin-top: 12px }
+.load-note[data-side=above] + .test { margin-top: 16px; position: relative }
+.load-cue { display: none }
+.load-note[data-side=above] + .test .load-cue {
+  display: block; position: absolute; top: 100%; left: 0; margin-top: 8px; visibility: hidden;
+  font-size: 14px; color: var(--accent); pointer-events: none;
+}
+.load-note.clipped[data-side=above] + .test .load-cue:not(.clipped) { visibility: visible }
+/* Both ends can be clipped at once. Keep the button's exact hit area. */
+.load-note.clipped:not([hidden]) + .test:has(.load-cue.clipped) .primary {
+  position: relative; padding-block: 4px 20px;
+}
+.load-note.clipped:not([hidden]) + .test:has(.load-cue.clipped) .primary::before {
+  content: attr(data-load) / ""; position: absolute; bottom: 4px; pointer-events: none;
+  font-size: 12px; font-weight: 440;
+}
 .missed-record { margin-top: 8px; text-align: left; overflow-wrap: anywhere }
 .support .missed-record { width: 100%; justify-content: space-between }
 .missed-record span span { display: block; font-weight: 440; color: var(--soft) }

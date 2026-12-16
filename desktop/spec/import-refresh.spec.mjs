@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
-import { fixture, holdNextReply, open } from './browser.mjs'
+import { checked, fixture, holdNextReply, open } from './browser.mjs'
 import { indexFixture } from './catalog-fixture.mjs'
+import { measurement, status } from '../dist/explore-data.js'
+
+function importedDetails(text) {
+  assert.match(text,/Imported speed test\s+Measured 14 Dec 2026 · 21:57 with llama-bench\./)
+  assert.match(text,/This test didn’t check answers\./)
+  assert.match(text,/Writing\s+52\.4 tokens\/s/)
+  assert.match(text,/Processor\s+AMD Ryzen 7 7700X3D 8-Core Processor/)
+  assert.match(text,/Graphics\s+NVIDIA GeForce RTX 3060/)
+  assert.match(text,/The runtime, test method and cache format differed\. The test didn’t record a conversation limit\./)
+  assert.doesNotMatch(text,/Measured here|Chat on this computer|Cooking|Simmering|Cooked/i)
+}
 
 async function visit(t) {
   const data = fixture(), index = indexFixture()
@@ -44,7 +55,7 @@ test('import refreshes the exact 9B in the current Explore search without a down
   await add()
   await dialog.locator('.history').getByText('52.4').waitFor()
   assert.equal(await dialog.getByRole('status').innerText(),'1 measurement added.')
-  assert.match(await dialog.locator('.history').innerText(),/Q4_K_M · Speed only/)
+  assert.match(await dialog.locator('.history').innerText(),/Q4_K_M · Imported speed test/)
   assert.doesNotMatch(await dialog.locator('.history').innerText(),/0 prior tokens/)
   await capture('import-9b-history')
   await page.keyboard.press('Escape')
@@ -55,14 +66,115 @@ test('import refreshes the exact 9B in the current Explore search without a down
   assert.equal(await search.inputValue(),'9B Q4_K_M')
   const row = page.locator('main [data-index="model"][data-id="q35-9"]')
   assert.match(await row.innerText(),/52\.4 tokens\/s[\s\S]*Speed only · Imported/)
+  const estimate = (await row.innerText()).match(/([\d.]+)\sGiB GPU/)[1]
+  assert.equal((await row.innerText()).match(/Imported/g).length,1)
   await row.press('Enter')
-  assert.match(await dialog.innerText(),/52\.4 tokens\/s[\s\S]*No answer verdict/)
+  importedDetails(await dialog.innerText())
   await page.keyboard.press('Escape')
   await page.locator('[data-index="view"][data-id="top"]').press('Enter')
   assert.equal(await row.count(),0)
   const calls = await page.evaluate(()=>window.commands)
   assert.deepEqual(calls.filter(c=>c.name==='browse').map(c=>c.args.refreshId),[null,null])
   assert(!calls.some(c=>['reserve_refresh','start','open_source'].includes(c.name)))
+  await action('home').press('Enter')
+  const reason = await page.locator('.decision .reason').innerText()
+  assert.equal(reason.match(/([\d.]+)\sGiB of graphics memory/)[1],estimate)
+})
+
+test('an imported speed never claims a local test on the same hardware',async t=>{
+  const {page,action,add,dialog,summary,capture} = await visit(t)
+  await page.setViewportSize({width:320,height:670})
+  await add()
+  const history = dialog.locator('.history button')
+  await history.waitFor()
+  assert.match(await history.innerText(),/Imported speed test[\s\S]*14 Dec 2026 · 21:57 · RTX 3060/)
+  await capture('import-9b-history-320')
+  await history.press('Enter')
+  importedDetails(await dialog.innerText())
+  await capture('import-9b-record-320')
+  await page.keyboard.press('Escape')
+  await summary.filter({hasText:'1 measured'}).waitFor()
+  const row = page.locator('main [data-index="model"][data-id="q35-9"]')
+  await row.press('Enter')
+  importedDetails(await dialog.innerText())
+  await dialog.getByRole('heading',{name:'Imported speed test'}).evaluate(el=>el.scrollIntoView({block:'start'}))
+  await capture('import-9b-detail-320')
+  await page.keyboard.press('Escape')
+  await page.getByRole('combobox',{name:'Explore section'}).selectOption('runtime')
+  const engine = page.locator('[data-index="tool"][data-id="llama-cpp"]')
+  assert.match(await engine.innerText(),/Runnable/)
+  await capture('import-9b-engines-320')
+  await engine.press('Enter')
+  assert.equal(await dialog.locator('.kicker').textContent(),'Runtime · Runnable')
+  await page.keyboard.press('Escape')
+  await action('home').press('Enter')
+  const evidence = page.locator('main .evidence')
+  const note = await evidence.innerText()
+  const disk = page.locator('#offer-disk')
+  assert.equal(await disk.innerText(),'On disk · Imported speed test')
+  assert(await disk.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert(await action('test').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert.match(note,/Imported speed test · RTX 3060\s+14 Dec 2026 · 21:57\s+52\.4 tokens\/s/)
+  assert.match(note,/This test didn’t check answers\./)
+  assert.doesNotMatch(note,/Measured here|Cooking|Simmering|Cooked/)
+  await capture('import-9b-home-320')
+  await evidence.press('Enter')
+  importedDetails(await dialog.innerText())
+  assert(!await page.evaluate(()=>window.commands.some(c=>['start','open_source','reserve_refresh'].includes(c.name))))
+})
+
+test('a local chat result and an imported baseline agree across an untested job and its details',async t=>{
+  const data = fixture(), index = indexFixture()
+  const row = index.rows.find(r=>r.setup.model.id==='q35-9')
+  const sample = data.history.find(r=>r.method==='llama-bench' && r.identity===row.setup.last.identity)
+  row.answer = {...checked('cooked'),at:sample.at-60000}
+  row.setup.last = sample
+  index.rows = [row]
+  const {page,action,close,capture} = await open(browser,{data,index})
+  t.after(close)
+  await action('explore').press('Enter')
+  await page.locator('[data-index="view"][data-id="all"]').press('Enter')
+  await page.getByLabel('Task').selectOption('recall')
+  assert.equal(await page.getByLabel('Task').inputValue(),'recall')
+  const file = page.locator('main [data-index="model"][data-id="q35-9"]')
+  assert.match(await page.locator('.catalog-summary').innerText(),/1 measured here/)
+  assert.match(await file.innerText(),/35 tokens\/s[\s\S]*Quick chat/)
+  assert.doesNotMatch(await file.innerText(),/52\.4|Imported/)
+  await capture('import-next-to-chat')
+  await file.press('Enter')
+  const dialog = page.getByRole('dialog')
+  const text = await dialog.innerText()
+  assert.match(text,/No Record lookup result for these settings\./)
+  assert.match(text,/Quick chat on this computer[\s\S]*35 tokens\/s/)
+  assert.doesNotMatch(text,/52\.4|Imported/)
+  await page.keyboard.press('Escape')
+  for (const id of ['top','personal']) {
+    await page.locator(`[data-index="view"][data-id="${id}"]`).press('Enter')
+    assert.equal(await file.count(),0)
+  }
+})
+
+test('only a local sample or answer check can give llama.cpp a local rating',()=>{
+  const index = indexFixture()
+  const tool = index.directory.tools.find(t=>t.id==='llama-cpp')
+  const row = index.rows.find(r=>r.setup.model.id==='q35-9')
+  const local = row.setup.last
+  row.setup.last = fixture().history.find(r=>r.method==='llama-bench' && r.identity===local.identity)
+  assert.equal(measurement(row),'imported')
+  assert.equal(status(index,tool),'Runnable')
+  for (const r of index.rows) r.setup.runtimeBytes = 1
+  assert.equal(status(index,tool),'Listed')
+  Object.assign(row.setup,{runtimeBytes:0,blocked:'runtimeCopy'})
+  assert.equal(status(index,tool),'Listed')
+  Object.assign(row.setup,{blocked:null,runtimeId:''})
+  assert.equal(status(index,tool),'Listed')
+  for (const key of ['answer','focused','taskRuns']) {
+    const mixed = {...row,[key]:key==='taskRuns' ? [checked()] : checked()}
+    assert.equal(measurement(mixed),'local')
+    assert.equal(status({...index,rows:[mixed]},tool),'Measured here')
+  }
+  row.setup.last = local
+  assert.equal(status(index,tool),'Measured here')
 })
 
 test('a browse begun before import cannot erase new measurements or reset the pending context',async t=>{
@@ -246,6 +358,49 @@ async function returnBeforeQuote(t) {
   await page.keyboard.press('Escape')
   return {...ui,quote}
 }
+
+for (const openRecord of [false,true]) {
+  test(`an imported speed survives ${openRecord?'opening its record':'a live reading'} before Home replies`,async t=>{
+    const {page,action,dialog,quote,run} = await returnBeforeQuote(t)
+    const stamp = await page.evaluate(()=>{
+      window.data.machine.at += 2000
+      return new Date(window.data.machine.at).toISOString()
+    })
+    await page.clock.runFor(2100)
+    const sample = await page.locator('#sample').elementHandle()
+    assert.equal(await sample.getAttribute('datetime'),stamp)
+    if (openRecord) {
+      await action('history').press('Enter')
+      await dialog.locator('.history button').press('Enter')
+      await action('review').focus()
+    } else await page.locator('#task').focus()
+    const target = await page.locator(':focus').elementHandle()
+    await quote.release()
+    const evidence = page.locator('main .evidence')
+    assert.match(await evidence.innerText({timeout:2000}),/Imported speed test.*[\s\S]*52\.4 tokens\/s/)
+    assert.equal(await evidence.getAttribute('data-id'),run.id)
+    assert.equal(await page.locator('#offer-disk').innerText(),'On disk · Imported speed test')
+    assert(await target.evaluate(el=>document.activeElement===el))
+    assert(await sample.evaluate(el=>el.isConnected))
+    assert.equal(await sample.getAttribute('datetime'),stamp)
+    if (openRecord) {
+      importedDetails(await dialog.innerText())
+      await page.keyboard.press('Escape')
+    }
+    await evidence.press('Enter')
+    importedDetails(await dialog.innerText())
+    assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+  })
+}
+
+test('a different shard in an import reply cannot supply evidence for the selected file',async t=>{
+  const {page,quote} = await returnBeforeQuote(t)
+  const changed = await page.evaluate(()=>window.data)
+  changed.setup.last.identity += '.'+'a'.repeat(64)
+  await quote.release(changed)
+  assert.equal(await page.locator('main .evidence').count(),0)
+  assert.match(await page.locator('.unmeasured').innerText(),/checks 3 answers/)
+})
 
 test('an older import cannot restore a test withdrawn by a later disk reading',async t=>{
   const {page,action,quote,capture} = await returnBeforeQuote(t)

@@ -1,10 +1,11 @@
 import { checkList, grades, totals } from './results.js'
-import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
+import { changes, chatLevels, estimate, importedSettings, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, expertRequest, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
 import type { Home, Run, Variant } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
-import { publisherTime } from './explore-data.js'
+import { importedSpeed, publisherTime } from './explore-data.js'
+import { localTestId } from './local-identities.js'
 
 export function sheet(title: string, body: string, format?: string) {
   const dialog = document.querySelector<HTMLDialogElement>('#sheet')!
@@ -101,14 +102,27 @@ export function details(h: Home) {
       <p id="xray-note">Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>
-    <p>Gauge looks in your most recently chosen folder first. It checks each matching GGUF file before running it.</p>
+    <p>Gauge checks common Ollama, LM Studio and Hugging Face folders. Choose the folder with your GGUF files to check it first.</p>
     <button class="link" data-action="models">Choose model folder ${icon('next')}</button>
     <p role="status" class="folder-status"></p>
     <h3>Where it comes from</h3>
-    <p>${transfer ? 'Testing downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
+    <p>${transfer ? 'When you start the test, Gauge downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
     ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license],
       h.publisherCheckedAt ? ['Publisher checked',publisherTime(h.publisherCheckedAt)] : ['File index dated',publisherTime(h.catalogDate)]])}
     <details><summary id="setup-files">File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
+}
+
+export function measuredDevices(r: Run): [string,string][] {
+  return [
+    ['Processor', r.cpu || 'Not recorded'], ['Graphics', r.backend === 'cpu' ? 'CPU only' : r.gpu || 'Not recorded'],
+    ...(r.backend === 'cpu' && r.gpu ? [['Detected card',r.gpu] as [string,string]] : []),
+  ]
+}
+
+export function importedTest(r: Run, source = '') {
+  return `<h3>Imported speed test</h3>
+    <p>Measured <time>${time(r.at)}</time> with llama-bench.${source ? '<br>'+esc(source) : ''}</p>
+    <p>This test didn’t check answers.</p>`
 }
 
 export function record(r: Run, comparison?: Home, canReview = false, onHome = false) {
@@ -116,16 +130,18 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
   const observed = memoryObservation(r)
   const current = onHome && comparison && (!r.checkLevel || comparison.choices.level === r.checkLevel)
   const source = testDevice(r)
+  const imported = importedSpeed(r)
+  const id = localTestId(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history" data-id="${esc(r.id)}">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     </div>
     ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">${current ? 'Recheck fit on Home' : 'Choose this file on Home'} ${icon('next')}</button>
       ${current ? '' : '<p>Gauge will check the fit and download size again before you decide.</p>'}` : ''}
-    <p>Measured <time>${time(r.at)}</time>${source ? (r.backend === 'cpu' ? '<br>' : ' · ')+esc(source) : ''}</p>
+    ${imported ? importedTest(r,source) : `<p>Measured <time>${time(r.at)}</time>${source ? (r.backend === 'cpu' ? '<br>' : ' · ')+esc(source) : ''}</p>
     <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
     ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${totals(r)}${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
-    ${checkList(r)}
+    ${checkList(r)}`}
     ${r.checkLevel ? `<details><summary>How the verdict works</summary>
       <p>Cooking requires every check in this test, at least 15 tokens/s and a first token within two seconds.</p>
       <p>Simmering means the answers passed but the reply was slower or startup timing is missing. A failed check or a speed below 3 tokens/s means Cooked. A short writing sample or an unexpected layer split can leave the test ungraded.</p>
@@ -139,7 +155,7 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
     </div>
     <p>${sampleWarning(r) ?? `At the measured rate, writing 500 tokens would take about ${writing(r)} after startup.`}</p>
     ${rows([
-      ['Method', r.method],
+      ...(imported ? [] : [['Method', r.method] as [string,string]]),
       ['Writing', rate(r.decode) + ' tokens/s'], ['Reading', number(r.prefill) + ' tokens/s'],
       ['First token', duration(r.firstMs)], ['Model load', duration(r.loadMs)],
       ['Prior tokens', number(r.depth)], ['Input / output', number(r.prompt) + ' / ' + number(r.output) + ' tokens'],
@@ -150,15 +166,17 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
       <h3>Measured setup</h3>
       <button class="link" data-action="ticket" data-id="${esc(r.id)}">Kitchen ticket ${icon('next')}</button>
     </div>
-    ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
+    ${compare.length ? `<p>${imported ? esc(importedSettings(compare)) : 'Different from the setup on Home — '+esc(compare.join(', '))+'.'}</p>` : ''}
     ${rows([
-      ['Processor', r.cpu], ['Graphics', r.backend === 'cpu' ? 'CPU only' : r.gpu || 'Not recorded'],
-      ...(r.backend === 'cpu' && r.gpu ? [['Detected card',r.gpu] as [string,string]] : []),
+      ...measuredDevices(r),
       ['Runtime', r.backend + ' · ' + r.build],
       ['File format', r.quant], ['GPU layers requested', r.layers === 99 ? 'All (legacy request)' : String(r.layers)],
       ...(r.reportedLayers == null ? [] : [['GPU layers reported', String(r.reportedLayers)] as [string,string]]),
       ['CPU expert request', expertRequest(r.cpuExperts)],
       ['Threads', String(r.threads)], ['Cache', r.cache], ['Conversation limit', r.context ? number(r.context) : 'Not recorded'],
     ])}
-    <details><summary>SHA-256 by file</summary><p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`,r.quant)
+    <details><summary>${id ? 'Local test ID and file hashes' : 'SHA-256 by file'}</summary>
+      ${id ? `<label>Test ID for the Gauge CLI<input class="test-id" readonly spellcheck="false" value="${esc(id)}"></label>
+        <p>SHA-256 by file</p>` : ''}
+      <p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`,r.quant)
 }

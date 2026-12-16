@@ -521,11 +521,13 @@ async function inspect(width, height, thorough) {
     for(let i=0;i<5;i++) {
       await visit('review/'+i)
       await checkSources(page.locator('article'),true)
-        if (i===4) {
-          const commands = await page.locator('pre.command').innerText()
-          assert.match(commands, /pnpm --dir desktop run check\npnpm --dir desktop run build\n/)
-          assert.match(commands, /\$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop\/spec\/home.spec.mjs/)
-        }
+      const prerequisites = await page.locator('article .muted').first().innerText()
+      assert.match(prerequisites,i===4 ? /PowerShell.*Node 24.*--frozen-lockfile/ : /cargo --version.*WSL.*Ubuntu/)
+      if (i===4) {
+        const commands = await page.locator('pre.command').innerText()
+        assert.match(commands, /pnpm --dir desktop run check\npnpm --dir desktop run build\n/)
+        assert.match(commands, /\$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop\/spec\/home.spec.mjs/)
+      }
       await check('edit-'+i)
     }
   }

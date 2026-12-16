@@ -80,3 +80,15 @@
   #pace { min-width: 0; padding: 0; font-size: 12px }
   .playback .toolbar { row-gap: 4px }
 }
+@media (forced-colors: active) {
+  /* Keep the recorded marks in system colors. Height still distinguishes phases and progress. */
+  .pulses, .bus i, .batch i {
+    forced-color-adjust: none;
+    --accent: Highlight; --muted: CanvasText; --ink: CanvasText;
+  }
+  .pulses { --raised: Canvas; outline: 1px solid CanvasText }
+  .pulses::before { content: ""; width: var(--load); height: 4px; background: CanvasText }
+  .bus i { background: linear-gradient(CanvasText,CanvasText) center / 100% 2px no-repeat }
+  .playback .signal svg { color: Highlight }
+  #playhead::-webkit-slider-thumb { forced-color-adjust: none; background: Highlight; border-color: Canvas; box-shadow: none }
+}

@@ -15,6 +15,8 @@ gauge recommend --model q35-9 --level json
 
 The default is Quick chat. The second command selects JSON extraction on one [catalog file](data/models.json). Substitute your chosen ID and level throughout. Check `setup.model.id`, `setup.model.quant` and `setup.blocked`. Review the maximum download in `setup.modelBytes` and `setup.runtimeBytes`. A retry may reuse `setup.resumableBytes` on disk. Check `setup.diskNeeded` for additional space.
 
+`measured` counts indexed files with a saved reading for this recommendation. The optional `imported` count tells you how many of those files have only a llama-bench speed sample as evidence. A file appears once even if you measured it repeatedly. An imported speed cannot rank a file or supply an answer grade.
+
 To reproduce a choice from Home, use the same level, context and [preference](../docs/research/placement.md). The CLI defaults to `--priority balanced` without the extra memory reserve. For example, `gauge recommend --level json --priority speed --reserve` leaves more room for other apps. Keep those flags on `gauge test` too. A new preference requires a new transfer quote. `explore` and `xray` also accept `--priority` and `--reserve`. Quality can prefer a file that passed Deep without changing the test you asked to run. Quiet changes the thread count and can require a fresh measurement.
 
 `setup.checkRunId` identifies the decisive answer test. Only when `setup.timing` is present does `setup.last` give the writing speed used for ranking. These can be two different runs. The optional `alternative.checks` and `alternative.writing` point to the other file’s trials when speed broke a tie between two complete passes. Resolve each ID in `history`.

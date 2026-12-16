@@ -245,6 +245,7 @@ export interface Home {
   localReviewId?: string
   reviewable?: Record<string,string>
   measured: number
+  imported?: number
   catalogDate: string
   publisherCheckedAt?: number
   history: Run[]

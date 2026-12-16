@@ -140,7 +140,9 @@ function plan({ models, families, tools }, day) {
     1 + candidateLimit + retries
   const slots = Math.floor((scanBudget - reserved) / pageRequests)
   check(slots >= listings.size, 'Required catalog checks exceed the request budget')
-  const links = [...listings, ...rotate([...docs], slots - listings.size, day)]
+  // Even without a guaranteed slot a short redirect chain can leave room
+  // for documentation. Rotate overflow too, so the tail gets its turn.
+  const links = [...listings, ...rotate([...docs], Math.max(1, slots - listings.size), day)]
   const pages = new Map()
   const vllmPages = new Map()
   for (const [url, label] of links.slice(0, slots)) {

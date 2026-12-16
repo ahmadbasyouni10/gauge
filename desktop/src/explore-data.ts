@@ -400,11 +400,21 @@ export function toolList(index: Index, {section, search, view}: Filters) {
   return view === 'hot' ? tools.filter(t => change(t)>0).sort((a,b) => change(b)-change(a)) : tools
 }
 
+export function importedSpeed(run: Run) {
+  return run.method === 'llama-bench'
+}
+
+// Device names in imported reports can match without proving where they ran.
+export function measurement(row: Entry) {
+  if (row.answer || row.focused || row.taskRuns?.length) return 'local'
+  if (row.setup.last) return importedSpeed(row.setup.last) ? 'imported' : 'local'
+}
+
 export function status(index: Index, tool: Tool) {
   const c = index.coding
   if (tool.id === 'llama-cpp') {
-    if (index.rows.some(r => r.setup.last || r.answer || r.focused) || c) return 'Measured here'
-    if (index.rows.some(r => !r.setup.blocked && !r.setup.runtimeBytes)) return 'Runnable'
+    if (c || index.rows.some(r => measurement(r) === 'local')) return 'Measured here'
+    if (index.rows.some(({setup}) => setup.runtimeId && !setup.blocked && setup.runtimeBytes === 0)) return 'Runnable'
   }
   if (c && tool.kind === 'harness' && c.report.study.rows.some(p => p.client.id === tool.id)) {
     return 'Measured here'

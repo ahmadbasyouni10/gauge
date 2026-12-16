@@ -5,7 +5,7 @@ import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, testName, tests, testTitle } from './prediction.js'
-import { age, appStatus, day, days, eligible, hasFocused, list, localQuery, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
+import { age, answerFor, appStatus, day, days, eligible, hasFocused, importedSpeed, list, localQuery, measurement, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
   observedPeriod, sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
@@ -116,10 +116,12 @@ function reason(row: Entry, data: Index, filters: Filters, gain: number): [readi
       missed ? totals(answer) : grades[answer.verdict.grade]
     return [`${rate(answer.decode)} tokens/s`, detail, time(answer.at,true), scope]
   }
-  const sample = setup.last
+  // When a task has no answer, show the same fallback as its details sheet.
+  // An imported baseline cannot replace the local chat sample.
+  const sample = setup.last && importedSpeed(setup.last) ? answerFor(row) ?? setup.last : setup.last
   if (sample) {
     const source = sample.checkLevel ? testTitle(sample.checkLevel) :
-      sample.method==='llama-bench' ? 'Speed only · Imported' : 'Speed only'
+      importedSpeed(sample) ? 'Speed only · Imported' : 'Speed only'
     return [`${rate(sample.decode)} tokens/s`, source, time(sample.at,true)]
   }
   const download = setup.modelBytes + setup.runtimeBytes
@@ -389,8 +391,8 @@ export function catalogList(data: Index, f: Filters, disk?: 'ready'|'checking') 
   const task = models && (f.view==='personal' || f.view==='top')
   const study = task && f.job==='code' ? data.coding?.report.study : null
   const noRepairs = study && !list(data,{...f,search:''}).length
-  const measured = data.rows.filter(r=>r.setup.last||r.answer||r.focused||r.taskRuns?.length)
-  const imported = measured.filter(r=>r.setup.last?.method==='llama-bench' && !r.answer && !r.focused && !r.taskRuns?.length).length
+  const measured = data.rows.map(measurement).filter(Boolean)
+  const imported = measured.filter(source=>source==='imported').length
   const samples = `${number(measured.length)} measured` + (imported ? ` (${number(imported)} imported)` : ' here')
   const added = data.rows.filter(r=>r.publisherCheckedAt).length
   const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')

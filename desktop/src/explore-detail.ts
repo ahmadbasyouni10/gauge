@@ -1,8 +1,8 @@
 import { blocked, duration, esc, fileSize, gib, graphicsBlocked, memorySize, number, placementNote, rate, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
-import { changes, estimate, isChat, memoryObservation, question, sampleWarning, testName, tests } from './prediction.js'
-import { fileIdentifiers, rows, sheet } from './panels.js'
-import { answerComparison, answerFor, appStatus, day, memoryBudget, olderWeek, pairs, publisherTime, purpose, recheckSpeed, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import { changes, estimate, importedSettings, isChat, memoryObservation, question, sampleWarning, testName, tests } from './prediction.js'
+import { fileIdentifiers, importedTest, measuredDevices, rows, sheet } from './panels.js'
+import { answerComparison, answerFor, appStatus, day, importedSpeed, memoryBudget, olderWeek, pairs, publisherTime, purpose, recheckSpeed, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run, Variant } from './types.js'
 import { icon } from './icons.js'
 import { dailyControl } from './daily.js'
@@ -42,9 +42,10 @@ const conditions = {
 }
 
 function testConditions(data: Index, row: Entry, r: Run, recheck = false) {
-  const different = changes(row.setup,r)
+  const different = changes(row.setup,r,data.machine)
   const status = appStatus(data,r)
   if (!row.setup.runtimeId) return 'The current engine couldn’t be verified.'
+  if (importedSpeed(r)) return importedSettings(different)
   if (different.length) return `Other settings · ${different.join(', ')}.`
   if (recheck) {
     const warning = sampleWarning(r)
@@ -54,13 +55,17 @@ function testConditions(data: Index, row: Entry, r: Run, recheck = false) {
   return conditions[status]
 }
 
-function observed(data: Index, row: Entry, answer: Run | null, explained: Run | null) {
+function observed(data: Index, row: Entry, answer: Run | null, explained: Run | null, title: string) {
   const {setup} = row
   const r = answer ?? setup.last
-  if (!r) return '<p>No local writing sample for this file.</p>'
+  const heading = `<h3>${title} on this computer</h3>`
+  if (!r) return heading+'<p>No local writing sample for this file.</p>'
+  if (importedSpeed(r)) return `${importedTest(r)}
+    ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)],...measuredDevices(r)])}
+    <p>${esc(testConditions(data,row,r))}</p>`
   const memory = !changes(setup,r).length && memoryObservation(r)
   const notes = explained?.id===r.id ? '' : testConditions(data,row,r)
-  return `<p>Measured here on ${time(r.at)}. ${esc(notes)}</p>
+  return `${heading}<p>Measured here on ${time(r.at)}. ${esc(notes)}</p>
     ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)],
       ...(answer?.elapsedMs ? [['Whole test',duration(answer.elapsedMs)] as [string,string]] : [])])}
     ${memory ? `<p>${esc(memory)}</p>` : ''}
@@ -218,7 +223,7 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
     : check ? '' : writing && chat ? `<p>${esc(summary(chat))} <time>${time(chat.at)}</time></p>`
     : `<p>${esc(family.purpose)}</p>`
   const caution = tooSlow(row,trial) || (check ? focused : chat)?.verdict?.reason === 'failed'
-  const action = check ? 'Review test on Home' : caution ? `Review a ${test.title} retest` : 'Choose on Home'
+  const action = check ? 'Review test on Home' : caution ? `Review a ${test.title} retest` : 'Check fit on Home'
   const processor = graphicsBlocked(s.blocked)
   const memory = fit(data,row,budget)
   const warnFirst = !problem && s.loadingRam!=null && machine.ramAvailable!=null && s.loadingRam>machine.ramAvailable
@@ -235,8 +240,8 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
       <p>${offer} · <span class="file-measure">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
     ${warnFirst ? '' : memory}
     ${s.layout?.mappedBytes ? `<p>${esc(placementNote(s))}</p>` : ''}
-    ${focused ? `<h3>${test.title} on this computer</h3>${observed(data,row,focused,stale)}${single}` : ''}
-    ${chat || !focused ? `<h3>${heading} on this computer</h3>${observed(data,row,chat,stale)}` : ''}
+    ${focused ? observed(data,row,focused,stale,test.title)+single : ''}
+    ${chat || !focused ? observed(data,row,chat,stale,heading) : ''}
     ${repairs(data,row)}
     ${alternatives(data,row)}
     <button class="link" data-index="sizes" data-id="${esc(m.id)}">Other sizes on Hugging Face ${icon('next')}</button>

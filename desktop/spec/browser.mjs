@@ -6,11 +6,26 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
-const example = readFileSync(new URL('rtx3060.json', import.meta.url), 'utf8')
+const example = JSON.parse(readFileSync(new URL('rtx3060.json', import.meta.url), 'utf8'))
+// Preserve the original measurements, but use the same current Auto quote
+// for this file on both Home and Explore. Rust checks every placement.
+const placements = JSON.parse(readFileSync(new URL('catalog-placements.json', import.meta.url)))
+export function placement(id) {
+  if (!Object.hasOwn(placements,id)) throw new Error(`Refresh catalog placements for ${id}`)
+  return structuredClone(placements[id])
+}
+const catalog = JSON.parse(readFileSync(new URL('../../native/data/models.json', import.meta.url)))
+const {model} = example.setup
+const current = catalog.models.find(file=>file.id===model.id)
+assert.deepEqual(current.files.map(f=>f.sha256),model.files.map(f=>f.sha256))
+Object.assign(example.setup,placement(model.id),{model:current})
+example.catalogDate = catalog.asOf
+example.indexed = catalog.models.length
+example.fits = catalog.models.filter(file=>!placements[file.id].blocked).length
 const types = {'.html':'text/html', '.css':'text/css', '.js':'text/javascript',
   '.woff2':'font/woff2', '.svg':'image/svg+xml', '.json':'application/json'}
 
-export const fixture = () => JSON.parse(example)
+export const fixture = () => structuredClone(example)
 // Synthetic outcomes exercise display and navigation only. Native tests
 // decide grades. None of these fixtures are bundled in the app.
 export function checked(grade = 'cooking', level = 'quick') {
@@ -33,6 +48,20 @@ export const launch = () => chromium.launch({
   channel: process.env.GAUGE_BROWSER, headless: true,
   args: process.env.GAUGE_HARDWARE_RENDER ? [] : ['--disable-gpu'],
 })
+
+export async function screenshot(page, path) {
+  // A fixed dialog covers the viewport, even when the underlying page is taller.
+  const fullPage = !await page.locator('dialog[open]').count()
+  if (fullPage) {
+    // After a resize, Edge can capture the card before its offscreen canvas
+    // has been composited. Playwright waits for stable frames even with a paused clock.
+    for (const canvas of await page.locator('canvas.medium:visible').elementHandles()) {
+      try { await canvas.waitForElementState('stable') }
+      finally { await canvas.dispose() }
+    }
+  }
+  return page.screenshot({path, fullPage, animations:'disabled'})
+}
 
 // Run the normal fixture command and hold only its reply. Other calls, including
 // a second request for the same command, stay free to overtake it.
@@ -167,9 +196,7 @@ export async function open(browser, options = {}) {
     if (!process.env.GAUGE_SHOTS) return
     const dir = resolve(process.env.GAUGE_SHOTS)
     await mkdir(dir, {recursive: true})
-    // A fixed dialog covers the viewport, even when the underlying page is taller.
-    const fullPage = !await page.locator('dialog[open]').count()
-    await page.screenshot({path: resolve(dir, name + '.png'), fullPage, animations:'disabled'})
+    await screenshot(page, resolve(dir, name + '.png'))
   }
   const close = async () => {
     await page.close()

@@ -86,6 +86,13 @@ export function changes(s: Setup, r: Run, m?: Machine): string[] {
   return differences
 }
 
+export function importedSettings(differences: string[]) {
+  const names = differences.filter(key => key !== 'unknown conversation limit')
+  const changed = new Intl.ListFormat('en-GB').format(names)
+  return [changed && `The ${changed} differed.`,
+    names.length < differences.length && 'The test didn’t record a conversation limit.'].filter(Boolean).join(' ')
+}
+
 export const tests = {
   quick: {title: 'Quick', count: 3, tokens: 96, detail: 'Follow a conversation, obey an instruction and return JSON.'},
   standard: {title: 'Standard', count: 5, tokens: 224, detail: 'Also check a calculation and a request to use a tool. No tool runs.'},

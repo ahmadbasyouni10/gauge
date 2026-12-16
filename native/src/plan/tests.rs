@@ -706,6 +706,7 @@ fn one_prior_measurement_does_not_transfer_to_another_file_or_machine() {
         Priority::Balanced,
     );
     assert_eq!(h.measured, 1);
+    assert_eq!(json!(h)["imported"], 1);
     assert_eq!(h.setup.model.id, "q35-9");
     assert_eq!(h.setup.last.unwrap().at, 1);
     let small = auto(&m, "q35-4");
@@ -717,6 +718,31 @@ fn one_prior_measurement_does_not_transfer_to_another_file_or_machine() {
         Priority::Speed,
     );
     assert_eq!(speed.setup.model.id, "q35-4");
+    assert_eq!((speed.measured, speed.imported), (2, Some(1)));
+}
+
+#[test]
+fn local_answers_take_precedence_over_an_import_for_the_same_file() {
+    let m = desktop();
+    let file = auto(&m, "q35-9");
+    let mut local = run(&file, 1, 15., Some(false));
+    // A short sample cannot supply a speed, but a missed check still counts.
+    local.output = 64;
+    let mut bench = run(&file, 2, 52., None);
+    bench.method = "llama-bench".into();
+    let h = pick_level(
+        m,
+        vec![file],
+        vec![local, bench],
+        Priority::Speed,
+        Level::Recall,
+    );
+    assert_eq!(h.measured, 1);
+    assert!(json!(h).get("imported").is_none());
+    assert_eq!(h.chat_failure_id.as_deref(), Some("test-1"));
+    assert_eq!(h.setup.last.unwrap().method, "llama-bench");
+    assert!(h.setup.timing.is_none() && h.setup.check_run_id.is_none());
+    assert_eq!(h.history.len(), 2);
 }
 
 #[test]
@@ -738,8 +764,9 @@ fn archived_speed_only_import_stays_reviewable_without_ranking() {
     }
     drop(db);
     let db = History::open(root.path()).unwrap();
-    let home = pick(m, vec![file.clone()], &db, Priority::Balanced);
+    let home = pick(m.clone(), vec![file.clone()], &db, Priority::Balanced);
     assert_eq!(home.measured, 1);
+    assert_eq!(home.imported, Some(1));
     assert!(home.setup.timing.is_none() && home.setup.check_run_id.is_none());
     let last = home.setup.last.unwrap();
     assert_eq!(last.id, baseline.id);
@@ -748,6 +775,16 @@ fn archived_speed_only_import_stays_reviewable_without_ranking() {
     assert_eq!(home.history.last().unwrap().id, baseline.id);
     assert_eq!(home.reviewable[&baseline.id], file.model.id);
     assert_eq!(db.list().unwrap().len(), 500);
+
+    // The imported file is still counted when only the winning local file
+    // appears in the returned page. A caller cannot count imports there.
+    let mut local = run(&other, rows[0].at + 501, 20., None);
+    local.cpu.clone_from(&m.cpu);
+    db.store(&local).unwrap();
+    let ranked = pick(m, vec![file, other], &db, Priority::Speed);
+    assert_eq!(ranked.setup.model.id, "q35-4");
+    assert_eq!((ranked.measured, ranked.imported), (2, Some(1)));
+    assert!(ranked.history.iter().all(|r| r.method != "llama-bench"));
 }
 
 #[test]

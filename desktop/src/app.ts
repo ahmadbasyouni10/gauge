@@ -2,6 +2,7 @@ import { attempts, coding, method } from './coding.js'
 import { ticket } from './ticket.js'
 import { editor, reconnect } from './edit.js'
 import { Explorer } from './explore.js'
+import { importedSpeed } from './explore-data.js'
 import { Xray, xrayView } from './xray.js'
 import { api } from './bridge.js'
 import type { Job, Status } from './bridge.js'
@@ -17,12 +18,12 @@ import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview, smallerChoice } from './choice.js'
 import { protectActivation } from './activation.js'
-import { firstAction } from './visibility.js'
+import { firstAction, inView } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, graphicsFailure, header, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, evidence, graphicsFailure, header, installedLabel, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -87,6 +88,7 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   const headerFocus = view === 'loading' && top.contains(document.activeElement) && focusAfterOffer('')
   const skipping = document.activeElement?.matches('.skip')
   window.clearTimeout(clearConversation)
+  loadVisibility.disconnect()
   explorer?.dispose()
   explorer = undefined
   panel?.dispose()
@@ -141,6 +143,7 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   // A repeat can come from an older history page, outside the Home response.
   selectedFile = h.choices.selected ? {...fileKey(h.setup.model),repeat} : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
+  watchLoadWarning(h)
   panel = instrumentPanel(h.machine)
   panel.readings(h.machine, h.setup)
 }
@@ -205,11 +208,11 @@ function pendingChoice(checkingFolder = false) {
   if (note && updated) note.textContent = 'Checking which files fit with this preference…'
 }
 
-type FolderUpdate = {button: HTMLButtonElement, feedback: string}
+type FolderUpdate = {button: HTMLButtonElement, feedback: string, scroll: number}
 
 // The new quote can insert an X-ray action or change the download explanation.
 // Keep the reader's control at the same height, using only the new sheet's data.
-function rememberSetup() {
+function rememberSetup(pickerScroll: number) {
   const previous = detailOffer?.setup
   const opened = [...sheet.querySelectorAll('details[open] summary[id]')].map(el=>el.id)
   const focus = sheet.querySelector<HTMLElement>(':focus:not(:disabled)')
@@ -226,7 +229,15 @@ function rememberSetup() {
       }
     }
     const target = selector && sheet.querySelector<HTMLElement>(selector)
-    if (!target || offset===undefined) return sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+    if (!target || offset===undefined) {
+      if (scroll!==pickerScroll) {
+        sheet.scrollTop = scroll
+        return
+      }
+      sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+      sheet.querySelector<HTMLElement>('.folder-status')!.scrollIntoView({block:'nearest'})
+      return
+    }
     target.focus({preventScroll:true})
     sheet.scrollTop = scroll
     sheet.scrollTop += target.getBoundingClientRect().top - offset
@@ -276,7 +287,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
       }
       return
     }
-    const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup()
+    const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup(folder.scroll)
     if (restoreSetup) sheet.close()
     if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,'retry',true))
     if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
@@ -561,6 +572,80 @@ function withdrawOffer(h: Home, message: string) {
   }, {once:true})
 }
 
+// At high zoom the whole warning can be above an offer still on screen.
+// Observe both edges so scrolling back to the full explanation retires the
+// short visual cue. The action's accessible description always uses the full text.
+const loadVisibility = new IntersectionObserver(entries=>{
+  for (const entry of entries) entry.target.classList.toggle('clipped',entry.intersectionRatio < 1)
+},{threshold:1})
+
+function watchLoadWarning(h: Home, machine = h.machine) {
+  loadVisibility.disconnect()
+  const note = root.querySelector<HTMLElement>('#offer-load')
+  const cue = root.querySelector('.load-cue')
+  const button = root.querySelector<HTMLElement>('.decision .primary')
+  if (!note || !cue || !button || machine.ramAvailable == null || !h.setup.loadingRam) return
+  if (note.hidden) {
+    delete note.dataset.side
+    delete button.dataset.load
+    cue.textContent = ''
+    return
+  }
+  // Keep the heading in place. Only use space above the actions if the
+  // heading has scrolled away and the full note would run off the bottom.
+  // Hold that choice across resizes and changes in wording.
+  if (!note.dataset.side) {
+    const pastTitle = root.querySelector('#offer-file')!.getBoundingClientRect().bottom <= 0
+    note.dataset.side = pastTitle && note.getBoundingClientRect().bottom > innerHeight ? 'above' : 'below'
+  }
+  const reserve = machine.ramAvailable >= h.setup.loadingRam
+  cue.textContent = reserve ? 'Loading may use your reserve' : 'Low RAM while loading'
+  button.dataset.load = reserve ? 'May use reserve' : 'Low RAM at load'
+  loadVisibility.observe(note)
+  loadVisibility.observe(cue)
+}
+
+function updateLoadWarning(note: HTMLElement, warning: string, h: Home, machine: Home['machine']) {
+  // Read the current target after the poll. A Tab, a scroll away or an open
+  // sheet takes precedence over the control the reader was on at the start.
+  const focus = root.querySelector<HTMLElement>(':focus-visible')
+  const hover = root.querySelector<HTMLElement>('button:hover, select:hover, .check:hover')
+  const active = inView(focus) ? focus : inView(hover) ? hover : null
+  const primary = root.querySelector<HTMLElement>('.decision .primary')
+  const target = sheet.open ? null : active ?? (inView(primary) ? primary : null)
+  const before = target?.getBoundingClientRect().top
+  const decision = note.parentElement!
+  const controls = decision.querySelector<HTMLElement>('.test')!
+  const above = note.dataset.side === 'above'
+  decision.style.marginBlock = ''
+  if (above || !target) controls.style.paddingBlockStart = ''
+  note.hidden = !warning
+  note.textContent = warning
+  watchLoadWarning(h,machine)
+  if (!target || before === undefined) return
+  const shift = () => target.getBoundingClientRect().top - before
+  const delta = shift()
+  if (!delta) return
+  // At the top, use the column's own spare space so the header stays put.
+  // A reader who has scrolled away still owns the current viewport.
+  if (active && (window.scrollY || !decision.contains(active))) window.scrollBy(0,delta)
+
+  // A short page can have no scroll range. A centered grid item moves by
+  // half its margin until the spare space runs out. Keep the frame intact.
+  const left = shift()
+  if (Math.abs(left) < 1 || !decision.contains(target)) return
+  const frame = decision.parentElement!
+  const start = frame.getBoundingClientRect().top + parseFloat(getComputedStyle(frame).paddingTop)
+  const spare = Math.max(0,decision.getBoundingClientRect().top - start)
+  if (!active && !spare) return
+  const offset = Math.min(Math.abs(left),spare)
+  if (left > 0) decision.style.marginBlockEnd = 2*offset+'px'
+  // After a resize the title may be back in view. Keep the vacated space
+  // where the warning was instead of pushing the title down with the action.
+  else if (above && !spare && controls.contains(target)) controls.style.paddingBlockStart = -left+'px'
+  else decision.style.marginBlockStart = offset-left+'px'
+}
+
 async function sampleHome(snapshot: Home) {
   const reading = await api.sample().catch(() => null)
   if (home !== snapshot || !homeVisible() || !panel) return
@@ -572,22 +657,30 @@ async function sampleHome(snapshot: Home) {
   if (changed) {
     // Withdraw the exact offer. A recovered reading cannot authorize a new one.
     const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
+    const readingAction = fallback && inView(document.activeElement)
     const focus = focusAfterOffer(fallback)
     const origin = panel.origin
     home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
     show('home', recommendation(home), false, true)
     panel = instrumentPanel(origin)
-    const message = root.querySelector('.reason')!.textContent
+    const reason = root.querySelector('#offer-reason')!
+    const message = reason.textContent
     if (sheet.open) withdrawOffer(home,message)
     else announce.textContent = message
     if (focus) restoreOfferFocus(focus,fallback)
+    // At high zoom a shorter decision can leave only “Check again” in view.
+    // Reveal its reason as far as the focused action will allow.
+    const retry = root.querySelector('.decision .primary:focus')
+    if (readingAction && retry) {
+      const top = reason.getBoundingClientRect().top
+      if (top < 0) window.scrollBy(0,Math.min(0,Math.max(top-8,retry.getBoundingClientRect().bottom+8-innerHeight)))
+    }
   } else if (!paused && snapshot.setup.loadingRam) {
     // File caching can cross the reserve while the working buffers still fit.
     const note = root.querySelector<HTMLElement>('#offer-load')
     const warning = loadWarning(snapshot,machine) ?? ''
     if (note && note.textContent !== warning) {
-      note.hidden = !warning
-      note.textContent = warning
+      updateLoadWarning(note,warning,snapshot,machine)
       announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
     }
   }
@@ -1045,6 +1138,14 @@ function showDetails(h: Home) {
   details(h)
 }
 
+// A disabled picker can leave focus on the body. Follow its reply only if
+// the reader stayed with it, including when they scrolled without tabbing.
+function restorePicker(button: HTMLButtonElement, status: HTMLElement) {
+  if (document.activeElement!==document.body && document.activeElement!==button) return
+  button.focus({preventScroll:true})
+  if (status.textContent) status.scrollIntoView({block:'nearest'})
+}
+
 async function replaceCopy(button: HTMLButtonElement) {
   if (!home || (view!=='message' && view!=='home') || button.disabled || !root.contains(button)) return
   const turn = epoch
@@ -1053,6 +1154,7 @@ async function replaceCopy(button: HTMLButtonElement) {
   const status = root.querySelector<HTMLElement>('.folder-status')!
   button.disabled = true
   status.textContent = `Choose a folder with another copy of ${model.title} · ${model.quant}…`
+  const scroll = window.scrollY
   try {
     const result = await api.folder('models', home, expected.identity)
     if (turn!==epoch || !root.contains(button)) return
@@ -1079,7 +1181,7 @@ async function replaceCopy(button: HTMLButtonElement) {
     status.textContent = String(e)
   } finally {
     button.disabled = false
-    if (turn===epoch && root.contains(button) && document.activeElement===document.body) button.focus()
+    if (turn===epoch && !sheet.open && root.contains(button) && window.scrollY===scroll) restorePicker(button,status)
   }
 }
 
@@ -1091,6 +1193,28 @@ function reportSummary(added: number, duplicates: number, skipped: number) {
   if (duplicates) lines.push(`${duplicates} already saved`)
   if (skipped) lines.push(`${skipped} incomplete or unknown report${skipped === 1 ? '' : 's'}`)
   return lines.length ? `${lines.join(' · ')}.` : 'No Gauge reports found in this folder.'
+}
+
+// Keep the live offer and its controls. An import only adds a speed sample
+// for the same ordered files. It can never replace a local measurement.
+function importedSample(h: Home, updated: Home) {
+  const {model, last, checkRunId, timing} = h.setup
+  if (!matchesFile(fileKey(model),updated.setup.model)) return
+  const run = updated.setup.last
+  if (!run || !importedSpeed(run) || !matchesFile(run,model) || checkRunId || timing || h.otherSetupId ||
+      (last && (!importedSpeed(last) || last.id === run.id))) return
+  const sample = root.querySelector<HTMLElement>('#file-sample')
+  if (!sample) return
+  const focused = sample.contains(document.activeElement)
+  h.setup.last = run
+  h.history = updated.history
+  h.reviewable = updated.reviewable
+  h.measured = updated.measured
+  h.imported = updated.imported
+  const disk = root.querySelector('#offer-disk')
+  if (disk) disk.textContent = installedLabel(h)
+  sample.innerHTML = evidence(h,false)
+  if (focused) sample.querySelector('button')?.focus({preventScroll:true})
 }
 
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
@@ -1113,16 +1237,17 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   }
   button.disabled = true
   status.textContent = source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…'
+  const scroll = sheet.scrollTop
   try {
     const response = await api.folder(source, home)
     if (!response) return notify('')
     const {added, duplicates, skipped} = response
     if (source === 'models') {
       if (turn !== epoch || view !== 'home') return
-      if (!added) return notify('No complete file matches. Choose the folder that contains the GGUF files.')
+      if (!added) return notify('No matching model here. Choose the folder with all its files, including every part.')
       const found = `Found ${added} matching file set${added === 1 ? '' : 's'}.`
       notify('Checking the setup with this folder…')
-      return await refresh('[data-action="setup"]', undefined, {button,feedback:found})
+      return await refresh('[data-action="setup"]', undefined, {button,feedback:found,scroll})
     }
     const feedback = reportSummary(added,duplicates,skipped)
     if (!added && !duplicates) return notify(feedback)
@@ -1150,18 +1275,12 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     // An imported speed sample can update history, never replace an
     // explicitly reviewed comparison with an ordinary recommendation.
     if (view === 'home' && !home.repeatOf) {
-      // The reader may have opened a different sheet, or a newer sensor
-      // reading may have withdrawn the offer while history was loading.
-      if (home !== offer || panel?.latest !== reading) return
-      if (sheet.open && (!trigger || !sheet.contains(trigger))) return
-      if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
-      const focus = root.contains(document.activeElement) && focusAfterOffer('')
-      acceptQuote(updated)
-      panel?.dispose()
-      root.innerHTML = recommendation(home)
-      panel = instrumentPanel(home.machine)
-      panel.readings(home.machine, home.setup)
-      if (focus) restoreOfferFocus(focus,'')
+      if (home !== offer) return
+      if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) {
+        if (panel?.latest === reading && (!sheet.open || (trigger && sheet.contains(trigger)))) fileChanged()
+        return
+      }
+      importedSample(home,updated)
     } else {
       home.history = updated.history
       home.reviewable = updated.reviewable
@@ -1175,10 +1294,8 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       root.removeAttribute('aria-busy')
       syncReviewActions()
       for (const el of paused) el.disabled = false
-      if (document.activeElement === document.body) {
-        if (sheet.open && sheet.contains(button)) button.focus()
-        else if (!sheet.open) restoreOfferFocus('[data-action="setup"]','')
-      }
+      if (sheet.open && sheet.contains(button) && sheet.scrollTop===scroll) restorePicker(button,status)
+      else if (!sheet.open && document.activeElement===document.body) restoreOfferFocus('[data-action="setup"]','')
     }
   }
 }

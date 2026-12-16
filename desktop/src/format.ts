@@ -199,7 +199,7 @@ export function reason(home: Home, identify = false): string {
   const name = identify ? s.model.title : 'It'
   const usage = `${name} should fit in about ${size(s.ramNeeded)} of system memory.`
   if (s.graphicsIssue) return `${usage} Gauge can’t use the graphics card here, so replies may be slower.`
-  if (s.bundledCpu) return `${usage} The processor test uses the engine included in the app.`
+  if (s.bundledCpu) return `${usage} Your processor can run it with the engine included in Gauge.`
   if (m.unified) return `${name} should fit in about ${size(s.ramNeeded)} of shared memory.`
   if (!gpu || !s.layers) {
     if (!m.gpus.length && identify) return `${name} should run on your processor using about ${size(s.ramNeeded)} of system memory.`

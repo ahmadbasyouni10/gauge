@@ -7,10 +7,10 @@ export function comparisonPath(excerpt) {
   return [
     {
       id:'library', title:'Start with files Gauge knows how to test',
-      what:'Explore starts with reviewed files it can compare immediately. It clears a hand-picked layer count so every file gets its own automatic fit check. Find on Hugging Face looks beyond that list.',
+      what:'For new files, choose New → Find on Hugging Face. For coding tools, open a harness and check GitHub releases. Both work without a single community report.',
       snippet:excerpt('native/src/plan/explore.rs','choices.layers = None;','let machine = gauge_sensors::preflight(root)'),
-      note:'The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under Sources & updates.',
-      why:'One reading keeps the comparison still. Measuring a file requires permission later, on Home.',
+      note:'The desktop browse command and gauge explore start with a reviewed list that works offline. Sources & updates can check GitHub daily. Each publisher list has its own refresh setting.',
+      why:'Explore takes one new reading and clears any manual layer count. Each file gets its own automatic fit check under the same conditions. Starting a test requires permission on Home.',
       deeper:{label:'Where new releases come from',sections:[
         {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.',snippet:excerpt(finder,'if (optedIn && !this.input && current()',3)},
         {text:'Try gauge discover --recent --online. Then disconnect and repeat without --online. Both responses show the same last successful check. Gauge verifies the creation order before saving the list. A new repository might package an old model. New in the reviewed index uses the original release date.',snippet:excerpt('native/src/index/publisher/projects.rs','pub(super) fn creation_order(',14)},
@@ -24,7 +24,12 @@ export function comparisonPath(excerpt) {
       what:'The list uses the same fit checks as Home. All files puts local copies first, including failed trials. The chat verdict and the test for a specific job come from separate sets of questions.',
       snippet:excerpt('native/src/plan/explore.rs','let (answer, focused)','setup: c.setup,'),
       note:'An answer check belongs to a specific runtime, device, quantization, placement, conversation limit and ordered list of hashes.',
-      why:'A different set of bytes can change the generated answer. A score for one file cannot stand in for another file.'
+      why:'A different set of bytes can change the generated answer. A score for one file cannot stand in for another file.',
+      deeper:{label:'Why the 9B can show a speed without a grade',sections:[
+        {text:'The older llama-bench report for Qwen3.5 9B Q4_K_M says 52.4 tokens/s. Its job was to time writing. It asked no questions. Even an identical device name leaves the computer that ran an imported test uncertain.',snippet:excerpt(ranking,'export function importedSpeed(',10)},
+        {text:'Run gauge recommend. The measured count includes files with a saved speed. The optional imported count is the subset for which the evidence comes only from an import. A chat test on this computer takes priority if you have both.',snippet:excerpt('native/src/plan.rs','let mut measured = 0;',20)},
+        {text:'Compare the file in All files and its details. When a specific task has no test, both can show a local chat result as a clue. The task stays ungraded. You can still inspect the older measurement in Test history.',snippet:excerpt('desktop/src/explore-view.ts','const sample = setup.last && importedSpeed',6)}
+      ]}
     },
     {
       id:'screen', title:'Separate the question from the grade',
@@ -55,7 +60,9 @@ export function comparisonPath(excerpt) {
         {text:'A review can arrive years after a model’s release. On 16 December we added Qwen’s 0.6B and 1.7B Q8_0 files for Qwen3, released in April 2025. Count ordered file fingerprints by precision. For a new tool, check the ID and repository. Neither a renamed project nor another personal copy counts as a new release.',snippet:excerpt('desktop/src/index-check.ts','export function additions(','return [...models,...tools]')},
         {text:'Try opening a second file in Inspect memory. If a split model’s second part changes while the picker is open, even an identical title, precision and size can hide a new file. Rust now includes the fingerprints for every choice. The window compares them in order before accepting the estimate.',snippet:excerpt('desktop/src/machine.ts','function matchesPreview(',6)},
         {text:'Try Qwen/Qwen3-0.6B-GGUF. This file is now in the review. If you saw the file before, the original time on the saved Hugging Face listing stays put. The current catalog supplies the action. A review tells you which bytes can be tested. It cannot tell you how fast your computer can run them.',snippet:excerpt('native/src/index/publisher/choices.rs','pub(super) fn list(files:',20)},
-        {text:'A separate GitHub job samples public activity and checks the files. It runs independently of the app. If a provider asks for a pause, the reader and publisher share that limit. A skipped page remains a gap.',snippet:excerpt('tools/catalog/refresh.mjs','const session = { send','const asOf = now()')}
+        {text:'A separate GitHub job samples public activity and checks the files. It runs independently of the app. If a provider asks for a pause, the reader and publisher share that limit. A skipped page remains a gap.',snippet:excerpt('tools/catalog/refresh.mjs','const session = { send','const asOf = now()')},
+        {text:'What if GitHub saves the issue but loses the reply? A small comment in the issue contains the public review data. The collector compares it with the last saved version before asking for more models. A stale close on the wrong version cannot settle a newer review.',snippet:excerpt('tools/catalog/delivery.mjs','export function reconcile(',17)},
+        {text:'The collector can recover a file that has already dropped off Trending. In a replay with three files in one interrupted delivery, the retry used its daily checks on the two newly arrived repositories. Take out the recovery and those slots go to files it already checked.',snippet:excerpt('test/signals.test.mjs',"test('recovery reserves daily discovery slots",17)}
       ]}
     },
     {
@@ -175,9 +182,10 @@ export function rigPath(excerpt) {
       id:'guard', title:'Start from one recording',
       what:'Preview my result sends a test identifier to Rust. It reads the checked result and its separate recording, including older trials that still matter on Home.',
       snippet:excerpt(collection,'pub fn preview(',17),
-      note:'The local command gauge rig --preview ID produces the same JSON. The identifier is only used for lookup.',
+      note:'In Test history, open the recording and expand Local test ID and file hashes. Copy the ID. Run gauge rig --preview ID to see the same JSON, or gauge replay ID for the recording.',
       why:'Using the text on screen would lose the exact file and could round the measurements twice.',
       deeper:{label:'Check timing before sharing', sections:[
+        {text:'Two repeats can round to the same minute and writing speed. Compare the seconds on those rows. Only the private result shows a command-line identifier. The report omits it.',snippet:excerpt('desktop/src/local-identities.ts','export function localTestId(', 'if (run.id === id) return id')},
         {text:'The recorded first reply and the summary come from the same event. Flooring two separate offsets can introduce a millisecond of difference.',snippet:excerpt('native/src/history.rs','let first = trace.delta_ms',10)}
       ]}
     },

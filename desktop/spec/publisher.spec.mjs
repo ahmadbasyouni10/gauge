@@ -380,10 +380,72 @@ test('a reviewed file from another publisher stays separate, including a round t
   assert.equal(await dialog.locator('[data-index=choose]').getAttribute('data-id'),'q35-9-q8_0')
   await dialog.locator('[data-index=listing]').press('Enter')
   assert(await review.evaluate(el=>el===document.activeElement && el.closest('details').open))
+  const publisher=dialog.locator('.sheet-head .publisher-owner')
+  assert.equal(await publisher.innerText(),repo.split('/')[0])
+  assert(await publisher.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().top>=0))
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-other-return-320')
   assert.deepEqual(await online(),[{kind:'files',repo}])
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
 })
+
+test('a long publisher name keeps the same header height and leaves Close available',async t=>{
+  const {page,dialog,input,find,capture,online}=await visit(t,{delay:true,light:true})
+  await page.setViewportSize({width:320,height:268})
+  await find.press('Enter')
+  const header=dialog.locator('.sheet-head')
+  const before=await header.boundingBox()
+  const publisher='example-research-group-for-mobile-inference-and-model-compression'
+  const repo=publisher+'/Qwen3.5-9B-GGUF'
+  const report=structuredClone(sample.other)
+  report.data.value.repo=repo
+  await input.fill(repo)
+  await input.press('Enter')
+  await page.waitForFunction(()=>window.finish)
+  await page.evaluate(report=>window.finish(report),report)
+  const row=dialog.locator('.publisher-item').filter({hasText:'Q4_K_M'})
+  await row.locator('summary').first().press('Enter')
+  const review=row.locator('[data-index=from-publisher]')
+  await review.press('Enter')
+  await dialog.locator('[data-index=listing]').press('Enter')
+  assert.equal(await header.getByRole('heading',{name:'Hugging Face '+publisher,exact:true}).count(),1)
+  assert.equal(await dialog.locator('.publisher-title').textContent(),repo)
+  assert.deepEqual(await header.boundingBox(),before)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  assert(await review.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight))
+  await capture('publisher-long-return-320')
+  const close=dialog.getByRole('button',{name:'Close'})
+  assert(await close.evaluate(el=>el.getBoundingClientRect().right<=innerWidth))
+  await close.press('Enter')
+  await find.and(page.locator(':focus')).waitFor()
+  assert.deepEqual(await online(),[{kind:'files',repo}])
+})
+
+for (const recent of [false,true]) {
+  test(`refresh stays quiet after loading ${recent?'new':'trending'} projects, including after Back`,async t=>{
+    const {page,dialog,input,find,capture,online}=await visit(t,{saved:true,light:recent})
+    if (recent) await page.locator('[data-index=view][data-id=new]').press('Enter')
+    const trigger=find.filter({visible:true})
+    await trigger.press('Enter')
+    const submit=dialog.locator('button[type=submit]')
+    const first=dialog.locator('[data-publish=project]').first()
+    await first.waitFor()
+    assert.equal(await submit.getAttribute('class'),'secondary')
+    await capture(recent?'publisher-new-quiet':'publisher-trending-quiet')
+    await input.fill('Qwen')
+    assert.equal(await submit.getAttribute('class'),'primary')
+    await input.fill('')
+    assert.equal(await submit.getAttribute('class'),'secondary')
+    await first.press('Enter')
+    await dialog.locator('.publisher-files').waitFor()
+    await dialog.locator('[data-publish=back]').press('Enter')
+    assert(await first.evaluate(el=>el===document.activeElement))
+    assert.equal(await submit.getAttribute('class'),'secondary')
+    await page.keyboard.press('Escape')
+    await trigger.and(page.locator(':focus')).waitFor()
+    assert.deepEqual(await online(),[{kind:'files',repo:project}])
+  })
+}
 
 test('an untested task offers local files first and sends an unmatched name only on submit',async t=>{
   const {page,dialog,input,online,calls,capture}=await visit(t,{task:'math'})
@@ -603,6 +665,7 @@ for (const changed of [false,true]) {
     assert(await pointing())
     assert.deepEqual(await first.boundingBox(),box)
     assert.equal(await show.isVisible(),changed)
+    assert.equal(await (changed?show:refresh).getAttribute('class'),changed?'primary':'secondary')
     assert.deepEqual(await (changed?show:refresh).boundingBox(),actionBox)
     assert.deepEqual(await switchButton.boundingBox(),switchBox)
     assert.match(await stamp.innerText(),changed?/Earlier check · 15 Dec 2026/:/Checked · 18 Dec 2026/)
@@ -1371,6 +1434,37 @@ test('New opens its own dated list without sending a query or spending consent f
   assert.match(await list.innerText(),/21 Dec 2025/)
   assert.deepEqual(await online(),[{kind:'recent'},{kind:'trending'},{kind:'recent'}])
   await capture('publisher-recent-offline-fixture')
+})
+
+test('a proxy refusal after switching feeds keeps the full saved-list message in view',async t=>{
+  const fail = 'The proxy needs sign-in. Check your network settings.'
+  const {page,dialog,find,capture,online} = await visit(t,{saved:true,old:true,fail})
+  const requests = []
+  for (const [width,height] of [[320,300],[320,380],[375,310],[920,810]]) {
+    await page.setViewportSize({width,height})
+    await find.press('Enter')
+    const stamp = dialog.locator('[data-list-date]')
+    const saved = await stamp.innerText()
+    await dialog.getByRole('button',{name:'New listings'}).press('Enter')
+    await dialog.getByRole('heading',{name:'New on Hugging Face'}).waitFor()
+    await dialog.getByRole('button',{name:'Trending models'}).press('Enter')
+    await dialog.getByRole('heading',{name:'Trending on Hugging Face'}).waitFor()
+    const note = dialog.locator('.publisher-status p')
+    await note.filter({hasText:fail}).waitFor()
+    assert.equal(await note.innerText(),fail+' Showing the last successful check.')
+    assert.equal(await stamp.innerText(),saved)
+    requests.push({kind:'recent'},{kind:'trending'})
+    assert.deepEqual(await online(),requests)
+    await capture(`publisher-proxy-return-${width}x${height}`)
+    const state = await note.evaluate(el=>{
+      const edge = el.closest('dialog').querySelector('.sheet-head').getBoundingClientRect().bottom
+      const inside = node=>node.getBoundingClientRect().top>=edge && node.getBoundingClientRect().bottom<=innerHeight
+      return {message:inside(el), focus:inside(document.activeElement), onMessage:el===document.activeElement}
+    })
+    assert(state.message && state.focus,`${width} × ${height}: ${JSON.stringify(state)}`)
+    if (height===300 || height===810) assert.equal(state.onMessage,height===300)
+    await page.keyboard.press('Escape')
+  }
 })
 
 test('a review can check the latest matching file and return without an online loop',async t=>{

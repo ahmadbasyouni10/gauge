@@ -84,7 +84,7 @@ main:focus, h2:focus { outline: none }
 .secondary:hover, .icon-only:hover { background: var(--raised) }
 .link, .icon-only, summary { color: var(--soft) }
 .link:hover, summary:hover { color: var(--accent) }
-.icon-only { width: 44px }
+.icon-only { width: 44px; flex-shrink: 0 }
 .icon { display: block; height: 20px; width: 20px; flex-shrink: 0 }
 .link .icon { width: 16px; height: 16px }
 #announce { top: 0 }
@@ -156,7 +156,7 @@ main:not([aria-busy]) .instrument:has(.lens:hover) .link { color: var(--accent) 
 .pace-pair small { display: block; color: var(--muted); font-size: 12px; font-weight: 440 }
 .pace-pair button:hover { color: var(--accent) }
 .evidence > span { display: grid; gap: 4px; min-width: 0 }
-.job + .evidence:has(+ .link) { margin-top: 8px }
+.job + #file-sample:has(+ .link) > .evidence:first-child { margin-top: 8px }
 .evidence:hover, .evidence:hover strong { color: var(--accent) }
 .preferences, .job { display: grid; gap: 8px; justify-items: start }
 .preferences h2, .job label { font-size: 16px; line-height: 1.3; font-weight: 620; letter-spacing: -.02em }
@@ -170,7 +170,7 @@ main:not([aria-busy]) .instrument:has(.lens:hover) .link { color: var(--accent) 
 .select-control select:hover { border-color: var(--muted) }
 .select-control .icon { position: absolute; top: 50%; transform: translateY(-50%); right: 16px; pointer-events: none; color: var(--soft) }
 .job-note { margin-top: 8px; font-size: 14px; max-width: 56ch }
-.job + .evidence, .job-note + .evidence { margin-top: 16px }
+.job + #file-sample > .evidence:first-child, .job-note + .evidence { margin-top: 16px }
 @media (forced-colors: active) {
   /* Keep a button edge inside the existing hit area, separate from focus. */
   .primary { position: relative }
@@ -233,6 +233,7 @@ dialog { scroll-padding-block: 80px 16px; margin: 0 0 0 auto; height: 100%; max-
 dialog::backdrop { background: var(--veil) }
 body:has(dialog[open]) { overflow: hidden }
 .sheet-head { position: sticky; top: 0; z-index: 1; background: var(--frame); display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 8px var(--gutter); border-bottom: 1px solid var(--line) }
+.sheet-head h2 { overflow-wrap: anywhere }
 .sheet-body { padding: 24px var(--gutter) 48px; font-size: 14px }
 .record-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px }
 .sheet-body h3:not(:first-child) { margin-top: 32px }
@@ -259,9 +260,16 @@ dt { color: var(--muted) }
 dd { text-align: right; min-width: 0; max-width: 62%; overflow-wrap: anywhere }
 summary { padding-block: 12px }
 .hash { font: var(--mono) }
+.test-id { display: block; width: 100%; min-height: 44px; margin-top: 8px; padding: 0 12px; font: var(--mono); background: var(--frame); border: 1px solid var(--line); border-radius: var(--small) }
 .folder-status:not(:empty) { color: var(--accent) }
 .actions + .folder-status:not(:empty) { margin-top: 12px }
 .folder-status:empty { display: none }
+/* Swap the instructions for the scan result without lifting the retry button. */
+#copy-guidance { display: grid; align-items: end }
+#copy-guidance p { grid-area: 1 / 1; overflow-wrap: anywhere }
+#copy-guidance .folder-status:not(:empty) + .note { visibility: hidden }
+#copy-guidance .folder-status { scroll-margin-bottom: 64px }
+#copy-guidance + .actions { margin-top: 16px }
 .history button { display: grid; grid-template-columns: minmax(0,1fr) auto 20px; width: 100%; row-gap: 0; align-items: center; text-align: left; border-radius: 0; overflow-wrap: anywhere }
 .history button > small { grid-column: 1/3 }
 .history .icon { grid-column: 3; grid-row: 1/3 }
@@ -360,6 +368,10 @@ summary { padding-block: 12px }
   .legend { font-size: 13px; flex-wrap: wrap }
   .legend .link { font-size: 13px; order: 2 }
   .legend strong { font-size: 13px }
+}
+@media (max-width: 288px) {
+  #top:has([data-action="home"]) .brand span, #top:has([data-action="coding"]) .brand { display: none }
+  nav:has([data-action="coding"]) { flex: 1; justify-content: space-between }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::after, *::before { transition: none !important; animation: none !important }

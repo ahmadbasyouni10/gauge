@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "asOf": "2026-12-16T07:50:24Z",
+  "asOf": "2026-12-16T13:26:03Z",
   "families": [
     {
       "source": "Qwen/Qwen2.5-0.5B-Instruct",
@@ -104,9 +104,9 @@
       "released": "2026-03-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Try math and coding questions in text. Qwen enables thinking by default. Gauge requests direct replies.",
+      "purpose": "Try Arithmetic to see this 4B model apply a discount and split a budget. Gauge asks for direct answers with thinking off.",
       "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
-      "caveat": "A contributor reports that Qwen’s chat template can write True or None in earlier tool calls. JSON needs lowercase true or null.",
+      "caveat": "When another app sends previous tool calls back to Qwen, its template can change JSON values. Gauge checks one request at a time.",
       "links": [
         {
           "title": "Qwen model card and published scores",
@@ -135,9 +135,9 @@
       "released": "2026-03-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Paste a passage or code into chat. Qwen enables thinking by default. Gauge requests a direct reply.",
+      "purpose": "Try Record lookup to see whether Qwen can find two codes in a list and follow a change of location. Gauge asks for direct answers.",
       "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
-      "caveat": "A user saw some 3-bit and 4-bit files repeat themselves on long reasoning tasks. The report gives no file hash to compare with your selection.",
+      "caveat": "Qwen lists a 262,144-token context. Gauge goes up to 32,768. Record lookup checks three lists. A pass tells you little about a whole codebase.",
       "links": [
         {
           "title": "Qwen model card and published scores",
@@ -232,9 +232,9 @@
       "released": "2026-04-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Text chat on personal devices. E4B means 4.5 billion effective parameters. The model stores 8 billion including lookup tables.",
+      "purpose": "Why is E4B this large? Google counts 4.5 billion effective parameters. The lookup tables bring the total to 8 billion.",
       "tools": "Gemma 4 can request a function by name. The client must run it and pass the result back.",
-      "caveat": "A user reports that the chat template can move an explanation after a tool result and end the turn early. Check that you got a final answer.",
+      "caveat": "Google’s E4B can take images and audio. Gauge accepts text only. Paste a transcript or describe the image.",
       "links": [
         {
           "title": "Google model card and published scores",
@@ -263,9 +263,9 @@
       "released": "2026-12-04T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Try planning a code change, then revising it in a second turn. This setup takes text only.",
+      "purpose": "Try planning a code change, then revising it in a second turn. This setup needs two files. Its lookup table takes more disk space than the IQ3_XXS model.",
       "tools": "Qwen4 can request tools from a compatible client. Qwen Cloud’s built-in tools are a separate service.",
-      "caveat": "Both files are required. The Q8_0 lookup table is larger than the IQ3_XXS model file. DASLab used a BF16 table for its scores.",
+      "caveat": "Gauge uses the smaller Q8_0 table and asks for direct answers. DASLab measured its scores with the larger BF16 table and extra-high reasoning effort.",
       "links": [
         {
           "title": "Qwen model card and published scores",
@@ -424,7 +424,7 @@
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
       "purpose": "Try a short translation with the smallest model in Qwen’s original Qwen3 release.",
       "tools": "Qwen’s template asks for a function name and arguments in JSON. Gauge checks the request without running the function.",
-      "caveat": "Qwen lists a 32,768-token conversation. At that length, the conversation cache alone needs an estimated 3.5 GiB.",
+      "caveat": "Qwen’s settings allow 40,960 positions. Gauge follows the published 32,768-token limit. At that length, chat history alone needs an estimated 3.5 GiB. Shorten the conversation to save memory.",
       "links": [
         {
           "title": "Qwen model card",
@@ -457,7 +457,7 @@
       "released": "2025-04-29T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Try a follow-up question in another language. This file uses the same conversation cache per token as the 0.6B version.",
+      "purpose": "The 1.7B file is larger than the 0.6B file. At the same conversation length, Gauge reserves the same amount of memory for chat history.",
       "tools": "Qwen’s template asks for a function name and arguments in JSON. Gauge checks the request without running the function.",
       "caveat": "Qwen enables thinking by default. Gauge asks for a direct answer. Use the non-thinking results when reading Qwen’s report.",
       "links": [
