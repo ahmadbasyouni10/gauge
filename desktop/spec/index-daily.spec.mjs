@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {open} from './browser.mjs'
+import {holdNextReply,open} from './browser.mjs'
 import {indexFixture} from './catalog-fixture.mjs'
 import {browser} from './suite.mjs'
 
@@ -81,7 +81,67 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
   const check = dialog.getByRole('checkbox',{name:/Check GitHub daily/})
   const active = () => page.waitForFunction(()=>!!window.activeRefresh)
   const finish = (error=null,change=false)=>page.evaluate(([error,change])=>window.finish(error,change),[error,change])
-  return {...ui,button,calls,enter,leave,close,dialog,check,active,finish}
+  const pendingImport = async()=>{
+    await action('history').press('Enter')
+    const pick = await holdNextReply(page,'choose_folder')
+    await action('results').press('Enter')
+    await pick.wait()
+    const home = await holdNextReply(page,'home')
+    await pick.release({added:1,skipped:0,duplicates:0})
+    await home.wait()
+    await close()
+    return home
+  }
+  return {...ui,button,calls,enter,leave,close,dialog,check,active,finish,pendingImport}
+}
+
+for (const daily of [true,false]) {
+  test(`a late history import leaves the ${daily?'daily':'manual'} check usable until dismissal`,async t=>{
+    const {enter,pendingImport,button,active,finish,dialog,calls,close} = await setup(t,{daily})
+    await enter()
+    const imported = await pendingImport()
+    await button('about').press('Enter')
+    if (!daily) await button('update').press('Enter')
+    await active()
+    await imported.release()
+    await finish('Offline.')
+    assert.deepEqual(await calls('cancel_refresh'),[])
+    await dialog.getByText(/Offline\..*still browse/).waitFor()
+    assert(await button('update').isEnabled())
+    assert(await button('cancel').isHidden())
+    assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,'1'])
+    await close()
+    await button('about').waitFor()
+    assert.deepEqual((await calls('browse')).map(a=>a.refreshId),[null,'1',null])
+    assert.deepEqual(await calls('start'),[])
+  })
+}
+
+for (const missing of [true,false]) {
+  test(`a late import cannot replace an open file when the next quote ${missing?'fails':'names a different file'}`,async t=>{
+    const {page,action,enter,pendingImport,button,active,finish,calls} = await setup(t,{daily:true})
+    await enter()
+    await active()
+    const imported = await pendingImport()
+    const old = 'q35-9-q5_k_m'
+    await page.locator(`main [data-index=model][data-id="${old}"]`).press('Enter')
+    await page.evaluate(id=>{window.index.rows=window.index.rows.filter(r=>r.setup.model.id!==id)},old)
+    await finish()
+    await button('about').getByText('GitHub checked').waitFor()
+    await imported.release()
+    const quote = await holdNextReply(page,'home')
+    await button('choose').press('Enter')
+    await quote.wait()
+    assert.equal((await calls('home')).at(-1).choices.selected,old)
+    // A rejected quote and a quote for a replacement file both require a fresh choice.
+    if (missing) await quote.fail('This file is absent from the current catalog.')
+    else await quote.release()
+    await page.getByRole('heading',{name:missing?'Could not check this file':'File changed'}).waitFor()
+    await action(missing?'reset':'home').press('Enter')
+    await page.locator('.decision').waitFor()
+    assert.equal((await calls('home')).at(-1).choices.selected,null)
+    assert.deepEqual(await calls('start'),[])
+  })
 }
 
 test('index consent starts after the next local list and a background reply never moves a row under the pointer',async t=>{

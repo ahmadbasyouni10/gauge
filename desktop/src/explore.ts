@@ -18,6 +18,7 @@ export class Explorer {
   private filters: Filters = { section:'models', view:'all', search:'', job:'chat' }
   private readonly chatLevel: ChatLevel
   private pending?: Choices
+  private afterSheet?: Choices
   private lifetime = new AbortController()
   private day = 0
   private midnight?: number
@@ -55,6 +56,11 @@ export class Explorer {
     sheet.addEventListener('close', () => {
       if (!sheet.open) {
         this.returnToFiles = undefined
+        if (this.afterSheet) {
+          const focus = sheet.querySelector('.refresh-note') ? '[data-index="about"]' : undefined
+          void this.load(this.afterSheet,focus)
+          return
+        }
         this.index.dismiss()
         this.checkDay()
       }
@@ -66,11 +72,14 @@ export class Explorer {
     return this.data?.coding
   }
 
-  historyChanged(history: Run[]) {
+  historyChanged(history: Run[], source: HTMLButtonElement) {
     this.history = history
-    // Supersede even an unfinished task or context change with a local read.
     const choices = this.pending ?? this.data?.choices
-    if (choices) void this.load(choices)
+    if (!choices) return
+    // Import can finish after the user opens a different sheet. That sheet
+    // still owns its update controls and the exact rows its actions refer to.
+    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices
+    else void this.load(choices)
   }
 
   dispose() {
@@ -81,6 +90,7 @@ export class Explorer {
   }
 
   private async load(choices: Choices, focus?: string) {
+    this.afterSheet = undefined
     this.index.release()
     this.index.take()
     const ticket = ++this.serial
