@@ -260,6 +260,7 @@ dt { color: var(--muted) }
 dd { text-align: right; min-width: 0; max-width: 62%; overflow-wrap: anywhere }
 summary { padding-block: 12px }
 .hash { font: var(--mono) }
+.test-id { display: block; width: 100%; min-height: 44px; margin-top: 8px; padding: 0 12px; font: var(--mono); background: var(--frame); border: 1px solid var(--line); border-radius: var(--small) }
 .folder-status:not(:empty) { color: var(--accent) }
 .actions + .folder-status:not(:empty) { margin-top: 12px }
 .folder-status:empty { display: none }

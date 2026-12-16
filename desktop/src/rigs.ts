@@ -1,7 +1,8 @@
 import { api } from './bridge.js'
 import { day, type Index } from './explore-data.js'
 import { sources } from './explore-detail.js'
-import { duration, esc, expertRequest, number, rate, time } from './format.js'
+import { duration, esc, expertRequest, number, rate } from './format.js'
+import { testTimes } from './local-identities.js'
 import { icon } from './icons.js'
 import { rows, sheet } from './panels.js'
 import { matchesFile } from './matching.js'
@@ -166,7 +167,7 @@ export function reportSheet(data: Index, index: number) {
 
 const form = 'https://github.com/ahmadbasyouni10/gauge/issues/new?template=rig.yml'
 
-function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run) {
+function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run, stamp: string) {
   const {payload,duplicate,flag} = preview
   const r: Report = JSON.parse(payload)
   const m = exactFile(data,r)
@@ -177,7 +178,7 @@ function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run)
   }
   const warning = duplicate ? 'This exact report is already in the index.' : flag ? warnings[flag]+' Check the measurement before sharing.' : ''
   area.innerHTML = `<h3>${esc(m.title)} · ${esc(m.quant)}</h3>
-    <p>${time(run.at)} local<br>${tests[r.level].title} · ${tried(r)} · ${rate(r.decodeMilli/1000)} tokens/s</p>
+    <p>${esc(stamp)} local<br>${tests[r.level].title} · ${tried(r)} · ${rate(r.decodeMilli/1000)} tokens/s</p>
     <p>Includes hardware, settings, speed and checks. No usernames, paths or chat text. Nothing is sent.</p>
     <textarea readonly spellcheck="false" aria-label="Exact report in JSON"></textarea>
     ${warning?`<p>${warning}</p>`:`<div class="actions"><button class="primary">${icon('copy')} Copy report</button></div>
@@ -221,21 +222,28 @@ function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run)
 export function previewSheet(data: Index, history: Run[], dialog: HTMLDialogElement) {
   const runs = candidates(data,history)
   if (!runs.length) return
+  const times = testTimes(runs)
   sheet('Preview my result',`<label class="rig-pick">Completed test
-    <select>${runs.map((r,i)=>`<option value="${i}">${tests[r.checkLevel].title} · ${esc(r.title)} · ${esc(r.quant)} · ${time(r.at)}</option>`).join('')}</select></label>
+    <select>${runs.map((r,i)=>{
+      // Keep the difference in sight even if the native picker clips the end.
+      const {stamp,repeated} = times[i]!
+      const name = `${tests[r.checkLevel].title} · ${r.title} · ${r.quant}`
+      return `<option value="${i}">${esc(repeated ? stamp+' · '+name : name+' · '+stamp)}</option>`
+    }).join('')}</select></label>
     <div class="rig-preview"></div>`)
   const select = dialog.querySelector('select')!
   const area = dialog.querySelector<HTMLElement>('.rig-preview')!
   let serial = 0
   const load = async ()=>{
-    const run = runs[select.selectedIndex]
+    const index = select.selectedIndex
+    const run = runs[index]
     if (!run) return
     const turn = ++serial
     const active = () => turn === serial && dialog.open && area.isConnected
     area.innerHTML = '<p role="status">Checking this test against the recording…</p>'
     try {
       const preview = await api.previewRig(run.id)
-      if (active()) showPreview(area,preview,data,run)
+      if (active()) showPreview(area,preview,data,run,times[index]!.stamp)
     } catch (e) {
       if (active()) area.innerHTML = `<p role="alert">${esc(e instanceof Error ? e.message : e)}</p>`
     }

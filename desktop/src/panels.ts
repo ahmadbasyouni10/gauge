@@ -5,6 +5,7 @@ import { allowance, blocked, device, duration, esc, expertRequest, fileSize, gra
 import type { Home, Run, Variant } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
 import { importedSpeed, publisherTime } from './explore-data.js'
+import { localTestId } from './local-identities.js'
 
 export function sheet(title: string, body: string, format?: string) {
   const dialog = document.querySelector<HTMLDialogElement>('#sheet')!
@@ -130,6 +131,7 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
   const current = onHome && comparison && (!r.checkLevel || comparison.choices.level === r.checkLevel)
   const source = testDevice(r)
   const imported = importedSpeed(r)
+  const id = localTestId(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history" data-id="${esc(r.id)}">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
@@ -173,5 +175,8 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
       ['CPU expert request', expertRequest(r.cpuExperts)],
       ['Threads', String(r.threads)], ['Cache', r.cache], ['Conversation limit', r.context ? number(r.context) : 'Not recorded'],
     ])}
-    <details><summary>SHA-256 by file</summary><p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`,r.quant)
+    <details><summary>${id ? 'Local test ID and file hashes' : 'SHA-256 by file'}</summary>
+      ${id ? `<label>Test ID for the Gauge CLI<input class="test-id" readonly spellcheck="false" value="${esc(id)}"></label>
+        <p>SHA-256 by file</p>` : ''}
+      <p class="hash">${esc(r.identity).split('.').join('<br>')}</p></details>`,r.quant)
 }
