@@ -230,10 +230,15 @@ test('picker cancellation and failure allow another try without leaking native e
 })
 
 test('a delayed save failure leaves a reader who moved to Back in place',async t=>{
-  const {page,dialog,preview,back,save} = await setup(t)
+  const {page,dialog,preview,image,back,save} = await setup(t)
   await page.setViewportSize({width:320,height:320})
+  await page.evaluate(()=>{window.hold=true;window.delaySave=true;window.reject='write'})
   await preview()
-  await page.evaluate(()=>{window.delaySave=true;window.reject='write'})
+  await page.waitForFunction(()=>window.release)
+  assert(await save.isDisabled())
+  await page.evaluate(()=>window.release())
+  await image.waitFor()
+  assert(await save.isEnabled())
   await save.press('Enter')
   await page.waitForFunction(()=>window.resume)
   await back.focus()
