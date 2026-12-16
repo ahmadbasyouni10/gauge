@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
-import {open} from './browser.mjs'
+import {fixture,open} from './browser.mjs'
 import {browser} from './suite.mjs'
 import {indexFixture} from './catalog-fixture.mjs'
 import {queryFor} from '../dist/publisher-view.js'
@@ -25,6 +25,13 @@ async function visit(t, options={}) {
     Object.assign(row.setup.model,file,{id})
     row.publisherCheckedAt=sample.tiny.checkedAt
     Object.assign(row.setup,{installed:true,modelBytes:0})
+    if(options.missed) {
+      row.answer={...fixture().setup.last,identity:file.files[0].sha256,title:row.setup.model.title,quant:file.quant,
+        checkLevel:'standard',checks:['Chat follow-up','Follow instructions','Extract JSON'].map((name,i)=>({name,passed:!i,detail:'Fixture'})),
+        verdict:{grade:'cooked',reason:'failed',passed:1,expected:5}}
+      row.ruledOut=true
+      Object.assign(row.setup,{last:row.answer,checkRunId:row.answer.id,failedChecks:true})
+    }
     index.rows.push(row)
   }
   const app = await open(browser,{index})
@@ -188,9 +195,30 @@ test('a cleared search can recover its own saved trending feed when offline',asy
   assert.deepEqual((await calls()).filter(c=>c.name==='discover'&&!c.args.refreshId).map(c=>c.args.query.kind),['trending','trending'])
 })
 
+test('the collapsed publisher row counts only actual misses, including an early stop',async t=>{
+  const {page,dialog,find,input}=await visit(t,{added:true,missed:true,saved:true})
+  await page.setViewportSize({width:320,height:640})
+  await find.click()
+  await input.fill(tiny)
+  await input.press('Enter')
+  const file=dialog.locator('.publisher-item').first()
+  const label=file.locator('summary').first()
+  assert.match(await label.innerText(),/On disk · 2 missed/)
+  assert.equal(await dialog.locator('.publisher-item > summary').filter({hasText:'missed'}).count(),1)
+  await label.press('Enter')
+  assert.match(await file.innerText(),/Standard chat test.*Missed .*Follow instructions.*Extract JSON/s)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+})
+
 test('local typing stays private and a new precision needs a fresh quote before any transfer',async t=>{
   const {page,capture,dialog,find,input,online,calls}=await visit(t)
   await page.getByRole('searchbox').fill('private note')
+  assert(await find.isHidden())
+  await page.locator('[data-index=find-terms]').press('Enter')
+  assert.equal(await input.inputValue(),'private note')
+  assert.deepEqual(await calls(),[])
+  await page.keyboard.press('Escape')
+  await page.locator('[data-index=clear]').press('Enter')
   await find.press('Enter')
   assert.equal(await input.inputValue(),'')
   await capture('publisher-first')
@@ -479,8 +507,16 @@ test('daily consent only refreshes the public list and never sends a local query
   await dialog.getByRole('checkbox').check()
   await page.keyboard.press('Escape')
   await page.getByRole('searchbox').fill('private')
+  await page.locator('[data-index=find-terms]').click()
+  assert.deepEqual(await online(),[])
+  assert.equal(await dialog.getByRole('searchbox').inputValue(),'private')
+  await page.keyboard.press('Escape')
+  await page.locator('[data-index=clear]').click()
+  await page.getByRole('searchbox').fill('Qwen')
   await find.click()
   await dialog.locator('.publisher-list').waitFor()
+  assert.equal(await dialog.getByRole('searchbox').inputValue(),'')
+  assert.equal(await page.locator('.catalog-search input').first().inputValue(),'Qwen')
   assert.deepEqual(await online(),[{kind:'trending'}])
   await page.keyboard.press('Escape')
   await find.click()

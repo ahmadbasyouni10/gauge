@@ -198,7 +198,7 @@ function empty(data: Index, f: Filters) {
     if (f.section !== 'models') return none('No matches in this list','Try part of the name or repository.',clear)
     if (f.view !== 'all' && list(data,{...f,view:'all'}).length)
       return none('No matches in this list','Switch to All files to see matches for this search.',clear)
-    return none('No matches in this list','Try a file type like Q4_K_M. Your search stays here until you send it.',
+    return none('No matches in this list','Try a shorter name or a file type like Q4_K_M. Your search stays here until you send it.',
       `<div class="actions">
         <button class="secondary" data-index="find-terms" aria-haspopup="dialog">Review Hugging Face search</button>
         <button class="link" data-index="clear">Clear search</button>
@@ -274,9 +274,9 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const date = f.section==='rigs' ? data.rigs.asOf : models ? data.catalogDate : data.directory.asOf
   const stamp = age(date)<0 ? 'Future index' : age(date)>30*days ? 'Older index' : 'Index'
   const label = 'Search '+sections[f.section].toLowerCase()
-  const select = `<select aria-label="Task" data-filter="job">
+  const select = `<span class="select-control"><select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || (task && data.coding)).map(([key,v])=>
-      `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>`
+      `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>${icon('down')}</span>`
   const modes = models ? views : { all:'All '+sections[f.section].toLowerCase(), hot:'Hot' }
   const heading = `<section class="catalog">
     <div class="catalog-menu">
@@ -292,9 +292,9 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       <button class="link study-back" data-index="benchmarks">${icon('next')} Back to benchmarks</button>
     </div>${burntPile()}</div></section>`
   const filters = `${heading}<h2>${sections[f.section]}</h2>
-        <select aria-label="Explore by" data-filter="section">
+        <span class="select-control"><select aria-label="Explore by" data-filter="section">
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
-        </select>`
+        </select>${icon('down')}</span>`
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
   const reason = why(data,f)
   const [explanation,detail] = typeof reason === 'string' ? [reason] : reason
@@ -313,8 +313,8 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
         models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${fits} estimated fits · ${measured} measured</span>
         ${explanation ? budgetNote(data) : ''}
-        <label>Conversation length <select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
-          `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select></label></div>`:''}
+        <label>Conversation length <span class="select-control"><select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
+          `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select>${icon('down')}</span></label></div>`:''}
       <div class="catalog-results">${entries(data,f)}</div>
     </div></section>`
 }

@@ -77,6 +77,7 @@ function fileItem(item: FileSet, index: number, choice: Choice, known: Entry|und
   const label = known ? known.setup.installed ? 'On disk' : known.publisherCheckedAt ? 'Added here' : 'Reviewed'
     : choice.kind==='additional' ? 'Check fit' : 'Listed only'
   const trial = known?.focused ?? known?.answer
+  const missed = trial?.checkLevel && trial.verdict?.reason==='failed' ? trial.checks.filter(c=>!c.passed).length : 0
   const note = trial?.checkLevel && trial.verdict?.reason==='failed' ?
     `${esc(testName(trial.checkLevel))} · ${time(trial.at)}. ${esc(summary(trial))}` : choice.kind === 'additional'
     ? 'Gauge knows the layout of this version. Home will estimate the memory it needs before you decide whether to test it.'
@@ -85,7 +86,7 @@ function fileItem(item: FileSet, index: number, choice: Choice, known: Entry|und
   const choose = choice.kind==='additional' || known
   const parts = item.files.map(f=>`<p class="hash">${esc(f.source)}<br>${number(f.bytes)} bytes<br>${esc(f.sha256)}</p>`).join('')
   return `<details class="publisher-item" name="precision">
-    <summary><span>${esc(item.quant)}<small>${sameLabel?esc(item.files[0]!.source)+' · ':''}${label}</small></span><span>${fileSize(bytes(item))}</span>${icon('next')}</summary>
+    <summary><span>${esc(item.quant)}<small>${sameLabel?esc(item.files[0]!.source)+' · ':''}${label}${missed?' · '+number(missed)+' missed':''}</small></span><span>${fileSize(bytes(item))}</span>${icon('next')}</summary>
     ${allListed?'':`<p>${note}</p>`}
     ${choose? `<button class="primary" data-publish="choose" data-row="${index}">Check fit on Home ${icon('next')}</button>`:''}
     ${allListed && item.files.length===1 ? parts : `<details><summary>${item.files.length===1?'File and SHA-256':number(item.files.length)+' files and SHA-256'}</summary>${parts}</details>`}

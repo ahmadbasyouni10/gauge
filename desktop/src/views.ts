@@ -46,7 +46,7 @@ function purpose(h: Home) {
   const level = h.choices.level
   return `<div class="job">
     <label for="task">What do you need?</label>
-    <div class="job-control">
+    <div class="select-control">
       <select id="task">
         <option value="chat" ${isChat(level) ? 'selected' : ''}>Chat</option>
         ${tasks.map(t => `<option value="${t}" ${level === t ? 'selected' : ''}>${tests[t].title}</option>`).join('')}
