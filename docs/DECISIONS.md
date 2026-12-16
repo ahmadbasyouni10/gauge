@@ -302,3 +302,13 @@ Leave saved results still while an optional check is running. A small status lin
 One-byte differences matter at the memory limit. When an allocation exceeds the installed capacity even on an empty computer, say how much it would take and offer a smaller model. Freeing other apps can help only with a temporary shortage. Keep the processor-only choice across files and clear a layer count that belongs to a different model.
 
 **Removed** the extra update row above saved results, an instruction repeated at every precision, duplicate review pictures, and the reminder for a different daily list while a person is typing a search.
+
+## Keep a quote tied to one file and one engine
+
+If a folder scan is still running, show that it can change the price and hold the test action. A second choice during the scan takes precedence. Quote again when the scan finishes. Keep a repair only while the same file and engine are in use. A simulated Linux setup with 128 MiB free had a good processor engine on disk. Carrying over a graphics repair added a needless 23 MiB transfer and raised the disk requirement from 64 to 146 MiB. Replaying both paths with 128 MiB and then 1 GiB free now yields the same processor quote.
+
+Put the placement slider between the labeled instruments and the breakdown in a compact window. At 240 by 270 CSS pixels the control and both pools fit within a keyboard step. At 480 by 540 [the installed app](research/compact-amd.png) shows both budgets as well. This is a simulated Radeon in the Linux developer panel.
+
+A history shared through GitHub lets a first-time reader use Hot without running a model or sharing a result. Each entry gets its own first and latest observation. If only tools have readings, the app cannot use those dates for models. Keep the [direct publisher route](research/freshness.md#from-a-new-repository-to-an-offline-decision) available during the first week or a gap.
+
+**Removed** a second engine charge, repeated price checks that could approve a stale choice, an ambiguous third filename in split-file details, the generic smaller-file button and two redundant gallery sizes.

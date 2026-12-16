@@ -294,3 +294,13 @@ Next, reproduce what happens when a folder import, a preference change and a liv
 - Removed duplicate file instructions and gallery views. Reserved the space for a status change during a daily check. At 390 px wide the second repository moved 44 px before this fix and held its position in nine replays after it. Cancel stayed under the pointer during a separate trial.
 
 Next, check the cost after a model folder scan outlasts a preference change. Review a different engine after a repair, and inspect the smallest window at double zoom.
+
+## A fresh quote on this device · 16 December 2026 UTC
+
+- The installed Ubuntu build reached an enabled Home action in 1.118 seconds in an empty profile. The offline Explore selection test reached its first offer in 981 ms. Both are single observations in WSL2 with software graphics.
+- [Two days of public counts](research/freshness.md#from-a-new-repository-to-an-offline-decision) appeared on a fresh install. The app found a public repository less than eight minutes after its creation. The file was listed without a memory claim or test. After a restart without a connection, [the reviewed Qwen4 pair](research/parts-offline.png) still led to the smaller 9B quote.
+- A folder scan can outlast a change of preference or view. The test action now waits for the updated price. A new file or a working processor engine no longer inherits a separate graphics repair. On a controlled Linux setup, the processor choice required 64 MiB instead of 146 MiB.
+- The design review rejected the slider position at double zoom. The [new layout](research/compact-amd.png) keeps each memory pool with its own level while moving the slider. Keyboard and pointer checks covered both directions. This is a simulated card, not AMD performance evidence.
+- Removed the extra repair cost, an apparent third part in the file details, an unclear fallback and two intermediate gallery sizes.
+
+Next, verify how imported speed samples are labeled throughout Explore and how a changing memory warning affects a keyboard user. Check the handoff between the public catalog history and the review issue when either write fails.
