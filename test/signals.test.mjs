@@ -1449,6 +1449,14 @@ test('release pages use anonymous HEAD and cancel any unexpected body', async ()
   }
 })
 
+test('slow documentation has its own deadline without extending the API or scan',async t=>{
+  const timer = t.mock.method(AbortSignal,'timeout')
+  const net = transport({ send: async () => new Response('{}') })
+  await net.page(doc)
+  await net.request(hub+'/'+family)
+  assert.deepEqual(timer.mock.calls.map(c=>c.arguments[0]),[300_000,20_000,10_000])
+})
+
 test('a timed-out documentation HEAD can retry the current hop with a fresh anonymous request', async () => {
   const guide = 'https://aider.chat/guide/'
   const calls = []
