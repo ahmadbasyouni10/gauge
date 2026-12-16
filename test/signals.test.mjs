@@ -606,6 +606,28 @@ test('a projector-only upload stays eligible when its model follows', async () =
   assert.deepEqual(next.report.issues, [])
 })
 
+test('a conflicting pinned identity or task leaves the next GGUF revision eligible', async () => {
+  const db = fixture()
+  const pin = other + '/revision/'
+  const listing = { ...db.sources[pin + a], modelId: other, pipeline_tag: 'text-generation',
+    tags: ['gguf', 'text-generation'], siblings: [file({ ...first, source: 'Name-Q4_K_M.gguf' })] }
+  for (const conflict of [{ modelId: 'different/repo' }, { pipeline_tag: 'text-to-image' }]) {
+    db.sources[pin + a] = { ...listing, ...conflict }
+    const failed = await db.run()
+    assert.deepEqual(failed.report.candidates, [])
+    assert.deepEqual(failed.notice.state.seen, [])
+    assert.deepEqual(failed.notice.state.pending, [])
+    assert.match(failed.notice.body, /GGUF candidate pack\/other/)
+    assert.equal(failed.report.stats.verified, 2)
+  }
+  db.candidates = [{ ...candidate, sha: b }]
+  db.sources[pin + b] = { ...listing, sha: b, pipeline_tag: 'image-text-to-text' }
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.issues, [])
+  assert.deepEqual(next.notice.state.pendingRevisions, { [other]: b })
+  assert.deepEqual(next.notice.state.seen, [other])
+})
+
 test('adapter tags on either Hub response leave a later standalone revision eligible', async () => {
   const tags = ['adapter', 'lora', 'peft', 'base_model:adapter:studio/Name']
   for (const fromSearch of [true, false]) {
@@ -709,6 +731,7 @@ test('missing, duplicate, substituted or damaged pin metadata cannot verify both
     info => { info.siblings[0].lfs.sha256 = first.sha256 },
     info => { info.sha = b },
     info => { info.id = other },
+    info => { info.modelId = other },
     info => { info.gated = true },
     info => { info.private = true },
   ]) {

@@ -150,7 +150,8 @@ const expand = (names) => new URLSearchParams(names.map(name => ['expand[]', nam
 const available = (row) => row?.private === false && row.disabled === false && row.gated === false
 
 function model(data, id, revision) {
-  check(data?.id === id && sha(data.sha) && (!revision || data.sha === revision),
+  check(data?.id === id && (data.modelId == null || data.modelId === id) &&
+    sha(data.sha) && (!revision || data.sha === revision),
     'Unexpected repository or revision')
   check(available(data), 'Repository unavailable or gated')
   return data
@@ -299,6 +300,9 @@ async function verifyCandidate({ id, sha }, request) {
     check(validTags(data.tags), 'Invalid GGUF tags')
     if (adapter(data.tags)) return
   }
+  // A text search hit cannot override a different task at the exact revision.
+  check(data.pipeline_tag == null || ['text-generation', 'image-text-to-text', 'conversational'].includes(data.pipeline_tag),
+    'The pinned revision does not list a supported text task')
   check(Array.isArray(data.siblings) && hasCompleteGGUF(data.siblings),
     'No GGUF model with complete public file metadata')
   return data.sha
