@@ -148,7 +148,7 @@ assert.equal(questions.length, 6, 'Review the retest example against the new cha
 const chat = chatStudies(read, catalog, questions)
 const jobs = jobStudy(read, catalog, questions)
 const paired = pairedStudies(read, catalog)
-const book = { ...manual(excerpt, example), example, graph: graph(asset, example, variants[0]),
+const book = { ...manual(excerpt), example, graph: graph(asset, example, variants[0]),
   catalogFile, asOf: catalog.asOf, variants, questions, chat, jobs, paired,
   moe: model('q4-35'), timing: timing(), study: study() }
 const code = ['drawing.js', 'figures.js', 'evidence.js', 'lessons.js', 'reader.js'].map(asset).join('\n')

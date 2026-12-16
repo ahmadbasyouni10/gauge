@@ -325,7 +325,7 @@ for (const hold of [false,true]) {
     await page.evaluate(()=>window.releaseHub())
     await dialog.locator('[data-publish=cancel]').waitFor({state:'hidden'})
     assert.equal(await project.innerText(),original)
-    await dialog.getByRole('button',{name:'Show updates'}).press('Enter')
+    await dialog.getByRole('button',{name:'Show updated list'}).press('Enter')
     assert.match(await project.innerText(),/In\sGauge/)
     assert.deepEqual((await calls('browse')).map(c=>c.refreshId),[null,'1'])
     assert.deepEqual((await calls('discover')).map(c=>c.refreshId),[null,'2'])
@@ -522,10 +522,14 @@ test('turning daily checks off before GitHub is contacted releases the reservati
   await button('about').press('Enter')
   await page.setViewportSize({width:320,height:640})
   assert(await button('cancel').isVisible())
+  const update = dialog.getByRole('button',{name:'Check GitHub',exact:true})
+  const size = await update.boundingBox()
+  assert.equal(size.height,48)
   await capture('daily-check-cancel-320')
   await check.press('Space')
   await page.evaluate(()=>window.grant())
   await dialog.getByText(/before contacting GitHub/).waitFor()
+  assert.deepEqual(await update.boundingBox(),size)
   assert.match(await button('about').innerText(),/Check cancelled/)
   assert(!(await check.isChecked()))
   assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
@@ -559,7 +563,7 @@ test('daily checks pause when the profile cannot record a time and manual access
   assert(!(await check.isChecked()))
   await close()
   await button('about').press('Enter')
-  assert.match(await dialog.innerText(),/Daily checks are off/)
+  assert.equal(await dialog.locator('[data-preference]').innerText(),'Gauge couldn’t save your preference for the GitHub index. Daily checks are off in this window.')
   await button('update').press('Enter')
   await active()
   await finish()
@@ -575,7 +579,7 @@ test('a publisher request waits for the cancelled GitHub reader to release the n
   assert.deepEqual(await calls('cancel_refresh'),[{id:'1'}])
   assert.equal((await calls('reserve_refresh')).length,1)
   await finish('Update cancelled.')
-  await dialog.getByText(/No publisher response/).waitFor()
+  await dialog.getByText('Hugging Face didn’t return a listing.',{exact:true}).waitFor()
   assert.deepEqual((await calls('discover')).map(c=>c.refreshId),[null,'2'])
   assert.deepEqual(await calls('start'),[])
   assert.equal(await page.locator('.refresh-note').count(),0)
@@ -599,7 +603,7 @@ test('a GitHub check waits for a cancelled Hugging Face read even after leaving 
   assert.deepEqual((await calls('browse')).map(c=>c.refreshId),[null,null,'2'])
   await finish()
   assert.match(await dialog.innerText(),/Index and activity checked/)
-  assert.doesNotMatch(await dialog.innerText(),/No publisher response|already updating/)
+  assert.doesNotMatch(await dialog.innerText(),/No publisher response|didn’t return a listing|already updating/)
 })
 
 test('a daily response keeps the active preference and scroll position and returns focus after dismissal',async t=>{
@@ -627,7 +631,7 @@ test('a daily response keeps the active preference and scroll position and retur
 test('a late click on Cancel cannot trigger another check when the result wins',async t=>{
   const {page,enter,active,finish,button,dialog,calls} = await setup(t)
   await enter()
-  for (const [width,height] of [[320,420],[1220,820]]) {
+  for (const [width,height] of [[320,220],[320,420],[1220,820]]) {
     await page.setViewportSize({width,height})
     if (!await dialog.isVisible()) await button('about').press('Enter')
     await button('update').press('Enter')
@@ -637,15 +641,84 @@ test('a late click on Cancel cannot trigger another check when the result wins',
     const x=box.x+box.width/2, y=box.y+box.height/2
     assert(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.dataset.index==='cancel',[x,y]))
     await page.mouse.move(x,y)
-    await finish()
+    const error = height===220 ? 'Could not contact GitHub. Check your connection or proxy.' : null
+    await finish(error)
     await button('cancel').waitFor({state:'hidden'})
     const enabled = await button('update').boundingBox()
     assert(enabled.x+enabled.width < box.x)
     await page.mouse.click(x,y)
     assert.equal((await calls('reserve_refresh')).length,count)
     assert.equal(await page.evaluate(()=>localStorage.getItem('indexDaily')),null)
-    assert.match(await dialog.innerText(),/Index and activity checked/)
+    assert.match(await dialog.innerText(),error ? /Could not contact GitHub/ : /Index and activity checked/)
   }
+})
+
+test('a short window reveals a manual update outcome only if the reader stayed on that action',async t=>{
+  const {page,enter,active,finish,button,dialog,check,capture} = await setup(t)
+  await page.setViewportSize({width:320,height:380})
+  await enter()
+  await button('about').press('Enter')
+  const note = dialog.locator('.refresh-note')
+  for (const stop of [false,true]) {
+    await dialog.evaluate(el=>{el.scrollTop=0})
+    await button('update').press('Enter')
+    await active()
+    assert(await note.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+    assert(await button('cancel').evaluate(el=>el===document.activeElement &&
+      el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+    if (stop) {
+      await button('cancel').press('Enter')
+      await note.filter({hasText:'Stopping'}).waitFor()
+    }
+    await finish(stop ? 'Check cancelled.' : 'Could not contact GitHub. Check your connection or proxy.')
+    await note.filter({hasText:/browse your local copy/}).waitFor()
+    assert(await note.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight &&
+      el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+    await capture(stop?'index-stop-short-fixture':'index-offline-short-fixture')
+  }
+  await button('update').press('Enter')
+  await active()
+  await check.focus()
+  await dialog.evaluate(el=>{el.scrollTop=0})
+  await finish('Offline.')
+  await note.filter({hasText:'Offline.'}).waitFor()
+  assert(await check.evaluate(el=>el===document.activeElement))
+  assert.equal(await dialog.evaluate(el=>el.scrollTop),0)
+  // When both cannot fit, keep the focused Cancel control in reach.
+  await page.setViewportSize({width:320,height:260})
+  await button('update').press('Enter')
+  await active()
+  assert(await button('cancel').evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight &&
+    el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+  await finish()
+})
+
+test('a mismatched update keeps the selected task and the last reviewed files in reach',async t=>{
+  const {page,enter,active,finish,button,dialog,capture,close,calls} = await setup(t,{review:[q06]})
+  await page.setViewportSize({width:320,height:380})
+  await enter()
+  const task=page.getByLabel('Task')
+  await task.selectOption('math')
+  await button('about').press('Enter')
+  const prior=await dialog.locator('[data-index-dates]').innerText()
+  const reply=await holdNextReply(page,'browse')
+  await button('update').press('Space')
+  await active()
+  await finish()
+  await reply.wait()
+  const other=indexFixture()
+  other.choices.level='json'
+  await reply.release(other)
+  const note=dialog.locator('.refresh-note[data-failed]')
+  assert.equal(await note.innerText(),'The index used a different test. Your selection is Arithmetic. You can still browse your local copy.')
+  assert(await note.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight))
+  assert.equal(await dialog.locator('[data-index-dates]').innerText(),prior)
+  assert.equal(await button('addition').count(),0)
+  await capture('index-task-mismatch-320')
+  await close()
+  assert.equal(await task.inputValue(),'math')
+  assert.equal(await page.locator(`[data-index="model"][data-id="${q06}"]`).count(),0)
+  assert.deepEqual(await calls('start'),[])
 })
 
 test('a failed retry reports the latest outcome without discarding the preceding success',async t=>{

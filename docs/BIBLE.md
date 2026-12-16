@@ -227,3 +227,31 @@ The failed row explains how this answer missed this question. Use the existing 1
 Do not echo generated text. A fixed explanation can identify which book or word position was used. The text of a model reply, its hidden reasoning and tool arguments stay outside test history, tickets and reports.
 
 The reason for changing files comes before the new fit estimate. A measured row gives its denominator and names skipped questions separately. An imported writing sample never implies that this computer ran an answer check. Keep the source check next to its date in Explore. Use the existing 14 px label and 13 px date. A result of that check can occupy the same line until the user opens it. A memory estimate cannot make a separate disk warning disappear.
+
+## Reading a changing desktop
+
+Keep the file’s required memory with the estimate. Free memory belongs to the live instrument. Don’t subtract one from an older reading and present the remainder as current. Update the loading warning only when the risk changes. Preserve focus and the original offer. Invalidate an offer if the required working space disappears. A blocked plan needs a fresh check to become runnable. Never describe a missing reading as a successful measurement.
+
+A successful folder change still needs an updated quote. Keep loading controls unavailable until it arrives. A user following a test without seeing the screen needs one completion announcement with the actual verdict. A keyboard user sending from the button needs a predictable place to continue typing.
+
+## Showing the application in a demo
+
+Keep the demonstration in the real app. Show the decision, a physical change in the estimate and a test with its actual grade. Leave room for a viewer to read the result. Give any cut, simulation, saved measurement or missing sensor its proper meaning. A recording made during capture is a demonstration. It cannot stand in for an instrumented timing study. Use the same graphite, 16 px captions and 24 px gaps for any supporting page. Keep the video free of promotional overlays and system notifications.
+
+## Keeping a result in reach
+
+A reader who tabs away while Gauge checks a file owns the new focus. The check may change the answer underneath it, never yank that person back. A control that resumes focus must fit in the visible window. For forced colors, add the standard 2 px underline to the selected option and keep the focus ring distinct. A live status speaks once per change.
+
+Keep model text inert in a conversation. Offer the keyboard a way to select one answer for copying, including code and newlines, without selecting the prompt or surrounding controls. Use the existing link treatment, a 44 px hit area and 14 px reading scale. No clipboard reads, automatic writes, extra network requests or retained conversation after clearing.
+
+If the machine changes while Setup details is open, keep the reader in place and withdraw the forward pass action. Show the reason in the same space. A lost sample cannot authorize a job. A folder can match other files while the selected model still needs a transfer. Name the remaining download in that case.
+
+## Costs and recovery
+
+Keep the file size with the download progress. Count every part, including what was already on disk, and call verification a separate step. Use the existing 20 px reason, 48 px stage and 1 px dividers. Describe what the next action checks. A changed publisher listing needs a new choice. A failed history read says what information is missing. Keep a blocked recommendation’s reason and its loading warning available to the keyboard at the control and in the update announcement.
+
+State when a chat draft will be erased where someone types. Keep the model’s name and its limits with the empty conversation. A keyboard selection belongs to one answer. It must never take the user’s prompt with it.
+
+## When time changes the answer
+
+A failed test with a later or identical timestamp can keep a passing result out of Auto. Let the user compare both times on the result, down to the recorded millisecond in UTC. Use the existing 14 px note and tabular figures. Only those conflicting results need this precision. Match the exact wording and outcome in the interactive retest example.

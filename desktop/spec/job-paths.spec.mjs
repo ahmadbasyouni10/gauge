@@ -3,13 +3,24 @@ import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { checked, fixture, open } from './browser.mjs'
 import { indexFixture } from './catalog-fixture.mjs'
+import { progress } from '../dist/views.js'
+
+test('split transfer includes the parts already present, separate from verification',()=>{
+  const data=fixture()
+  data.setup.model.files=[{bytes:2**30},{bytes:2**31}]
+  data.setup.modelBytes=2**30
+  assert.match(progress(data,{stage:'file',fraction:2/3}),/^66% of the 3\.0\sGiB model$/)
+  assert.match(progress(data,{stage:'verify',fraction:0.5}),/^50% checked against the published fingerprint$/)
+  data.setup.localCopyBytes=2**31
+  assert.match(progress(data,{stage:'verify',fraction:0.5}),/^50% through the temporary copy and file check$/)
+})
 
 async function visit(t, options) {
   const ui = await open(browser, options)
   t.after(ui.close)
   const {page} = ui
   const dialog = page.getByRole('dialog')
-  const picker = page.getByRole('combobox',{name:'What do you need?'})
+  const picker = page.getByRole('combobox',{name:'What should the model do?'})
   const calls = name => page.evaluate(name=>window.commands.filter(c=>c.name===name).map(c=>c.args),name)
   return {...ui,dialog,picker,calls}
 }
@@ -190,13 +201,13 @@ test('a saved Arithmetic repeat uses its own checks and new cost despite a more 
   await page.evaluate(()=>{window.stage={stage:'file',job:'test',fraction:0.42}})
   await page.getByRole('heading',{name:'Downloading the model',exact:true}).waitFor()
   assert.equal(await page.getByRole('progressbar').getAttribute('value'),'0.42')
-  assert.equal(await page.locator('main .reason').innerText(),'42% complete')
+  assert.match(await page.locator('main .reason').innerText(),/^42% of the 5\.3\sGiB model$/)
   assert(await action('cancel').isEnabled())
   await capture('test-downloading-fixture')
   await page.evaluate(()=>{window.stage={stage:'load',job:'test',fraction:null}})
   await page.getByRole('heading',{name:'Loading the model',exact:true}).waitFor()
   assert.equal(await page.locator('progress').getAttribute('value'),null)
-  assert.doesNotMatch(await page.locator('main').innerText(),/% complete/)
+  assert.doesNotMatch(await page.locator('main').innerText(),/%|GiB model/)
   assert(await action('cancel').isEnabled())
   await capture('test-loading-model-fixture')
   await page.evaluate(()=>{window.stage={stage:'check',fraction:1/3}})

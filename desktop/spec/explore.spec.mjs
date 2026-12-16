@@ -73,6 +73,80 @@ async function visit(t,index = indexFixture(),options = {}) {
   return {...ui,button,calls,dialog:page.getByRole('dialog')}
 }
 
+test('a search outside Top keeps its words when opening the matching files',async t=>{
+  const {page,button,calls,capture} = await visit(t,indexFixture(),{manualClock:true})
+  await page.clock.fastForward(Date.parse(catalog.asOf) - fixture().machine.at + 1000)
+  await page.setViewportSize({width:320,height:640})
+  const field=page.getByRole('searchbox')
+  for (const [query,count] of [['Qwen3.5 9B',3],['9B Q5_K_M',1]]) {
+    await button('view','top').press('Enter')
+    await field.fill(query)
+    await page.clock.runFor(350)
+    const note=count===1?'1 match in All files':'3 matches in All files'
+    assert.equal(await page.locator('[data-search-status]').textContent(),note+'.')
+    assert.equal(await page.locator('.catalog-empty h2').innerText(),note)
+    const reveal=page.getByRole('button',{name:'Show matching files'})
+    await reveal.focus()
+    if(count===3) await capture('explore-matches-elsewhere')
+    await page.keyboard.press('Enter')
+    assert.equal(await field.inputValue(),query)
+    assert.equal(await button('model').count(),count)
+    assert(await button('view','all').evaluate(b=>b===document.activeElement && b.getAttribute('aria-pressed')==='true'))
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320)
+  }
+  assert.equal((await calls('browse')).length,1)
+  for(const name of ['reserve_refresh','discover','open_source','start']) assert.deepEqual(await calls(name),[])
+})
+
+test('a search for a harness outside Hot opens its own list without a lookup',async t=>{
+  const {page,button,calls} = await visit(t)
+  await button('section','harness').click()
+  await button('view','hot').click()
+  await page.getByRole('searchbox').fill('Aider')
+  await page.getByRole('button',{name:'Show matching harnesses'}).press('Enter')
+  assert.equal(await page.getByRole('searchbox').inputValue(),'Aider')
+  assert(await button('tool','aider').isVisible())
+  assert.deepEqual(await calls('discover'),[])
+})
+
+test('local search describes each section, includes the project study and never announces the query',async t=>{
+  const {page,button,calls,capture} = await visit(t,indexFixture(),{manualClock:true})
+  await page.clock.fastForward(Date.parse(catalog.asOf) - fixture().machine.at + 1000)
+  assert(await page.getByRole('group',{name:'Explore section',exact:true}).isVisible())
+  assert(await page.getByRole('group',{name:'Models view',exact:true}).isVisible())
+  await page.setViewportSize({width:320,height:640})
+  const section = page.getByRole('combobox',{name:'Explore section',exact:true})
+  const status = page.locator('[data-search-status]')
+  const title = page.locator('.catalog-empty h2')
+  for (const [id,name] of [['harness','Harnesses'],['runtime','Runtimes'],['benchmark','Benchmarks']]) {
+    await section.selectOption(id)
+    const kind = name.toLowerCase()
+    const search = page.getByRole('searchbox',{name:'Search '+kind,exact:true})
+    assert(await page.getByRole('group',{name:name+' view',exact:true}).isVisible())
+    await search.fill('private <b>terms</b>')
+    await page.clock.runFor(300)
+    assert.equal(await title.innerText(),'No matching '+kind)
+    assert.equal(await status.textContent(),'No matching '+kind+'.')
+    assert.equal(await button('find-terms').count(),0)
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if (id==='harness') await capture('explore-harness-miss-320')
+    await button('clear').press('Space')
+    assert(await search.evaluate(el=>el===document.activeElement && !el.value))
+  }
+  await button('view','hot').press('Enter')
+  const field=page.getByRole('searchbox',{name:'Search benchmarks'})
+  await field.fill('burnt 9B')
+  await page.clock.runFor(300)
+  assert.equal(await title.innerText(),'1 match in All benchmarks')
+  assert.equal(await status.textContent(),'1 match in All benchmarks.')
+  await page.getByRole('button',{name:'Show matching benchmarks'}).press('Space')
+  assert.equal(await field.inputValue(),'burnt 9B')
+  assert.equal(await page.locator('.catalog-row').count(),1)
+  assert(await button('study').isVisible())
+  assert(await button('view','all').evaluate(b=>b===document.activeElement))
+  for(const name of ['reserve_refresh','discover','open_source','start']) assert.deepEqual(await calls(name),[])
+})
+
 test('first visit stays offline, keeps speed history and distinguishes missing evidence from no fit',async t=>{
   const {page,button,calls,capture} = await visit(t)
   const models = page.locator('.catalog-row')
@@ -94,10 +168,11 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   assert.equal(await page.locator('[data-filter="job"] option[value="code"]').count(),0)
   await capture('explore-personal-empty-fixture')
   await button('view','top').click()
-  assert.match(await page.locator('.catalog-empty').innerText(),/No comparable passes/)
+  assert.match(await page.locator('.catalog-empty').innerText(),/No tests to rank\s+Run the Quick chat test on Home\./)
   await capture('explore-top-empty-fixture')
   await button('view','hot').click()
   assert.equal(await models.count(),0)
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No weekly like counts yet')
   await capture('explore-missing-snapshots-fixture')
   await page.clock.setFixedTime(new Date(read('families').asOf))
   await button('view','new').click()
@@ -112,13 +187,37 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   assert.equal(await models.count(),1)
   await page.getByRole('searchbox').fill('missing file')
   assert.equal(await models.count(),0)
-  assert.match(await page.locator('.catalog-empty').innerText(),/No matches in this list/)
+  assert.match(await page.locator('.catalog-empty').innerText(),/No matching files in Gauge/)
   assert.match(await page.locator('.catalog-empty').innerText(),/Q4_K_M/)
   await capture('explore-search-empty-fixture')
   await button('clear').click()
   assert(await page.getByRole('searchbox').evaluate(el=>el===document.activeElement))
   assert.equal((await calls('browse')).length,1)
   for (const name of ['reserve_refresh','open_source','start']) assert.deepEqual(await calls(name),[])
+})
+
+test('when every file is blocked, All files still explains what this computer needs',async t=>{
+  const data = indexFixture()
+  for (const row of data.rows) row.setup.blocked='runtimeUnavailable'
+  entry(data,'q35-9').setup.blocked='diskUnknown'
+  entry(data,'q35-4').setup.blocked='memoryUnknown'
+  entry(data,'q35-2').setup.blocked='repairBlocked'
+  const {page,dialog,button,calls,capture} = await visit(t,data)
+  await page.setViewportSize({width:320,height:640})
+  await button('view','personal').press('Enter')
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No file is ready to test')
+  assert.match(await page.locator('.catalog-empty').innerText(),/Open a file to see what it needs/)
+  await capture('explore-blocked-files-320')
+  await button('all').press('Space')
+  for (const [id,reason] of [['q35-9','Disk space unknown'],['q35-4','Free memory unknown'],['q35-2','Check engine'],['q35-08','Engine unavailable']]) {
+    assert.equal(await button('model',id).locator('.capacity').innerText(),reason)
+  }
+  await button('model','q35-9').press('Enter')
+  assert.match(await dialog.innerText(),/could not check free disk space[\s\S]*Can’t test this file right now\./)
+  assert.equal(await button('choose').count(),0)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('explore-disk-unknown-320')
+  assert.deepEqual(await calls('start'),[])
 })
 
 test('a conflicting model in Explore can be replaced from Home without a download',async t=>{
@@ -156,6 +255,7 @@ test('a Deep failure leads to the quoted Deep retest, through a new Home quote o
   answer(data,'q35-9',true)
   const {page,button,dialog,action,calls,capture} = await visit(t,data)
   await button('view','personal').click()
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No file qualifies for Quick chat')
   assert.match(await page.locator('.catalog-empty').innerText(),/fit, pass your Quick chat test and clear any earlier failures/)
   await capture('explore-personal-failed-fixture')
   await button('all').click()
@@ -188,7 +288,7 @@ test('one task is not a complete grade, and different foreground apps exclude a 
   assert.equal(await list.count(),2)
   assert.equal(await list.first().getAttribute('data-id'),'q35-9')
   await list.first().click()
-  assert.match(await dialog.innerText(),/Extract JSON passed\. The full chat test fell short\./)
+  assert.match(await dialog.innerText(),/Extract JSON passed\. The full chat test missed a check\./)
   assert.match(await dialog.innerText(),/Cooked/)
   await page.keyboard.press('Escape')
   await page.getByLabel('Task').selectOption('recall')
@@ -220,6 +320,7 @@ test('a new missed question leaves both lists and stays visible beside the older
   const {page,button,dialog,capture} = await visit(t,data)
   await button('view','personal').click()
   await page.getByLabel('Task').selectOption('json')
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No file qualifies for JSON extraction')
   assert.match(await page.locator('.catalog-empty').innerText(),/No fitting file passed “Extract JSON” on its latest attempt/)
   await button('view','top').click()
   assert.equal(await page.locator('.catalog-row').count(),0)
@@ -259,7 +360,7 @@ test('task rows, ranking, version details and retest respect the separate dates 
   await capture('explore-task-top')
   await row.press('Enter')
   const lead = dialog.locator('.sheet-body > p').first()
-  assert.match(await lead.innerText(),/Extract JSON passed\. The earlier Deep test fell short\.\s+Quick · 22 Aug 2025 · 13:30 · 21 tokens\/s/)
+  assert.match(await lead.innerText(),/Extract JSON passed\. The earlier Deep test missed a check\.\s+Quick · 22 Aug 2025 · 13:30 · 21 tokens\/s/)
   assert.match(await lead.innerText(),/Both fields matched\. Same settings and app categories\./)
   assert.match(await dialog.innerText(),/Cooked · Deep chat · 5 Aug 2025/)
   assert.match(await dialog.innerText(),/Deep chat on this computer\s+Measured here on 5 Aug 2025/)
@@ -306,6 +407,7 @@ test('Top checks the task’s own apps and driver even when the chat sample matc
   }
   await button('view','top').click()
   assert.equal(await page.locator('.catalog-row').count(),0)
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No tests to rank')
 })
 
 test('a different driver keeps the answers but calls for a new writing sample at the chosen depth',async t=>{
@@ -323,7 +425,8 @@ test('a different driver keeps the answers but calls for a new writing sample at
   await capture('explore-recheck-driver')
   await button('view','top').press('Enter')
   assert.equal(await page.locator('.catalog-row').count(),0)
-  assert.match(await page.locator('.catalog-empty').innerText(),/driver/)
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'Graphics driver changed since testing')
+  await capture('explore-top-driver-changed')
   await button('all').press('Enter')
   await page.setViewportSize({width:320,height:640})
   assert.match(await row.innerText(),/Recheck speed\s+Deep · 6 passed/)
@@ -525,11 +628,26 @@ test('a passing chat clue under the writing minimum explains an empty task list'
   for (const view of ['personal','top']) {
     await button('view',view).click()
     assert.equal(await page.locator('.catalog-row').count(),0)
+    assert.equal(await page.locator('.catalog-empty h2').innerText(),view==='top'?'No tests to rank':'No file qualifies for JSON extraction')
     assert.match(await page.locator('.catalog-empty').innerText(),/under 3 tokens\/s/)
   }
   await button('all').click()
   await button('model','q35-9').click()
   assert.match(await dialog.innerText(),/Latest matching speed · 2\.5 tokens\/s[\s\S]*Extract JSON passed[\s\S]*Find two records[\s\S]*Review test on Home/)
+})
+
+test('a slow chat verdict never invents a missed answer beside a passing question',async t=>{
+  const data = indexFixture()
+  const chat = answer(data,'q35-9',false,2.5)
+  Object.assign(chat.verdict,{grade:'cooked',reason:'verySlow'})
+  const {page,button,dialog,capture} = await visit(t,data)
+  await page.setViewportSize({width:320,height:640})
+  await page.getByLabel('Task').selectOption('json')
+  await button('model','q35-9').press('Enter')
+  assert.match(await dialog.innerText(),/Extract JSON passed\. Writing was under 3 tokens\/s in the full chat test\.[\s\S]*6 of 6 passed[\s\S]*2\.5 tokens\/s/)
+  assert(await dialog.getByText('3 tokens/s',{exact:true}).evaluate(el=>el.getClientRects().length===1))
+  assert.doesNotMatch(await dialog.innerText(),/missed a check|fell short|didn’t pass/)
+  await capture('explore-task-slow-chat-320')
 })
 
 test('an early stop offers the missing task directly and returns to the selected file on Home',async t=>{
@@ -637,7 +755,7 @@ test('older checks stay in For you with a qualified comparison and no speed rank
   assert.doesNotMatch(await dialog.innerText(),/differed on|same result|Same settings and app categories/)
   await page.keyboard.press('Escape')
   await button('view','top').click()
-  assert.match(await page.locator('.catalog-empty').innerText(),/No comparable passes/)
+  assert.match(await page.locator('.catalog-empty').innerText(),/No tests to rank/)
 })
 
 test('an interrupted current scan cannot confirm a match even when the lists are empty',async t=>{
@@ -651,6 +769,7 @@ test('an interrupted current scan cannot confirm a match even when the lists are
   assert.doesNotMatch(await dialog.innerText(),/Same settings|Different kinds of apps/)
   await page.keyboard.press('Escape')
   await button('view','top').click()
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'Can’t check open apps')
   assert.match(await page.locator('.catalog-empty').innerText(),/Reopen Explore/)
   await capture('explore-unknown-apps')
 })
@@ -739,17 +858,17 @@ test('a retry preserves the requested task and context, while coding restores th
     api.invoke = async(name,args)=>{
       const result = await next(name,args)
       if (name==='browse' && args.choices.level==='math') {
-        if (!reads++) throw 'The local index is unavailable.'
+        if (!reads++) throw new Error('Gauge couldn’t read the saved file list.')
         if (reads===2) result.choices.level = 'tools'
       }
       return result
     }
   })
   await task.selectOption('math')
-  await page.getByText(/local index is unavailable/).waitFor()
+  await page.getByText('Gauge couldn’t read the saved file list.',{exact:true}).waitFor()
   assert(await button('retry').evaluate(el=>el===document.activeElement))
   await button('retry').press('Enter')
-  await page.getByText(/index returned a different test/).waitFor()
+  await page.getByText('The index used a different test. Your selection is Arithmetic.',{exact:true}).waitFor()
   assert.equal(await button('choose').count(),0)
   await capture('explore-task-mismatch-fixture')
   await button('retry').press('Enter')
@@ -873,7 +992,7 @@ test('no confirmed releases or gains leaves both lists empty with access to all 
     likes:{[source]:{from:10,to:10}},stars:{}}
   const {page,button,capture,calls} = await visit(t,index)
   await page.clock.setFixedTime(new Date(index.families.asOf))
-  for (const [view,reason] of [['new','No recent releases'],['hot','No recorded gains']]) {
+  for (const [view,reason] of [['new','No recent releases'],['hot','No gain in likes']]) {
     await button('view',view).click()
     assert.equal(await page.locator('.catalog-row').count(),0)
     assert.equal(await page.locator('.catalog-empty h2').innerText(),reason)
@@ -919,6 +1038,42 @@ test('a compatible engine that still needs downloading is listed without denying
   assert.doesNotMatch(await dialog.innerText(),/won’t install/)
   assert.deepEqual(await calls('start'),[])
   await capture('explore-engine-pending-fixture')
+})
+
+test('a failed source stays beside the focused link without following a reader who moved away',async t=>{
+  const {button,page,dialog,capture} = await visit(t)
+  await page.setViewportSize({width:320,height:380})
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const next = api.invoke
+    window.sources = []
+    api.invoke = (name,args)=>name==='open_source'
+      ? new Promise((_,reject)=>window.sources.push(reject))
+      : next(name,args)
+  })
+  await button('model','q35-9').press('Enter')
+  const links = button('source')
+  const note = dialog.locator('.source-error')
+  await links.first().press('Enter')
+  await page.evaluate(()=>window.sources[0]('No browser.'))
+  await note.filter({hasText:'No browser.'}).waitFor()
+  assert(await note.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert(await links.first().evaluate(el=>el===document.activeElement &&
+    el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+  await capture('explore-source-failure-short-fixture')
+  await page.keyboard.press('Tab')
+  assert(await links.nth(1).evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  await links.nth(2).press('Enter')
+  await dialog.getByRole('button',{name:'Close',exact:true}).focus()
+  await dialog.evaluate(el=>{el.scrollTop=0})
+  await page.evaluate(()=>{
+    window.sources[2]('Current failure.')
+    window.sources[1]('Earlier failure.')
+  })
+  assert.equal(await note.innerText(),'Current failure. '+await links.nth(2).getAttribute('data-url'))
+  assert.equal(await dialog.evaluate(el=>el.scrollTop),0)
+  assert(await dialog.getByRole('button',{name:'Close',exact:true}).evaluate(el=>el===document.activeElement))
 })
 
 test('a model or tool source opens only by deliberate click, leaving a usable link on failure',async t=>{
@@ -1187,7 +1342,7 @@ test('a machine with too little installed memory gets a smaller alternative, nev
   const {button,dialog} = await visit(t,index)
   await button('model','q4-35').click()
   assert.match(await dialog.innerText(),/Try a smaller model/)
-  assert.match(await dialog.innerText(),/GiB of [0-9.]+\sGiB is free/)
+  assert.match(await dialog.innerText(),/15\.0\sGiB of 31\.1\sGiB was free at the last check/)
   assert.doesNotMatch(await dialog.innerText(),/Close other apps/)
 })
 
@@ -1363,9 +1518,11 @@ test('the catalog recovers from a failed local read and navigation wins over a s
     }
   })
   await action('explore').click()
-  await page.getByRole('heading',{name:/Couldn’t read/}).waitFor()
+  await page.getByRole('heading',{name:'Can’t open the model index'}).waitFor()
+  assert.equal(await page.locator('.focus .reason').innerText(),'Gauge needs the saved list to check which files fit on this computer.')
+  assert.equal(await page.getByText('The local index is unavailable.').count(),0)
   await capture('explore-read-error-fixture')
-  await page.getByText('Try again').click()
+  await page.getByRole('button',{name:'Reopen the index'}).press('Space')
   await page.getByText(/Checking which files fit/).waitFor()
   await capture('explore-loading-fixture')
   await action('home').click()
@@ -1378,6 +1535,43 @@ test('the catalog recovers from a failed local read and navigation wins over a s
   assert.deepEqual(await calls('start'),[])
 })
 
+test('a short window keeps the index error and keyboard retry together',async t=>{
+  const {page,button,capture,calls} = await visit(t)
+  await page.setViewportSize({width:320,height:320})
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const browse = api.invoke
+    let attempt = 0
+    api.invoke = async(name,args)=>{
+      const result = await browse(name,args)
+      if (name==='browse') {
+        if (!attempt++) throw 'The local index is unavailable.'
+        if (attempt===2) result.choices.level='tools'
+      }
+      return result
+    }
+  })
+  const task=page.getByLabel('Task')
+  await task.selectOption('math')
+  for (const [state,reason] of [['read','Gauge needs the saved list to check which files fit on this computer.'],
+    ['test','The index used a different test. Your selection is Arithmetic.']]) {
+    const retry=button('retry')
+    await page.getByText(reason,{exact:true}).waitFor()
+    assert.equal(await retry.getAttribute('aria-describedby'),'index-error')
+    assert.equal(await page.locator('#index-error').innerText(),reason)
+    assert(await retry.evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      return el===document.activeElement && r.top>=4 && r.bottom<=innerHeight-4 &&
+        document.querySelector('#index-error').getBoundingClientRect().top>=0
+    }))
+    await capture('explore-index-retry-320-'+state)
+    await page.keyboard.press(state==='read'?'Space':'Enter')
+  }
+  assert.equal(await task.inputValue(),'math')
+  assert.equal(await page.locator('#index-error').count(),0)
+  for (const name of ['reserve_refresh','discover','start']) assert.deepEqual(await calls(name),[])
+})
+
 test('controls stay reachable in small windows with no horizontal scroll',async t=>{
   const {page,capture,button} = await visit(t)
   for (const width of [1220,980,802,640,601,580,400,320]) {
@@ -1388,7 +1582,7 @@ test('controls stay reachable in small windows with no horizontal scroll',async 
     assert.deepEqual(small,[],'small controls at '+width+' '+small)
   }
   await capture('explore-small-fixture')
-  await page.getByRole('combobox',{name:'Explore by'}).selectOption('harness')
+  await page.getByRole('combobox',{name:'Explore section'}).selectOption('harness')
   await button('tool','opencode').press('Enter')
   await capture('explore-narrow-source-fixture')
   assert(await page.evaluate(()=>document.querySelector('dialog').scrollWidth<=innerWidth))

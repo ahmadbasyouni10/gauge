@@ -23,6 +23,8 @@ export interface Machine {
   arch: string
   cpu: string
   gpus: Adapter[]
+  /** Position in this live sample's gpus array. Null when the planner found no eligible card. */
+  preferredGpu?: number | null
   unified: boolean
   threads: number
   ramTotal: number

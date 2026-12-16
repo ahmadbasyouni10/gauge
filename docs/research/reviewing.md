@@ -54,6 +54,12 @@ The output is a worksheet. `listing` holds the selected precision, full paths, b
 
 On 16 December 2026 at 08:17 UTC I checked both Qwen files above and two other repositories with the example. The Qwen files agreed on every source path, byte count, SHA-256, architecture, original, layer count and cache size with the review. For the [bartowski conversion](https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/tree/9eadc66189c7641e1ddd226b8267a9119b2ce2d4), the Q4_K_M file was 986,048,768 bytes with 28,672 F16 cache bytes per token. For [Unsloth’s Qwen3 0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/tree/50968a4468ef4233ed78cd7c3de230dd1d61a56b), the Q8_0 file used 639,447,744 bytes. Its SHA-256 starts with `e150ed54`. Qwen’s starts with `9465e63a`. The original settings were the same.
 
+### Retire a conflicting candidate
+
+Open the original revision in the review issue. Check every part of the proposed file against the other complete sets at that commit. [Shared middle parts](freshness.md#what-the-workflow-observes) with different endings can make a numbered set ambiguous. Leave a conflicting set out of the index. If another set is independent, review it separately.
+
+An extra SHA marked **files not checked** came from the Hub search page. It does not prove an upload is newer or that the conflict was fixed. Inspect that revision independently before proposing it. Keep the original SHA and the reason for rejecting it in a review comment if you need a record. The workflow rewrites the issue body. Once every item in the issue has been reviewed, close it to retire the pending pins together. Acknowledged repositories stay in the recent history, so do not wait for the bot to rediscover a corrected upload. Closing an issue cannot withdraw a file already in the reviewed index.
+
 ### Propose the change
 
 - In [models.json](../../native/data/models.json) give each new file set a permanent ID. Keep every source path, loader name, size and SHA-256 in order. Use the full GGUF commit. Record the publisher’s timestamp separately from the UTC review time. Avoid repurposing an ID or loader name, even if the old file has disappeared.

@@ -22,7 +22,7 @@ function measured(level) {
 async function setup(t, options={}) {
   const ui=await open(browser,options)
   t.after(ui.close)
-  return {...ui,picker:ui.page.getByRole('combobox',{name:'What do you need?'})}
+  return {...ui,picker:ui.page.getByRole('combobox',{name:'What should the model do?'})}
 }
 
 test('job preferences persist without changing the previous chat depth or accepting an offer',async t=>{
@@ -87,8 +87,8 @@ test('a narrow pass keeps the failed chat question visible and never offers to f
   await page.evaluate(stage=>{window.stage=stage},{
     stage:'complete',run:measured('json'),previousFailure:checked('cooked','deep'),
   })
-  await page.getByRole('heading',{name:'Task passed'}).waitFor()
-  assert.match(await page.locator('.reason').innerText(),/All 3 JSON extraction checks passed.*Deep chat test failed/)
+  await page.getByRole('heading',{name:'JSON extraction passed'}).waitFor()
+  assert.match(await page.locator('.reason').innerText(),/All 3 checks passed\. The first token arrived in .*Deep chat test failed/)
   assert.equal(await action('retest').count(),0)
   assert.equal(await page.locator('main .primary').count(),1)
   await capture('job-different-result')

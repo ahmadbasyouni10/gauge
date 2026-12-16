@@ -4,6 +4,7 @@ import { browser } from './suite.mjs'
 import {readFileSync} from 'node:fs'
 import {holdNextReply, open} from './browser.mjs'
 import {revisedBlock} from '../dist/prediction.js'
+import {blocked} from '../dist/format.js'
 
 const fixture = () => JSON.parse(readFileSync(new URL('recorded-splits.json', import.meta.url), 'utf8'))
 
@@ -22,6 +23,84 @@ test('a changed budget can withdraw an offer but cannot grant a new one', () => 
   assert.equal(revisedBlock(h,m),'gpu')
   h.setup.blocked = 'disk'
   assert.equal(revisedBlock(h,h.machine),null)
+  assert.equal(revisedBlock(h,{...h.machine,busy:true}),'busy')
+})
+
+const GiB = 1024**3
+
+test('a one-byte installed memory shortfall cannot be solved by closing apps',()=>{
+  const data=fixture()
+  const s=data.setup
+  s.blocked='memory'
+  s.ramNeeded=data.machine.ramTotal-s.reserveRam+1
+  assert.match(blocked(data),/Even with all apps closed, this computer is 1 byte short\. Try a smaller model\./)
+})
+
+async function advance(page, updates) {
+  const next = await page.evaluate(changes=>{
+    const m = window.data.machine
+    m.at+=2000
+    Object.assign(m,changes)
+    return new Date(m.at).toISOString()
+  },updates)
+  await page.clock.fastForward(2100)
+  await page.waitForFunction(stamp=>document.querySelector('#sample')?.dateTime===stamp,next)
+}
+
+for (const pool of ['shared','graphics']) {
+  test('the '+pool+' estimate stays true when only the reserve remains',async t=>{
+    const data = fixture()
+    const s = data.setup
+    if (pool==='shared') {
+      Object.assign(s,{backend:'metal',ramNeeded:6*GiB,gpuNeeded:0,reserveGpu:0})
+      Object.assign(data.machine,{platform:'macos',unified:true,ramTotal:128*GiB,ramAvailable:96*GiB})
+      Object.assign(data.machine.gpus[0],{backend:'metal',free:null,used:null})
+    }
+    const {page,action,close} = await open(browser,{data,manualClock:true})
+    t.after(close)
+    const changes = (n)=>pool==='shared' ? {ramAvailable:s.ramNeeded+s.reserveRam+n} :
+      {gpus:[{...data.machine.gpus[0],free:s.gpuNeeded+s.reserveGpu+n,
+        used:data.machine.gpus[0].total-s.gpuNeeded-s.reserveGpu-n}]}
+    await action('test').focus()
+    const reason = page.locator('#offer-reason')
+    const quoted = await reason.innerText()
+    await advance(page,changes(0))
+    assert.equal(await reason.innerText(),quoted)
+    assert.match(quoted,pool==='shared' ? /6\.0\sGiB of shared memory/ : /6\.2\sGiB of graphics memory/)
+    assert.doesNotMatch(quoted,/left after loading|90\.0\sGiB/)
+    assert(await action('test').evaluate(el=>el===document.activeElement && !el.disabled))
+    await advance(page,changes(-1))
+    assert.equal(await action('test').count(),0)
+    assert.match(await reason.innerText(),/1 byte short/)
+    await advance(page,{busy:true,appsKnown:true,apps:['browser','game']})
+    assert.match(await reason.innerText(),/game or heavy graphics/)
+    assert.equal(await action('processor').count(),0)
+    await action('open-apps').press('Enter')
+    const panel=page.getByRole('dialog')
+    assert.match(await panel.innerText(),/Browser, Game[\s\S]+Wait until the game/)
+    assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  })
+}
+
+test('a Windows loading warning follows the sensor without replacing the quote or focus',async t=>{
+  const data=fixture()
+  data.setup.loadingRam=6*GiB
+  const {page,action,close}=await open(browser,{data,manualClock:true})
+  t.after(close)
+  const warning=page.locator('#offer-load')
+  const button=action('test')
+  await button.focus()
+  await button.evaluate(el=>window.testAction=el)
+  await advance(page,{ramAvailable:7*GiB})
+  assert.match(await warning.innerText(),/less than the .*reserve/)
+  assert.match(await button.getAttribute('aria-describedby'),/offer-load/)
+  await advance(page,{ramAvailable:5*GiB})
+  assert.match(await warning.innerText(),/Closing apps can help/)
+  await advance(page,{ramAvailable:9*GiB})
+  assert.equal(await warning.textContent(),'')
+  assert(await warning.isHidden())
+  assert(await button.evaluate(el=>el===window.testAction && el===document.activeElement))
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').length),1)
 })
 
 test('Home withdraws a stale offer and the preview quotes the displayed file again', async () => {
@@ -64,7 +143,7 @@ async function recordXray({page, action, capture}, showEntry = false) {
   const dialog = page.getByRole('dialog')
   const start = dialog.getByRole('button',{name:'Run X-ray'})
   if (showEntry) {
-    await dialog.getByRole('heading',{name:'Space to run'}).evaluate(el=>el.scrollIntoView({block:'start'}))
+    await dialog.getByRole('heading',{name:'Memory and disk space'}).evaluate(el=>el.scrollIntoView({block:'start'}))
     const button = await start.boundingBox()
     assert(button.y >= 0 && button.y+button.height <= page.viewportSize().height)
     await capture('xray-setup-fixture')

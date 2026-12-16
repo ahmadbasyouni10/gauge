@@ -79,9 +79,13 @@ function chatQuestions(data: Index, row: Entry, check?: string, explained?: Run 
     const prior = row.answer?.checks.find(c => c.name === name)
     if (!check && result.passed && prior?.passed !== false) return ''
     const chat = row.answer
-    const note = check && result.passed && chat?.verdict?.grade === 'cooked' ?
-      a.at > chat.at && chat.checkLevel ? ` The earlier ${tests[chat.checkLevel].title} test fell short.` :
-        ' The full chat test fell short.' : ''
+    let note = ''
+    if (check && result.passed && chat?.verdict?.grade === 'cooked') {
+      const which = a.at > chat.at && chat.checkLevel ? `earlier ${tests[chat.checkLevel].title}` : 'full chat'
+      const missed = chat.verdict.reason==='failed' && chat.checks.some(c=>!c.passed)
+      note = chat.verdict.reason==='verySlow' ? ` Writing was under <span class="file-measure">3 tokens/s</span> in the ${which} test.` :
+        ` The ${which} test ${missed?'missed a check':'didn’t pass'}.`
+    }
     const source = a.id === row.answer?.id && !check ? '' :
       `<br>${tests[a.checkLevel].title} · ${time(a.at)} · <span class="file-measure">${rate(a.decode)} tokens/s</span><br>${esc(result.detail)} ${explained?.id===a.id ? '' : conditions[appStatus(data,a)]}`
     return `<p><b>${esc(question(name))} ${result.passed?'passed':'failed'}.</b>${note}${source}</p>`
@@ -141,7 +145,7 @@ function fitFinding({machine}: Index, {setup:s}: Entry, {pools,host}: Budget) {
   const reserve = 'Available memory excludes the reserve for other apps.'
   if (pools.some(p=>p.short)) return 'It won’t fit. '+reserve
   if (pools.some(p=>p.room===null)) return 'Gauge couldn’t confirm a fit. '+reserve
-  if (s.blocked || machine.busy) return 'This setup is blocked. '+reserve
+  if (s.blocked || machine.busy) return 'Can’t test this file right now. '+reserve
   if (!s.loadingRam || host.room===null) return (s.graphicsIssue?'It should fit on your processor. ':'It should fit. ')+reserve
 
   // Windows can release cached file pages. A high loading estimate
@@ -296,12 +300,12 @@ export function indexSheet(data: Index) {
   const {cache} = data
   sheet('About this index',`<p>Gauge checks GitHub for the reviewed list of models and tools, activity counts and test reports. Your saved copy works offline.</p>
     <div class="actions index-actions">
-      <button data-index="update" class="primary">${icon('refresh')} Check for updates</button>
+      <button data-index="update" class="primary">${icon('refresh')} Check GitHub</button>
       <button data-index="cancel" class="link" aria-label="Cancel update" hidden>Cancel</button>
     </div>
+    <p role="status" tabindex="-1" class="refresh-note"></p>
     <p>Up to 4 MiB per check. No model download. Gauge sends no test results or machine details.</p>
     ${dailyControl('index')}
-    <p role="status" tabindex="-1" class="refresh-note"></p>
     <div data-index-additions></div>
     <div data-index-dates>${indexDates(data)}</div>
     <details data-index-revision ${cache.revision?'':'hidden'}><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision ?? '')}</p></details>

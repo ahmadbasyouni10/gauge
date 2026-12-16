@@ -11,7 +11,7 @@ import { Tuner, tuningPanel } from './tuning.js'
 import { Playback, replayFailure, replayView } from './playback.js'
 import { Inspector, machineView } from './machine.js'
 import { instrumentPanel } from './instrument.js'
-import { isChat, revisedBlock, tasks, testName, tests } from './prediction.js'
+import { isChat, loadWarning, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { preference, savedLevel, savedPriority, savePreference } from './preferences.js'
 import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
@@ -20,7 +20,7 @@ import { protectActivation } from './activation.js'
 import { firstAction } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
-import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
+import { compareApps, openApps, repeatApps, repeatNote, repeatQuote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
 import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
@@ -42,7 +42,7 @@ let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
-type Selection = FileKey & {id?: string, localOnly?: boolean}
+type Selection = FileKey & {id?: string, localOnly?: boolean, repeat?: Run}
 let selectedFile: Selection | undefined
 let detailOffer: Home | undefined
 let last: Run | null = null
@@ -104,15 +104,26 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
 
 function fail(error: unknown, retry = false) {
   if (smokeTrial) void api.rendered(false, true, 'test')
+  const message = error instanceof Error ? error.message : String(error)
+  if (retry && message === 'Cannot open saved tests.') {
+    show('message',notice('Can’t open test history',
+      'Gauge needs the saved tests to check which models already passed here.', 'check'))
+    return
+  }
+  if (retry && home && choices.selected?.startsWith('hub-')) {
+    show('message',notice('Can’t verify this Hugging Face file',message,selectedFile?.publisher ? 'publisher' : 'files',true))
+    return
+  }
   const title = retry ? choices.selected ? 'Could not check this file' : 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
     : active === 'chat' ? 'Chat couldn’t start' : 'Test stopped'
-  show('message', notice(title, String(error), retry, retry && !!choices.selected))
+  show('message', notice(title, message, retry ? 'retry' : 'home', retry && !!choices.selected))
 }
 
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   if (sheet.open) sheet.close()
   home = h
-  selectedFile = h.choices.selected ? fileKey(h.setup.model) : undefined
+  // A repeat can come from an older history page, outside the Home response.
+  selectedFile = h.choices.selected ? {...fileKey(h.setup.model),repeat} : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
   panel = instrumentPanel(h.machine)
   panel.readings(h.machine, h.setup)
@@ -123,12 +134,14 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
 function announceOffer(h: Home) {
   const primary = root.querySelector<HTMLButtonElement>('.decision .primary')!
   const test = root.querySelector('#offer-test')?.textContent
+  const reason = root.querySelector('#offer-reason')!.textContent
+  const warning = root.querySelector('#offer-load')?.textContent
   const detail = primary.dataset.action === 'test' ? test :
     primary.dataset.action === 'chat' || primary.dataset.action === 'harnesses'
       ? `${root.querySelector('#offer-answers')!.textContent} Retest. ${test}`
-      : test ? `Retest. ${test}` : `${testName(h.choices.level)}. No test is ready.`
+      : test ? `${reason} Retest. ${test}` : reason
   const {title, quant} = h.setup.model
-  announce.textContent = `Recommendation updated. ${title}, ${quant}. ${primary.textContent}. ${detail}`
+  announce.textContent = `Recommendation updated. ${title}, ${quant}. ${primary.textContent}. ${detail}` + (warning ? ' ' + warning : '')
 }
 
 // Quoting replaces Home and its header. Respect a Tab press made while Rust was reading the machine.
@@ -174,30 +187,45 @@ function pendingChoice() {
   if (note && updated) note.textContent = 'Checking which files fit with this preference…'
 }
 
-async function refresh(restoreFocus?: string, reviewed?: Selection) {
+type FolderUpdate = {button: HTMLButtonElement, feedback: string}
+let folderTurn = -1
+
+function pauseOffer() {
+  root.setAttribute('aria-busy', 'true')
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')]
+    .filter(el=>!el.disabled)
+  for (const button of buttons) button.disabled = true
+  return buttons
+}
+
+async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: FolderUpdate) {
   const turn = ++epoch
   // A retry or an overlapping preference change still means this exact file.
   selectedFile = choices.selected ? reviewed ?? selectedFile : undefined
   const expected = selectedFile
+  const repeat = expected?.repeat?.checkLevel === choices.level ? expected.repeat : undefined
   const origin = document.activeElement
   if (view !== 'home' && view !== 'loading') {
     show('loading', expected?.localOnly
       ? '<p class="focus" role="status">Checking the saved copy…</p>'
       : '<p class="waiting" role="status">Checking this setup…</p>')
   }
-  root.setAttribute('aria-busy', 'true')
+  pauseOffer()
   if (view === 'home') pendingChoice()
-  if (sheet.open) sheet.close()
-  for (const el of root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')) el.disabled = true
+  if (folder) folderTurn = turn
+  else if (sheet.open) sheet.close()
   try {
-    const h = await api.home(choices)
+    const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)
     if (epoch !== turn) return
+    const reopen = folder && sheet.open && sheet.contains(folder.button)
+    if (reopen) sheet.close()
+    if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,'retry',true))
     if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
     if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {
       selectedFile = undefined
       choices.selected = choices.layers = null
       choices.repairEngine = false
-      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))
+      show('message',notice('Couldn’t confirm a processor-only setup','Check the choices on Home before testing this model.'))
       return
     }
     if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {
@@ -207,7 +235,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
       return
     }
     const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))
-    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)
+    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus,repeat)
     if (turn === 1) {
       await document.fonts.ready
       requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -235,8 +263,18 @@ async function refresh(restoreFocus?: string, reviewed?: Selection) {
       restoreOfferFocus(focus,restoreFocus)
     }
     if (restoreFocus || reviewed) announceOffer(h)
+    if (folder && reopen) {
+      showDetails(h)
+      const {model,modelBytes} = h.setup
+      const outcome = modelBytes ? `${model.title} · ${model.quant} still needs a download.` : 'Gauge rechecked the fit on Home.'
+      sheet.querySelector<HTMLElement>('.folder-status')!.textContent = folder.feedback + ' ' + outcome
+      sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+    }
   } catch (e) {
-    if (turn === epoch) fail(e, true)
+    if (turn === epoch) {
+      if (folder && sheet.open && sheet.contains(folder.button)) sheet.close()
+      fail(e, true)
+    }
     if (turn === 1 && window.__TAURI__) void api.rendered(false, false, 'profile')
   }
 }
@@ -287,8 +325,8 @@ function motionPanel() {
         const picker = tuning.querySelector('select')!
         picker.value = current.profile
         const shown = picker.selectedOptions[0]?.text
-        tuning.querySelector('[data-status]')!.textContent = 'Could not load this profile.' +
-          (shown ? ` Still showing “${shown}”.` : '')
+        const error = profile ? 'Couldn’t load that simulated computer.' : 'Couldn’t read this computer.'
+        tuning.querySelector('[data-status]')!.textContent = error + (shown ? ` Still showing “${shown}”.` : '')
       }
     }
   }, () => {
@@ -415,7 +453,7 @@ function updateRecovery(status?: Status, warning?: string) {
     stop.hidden = !action
     if (stop.textContent !== action) stop.textContent = action
   }
-  if (!status && stop?.hidden) warning = 'Waiting for confirmation from the worker.'
+  if (!status && stop?.hidden) warning = 'Waiting for the local engine to report its status.'
   if (heading && heading.textContent !== title) heading.textContent = title
   if (message && message.textContent !== (warning ?? reason)) message.textContent = warning ?? reason
 }
@@ -423,6 +461,64 @@ function updateRecovery(status?: Status, warning?: string) {
 async function monitor() {
   try { await sampleCurrentView() }
   finally { window.setTimeout(monitor, 2000) }
+}
+
+function homeVisible() {
+  if (view !== 'home' || document.hidden || root.hasAttribute('aria-busy')) return false
+  return !sheet.open || (home === detailOffer && !!sheet.querySelector('#setup-reason'))
+}
+
+function withdrawPass(h: Home, message: string) {
+  detailOffer = h
+  sheet.querySelector('#setup-reason')!.textContent = message
+  const button = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
+  if (button) {
+    sheet.querySelector('#xray-note')!.textContent = message
+    button.dataset.action = 'refresh'
+    button.setAttribute('aria-describedby','xray-note')
+    button.textContent = 'Check again'
+  }
+  // Updating Home replaced the original dialog trigger. Keep the reading
+  // position in the sheet and restore that control only on dismissal.
+  sheet.addEventListener('close',()=>{
+    const focus = document.activeElement
+    if (home===h && view==='home' && !sheet.open && (focus===document.body || sheet.contains(focus))) {
+      root.querySelector<HTMLElement>('[data-action="setup"]')?.focus()
+    }
+  }, {once:true})
+}
+
+async function sampleHome(snapshot: Home) {
+  const reading = await api.sample().catch(() => null)
+  if (home !== snapshot || !homeVisible() || !panel) return
+  const paused = !reading || reading.unavailable
+  const machine = paused ? panel.latest : reading
+  const changed = paused
+    ? !snapshot.setup.blocked && !snapshot.machine.busy && 'sensor'
+    : revisedBlock(snapshot, machine)
+  if (changed) {
+    // Withdraw the exact offer. A recovered reading cannot authorize a new one.
+    const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
+    const focus = focusAfterOffer(fallback)
+    home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
+    show('home', recommendation(home), false, true)
+    panel = instrumentPanel(snapshot.machine)
+    const message = root.querySelector('.reason')!.textContent
+    if (sheet.open) withdrawPass(home,message)
+    else announce.textContent = message
+    if (focus) restoreOfferFocus(focus,fallback)
+  } else if (!paused && snapshot.setup.loadingRam) {
+    // File caching can cross the reserve while the working buffers still fit.
+    const note = root.querySelector<HTMLElement>('#offer-load')
+    const warning = loadWarning(snapshot,machine) ?? ''
+    if (note && note.textContent !== warning) {
+      note.hidden = !warning
+      note.textContent = warning
+      announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
+    }
+  }
+  if (!paused || changed) panel.readings(machine,snapshot.setup)
+  panel.pause(!!paused)
 }
 
 async function sampleCurrentView() {
@@ -436,34 +532,7 @@ async function sampleCurrentView() {
       if (current === inspector) current.stale()
     }
   }
-  if (home && view === 'home' && !document.hidden && !sheet.open && !root.hasAttribute('aria-busy')) {
-    const snapshot = home
-    try {
-      const machine = await api.sample()
-      if (view === 'home' && home === snapshot && !root.hasAttribute('aria-busy') && !sheet.open) {
-        if (machine.unavailable) throw new Error('Sensor paused')
-        const changed = revisedBlock(snapshot, machine)
-        if (changed) {
-          // Withdraw an outdated offer without switching to a different file.
-          const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
-          const focus = focusAfterOffer(fallback)
-          home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
-          show('home', recommendation(home), false, true)
-          panel = instrumentPanel(snapshot.machine)
-          announce.textContent = root.querySelector('.reason')!.textContent
-          if (focus) restoreOfferFocus(focus,fallback)
-        }
-        panel?.pause(false)
-        panel?.readings(machine,snapshot.setup)
-      }
-    } catch {
-      const stamp = document.querySelector('#sample')
-      if (stamp && view === 'home' && home === snapshot) {
-        stamp.textContent = 'Sensor paused'
-        panel?.pause(true)
-      }
-    }
-  }
+  if (home && homeVisible()) await sampleHome(home)
   // A matching worker reply can arrive before send returns. Whichever sees
   // delivery first owns the reply poll, even if the other call stalls.
   const form = view === 'chat' && root.querySelector<HTMLFormElement>('#compose')
@@ -489,6 +558,7 @@ async function sampleCurrentView() {
 const initial: Status = {stage: 'preflight', fraction: null, output: '', run: null, error: null}
 async function start(job: Job) {
   if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return
+  if (home.setup.blocked || home.machine.busy) return
   if (job === 'xray' && (!sheet.open || detailOffer !== home)) return
   const turn = ++epoch
   active = job
@@ -542,7 +612,7 @@ function workerFailed(state: Status) {
   if (home && active==='test' && state.retryDownload && state.error) {
     return show('message', interrupted(home, state.error))
   }
-  return fail(state.error || 'The local runtime stopped. Check available memory and try again.')
+  return fail(state.error || 'The local engine stopped. Check free memory before loading this model again.')
 }
 
 async function poll(turn: number, job: Job, observed?: Status) {
@@ -562,7 +632,7 @@ async function poll(turn: number, job: Job, observed?: Status) {
         if (job === 'xray') return show('message', notice('X-ray cancelled','The model has stopped. No graph was saved.'))
         return show('message', notice('Test cancelled', 'No result was counted. Verified files stay on disk for next time.'))
       case 'complete':
-        if (smokeTrial && (!state.sessionId || (sessionId && sessionId !== state.sessionId))) {
+        if (!state.sessionId || (sessionId && sessionId !== state.sessionId)) {
           return fail('The completed trial belongs to a different session.')
         }
         if (job === 'xray') {
@@ -572,6 +642,7 @@ async function poll(turn: number, job: Job, observed?: Status) {
           return
         }
         if (!state.run) return fail('The test finished without a measurement.')
+        if (selectedFile?.repeat) selectedFile = fileKey(home.setup.model)
         last = state.run
         previousFailure = state.previousFailure
         if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {
@@ -585,6 +656,9 @@ async function poll(turn: number, job: Job, observed?: Status) {
           home.reviewable[record.id] = home.setup.model.id
         }
         show('result', result(last,previousFailure,home.setup.localCopyBytes))
+        // Focus can stay on main for the entire test. An earlier failure can change the displayed verdict.
+        const label = last.checkLevel ? testName(last.checkLevel) : 'Writing test'
+        announce.textContent = `${label} complete. ${root.querySelector('h1')!.textContent}. ${root.querySelector('.reason')!.textContent}`
         if (smokeTrial === 'test') {
           const check = await import('./explore-smoke.js')
           const visible = await check.checkResult(root,home,state.run).catch(()=>false)
@@ -673,6 +747,7 @@ function endChat(error: string | null, game: boolean) {
   if (last?.hasAttribute('data-pending')) last.remove()
   else if (last?.hasAttribute('aria-hidden')) {
     last.removeAttribute('aria-hidden')
+    offerSelection(log, last)
     const note = document.createElement('p')
     note.className = 'note'
     note.textContent = 'The reply was interrupted.'
@@ -732,6 +807,18 @@ function messageLine(speaker: string) {
   return line
 }
 
+// Keep a single action outside the live log. Select the rendered reply in
+// place, without storing another copy or including a delivery or limit note.
+function offerSelection(log: HTMLElement, line: Element) {
+  if (!line.textContent?.trim()) return
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'link select-reply'
+  button.textContent = 'Select latest reply'
+  button.addEventListener('click', () => window.getSelection()?.selectAllChildren(line))
+  log.after(button)
+}
+
 function reply(value: string, done: boolean, truncated = false, kind: 'answer' | 'notice' = 'answer') {
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
@@ -741,19 +828,21 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     if (kind === 'notice') {
       line.className = 'delivery'
       line.textContent = value
-    } else if (value) answer(line, value)
-    else line.textContent = 'The model returned no text.'
+    } else if (value) {
+      answer(line, value)
+      offerSelection(log, line)
+    } else line.textContent = 'The model returned no text.'
     log.lastElementChild!.replaceWith(line)
   } else {
     const partial = log.lastElementChild!
     partial.toggleAttribute('data-pending', !value)
     if (value) answer(partial, value)
-    else partial.textContent = 'Reading…'
+    else partial.textContent = `Waiting for ${home!.setup.model.title}…`
   }
   if (done && truncated) {
     const note = document.createElement('p')
     note.className = 'note'
-    note.textContent = 'The reply reached its limit. Ask the model to continue.'
+    note.textContent = `${home!.setup.model.title} reached the reply limit. Ask it to continue.`
     log.append(note)
   }
   if (follow) log.scrollTop = log.scrollHeight
@@ -761,6 +850,7 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     const field = root.querySelector('textarea')!
     delete field.form!.dataset.delivery
     checkDraft(field)
+    keepDraftVisible(field)
   }
 }
 
@@ -768,8 +858,8 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
 // conversation in place if the reader has moved to the log or Stop.
 function keepDraftVisible(field: HTMLTextAreaElement) {
   const notes = [...root.querySelectorAll('#chat-status:not([hidden]), #draft-warning:not([hidden])')]
-  if (notes.length) field.setAttribute('aria-describedby',notes.map(note=>note.id).join(' '))
-  else field.removeAttribute('aria-describedby')
+  const description = [...notes.map(note=>note.id),'chat-retention'].join(' ')
+  if (field.getAttribute('aria-describedby') !== description) field.setAttribute('aria-describedby',description)
   if (document.activeElement === field) field.form!.scrollIntoView({block:'nearest'})
 }
 
@@ -829,9 +919,9 @@ root.addEventListener('submit', async event => {
   const message = checkDraft(field)
   if (!message) return
   form.dataset.delivery = 'sending'
-  form.querySelector('button')!.disabled = true
   const log = root.querySelector<HTMLElement>('#messages')!
   log.querySelector('.waiting')?.remove()
+  root.querySelector('.select-reply')?.remove()
   const user = messageLine('You')
   user.className = 'mine'
   user.textContent = message
@@ -841,6 +931,9 @@ root.addEventListener('submit', async event => {
   log.append(user, partial)
   log.scrollTop = log.scrollHeight
   field.value = ''
+  const send = form.querySelector('button')!
+  if (document.activeElement === send) field.focus()
+  send.disabled = true
   const turn = ++epoch
   // Either a rejected message or a lost acknowledgement can reject this
   // promise. Only the matching worker reply can prove delivery.
@@ -851,6 +944,11 @@ root.addEventListener('submit', async event => {
 })
 
 root.addEventListener('keydown', e => {
+  if (e.target instanceof Element && e.target.matches('#messages, .select-reply') &&
+      (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
+    e.preventDefault()
+    root.querySelector<HTMLButtonElement>('.select-reply')?.click()
+  }
   if (view === 'chat' && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' &&
       !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !e.target.hasAttribute('data-composing')) {
     e.preventDefault()
@@ -870,7 +968,7 @@ async function replaceCopy(button: HTMLButtonElement) {
   const expected = fileKey(model)
   const status = root.querySelector<HTMLElement>('.folder-status')!
   button.disabled = true
-  status.textContent = 'Choose a folder…'
+  status.textContent = `Choose a folder with another copy of ${model.title} · ${model.quant}…`
   try {
     const result = await api.folder('models', home, expected.identity)
     if (turn!==epoch || !root.contains(button)) return
@@ -882,14 +980,22 @@ async function replaceCopy(button: HTMLButtonElement) {
       status.textContent = `No complete copy of ${model.title} · ${model.quant} found. Choose a folder with all the files.`
       return
     }
+    // The native scan can finish while someone is reading another test.
+    // Leave that sheet in place and let a new selection supersede this repair.
+    if (sheet.open) status.textContent = 'Folder saved.'
+    while (sheet.open && turn===epoch && root.contains(button)) {
+      await new Promise<void>(resolve=>sheet.addEventListener('close',()=>resolve(),{once:true}))
+    }
+    if (turn!==epoch || !root.contains(button)) return
+    const repeat = selectedFile?.repeat
+    if (choices.selected !== model.id && !choices.repairEngine && !repeat) choices.layers = null
     choices.selected = model.id
-    if (!choices.repairEngine) choices.layers = null
-    await refresh(undefined, expected)
+    await refresh(focusAfterOffer('') || undefined, {...expected,repeat})
   } catch (e) {
     status.textContent = String(e)
   } finally {
     button.disabled = false
-    if (turn===epoch && root.contains(button)) button.focus()
+    if (turn===epoch && root.contains(button) && document.activeElement===document.body) button.focus()
   }
 }
 
@@ -904,47 +1010,80 @@ function reportSummary(added: number, duplicates: number, skipped: number) {
 }
 
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
+  if (!sheet.open || !sheet.contains(button) || button.disabled) return
   const turn = epoch
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
+  // The native picker can finish scanning after Setup details is dismissed.
+  // Keep the old price withdrawn until cancellation or a fresh quote.
+  const paused = source === 'models' ? pauseOffer() : undefined
+  if (paused) {
+    folderTurn = turn
+    const xray = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
+    if (xray) { xray.disabled = true; paused.push(xray) }
+  }
   button.disabled = true
-  status.textContent = 'Choose a folder…'
+  status.textContent = source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…'
   try {
     const response = await api.folder(source, home)
     if (!response) { status.textContent = ''; return }
     const {added, duplicates, skipped} = response
-    const feedback = source === 'results'
-      ? reportSummary(added,duplicates,skipped)
-      : added ? `Found ${added} matching file set${added === 1 ? '' : 's'}. Home has been updated.`
-        : 'No complete file matches. Choose the folder that contains the GGUF files.'
-    status.textContent = feedback
-    if (added > 0 && home && turn === epoch) {
-      const read = ++folderRead
-      const updated = await api.home(choices)
-      if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
-      if (view === 'home') {
-        if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
-        home = updated
-        panel?.dispose()
-        root.innerHTML = recommendation(home)
-        panel = instrumentPanel(home.machine)
-        panel.readings(home.machine, home.setup)
-      } else {
-        home.history = updated.history
-        home.reviewable = updated.reviewable
-        explorer?.historyChanged(home.history,button)
+    if (source === 'models') {
+      if (turn !== epoch || view !== 'home') return
+      if (!added) {
+        status.textContent = 'No complete file matches. Choose the folder that contains the GGUF files.'
+        return
       }
-      if (sheet.open && sheet.contains(button)) {
-        if (source === 'results') {
-          if (!await saved.open()) return
-        } else showDetails(home)
-        sheet.querySelector<HTMLElement>('.folder-status')!.textContent = feedback
-        sheet.querySelector<HTMLElement>(`[data-action="${source}"]`)?.focus()
+      const found = `Found ${added} matching file set${added === 1 ? '' : 's'}.`
+      status.textContent = 'Checking the setup with this folder…'
+      return await refresh('[data-action="setup"]', undefined, {button,feedback:found})
+    }
+    const feedback = reportSummary(added,duplicates,skipped)
+    if (!added && !duplicates) { status.textContent = feedback; return }
+    if (!home || turn !== epoch) return
+    // The import is committed. Read its page independently of the recommendation,
+    // including when another import has already saved these measurements.
+    const read = added ? ++folderRead : folderRead
+    const quote = added ? api.home(choices).catch(()=>null) : undefined
+    const trigger = sheet.open && sheet.contains(button) ? await saved.open(feedback) : null
+    if (!quote) return
+    const updated = await quote
+    if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
+    if (!updated) {
+      const note = sheet.querySelector<HTMLElement>('.folder-status')
+      if (trigger && sheet.open && sheet.contains(trigger) && note?.textContent === feedback) {
+        const message = document.createElement('span')
+        message.className = 'history-note'
+        message.textContent = 'Gauge couldn’t refresh Home. Open a saved test to check its setup.'
+        note.append(document.createElement('br'), message)
       }
+      return
+    }
+    // An imported speed sample can update history, never replace an
+    // explicitly reviewed comparison with an ordinary recommendation.
+    if (view === 'home' && !home.repeatOf) {
+      if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
+      const focus = root.contains(document.activeElement) && focusAfterOffer('')
+      home = updated
+      panel?.dispose()
+      root.innerHTML = recommendation(home)
+      panel = instrumentPanel(home.machine)
+      panel.readings(home.machine, home.setup)
+      if (focus) restoreOfferFocus(focus,'')
+    } else {
+      home.history = updated.history
+      home.reviewable = updated.reviewable
+      explorer?.historyChanged(home.history,trigger ?? button)
     }
   } catch (e) {
     status.textContent = String(e)
   } finally {
     button.disabled = false
+    if (paused && turn === epoch) {
+      root.removeAttribute('aria-busy')
+      for (const el of paused) el.disabled = false
+      if (sheet.open && sheet.contains(button)) button.focus()
+      else if (document.activeElement === document.body) restoreOfferFocus('[data-action="setup"]','')
+    }
   }
 }
 
@@ -990,13 +1129,19 @@ document.addEventListener('click', async event => {
   }
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
+    case 'publisher':
     case 'files':
     case 'explore':
     case 'harnesses': {
       const tools = action === 'harnesses'
-      const files = action === 'files'
-      if (!home || root.hasAttribute('aria-busy')) return
+      const files = action === 'files' || action === 'publisher'
+      const review = action === 'publisher' ? selectedFile?.publisher : undefined
+      if (!home || (root.hasAttribute('aria-busy') && !(action === 'explore' && folderTurn === epoch))) return
       if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
+      if (files && choices.selected?.startsWith('hub-')) {
+        selectedFile = undefined
+        choices.selected = choices.layers = null
+      }
       ++epoch
       show('explore','')
       choices.repairEngine = false
@@ -1004,7 +1149,7 @@ document.addEventListener('click', async event => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
         void refresh(undefined,expected)
-      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files})
+      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review})
       break
     }
     case 'coding': {
@@ -1060,7 +1205,7 @@ document.addEventListener('click', async event => {
       break
     case 'close': sheet.close(); break
     case 'history':
-      if (home) await (id ? saved.back(id) : saved.open())
+      if (home) await (id ? saved.back(id) : saved.open(button.dataset.imported))
       break
     case 'history-return': await saved.back(); break
     case 'newer': case 'older': await saved.move(action); break

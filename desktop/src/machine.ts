@@ -5,7 +5,7 @@ import { device, esc, fileSize, placementNote, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
 import { memoryObservation } from './prediction.js'
-import { displayGpu, layerNames, memory, rateAt } from './split.js'
+import { displayGpu, layerNames, memory, memoryBudget, rateAt } from './split.js'
 import type { Home, Machine } from './types.js'
 import type { Tuning } from './fluid.js'
 
@@ -63,14 +63,45 @@ function slider(h: Home) {
       <input type="range" id="layers" min="0" max="${max}" step="1" value="${h.setup.layers}" aria-describedby="split-help">
     </div>
     <div class="ends"><span>Processor</span><output for="layers" aria-live="off"></output><span>GPU</span></div>
-    <p class="sr" id="split-help">Move right to put more layers on the GPU. Moving the slider does not run a test.</p>
+    <p hidden id="split-help">Move right to put more layers on the GPU. Moving the slider does not run a test.</p>
+    <p hidden id="split-deficit"></p>
+    <p class="sr" id="split-alert" role="status"></p>
   </div>`
+}
+
+function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typeof memory>, slider: boolean) {
+  if (!blocked) return
+  const fit = h.projection.points.some(point => !point.blocked)
+  if (blocked === h.setup.graphicsIssue || blocked === 'gpuUnknown') {
+    const cause = blocked === 'vcRuntime' ? 'Missing Windows runtime.'
+      : blocked === 'libcuda.so.1' ? 'NVIDIA library missing.'
+      : blocked === 'libvulkan.so.1' ? 'Vulkan library missing.'
+      : blocked === 'gpuUnknown' ? 'Graphics card unavailable.' : 'Driver unavailable.'
+    return {title:'GPU blocked', note:fit ? `${cause} Choose Auto for the processor.` : `${cause} Try a smaller model.`}
+  }
+  const system = memoryBudget(ram)
+  const graphics = gpu && memoryBudget(gpu)
+  if (blocked === 'memoryUnknown' || (blocked === 'gpu' ? !graphics : !system)) {
+    return {title:'Memory unknown', note:!system ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'}
+  }
+  // The planner returns one reason even when both pools are short.
+  const short = []
+  if (system?.deficit) short.push({pool:'System memory', detail:system.detail})
+  if (graphics?.deficit) short.push({pool:'Graphics memory', detail:graphics.detail})
+  const note = !slider ? 'Close apps or choose a smaller file.' : !fit || short.length > 1 ? 'Choose a smaller file.'
+    : blocked === 'gpu' ? 'Move toward the processor.' : 'Move toward the GPU.'
+  const deficit = short.map(({pool,detail}) => `${pool} ${detail.replace('<','under ')}.`).join(' ')
+  const pool = short.length > 1 ? 'System and graphics memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'Graphics memory' : 'System memory')
+  const issue = `${pool} over budget.`
+  return {title:'Over budget', note, deficit:deficit || issue, alert:`${issue} ${note}`}
 }
 
 export function machineView(h: Home, live: boolean, profile = '') {
   const {machine: m} = h
   const {model:f,context} = h.setup
   const gpu = displayGpu(h)
+  const source = profile ? 'Simulation only' : m.unavailable ? 'Memory check' : live ? 'Measured' : 'Estimated placement'
+  const basis = profile ? 'No tests or downloads' : live ? '' : (m.unavailable ? 'Failed at ' : 'From readings at ')+stamp(m.at)
   return `<section class="inspector" data-live="${live}" data-simulated="${!!profile}">
     <div class="toolbar">
       <div><button class="link" data-action="home">${icon('back')}Home</button>
@@ -81,13 +112,13 @@ export function machineView(h: Home, live: boolean, profile = '') {
         <button data-mode="preview" aria-pressed="${!live}">With model</button>
       </div>
     </div>
-    <div class="origin">${profile ? 'Simulation only' : live ? 'Measured' : 'Estimated placement'}<span id="monitor-status" role="status"></span><span id="basis">${profile ? 'No tests or downloads' : (live ? '' : 'From readings at ')+stamp(m.at)}</span></div>
+    <div class="origin"><div id="reading-source">${source}</div><span id="monitor-status" role="status"></span><span id="basis">${basis}</span></div>
     ${parts(gpu && device(gpu.name), device(m.cpu), m.unified)}
-    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda',!!profile) : `<div class="controls">
+    ${live ? telemetry(gpu?.vendor === 'nvidia' && gpu.backend === 'cuda',!!profile) : m.unavailable ? '' : `<div class="controls">
       ${slider(h)}
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>
-        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Review processor' : 'Use setup'}</button>`}
+        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Review processor' : 'Review on Home'}</button>`}
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>
@@ -120,24 +151,31 @@ export class Inspector {
   private readonly controller = new AbortController()
   private request = 0
   private current: number
+  private hasReading: boolean
 
   constructor(private host: HTMLElement, private h: Home, readonly live: boolean,
               swap: Switch, apply: (n: number | null) => void, tuning?: Tuning, readonly profile = '') {
     this.current = h.setup.layers
+    this.hasReading = !h.machine.unavailable
     const options = {signal:this.controller.signal}
     const video = host.querySelector<HTMLElement>('#video')
     if (video) this.gpu = new Part(video, tuning)
     this.ram = new Part(host.querySelector<HTMLElement>('#system')!, tuning)
+    if (!this.hasReading) {
+      this.ram.read({total:null,used:null})
+      if (!live) host.querySelector('#system .explain')!.textContent = 'Switch to Live to try again.'
+    }
     this.status = host.querySelector('#monitor-status')!
     this.range = host.querySelector<HTMLInputElement>('#layers')
     const select = host.querySelector<HTMLSelectElement>('#preview-file')
     const button = host.querySelector<HTMLButtonElement>('#apply')
     const auto = host.querySelector<HTMLButtonElement>('#auto')
     let manual = h.choices.layers != null
-    let pending = false
+    let pendingLive: boolean | undefined
     const load = async (id: string | null, mode: boolean, focus: string) => {
       const turn = ++this.request
-      pending = true
+      const origin = document.activeElement
+      pendingLive = mode
       this.status.dataset.checking = 'true'
       if (auto) auto.disabled = true
       this.status.textContent = 'Checking memory…'
@@ -152,13 +190,32 @@ export class Inspector {
           this.status.textContent = 'Catalog file changed. Check it again on Home.'
           return
         }
-        swap(next, mode, focus)
+        // A Tab during the check belongs to the reader. Rebuilding the inspector
+        // also replaces the header and returns the viewport to the top.
+        const active = document.activeElement
+        const history = active?.closest('dialog[open]')
+        const moved = active && active !== origin && [
+          '.skip', 'header [data-action=history]', 'header [data-action=theme]', '.toolbar [data-action=home]',
+          '[data-mode=live]', '[data-mode=preview]', '#preview-file', '.method summary',
+        ].find(selector => active.matches(selector))
+        const reading = active?.closest('.method[open]')
+        swap(next, mode, moved ? '' : focus)
+        if (history) {
+          const trigger = document.querySelector<HTMLElement>('header [data-action=history]')
+          history.addEventListener('close',()=>{
+            if (document.activeElement === document.body || history.contains(document.activeElement)) trigger?.focus()
+          },{once:true})
+        } else if (moved) {
+          if (reading) host.querySelector('.method')?.setAttribute('open','')
+          const target = document.querySelector<HTMLElement>(moved) ?? host.querySelector<HTMLElement>(focus)
+          target?.focus()
+        }
       } catch {
         if (turn !== this.request) return
-        pending = false
+        pendingLive = undefined
         delete this.status.dataset.checking
         if (auto) auto.disabled = false
-        this.status.textContent = 'Couldn’t refresh memory. Showing the last reading.'
+        this.status.textContent = this.hasReading ? 'Couldn’t refresh memory. Showing the last reading.' : 'Couldn’t refresh memory.'
         if (select) select.value = h.setup.model.id
         if (this.range) this.range.disabled = false
         if (!this.live) this.draw(false)
@@ -167,7 +224,7 @@ export class Inspector {
     for (const mode of host.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
       mode.addEventListener('click', () => {
         const next = mode.dataset.mode === 'live'
-        if (next !== live) void load(select?.value ?? h.setup.model.id, next, `[data-mode="${mode.dataset.mode}"]`)
+        if (next !== (pendingLive ?? live)) void load(select?.value ?? h.setup.model.id, next, `[data-mode="${mode.dataset.mode}"]`)
       }, options)
     }
     if (live) {
@@ -176,18 +233,18 @@ export class Inspector {
     } else {
       select?.addEventListener('change', () => void load(select.value, false, '#preview-file'), options)
       this.range?.addEventListener('input', () => {
-        if (pending) return
+        if (pendingLive !== undefined) return
         manual = true
         this.draw(true)
       }, options)
       auto?.addEventListener('click', () => {
-        if (!this.range || pending) return
+        if (!this.range || pendingLive !== undefined) return
         manual = false
         this.range.value = String(h.projection.auto)
         this.draw(true)
       }, options)
       button?.addEventListener('click', () => {
-        if (!pending && !button.disabled) apply(lostPlacement(h) ? 0 : manual ? this.current : null)
+        if (pendingLive === undefined && !button.disabled) apply(lostPlacement(h) ? 0 : manual ? this.current : null)
       }, options)
       this.draw(false)
     }
@@ -195,41 +252,45 @@ export class Inspector {
 
   private draw(drag: boolean) {
     const h = this.h
+    if (h.machine.unavailable) return
     // A processor preview must not change the requested placement on a trip to Live.
     const n = this.range?.valueAsNumber ?? (lostPlacement(h) ? 0 : h.setup.layers)
     const p = h.projection.points[n]!
     if (p.contextMemory) showSplit(this.host, p.contextMemory)
     const max = h.projection.points.length-1
-    const graphics = p.blocked && p.blocked === h.setup.graphicsIssue
-    const {ram,gpu} = memory(h,p)
+    const pools = memory(h,p)
+    const {ram,gpu} = pools
+    const warning = splitWarning(h,p.blocked,pools,!!this.range)
     const impulse = drag && max ? (n-this.current)/max : 0
     if (this.range) this.current = n
     if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)
     this.ram.read({...ram, sensor:null}, -impulse)
     if (this.range) {
       const description = layerNames(n,max)
-      const issue = graphics ? ', graphics unavailable' : p.blocked === 'memoryUnknown' ? ', memory unknown' : p.blocked ? ', outside the memory budget' : ''
-      this.range.setAttribute('aria-valuetext',description + issue)
+      this.range.setAttribute('aria-valuetext',description)
+      // Edge can expose just the native number. Keep the current deficit and
+      // visible advice in the description, but speak the advice only on change.
+      const deficit = this.host.querySelector('#split-deficit')!
+      const amount = warning?.deficit ?? ''
+      if (deficit.textContent !== amount) deficit.textContent = amount
+      const help = warning ? 'split-deficit speed-note' : 'split-help'
+      if (this.range.getAttribute('aria-describedby') !== help) this.range.setAttribute('aria-describedby',help)
+      const alert = this.host.querySelector('#split-alert')!
+      const message = warning?.alert ?? warning?.note ?? (alert.textContent ? 'Within budget.' : '')
+      if (alert.textContent !== message) alert.textContent = message
       this.host.querySelector('output')!.textContent = description
       this.range.closest<HTMLElement>('.rail')!.style.setProperty('--ratio', String(n/max))
     }
     const speed = rateAt(h,n)
     const result = this.host.querySelector<HTMLElement>('#speed')!
-    result.textContent = graphics ? 'GPU blocked' : p.blocked ? (p.blocked === 'memoryUnknown' ? 'Memory unknown' : 'Over budget') :
-      speed ? `${rate(speed.speed)} tokens/s` : 'Speed unknown'
+    result.textContent = warning?.title ?? (speed ? `${rate(speed.speed)} tokens/s` : 'Speed unknown')
     result.dataset.fault = String(!!p.blocked)
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
-    const fit = h.projection.points.some(point => !point.blocked)
-    const cause = h.setup.graphicsIssue === 'vcRuntime' ? 'Missing Windows runtime.'
-      : h.setup.graphicsIssue === 'libcuda.so.1' ? 'NVIDIA library missing.'
-      : h.setup.graphicsIssue === 'libvulkan.so.1' ? 'Vulkan library missing.' : 'Driver unavailable.'
-    note.textContent = graphics ? (fit ? `${cause} Choose Auto for the processor.` : `${cause} Try a smaller model.`)
-      : p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
-      : p.blocked ? !this.range ? 'Close apps or choose a smaller file.' : !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
-      ? 'Move toward the processor.' : 'Move toward the GPU.'
+    const advice = warning ? warning.note
       : speed ? `${speed.measured ? 'Measured' : 'Estimated'}${lostPlacement(h) ? ' on processor' : ''} · ${time(speed.when, true)}`
-        : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
-        : this.range ? 'Test this split to measure it.' : 'Test this setup to measure it.'
+      : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
+      : this.range ? 'Test this split to measure it.' : 'Test this setup to measure it.'
+    if (note.textContent !== advice) note.textContent = advice
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked
     const measured = p.measurement && h.history.find(r=>r.id === p.measurement)
@@ -250,14 +311,19 @@ export class Inspector {
   sample(machine: Machine) {
     if (!this.live) return
     if (machine.unavailable) return this.stale()
+    if (!this.hasReading) {
+      this.hasReading = true
+      if (!this.profile) this.host.querySelector('#reading-source')!.textContent = 'Measured'
+      if (machine.cpu) this.host.querySelector('#system figcaption strong')!.textContent = device(machine.cpu)
+    }
     this.gpu?.meter.pause(false)
     this.ram.meter.pause(false)
-    const {gpu,ram,sensor:device} = memory(this.h,undefined,machine)
+    const {gpu,ram,sensor} = memory(this.h,undefined,machine)
     this.ram.read(ram)
     if (gpu) this.gpu?.read(gpu)
     else this.gpu?.clearDevice()
-    if (device) this.signal?.sample({...device, ms:machine.at,
-      thermalSlowdown: device.hwThermalSlowdown || device.swThermalSlowdown})
+    if (sensor) this.signal?.sample({...sensor, ms:machine.at,
+      thermalSlowdown: sensor.hwThermalSlowdown || sensor.swThermalSlowdown})
     else {
       this.signal?.interrupt()
       this.signal?.plot([])
@@ -268,7 +334,8 @@ export class Inspector {
 
   stale() {
     this.signal?.interrupt()
-    this.status.textContent = 'Readings paused. Showing the last sample.'
+    const note = this.hasReading ? 'Readings paused. Showing the last sample.' : 'Waiting for the first reading…'
+    if (!this.status.dataset.checking && this.status.textContent !== note) this.status.textContent = note
     this.gpu?.meter.pause(true)
     this.ram.meter.pause(true)
   }

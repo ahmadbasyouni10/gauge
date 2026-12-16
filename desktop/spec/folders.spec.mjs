@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { fixture, holdNextReply, open } from './browser.mjs'
@@ -10,7 +11,13 @@ async function chooseFolder(page, button, status) {
   await picker.wait()
   assert(await button.isDisabled())
   assert(await status.isVisible())
-  assert.equal(await status.innerText(),'Choose a folder…')
+  const source = await button.getAttribute('data-action')
+  if (source === 'replace-copy') {
+    const {title,quant} = await page.evaluate(()=>window.data.setup.model)
+    assert.equal(await status.innerText(),`Choose a folder with another copy of ${title} · ${quant}…`)
+  } else {
+    assert.equal(await status.innerText(),source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…')
+  }
   return picker
 }
 
@@ -71,6 +78,20 @@ test('a publisher precision can use an existing file without changing result imp
   assert.equal(calls.some(c=>c.name==='start'),false)
 })
 
+test('finding a different model leaves the actual download visible in Setup details',async t=>{
+  const {page,action} = await publisherChoice(t)
+  await page.setViewportSize({width:320,height:500})
+  await action('setup').press('Enter')
+  const status = page.getByRole('dialog').getByRole('status')
+  const picker = await chooseFolder(page,action('models'),status)
+  await picker.release({added:1})
+  await status.filter({hasText:'Found 1'}).waitFor()
+  assert.match(await status.innerText(),/Qwen3\.5 0\.8B · Q4_K_S still needs a download/)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await page.keyboard.press('Escape')
+  assert.match(await action('test').innerText(),/Download/)
+})
+
 test('repair keeps the publisher identity and withdraws a changed quote with the same short ID', async t=>{
   const {page,action,selected} = await publisherChoice(t,'modelCopy')
   const picker = await chooseFolder(page,action('replace-copy'),page.locator('main .folder-status'))
@@ -100,6 +121,99 @@ test('choosing a reviewed file in Explore keeps the regular folder scan', async 
   assert.deepEqual(await page.evaluate(()=>window.commands.find(c=>c.name==='choose_folder').args),
     {source:'models',replacing:null})
   await picker.release(null)
+})
+
+async function pendingFolderQuote(t) {
+  const data = fixture()
+  data.history = []
+  data.measured = 0
+  const modelBytes = data.setup.model.files[0].bytes
+  Object.assign(data.setup,{installed:false,last:null,modelBytes,diskNeeded:data.setup.diskNeeded + modelBytes})
+  const ui = await open(browser,{data,index:indexFixture()})
+  t.after(ui.close)
+  const {page,action} = ui
+  assert.equal(await action('test').innerText(),'Download & test')
+  await action('setup').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const status = dialog.getByRole('status')
+  const picker = await chooseFolder(page,action('models'),status)
+  await page.evaluate(()=>{
+    const s = window.data.setup
+    s.diskNeeded -= s.modelBytes
+    Object.assign(s,{installed:true,modelBytes:0})
+  })
+  const quote = await holdNextReply(page,'home')
+  await picker.release({added:1})
+  await quote.wait()
+  assert.equal(await status.innerText(),'Checking the setup with this folder…')
+  return {...ui,dialog,status,quote}
+}
+
+test('a folder match waits for the new price before confirming the update or allowing a launch',async t=>{
+  const {page,action,status,quote} = await pendingFolderQuote(t)
+  await quote.release()
+  await status.filter({hasText:'Gauge rechecked the fit on Home.'}).waitFor()
+  assert(await action('models').evaluate(el=>el===document.activeElement && !el.disabled))
+  await page.keyboard.press('Escape')
+  assert(await action('setup').evaluate(el=>el===document.activeElement))
+  assert.equal(await action('test').innerText(),'Test this model')
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded/)
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('closing Setup details cannot launch the old download or hide a failed folder recheck',async t=>{
+  const {page,action,dialog,quote} = await pendingFolderQuote(t)
+  await page.keyboard.press('Escape')
+  assert(await action('test').isDisabled())
+  assert.equal(await page.locator('main').getAttribute('aria-busy'),'true')
+  await action('test').dispatchEvent('click')
+  await quote.fail('Could not check the new folder.')
+  await page.getByRole('alert').filter({hasText:'Could not check the new folder.'}).waitFor()
+  assert(!await dialog.isVisible())
+  assert.equal(await action('test').count(),0)
+  await action('refresh').press('Enter')
+  await action('test').filter({hasText:'Test this model'}).waitFor()
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('a late folder quote cannot reopen a dismissed sheet or steal keyboard focus',async t=>{
+  const {page,dialog,quote} = await pendingFolderQuote(t)
+  await page.keyboard.press('Escape')
+  const task = page.locator('#task')
+  await task.focus()
+  await quote.release()
+  await page.locator('main:not([aria-busy]) .test-cost').filter({hasText:'Already downloaded'}).waitFor()
+  assert(await task.evaluate(el=>el===document.activeElement))
+  assert(!await dialog.isVisible())
+})
+
+test('navigation away from the new folder wins over a late failure',async t=>{
+  const {page,action,quote} = await pendingFolderQuote(t)
+  await page.keyboard.press('Escape')
+  await action('explore').press('Enter')
+  await page.locator('.catalog-row').first().waitFor()
+  await quote.fail('Late failure')
+  assert(await page.locator('.catalog-row').first().isVisible())
+  assert.equal(await page.locator('dialog[open],.decision,[role="alert"]').count(),0)
+})
+
+test('a cancelled folder scan restores the existing test, chat and X-ray without a new offer',async t=>{
+  const {page,action,close} = await open(browser)
+  t.after(close)
+  await action('setup').press('Enter')
+  const picker = await chooseFolder(page,action('models'),page.getByRole('dialog').getByRole('status'))
+  for (const name of ['test','chat','xray']) {
+    assert(await action(name).isDisabled())
+    await action(name).dispatchEvent('click')
+  }
+  await picker.release(null)
+  await page.locator('dialog [data-action="models"]:enabled:focus').waitFor()
+  for (const name of ['test','chat','xray']) assert(await action(name).isEnabled())
+  await page.keyboard.press('Escape')
+  assert(await action('setup').evaluate(el=>el===document.activeElement))
+  const calls = await page.evaluate(()=>window.commands)
+  assert.equal(calls.filter(c=>c.name==='home').length,1)
+  assert(!calls.some(c=>c.name==='start'))
 })
 
 test('import keeps existing history visible and lists only the accepted reports', async t => {
@@ -163,4 +277,81 @@ test('an interrupted model folder check offers a retry for the same file', async
   const args = {source:'models',replacing:data.setup.model.files.map(f=>f.sha256).join('.')}
   assert.deepEqual(calls.filter(c=>c.name==='choose_folder').map(c=>c.args),[args,args])
   assert.equal(calls.some(c=>c.name==='start'),false)
+})
+
+test('replacing a rejected copy keeps the chosen processor or layer count for that file', async t=>{
+  for (const layers of [0,12]) {
+    const data = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url)))
+    const {page,action,capture,close} = await open(browser,{data})
+    t.after(close)
+    await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+    const slider = page.locator('#layers')
+    await slider.press('Home')
+    for (let i=0;i<layers;i++) await slider.press('ArrowRight')
+    // Return the recorded placement only when Home asks for it. Auto uses 33 layers.
+    await page.evaluate(layers=>{
+      const bridge = window.__TAURI__.core
+      const invoke = bridge.invoke
+      bridge.invoke = async (name,args)=>{
+        const reply = await invoke(name,args)
+        if (name==='home' && args.choices.layers===layers) {
+          const point = reply.projection.points[layers]
+          const last = reply.history.find(run=>run.id===point.measurement)
+          Object.assign(reply.setup,point,{layers,last,backend:last.backend,
+            gpu:layers ? last.gpu : null,runtimeId:last.build})
+        }
+        return reply
+      }
+    },layers)
+    await page.locator('#apply').press('Enter')
+    await action('test').press('Enter')
+    await action('cancel').waitFor()
+    await page.evaluate(()=>{window.stage={stage:'failed',interruption:'modelCopy'}})
+    const picker = await chooseFolder(page,action('replace-copy'),page.locator('main .folder-status'))
+    await picker.release({added:1})
+    await action('test').waitFor()
+    const calls = await page.evaluate(()=>window.commands)
+    const starts = calls.filter(c=>c.name==='start')
+    assert.equal(starts.length,1)
+    const {offer} = starts[0].args
+    assert.equal(offer.layers,layers)
+    assert.equal(calls.find(c=>c.name==='choose_folder').args.replacing,offer.identity)
+    assert.deepEqual(calls.filter(c=>c.name==='home').at(-1).args.choices,offer.choices)
+    assert.match(await page.locator('.decision .reason').innerText(),layers ? /part of the model/ : /your processor/)
+    await capture('replacement-layers-'+layers+'-fixture')
+  }
+})
+
+test('a replacement waits for the open history sheet and yields to a different saved test',async t=>{
+  for (const review of [false,true]) {
+    const data = fixture()
+    const other = data.history[1]
+    data.reviewable = {[other.id]:'q4-35'}
+    const {page,action,capture,close} = await open(browser,{data,index:indexFixture()})
+    t.after(close)
+    await action('test').press('Enter')
+    await action('cancel').waitFor()
+    await page.evaluate(()=>{window.stage={stage:'failed',interruption:'modelCopy'}})
+    const picker = await chooseFolder(page,action('replace-copy'),page.locator('main .folder-status'))
+    await action('history').press('Enter')
+    const row = page.getByRole('dialog').locator('[data-id="'+other.id+'"]')
+    await row.focus()
+    await picker.release({added:1})
+    assert(await row.evaluate(el=>el===document.activeElement))
+    assert.equal(await page.locator('main .folder-status').innerText(),'Folder saved.')
+    assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').length),1)
+    if (review) {
+      await row.press('Enter')
+      await action('review').press('Enter')
+    } else {
+      await capture('replacement-reading-history-fixture')
+      await page.keyboard.press('Escape')
+    }
+    await page.locator('.decision').waitFor()
+    const calls = await page.evaluate(()=>window.commands)
+    assert.deepEqual(calls.filter(c=>c.name==='home').map(c=>c.args.choices.selected),
+      [null,review ? 'q4-35' : data.setup.model.id])
+    assert.equal(calls.filter(c=>c.name==='start').length,1)
+    if (!review) assert(await action('history').evaluate(el=>el===document.activeElement))
+  }
 })

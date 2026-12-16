@@ -12,11 +12,17 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use machine::{Doctor, Runtime, Snapshot};
 use report::Measurements;
 use serde_json::{Value, json};
-use std::{ffi::OsString, fs::OpenOptions, io::Write, path::PathBuf};
+use std::{
+    ffi::OsString,
+    fs::File,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
 
 const SNAPSHOT: &str = "gauge.machine.v1";
 // Explore includes a plan and potentially two saved measurements per indexed file.
 const EXPLORE_LIMIT: usize = 32 * 1024 * 1024;
+const OUTPUT_TAKEN: &str = "choose a new --output filename";
 
 #[derive(Parser)]
 #[command(
@@ -130,8 +136,13 @@ gauge discover --release opencode --online")]
     Replay { id: String },
     /// Read older local result folders without changing their contents.
     Import { path: PathBuf },
-    /// Reuse an existing folder of local model files.
-    Link { path: PathBuf },
+    /// Remember a model folder and count complete file sets by name and size.
+    Link {
+        path: PathBuf,
+        /// Check for one exact model ID, including a saved publisher choice.
+        #[arg(long)]
+        model: Option<String>,
+    },
     /// List up to 500 recent completed measurements in this profile.
     History {
         /// Start browsing all saved measurements, up to 40 at a time.
@@ -465,11 +476,9 @@ fn execute(command: Command) -> Result<Value> {
             let catalog = db.catalog()?;
             Ok(serde_json::to_value(db.import(&path, &catalog)?)?)
         }
-        Command::Link { path } => {
+        Command::Link { path, model } => {
             let root = gauge_local::library::app_dir()?;
-            let db = gauge_local::history::History::open(&root)?;
-            db.link(&std::path::absolute(path)?)?;
-            Ok(json!({"linked":true}))
+            link_folder(&root, &std::path::absolute(path)?, model.as_deref())
         }
         Command::History { page, after } => {
             let root = gauge_local::library::app_dir()?;
@@ -591,6 +600,26 @@ fn check_consent(home: &gauge_local::plan::Home, accept: Option<&str>) -> Result
     Ok(())
 }
 
+fn link_folder(root: &Path, path: &Path, selected: Option<&str>) -> Result<Value> {
+    let db = gauge_local::history::History::open(root)?;
+    let catalog = db.selected_catalog(selected)?;
+    let identity = selected
+        .map(|id| catalog.get(id).map(|m| m.identity()))
+        .transpose()?;
+    let matched =
+        gauge_local::library::Library::matching_sets(root, path, &catalog, identity.as_deref());
+    // Empty folders are useful before a move. Registration is independent
+    // of today's matches, and only a later hash check verifies the contents.
+    db.link(path)?;
+    let mut reply = json!({"linked":true, "matchedSets":matched, "model":selected});
+    if matched == 0 {
+        reply["hint"] = json!(
+            "No complete file set matched by name and size. Choose the folder containing all GGUF parts. For a saved publisher choice, include --model ID."
+        );
+    }
+    Ok(reply)
+}
+
 fn run_session(
     opts: Choices,
     accept: Option<&str>,
@@ -660,7 +689,7 @@ fn main() -> Result<()> {
     gauge_local::xray::worker_if_requested();
     let cli = Cli::parse();
     if let Some(path) = &cli.output {
-        ensure!(!path.try_exists()?, "choose a new --output filename");
+        ensure!(!path.is_symlink() && !path.try_exists()?, OUTPUT_TAKEN);
     }
     process::listen()?;
     let budget = compact_budget(&cli.command);
@@ -681,15 +710,27 @@ fn main() -> Result<()> {
     }
     let bytes = encode(&output, budget)?;
     if let Some(path) = cli.output {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .context("cannot create output")?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
+        save_output(&path, |file| file.write_all(&bytes))?;
     } else {
-        std::io::stdout().lock().write_all(&bytes)?;
+        io::stdout().lock().write_all(&bytes)?;
+    }
+    Ok(())
+}
+
+fn save_output(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> Result<()> {
+    // A failed write must leave the final name free for a retry. Another
+    // writer can still claim it between the initial check and publication.
+    let dir = path.parent().context(OUTPUT_TAKEN)?;
+    let mut staged = tempfile::NamedTempFile::new_in(dir).context("cannot create output")?;
+    write(staged.as_file_mut())
+        .and_then(|()| staged.as_file().sync_all())
+        .context("cannot save output. Check free disk space.")?;
+    if let Err(err) = staged.persist_noclobber(path) {
+        ensure!(
+            err.error.kind() != io::ErrorKind::AlreadyExists,
+            OUTPUT_TAKEN
+        );
+        return Err(err.error).context("cannot publish output");
     }
     Ok(())
 }
@@ -726,6 +767,62 @@ fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linking_a_folder_distinguishes_registration_from_detection() -> Result<()> {
+        let profile = tempfile::tempdir()?;
+        let root = profile.path();
+        let library = root.join("模型 Zoë");
+        std::fs::create_dir_all(&library)?;
+        let response = link_folder(root, &library, None)?;
+        assert_eq!(response["linked"], true);
+        assert_eq!(response["matchedSets"], 0);
+        assert!(
+            response["hint"]
+                .as_str()
+                .unwrap()
+                .contains("all GGUF parts")
+        );
+        let model = link_folder(root, &library, Some("q25-05"))?;
+        assert_eq!(model["model"], "q25-05");
+        assert_eq!(model["matchedSets"], 0);
+        let wrong = root.join("not selected");
+        std::fs::create_dir(&wrong)?;
+        assert!(link_folder(root, &wrong, Some("no-such-id")).is_err());
+        let db = gauge_local::history::History::open(root)?;
+        assert_eq!(db.links()?.models, [library]);
+        Ok(())
+    }
+
+    #[test]
+    fn output_can_retry_after_a_partial_write() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("結果 Zoë.json");
+        let bytes = encode(&json!({"runs": []}), None)?;
+        let failed = save_output(&path, |file| {
+            file.write_all(&bytes[..4])?;
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 0);
+        save_output(&path, |file| file.write_all(&bytes))?;
+        assert_eq!(std::fs::read(path)?, bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn output_never_replaces_a_file_created_during_export() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("result.json");
+        let failed = save_output(&path, |file| {
+            file.write_all(b"[]\n")?;
+            File::create_new(&path)?.write_all(b"other writer")
+        });
+        assert_eq!(failed.unwrap_err().to_string(), OUTPUT_TAKEN);
+        assert_eq!(std::fs::read(path)?, b"other writer");
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
 
     #[test]
     fn discovery_requires_consent_for_searches_and_only_one_target() {

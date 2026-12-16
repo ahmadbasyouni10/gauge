@@ -1,13 +1,14 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
 import { advanceDay, catalogView, entries } from './explore-view.js'
-import { days, eligible, matches, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
+import { checkIndexTask, days, eligible, matches, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, toolSheet } from './explore-detail.js'
 import { IndexCheck } from './index-check.js'
 import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
 import { fileKey, type FileKey } from './matching.js'
 import { Publisher } from './publisher.js'
+import { inView } from './visibility.js'
 import { previewSheet, reportSheet } from './rigs.js'
 import type { ChatLevel, Choices, Run } from './types.js'
 
@@ -22,17 +23,19 @@ export class Explorer {
   private lifetime = new AbortController()
   private day = 0
   private midnight?: number
+  private searchTimer?: number
   private serial = 0
   private readonly index: IndexCheck
   private readingStudy = false
   private readonly allFiles: boolean
   private publisher: Publisher
+  private sourceAttempt = 0
   private restoreFocus?: string
   private back?: {origin:'files'|'index', open:()=>void}
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
-    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean} = {}) {
+    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean, review?:string} = {}) {
     this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
@@ -72,7 +75,7 @@ export class Explorer {
         this.checkDay()
       }
     },{signal})
-    void this.load(defaults)
+    void this.load(defaults,undefined,initial.review)
   }
 
   get coding() {
@@ -92,21 +95,23 @@ export class Explorer {
   dispose() {
     ++this.serial
     clearTimeout(this.midnight)
+    clearTimeout(this.searchTimer)
     this.lifetime.abort()
     this.index.release()
   }
 
-  private async load(choices: Choices, focus?: string) {
+  private async load(choices: Choices, focus?: string, review?: string) {
     this.afterSheet = undefined
     this.index.reset()
     const ticket = ++this.serial
     const first = !this.data
     this.pending = choices
+    const top = focus ? window.scrollY : undefined
     this.root.innerHTML = '<p class="waiting" role="status">Checking which files fit…</p>'
     try {
       const data = await api.browse(choices)
       if (ticket!==this.serial) return
-      if (data.choices.level!==choices.level) throw 'The index returned a different test. Try again.'
+      checkIndexTask(data,choices)
       this.data = data
       this.pending = undefined
       if (!isChat(choices.level)) this.filters.job = choices.level
@@ -118,14 +123,26 @@ export class Explorer {
           (!isChat(choices.level) && (skipped(r,choices.level) || trialFor(r,choices.level)?.verdict)))
         if (relevant) this.filters.view = 'personal'
       }
-      this.render(focus)
-      if (first) this.index.daily(data)
+      this.render(focus,top)
+      if (review && !this.sheet.open && document.activeElement === this.root) {
+        // The previous listing changed. Restore its public name for review.
+        // Only submitting this form can authorize a new publisher request.
+        this.root.querySelector<HTMLButtonElement>('[data-index="find"]')?.focus()
+        this.publisher.find(data,review)
+      } else if (first && !review) this.index.daily(data)
     } catch (error) {
       if (ticket!==this.serial) return
-      this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>
-        <p class="reason">${esc(error)}</p><button class="secondary" data-index="retry">Try again</button></section>`
-      if (!this.sheet.open && !document.activeElement?.closest('header')) {
-        this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
+      const detail = error instanceof Error ? error.message : String(error)
+      const reason = /^(?:The )?(?:local )?index (?:is )?unavailable\.?$/i.test(detail)
+        ? 'Gauge needs the saved list to check which files fit on this computer.' : detail
+      this.root.innerHTML = `<section class="focus"><h1 class="stage">Can’t open the model index</h1>
+        <p class="reason" id="index-error">${esc(reason)}</p>
+        <button class="secondary" data-index="retry" aria-describedby="index-error">Reopen the index</button></section>`
+      if (!this.sheet.open && !document.activeElement?.closest('header,.skip')) {
+        const retry = this.root.querySelector<HTMLElement>('[data-index="retry"]')!
+        retry.focus()
+        const rect = retry.getBoundingClientRect()
+        if (rect.top<4 || rect.bottom>innerHeight-4) retry.scrollIntoView({block:'center'})
       }
     }
   }
@@ -143,7 +160,7 @@ export class Explorer {
     this.scheduleMidnight()
   }
 
-  private render(focus?: string) {
+  private render(focus?: string, top?: number) {
     this.data = this.index.take() ?? this.data
     if (!this.data) return
     if (this.filters.job==='code' && !this.data.coding) this.filters.job = 'chat'
@@ -151,9 +168,14 @@ export class Explorer {
     this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy)
     this.index.paint()
     this.scheduleMidnight()
-    if (this.sheet.open || document.activeElement?.closest('header')) return
-    if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
-    else this.root.focus({preventScroll:true})
+    if (this.sheet.open || document.activeElement?.closest('header,.skip')) return
+    if (!focus) return this.root.focus({preventScroll:true})
+    // The short loading message can collapse a scrolled list. Keep a visible
+    // control in place and bring it back into view if the layout changed.
+    if (top !== undefined) window.scrollTo(0,top)
+    const target = this.root.querySelector<HTMLElement>(focus)
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'nearest'})
   }
 
   private change(event: Event) {
@@ -180,6 +202,18 @@ export class Explorer {
   private search(event: Event) {
     if (!this.data || !(event.target instanceof HTMLInputElement) || event.target.type!=='search') return
     this.filters.search = event.target.value
+    // Announce just the final count, never each row or the typed query.
+    clearTimeout(this.searchTimer)
+    const field = event.target
+    const status = this.root.querySelector<HTMLElement>('[data-search-status]')!
+    this.searchTimer = window.setTimeout(()=>{
+      if (document.activeElement !== field) return status.replaceChildren()
+      const count = this.root.querySelectorAll('.catalog-results .catalog-row').length
+      const empty = this.root.querySelector('.catalog-empty h2')
+      const text = count ? `${count} ${count===1?'match':'matches'} in this list.` :
+        empty ? empty.textContent+'.' : ''
+      if (status.textContent !== text) status.textContent = text
+    },250)
     if (this.day!==Math.floor(Date.now()/days)) {
       this.checkDay()
       if (this.filters.view==='hot' || this.filters.view==='new') return
@@ -289,10 +323,19 @@ export class Explorer {
       }
       case 'source': {
         const url = button.dataset.url
-        const hint = button.closest('.source-links')?.nextElementSibling
+        const links = button.closest('.source-links')
+        const hint = links?.querySelector('.source-error') ?? links?.nextElementSibling
         if (url && hint?.matches('.source-error')) {
+          const attempt = ++this.sourceAttempt
           hint.textContent = ''
-          void api.openSource(url).catch(e=>{ hint.textContent = `${e} ${url}` })
+          void api.openSource(url).catch(e=>{
+            if (attempt!==this.sourceAttempt || !this.sheet.open || !button.isConnected) return
+            const reveal = document.activeElement===button && inView(button)
+            if (reveal) button.after(hint)
+            else links?.after(hint)
+            hint.textContent = `${e} ${url}`
+            if (reveal && hint.getBoundingClientRect().bottom>innerHeight) hint.scrollIntoView({block:'nearest'})
+          })
         }
         return
       }
@@ -303,7 +346,7 @@ export class Explorer {
         if (this.sheet.open) this.sheet.close()
         this.compare()
         return
-      case 'all': f.view = 'all'; f.search = ''; break
+      case 'all': f.view = 'all'; break
       case 'clear': f.search = ''; this.render('input[type="search"]'); return
       default: return
     }

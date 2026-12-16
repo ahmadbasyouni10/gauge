@@ -48,11 +48,12 @@ export function activityPath(excerpt) {
     {
       id:'plan',title:'Review the repeat before it runs',
       what:'After opening or closing a group of apps, choose Review repeat test. Gauge requests the same file and settings with a fresh memory reading and download cost.',
-      snippet:excerpt(ui,'const next=await api.home(choices,r.id)',15),
+      snippet:excerpt(ui,'export async function repeatQuote(', 'if (sameGroups(m.apps,r.apps))'),
       note:'On the command line, gauge compare-apps ID reads the two records without starting a test. Use gauge history to find the ID.',
       why:'Gauge rechecks the memory capacity, hardware, driver and recording before showing a repeat and again before spending any bytes. A saved test cannot authorize a transfer. A missing baseline cannot be silently replaced by a closer result.',
       deeper:{label:'Follow the baseline into the next launch',sections:[
-        {text:'The repeat uses the earlier test ID. The app sends it only for that offer. Changing the settings asks for an ordinary quote.',snippet:excerpt('desktop/src/bridge.ts','start: (h: Home, job: Job)',9)},
+        {text:'A new model folder changes the download cost. Gauge checks whether it can still repeat the same test before making another offer.',snippet:excerpt('desktop/src/app.ts','const repeat = expected?.repeat?', 'if (reopen) sheet.close()')},
+        {text:'The repeat uses the earlier test ID. Only a test sends it to the worker. Changing the task starts a separate comparison.',snippet:excerpt('desktop/src/bridge.ts','start: (h: Home, job: Job)',9)},
         {text:'Recheck the saved result under the inference lock. The new run records the ID so that reopening it preserves the comparison.',snippet:excerpt('native/src/session.rs','if let Some(id) = offer.repeat_of',13)}
       ]}
     }

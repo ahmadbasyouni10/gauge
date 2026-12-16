@@ -6,15 +6,19 @@ import type { ChatLevel, Home, Level, Machine, Run, Setup, Task } from './types.
 // when the promised space is gone. Only a fresh plan can make another offer.
 export function revisedBlock(h: Home, m: Machine): string | null {
   const s = h.setup
-  if (s.blocked || h.machine.busy || m.unavailable) return null
+  if (h.machine.busy || m.unavailable) return null
   if (m.busy) return 'busy'
+  if (s.blocked) return null
   if (m.ramAvailable == null || m.ramAvailable > m.ramTotal) return 'memoryUnknown'
   if (s.ramNeeded + s.reserveRam > m.ramAvailable) return 'memory'
+  if (h.machine.unified !== m.unified) return 'placement'
   if (s.gpu) {
     const adapter = findGpu(m,s,h.machine)
     if (!adapter || (s.gpuNeeded && adapter.free == null)) return 'gpuUnknown'
     if (s.gpuNeeded + s.reserveGpu > (adapter.free ?? 0)) return 'gpu'
+    if (m.preferredGpu !== undefined && m.preferredGpu !== m.gpus.indexOf(adapter)) return 'placement'
   }
+  if (h.machine.threads !== m.threads || h.machine.platform !== m.platform || h.machine.arch !== m.arch) return 'placement'
   if (h.machine.appsKnown !== m.appsKnown || h.machine.apps.length !== m.apps.length ||
       h.machine.apps.some(app => !m.apps.includes(app))) return 'apps'
   if (m.diskAvailable == null) return s.modelBytes || s.runtimeBytes || s.localCopyBytes ? 'diskUnknown' : null
@@ -37,14 +41,14 @@ export function sampleWarning(r: Run): string | null {
   return null
 }
 
-export function loadWarning(h: Home): string | null {
+export function loadWarning(h: Home, machine = h.machine): string | null {
   const {loadingRam, reserveRam} = h.setup
-  const {ramAvailable} = h.machine
+  const {ramAvailable} = machine
   if (!loadingRam || ramAvailable == null || ramAvailable >= loadingRam+reserveRam) return null
   if (ramAvailable >= loadingRam) {
     return `Loading may use ${memorySize(loadingRam)} of system memory, leaving less than the ${memorySize(reserveRam)} reserve.`
   }
-  return `Loading may use ${memorySize(loadingRam)} of system memory. Only ${memorySize(ramAvailable)} is free. Closing apps can help.`
+  return `Loading may use ${memorySize(loadingRam)} of system memory, more than is free. Closing apps can help.`
 }
 
 export function memoryObservation(r: Run): string | null {
@@ -76,7 +80,7 @@ export function changes(s: Setup, r: Run, m?: Machine): string[] {
 }
 
 export const tests = {
-  quick: {title: 'Quick', count: 3, tokens: 96, detail: 'Follow a conversation, obey instructions and return structured data.'},
+  quick: {title: 'Quick', count: 3, tokens: 96, detail: 'Follow a conversation, obey an instruction and return JSON.'},
   standard: {title: 'Standard', count: 5, tokens: 224, detail: 'Also check a calculation and a request to use a tool. No tool runs.'},
   deep: {title: 'Deep', count: 6, tokens: 256, detail: 'Add a longer document. The model must find two exact records in order.'},
   json: {title: 'JSON extraction', count: 3, tokens: 192, detail: 'Read a packing note, filter orders and apply a correction. The fields and their types must match.'},

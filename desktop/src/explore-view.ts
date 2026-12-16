@@ -4,7 +4,7 @@ import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
-import { isChat, question, tests, testTitle } from './prediction.js'
+import { isChat, question, testName, tests, testTitle } from './prediction.js'
 import { age, appStatus, day, days, eligible, hasFocused, list, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
   sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
@@ -138,11 +138,14 @@ function budget(row: Entry, data: Index) {
   const {room,need,pool,short} = memoryBudget(data.machine,s).mark
   if (s.blocked) {
     const issue = s.blocked==='disk' ? 'Low disk space' :
+      s.blocked==='diskUnknown' ? 'Disk space unknown' :
+      s.blocked==='memoryUnknown' ? 'Free memory unknown' :
+      s.blocked==='runtimeUnavailable' ? 'Engine unavailable' :
       s.blocked==='modelCopy' ? 'Check model files' :
-      s.blocked==='runtimeCopy' ? 'Check engine' :
+      s.blocked==='runtimeCopy' || s.blocked==='repairBlocked' ? 'Check engine' :
       graphicsBlocked(s.blocked) ? 'Check processor' :
       ['memory','gpu'].includes(s.blocked) && short ?
-        `${memorySize(short)} short · ${pool}` : 'Unavailable'
+        `${memorySize(short)} short · ${pool}` : 'Can’t test now'
     return `<span class="capacity obstacle">${esc(issue)}</span>`
   }
   const split = pool==='GPU' && s.layers <= s.model.layers
@@ -193,15 +196,25 @@ function empty(data: Index, f: Filters) {
   const button = (label: string, action: string) => `<button class="secondary" data-index="${action}">${label}</button>`
   const showAll = button(f.section === 'models' ? 'Browse all files' : 'See the full list','all')
   const none = (title: string, message: string, actions = showAll) =>
-    `<div class="catalog-empty"><h2>${esc(title)}</h2><p>${esc(message)}</p>${actions}</div>`
+    `<div class="catalog-empty"><h2>${esc(title)}</h2>${message ? `<p>${esc(message)}</p>` : ''}${actions}</div>`
   const lookFurther = (title: string, message: string) =>
     none(title,message,`<div class="actions">${findModels('primary')}${showAll}</div>`)
   if (f.search.trim()) {
     const clear = button('Clear search','clear')
-    if (f.section !== 'models') return none('No matches in this list','Try part of the name or repository.',clear)
-    if (f.view !== 'all' && list(data,{...f,view:'all'}).length)
-      return none('No matches in this list','Switch to All files to see matches for this search.',clear)
-    return none('No matches in this list','Try a shorter name or a file type like Q4_K_M. Your search stays here until you send it.',
+    if (f.view !== 'all') {
+      const files = f.section === 'models'
+      const all = {...f,view:'all'} as const
+      const study = f.section==='benchmark' && studyLink(f.search)
+      const count = files ? list(data,all).length : toolList(data,all).length + (study ? 1 : 0)
+      if (count) {
+        const kind = files ? 'files' : sections[f.section].toLowerCase()
+        const heading = `${number(count)} ${count===1?'match':'matches'} in All ${kind}`
+        const note = files ? 'Keep this search and compare memory and download sizes.' : `Keep this search and see ${kind} outside Hot.`
+        return none(heading,note,button('Show matching '+kind,'all'))
+      }
+    }
+    if (f.section !== 'models') return none('No matching '+sections[f.section].toLowerCase(),'Try part of the name or repository.',clear)
+    return none('No matching files in Gauge','Try a shorter name or a file type like Q4_K_M. Your search stays here until you send it.',
       `<div class="actions">
         <button class="secondary" data-index="find-terms" aria-haspopup="dialog">Review Hugging Face search</button>
         <button class="link" data-index="clear">Clear search</button>
@@ -212,28 +225,31 @@ function empty(data: Index, f: Filters) {
     if (through && age(through)<0) return none('Check your clock',`The latest reading is dated ${day(through)} UTC, in the future.`)
     const models = f.section==='models'
     const metric = models ? 'likes' : 'stars'
+    const unit = models ? 'like' : 'star'
     const week = weekFor(data.trends,metric)
     const missing = models ? lookFurther : (title:string, message:string)=>none(title,message,
       `<div class="actions"><button class="primary" data-index="counts" aria-haspopup="dialog">Check index on GitHub</button>${showAll}</div>`)
-    const hint = models && !(week && olderWeek(through)) ? ' Check what’s trending now.' : ''
-    if (!through) return missing('No weekly comparison yet','Gauge has no saved counts yet.'+hint)
+    const hint = models && !(week && olderWeek(through)) ? ' See what’s trending on Hugging Face.' : ''
+    if (!through) return missing(`No weekly ${unit} counts yet`,'Gauge has no saved counts to compare.'+hint)
     if (!week && data.trends.captures===1 && age(through)<8*days) {
       const next = day(Date.parse(through)+7*days)
       return missing('One day of counts',
         `The first counts are from ${day(through)} UTC. The first possible comparison is ${next} UTC.`+hint)
     }
     if (!week && !data.trends.since) return missing('Missing the earlier reading',
-      `Gauge has counts for ${day(through)} UTC. It needs a reading from exactly seven days earlier.`+hint)
+      `Gauge needs readings for ${day(through)} UTC and exactly seven days earlier.`+hint)
     const ids = models ? data.rows.map(r=>r.setup.model.source) :
       toolList(data,{...f,view:'all'}).map(t=>t.repo)
-    if (!week || !ids.some(id=>id && Object.hasOwn(week.changes,id)))
-      return missing('No matching counts',`No entry here has ${metric} recorded on both dates.`+hint)
-    return missing('No recorded gains',`None of the paired ${metric} counts rose.`+hint)
+    if (!week || !ids.some(id=>id && Object.hasOwn(week.changes,id))) {
+      const when = week ? 'on both dates' : `on ${day(through)} UTC and seven days earlier`
+      return missing(`No paired ${unit} counts`,`No entry here has ${metric} recorded ${when}.`+hint)
+    }
+    return missing(`No gain in ${metric}`,'Gauge compared counts seven days apart.'+hint)
   }
   if (f.view === 'new') {
     const {from,reviewed} = releaseWindow(data)
     return reviewed < from
-      ? lookFurther('No reviews in this period','Check new listings on Hugging Face.')
+      ? lookFurther('No models reviewed in this period','')
       : lookFurther('No recent releases','No indexed model has a confirmed release date in this period.')
   }
   if (f.job === 'code') return none('No match for repairs',
@@ -243,26 +259,31 @@ function empty(data: Index, f: Filters) {
   const checked = data.rows.some(r=>trialFor(r,level)?.verdict)
   const focused = hasFocused(data,level)
   if (f.view !== 'top' && !data.rows.some(r=>!r.setup.blocked)) {
-    return none('No available setups', 'Open a file to see what it needs on this computer.')
+    return none('No file is ready to test', 'Open a file to see what it needs on this computer.')
   }
   if (check && !checked && data.rows.some(r=>skipped(r,level))) {
     return none(`“${question(check)}” was never asked`,`Chat stopped early. Choose a file to run the three-question ${tests[level].title} test on Home.`)
   }
+  const title = f.view === 'top' ? 'No tests to rank' : 'No file qualifies for '+testTitle(level)
   if (data.rows.some(r=>r.setup.timing === 'tooSlow' && trialFor(r,level))) {
-    return none(f.view === 'top' ? 'No comparable passes' : 'No matches yet',
+    return none(title,
       'Gauge leaves out files that wrote under 3 tokens/s in their latest matching test. Open a file to compare its speed and answers.')
   }
-  if (f.view === 'top' && data.rows.some(r=>{
-    const trial = trialFor(r,level)
-    return trial && (!focused || trial.checkLevel===level) && eligible(data,r,f.job,false) &&
-      appStatus(data,trial)==='driverChanged'
-  })) return none('No comparable passes','The graphics driver changed. Test again on Home to compare writing speeds.')
-  if (f.view === 'top') return none('No comparable passes',data.machine.unavailable || !data.machine.appsKnown ?
-    'Gauge couldn’t check which apps are open. Reopen Explore to try again.' :
-    focused ? 'Top needs all three answers to pass with matching settings and apps. A single chat answer can’t qualify.' :
-    'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
-  if (checked) return none('No matches yet',focused ?
-    `No fitting file qualified for ${tests[level].title}. Open a file to see its results and test conditions.` : check ?
+  if (f.view === 'top') {
+    if (!checked) return none(title,`Run the ${testName(level)} on Home. Top compares writing speeds for files that passed with matching settings and apps.`)
+    if (data.machine.unavailable || !data.machine.appsKnown) return none('Can’t check open apps',
+      'Top compares tests with matching apps and settings. Reopen Explore to try again.')
+    const candidates = data.rows.filter(r=>(!focused || trialFor(r,level)?.checkLevel===level) && eligible(data,r,f.job,false))
+    if (candidates.length && candidates.every(r=>{
+      const trial = trialFor(r,level)
+      return trial && appStatus(data,trial)==='driverChanged'
+    })) return none('Graphics driver changed since testing','Test again on Home to compare writing speeds.')
+    return none(title,focused ?
+      'Top needs all three answers to pass with matching settings and apps. A single chat answer can’t qualify.' :
+      'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
+  }
+  if (checked) return none(title,focused ?
+    'A file needs to fit and pass all three checks. Open a file to see its results and test conditions.' : check ?
     `No fitting file passed “${question(check)}” on its latest attempt at this conversation length.` :
     `A file needs to fit, pass your ${tests[data.choices.level].title} chat test and clear any earlier failures on longer tests.`)
   return none('No local answers to compare',check ?
@@ -310,6 +331,7 @@ export function advanceDay(root: HTMLElement, data: Index, f: Filters) {
   if (list.isEqualNode(next)) return
   const focus = list.querySelector<HTMLElement>(':focus')
   list.replaceWith(next)
+  root.querySelector('[data-search-status]')?.replaceChildren()
   if (focus) {
     const match = [...next.querySelectorAll<HTMLElement>('[data-index]')].find(el=>
       el.dataset.index===focus.dataset.index && el.dataset.id===focus.dataset.id)
@@ -329,7 +351,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const added = data.rows.filter(r=>r.publisherCheckedAt).length
   const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')
   const fits = data.rows.filter(r=>!r.setup.blocked).length
-  const label = 'Search '+sections[f.section].toLowerCase()
+  const label = models ? 'Search files' : 'Search '+sections[f.section].toLowerCase()
   const select = `<span class="select-control"><select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || (task && data.coding)).map(([key,v])=>
       `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>${icon('down')}</span>`
@@ -337,7 +359,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const heading = `<section class="catalog">
     <div class="catalog-menu">
       <h1>Explore</h1>
-      <div role="group" aria-label="Explore by" class="catalog-sections">
+      <div role="group" aria-label="Explore section" class="catalog-sections">
         ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
       </div>
       <button data-index="about" class="index-date link" aria-haspopup="dialog">
@@ -350,17 +372,18 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       <button class="link study-back" data-index="benchmarks">${icon('next')} Back to benchmarks</button>
     </div>${burntPile()}</div></section>`
   const filters = `${heading}<h2>${sections[f.section]}</h2>
-        <span class="select-control"><select aria-label="Explore by" data-filter="section">
+        <span class="select-control"><select aria-label="Explore section" data-filter="section">
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>${icon('down')}</span>`
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
   const scope = explanation(data,f)
   return `${filters}
         ${models ? findModels('link find-model') : ''}
-        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?'Search index':'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
+        <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?label:'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
+        <span class="sr" role="status" data-search-status></span>
       </div>
       <div class="catalog-controls">
-        <div class="catalog-tabs" role="group" aria-label="Show">
+        <div class="catalog-tabs" role="group" aria-label="${sections[f.section]} view">
           ${Object.entries(modes).map(([k,v])=>`<button data-index="view" data-id="${k}" aria-pressed="${k===f.view}">${v}</button>`).join('')}
         </div>
         ${models ? select : ''}

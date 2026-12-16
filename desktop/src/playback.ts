@@ -74,7 +74,7 @@ function origin(r: Run, t: Trace) {
     <p>The blocks show overall loading progress. They cannot identify disk reads or transfers across PCIe.</p>
     <p>${t.placement ? 'The layer count comes from the loader.' : 'The loader did not confirm layer placement.'} ${r.cpuExperts ? `The setup requested expert weights from ${r.cpuExperts} layers on the processor. The layer count alone cannot confirm individual expert placement.` : ''}</p>
     </div><div>
-    <h3>Reading the recording</h3>
+    <h3>How to read this replay</h3>
     <p>The liquid holds each reading until the next sample. It includes other apps. Each figure rounds separately.</p>
     ${t.samples.some(s=>s.fan != null && !s.unavailable) ? `<p>${(t.fanTarget || r.backend === 'cuda') ? 'Fan motion follows the speed requested by the NVIDIA driver. The fan can turn at a different speed.' : 'Fan movement is relative to a reported maximum speed.'}</p>` : ''}
     ${thermal ? `<p>${thermal} Brief slowdowns can fall between samples.</p>` : ''}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
-import {fixture,open} from './browser.mjs'
+import {fixture,holdNextReply,open} from './browser.mjs'
 import {browser} from './suite.mjs'
 import {catalog,indexFixture,placement} from './catalog-fixture.mjs'
 import {queryFor,results} from '../dist/publisher-view.js'
@@ -463,7 +463,7 @@ for (const changed of [false,true]) {
     const first=dialog.locator('[data-publish=project]').first()
     const stamp=dialog.locator('.publisher-date')
     const old=await stamp.innerText()
-    const show=dialog.getByRole('button',{name:'Show updates'})
+    const show=dialog.getByRole('button',{name:'Show updated list'})
     const original=await first.elementHandle()
     const refresh=dialog.getByRole('button',{name:'Refresh trending'})
     const actionBox=await refresh.boundingBox()
@@ -492,8 +492,9 @@ for (const changed of [false,true]) {
     assert.match(await stamp.innerText(),changed?/Earlier check · 15 Dec 2026/:/Checked · 18 Dec 2026/)
     if (changed) {
       assert.equal(await stamp.innerText(),old.replace('Last checked','Earlier check'))
-      assert.match(await dialog.locator('.publisher-status').innerText(),/Showing the earlier list.*18 Dec 2026/s)
-    }
+      assert.match(await dialog.locator('.publisher-status').innerText(),/Showing the previous Hugging Face list.*18 Dec 2026/s)
+      assert.equal(await dialog.locator('[data-outcome]').textContent(),'Choose Show updated list to see the changes.')
+    } else assert.equal(await dialog.locator('.publisher-status p').innerText(),'No changes to this Hugging Face list.')
     await capture('publisher-ready-'+size)
     await page.mouse.click(x,y)
     await dialog.locator('.publisher-files').waitFor()
@@ -510,7 +511,7 @@ for (const changed of [false,true]) {
       assert(await show.isHidden())
       assert(await refresh.isVisible())
       assert.notEqual(await stamp.innerText(),old)
-      assert.match(await dialog.locator('.publisher-status').innerText(),/Showing updated list/)
+      assert.match(await dialog.locator('.publisher-status').innerText(),/Showing the latest Hugging Face list/)
       assert.match(await first.innerText(),/lmstudio-community/)
       assert(await dialog.locator('.publisher-results h3').evaluate(el=>el===document.activeElement))
       assert(await dialog.locator('.publisher-list time').evaluateAll(dates=>dates.length>1 && dates.every(el=>el.getClientRects().length===1)))
@@ -527,7 +528,7 @@ for (const changed of [false,true]) {
   })
 }
 
-test('a changed creation date in New waits for Show updates and a double click needs no second check',async t=>{
+test('a changed creation date in New waits for Show updated list and a double click needs no second check',async t=>{
   const {page,dialog,find,online,capture}=await visit(t,{saved:true,old:true,delay:true,light:true})
   await page.setViewportSize({width:320,height:720})
   await page.evaluate(()=>localStorage.setItem('hubRecentDaily','yes'))
@@ -543,7 +544,7 @@ test('a changed creation date in New waits for Show updates and a double click n
     projects.data.value=[{...projects.data.value[0],created:'2025-12-23T10:15:00Z'}]
     window.finish({...projects,checkedAt:Date.now()})
   },sample.projects)
-  const show=dialog.getByRole('button',{name:'Show updates'})
+  const show=dialog.getByRole('button',{name:'Show updated list'})
   await show.waitFor()
   assert.deepEqual(await row.boundingBox(),before)
   assert.match(await row.innerText(),/21 Dec 2025/)
@@ -573,11 +574,11 @@ test('showing an empty publisher update focuses the heading and keeps both the d
   await page.evaluate(()=>window.finish({checkedAt:Date.now(),data:{kind:'projects',value:[]}}))
   assert.equal(await dialog.locator('[data-publish=project]').count(),4)
   await capture('publisher-ready-empty-desktop')
-  await dialog.getByRole('button',{name:'Show updates'}).press('Enter')
+  await dialog.getByRole('button',{name:'Show updated list'}).press('Enter')
   assert.equal(await dialog.locator('[data-publish=project]').count(),0)
   assert(await heading.evaluate(el=>el===document.activeElement))
   assert.deepEqual(await heading.boundingBox(),before)
-  assert.match(await dialog.innerText(),/Showing updated list.*18 Dec 2026.*No public text models in this trending list/s)
+  assert.match(await dialog.innerText(),/Showing the latest Hugging Face list.*18 Dec 2026.*No public text models in this trending list/s)
   await page.keyboard.press('Enter')
   assert.deepEqual(await online(),[{kind:'trending'}])
   await capture('publisher-updated-empty-desktop')
@@ -606,7 +607,7 @@ test('a manual publisher check holds changed dates and keeps the saved rows stil
   await find.press('Enter')
   const first=dialog.locator('[data-publish=project]').first()
   const submit=dialog.locator('button[type=submit]')
-  const show=dialog.getByRole('button',{name:'Show updates'})
+  const show=dialog.getByRole('button',{name:'Show updated list'})
   await first.waitFor()
   await submit.press('Enter')
   await page.waitForFunction(()=>!!window.finish)
@@ -777,12 +778,13 @@ test('a tool release has its own date and no path to installation',async t=>{
 test('a repository with many products identifies the command-line version and the search limit',async t=>{
   const {page,capture,dialog,online}=await visit(t)
   await page.setViewportSize({width:320,height:690})
-  await page.getByRole('combobox',{name:'Explore by'}).selectOption('harness')
+  await page.getByRole('combobox',{name:'Explore section'}).selectOption('harness')
   await page.locator('[data-index=tool][data-id=qwen-code]').press('Enter')
   await dialog.locator('[data-index=release]').press('Enter')
   assert.deepEqual(await online(),[])
   await dialog.locator('[data-publish=refresh]').press('Enter')
   await dialog.getByText('v0.30.3').waitFor()
+  assert.equal(await dialog.locator('[data-outcome]').textContent(),'Checked the GitHub release.')
   assert.deepEqual(await online(),[{kind:'release',tool:'qwen-code',repo:'QwenLM/qwen-code'}])
   assert.match(await dialog.innerText(),/Stable command-line release[\s\S]*up to 12 recent releases/)
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
@@ -792,6 +794,14 @@ test('a repository with many products identifies the command-line version and th
   await dialog.getByText('No stable release found.').waitFor()
   assert.match(await dialog.innerText(),/Last known command-line release/)
   assert.doesNotMatch(await dialog.innerText(),/Latest release/)
+  await page.evaluate(()=>{window.scenario.delay=true})
+  await dialog.locator('[data-publish=refresh]').press('Enter')
+  await page.waitForFunction(()=>!!window.finish)
+  await page.evaluate(()=>window.finish(null))
+  await dialog.getByText('GitHub didn’t return a release.',{exact:true}).waitFor()
+  assert.match(await dialog.innerText(),/Last successful check[\s\S]*v0\.30\.3[\s\S]*Last known command-line release/)
+  assert.equal(await dialog.locator('[data-outcome]').textContent(),'')
+  await capture('publisher-empty-release-320')
 })
 
 test('a file outside the index stays listed and the source opens only on request',async t=>{
@@ -945,8 +955,8 @@ test('daily consent only refreshes the public list and never sends a local query
   assert.deepEqual(await online(),[{kind:'trending'}])
 })
 
-test('when a publisher offer expires the person can still return to Auto',async t=>{
-  const {page,dialog,find,input,capture}=await visit(t,{retired:true})
+for (const route of ['Auto','review','check again','a later choice']) test('a retired publisher offer leads to '+route,async t=>{
+  const {page,dialog,find,input,capture,online,calls}=await visit(t,{retired:true})
   await find.click()
   await input.fill(tiny)
   await input.press('Enter')
@@ -954,8 +964,48 @@ test('when a publisher offer expires the person can still return to Auto',async 
   await item.locator('summary').first().click()
   await item.locator('[data-publish=choose]').click()
   await page.getByText(/reviewed revision changed/).waitFor()
-  await capture('publisher-retired')
-  await page.getByRole('button',{name:'Return to automatic choice'}).click()
+  assert.equal(await page.getByRole('button',{name:'Try again'}).count(),0)
+  const previous = await online()
+  if (route!=='Auto') {
+    await page.setViewportSize({width:320,height:500})
+    if(route==='review') await capture('publisher-retired')
+    const before=await calls()
+    const pending=route==='a later choice' && await holdNextReply(page,'browse')
+    await page.getByRole('button',{name:'Review publisher files'}).press('Enter')
+    if(pending) {
+      await pending.wait()
+      await page.getByRole('button',{name:'Home',exact:true}).press('Enter')
+      await page.locator('.decision').waitFor()
+      await pending.release()
+      assert.equal(await dialog.count(),0)
+      assert.deepEqual(await calls(),before)
+      assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+      return
+    }
+    await input.waitFor()
+    assert.equal(await input.inputValue(),tiny)
+    assert(await input.evaluate(field=>field===document.activeElement))
+    assert.equal(await page.locator('[data-index="view"][data-id="all"]').getAttribute('aria-pressed'),'true')
+    assert.deepEqual(await online(),previous)
+    assert.deepEqual(await calls(),before)
+    if(route==='check again') {
+      await dialog.getByRole('button',{name:'Check files',exact:true}).press('Enter')
+      await dialog.locator('.publisher-item').first().waitFor()
+      assert.deepEqual(await online(),[...previous,{kind:'files',repo:tiny}])
+    } else {
+      await capture('publisher-review-retry')
+      // A native search field consumes Escape to clear the text first.
+      await input.press('Escape')
+      assert.equal(await input.inputValue(),'')
+      assert.deepEqual(await calls(),before)
+    }
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    assert(await find.evaluate(button=>button===document.activeElement))
+    await page.getByRole('button',{name:'Home',exact:true}).press('Enter')
+  } else {
+    await page.getByRole('button',{name:'Let Gauge choose'}).click()
+  }
   await page.locator('.decision').waitFor()
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.selected),null)
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
@@ -981,19 +1031,54 @@ test('daily refresh fails closed when attempts cannot be saved',async t=>{
 
 test('a checkbox that cannot be saved stays off and explains why after reopening',async t=>{
   const {page,dialog,find,online,capture}=await visit(t)
+  await page.setViewportSize({width:320,height:380})
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new Error('storage full')}})
   await find.press('Enter')
   const check = dialog.getByRole('checkbox')
   await check.press('Space')
   assert(!(await check.isChecked()))
-  assert.match(await dialog.innerText(),/Daily checks are off in this window/)
+  const note=dialog.locator('[data-preference]')
+  assert.equal(await note.innerText(),'Gauge couldn’t save your preference for trending models on Hugging Face. Daily checks are off in this window.')
+  assert(await note.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert(await check.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+  await capture('daily-hub-storage-320')
   await page.keyboard.press('Escape')
+  await page.setViewportSize({width:1220,height:820})
   await find.press('Enter')
   assert(!(await check.isChecked()))
   assert.match(await dialog.innerText(),/Daily checks are off in this window/)
   assert.equal(await page.evaluate(()=>localStorage.getItem('hubDaily')),null)
   assert.deepEqual(await online(),[])
   await capture('daily-hub-storage')
+  await page.keyboard.press('Escape')
+  await page.locator('[data-index=view][data-id=new]').press('Enter')
+  await find.filter({visible:true}).press('Enter')
+  assert(await note.isHidden())
+  await check.press('Space')
+  assert.equal(await note.innerText(),'Gauge couldn’t save your preference for new listings on Hugging Face. Daily checks are off in this window.')
+  assert(!(await check.isChecked()))
+  assert.deepEqual(await online(),[])
+})
+
+test('turning off a daily list explains when the saved choice can return next launch',async t=>{
+  const {page,dialog,find,online,capture}=await visit(t)
+  await page.setViewportSize({width:320,height:320})
+  await find.press('Enter')
+  const check=dialog.getByRole('checkbox')
+  await check.press('Space')
+  await page.evaluate(()=>{Storage.prototype.removeItem=()=>{throw new Error('read only')}})
+  await check.press('Space')
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hubDaily')),'yes')
+  assert(!(await check.isChecked()))
+  const note=dialog.locator('[data-preference]')
+  assert.equal(await note.innerText(),'Gauge couldn’t save your preference for trending models on Hugging Face. Daily checks are off in this window. Check the setting next time you open Gauge.')
+  assert(await note.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert(await check.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom))
+  await capture('daily-hub-unsaved-off-320')
+  await page.keyboard.press('Escape')
+  await find.press('Enter')
+  assert(!(await check.isChecked()))
+  assert.deepEqual(await online(),[])
 })
 
 test('enabling a daily list during a slow local read takes effect at the next visit',async t=>{

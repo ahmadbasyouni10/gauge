@@ -2,7 +2,7 @@ import { assembly, type Shape } from './chassis.js'
 import type { Tuning } from './fluid.js'
 import { esc, gib, memorySize, number, time } from './format.js'
 import { Meter, type Reading, warmth } from './meter.js'
-import { capacity } from './split.js'
+import { capacity, memoryBudget } from './split.js'
 
 export interface Telemetry {
   ms: number
@@ -78,33 +78,36 @@ export class Part {
   read(data: Reading, impulse?: number, unavailable = false) {
     this.meter.update(data, impulse)
     const c = capacity(data)
-    this.figure.dataset.over = String(!!c?.deficit)
-    this.meter.limit(c?.deficit && c.usable != null && data.total ? c.usable/data.total : undefined)
     const preview = data.add !== undefined
+    const budget = c ?? (preview ? memoryBudget(data) : undefined)
+    this.figure.dataset.over = String(!!budget?.deficit)
+    this.meter.limit(c?.deficit && c.usable != null && data.total ? c.usable/data.total : undefined)
+    const free = data.free != null ? memorySize(data.free)+' free' : ''
     this.usable.hidden = !preview
-    this.usable.textContent = unavailable && c ? c.total+' total' :
-      preview && c?.usable != null ? memorySize(c.usable)+' usable' : ''
-    if (!c) this.amount.textContent = 'Usage unknown'
-    else {
+    if (!c) {
+      this.amount.textContent = preview && data.total ? memorySize(data.total)+' total' : 'Usage unknown'
+      this.usable.textContent = budget && !unavailable ? free : ''
+    } else {
+      this.usable.textContent = unavailable ? c.total+' total' :
+        preview && c.usable != null ? memorySize(c.usable)+' usable' : ''
       const used = document.createElement('span')
       used.textContent = c.amount
       const label = data.add === 0 ? ' GiB in use' : c.deficit ? ' GiB needed' : ' GiB combined'
       this.amount.replaceChildren(used, preview ? label : ' / ' + c.total)
     }
-    const free = data.free != null ? memorySize(data.free)+' free' : 'Free space unknown'
-    this.available.textContent = unavailable && data.free != null ? free+' at check'
-      : c?.detail ?? (data.free != null ? free : '')
-    this.breakdown.hidden = !c || data.add === undefined
+    this.available.textContent = unavailable && free ? free+' at check'
+      : budget?.detail ?? (preview ? 'Free space unknown' : free)
+    this.breakdown.hidden = !preview
     const residual = c?.residual || 0
-    this.explain.hidden = !!c && (data.add !== undefined || residual === 0)
+    this.explain.hidden = preview ? !!data.total : !!c && residual === 0
     this.explain.textContent = !c ? data.total ? memorySize(data.total)+' total' : 'No capacity reported.' : residual > 0 ?
       `${residual < gib/20 ? '' : 'About '}${memorySize(residual)} unreported` : residual < 0 ? 'The driver counters overlap.' : ''
-    const bytes = [data.used,data.add,data.reserve,residual]
+    const bytes = [c ? data.used : null,data.add,data.reserve,residual]
     this.stats.forEach((el,i) => {
       const x = bytes[i]
       el.parentElement!.hidden = i === 3 && !residual
       if (i === 2) {
-        this.reserveDetail = x == null ? undefined : reserveReading(el,x,c?.reserveShortfall)
+        this.reserveDetail = x == null ? undefined : reserveReading(el,x,budget?.reserveShortfall)
         if (x != null) return
         el.removeAttribute('aria-label')
       }

@@ -23,7 +23,7 @@ function retests(names) {
       const action = resolved
         ? 'The newer pass covers the entire failed level. Both records stay in history.'
         : (when === 0 ? `The newer ${levels[passed]} test never asked “${question}”.` : clock) +
-          ' The retest earns Cooking on its own. The result says “More to check” and links to the failure. ' +
+          ` The retest earns Cooking on its own. The result says “${when === 0 ? levels[failed]+' needs a retest' : 'Check the test dates'}” and links to the failure. ` +
           (when === 0 ? '' : 'Check the computer clock before retesting.')
       return metric(resolved ? 'Failure cleared' : 'Failed a check',
         resolved ? 'Home uses the '+levels[passed]+' pass' : 'Home keeps the '+levels[failed]+' failure') +

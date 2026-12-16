@@ -28,7 +28,7 @@ Windows setup is unsigned. Apple hasn’t notarized the Mac app. Keep system pro
 
 Open **Test history** to replay a run or find older tests. Coming from the browser version? Choose **Import earlier Gauge results** and pick your original `runs` folder. A speed test tells you how fast the file wrote. It can’t tell you if an answer was right.
 
-To test one job, change **What do you need?** under the first recommendation. Try JSON extraction, tool requests, arithmetic or record lookup. Each asks [three questions](docs/research/checks.md). A tool test checks what the model would request. Nothing runs on its behalf. [Inspect the answers](Inside-Will-It-Cook.html#concepts/jobs) from five measured files in the offline guide.
+To test one job, change **What should the model do?** under the first recommendation. Try JSON extraction, tool requests, arithmetic or record lookup. Each asks [three questions](docs/research/checks.md). A tool test checks what the model would request. Nothing runs on its behalf. [Inspect the answers](Inside-Will-It-Cook.html#concepts/jobs) from five measured files in the offline guide.
 
 Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Stop clears the conversation and draft. They also clear ten minutes after opening chat or receiving the last reply, even if you’re typing.
 
@@ -40,7 +40,7 @@ To [save a result as an image](docs/research/kitchen-ticket.png), open **Test hi
 
 Open [Explore](docs/inventory.md) to compare files on this computer. Pick a task under **For you** to see what passed here. Choose **All files** to see failures and files you haven’t tested. A selection goes back to Home for a fresh estimate.
 
-Open **Explore → Sources & updates → Check for updates** to see [which files changed](docs/research/reviewing.md#same-app-new-choices). You can also have Gauge check GitHub once a day when you open Explore. The [public catalog check](docs/research/freshness.md) runs independently of community submissions. The first recommendation works offline.
+Choose **Explore → Sources & updates → Check GitHub** to see [which reviewed files changed](docs/research/reviewing.md#same-app-new-choices). Turn on the daily check there to refresh the list when you open Explore. The [public catalog check](docs/research/freshness.md) runs independently of community submissions. The first recommendation works offline.
 
 For [new listings](docs/research/listings.md), open **Explore → New → Find on Hugging Face**. Check the latest public files directly or paste a repository like `unsloth/Qwen3.5-0.8B-GGUF`. Gauge can [check other sizes](docs/research/publishers.md) of a reviewed model. For some unfamiliar files, **[Estimate memory](docs/research/memory.md)** checks the original model’s settings without downloading weights. Other files keep their size and source. **GitHub releases** checks a tool without installing it.
 

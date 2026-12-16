@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string]$DesktopExe,
     [Parameter(Mandatory)][ValidateSet('GNU', 'MSVC')][string]$Toolchain,
     [string]$CliExe,
-    [ValidatePattern('^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$')][string]$Version = '0.3.0',
+    [string]$Version,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'dist'),
     [string]$CacheDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'gauge-windows-tools'),
     [switch]$FetchTools,
@@ -121,6 +121,13 @@ function Add-GaugeCpuPayload([string]$From, [string]$To) {
 }
 
 if ($env:OS -ne 'Windows_NT') { throw 'Run this packaging step on a Windows host.' }
+if (-not $PSBoundParameters.ContainsKey('Version')) {
+    $config = Join-Path $PSScriptRoot '..\..\desktop\src-tauri\tauri.conf.json'
+    $Version = (Get-Content -Raw -LiteralPath $config | ConvertFrom-Json).version
+}
+if ($Version -cnotmatch '\A[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z') {
+    throw 'Use a three-part Windows package version.'
+}
 if (($Version.Split('.') | ForEach-Object { [int]$_ } | Measure-Object -Maximum).Maximum -gt 65535) {
     throw 'Windows file version components cannot exceed 65535.'
 }
@@ -184,7 +191,8 @@ try {
     $dest = Join-Path $OutputDirectory $name
     Copy-Item -LiteralPath (Join-Path $stage 'Gauge-Setup.exe') -Destination $dest -Force
     $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText("$dest.sha256", "$hash  $name" + [Environment]::NewLine, [Text.Encoding]::ASCII)
+    # Unix shasum treats a carriage return as part of the installer filename.
+    [IO.File]::WriteAllText("$dest.sha256", "$hash  $name`n", [Text.Encoding]::ASCII)
     Get-Item -LiteralPath $dest
 } finally {
     $actual = (Get-Item -LiteralPath $stage -Force).FullName

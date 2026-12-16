@@ -272,3 +272,13 @@ A source review also has an ordering problem on GitHub. An old workflow retry ca
 [The installed result](research/checks.md#one-fast-answer-and-three-mistakes) shows why a failed check comes first. Explain only what the grader can establish. The check level, device and time stay with the test. The first answer keeps file format in Setup details when only one precision is in play. Show it up front when a person chooses a file or could mistake one copy for another.
 
 **Removed** a hidden route behind a bare date, competing automatic requests, one misleading disk omission, the generic explanation when the wrong book is identifiable and a speed-first label on a failed file. No new setting, additional model, transcript or shared score.
+
+## Let people see the miss before they trust a recommendation
+
+A demo that ends in a real failed check gives a person something to verify. Keep the [unedited run](launch/README.md) with a local player and a transcript of what happened. On the result, reserve an answer for the job that was checked. A shorter pass names the level still owed. A timestamp conflict shows the two recorded times. Keep the precision in that exceptional state, where one millisecond can change the outcome.
+
+An app can lose a hardware reading after presenting a choice. Withdraw the action while the underlying review is invalid. A game that starts with Setup details open must also remove the forward pass action in the sheet. Leave the person’s keyboard focus on the same control. In chat, let them select the last reply without copying the prompt or giving Gauge access to the clipboard.
+
+A saved measurement and a new hardware estimate are separate updates. An import can succeed even if either subsequent read fails. Keep the saved count and a way to reopen history. [A similar rule](research/freshness.md#handling-a-review) applies to GitHub. One empty issue listing cannot acknowledge a queue of pending reviews. A full queue should keep sampling other candidates within the same request budget.
+
+**Removed** the generic setup heading where Gauge knows the reason, duplicate text above the history link, an unearned claim about what the model was doing before the first text arrived, a shared timeout for API calls and slower documentation pages, and language that blamed every missed verdict on an answer.

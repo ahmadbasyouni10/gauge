@@ -135,7 +135,7 @@
       "released": "2026-03-02T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "Ask about a long passage of text or code. Qwen enables thinking by default. Gauge requests direct replies.",
+      "purpose": "Paste a passage or code into chat. Qwen enables thinking by default. Gauge requests a direct reply.",
       "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
       "caveat": "A user saw some 3-bit and 4-bit files repeat themselves on long reasoning tasks. The report gives no file hash to compare with your selection.",
       "links": [
@@ -263,7 +263,7 @@
       "released": "2026-12-04T00:00:00Z",
       "license": "apache-2.0",
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
-      "purpose": "For tasks that take several turns, such as planning and revising a code change. This setup takes text only.",
+      "purpose": "Try planning a code change, then revising it in a second turn. This setup takes text only.",
       "tools": "Qwen4 can request tools from a compatible client. Qwen Cloud’s built-in tools are a separate service.",
       "caveat": "Both files are required. The Q8_0 lookup table is larger than the IQ3_XXS model file. DASLab used a BF16 table for its scores.",
       "links": [

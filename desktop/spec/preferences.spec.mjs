@@ -41,7 +41,7 @@ for (const reason of ['SecurityError', 'QuotaExceededError']) {
     await action('levels').click()
     await page.locator('dialog [data-value="deep"]').click()
     await action('levels').filter({hasText:'Deep'}).waitFor()
-    const task = page.getByRole('combobox', {name:'What do you need?'})
+    const task = page.getByRole('combobox', {name:'What should the model do?'})
     await task.selectOption('json')
     await page.locator('.decision .kicker').filter({hasText:'JSON extraction'}).waitFor()
     await action('theme').click()

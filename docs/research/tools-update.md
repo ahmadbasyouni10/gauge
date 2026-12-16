@@ -22,3 +22,11 @@ The directory now covers [other local servers](https://docs.openclaw.ai/gateway/
 - [OpenHands in Docker](https://docs.openhands.dev/openhands/usage/llms/local-llms) uses Ollama’s OpenAI-compatible `/v1` address on the host. [OpenClaw’s Ollama provider](https://docs.openclaw.ai/providers/ollama) needs the native address without `/v1`. Copying the first setting into the second can break tool calls.
 
 I checked all 21 [directory entries](../../native/data/directory.json) against their sources. All 45 links returned HTTP 200 without redirects at 02:14 UTC. The separate GGUF candidate in issue #6 remains outside this tool review.
+
+## What can leave this computer?
+
+The wording pass kept the review timestamp and links. These limits come from the publishers’ guides. No client ran during this pass.
+
+- [Ollama cloud models](https://docs.ollama.com/cloud) require an account and send prompts to Ollama, including through the local API. [Web search in the Ollama profile](https://docs.ollama.com/integrations/codex) needs sign-in even when Codex uses a local model.
+- [NVIDIA’s OpenClaw tutorial](https://docs.nvidia.com/nemoclaw/v1/get-started) runs Docker locally and sends the prompt to NVIDIA Endpoints. That step uses an API key and can incur charges.
+- [Berkeley’s evaluator](https://github.com/ShishirPatil/gorilla/blob/main/berkeley-function-call-leaderboard/README.md) can use a local model. Its web search category uses SerpAPI by default and needs a separate key.

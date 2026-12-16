@@ -288,7 +288,9 @@ test('a bad engine digest at launch leads to a quote rather than a second transf
   await capture('engine-unverified')
   await page.evaluate(()=>{window.data.setup.blocked='repairBlocked'})
   await action('repair-engine').click()
-  await page.getByText(/either engine folder/).waitFor()
+  const reason=page.locator('#offer-reason').filter({hasText:/either engine folder/})
+  await reason.waitFor()
+  assert((await page.locator('#announce').textContent()).includes(await reason.textContent()))
   assert.equal(await action('test').count(),0)
   assert.equal(await action('repair-engine').count(),0)
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
@@ -400,6 +402,7 @@ test('missing sensors leave a reachable memory check on a narrow Home',async t=>
   const {page,action,capture,close} = await open(browser,{data})
   t.after(close)
   await page.setViewportSize({width:320,height:640})
+  assert.match(await page.locator('.decision .kicker').textContent(),/Free memory unknown/)
   assert.match(await page.locator('.reason').innerText(),/free system memory.*system monitor/)
   const retry = action('refresh')
   assert.equal(await retry.innerText(),'Check again')
@@ -413,7 +416,7 @@ test('missing sensors leave a reachable memory check on a narrow Home',async t=>
 })
 
 test('missing sensors, low storage, busy desktop and incomplete records stay explicit', async () => {
-  for (const [kind, text] of [['disk',/disk space/],['memory',/Close other apps/],['busy',/workload is running/],['gpuUnknown',/can’t confirm the graphics card is ready/]]) {
+  for (const [kind, text] of [['disk',/disk space/],['memory',/was free at the last check\. Close other apps/],['busy',/heavy graphics workload was running at the last check/],['gpuUnknown',/can’t confirm the graphics card is ready/]]) {
     const data = fixture()
     if (kind === 'busy') data.machine.busy = true
     else data.setup.blocked = kind
@@ -457,10 +460,17 @@ test('a missing Linux library names the Ubuntu package before offering a downloa
   await close()
 })
 
-test('initial discovery errors offer recovery and never imply lack of memory', async () => {
-  const {page, action, capture, close} = await open(browser, {error:'Cannot open saved tests.'})
+test('initial discovery errors offer recovery and never imply lack of memory', async t => {
+  const {page, action, capture, close} = await open(browser, {initialError:'Cannot open saved tests.'})
+  t.after(close)
   await action('refresh').waitFor()
-  assert.match(await page.getByRole('alert').innerText(),/Cannot open saved/)
+  await page.getByRole('heading',{name:'Can’t open test history'}).waitFor()
+  assert.match(await page.getByRole('alert').innerText(),/which models already passed/)
+  assert.doesNotMatch(await page.locator('main').innerText(),/Error:|memory|VRAM/)
+  assert.equal(await action('refresh').innerText(),'Check again')
   await capture('storage-error')
-  await close()
+  await action('refresh').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').length),2)
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })

@@ -115,7 +115,7 @@ const writePaths = {
 }
 
 export function transport({ token, publish = false, send = fetch, pause = delay,
-  timeout = 10_000, deadline = 5 * 60_000, budget = scanBudget, reserve = 0,
+  timeout, deadline = 5 * 60_000, budget = scanBudget, reserve = 0,
   limited = new Set(), quota = {} } = {}) {
   const stop = AbortSignal.timeout(deadline)
   const end = Date.now() + deadline
@@ -140,7 +140,9 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
     check(!limited.has(host), host === vllmHost ? 'Rate limited (skipped)' : 'Rate limited')
     check(!api || (quota.github ?? Infinity) >= reserve, 'GitHub requests reserved for publication')
     check(--budget >= 0 && !stop.aborted, 'Check budget exhausted')
-    const signal = AbortSignal.any([stop, AbortSignal.timeout(timeout)])
+    // Rendering a code or documentation page can outlast an API lookup.
+    const requestMs = timeout ?? (page ? 20_000 : 10_000)
+    const signal = AbortSignal.any([stop, AbortSignal.timeout(requestMs)])
     const headers = {
       Accept: page ? 'text/html,application/xhtml+xml' : 'application/json',
       'User-Agent': 'Gauge-catalog',
@@ -216,7 +218,7 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       if (error instanceof Problem) throw error
       // Share one timeout retry across both link workers. vLLM has its own 429 policy.
       if (page && waitingForHeaders && signal.aborted && !stop.aborted && !retriedTimeout &&
-        host !== vllmHost && !limited.has(host) && budget > 0 && Date.now() + timeout < end) {
+        host !== vllmHost && !limited.has(host) && budget > 0 && Date.now() + requestMs < end) {
         retriedTimeout = true
         return request(url, 'HEAD')
       }

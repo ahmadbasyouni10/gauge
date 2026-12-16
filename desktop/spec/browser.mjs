@@ -97,7 +97,11 @@ export async function open(browser, options = {}) {
       switch (name) {
         case 'home': {
           if (options.hold) await new Promise(resolve => { window.release = resolve })
-          if (options.error) throw new Error(options.error)
+          if (options.initialError) {
+            const message = options.initialError
+            delete options.initialError
+            throw new Error(message)
+          }
           const picked = window.index?.rows.find(r=>r.setup.model.id===args.choices.selected)
           const setup = picked && !window.swapped ? {...picked.setup,context:args.choices.context} : home.setup
           const choices = options.smoke === 'smallTrial' && picked ? {...args.choices,layers:0} : args.choices
@@ -156,7 +160,7 @@ export async function open(browser, options = {}) {
     // The automatic trial can leave Home before the test can observe it.
     await page.waitForFunction(()=>window.commands.some(c=>c.name==='start'||(c.name==='rendered'&&c.args.completed)))
   }
-  else if (!options.hold && !options.error && !options.initial) await page.locator('.decision').waitFor()
+  else if (!options.hold && !options.initialError && !options.initial) await page.locator('.decision').waitFor()
   await page.evaluate(() => document.fonts.ready)
   const action = name => page.locator(`[data-action="${name}"]`).first()
   const capture = async name => {

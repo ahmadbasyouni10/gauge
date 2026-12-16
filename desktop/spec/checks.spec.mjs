@@ -47,6 +47,8 @@ test('the result explains a miss and never treats a skipped check as a pass', as
   await page.getByRole('heading',{name:'Cooked'}).waitFor()
   await page.getByText(/3 more checks were skipped/).waitFor()
   assert.match(await page.locator('.reason').innerText(),/1 passed, 2 failed, 3 skipped.*Follow instructions.*Extract JSON/)
+  assert.equal(await page.getByRole('status').textContent(),
+    'Deep chat test complete. Cooked. '+await page.locator('.reason').textContent())
   assert.deepEqual(await page.locator('.checks b').allInnerTexts(),['Passed','Failed','Failed'])
   assert.equal(await page.locator('.checks img').count(),0)
   assert.equal(await page.locator('.checks details[open]').count(),2)
@@ -80,13 +82,29 @@ test('all three opening misses count before the early stop', async t=>{
   assert.match(await page.locator('.reason').innerText(),/0 passed, 3 failed, 3 skipped/)
 })
 
+test('a completion from another session cannot replace or announce a result', async t=>{
+  const {page,action,close}=await open(browser,{manualClock:true})
+  t.after(close)
+  await action('test').press('Enter')
+  await page.getByRole('heading',{name:'Checking the model file'}).waitFor()
+  await page.evaluate(run=>{window.stage={stage:'complete',sessionId:'other',run}},checked())
+  await page.clock.runFor(300)
+  assert.match(await page.getByRole('alert').innerText(),/different session/)
+  assert.equal(await page.locator('.result').count(),0)
+  assert.equal(await page.getByRole('status').textContent(),'')
+})
+
 for (const [grade,title] of [['cooking','Cooking'],['simmering','Simmering']]) {
   test(title+' keeps one action and readable test details at 320 px', async () => {
     const {page,action,capture,close} = await open(browser)
-    await action('test').click()
-    await action('cancel').waitFor()
-    await page.evaluate(run=>{window.stage={stage:'complete',run}},checked(grade))
+    await action('test').press('Enter')
+    await page.evaluate(()=>{window.stage={stage:'saving',fraction:null}})
+    await page.getByRole('heading',{name:'Saving the result'}).waitFor()
+    assert.equal(await page.getByRole('status').textContent(),'Saving the result')
+    await page.evaluate(run=>{window.stage={stage:'complete',run,output:'Private reply'}},checked(grade))
     await page.getByRole('heading',{name:title}).waitFor()
+    assert.equal(await page.getByRole('status').textContent(),
+      'Quick chat test complete. '+title+'. '+await page.locator('.result .reason').textContent())
     assert.equal(await page.locator('main .primary').getAttribute('data-action'),'chat')
     assert.equal(await page.locator('.checks summary').count(),3)
     await capture(grade+'-fixture')
@@ -122,7 +140,8 @@ test('Home preserves the decisive deeper failure alongside a newer short pass', 
   await action('test').click()
   await action('cancel').waitFor()
   await page.evaluate(([run,previousFailure])=>{window.stage={stage:'complete',run,previousFailure}},[quick,deep])
-  await page.getByRole('heading',{name:'More to check'}).waitFor()
+  await page.getByRole('heading',{name:'Deep needs a retest'}).waitFor()
+  assert.match(await page.getByRole('status').textContent(),/^Quick chat test complete\. Deep needs a retest\. .*earlier Deep test failed/)
   await page.getByText('See the earlier failure').click()
   await page.getByText('Deep answer checks').waitFor()
   await page.keyboard.press('Escape')
@@ -209,7 +228,7 @@ test('completion can expose a failure saved by the CLI after Home opened', async
   await action('test').click()
   await action('cancel').waitFor()
   await page.evaluate(([run,previousFailure])=>{window.stage={stage:'complete',run,previousFailure}},[run,previousFailure])
-  await page.getByRole('heading',{name:'More to check'}).waitFor()
+  await page.getByRole('heading',{name:'Deep needs a retest'}).waitFor()
   assert.equal(await page.locator('main .primary').getAttribute('data-action'),'retest')
   assert.match(await page.locator('.reason').innerText(),/earlier Deep test failed/)
   assert.doesNotMatch(await page.locator('.reason').innerText(),/more questions/)
@@ -223,20 +242,33 @@ test('completion can expose a failure saved by the CLI after Home opened', async
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
 })
 
-test('a pass recorded before a same-depth miss cannot clear it', async t => {
+for (const delta of [5000,1,0]) test('a pass no later than a same-depth miss cannot clear it · '+delta+' ms', async t => {
   const {page,action,capture,close} = await open(browser)
   t.after(close)
   const previousFailure = {...checked('cooked'),id:'before-clock-change'}
   const run = checked()
-  run.at = previousFailure.at - 5000
+  run.at = previousFailure.at - delta
   await action('test').click()
   await action('cancel').waitFor()
   await page.evaluate(([run,previousFailure])=>{window.stage={stage:'complete',run,previousFailure}},[run,previousFailure])
-  await page.getByRole('heading',{name:'More to check'}).waitFor()
+  await page.getByRole('heading',{name:'Check the test dates'}).waitFor()
   assert.match(await page.locator('.reason').innerText(),/computer clock/)
+  assert.match(await page.locator('.reason').innerText(), delta ? /later than this pass/ : /same time/)
+  const stamps = await page.locator('.note time').evaluateAll(nodes=>nodes.map(t=>[t.dateTime,t.textContent]))
+  assert.deepEqual(stamps,[run,previousFailure].map(({at})=>{
+    const iso = new Date(at).toISOString()
+    return [iso,iso.replace('T',' ').replace('Z',' UTC')]
+  }))
   assert.equal(await page.locator('main .primary').getAttribute('data-action'),'retest')
   await page.getByText('See the failed test').waitFor()
-  await capture('clock-change')
+  if (delta===5000) await capture('clock-change')
+  else {
+    await page.setViewportSize({width:320,height:640})
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))
+    const [pass,fail] = await page.locator('.note time').evaluateAll(times=>times.map(t=>t.getBoundingClientRect().left))
+    assert.equal(pass,fail)
+    await capture(delta ? 'clock-ms-320' : 'clock-tie-320')
+  }
 })
 
 test('no endorsement follows an incomplete sample or mismatched placement', async t => {
@@ -305,13 +337,13 @@ test('a cut-off chat reply keeps its text and lets the user continue', async () 
   assert(await page.getByRole('button',{name:'Send message'}).isDisabled())
   assert.equal(await page.locator('#messages > :last-child').getAttribute('aria-hidden'),'true')
   await page.evaluate(() => { window.stage = {...window.stage, stage:'ready', output:'Part one ended', truncated:true} })
-  await page.getByText(/reply reached its limit/).waitFor()
+  await page.getByText(/reached the reply limit/).waitFor()
   await page.getByText('Part one ended',{exact:true}).waitFor()
   await capture('cut-off-chat')
   await field.fill('continue')
   await page.keyboard.press('Enter')
   await page.locator('#messages > :last-child').filter({hasText:'continue'}).waitFor()
-  assert.equal(await page.getByText(/reply reached its limit/).count(),1)
+  assert.equal(await page.getByText(/reached the reply limit/).count(),1)
   await action('cancel').click()
   await action('test').waitFor()
   await close()
@@ -387,7 +419,8 @@ test('Stop clears the chat before a game shutdown or a stalled acknowledgement',
   assert.doesNotMatch(await page.locator('main').innerText(),/Note to erase|Private draft/)
 })
 
-for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n   * The shortest wavelengths scatter more strongly on their way through the atmosphere than the longer wavelengths.\n```text\n* **raw** <img src=x>']) {
+const pendingReply = 'Waiting for Qwen3.5 9B…'
+for (const part of ['', 'Reading…', pendingReply, '*  **At noon** the sky looks blue.\n   * The shortest wavelengths scatter more strongly on their way through the atmosphere than the longer wavelengths.\n```text\n* **raw** <img src=x>']) {
   test('an interrupted reply preserves only text the model wrote · '+(part.slice(0,12) || 'no text'), async t=>{
     const {page,action,close,capture}=await open(browser)
     t.after(close)
@@ -403,7 +436,7 @@ for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n   * 
     },part.split('\n```')[0])
     await page.keyboard.press('Enter')
     const line=page.locator('#messages [aria-hidden]')
-    await line.filter({hasText:part.startsWith('*')?'At noon':'Reading…'}).waitFor()
+    await line.filter({hasText:part.startsWith('*')?'At noon':part || pendingReply}).waitFor()
     if (part.startsWith('*')) {
       await line.locator('.bullet.nested').waitFor()
       assert.equal(await line.locator('pre').count(),0)
@@ -417,6 +450,7 @@ for (const part of ['', 'Reading…', '*  **At noon** the sky looks blue.\n   * 
     const log=page.locator('#messages')
     assert.equal(await log.getByRole('group').count(),part?2:1)
     assert.equal(await log.getByText('Reading…',{exact:true}).count(),Number(part==='Reading…'))
+    assert.equal(await log.getByText(pendingReply,{exact:true}).count(),Number(part===pendingReply))
     assert.equal(await log.getByText('The reply was interrupted.').count(),Number(!!part))
     assert(await page.locator('.chat-status').evaluate(el=>el===document.activeElement && getComputedStyle(el).outlineWidth==='2px'))
     if (part.startsWith('*')) {

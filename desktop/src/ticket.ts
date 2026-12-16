@@ -208,9 +208,9 @@ function saveError(error:unknown):string {
     case 'busy': return 'Finish saving the other ticket first.'
     case 'preview': return 'Couldn’t read the image. Reopen this ticket.'
     case 'location': return 'Choose a local file name ending in .png.'
-    case 'write': return 'Check free space or choose another folder.'
-    case 'conflict': return 'That name is taken. Choose a new name.'
-    default: return 'Couldn’t save the PNG. Try again or choose another folder.'
+    case 'write': return 'Check free space for the ticket PNG or choose another folder.'
+    case 'conflict': return 'A file already has that name. Save the ticket under a new name.'
+    default: return 'Couldn’t save the ticket PNG. Try again or choose another folder.'
   }
 }
 
@@ -250,7 +250,7 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
       const bottom = paper.scrollHeight - paper.clientHeight
       paper.tabIndex = bottom > 1 ? 0 : -1
       if (!showHint) return
-      const text = paper.scrollTop + 1 < bottom ? 'Scroll to review the full ticket.' : 'Only this image goes into the file.'
+      const text = paper.scrollTop + 1 < bottom ? 'Scroll to review the full ticket.' : 'Only the ticket image goes into the PNG.'
       if (status.textContent !== text) status.textContent = text
     }
     const size = new ResizeObserver(hint)
@@ -262,7 +262,7 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
       if (!current() || save.disabled) return
       showHint = false
       save.disabled = true
-      status.textContent = 'Choose a new file name.'
+      status.textContent = 'Choose where to save the ticket PNG.'
       try {
         const {data} = image.getContext('2d')!.getImageData(0,0,image.width,image.height)
         const saved = await api.saveTicket(new Uint8Array(data.buffer,data.byteOffset,data.byteLength))
@@ -270,7 +270,10 @@ export async function ticket(dialog: HTMLDialogElement, source:Source) {
       } catch (error) {
         if (current()) status.textContent = saveError(error)
       } finally {
-        if (current()) save.disabled = false
+        if (current()) {
+          save.disabled = false
+          if (document.activeElement===document.body) save.focus({preventScroll:true})
+        }
       }
     }
   } catch {

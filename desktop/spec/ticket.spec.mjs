@@ -94,12 +94,15 @@ test('only the reviewed saved record reaches image and keyboard save',async t=>{
   await page.waitForFunction(()=>window.resume)
   assert(await save.isDisabled())
   assert(await page.evaluate(()=>window.same))
-  await page.getByText('Choose a new file name.').waitFor()
+  await page.getByText('Choose where to save the ticket PNG.').waitFor()
   await capture('ticket-save-pending-fixture')
   await page.evaluate(()=>window.resume())
   await page.getByText('Ticket saved.').waitFor()
   await capture('ticket-saved')
-  await back.press('Enter')
+  assert(await save.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Shift+Tab')
+  assert(await back.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
   assert.equal(await image.count(),0)
   assert.match(await page.getByRole('dialog').innerText(),/PRIVATE/)
   assert.equal(await page.evaluate(()=>window.saved),1)
@@ -139,8 +142,19 @@ test('short windows retain a reachable action with long names and skipped checks
   await capture('ticket-narrow')
   const viewport = dialog.locator('.ticket-window')
   await viewport.press('End')
-  await dialog.getByText('Only this image goes into the file.').waitFor()
+  await dialog.getByText('Only the ticket image goes into the PNG.').waitFor()
   await capture('ticket-narrow-end')
+  for (const [code,reason] of [['conflict','A file already has that name. Save the ticket under a new name.'],
+    ['write','Check free space for the ticket PNG or choose another folder.']]) {
+    await page.evaluate(code=>window.reject=code,code)
+    await save.press('Space')
+    const warning=dialog.getByText(reason,{exact:true})
+    await warning.waitFor()
+    assert(await save.isEnabled())
+    assert(await save.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+    assert(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+    await capture('ticket-narrow-'+code)
+  }
   await page.keyboard.press('Escape')
   await dialog.waitFor({state:'hidden'})
 })
@@ -195,7 +209,7 @@ test('picker cancellation and failure allow another try without leaking native e
   assert.doesNotMatch(await dialog.innerText(),/PRIVATE|Ticket saved/)
   await capture('ticket-file-error')
   for (const [code,message] of Object.entries({
-    busy:'Finish saving', conflict:'That name is taken', write:'Check free space',
+    busy:'Finish saving', conflict:'A file already has that name. Save the ticket under a new name.', write:'Check free space for the ticket PNG or choose another folder.',
     location:'ending in .png', preview:'Couldn’t read the image',
   })) {
     await page.evaluate(code=>window.reject=code,code)
@@ -212,6 +226,20 @@ test('picker cancellation and failure allow another try without leaking native e
   assert.equal(await save.count(),0)
   assert.doesNotMatch(await dialog.innerText(),/PRIVATE/)
   await capture('ticket-record-error')
+})
+
+test('a delayed save failure leaves a reader who moved to Back in place',async t=>{
+  const {page,dialog,preview,back,save} = await setup(t)
+  await page.setViewportSize({width:320,height:320})
+  await preview()
+  await page.evaluate(()=>{window.delaySave=true;window.reject='write'})
+  await save.press('Enter')
+  await page.waitForFunction(()=>window.resume)
+  await back.focus()
+  await page.evaluate(()=>window.resume())
+  await dialog.getByText('Check free space for the ticket PNG or choose another folder.').waitFor()
+  assert(await back.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight))
+  assert(await save.isEnabled())
 })
 
 test('a missing layer count and a confirmed mismatch are separate findings',async t=>{

@@ -1,9 +1,10 @@
 import { api } from './bridge.js'
 import { beginDaily, changeDaily, markAttempt } from './daily.js'
-import { olderWeek, type Entry, type Index } from './explore-data.js'
+import { checkIndexTask, olderWeek, type Entry, type Index } from './explore-data.js'
 import { indexAdditions, indexDates, indexSheet } from './explore-detail.js'
 import { fileKey } from './matching.js'
 import { number } from './format.js'
+import { inView } from './visibility.js'
 
 interface Request {
   automatic: boolean
@@ -95,11 +96,11 @@ export class IndexCheck {
       if (!req.automatic) markAttempt('index')
       const next = await api.browse(data.choices,id)
       if (!active()) return
-      if (next.choices.level!==data.choices.level) throw 'The index returned a different test. Try again.'
+      checkIndexTask(next,data.choices)
       this.added = additions(this.ready ?? data,next)
       this.finish(receipt(next,req.cancelled),next)
     } catch (error) {
-      if (active()) this.finish(`${error} You can still browse your local copy.`)
+      if (active()) this.finish(`${error instanceof Error ? error.message : error} You can still browse your local copy.`)
     }
   }
 
@@ -180,16 +181,26 @@ export class IndexCheck {
     cancel.hidden = !busy
     cancel.disabled = !!this.current?.cancelled
     button.disabled = busy
-    if (busy && focus===button) cancel.focus()
-    if (!busy && focus===cancel) note.focus({preventScroll:true})
+    if (busy && focus===button) {
+      if (note.getBoundingClientRect().bottom>innerHeight) note.scrollIntoView({block:'nearest'})
+      cancel.focus({preventScroll:true})
+      cancel.scrollIntoView({block:'nearest'})
+    }
   }
 
   private feedback(text:string) {
     this.note = text
     const el = this.sheet.querySelector<HTMLElement>('.refresh-note')
     if (el) {
+      // Keep a manual stop and its eventual result visible. A reader who
+      // moved to the dates or the daily preference owns that position.
+      const focus = document.activeElement
+      const following = focus===el || focus?.matches('[data-index="cancel"]')
+      const reveal = following && inView(focus)
       el.toggleAttribute('data-failed',this.failed)
       el.textContent = text
+      if (following) el.focus({preventScroll:true})
+      if (reveal && el.getBoundingClientRect().bottom>innerHeight) el.scrollIntoView({block:'nearest'})
     }
   }
 
@@ -199,8 +210,8 @@ export class IndexCheck {
     request.cancelled = true
     const button = this.sheet.querySelector<HTMLButtonElement>('[data-index="cancel"]')
     if (button) {
-      button.disabled = true
       this.feedback('Stopping the update…')
+      button.disabled = true
     }
     if (request.id) {
       try { await api.cancelRefresh(request.id) }

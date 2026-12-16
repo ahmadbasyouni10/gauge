@@ -43,6 +43,9 @@ export async function refresh(data, {
   for (const reason of issues) log('Check failed — ' + reason)
   try {
     const issue = await findIssue(own)
+    // Pending entries were published to an issue first. An empty listing cannot confirm its closure.
+    if (previous.state && (previous.state.pending.length || Object.keys(previous.state.changes).length))
+      check(issue, 'Missing catalog review issue for pending changes')
     const notice = review(previous.state, report, issue?.state === 'open')
     for (const change of notice.changed) log('Review — ' + change)
     if (write) {
