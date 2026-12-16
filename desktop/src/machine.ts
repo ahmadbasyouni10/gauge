@@ -183,13 +183,11 @@ export class Inspector {
     let manual = h.choices.layers != null
     let pendingLive: boolean | undefined
     let fileChanged = false
-    const failed = () => {
+    const failed = (reason = '') => {
       pendingLive = undefined
       delete this.status.dataset.checking
       if (select) select.value = h.setup.model.id
-      this.warning = fileChanged ? 'Catalog file changed. Check it again on Home.'
-        : live ? 'Couldn’t check this model. Try again.'
-        : this.hasReading ? 'Couldn’t refresh memory. Showing the last reading.' : 'Couldn’t refresh memory.'
+      this.warning = fileChanged ? 'Catalog file changed. Check it again on Home.' : reason
       this.updateStatus()
       // An unavailable retry cannot confirm a file we already know changed.
       if (fileChanged) return
@@ -207,13 +205,17 @@ export class Inspector {
       if (this.range) this.range.disabled = true
       if (button) button.disabled = true
       try {
-        const inputs = {...h.choices, selected:id, layers:id === h.setup.model.id && manual ? this.current : null}
+        // Processor only is a device choice. A GPU layer count belongs to one file.
+        const layers = manual && (this.current === 0 || id === h.setup.model.id) ? this.current : null
+        const inputs = {...h.choices, selected:id, layers}
         const next = await (this.profile ? api.simulate(this.profile,inputs) : api.home(inputs))
         if (turn !== this.request) return
         if (!matchesPreview(h,id,next.setup.model)) {
           fileChanged = true
           return failed()
         }
+        if (layers === 0 && (next.setup.layers !== 0 || next.setup.backend !== 'cpu' || next.setup.gpu != null))
+          return failed('Couldn’t confirm a processor-only setup. Try again.')
         // A Tab during the check belongs to the reader. Rebuilding the inspector
         // also replaces the header and returns the viewport to the top.
         const active = document.activeElement
@@ -235,7 +237,9 @@ export class Inspector {
           target?.focus()
         }
       } catch {
-        if (turn === this.request) failed()
+        if (turn !== this.request) return
+        failed(live ? 'Couldn’t check this model. Try again.'
+          : this.hasReading ? 'Couldn’t refresh memory. Showing the last reading.' : 'Couldn’t refresh memory.')
       }
     }
     for (const mode of host.querySelectorAll<HTMLButtonElement>('[data-mode]')) {

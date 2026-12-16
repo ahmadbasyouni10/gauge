@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { readFileSync } from 'node:fs'
 import { holdNextReply, open } from './browser.mjs'
+import { catalog, placement } from './catalog-fixture.mjs'
 import { capacity, displayGpu, rateAt } from '../dist/split.js'
 import { frame } from '../dist/playback.js'
 import { estimate, memoryObservation, sampleWarning, loadWarning } from '../dist/prediction.js'
@@ -463,6 +464,88 @@ test('manual placement stays explicit even when it happens to equal Auto',async(
   await page.locator('#auto').click()
   assert.equal(await apply(),null)
   await close()
+})
+
+test('only an explicit processor choice survives a new file, including a trip through Home',async t=>{
+  const data = capture()
+  const next = catalog.models.find(m=>m.id==='q35-4')
+  const adapter = {gpu:'AMD Radeon',backend:'vulkan'}
+  const points = JSON.parse(readFileSync(new URL('slider-placements.json',import.meta.url)))
+  Object.assign(data.machine,{platform:'linux',cpu:'Simulated processor'})
+  Object.assign(data.machine.gpus[0],{name:adapter.gpu,vendor:'amd',backend:adapter.backend,driver:null})
+  data.history = []
+  Object.assign(data.projection,adapter)
+  data.projection.points.forEach((point,n)=>Object.assign(point,points[n],{measurement:null}))
+  Object.assign(data.setup,adapter,placement(data.setup.model.id),{last:null,runtimeId:'fixture-vulkan'})
+  const {page,capture:shot,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  const inspect = () => page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  const picker = page.getByLabel('Preview a model')
+  const check = async layers=>{
+    const reply = await holdNextReply(page,'home')
+    await picker.selectOption(next.id)
+    await reply.wait()
+    const sent = await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices)
+    assert.deepEqual([sent.selected,sent.layers],[next.id,layers])
+    assert(await page.locator('#apply').isDisabled())
+    return reply
+  }
+  const unavailable = async layers=>{
+    const reply = await check(layers)
+    await reply.fail('Unavailable')
+  }
+  await inspect()
+  await slider.press('ArrowLeft')
+  await unavailable(null)
+  await page.locator('#auto').press('Enter')
+  await unavailable(null)
+  await slider.press('Home')
+  await unavailable(0)
+  assert.equal(await slider.inputValue(),'0')
+  const unexpected = structuredClone(data)
+  Object.assign(unexpected.setup,placement(next.id),{model:next})
+  const wrongDevice = await check(0)
+  await wrongDevice.release(unexpected)
+  assert.match(await page.locator('#monitor-status').textContent(),/Couldn’t confirm a processor-only setup/)
+  assert.equal(await picker.inputValue(),data.setup.model.id)
+  await page.evaluate(()=>{
+    const {setup,projection} = window.data
+    Object.assign(setup,projection.points[0],{backend:'cpu',layers:0,gpu:null,runtimeId:'fixture-cpu'})
+  })
+  await page.locator('#apply').press('Enter')
+  await page.locator('.decision').waitFor()
+  await inspect()
+  assert.equal(await slider.inputValue(),'0')
+  // The two fixture models have the same context buffers and different weights.
+  await page.evaluate(({model,full})=>{
+    const {setup,projection} = window.data
+    const size = m=>m.files.reduce((sum,f)=>sum+f.bytes,0)
+    projection.points[0].ramNeeded += size(model)-size(setup.model)
+    Object.assign(projection.points.at(-1),full)
+    Object.assign(setup,projection.points[0],{model,installed:false,modelBytes:size(model),loadingRam:full.loadingRam})
+  },{model:next,full:placement(next.id)})
+  const accepted = await check(0)
+  await accepted.release()
+  await page.locator('.picker span').filter({hasText:next.title}).waitFor()
+  assert.equal(await page.locator('output').innerText(),'Processor only')
+  await shot('processor-new-file-fixture')
+  await page.locator('#apply').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.match(await page.locator('.decision .kicker').innerText(),/on your processor/i)
+  const choices = await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices)
+  assert.deepEqual([choices.selected,choices.layers],[next.id,0])
+  await shot('processor-new-file-home-fixture')
+  await page.evaluate(()=>window.data.projection.auto=0)
+  await inspect()
+  await page.locator('#auto').press('Enter')
+  assert.equal(await slider.inputValue(),'0')
+  const automatic = await holdNextReply(page,'home')
+  await picker.selectOption(data.setup.model.id)
+  await automatic.wait()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.layers),null)
+  await automatic.fail('Unavailable')
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
 
 for (const failure of ['driver','device']) test(`a lost ${failure} preserves the GPU choice until the processor is accepted`,async t=>{
