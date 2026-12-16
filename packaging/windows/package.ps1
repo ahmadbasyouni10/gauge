@@ -184,7 +184,8 @@ try {
     $dest = Join-Path $OutputDirectory $name
     Copy-Item -LiteralPath (Join-Path $stage 'Gauge-Setup.exe') -Destination $dest -Force
     $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText("$dest.sha256", "$hash  $name" + [Environment]::NewLine, [Text.Encoding]::ASCII)
+    # Unix shasum treats a carriage return as part of the installer filename.
+    [IO.File]::WriteAllText("$dest.sha256", "$hash  $name`n", [Text.Encoding]::ASCII)
     Get-Item -LiteralPath $dest
 } finally {
     $actual = (Get-Item -LiteralPath $stage -Force).FullName

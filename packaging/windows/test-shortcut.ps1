@@ -49,7 +49,8 @@ $version = $Matches[1]
 if ([version]$version -lt [version]'0.3.0') { throw 'Older installers cannot preserve unrelated shortcuts.' }
 $Installer = $package.FullName
 $hash = (Get-GaugeFileHash $Installer).ToLowerInvariant()
-if ([IO.File]::ReadAllText("$Installer.sha256") -cne "$hash  $($package.Name)$([Environment]::NewLine)") {
+$expectedChecksum = [Text.Encoding]::ASCII.GetBytes("$hash  $($package.Name)`n")
+if (-not [Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes("$Installer.sha256"), $expectedChecksum)) {
     throw 'Installer checksum or filename mismatch.'
 }
 
