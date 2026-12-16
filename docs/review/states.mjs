@@ -549,7 +549,7 @@ export const screens = [
     name: 'About this index',
     job: 'Check the age of the local data and decide whether to refresh it.',
     source: 'Local catalog dates and the result of an optional check for reviewed GitHub data.',
-    freshness: 'The last check, source dates and latest activity date are separate. Only an explicit update contacts GitHub.',
+    freshness: 'The last check, source dates and latest activity date are separate. Gauge checks GitHub on request or, if you opt in, up to once a day when you open Explore.',
     states: {
       first: { shot: 'explore-index-bundled-fixture', note: 'The bundled copy has no previous update check.' },
       loading: { shot: 'explore-updating-fixture', note: 'The update is in progress and can be cancelled.' },

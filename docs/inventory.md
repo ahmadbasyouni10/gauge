@@ -16,7 +16,7 @@ Open **Explore → Models** and choose a task and conversation length. **All fil
 
 Open **Sources & updates** beside the index date to check GitHub for updates. You can also opt into a check when you open Explore, at most once in 24 hours. Gauge keeps the current list still until you change views or open the index details. The [daily source review](research/freshness.md) runs separately.
 
-**Find on Hugging Face** [asks the publisher directly](research/publishers.md). Start with a model name, an exact repository or the public lists. **New listings** and **Trending models** each have a daily check you can turn on. Each check runs when you open its list. Saved results stay in place while Gauge checks the source. If the rows change, **Show updates** opens the new list without another request. It never searches for your local terms by itself. A file needs a known layout before Gauge can estimate memory on Home.
+**Find on Hugging Face** [asks the publisher directly](research/publishers.md). Start with a model name, an exact repository or the public lists. **New listings** and **Trending models** each have a daily check you can turn on. Each check runs when you open its list. Saved results stay in place while Gauge checks the source. If the rows change, **Show updated list** opens the new list without another request. It never searches for your local terms by itself. A file needs a known layout before Gauge can estimate memory on Home.
 
 When a GitHub check adds a file, open the date in Explore to see the exact model and precision. Open one for its fit estimate. **Back to index** returns to that row. An addition means Gauge reviewed the file. See **Released** for the date the original came out, **GGUF repository updated** for the conversion project and **File index** for the review. Changes to a README can move the repository date.
 
@@ -24,7 +24,7 @@ On some unreviewed text models, [Estimate memory](research/memory.md) gives a pr
 
 Find [`unsloth/Qwen3-0.6B-GGUF`](research/memory.md#one-table-two-counts) to see how a shared table explains two different parameter counts. Then find `Qwen/Qwen3-0.6B-GGUF`. The [review](research/reviewing.md) covers Qwen’s Q8_0 file. **Check fit on Home** gets its own estimate. **How this was estimated** includes the original settings at the commit used for the calculation. If a listing has [conflicting parts](research/memory.md#when-a-file-isnt-a-model), open the explanation above the files. A public repository may contain only an add-on, or the weight files might arrive later.
 
-To check one tool, open its details and choose **Latest release on GitHub → Check GitHub**. A public project might have no stable releases. A previously observed release keeps the date of its last successful check. The tool and the runtime packaged with Gauge stay unchanged.
+For a tool with a listed GitHub repository, open its details and choose **GitHub releases → Check GitHub**. A public project might have no stable releases. A previously observed release keeps the date of its last successful check. The check leaves installed tools and runtimes unchanged.
 
 **Listed only** means Gauge can read the publisher’s file details but cannot plan a test of that copy. Open a size to check for a disk shortage or a separate reviewed copy. Two files with the same name, precision and rounded size can have different fingerprints. **Back to files** restores your place.
 
