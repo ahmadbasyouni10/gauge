@@ -1,13 +1,20 @@
 import type { Home, Run } from './types.js'
 import { esc, rate, time } from './format.js'
 import { isChat, testName, tests } from './prediction.js'
-import { appStatus } from './matching.js'
+import { appStatus, matchesFile } from './matching.js'
 import { icon } from './icons.js'
 
 export function checkedRun(h: Home): Run | undefined {
   const {checkRunId, last} = h.setup
   if (!checkRunId) return
   return last?.id === checkRunId ? last : h.history.find(row => row.id === checkRunId)
+}
+
+export function otherSetup(h: Home) {
+  if (!h.otherSetupId || h.setup.checkRunId) return
+  const r = h.history.find(row => row.id === h.otherSetupId)
+  if (!r?.verdict || !r.checkLevel || !matchesFile(r,h.setup.model)) return
+  if (r.checkLevel === h.choices.level || (isChat(r.checkLevel) && isChat(h.choices.level))) return r
 }
 
 // The planner found a tested setup with both files already present. Keep the

@@ -4,7 +4,7 @@ import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
-import { isChat, question, tests } from './prediction.js'
+import { isChat, question, tests, testTitle } from './prediction.js'
 import { age, appStatus, day, days, eligible, hasFocused, hasWeek, list, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
   sections, separateWriting, skipped, status, toolList, trend, trialFor, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
@@ -100,7 +100,7 @@ function reason(row: Entry, data: Index, filters: Filters): [reading:string, not
   }
   const sample = setup.last
   if (sample) {
-    const source = sample.checkLevel ? tests[sample.checkLevel].title + (isChat(sample.checkLevel) ? ' chat' : '') : 'Speed only'
+    const source = sample.checkLevel ? testTitle(sample.checkLevel) : 'Speed only'
     return [`${rate(sample.decode)} tokens/s`, source, time(sample.at,true)]
   }
   const download = setup.modelBytes + setup.runtimeBytes

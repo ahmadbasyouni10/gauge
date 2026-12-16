@@ -3,7 +3,7 @@
 
 use gauge_local::{
     catalog::Catalog,
-    history::{History, Imported},
+    history::{History, HistoryPage, Imported},
     library::{Library, app_dir},
     plan::{self, Choices, Home},
     sensors::{self, Machine},
@@ -115,6 +115,21 @@ async fn compare_apps(
     })
     .await
     .map_err(|_| "Comparison was interrupted.".to_string())?
+}
+
+#[tauri::command]
+async fn history_page(
+    app: State<'_, Desktop>,
+    after: Option<String>,
+) -> Result<HistoryPage, String> {
+    let dir = app.profile.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        History::open(&dir)
+            .and_then(|db| db.page(after.as_deref()))
+            .map_err(|_| "Couldn’t read these tests. Reopen Test history.".to_string())
+    })
+    .await
+    .map_err(|_| "Reading Test history was interrupted.".to_string())?
 }
 
 #[tauri::command]
@@ -534,6 +549,7 @@ fn main() {
             coding::suggest,
             coding::stop_edit,
             coding::edit_status,
+            history_page,
             replay,
             compare_apps,
             preview_ticket,

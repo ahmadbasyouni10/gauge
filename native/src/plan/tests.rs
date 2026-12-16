@@ -6,6 +6,8 @@ use crate::{
 };
 use serde_json::json;
 
+mod other_setup;
+
 const CUDA_DRIVER: &str = "601.23";
 
 fn machine(ram: u64, available: u64) -> Machine {

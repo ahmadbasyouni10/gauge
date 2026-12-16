@@ -427,6 +427,7 @@ fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()>
     assert_eq!(auto.indexed, reviewed.models.len());
     assert_ne!(auto.setup.model.id, id);
     assert_eq!(auto.reviewable[&run.id], id);
+    assert_eq!(reopened.page(None)?.reviewable[&run.id], id);
     let additions = for_comparison(&reopened, &mut comparison)?;
     assert_eq!(additions.len(), 1);
     assert_eq!(additions[id], checked);

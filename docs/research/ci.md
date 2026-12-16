@@ -24,6 +24,8 @@ On WebKitGTK 2.52.6 in Ubuntu 26.04 on 15 December 2026, the GPU memory reading 
 
 The [smoke driver](../../packaging/smoke.mjs) gives the installed GUI an empty `GAUGE_HOME` and starts it **before** the CLI. The GUI must acknowledge the actual Home rendering to Rust under `--smoke`, initialize SQLite and exit successfully within 60 seconds. The CLI must then read an empty history from that database and produce a local recommendation.
 
+The check reads the installed CLI’s original `history` and the new `history --page`. On an empty profile both must be empty. After a trial the same single summary must appear in both. Its saved ID must identify the exact catalog file the test used.
+
 The harness records a wall-clock start immediately before launch. After the fonts load and two animation frames, the renderer must find a visible enabled test action inside the window, an available machine and the requested file title. Rust writes one timestamp into the disposable profile. The driver rejects a missing or late first offer, including during a longer trial, then reports the separate launch-to-exit duration. A machine clock change can invalidate that measurement. A normal launch writes no marker.
 
 Explore gets a **separate** empty profile. Under `--smoke-explore` the installed renderer opens Explore, selects the small Qwen2.5 file, opens its detail sheet and requests an Auto quote on Home. The native side checks the request order, the file and the returned offer. It rejects online actions and jobs. No model or runtime folder should appear in that profile.

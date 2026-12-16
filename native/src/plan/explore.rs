@@ -109,11 +109,12 @@ fn entries(
         older_speed,
         mut selected,
         mut chat,
-    } = evidence::read_with_checks(
+    } = evidence::read(
         source,
         machine,
         &plans,
         choices.evidence_level(),
+        None,
         |id, run, verdict| {
             attempts.entry(id.into()).or_default().record(run, verdict);
         },

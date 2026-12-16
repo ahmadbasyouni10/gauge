@@ -96,7 +96,7 @@ export function replayFailure(r: Run) {
     </div></section>`
 }
 
-export function replayView(r: Run, t: Trace, fromResult: boolean) {
+export function replayView(r: Run, t: Trace, fromResult: boolean, fromHistory = false) {
   const gpu = r.gpu ? device(r.gpu) : undefined
   const jump = [0,t.promptMs,arrivals(t)[0]]
   const first = arrivals(t)[0] ?? t.doneMs
@@ -104,7 +104,9 @@ export function replayView(r: Run, t: Trace, fromResult: boolean) {
     <div class="toolbar"><div>
       <button class="link" data-action="${fromResult ? 'result' : 'home'}">${icon('back')}${fromResult ? 'Result' : 'Home'}</button>
       <h1>${esc(r.title)} <small>${esc(r.quant)} · Replay</small></h1>
-    </div><span class="note">Recorded · ${time(t.startedAt)}</span></div>
+    </div>${fromHistory ?
+      `<button class="link" data-action="record" data-id="${esc(r.id)}">Test details · ${time(r.at)} ${icon('next')}</button>` :
+      `<span class="note">Recording started · ${time(t.startedAt)}</span>`}</div>
     <div class="sequence">
       <div class="track-controls">
         <button type="button" id="play" class="primary"></button>

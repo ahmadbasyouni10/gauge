@@ -133,7 +133,7 @@ Timing uses the same short writing prompt across jobs. It measures writing and f
 
 Changing the memory reserve or retrying a failed lookup preserves the exact file choice. Keep the ordered hashes and precision through overlapping reads, including the placement editor. A stale display name never authorizes a different file. A cancellation made while launch is in transit has a similar race. Ask the worker to stop, wait for launch to settle, then stop again before trusting an idle status.
 
-The first 500 measurements bound the visible page. A matching result outside it still matters. Stream the older rows for files with checks, keeping the latest comparable speed and the decisive answer history per file. A later matching speed-only test can correct a slow reading while leaving the answer verdict alone.
+Home starts with the latest 500 measurements. A matching result outside that window still matters. Stream the older rows for files with checks, keeping the latest comparable speed and the decisive answer history per file. A later matching speed-only test can correct a slow reading while leaving the answer verdict alone.
 
 **Removed** a second choice of test depth on the four single jobs, the text-chat action for tool requests, repeated pass summaries, a public helper used only by tests, duplicated browser startup hooks and the old assumption that three answers always meant Quick chat.
 
@@ -194,3 +194,11 @@ Moving one layer of Qwen3.5 9B to the GPU left the whole KV cache on the process
 Keep estimates separate from values the engine reports at startup and from whole-device readings during a run. Missing or ambiguous logs leave a blank in the [recording](research/cache-replay.png). On Windows, loading can be the tightest point. Say when that changes the decision, even if the rounded amounts look equal.
 
 **Removed** the assumption that all conversation memory lives on the graphics card, Auto’s second calculation for finding a split, a repeated warning about loading and a fan explanation without a reading.
+
+## Find a test even after the computer changes
+
+Home needs the evidence for a decision. A person opening Test history might want their very first recording. Give the two requests [different queries](research/history.md). Order the archive by date and ID and keep the upper limit from the first page until the person reopens it. A concurrent import can have old dates. With a simple row offset it could quietly change which tests appear on subsequent pages.
+
+An earlier test of the same file can be worth seeing even when the device changed. Name the earlier device, job and missed check. Keep the old speed and verdict inside the old result. If the same graphics card had a different number of layers, give the count only when the loader confirmed it. A file name alone is never a match.
+
+**Removed** the archive’s dependence on the Home window, a return to the first row after replay, a dead link after a failed recording and theme change, duplicate import instructions and the graphics card label on old processor-only runs.

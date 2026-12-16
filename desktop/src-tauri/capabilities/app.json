@@ -6,7 +6,7 @@
     "allow-home", "allow-sample", "allow-start", "allow-status", "allow-stop", "allow-send", "allow-rendered", "allow-choose-folder", "allow-replay", "allow-simulate",
     "allow-reserve-edit", "allow-suggest", "allow-stop-edit", "allow-edit-status",
     "allow-browse", "allow-discover", "allow-reserve-refresh", "allow-cancel-refresh", "allow-open-source",
-    "allow-preview-rig", "allow-compare-apps",
+    "allow-preview-rig", "allow-compare-apps", "allow-history-page",
     "allow-preview-ticket", "allow-save-ticket"
   ]
 }

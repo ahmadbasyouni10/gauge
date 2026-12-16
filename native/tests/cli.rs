@@ -60,6 +60,36 @@ fn parse(output: Output) -> Value {
 }
 
 #[test]
+fn history_keeps_the_plain_array_and_resumes_across_invocations() {
+    use gauge_local::history::{History, Run};
+    let sandbox = Sandbox::create();
+    let db = History::open(&sandbox.0).unwrap();
+    let mut fixture: Value =
+        serde_json::from_str(include_str!("../../desktop/spec/recorded-splits.json")).unwrap();
+    let mut run: Run = serde_json::from_value(fixture["setup"]["last"].take()).unwrap();
+    run.trace = None;
+    for i in 0..41 {
+        run.id = format!("cli-{i:02}");
+        assert!(db.store(&run).unwrap());
+    }
+    let recent = parse(sandbox.gauge(&["history"]));
+    assert_eq!(recent, json!(db.list().unwrap()));
+    let page = parse(sandbox.gauge(&["history", "--page"]));
+    assert_eq!(
+        page["runs"].as_array().unwrap(),
+        &recent.as_array().unwrap()[..40]
+    );
+    assert_eq!(page["skipped"], 0);
+    let token = page["next"].as_str().unwrap();
+    let tail = parse(sandbox.gauge(&["history", "--after", token]));
+    assert_eq!(tail["runs"], json!([recent[40]]));
+    assert_eq!(tail["reviewable"], json!({"cli-00":"q35-9"}));
+    assert_eq!(tail["next"], Value::Null);
+    let bad = sandbox.gauge(&["history", "--after", "bad"]);
+    assert!(!bad.status.success() && bad.stdout.is_empty());
+}
+
+#[test]
 fn checks_shards_without_loading_tensors() {
     let s = Sandbox::create();
     let name = "example-00001-of-00002.gguf";

@@ -156,7 +156,7 @@ export function manual(excerpt, example) {
       why: 'Recomputing from the checks keeps an old label from overriding missing evidence. A repeated import cannot insert the same ID twice.',
       reject: 'Seeding personal history with a public sample would make another computer’s speed look like yours.',
       snippet: excerpt(history, 'let mut summary = run.clone()', 'let encoded ='),
-      note: 'Missing older results? In Test history, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.',
+      note: 'Open Test history and choose Older tests to read another page. To recover a test from an earlier installation, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.',
       links: [
         ['#activity/0', 'Compare tests with different apps open'],
         ['#ticket/0', 'Save a kitchen ticket']
@@ -175,6 +175,18 @@ export function manual(excerpt, example) {
           {
             text: 'The first 500 rows can hide a file measured long ago. Gauge also asks the SQLite index for older samples of each missing file and device. It can display a speed from the archive without ranking the file by that speed.',
             snippet: excerpt(history, 'fn latest_baselines()', 'ORDER BY recorded_at DESC, id DESC LIMIT 2')
+          },
+          {
+            text: 'Home offered the 9B again when I opened its profile on a processor without the GPU. The same file missed an instruction with the RTX 3060. That is useful context, even though it cannot tell you how fast the processor will write. The link uses the file fingerprints and the job, so a new file under the same name starts fresh.',
+            snippet: excerpt('desktop/src/choice.ts', 'export function otherSetup(', 6)
+          },
+          {
+            text: 'Test history must reach every saved test. Each page reads up to 40 records. The next page starts below the last date and ID. Two results can share a date, which is why the ID matters. A damaged record still counts as a place in the list.',
+            snippet: excerpt('native/src/history/page.rs', 'fn ordered(after:', 'ORDER BY recorded_at DESC, id DESC LIMIT')
+          },
+          {
+            text: 'Open an older test and press All tests. The app keeps one page in memory and restores its scroll position. Keyboard focus moves back to the exact row. A newly saved test appears when you reopen history.',
+            snippet: excerpt('desktop/src/history.ts', 'back(id?: string)', 'scrollIntoView')
           },
           {
             text: 'Import while Explore is open and the old search should immediately see the new measurement. The local index read keeps your filters, cancels any stale view of the old history and does not request a catalog update.',

@@ -260,6 +260,7 @@ impl Run {
         self.at > 0
             && !self.id.is_empty()
             && self.id.len() <= 280
+            && !self.id.chars().any(char::is_control)
             && !self.identity.is_empty()
             && self.decode.is_finite()
             && self.decode > 0.0
@@ -281,6 +282,8 @@ pub(crate) struct Page {
 }
 
 mod index;
+mod page;
+pub use page::HistoryPage;
 pub mod studies;
 
 /// The same active folders, in two independent orders.
@@ -338,7 +341,10 @@ impl History {
             CREATE INDEX IF NOT EXISTS studies_newest ON studies(recorded_at DESC);",
         )?;
         db.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS answer_checks ON measurements(recorded_at DESC, id DESC)
+            "CREATE INDEX IF NOT EXISTS history_order ON measurements(recorded_at DESC, id DESC)
+             WHERE {sortable}=1;
+             CREATE INDEX IF NOT EXISTS broken_keys ON measurements({sortable}) WHERE {sortable}=0;
+             CREATE INDEX IF NOT EXISTS answer_checks ON measurements(recorded_at DESC, id DESC)
              WHERE {};
              CREATE INDEX IF NOT EXISTS file_baselines ON measurements({}, recorded_at DESC, id DESC)
              WHERE {};
@@ -347,7 +353,8 @@ impl History {
             has_checks(),
             baseline_fields(),
             baseline(),
-            interrupted_trace()
+            interrupted_trace(),
+            sortable = page::SORTABLE,
         ))?;
         Ok(Self(db))
     }
@@ -547,18 +554,21 @@ impl History {
         Ok(result)
     }
 
-    /// Keep older checks and any subsequent writing samples in the same
-    /// snapshot. A later speed-only run may have changed the measured rate.
+    /// Visit the newest page before streaming older rows in the same snapshot.
+    /// This lets Home follow just the latest tested settings for each file.
+    /// Only older samples need a separate owner beyond the visible page.
     /// Use the database boundary even if a damaged summary was skipped.
     pub(crate) fn for_plan<'a>(
         &self,
         machine: &Machine,
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
-        older: impl FnMut(Run),
+        mut inspect: impl FnMut(&Run),
+        mut older: impl FnMut(Run),
     ) -> Result<Page> {
         let tx = self.0.unchecked_transaction()?;
         let mut remaining = ReplayBudget::new(LEGACY_REPLAY_LIMIT);
         let recent = self.recent(&mut remaining)?;
+        recent.iter().for_each(&mut inspect);
         // Give the time index a lower bound, too. Profiles can have many
         // imported benchmarks predating their first local answer check.
         self.summaries(
@@ -578,7 +588,10 @@ impl History {
             ),
             None,
             &mut remaining,
-            older,
+            |r| {
+                inspect(&r);
+                older(r);
+            },
         )?;
         let fallback = self.baselines(machine, files, &recent, &mut remaining)?;
         tx.commit()?;
@@ -663,46 +676,60 @@ impl History {
             None => stmt.query([MAX_SUMMARY_BYTES as i64])?,
         };
         while let Some(row) = items.next()? {
-            if let Ok(data) = row.get_ref(0)?.as_str()
-                && let Ok(mut r) = serde_json::from_str::<Run>(data)
-                && r.valid()
-                && row.get_ref(1)?.as_str().is_ok_and(|id| id == r.id)
-                && row
-                    .get_ref(2)?
-                    .as_i64()
-                    .is_ok_and(|at| u64::try_from(at) == Ok(r.at))
-                && row.get_ref(3)?.as_str().is_ok_and(|id| id == r.identity)
+            if let Some(run) = self.decode_summary(row, remaining)?
+                && !keep_reading(run)
             {
-                r.trace = None;
-                r.has_trace = row.get(4)?;
-                let budget = if r.memory_change.is_none() {
-                    &mut remaining.missing
-                } else {
-                    &mut remaining.peaks
-                };
-                if !r.has_trace
-                    || row.get::<_, bool>(5)?
-                        && r.memory_change.as_ref().is_some_and(|m| !m.gaps_excluded)
-                {
-                    r.memory_change = None;
-                }
-                if r.has_trace && r.memory_change.is_none() && *budget > 0 {
-                    // Best effort, newest first. A damaged replay must never
-                    // hide the original measurement or rewrite an old row.
-                    *budget -= 1;
-                    if let Ok(Some(trace)) = self.trace(&r.id) {
-                        r.memory_change = Some(trace.memory_change());
-                        r.reported_layers = r.reported_layers.or_else(|| trace.reported_layers());
-                    }
-                }
-                r.memory_change = r.memory_change.and_then(MemoryChange::measured);
-                r.grade();
-                if !keep_reading(r) {
-                    break;
-                }
+                break;
             }
         }
         Ok(())
+    }
+
+    fn decode_summary(
+        &self,
+        row: &rusqlite::Row<'_>,
+        remaining: &mut ReplayBudget,
+    ) -> Result<Option<Run>> {
+        let Ok(data) = row.get_ref(0)?.as_str() else {
+            return Ok(None);
+        };
+        let Ok(mut r) = serde_json::from_str::<Run>(data) else {
+            return Ok(None);
+        };
+        if !r.valid()
+            || row.get_ref(1)?.as_str().ok() != Some(r.id.as_str())
+            || !row
+                .get_ref(2)?
+                .as_i64()
+                .is_ok_and(|at| u64::try_from(at) == Ok(r.at))
+            || row.get_ref(3)?.as_str().ok() != Some(r.identity.as_str())
+        {
+            return Ok(None);
+        }
+        r.trace = None;
+        r.has_trace = row.get(4)?;
+        let budget = if r.memory_change.is_none() {
+            &mut remaining.missing
+        } else {
+            &mut remaining.peaks
+        };
+        if !r.has_trace
+            || row.get::<_, bool>(5)? && r.memory_change.as_ref().is_some_and(|m| !m.gaps_excluded)
+        {
+            r.memory_change = None;
+        }
+        if r.has_trace && r.memory_change.is_none() && *budget > 0 {
+            // Best effort, newest first. A damaged replay must never
+            // hide the original measurement or rewrite an old row.
+            *budget -= 1;
+            if let Ok(Some(trace)) = self.trace(&r.id) {
+                r.memory_change = Some(trace.memory_change());
+                r.reported_layers = r.reported_layers.or_else(|| trace.reported_layers());
+            }
+        }
+        r.memory_change = r.memory_change.and_then(MemoryChange::measured);
+        r.grade();
+        Ok(Some(r))
     }
 
     pub fn import(&mut self, folder: &Path, cat: &Catalog) -> Result<Imported> {
@@ -1040,7 +1067,7 @@ mod tests {
         Ok(())
     }
 
-    fn recorded() -> Run {
+    pub(super) fn recorded() -> Run {
         let mut data: Value =
             serde_json::from_str(include_str!("../../desktop/spec/recorded-splits.json")).unwrap();
         serde_json::from_value(data["setup"]["last"].take()).unwrap()
@@ -1095,7 +1122,7 @@ mod tests {
         assert_eq!(stmt.get_status(StatementStatus::FullscanStep), 0);
         let steps = stmt.get_status(StatementStatus::VmStep);
         assert!(steps < 1000, "expected index seeks, got {steps} VM steps");
-        let page = db.for_plan(&m, files, |_| unreachable!())?;
+        let page = db.for_plan(&m, files, |_| {}, |_| unreachable!())?;
         assert_eq!(page.recent.len(), RECENT);
         assert_eq!(page.fallback.len(), 1);
         assert_eq!(page.fallback[&r.identity].id, "test-2000");
@@ -1121,7 +1148,7 @@ mod tests {
                  json_set(payload,'$.id','wrong-shape','$.at',2004,'$.apps','unexpected')
              FROM measurements WHERE id='original';",
         )?;
-        let page = db.for_plan(&m, files, |_| unreachable!())?;
+        let page = db.for_plan(&m, files, |_| {}, |_| unreachable!())?;
         assert_eq!(page.fallback[&r.identity].id, padded.id);
         Ok(())
     }
@@ -1163,13 +1190,24 @@ mod tests {
         .unwrap();
         drop(db);
         let db = History::open(root.path()).unwrap();
+        let mut visited = Vec::new();
         let mut older = Vec::new();
         let recent = db
-            .for_plan(&recorded_machine(), [], |r| older.push(r.id))
+            .for_plan(
+                &recorded_machine(),
+                [],
+                |r| visited.push(r.id.clone()),
+                |r| older.push(r.id),
+            )
             .unwrap()
             .recent;
         assert_eq!(recent.len(), RECENT - 1);
         assert_eq!(older, ["a"]);
+        assert!(
+            visited
+                .iter()
+                .eq(recent.iter().map(|r| &r.id).chain(&older))
+        );
         assert_eq!(db.list().unwrap().len(), recent.len());
         assert!(!db.store(&run).unwrap());
     }
@@ -1358,7 +1396,7 @@ mod tests {
         .unwrap();
         for mut rows in [
             db.list().unwrap(),
-            db.for_plan(&recorded_machine(), [], |_| unreachable!())
+            db.for_plan(&recorded_machine(), [], |_| {}, |_| unreachable!())
                 .unwrap()
                 .recent,
         ] {
@@ -1396,6 +1434,9 @@ mod tests {
         db.store(&run).unwrap();
         let rows = db.list().unwrap();
         assert_eq!(rows.len(), LEGACY_REPLAY_LIMIT + 2);
+        let page = db.page(None).unwrap();
+        assert!(page.next.is_none() && page.skipped == 0);
+        assert_eq!(json!(page.runs), json!(rows));
         assert!(rows[0].memory_change.is_none());
         for old in &rows[1..=LEGACY_REPLAY_LIMIT] {
             assert_eq!(

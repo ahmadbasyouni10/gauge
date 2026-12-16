@@ -24,6 +24,12 @@ export function device(name: string): string {
 }
 
 export const gib = 1024 ** 3
+
+// Old CPU reports can list a graphics card found by llama-bench.
+export function testDevice(r: Run) {
+  if (r.backend === 'cpu') return r.cpu ? device(r.cpu) + ' · CPU only' : 'CPU only'
+  return r.gpu ? device(r.gpu) : ''
+}
 export function inGiB(bytes: number): string {
   return bytes > 0 && bytes < gib/20 ? '<0.1' : (bytes/gib).toFixed(1)
 }

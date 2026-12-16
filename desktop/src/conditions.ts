@@ -39,8 +39,9 @@ export function openApps(h: Home) {
   const issue = m.busy ? 'Wait until the game or heavy graphics work ends. Gauge won’t close anything.' :
     !m.appsKnown || m.unavailable ? 'Gauge needs a reliable app reading to compare tests. Refresh Home to check again.' :
     m.apps.includes('inference') ? 'Another AI runtime is open. Wait for it to finish, then refresh Home.' : ''
-  const run = h.history.find(r => r.checkLevel && r.environment && !changes(h.setup,r).length &&
-    r.checkLevel === h.choices.level)
+  const run = h.history.find(r => r.checkLevel === h.choices.level && r.environment &&
+    r.environment.platform === m.platform && r.environment.arch === m.arch && r.environment.threads === m.threads &&
+    !changes(h.setup,r,m).length)
   const action = run ? `<button class="link" data-action="conditions" data-id="${esc(run.id)}">See the last ${tests[h.choices.level].title} test ${icon('next')}</button>` :
     issue ? '' : '<button class="link" data-action="close">Back to the recommendation</button>'
   sheet('Compare open apps', `<p class="app-caption">Last app check · ${stamp(m.at)}</p>

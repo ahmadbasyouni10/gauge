@@ -181,3 +181,9 @@ The publisher reports what exists. Gauge separately checks what it can run. Comp
 Show a file’s estimated need beside the space available after the reserve, using the existing 14 px tabular figures and 1 px dividers. Say when the estimate fits. Keep the reading date visible and give a time zone when quoting a publisher. If an older result cannot tell us how fast the file will run now, say why when we know.
 
 Use the same byte calculation for Auto and the slider. Moving the output alone leaves the conversation in system memory. Only a block that stores the conversation moves that part of it. Keep projected bytes apart from a loader’s rounded buffer sizes and from peak memory readings. On a shared computer show one pool. Explain these distinctions inside the existing 16 px reading text and 14 px breakdown, never with a new gauge or color. A missing reading stays missing.
+
+## Finding an earlier test
+
+The history sheet opens on the newest tests. Keep one reading edge, 14 px file names, 12 px dates and the writing speed in a fixed column with its unit. Use the existing 44 px text actions and directional arrows for earlier or later pages. A saved result returns to the same row with its focus visible. Keep the import action separate from the test rows. A damaged record needs a count and a way past it. An unreadable page must never look like an empty history.
+
+Home can mention that the same file answered questions on a different setup. Name the earlier device when known. Keep its date and job alongside the answer. Put its writing speed inside the saved test. A different setup cannot supply the new offer’s verdict or a promise of speed. Match the ordered file hashes and precision before using any prior evidence.

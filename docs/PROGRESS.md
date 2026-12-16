@@ -194,3 +194,11 @@ Next, compare the cache charged to each memory pool with the loader’s own read
 - On a fresh profile, the installed build from `66a68b7` opened offline, offered a file in 769 ms and priced the file chosen in Explore. Design review caught a Windows case where loading was the limit. Fixed the explanation before the action at 320 px. Removed a duplicate warning and the second version of Auto’s calculation.
 
 Next, make older tests reachable as history grows. Explain when the same file already missed a question under other settings, without applying that result to a different computer.
+
+## Reach the first test again · 16 December 2026 UTC
+
+- The [installed Ubuntu app](research/history.md) opened the original [16-layer recording](research/history-replay.png) from page 14 with no network or GPU. A disposable copy of the database held one real test and 520 labeled rows for navigation. The CLI returned every ID once in order. Returning from the recording [restored keyboard focus](research/history-focus.png) on the real test.
+- The [processor offer](research/history-home.png) named the earlier GPU and its missed question. An unchanged file can keep the link even when the old speed cannot predict the next test. The [guide](../Inside-Will-It-Cook.html#system/7) follows the paths through storage.
+- Removed the 500-row browsing limit, duplicate instructions and a broken link after an unavailable replay. The design review caught a missing job label, inconsistent times and two GPU placements with the same caption. A fresh offline profile opened its first offer in 780 ms on this Linux build.
+
+Next, make a changed publisher revision understandable. A person finding a new upload should be able to tell which files changed and which earlier ones still have reviews.

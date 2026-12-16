@@ -55,7 +55,7 @@ export function memoryObservation(r: Run): string | null {
   return points.length ? `Largest increases from the start of the test on ${time(r.at,true)} · ${points.join(' and ')}. This includes other apps.` : null
 }
 
-export function changes(s: Setup, r: Run): string[] {
+export function changes(s: Setup, r: Run, m?: Machine): string[] {
   const differences: string[] = []
   if (r.identity !== s.model.files.map(f => f.sha256).join('.')) differences.push('model file')
   if (r.quant !== s.model.quant) differences.push('quantization')
@@ -64,9 +64,10 @@ export function changes(s: Setup, r: Run): string[] {
   if (r.cache !== s.cache) differences.push('cache format')
   if (r.context !== s.context) differences.push(r.context === null ? 'unknown conversation limit' : 'conversation limit')
   if (r.threads !== s.threads) differences.push('processor threads')
+  if (m && r.cpu !== m.cpu) differences.push('processor')
   const requested = r.method === 'llama-bench' ? Math.min(r.layers, s.model.layers + 1) : r.layers
   if (requested !== s.layers || r.cpuExperts !== s.cpuExperts) differences.push('layer split')
-  if (r.gpu !== (s.gpu || '') || r.backend !== s.backend) differences.push('device')
+  if (r.backend !== s.backend || (r.backend !== 'cpu' && r.gpu !== (s.gpu || ''))) differences.push('device')
   else if (r.environment?.status === 'device') differences.push('unverified device')
   if (r.reportedLayers != null && r.reportedLayers !== r.layers) differences.push('actual GPU placement')
   else if (r.layers > 0 && r.hasTrace && r.reportedLayers == null && !r.trace?.placement) differences.push('unverified GPU placement')
@@ -94,8 +95,12 @@ export function question(name: string): string {
   return name === 'Call a tool' ? 'Write a tool request' : name
 }
 
+export function testTitle(level: Level): string {
+  return tests[level].title + (isChat(level) ? ' chat' : '')
+}
+
 export function testName(level: Level): string {
-  return tests[level].title + (isChat(level) ? ' chat test' : ' test')
+  return testTitle(level) + ' test'
 }
 
 export function estimate(s: Setup, level: Level, machine: Machine, proof?: Run | null): {short: string, basis: string} {

@@ -17,7 +17,8 @@ import { result } from './results.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview } from './choice.js'
 import { protectActivation } from './activation.js'
-import { details, history, levels, record } from './panels.js'
+import { details, levels, record } from './panels.js'
+import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
 import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
@@ -29,11 +30,13 @@ const tuning = document.querySelector<HTMLElement>('#tuning')!
 let tuner: Tuner | undefined
 let settings: Tuning = {...defaults}
 const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
+const saved = new TestHistory(sheet)
 let graph: Xray | undefined
 let active: Job | undefined
 let sessionId: string | undefined
 let launching: Promise<void> | undefined
 let playback: Playback | undefined
+let recording: {run: Run, model?: string, restore?: () => void} | undefined
 let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
@@ -81,6 +84,7 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   graph = undefined
   playback?.dispose()
   playback = undefined
+  recording = undefined
   inspector?.dispose()
   inspector = undefined
   if (page !== 'machine' && tuner) closePanel()
@@ -327,19 +331,23 @@ function inspect(h: Home, live = false, focus = '', profile = '') {
   if (focus) root.querySelector<HTMLElement>(focus)?.focus({preventScroll: true})
 }
 
-async function replay(run: Run) {
+async function replay(run: Run, source: Home) {
   const turn = ++epoch
   const fromResult = view === 'result'
+  const model = source.reviewable && Object.hasOwn(source.reviewable,run.id) ? source.reviewable[run.id] : undefined
+  const origin = {run,model,restore:saved.bookmark()}
   if (sheet.open) sheet.close()
   show('replay', '<p class="waiting" role="status">Reading the saved test…</p>')
   try {
     const trace = run.trace || await api.replay(run.id)
     if (turn !== epoch) return
     if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))
-    show('replay', replayView(run,trace,fromResult))
+    show('replay', replayView(run,trace,fromResult,!!origin.restore))
     playback = new Playback(root,run,trace)
   } catch {
     if (turn === epoch) show('message', replayFailure(run))
+  } finally {
+    if (turn === epoch) recording = origin
   }
 }
 
@@ -912,8 +920,9 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
         explorer?.historyChanged(home.history)
       }
       if (sheet.open && sheet.contains(button)) {
-        if (source === 'results') history(home)
-        else showDetails(home)
+        if (source === 'results') {
+          if (!await saved.open()) return
+        } else showDetails(home)
         sheet.querySelector<HTMLElement>('.folder-status')!.textContent = feedback
         sheet.querySelector<HTMLElement>(`[data-action="${source}"]`)?.focus()
       }
@@ -955,6 +964,16 @@ document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
+  // History can be reopened over a replay. Its new page must not take
+  // ownership of the original recording’s details or return position.
+  if (!sheet.contains(button)) {
+    saved.clear()
+    if (action === 'record' && recording?.run.id === id) recording?.restore?.()
+  }
+  let context = home && id ? saved.context(home,id) : home
+  if (context && id && recording?.run.id === id && !context.history.some(r=>r.id===id)) {
+    context = {...context, history:[recording.run],reviewable:recording.model ? {[id]:recording.model} : {}}
+  }
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
     case 'files':
@@ -986,7 +1005,7 @@ document.addEventListener('click', async event => {
     case 'ticket': {
       if (action === 'ticket' && (!sheet.open || !sheet.contains(button))) break
       if (action === 'ticket' && id) {
-        if (home?.history.some(r => r.id === id)) await ticket(sheet, {kind:'run',id})
+        if (context?.history.some(r => r.id === id)) await ticket(sheet, {kind:'run',id})
         break
       }
       const comparison = view === 'explore' ? explorer?.coding : view === 'coding' ? home?.coding : null
@@ -1004,8 +1023,8 @@ document.addEventListener('click', async event => {
       }
       break
     case 'replay': {
-      const run = button.dataset.id ? home?.history.find(r => r.id === button.dataset.id) : last
-      if (run) await replay(run)
+      const run = id ? context?.history.find(r => r.id === id) : last
+      if (run && context) await replay(run,context)
       break
     }
     case 'result':
@@ -1026,17 +1045,21 @@ document.addEventListener('click', async event => {
       top.querySelector<HTMLButtonElement>('[data-action="theme"]')?.focus()
       break
     case 'close': sheet.close(); break
-    case 'history': if (home) history(home); break
+    case 'history':
+      if (home) await (id ? saved.back(id) : saved.open())
+      break
+    case 'history-return': await saved.back(); break
+    case 'newer': case 'older': await saved.move(action); break
     case 'open-apps':
       if (home && view === 'home') openApps(home)
       break
     case 'conditions': case 'repeat-apps': {
-      const run=home?.history.find(r=>r.id===id)
-      if (!home || !run?.checkLevel || !run.environment) break
-      if (action === 'conditions') await compareApps(home,run,sheet)
+      const run=context?.history.find(r=>r.id===id)
+      if (!context || !run?.checkLevel || !run.environment) break
+      if (action === 'conditions') await compareApps(context,run,sheet)
       else if (sheet.open && sheet.contains(button)) {
         const turn = epoch
-        const next=await repeatApps(home,run,button as HTMLButtonElement,sheet)
+        const next=await repeatApps(context,run,button as HTMLButtonElement,sheet)
         if (!next || turn !== epoch || !sheet.open || !sheet.contains(button)) break
         ++epoch
         Object.assign(choices,next.choices)
@@ -1073,20 +1096,20 @@ document.addEventListener('click', async event => {
     }
     case 'models': case 'results': await selectFolder(action, button as HTMLButtonElement); break
     case 'record': {
-      const run = id === undefined ? last : home?.history.find(r => r.id === id)
-      if (run && home) {
-        const canReview = !!home.reviewable && Object.hasOwn(home.reviewable,run.id)
-        record(run, run.identity === home.setup.last?.identity ? home : undefined, canReview)
+      const run = id === undefined ? last : context?.history.find(r => r.id === id)
+      if (run && context) {
+        const canReview = !!context.reviewable && Object.hasOwn(context.reviewable,run.id)
+        record(run, matchesFile(run,context.setup.model) ? context : undefined, canReview, view === 'home')
       }
       break
     }
     case 'local-review':
     case 'review': {
       const localOnly = action === 'local-review'
-      if (!home?.reviewable || !id || !Object.hasOwn(home.reviewable,id) || root.hasAttribute('aria-busy')) break
+      if (!context?.reviewable || !id || !Object.hasOwn(context.reviewable,id) || root.hasAttribute('aria-busy')) break
       if (localOnly ? (view !== 'home' && view !== 'message') || sheet.open || !root.contains(button) : !sheet.open || !sheet.contains(button)) break
-      const run = localOnly ? localReview(home) : home.history.find(r => r.id === id)
-      const model = home.reviewable[id]
+      const run = localOnly ? localReview(context) : context.history.find(r => r.id === id)
+      const model = context.reviewable[id]
       if (run?.id !== id || !model) break
       choices.selected = model
       choices.layers = null

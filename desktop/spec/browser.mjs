@@ -115,6 +115,13 @@ export async function open(browser, options = {}) {
           if (!options.simulated) throw new Error('No simulation fixture')
           return structuredClone({...options.simulated, choices:args.choices})
         }
+        case 'history_page': {
+          const runs = window.archive ?? home.history
+          const start = args.after === null ? 0 : runs.findIndex(r=>r.id===args.after)+1
+          const slice = runs.slice(start,start+40)
+          const next = start+slice.length < runs.length ? slice.at(-1).id : null
+          return structuredClone({runs:slice,next,skipped:0,reviewable:home.reviewable ?? {}})
+        }
         case 'replay': {
           if (options.traceError) throw new Error('Unavailable recording')
           return structuredClone(home.history.find(row => row.id === args.id)?.trace || home.setup.last?.trace || null)
