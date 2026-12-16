@@ -40,6 +40,20 @@ pub enum Query {
 
 impl Query {
     fn target<'a>(&'a self, reviewed: &'a Reviewed) -> Result<&'a str> {
+        // A case mismatch on the Hub often yields a redirect. Use a known
+        // spelling only if the reviewed catalog identifies exactly one.
+        let spelling = |project: &'a str| {
+            let mut known = reviewed
+                .catalog
+                .models
+                .iter()
+                .map(|m| m.repo.as_str())
+                .filter(|name| name.eq_ignore_ascii_case(project));
+            match known.next() {
+                Some(name) if known.all(|other| other == name) => name,
+                _ => project,
+            }
+        };
         let target = match self {
             Self::Trending => "",
             Self::Search { text } => {
@@ -54,18 +68,19 @@ impl Query {
                     repo(project),
                     "Enter a Hugging Face publisher and repository."
                 );
-                project.as_str()
+                spelling(project)
             }
             Self::Revision { repo, revision } => {
+                let repo = spelling(repo);
                 ensure!(
                     reviewed
                         .catalog
                         .models
                         .iter()
-                        .any(|m| &m.repo == repo && &m.revision == revision),
+                        .any(|m| m.repo == repo && &m.revision == revision),
                     "This revision is no longer in the reviewed index. Reopen Explore to see the current file."
                 );
-                repo.as_str()
+                repo
             }
             Self::Release { tool, repo } => {
                 let current = reviewed

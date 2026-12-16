@@ -40,6 +40,7 @@
 .publisher-status [hidden] { display: none }
 .publisher-results:not(:empty) { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line) }
 .publisher-check { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8px }
+.publisher-check .publisher-date:empty { display: none }
 .publisher-date { font-size: 12px; color: var(--muted) }
 .publisher:has(.publisher-check) .publisher-results { margin-top: 12px }
 .publisher-results .publisher-date + h3 { margin-top: 4px }

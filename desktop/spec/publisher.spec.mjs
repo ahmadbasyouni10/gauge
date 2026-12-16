@@ -7,14 +7,19 @@ import {indexFixture} from './catalog-fixture.mjs'
 import {queryFor} from '../dist/publisher-view.js'
 
 // A small selection of public file metadata recorded with gauge discover.
-// List membership, transport errors and the computer are controlled here.
+// Membership, an incomplete split response, transport errors and the computer are controlled.
 const sample = JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
 const project = sample.files.data.value.repo
 const tiny = sample.tiny.data.value.repo
 const id = sample.tiny.choices[1].id
 
 async function visit(t, options={}) {
-  const app = await open(browser,{index:indexFixture()})
+  const index=indexFixture()
+  if(options.disk) for(const {setup} of index.rows) {
+    setup.installed=setup.model.id===options.disk
+    setup.modelBytes=setup.installed?0:setup.model.files.reduce((n,f)=>n+f.bytes,0)
+  }
+  const app = await open(browser,{index})
   t.after(app.close)
   const {page,action}=app
   await page.evaluate(({sample,options})=>{
@@ -47,12 +52,13 @@ async function visit(t, options={}) {
       if(name==='open_source')return
       const {query,refreshId}=args
       const kind=query.kind
-      const result=structuredClone(kind==='files'||kind==='revision'?Object.values(sample).find(r=>r.data.kind==='files'&&r.data.value.repo===query.repo)
+      const result=structuredClone(kind==='files'||kind==='revision'?Object.values(sample).find(r=>r.data.kind==='files'&&r.data.value.repo.toLowerCase()===query.repo.toLowerCase())
         :kind==='release'?sample.release:sample.projects)
       if(options.headChanged && kind==='files'){
         result.data.value.revision='c'.repeat(40)
         result.choices=result.choices.map(c=>c.kind==='additional'?{kind:'listed'}:c)
       }
+      if(options.changedSource && kind==='files') result.data.value.files[0].files[0].source='new-name.gguf'
       if(!refreshId){
         if (options.old && result) result.checkedAt=sample.files.checkedAt
         if(options.slowRead) return new Promise(r=>window.finishRead=()=>r(result))
@@ -69,6 +75,7 @@ async function visit(t, options={}) {
   },{sample,options})
   if (options.old) await page.clock.setFixedTime(new Date(sample.projects.checkedAt+3*86_400_000))
   if (options.light) await action('theme').click()
+  if (options.task) await page.locator('#task').selectOption(options.task)
   await action('explore').click()
   const find=page.locator('[data-index=find]')
   await find.waitFor()
@@ -87,6 +94,50 @@ test('a pasted repository is an exact lookup and unrelated URLs never become sea
     'user@example.org','C:\\models\\model.gguf','token=abcd','Bearer aaaa','%2Fuser']) {
     assert.equal(queryFor(value),null)
   }
+})
+
+test('an untested task offers local files first and sends an unmatched name only on submit',async t=>{
+  const {page,dialog,input,online,calls,capture}=await visit(t,{task:'math'})
+  assert.equal(await page.locator('[data-index=view][data-id=all]').getAttribute('aria-pressed'),'true')
+  assert(await page.locator('.catalog-row').count()>0)
+  await page.evaluate(()=>localStorage.setItem('hubDaily','yes'))
+  await page.getByRole('searchbox').fill('Unindexed model')
+  await page.locator('[data-index=find-terms]').press('Enter')
+  assert.equal(await input.inputValue(),'Unindexed model')
+  assert(await input.evaluate(el=>el===document.activeElement))
+  assert.deepEqual(await calls(),[])
+  await capture('publisher-review-search')
+  await input.press('Enter')
+  await dialog.locator('.publisher-list').waitFor()
+  assert.deepEqual(await online(),[{kind:'search',text:'Unindexed model'}])
+})
+
+test('group exact copies ahead of reviewed files before sorting other options by size',async t=>{
+  const {dialog,input,find,capture}=await visit(t,{disk:'q35-9-q8_0'})
+  await find.click()
+  await input.fill(project.toLowerCase())
+  await input.press('Enter')
+  const rows=dialog.locator('.publisher-item > summary')
+  await rows.first().waitFor()
+  const text=await rows.allInnerTexts()
+  assert.equal(await dialog.locator('.publisher-title').innerText(),project)
+  assert.match(text[0],/Q8_0\s+On disk/)
+  assert.match(text[1],/Q4_K_M\s+Reviewed/)
+  assert.match(text[2],/Q4_K_S\s+Check fit/)
+  assert.match(text[3],/UD-Q4_K_XL\s+Listed only/)
+  await capture('publisher-on-disk')
+})
+
+test('an index ID alone cannot transfer the on-disk label to a changed path',async t=>{
+  const {dialog,input,find}=await visit(t,{disk:'q35-9',changedSource:true})
+  await find.click()
+  await input.fill(project)
+  await input.press('Enter')
+  const item=dialog.locator('.publisher-item').filter({hasText:'new-name.gguf'})
+  await item.locator('summary').first().click()
+  assert.match(await item.innerText(),/Listed only/)
+  assert.equal(await item.locator('[data-publish=choose]').count(),0)
+  assert.match(await dialog.innerText(),/4 versions · 2 to check/)
 })
 
 test('local typing stays private and a new precision needs a fresh quote before any transfer',async t=>{
@@ -204,12 +255,19 @@ test('a tool release has its own date and no path to installation',async t=>{
   const release=dialog.locator('[data-index=release]')
   await release.click()
   assert.deepEqual(await online(),[])
+  await capture('publisher-github-first')
   await dialog.getByRole('button',{name:'Check GitHub'}).press('Enter')
   await dialog.getByText('v2.5.1').waitFor()
   assert.deepEqual(await online(),[{kind:'release',tool:'opencode',repo:'anomalyco/opencode'}])
   assert.match(await dialog.innerText(),/9 Dec 2026/)
   assert.equal(await dialog.locator('[data-publish=choose]').count(),0)
   await capture('publisher-release')
+  await page.evaluate(()=>window.scenario.fail='GitHub returned no stable release. This project may have none or may be unavailable.')
+  await dialog.locator('[data-publish=refresh]').click()
+  await dialog.getByText(/GitHub returned no stable release/).waitFor()
+  assert.equal(await dialog.getByText('v2.5.1').count(),1)
+  assert.match(await dialog.innerText(),/9 Dec 2026/)
+  await capture('publisher-github-unavailable')
   await dialog.getByText('Releases on GitHub').click()
   assert.deepEqual((await calls()).at(-1).args,{url:sample.release.link})
   await dialog.getByText('Back',{exact:true}).click()

@@ -81,6 +81,21 @@ fn paths_and_likely_credentials_cannot_enter_public_requests() -> Result<()> {
 }
 
 #[test]
+fn missing_public_release_is_not_evidence_of_a_private_project() {
+    let message = |origin| {
+        check_status(origin, 404, &HeaderMap::new())
+            .unwrap_err()
+            .to_string()
+    };
+    let github = message(Origin::GitHub);
+    assert!(github.contains("no stable release") && github.contains("unavailable"));
+    assert!(!github.contains("private"));
+    assert!(!message(Origin::HuggingFace).contains("release"));
+    let redirect = check_status(Origin::HuggingFace, 307, &HeaderMap::new()).unwrap_err();
+    assert!(redirect.to_string().contains("capitalization"));
+}
+
+#[test]
 fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
     let (_, files) = Listing::HubFiles("owner/Qwen3.5_2B-GGUF").endpoint()?;
     assert_eq!(

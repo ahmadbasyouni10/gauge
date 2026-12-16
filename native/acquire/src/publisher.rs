@@ -191,6 +191,12 @@ pub(super) fn check_status(origin: Origin, status: u16, headers: &HeaderMap) -> 
     match status {
         200 => return Ok(()),
         403 | 429 => {}
+        301 | 302 | 307 | 308 if matches!(origin, Origin::HuggingFace) => bail!(
+            "Hugging Face redirected this request. Check the repository spelling and capitalization, or search by model name."
+        ),
+        404 if matches!(origin, Origin::GitHub) => bail!(
+            "GitHub returned no stable release. This project may have none or may be unavailable."
+        ),
         401 | 404 => bail!("The publisher listing is unavailable or private."),
         407 => bail!("The proxy needs sign-in. Check your network settings."),
         _ => bail!("{} did not return the requested data.", origin.name()),

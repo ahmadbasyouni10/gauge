@@ -1,5 +1,5 @@
 import { esc, fileSize, number, time } from './format.js'
-import { day, days, type Index } from './explore-data.js'
+import { day, days, type Entry, type Index } from './explore-data.js'
 import { sources } from './explore-detail.js'
 import { icon } from './icons.js'
 import { rows } from './panels.js'
@@ -62,9 +62,17 @@ function list(projects: Project[], query: Lookup, data: Index) {
     }).join('')}</div>`
 }
 
-function fileItem(item: FileSet, index: number, choice: Choice, data: Index, allListed:boolean, sameLabel:boolean) {
-  const reviewed = choice.kind === 'indexed' && data.rows.find(r=>r.setup.model.id === choice.id)
-  const label = reviewed ? reviewed.setup.installed ? 'On disk' : 'In Gauge'
+function reviewedCopy(data: Index, repo: string, item: FileSet, choice: Choice) {
+  if (choice.kind !== 'indexed') return
+  return data.rows.find(({setup:{model}})=> model.id===choice.id && model.repo===repo &&
+    model.quant===item.quant && model.files.length===item.files.length && item.files.every((part,i)=>{
+      const pin=model.files[i]!
+      return pin.sha256===part.sha256 && pin.bytes===part.bytes && pin.source===part.source
+    }))
+}
+
+function fileItem(item: FileSet, index: number, choice: Choice, reviewed: Entry|undefined, allListed:boolean, sameLabel:boolean) {
+  const label = reviewed ? reviewed.setup.installed ? 'On disk' : 'Reviewed'
     : choice.kind==='additional' ? 'Check fit' : 'Listed only'
   const note = choice.kind === 'additional'
     ? 'Gauge knows the layout of this version. Home will estimate the memory it needs before you decide whether to test it.'
@@ -82,20 +90,24 @@ function fileItem(item: FileSet, index: number, choice: Choice, data: Index, all
 
 function files(listing: Listing, report: Publication, data: Index) {
   const {choices=[]} = report
-  const ordered = listing.files.map((file,index)=>({file,index,choice:choices[index]??{kind:'listed'} as const}))
-    .sort((a,b)=>Number(a.choice.kind==='listed')-Number(b.choice.kind==='listed')||bytes(a.file)-bytes(b.file))
-  const count = ordered.filter(f=>f.choice.kind!=='listed').length
+  const ordered = listing.files.map((file,index)=>{
+    const choice = choices[index]??{kind:'listed'} as const
+    const reviewed = reviewedCopy(data,listing.repo,file,choice)
+    const order = reviewed ? reviewed.setup.installed ? 0 : 1 : choice.kind==='additional' ? 2 : 3
+    return {file,index,choice,reviewed,order}
+  }).sort((a,b)=>a.order-b.order || bytes(a.file)-bytes(b.file))
+  const count = ordered.filter(f=>f.reviewed || f.choice.kind==='additional').length
   const known = data.rows.find(r=>r.setup.model.repo===listing.repo)
   return `${!ordered.length ? `<p>No complete file sets could be confirmed from this listing. Some split files need a separate check.</p>
       ${known?`<button class="link" data-index="model" data-id="${esc(known.setup.model.id)}">See the version in Gauge ${icon('next')}</button>`:''}` :
     `<h3>${number(ordered.length)} ${ordered.length===1?'version':'versions'}${count?' · '+count+' to check on Home':' · Listed only'}</h3>
       <p>${count?'Smaller files use less memory but can miss more answers.':'Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.'}</p>
       ${known && known.setup.model.revision!==listing.revision ? `<p>The publisher is on a different revision. Other sizes may be available for the version in Gauge.</p>
-        <button class="link" data-publish="pinned" data-id="${esc(known.setup.model.id)}">Check the reviewed version ${icon('next')}</button>` : ''}`}
+        <button class="link" data-publish="pinned" data-id="${esc(known.setup.model.id)}">See reviewed version ${icon('next')}</button>` : ''}`}
     <details><summary>Publisher details</summary>
       ${rows([['Updated',day(listing.updated)],['Original',listing.source??'Unconfirmed'],
         ['License',listing.license??'Unconfirmed'],['Revision',listing.revision]])}</details>
-    <div class="publisher-files">${ordered.map(({file,index,choice})=>fileItem(file,index,choice,data,count===0,
+    <div class="publisher-files">${ordered.map(({file,index,choice,reviewed})=>fileItem(file,index,choice,reviewed,count===0,
       listing.files.some(other=>other!==file && other.quant===file.quant))).join('')}</div>`
 }
 

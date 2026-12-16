@@ -43,6 +43,38 @@ fn example() -> (Query, Value) {
 }
 
 #[test]
+fn local_spelling_corrects_case_without_changing_an_unrelated_query() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (exact, file) = example();
+    let repo = file["id"].as_str().unwrap().to_ascii_lowercase();
+    let lowercase = Query::Files { repo: repo.clone() };
+    let mut reviewed = current(&db)?.reviewed;
+    let expected = file["id"].as_str().unwrap();
+    assert_ne!(expected, repo);
+    assert_eq!(lowercase.target(&reviewed)?, expected);
+    let pinned = Query::Revision {
+        repo: repo.clone(),
+        revision: file["sha"].as_str().unwrap().into(),
+    };
+    assert_eq!(pinned.target(&reviewed)?, expected);
+    trial(&lowercase, &db, file)?;
+    assert!(lookup(root.path(), &exact, None)?.is_some());
+    assert!(lookup(root.path(), &lowercase, None)?.is_some());
+    assert!(lookup(root.path(), &pinned, None)?.is_none());
+
+    let unknown = Query::Files {
+        repo: "other/MyModel".into(),
+    };
+    assert_eq!(unknown.target(&reviewed)?, "other/MyModel");
+    let mut alternate = reviewed.catalog.get("q35-08")?.clone();
+    alternate.repo.make_ascii_uppercase();
+    reviewed.catalog.models.push(alternate);
+    assert_eq!(lowercase.target(&reviewed)?, repo);
+    Ok(())
+}
+
+#[test]
 fn an_explicit_choice_can_only_extend_the_exact_reviewed_release() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;

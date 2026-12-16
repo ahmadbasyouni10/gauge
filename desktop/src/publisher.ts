@@ -137,6 +137,9 @@ export class Publisher {
 
   private show(page: Page, report?: Publication) {
     page.report = report
+    if (report?.data.kind==='files') {
+      this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=report.data.value.repo
+    }
     const button = this.dialog.querySelector<HTMLButtonElement>('[data-publish="refresh"]')
     if (report && button) {
       this.dialog.querySelector<HTMLElement>('.before-check')!.hidden = true
