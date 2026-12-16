@@ -242,3 +242,11 @@ Next, reduce the distance between a public listing and a reviewed option. Verify
 - Design review rejected the success message. About this index now names the exact additions and opens the same detail view. I checked the 320 px retry, keyboard focus, a longer update, and a lookup begun on either side of a daily check. Removed duplicate work, an outdated listing, an assumption about the number of reviewed files and unnecessary skips when a source responds directly. [Walk through the handoff](../Inside-Will-It-Cook.html#explore/3).
 
 Next, verify the published revision with the older installation. Keep the discovery bot’s candidate tied to the precise version it observed, even if the publisher changes the default branch before someone reviews it.
+
+## Keep a candidate review reproducible · 16 December 2026 UTC
+
+- The maintainer can use an immutable link from the existing review issue. [Four live checks](research/reviewing.md#start-with-a-pinned-public-file) at 08:17 UTC reconstructed two reviewed and two unreviewed conversions from GGUF listings and original settings, without requesting tensors. One 0.6B conversion differed from another by just 1,056 bytes.
+- A [withdrawal exercise](../native/src/index/publisher/tests/precision.rs) with local replies took one file from a personal choice to a full review, removed the review and reopened the database. Fresh and saved listings left the unrelated precision available. Restoring the exact review restored the original choice. The installed Ubuntu build at `b92dc88` opened offline in WSL, returned the two new processor quotes and retained the prior failed test.
+- Cut a second metadata path for estimates, stale personal offers, moving links for new candidates and confusing equal totals with inconsistent parameter breakdowns. No new desktop destination or runtime dependency. The [guide](../Inside-Will-It-Cook.html#explore/0) shows where the maintainer and discovery checks meet.
+
+Next, constrain a live installation check to the exact small CPU model, runtime and test. Check the rendered verdict as well as the stored run. Keep the live index upgrade independent of the package test.

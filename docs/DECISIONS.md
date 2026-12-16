@@ -246,3 +246,11 @@ A model can be old and the review new. Use the [difference between file identiti
 A directory inspection can establish that the stored shapes, offsets and original settings agree. It cannot establish a quality score, inference speed or GPU layout. The [two files from Qwen](research/reviewing.md) use the existing proportional projection. We kept Qwen’s original release, the GGUF repository change, the review and the last successful check separate.
 
 **Removed** a stale “Listed only” state after a daily update, a hard-coded count and the assumption that every documentation page needs both allowed redirects on every scan. Extra checks spend only available requests. Reuse About this index and the existing file sheet. No second release list, announcement banner or extra permission.
+
+## Maintain an index on a quiet day
+
+The discovery job can collect evidence with no submissions. It records the verified GGUF revision alongside a candidate, including when the pending issue survives several runs. Never invent a revision for an older entry. A maintainer can use the [review example](research/reviewing.md#start-with-a-pinned-public-file) to compare the claim with an independently read configuration. The desktop and maintainer share the same checks on dense layer counts, KV storage, shared tables and conflicting dtype counts. Neither path fetches weights to answer that question.
+
+A review can disappear while another precision stays. The [remembered digest](../native/src/catalog.rs) prevents a previously reviewed file returning under an inferred personal ID. Preserve the earlier measurement. A new review of the exact bytes under the original identity can restore access. A profile cannot know an update it has never received.
+
+**Removed** reliance on moving candidate links, duplicate calculations of the cache and the assumption that a matching total alone could clear an inconsistent breakdown. The helper emits evidence on standard output. There is no extra settings screen, daily account, catalog write or one-click acceptance of untrusted files.
