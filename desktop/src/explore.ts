@@ -55,7 +55,7 @@ export class Explorer {
     sheet.addEventListener('close', () => {
       if (!sheet.open) {
         this.returnToFiles = undefined
-        this.index.release()
+        this.index.dismiss()
         this.checkDay()
       }
     },{signal})

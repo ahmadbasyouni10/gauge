@@ -325,7 +325,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       <div role="group" aria-label="Explore by" class="catalog-sections">
         ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
       </div>
-      <button data-index="about" class="index-date link" aria-haspopup="dialog"><span data-index-date>${indexDate(data,f)}</span><span data-index-status role="status"></span>${icon('next')}</button>
+      <button data-index="about" class="index-date link" aria-haspopup="dialog"><span><span data-index-date>${indexDate(data,f)}</span><span data-index-status role="status"></span></span>${icon('next')}</button>
     </div>
     <div class="catalog-body">
       <div class="catalog-head">`

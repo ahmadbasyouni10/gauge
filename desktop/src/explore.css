@@ -12,9 +12,14 @@
 .catalog-sections [aria-pressed=true] { background: var(--surface); color: var(--ink) }
 .catalog-sections button:hover, .catalog-tabs button:hover, .catalog-row:hover strong,
 .options button:hover, .catalog select:hover { color: var(--accent) }
-.index-date { font-size: 13px; color: var(--muted) }
-.index-date [data-index-status]:empty { display: none }
+.index-date { font-size: 13px; color: var(--muted); text-align: left; line-height: 20px }
+.index-date [data-index-status] { display: block; color: var(--soft); font-size: 12px }
 .check [data-daily] { flex-shrink: 0 }
+.sheet-body [data-preference] { font-weight: 550; color: var(--fault) }
+.actions.index-actions { flex-wrap: nowrap; gap: 16px }
+.index-actions [hidden] { display: none }
+.index-actions .link { min-width: 64px }
+.index-actions .link:enabled { color: var(--accent) }
 .catalog-head, .catalog-controls, .catalog-summary {
   display: flex; gap: 8px 24px; align-items: center; justify-content: space-between;
   flex-wrap: wrap;

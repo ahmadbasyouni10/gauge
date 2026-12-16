@@ -87,6 +87,35 @@ for (const [route,job,label] of [
 
 const sample = JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
 
+for (const gesture of ['double click','two separate clicks']) {
+  test(`opening the index details cannot enable daily GitHub access · ${gesture}`,async t=>{
+    const {page,action,close} = await open(browser,{index:indexFixture()})
+    t.after(close)
+    await page.setViewportSize({width:320,height:420})
+    await action('explore').press('Enter')
+    await page.locator('select[data-filter=section]').selectOption('runtime')
+    await page.locator('[data-index=view][data-id=hot]').press('Enter')
+    await page.evaluate(()=>window.scrollTo(0,102))
+    const trigger = page.locator('[data-index=counts]')
+    const at = gesture==='double click' ? {} : {position:{x:10,y:24}}
+    assert.deepEqual(await gestureHits(trigger,gesture,at),[['counts',1],['checkbox',gesture==='double click'?2:1]])
+    const checkbox = page.getByRole('dialog').getByRole('checkbox')
+    assert(!(await checkbox.isChecked()))
+    const saved = ()=>page.evaluate(()=>localStorage.getItem('indexDaily'))
+    assert.equal(await saved(),null)
+    if (gesture==='double click') await checkbox.press('Space')
+    else await page.locator('label.check:has(input[data-daily])').click()
+    assert.equal(await saved(),'yes')
+    await checkbox.dblclick({delay:70})
+    assert.equal(await saved(),null)
+    await page.keyboard.press('Escape')
+    await action('home').press('Enter')
+    await action('explore').press('Enter')
+    await page.locator('[data-index=about]').waitFor()
+    assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>c.name==='reserve_refresh'||c.args?.refreshId)),[])
+  })
+}
+
 for (const [from,to] of [['sizes','refresh'],['sizes','latest'],['back','project'],['find','submit'],['find-terms','checkbox'],['switch','switch']]) {
   for (const gesture of ['double click','two separate clicks']) {
     test(`${from} cannot authorize a publisher ${to} under the pointer · ${gesture}`,async t=>{
