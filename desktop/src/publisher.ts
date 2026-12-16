@@ -43,8 +43,14 @@ export class Publisher {
     dialog.addEventListener('click',event => this.click(event),{signal})
     const reveal = (item: Element|null) => {
       if (!dialog.open || !item?.matches('.publisher-item[open],.memory-method[open]')) return
+      // The queued toggle can arrive after Back restored a button or focus moved on.
+      const focus = document.activeElement
+      if (focus && dialog.contains(focus) && !item.contains(focus)) return
       const edge = dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
       const tall = item.getBoundingClientRect().height > dialog.getBoundingClientRect().bottom - edge - 32
+      if (tall && focus && item.contains(focus) && focus!==item.querySelector('summary')) {
+        return focus.scrollIntoView({block:'nearest'})
+      }
       item.scrollIntoView({block:tall || item.matches('.memory-method')?'start':'nearest'})
     }
     dialog.addEventListener('toggle',event=>{
