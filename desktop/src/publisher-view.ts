@@ -205,7 +205,9 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   if (!request || !listing.dimensions) return
   const source = esc(request.source)
   const m = report.memory
-  if (!m) return {body:`<p>Gauge can’t run these files yet. Check the original model’s settings to estimate memory use.</p>
+  const single = listing.files.length===1
+  const scope = single ? 'Gauge can’t test this file yet.' : 'Gauge can’t test these files yet.'
+  if (!m) return {body:`<p>${scope} Check the original model’s settings to estimate memory use.</p>
     <p class="publisher-date">${source} · Up to 128 KiB on Hugging Face</p>
     <button class="primary" data-publish="estimate">Estimate memory</button>`}
   const {parameters,contextLimit} = listing.dimensions
@@ -218,8 +220,9 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
     reserve!=null && reserve>0 && data.rows.every(r=>r.setup.reserveRam===reserve) ? Math.max(0,ramAvailable-reserve) : null
   const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes
   const fit = budget==null ? null : listing.files.filter(f=>required(f)<=budget).length
-  const heading = fit==null ? 'Estimated memory use' : fit===0 ? 'No files fit this memory budget' :
-    fit===1 && listing.files.length===1 ? 'This file may fit in memory' :
+  const heading = fit==null ? 'Estimated memory use' :
+    single ? (fit ? 'This file may fit in memory' : 'This file exceeds the memory budget') :
+    fit===0 ? 'No files fit this memory budget' :
     fit===listing.files.length ? `${fit} files may fit, one at a time` : `${fit} of ${listing.files.length} may fit in memory`
   const pool = unified ? 'shared' : 'system'
   const room = budget==null ? 'Available memory is unknown, so Gauge can’t check fit.' :
@@ -235,7 +238,7 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   const evidence = shared
     ? 'The difference matches one table shared by the input and output layers.'
     : 'The original settings match the published model size and context limit.'
-  const body = `<p>Gauge can’t run these files yet. Processor estimate for ${number(context)} tokens${capped}. ${room}</p>
+  const body = `<p>${scope} Processor estimate for ${number(context)} tokens${capped}. ${room}</p>
     <details class="memory-method"><summary>How this was estimated<small class="publisher-date">Settings checked · ${publisherTime(m.checkedAt)}</small></summary>
       <p>File size plus a 16-bit conversation cache and space for the engine. ${evidence} Gauge hasn’t inspected the weights.</p>
       ${rows([...counts,['Cache per token',number(m.cacheBytesPerToken)+' bytes'],
