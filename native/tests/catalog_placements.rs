@@ -43,7 +43,8 @@ fn explore_uses_auto_for_each_bundled_file() -> anyhow::Result<()> {
             .as_object_mut()
             .unwrap()
             .retain(|key, value| match key.as_str() {
-                "gpuNeeded" | "ramNeeded" | "loadingRam" | "layout" | "layers" | "blocked" => true,
+                "gpuNeeded" | "ramNeeded" | "loadingRam" | "layout" | "layers" | "blocked"
+                | "contextMemory" | "cacheProfileDate" => true,
                 "backend" | "gpu" | "threads" | "context" | "cache" | "cpuExperts"
                 | "reserveGpu" | "reserveRam" => *value != home["setup"][key],
                 _ => false,
@@ -51,14 +52,45 @@ fn explore_uses_auto_for_each_bundled_file() -> anyhow::Result<()> {
         rows.push(format!("  {}: {setup}", serde_json::to_string(&model.id)?));
     }
     let expected = format!("{{\n{}\n}}\n", rows.join(",\n"));
-    let path = "../desktop/spec/catalog-placements.json";
-    if env::var("GAUGE_UPDATE_PLACEMENTS").as_deref() == Ok("1") {
-        fs::write(path, &expected)?;
+    check("catalog-placements", &expected)
+}
+
+// Retain the original recorded-splits.json, including the estimates it used at
+// capture. Project the same computer again for the guide and interactive tests.
+#[test]
+fn guide_uses_todays_planner_on_the_recorded_machine() -> anyhow::Result<()> {
+    let mut home: Value =
+        serde_json::from_str(include_str!("../../desktop/spec/recorded-splits.json"))?;
+    let machine = serde_json::from_value(home["machine"].take())?;
+    let choices = serde_json::from_value(home["choices"].take())?;
+    let catalog = Catalog::bundled()?;
+    let v = catalog.get(home["setup"]["model"]["id"].as_str().unwrap())?;
+    assert_eq!(v.identity(), home["setup"]["last"]["identity"]);
+    let mut rows = Vec::new();
+    for n in 0..=v.layers + 1 {
+        let s = plan::placement(&machine, v, &choices, Some(n));
+        let old = &home["projection"]["points"][n as usize];
+        assert!(s.blocked.is_none() && s.layers == n);
+        assert_eq!(old["reserveGpu"], s.reserve_gpu);
+        assert_eq!(old["reserveRam"], s.reserve_ram);
+        let point = serde_json::json!({
+            "gpuNeeded": s.gpu_needed,
+            "ramNeeded": s.ram_needed,
+            "contextMemory": s.context_memory,
+        });
+        rows.push(format!("  {point}"));
     }
-    assert_eq!(
-        fs::read_to_string(path)?,
-        expected,
-        "Refresh catalog placements"
-    );
+    check(
+        "slider-placements",
+        &format!("[\n{}\n]\n", rows.join(",\n")),
+    )
+}
+
+fn check(name: &str, expected: &str) -> anyhow::Result<()> {
+    let path = format!("../desktop/spec/{name}.json");
+    if env::var("GAUGE_UPDATE_PLACEMENTS").as_deref() == Ok("1") {
+        fs::write(&path, expected)?;
+    }
+    assert_eq!(fs::read_to_string(path)?, expected, "Refresh {name}");
     Ok(())
 }

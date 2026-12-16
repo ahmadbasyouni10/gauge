@@ -24,11 +24,10 @@ function splitPlot(points) {
 }
 
 function splitExample(n) {
-  const {points, context, gpuFree, ramFree} = book.example
-  const {gpuNeeded, ramNeeded, reserveGpu, reserveRam} = points[n]
+  const {points, context, gpuFree, ramFree, loads} = book.example
+  const {gpuNeeded, ramNeeded, reserveGpu, reserveRam, contextMemory:c} = points[n]
   const rate = rateAt(points,n)
   const model = book.variants[0]
-  const kv = context*model.kvBytes
   const placed = points[n].placed
   const measured = rate?.measured
   const bounds = rate?.basis.map(i=>`${i} ${i === 1 ? 'layer' : 'layers'} (${num(points[i].rate,2)} tokens/s)`).join(' and ')
@@ -37,14 +36,18 @@ function splitExample(n) {
     : `Estimated from the time per token at ${bounds}.`
   const seconds = rate ? `About ${Math.round(500/rate.speed)} seconds for 500 tokens after startup.` : ''
   const bytes = n
-    ? `The GPU gets ${size(placed)} of weights, ${num(kv/2**20)} MiB of cache and 768 MiB of working space. The host keeps ${size(model.bytes-placed)} of model data and 384 MiB of working space.`
-    : `The CPU gets ${size(model.bytes)} of weights, ${num(kv/2**20)} MiB of cache and 512 MiB of working space.`
+    ? `The GPU gets ${size(placed)} of weights and 768 MiB of working space. The host keeps ${size(model.bytes-placed)} of model data and 384 MiB of working space.`
+    : `The CPU gets ${size(model.bytes)} of weights and 512 MiB of working space.`
+  const load = loads.find(row=>row.context===context && row.layers===n)
+  const kv = n ? `${num(c.deviceKv/2**20)} MiB on the GPU and ${num(c.hostKv/2**20)} MiB in RAM` : `${num(c.hostKv/2**20)} MiB in RAM`
+  const source = load ? `A separate Ubuntu load on ${date(load.at)} confirmed the reported buffers. Each side is rounded independently.` : 'Try 1, 2, 16 or 33 to compare with a separate loader check.'
   return metric(rate ? num(rate.speed,2)+' tokens/s' : 'Speed unknown', basis) +
     `<p>${seconds}</p>` +
     `<div class="scale"><span>Memory estimate</span><span>Needed / available</span></div>` +
     bar('GPU',size(gpuNeeded)+' / '+size(gpuFree-reserveGpu),gpuNeeded/(gpuFree-reserveGpu)) +
     bar('System',size(ramNeeded)+' / '+size(ramFree-reserveRam),ramNeeded/(ramFree-reserveRam)) +
-    `<p>${bytes} Available space excludes the reserve for other apps.</p>`
+    `<p>Estimated KV cache · ${kv}. Recurrent state adds ${num(c.deviceState/2**20,2)} MiB on the GPU and ${num(c.hostState/2**20,2)} MiB in RAM. ${source}</p>
+      <p>${bytes} Available space excludes the reserve for other apps.</p>`
 }
 
 function replayControls(trace) {

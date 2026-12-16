@@ -118,8 +118,8 @@ const lessons = [
     source: modelName + ' · '+date(example.at),
     controls: splitPlot(example.points) + slider('layers','Layers on GPU',0,example.points.length-1,example.points.length-1),
     render: ({layers}) => splitExample(layers),
-    takeaway: `Memory uses this file’s tensor sizes, reviewed ${date(example.layoutDate)}. Speed comes from the earlier trials. Between two compatible GPU trials, Gauge estimates the time per token. The CPU uses a separate build.`,
-    refs: '<a href="#machine/0">How the liquid moves</a> · '+link(example.file,'Recorded splits')+'<br>'+setupNote,
+    takeaway: `The first step moves only the output. The cache moves with its layers. Memory uses tensor sizes checked ${date(example.layoutDate)} and a cache layout checked ${date(example.cacheDate)}. Speed comes from earlier Windows trials. Between compatible GPU trials, Gauge estimates the time per token.`,
+    refs: '<a href="#machine/0">How the liquid moves</a> · '+link(example.file,'Recorded splits')+' · '+link('docs/research/cache-loads.json','Loader readings')+'<br>'+setupNote,
   },
   {
     id: 'replay', label: 'Replay', title: 'When did the first token arrive?',

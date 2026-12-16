@@ -39,6 +39,14 @@ pub struct Launch {
     pub gpu: Option<String>,
 }
 
+/// Sums of the loader's rounded rows, in hundredths of a MiB. A missing
+/// side wasn't reported, even when the other side matches the group total.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CacheBuffers {
+    pub host: Option<u32>,
+    pub device: Option<u32>,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Event {
     /// A measured load fraction in [0, 1].
@@ -52,6 +60,11 @@ pub enum Event {
     ModelBuffers {
         host_mib: f64,
         device_mib: f64,
+    },
+    /// A second context withdraws the report by clearing both fields.
+    CacheBuffers {
+        kv: Option<CacheBuffers>,
+        recurrent: Option<CacheBuffers>,
     },
     Token(String),
     Thinking(String),

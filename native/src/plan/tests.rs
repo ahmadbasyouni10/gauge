@@ -157,7 +157,8 @@ fn amd_is_eligible_with_usable_memory_but_no_thermometer() {
     assert_eq!(s.blocked, None);
     assert!(s.gpu_needed + s.reserve_gpu <= 7 * GIB);
     let larger = model("q35-9");
-    let boundary = larger.bytes() + larger.kv_bytes * 4096 + 1536 * MIB;
+    let recurrent = 24 * 2_195_456;
+    let boundary = larger.bytes() + larger.kv_bytes * 4096 + recurrent + 1536 * MIB;
     m.gpus[0].free = Some(boundary);
     let full = auto(&m, "q35-9");
     assert_eq!(full.layers, larger.layers + 1);
@@ -217,7 +218,7 @@ fn unified_memory_is_charged_once_on_both_large_and_small_macs() {
         assert_eq!((s.gpu_needed, s.reserve_gpu), (0, 0));
         assert_eq!(
             s.ram_needed,
-            s.model.bytes() + s.model.kv_bytes * u64::from(s.context) + 768 * MIB
+            s.model.bytes() + s.model.kv_bytes * u64::from(s.context) + 24 * 2_195_456 + 768 * MIB
         );
         assert_eq!(s.blocked.is_none(), total == 128);
         let candidate = pick(
@@ -1896,7 +1897,7 @@ fn first_download_minimizes_the_memory_shortfall_when_no_file_has_room() {
         (windows, 1536, "cuda", "gemma4-e4"),
     ]
     .map(|(host, free, backend, local)| {
-        let offer = |free_mib: u64, installed: Option<&str>| {
+        let offer = |free_mib: u64, installed: Option<&str>, expected_backend| {
             let mut m = host.clone();
             m.ram_available = Some(free_mib * MIB);
             let plans = cat
@@ -1912,13 +1913,20 @@ fn first_download_minimizes_the_memory_shortfall_when_no_file_has_room() {
                 })
                 .collect();
             let s = select(m, &cat, vec![], &choices, plans).unwrap().setup;
-            assert_eq!(s.backend, backend);
+            assert_eq!(s.backend, expected_backend);
             assert!(s.blocked.is_none());
             s.model.id
         };
-        // The margin is a preference. A larger local file still fits.
-        assert_eq!(offer(free, Some(local)), local);
-        [offer(free, None), offer(free + 256, None)]
+        // The 2B's recurrent state leaves 3 GiB just short of the Metal
+        // budget. Its smaller processor workspace still fits the local file.
+        if host.unified {
+            assert_eq!(offer(free, Some(local), "cpu"), local);
+            assert_eq!(offer(3080, Some(local), "cpu"), local);
+            assert_eq!(offer(3081, Some(local), "metal"), local);
+        } else {
+            assert_eq!(offer(free, Some(local), backend), local);
+        }
+        [offer(free, None, backend), offer(free + 256, None, backend)]
     });
     assert_eq!(
         picks,

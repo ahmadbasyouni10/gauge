@@ -1,6 +1,7 @@
 import type { Comparison, Pairing } from './coding-types.js'
 import type { Reports } from './rigs.js'
 import type { ChatLevel, Choices, Level, Machine, Run, Setup, Task } from './types.js'
+import { findGpu, time } from './format.js'
 import { comparableApps, sameApps } from './matching.js'
 export { appStatus, sameApps } from './matching.js'
 import { changes, isChat, question, sampleWarning, tests } from './prediction.js'
@@ -76,6 +77,30 @@ export function day(value: string | number): string {
   return new Date(value).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'})
 }
 
+export function publisherTime(value: string | number, brief = false) {
+  const date = new Date(value)
+  const local = time(value,brief)
+  if (!Number.isFinite(date.getTime())) return local
+  const zone = new Intl.DateTimeFormat('en-GB',{timeZoneName:'shortOffset'})
+    .formatToParts(date).find(p=>p.type==='timeZoneName')?.value
+  return zone ? local+'\u00a0'+zone : local
+}
+
+// The sheet and the file mark use the same frozen reading. A missing
+// reading differs from a valid one consumed entirely by the reserve.
+export function memoryBudget(m: Machine, s: Setup) {
+  function budget(pool: 'GPU'|'RAM'|'shared', need: number, reserve: number, free?: number|null, total?: number|null) {
+    const known = !m.unavailable && free != null && free >= 0 && total != null && total > 0 && free <= total
+    return {pool,need,room:known ? Math.max(0,free-reserve) : null,
+      short:known ? Math.max(0,need+reserve-free) : null,tooSmall:known && need+reserve>total}
+  }
+  const host = budget(m.unified?'shared':'RAM',s.ramNeeded,s.reserveRam,
+    s.blocked==='memoryUnknown' ? null : m.ramAvailable,m.ramTotal)
+  const gpu = s.blocked==='gpuUnknown' ? undefined : findGpu(m,s)
+  const graphics = !m.unified && s.gpuNeeded > 0 ? budget('GPU',s.gpuNeeded,s.reserveGpu,gpu?.free,gpu?.total) : null
+  return {host, pools:graphics ? [graphics,host] : [host], mark:graphics && s.blocked!=='memory' ? graphics : host}
+}
+
 export const age = (value: string, reference = Date.now()) => reference - Date.parse(value)
 export const days = 86_400_000
 const utcDay = (time: number) => Math.floor(time/days)*days
@@ -138,6 +163,10 @@ export function trialFor(row: Entry, level: Level): Run | null {
 export function separateWriting({setup}: Entry, trial: Run | null): Run | null {
   const {timing,last} = setup
   return timing && trial && last && last.id !== trial.id ? last : null
+}
+
+export function recheckSpeed({setup}: Entry, trial: Run | null) {
+  return !setup.timing && trial?.verdict?.reason === 'verySlow'
 }
 
 export function tooSlow(row: Entry, trial: Run | null) {

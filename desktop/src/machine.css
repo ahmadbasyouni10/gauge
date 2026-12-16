@@ -85,6 +85,14 @@
 .method { margin-top: 4px }
 .method summary { width: fit-content; font-size: 13px; font-weight: 440 }
 .method p { margin-bottom: 8px; max-width: 80ch }
+.method-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap: 8px 48px; margin-top: 8px; font-size: 14px; color: var(--soft) }
+.method-columns p { max-width: 60ch }
+.buffers { width: 100%; max-width: 32rem; margin-bottom: 8px; border-collapse: collapse; table-layout: fixed; font-size: 14px; color: var(--soft); font-variant-numeric: tabular-nums }
+.method-columns h3, .buffers caption { text-align: left; font-size: 16px; font-weight: 550; line-height: 1.5; color: var(--ink); padding-bottom: 8px }
+.buffers th, .buffers td { font-weight: 440; text-align: right; vertical-align: top; padding: 4px 0; overflow-wrap: anywhere }
+.buffers th:first-child { text-align: left; width: 40% }
+.buffers tbody tr { border-top: 1px solid var(--line) }
+.buffers tbody td { color: var(--ink) }
 #monitor-status:empty { display: none }
 #monitor-status:not(:empty) { color: var(--fault); text-align: right; margin-left: auto }
 #monitor-status[data-checking] { color: var(--soft) }

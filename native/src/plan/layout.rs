@@ -71,16 +71,21 @@ impl Layout {
     pub(super) fn bytes(&self, layers: u32) -> u64 {
         self.placement_order().take(layers as usize).sum()
     }
+}
 
-    pub(super) fn fit(&self, budget: u64) -> u32 {
-        let mut used = 0;
-        self.placement_order()
-            .take_while(|n| {
-                used += n;
-                used <= budget
-            })
-            .count() as u32
+// Find the last affordable slider position using the same rounded costs
+// as a manual quote. Hybrid caches grow in steps, not a straight line.
+pub(super) fn fit(max: u32, budget: u64, cost: impl Fn(u32) -> u64) -> u32 {
+    let (mut lo, mut hi) = (0, max + 1);
+    while lo + 1 < hi {
+        let mid = lo.midpoint(hi);
+        if cost(mid) <= budget {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
     }
+    lo
 }
 
 #[cfg(test)]
@@ -115,8 +120,8 @@ mod tests {
             );
             for n in 1..=max {
                 let boundary = layout.bytes(n);
-                assert_eq!(layout.fit(boundary), n);
-                assert_eq!(layout.fit(boundary - 1), n - 1);
+                assert_eq!(fit(max, boundary, |g| layout.bytes(g)), n);
+                assert_eq!(fit(max, boundary - 1, |g| layout.bytes(g)), n - 1);
             }
         }
     }

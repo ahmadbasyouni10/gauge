@@ -1,11 +1,11 @@
-import { esc, fileSize, findGpu, graphicsBlocked, memorySize, number, rate, time } from './format.js'
+import { esc, fileSize, graphicsBlocked, memorySize, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, tests } from './prediction.js'
-import { age, appStatus, day, days, eligible, hasFocused, hasWeek, list, olderWeek, pairs, purpose, purposes, releaseWindow,
+import { age, appStatus, day, days, eligible, hasFocused, hasWeek, list, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
   sections, separateWriting, skipped, status, toolList, trend, trialFor, views,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
@@ -82,7 +82,7 @@ function reason(row: Entry, data: Index, filters: Filters): [reading:string, not
     const missed = answer.checks.filter(c=>!c.passed).length
     const single = task && isChat(answer.checkLevel) && answer.checks.find(c=>c.name === task)
     const writing = separateWriting(row,answer)
-    if (writing || (!setup.timing && answer.verdict.reason === 'verySlow')) {
+    if (writing || recheckSpeed(row,answer)) {
       // The grade belongs to the original speed. Show the dated answers
       // separately when another test supplies the rate or a retest is due.
       const checks = single ? (single.passed ? 'Chat check passed' : 'Chat check missed') :
@@ -109,22 +109,11 @@ function reason(row: Entry, data: Index, filters: Filters): [reading:string, not
   return ['On disk','']
 }
 
-function capacity(row: Entry, data: Index) {
-  const {setup:s} = row
-  const onGpu = s.gpuNeeded > 0 && s.blocked !== 'memory'
-  const free = onGpu ? findGpu(data.machine,s)?.free : data.machine.ramAvailable
-  const reserve = onGpu ? s.reserveGpu : s.reserveRam
-  const room = free == null ? 0 : Math.max(0,free-reserve)
-  const need = onGpu ? s.gpuNeeded : s.ramNeeded
-  const pool = onGpu ? 'GPU' : data.machine.unified ? 'shared' : 'RAM'
-  return {onGpu,free,reserve,room,need,pool}
-}
-
 function budgetNote(data: Index) {
   const notes = new Set<string>()
   for (const row of data.rows) {
     if (row.setup.blocked) continue
-    const {pool,room} = capacity(row,data)
+    const {pool,room} = memoryBudget(data.machine,row.setup).mark
     if (!room) return ''
     notes.add(`${memorySize(room)} ${pool} budget`)
   }
@@ -133,22 +122,23 @@ function budgetNote(data: Index) {
 
 function budget(row: Entry, data: Index) {
   const {setup:s} = row
-  const {onGpu,free,reserve,room,need,pool} = capacity(row,data)
-  const split = onGpu && s.layers <= s.model.layers
-  const title = `Estimated ${memorySize(need)} of ${memorySize(room)} available for the model in ${pool}` +
-    (split ? `, plus ${memorySize(s.ramNeeded)} of system memory` : '')
+  const {room,need,pool,short} = memoryBudget(data.machine,s).mark
   if (s.blocked) {
     const issue = s.blocked==='disk' ? 'Low disk space' :
       s.blocked==='modelCopy' ? 'Check model files' :
       s.blocked==='runtimeCopy' ? 'Check engine' :
       graphicsBlocked(s.blocked) ? 'Check processor' :
-      ['memory','gpu'].includes(s.blocked) && free!=null && need+reserve>free ?
-        `${memorySize(need+reserve-free)} short · ${pool}` : 'Unavailable'
+      ['memory','gpu'].includes(s.blocked) && short ?
+        `${memorySize(short)} short · ${pool}` : 'Unavailable'
     return `<span class="capacity obstacle">${esc(issue)}</span>`
   }
-  return `<span class="capacity" title="${room>0?esc(title):'No usable memory reading'}">
+  const split = pool==='GPU' && s.layers <= s.model.layers
+  const title = !room ? 'No usable memory reading' :
+    `Estimated ${memorySize(need)} of ${memorySize(room)} available for the model in ${pool}` +
+    (split ? `, plus ${memorySize(s.ramNeeded)} of system memory` : '')
+  return `<span class="capacity" title="${esc(title)}">
     ${esc(memorySize(need))} ${pool}${split?' + RAM':''}
-    ${room>0 ? `<svg aria-hidden="true" viewBox="0 0 96 4"><rect width="96" height="4" rx="2"/>
+    ${room ? `<svg aria-hidden="true" viewBox="0 0 96 4"><rect width="96" height="4" rx="2"/>
       <rect width="${Math.min(1,need/room)*96}" height="4" rx="2"/></svg>
       <span class="sr">${esc(title)}</span>` : ''}
   </span>`

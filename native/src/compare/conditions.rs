@@ -62,12 +62,13 @@ pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) 
             .as_deref()
             .and_then(|name| plan::reading(m, name, &s.backend))
             .and_then(|g| g.free);
-        let workspace = u64::from(s.context) * s.model.kv_bytes + 768 * MIB + s.reserve_gpu;
+        let workspace = s.context_memory.device() + 768 * MIB + s.reserve_gpu;
         ensure!(
             !m.unified
                 && free.is_some_and(|n| n > workspace)
                 && m.ram_available
-                    .is_some_and(|n| n > s.reserve_ram + 512 * MIB && n <= m.ram_total),
+                    .is_some_and(|n| n > s.reserve_ram + s.context_memory.host() + 512 * MIB
+                        && n <= m.ram_total),
             "Insufficient known memory for the engine workspace."
         );
     }

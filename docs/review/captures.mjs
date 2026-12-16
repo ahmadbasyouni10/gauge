@@ -122,6 +122,8 @@ export const supplemental = {
     'processor-lost-device-fixture': 'Review a processor estimate after the card disappears',
     'checking-preview': 'Checking another file',
     'preview-over': 'Split over budget',
+    'preview-cache-1220': 'Estimate with 16 layers, including the share of conversation memory',
+    'preview-cache-320': 'Conversation memory at 320 px',
     'limit-940': 'Usable limit at 940 px',
     'limit-320': 'Usable limit at 320 px',
     'limit-light': 'Usable limit in the light theme',
@@ -138,6 +140,8 @@ export const supplemental = {
     'replay-write-380': 'Writing at 380 px',
     'energy-last': 'Final sample after writing',
     'energy-small': 'Recorded energy in a narrow window',
+    'cache-recording': 'A real Ubuntu test with the loader’s reported memory on each side',
+    'replay-cache-320-fixture': 'An unreported side stays unknown',
   },
   'x-ray': {
     'xray-embedding': 'Embedding operation',
@@ -186,6 +190,12 @@ export const supplemental = {
     'explore-focused-top': 'Compare full JSON tests',
   },
   'explore-file-details': {
+    'explore-budget-file': 'Estimated fit with a reserve for other apps',
+    'explore-budget-split-320': 'On Windows a model can fit while running but be tight while loading',
+    'explore-budget-reserve-320': 'Loading may use some of the reserve',
+    'explore-budget-shared-320': 'Shared memory counts once',
+    'explore-budget-short-byte-320': 'A shortfall smaller than the rounded amounts',
+    'explore-recheck-sheet-narrow': 'An answer can outlast a driver change',
     'processor-explore-fixture': 'A missing Vulkan library on Linux',
     'explore-model-copy': 'A conflicting model copy',
     'explore-review-fixture': 'Review a Deep retest',
@@ -201,6 +211,7 @@ export const supplemental = {
     'explore-vulkan-file': 'Unknown Vulkan driver',
   },
   'hugging-face': {
+    'publisher-details-zone-320': 'Publisher dates include a time zone',
     'publisher-review-search': 'Check the wording before sending a public query',
     'publisher-projects': 'Public repositories with update dates',
     'publisher-files': 'Other file sizes at one revision',
@@ -225,6 +236,7 @@ export const supplemental = {
   'harnesses-and-bundles': {
     'publisher-github-first': 'What checking GitHub sends',
     'publisher-release': 'Public release date and tag',
+    'publisher-release-zone-320': 'GitHub release time and local offset at 320 px',
     'publisher-github-unavailable': 'The last known release after an unsuccessful check',
     'explore-harness-hot-fixture': 'Harness activity over seven days',
     'explore-narrow-source-fixture': 'OpenCode details in a narrow window',

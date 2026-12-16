@@ -1,0 +1,30 @@
+{
+  "asOf": "2026-12-16T03:59:53Z",
+  "profiles": [
+    {
+      "anchors": ["q35-08", "q35-2"],
+      "attention": [3, 7, 11, 15, 19, 23],
+      "stateBytes": 1122304
+    },
+    {
+      "anchors": ["q35-4", "q35-9"],
+      "attention": [3, 7, 11, 15, 19, 23, 27, 31],
+      "stateBytes": 2195456
+    },
+    {
+      "anchors": ["q4-35"],
+      "active": 40,
+      "attention": [3, 7, 11, 15, 19, 23, 27, 31, 35, 39],
+      "bytesPerToken": 25600,
+      "stateBytes": 2195456,
+      "extraState": {"block": 1, "bytes": 294912}
+    },
+    {
+      "anchors": ["gemma4-e4"],
+      "active": 24,
+      "attention": [5, 11, 17, 23],
+      "bytesPerToken": 16384,
+      "windowBytes": 2097152
+    }
+  ]
+}

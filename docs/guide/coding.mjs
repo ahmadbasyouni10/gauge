@@ -117,7 +117,7 @@ export function codingPaths(excerpt) {
       deeper: {label: 'Verify placement before dispatch', sections: [
         {text: 'The setup must still match the measured file and settings.', snippet: excerpt('native/src/compare/measured.rs', 's.model.identity() == self.row.identity', 's.cpu_experts == self.row.cpu_experts')},
         {text: 'Every CPU expert setup needs room for the largest observed increase in system memory plus a reserve. This applies even if the ordinary estimate says every layer fits on the GPU.', snippet: excerpt('native/src/compare/measured.rs','for b in blocks.iter().filter(', 'n >= host.saturating_add')},
-        {text: 'For GPU memory, take the larger of the observed increase and the budget for buffers, cache and workspace. Add the display reserve.', snippet: excerpt('native/src/compare/measured.rs', 'let observed = b', 'Ok(observed.max(workspace)')},
+        {text: 'For GPU memory, take the larger of the observed increase and the budget for buffers, cache and workspace. Add the display reserve. The coding recipe uses Q8_0 for the cache but keeps the larger F16 estimate for the memory check.', snippet: excerpt('native/src/compare/measured.rs', 'let observed = b', 'Ok(observed.max(workspace)')},
         {text: 'Each earlier block for this model must agree with the new loader report.', snippet: excerpt('native/src/compare/measured.rs','fn observed_same(',3)}
       ]}
     },

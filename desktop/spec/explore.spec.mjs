@@ -82,8 +82,8 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   assert.match(await page.locator('.catalog-summary').innerText(),/10\.0\sGiB GPU budget/)
   assert.match(await button('model','q35-9').innerText(),/Speed only/)
   assert.match(await button('model','q35-2').innerText(),/2\.0\sGiB GPU/)
-  assert.match(await button('model','q35-9').innerText(),/5\.6\sGiB GPU/)
-  assert.match(await button('model','q35-9-q8_0').innerText(),/9\.7\sGiB GPU/)
+  assert.match(await button('model','q35-9').innerText(),/5\.7\sGiB GPU/)
+  assert.match(await button('model','q35-9-q8_0').innerText(),/9\.8\sGiB GPU/)
   assert.match(await button('model','q3-coder').innerText(),/GPU \+ RAM/)
   assert.match(await button('model','q4-35').innerText(),/short · RAM/)
   assert.equal((await calls('browse'))[0].refreshId,null)
@@ -329,6 +329,10 @@ test('a different driver keeps the answers but calls for a new writing sample at
   await capture('explore-recheck-driver-narrow')
   await row.press('Enter')
   assert.match(await dialog.innerText(),/Cooked · Deep chat[\s\S]*2 tokens\/s[\s\S]*graphics driver has changed/)
+  const beforeAction = (await dialog.innerText()).split('Review a Quick retest')[0]
+  assert.match(beforeAction,/graphics driver has changed since this test\. Recheck writing speed\./)
+  assert.equal((await dialog.innerText()).match(/graphics driver has changed/g).length,1)
+  await capture('explore-recheck-sheet-narrow')
   assert.equal(await button('choose').innerText(),'Review a Quick retest')
   await button('choose').press('Enter')
   await page.locator('.decision').waitFor()
@@ -362,8 +366,13 @@ test('a stale speed cannot hide task answers or erase a failure at another depth
   await button('view','top').press('Enter')
   assert.equal(await rows.count(),0)
   await button('view','personal').press('Enter')
+  await rows.last().press('Enter')
+  assert.match(await dialog.innerText(),/One chat question.*Different kinds of apps are open now\. Recheck writing speed\..*Review test on Home/s)
+  await page.keyboard.press('Escape')
   await rows.first().press('Enter')
   assert.match(await dialog.innerText(),/3 of 3 passed[\s\S]*Find two records[\s\S]*Review test on Home/)
+  assert.match(await dialog.innerText(),/3 of 3 passed.*graphics driver has changed since this test\. Recheck writing speed\..*Deep chat/s)
+  await capture('explore-recheck-sheet-task')
   await button('choose').press('Enter')
   await page.locator('.decision').waitFor()
   assert.equal((await calls('home')).at(-1).choices.level,'json')
@@ -994,6 +1003,141 @@ test('a failed project setup is readable offline and never becomes a local run',
   for (const key of ['open_source','start','reserve_refresh']) assert.deepEqual(await calls(key),[])
 })
 
+test('a speed recheck keeps missing driver evidence distinct from a known change',async t=>{
+  const data = indexFixture()
+  for (const id of ['q35-9','q35-2','q35-4']) {
+    const trial = answer(data,id,false,2)
+    Object.assign(trial.verdict,{grade:'cooked',reason:'verySlow'})
+    if (id==='q35-9') trial.environment.driver = null
+    if (id==='q35-2') delete trial.environment
+  }
+  const {page,button,dialog} = await visit(t,data)
+  for (const [id,reason] of [['q35-9','couldn’t verify the graphics driver'],['q35-2','didn’t track open apps'],['q35-4','no matching speed']]) {
+    const row = button('model',id)
+    assert.match(await row.innerText(),/Recheck speed/)
+    await row.press('Enter')
+    const message = (await dialog.innerText()).split('Review a Quick retest')[0]
+    assert(message.includes(reason),message)
+    assert.doesNotMatch(message,/driver has changed/)
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('a file quotes each memory pool after the reserve at the same reading as the file mark',async t=>{
+  const data = indexFixture()
+  const {page,button,dialog,capture,calls} = await visit(t,data)
+  const row = button('model','q35-9')
+  assert.match(await row.locator('.capacity').getAttribute('title'),/5\.7\sGiB of 10\.0\sGiB/)
+  await row.press('Enter')
+  const table = dialog.getByRole('table',{name:'Estimated memory use'})
+  const text = () => table.innerText().then(t=>t.replace(/\s+/g,' '))
+  assert.equal(await text(),'Memory To run Available Graphics 5.7 GiB 10.0 GiB System 0.9 GiB 13.0 GiB')
+  const finding = () => dialog.locator('p:has(+ .file-memory)').innerText()
+  assert.match(await finding(),/It should fit\. Loading may use 5\.7\sGiB of RAM, within the space left after the reserve for other apps/)
+  assert.match(await dialog.innerText(),/Memory checked 14 Dec 2026 · 23:57/)
+  await capture('explore-budget-file')
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({width:320,height:720})
+  await button('model','q3-coder').press('Enter')
+  assert.equal(await text(),'Memory To run Available Graphics 9.8 GiB 10.0 GiB System 9.0 GiB 13.0 GiB')
+  assert.match(await finding(),/should fit while running\. Loading may use 17\.8\sGiB of RAM, above the 13\.0\sGiB available after the reserve/)
+  assert.match(await finding(),/may still load if Windows frees cached file pages/)
+  assert.equal((await dialog.innerText()).match(/17\.8\sGiB/g).length,1)
+  assert.equal(await button('choose').innerText(),'Choose on Home')
+  assert.match(await dialog.innerText(),/may still load.*Choose on Home.*17\.3\sGiB download/s)
+  assert(await dialog.getByText(/17\.3\sGiB download/).evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('explore-budget-split-320')
+  await page.setViewportSize({width:1220,height:820})
+  await capture('explore-budget-split')
+  assert.deepEqual(await calls('start'),[])
+})
+
+test('loading can dip into the reserve without exhausting free RAM or ruling out the file',async t=>{
+  const data = indexFixture()
+  const {setup} = entry(data,'q3-coder')
+  data.machine.ramAvailable = setup.loadingRam
+  const {page,button,dialog,capture} = await visit(t,data)
+  await page.setViewportSize({width:320,height:720})
+  await button('model','q3-coder').press('Enter')
+  assert.match(await dialog.innerText(),/Choose on Home.*After reserving space for other apps, 15\.8\sGiB is available\. Loading may use 17\.8\sGiB of RAM and dip into that reserve/s)
+  assert.match(await dialog.getByRole('table').innerText(),/System\s+9\.0\sGiB\s+15\.8\sGiB/)
+  assert.equal(await button('choose').innerText(),'Choose on Home')
+  await capture('explore-budget-reserve-320')
+})
+
+test('one byte around the reserve limit never looks like an exact fit',async t=>{
+  const data = indexFixture()
+  for (const [id,extra] of [['q35-9',1],['q35-2',0],['q35-4',-1]]) {
+    const {setup} = entry(data,id)
+    setup.gpuNeeded = data.machine.gpus[0].free-setup.reserveGpu+extra
+    setup.blocked = extra>0?'gpu':null
+  }
+  const {page,button,dialog,capture} = await visit(t,data)
+  await page.setViewportSize({width:320,height:700})
+  for (const [id,note] of [['q35-9',''],['q35-2',' Exact fit'],['q35-4',' <0.1 GiB left']]) {
+    const row = button('model',id)
+    if (id==='q35-9') assert.match(await row.innerText(),/<0\.1\sGiB short · GPU/)
+    await row.press('Enter')
+    const graphics = dialog.getByRole('row',{name:/Graphics/})
+    assert.equal((await graphics.innerText()).replace(/\s+/g,' '),'Graphics 10.0 GiB 10.0 GiB'+note)
+    assert.match(await dialog.innerText(),id==='q35-9'?/graphics figures match only after rounding/:/It should fit/)
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+    if (id==='q35-9') {
+      assert.match(await dialog.locator('.obstacle').innerText(),/short by less than 0\.1\u00a0GiB.*Close other apps/)
+      assert.equal((await dialog.innerText()).match(/short/g).length,1)
+      assert.doesNotMatch(await dialog.innerText(),/It won’t fit|It should fit/)
+      assert.equal(await button('choose').count(),0)
+      await capture('explore-budget-short-byte-320')
+    }
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('ambiguous cards and missing system readings stay unknown while a processor fallback has one budget',async t=>{
+  const data = indexFixture()
+  data.machine.gpus.push({...data.machine.gpus[0],index:2,free:3*GiB})
+  entry(data,'q35-9').setup.blocked='gpuUnknown'
+  for (const id of ['q35-2','q35-4']) {
+    Object.assign(entry(data,id).setup,{backend:'cpu',gpu:null,layers:0,gpuNeeded:0,reserveGpu:0,
+      ramNeeded:3*GiB,graphicsIssue:'cudaDriver',loadingRam:null,blocked:id==='q35-4'?'memoryUnknown':null})
+  }
+  const {page,button,dialog,capture} = await visit(t,data)
+  await button('model','q35-9').press('Enter')
+  assert.match(await dialog.innerText(),/Graphics\s+5\.7\sGiB\s+Unknown/)
+  assert.doesNotMatch(await dialog.innerText(),/should fit|0\.0\sGiB short/)
+  assert.equal(await button('choose').innerText(),'Check processor instead')
+  await page.keyboard.press('Escape')
+  await button('model','q35-4').press('Enter')
+  assert.match(await dialog.innerText(),/System\s+3\.0\sGiB\s+Unknown/)
+  assert.equal(await button('choose').count(),0)
+  await page.keyboard.press('Escape')
+  await button('model','q35-2').press('Enter')
+  const table = dialog.getByRole('table')
+  assert.match(await table.innerText(),/System\s+3\.0\sGiB\s+13\.0\sGiB/)
+  assert.equal(await table.getByRole('rowheader').count(),1)
+  assert.match(await dialog.innerText(),/should fit on your processor/)
+  await capture('explore-budget-processor')
+})
+
+test('shared memory has one reserve even when the device reports no separate free memory',async t=>{
+  const data = indexFixture()
+  const {setup} = entry(data,'q35-2')
+  data.machine.unified = true
+  Object.assign(data.machine.gpus[0],{backend:'metal',free:null,total:null})
+  Object.assign(setup,{backend:'metal',gpuNeeded:0,reserveGpu:0,ramNeeded:2*GiB,loadingRam:null})
+  const {page,button,dialog,capture} = await visit(t,data)
+  await page.setViewportSize({width:320,height:640})
+  const row = button('model','q35-2')
+  assert.match(await row.locator('.capacity').getAttribute('title'),/2\.0\sGiB of 13\.0\sGiB available for the model in shared/)
+  await row.press('Enter')
+  const table = dialog.getByRole('table')
+  assert.match(await table.innerText(),/Shared\s+2\.0\sGiB\s+13\.0\sGiB/)
+  assert.equal(await table.getByRole('rowheader').count(),1)
+  assert.match(await dialog.innerText(),/should fit/)
+  await capture('explore-budget-shared-320')
+})
+
 test('a shortfall identifies the memory pool and never offers a blocked file',async t=>{
   const index = indexFixture()
   const r = entry(index,'q4-35')
@@ -1004,6 +1148,7 @@ test('a shortfall identifies the memory pool and never offers a blocked file',as
   assert.equal(await row.locator('.capacity svg').count(),0)
   await row.click()
   assert.match(await page.getByRole('dialog').innerText(),/system memory, including room for other apps/)
+  assert.match(await page.getByRole('dialog').getByRole('table').innerText(),/System\s+16\.0\sGiB\s+13\.0\sGiB\s+3\.0\sGiB short/)
   assert.equal(await button('choose').count(),0)
   await capture('explore-over-budget-fixture')
   await page.keyboard.press('Escape')

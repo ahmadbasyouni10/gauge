@@ -43,6 +43,10 @@ pub struct Trace {
     pub placement: Option<Placement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_buffers: Option<ModelBuffers>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kv_buffers: Option<CacheBuffers>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurrent_buffers: Option<CacheBuffers>,
     pub load: Vec<Load>,
     pub samples: Vec<Sample>,
     pub delta_ms: Vec<u64>,
@@ -63,6 +67,39 @@ pub struct Placement {
 pub struct ModelBuffers {
     pub host_mib: f64,
     pub device_mib: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CacheBuffers {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_mib: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_mib: Option<f64>,
+}
+
+impl From<gauge_runner::CacheBuffers> for CacheBuffers {
+    fn from(buffers: gauge_runner::CacheBuffers) -> Self {
+        let mib = |n| f64::from(n) / 100.;
+        Self {
+            host_mib: buffers.host.map(mib),
+            device_mib: buffers.device.map(mib),
+        }
+    }
+}
+
+impl CacheBuffers {
+    fn valid(&self) -> bool {
+        // Match the runner's u32 hundredths limit per side (about 41 TiB).
+        // A loader allocation is not a measurement of resident memory.
+        let reported = |mib: f64| {
+            let n = (100. * mib).round();
+            (1.0..=f64::from(u32::MAX)).contains(&n) && n / 100. == mib
+        };
+        (self.host_mib.is_some() || self.device_mib.is_some())
+            && self.host_mib.is_none_or(reported)
+            && self.device_mib.is_none_or(reported)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -159,6 +196,10 @@ impl Trace {
         self.placement.as_ref().map(|p| p.gpu_layers)
     }
 
+    fn dedicated(&self) -> bool {
+        !self.unified && self.reported_layers().is_some_and(|n| n > 0)
+    }
+
     pub(crate) fn valid_for(&self, output: u32) -> bool {
         self.token_ms
             .as_ref()
@@ -230,12 +271,15 @@ impl Trace {
                 p.ms <= self.done_ms && p.total_layers > 0 && p.gpu_layers <= p.total_layers
             })
             && self.model_buffers.as_ref().is_none_or(|b| {
-                !self.unified
-                    && self.placement.as_ref().is_some_and(|p| p.gpu_layers > 0)
+                self.dedicated()
                     && b.host_mib > 0.
                     && b.device_mib > 0.
                     && (b.host_mib + b.device_mib).is_finite()
             })
+            && [&self.kv_buffers, &self.recurrent_buffers]
+                .into_iter()
+                .flatten()
+                .all(|b| self.dedicated() && b.valid())
     }
 }
 
@@ -407,6 +451,8 @@ impl Recorder {
             fan_target: gpu.is_some_and(|g| g.vendor == "nvidia" && g.backend == "cuda"),
             placement: None,
             model_buffers: None,
+            kv_buffers: None,
+            recurrent_buffers: None,
             load: Vec::new(),
             samples: vec![first],
             delta_ms: Vec::new(),
@@ -445,6 +491,8 @@ impl Recorder {
             } => {
                 let mut trace = self.trace.borrow_mut();
                 trace.model_buffers = None;
+                trace.kv_buffers = None;
+                trace.recurrent_buffers = None;
                 trace.placement = Some(Placement {
                     ms: self.start.elapsed().as_millis() as u64,
                     gpu_layers,
@@ -456,11 +504,24 @@ impl Recorder {
                 device_mib,
             } => {
                 let mut trace = self.trace.borrow_mut();
-                if !trace.unified && trace.placement.as_ref().is_some_and(|p| p.gpu_layers > 0) {
+                if trace.dedicated() {
                     trace.model_buffers = Some(ModelBuffers {
                         host_mib,
                         device_mib,
                     });
+                }
+            }
+            Event::CacheBuffers { kv, recurrent } => {
+                let mut trace = self.trace.borrow_mut();
+                if trace.dedicated()
+                    && self
+                        .target
+                        .origin
+                        .as_ref()
+                        .is_some_and(|card| matches!(card.backend.as_str(), "cuda" | "vulkan"))
+                {
+                    trace.kv_buffers = kv.map(Into::into).filter(CacheBuffers::valid);
+                    trace.recurrent_buffers = recurrent.map(Into::into).filter(CacheBuffers::valid);
                 }
             }
             Event::Thinking(_) | Event::Token(_) => {}
@@ -701,6 +762,16 @@ mod tests {
             host_mib: 12.3,
             device_mib: 45.6,
         });
+        recorder.event(&Event::CacheBuffers {
+            kv: Some(gauge_runner::CacheBuffers {
+                host: Some(6400),
+                device: Some(6400),
+            }),
+            recurrent: Some(gauge_runner::CacheBuffers {
+                host: Some(2722),
+                device: Some(2303),
+            }),
+        });
         for i in 0..=MAX_LOAD {
             recorder.event(&Event::Load(0.8 * i as f64 / MAX_LOAD as f64));
         }
@@ -730,9 +801,15 @@ mod tests {
         let decoded: Trace = serde_json::from_str(&encoded).unwrap();
         assert!(decoded.valid() && decoded.token_ms.is_none());
         assert_eq!(decoded.placement.as_ref().unwrap().gpu_layers, 5);
+        let wire = serde_json::to_value(&decoded).unwrap();
         assert_eq!(
-            serde_json::to_value(&decoded).unwrap()["modelBuffers"],
+            wire["modelBuffers"],
             json!({"hostMib":12.3,"deviceMib":45.6})
+        );
+        assert_eq!(wire["kvBuffers"], json!({"hostMib":64.0,"deviceMib":64.0}));
+        assert_eq!(
+            wire["recurrentBuffers"],
+            json!({"hostMib":27.22,"deviceMib":23.03})
         );
         let mut bad = decoded.clone();
         bad.samples[1].fan = Some(105.);
@@ -753,6 +830,102 @@ mod tests {
         assert!(bad.samples[1].unavailable);
         bad.delta_ms = vec![bad.done_ms + 1];
         assert!(!bad.valid());
+    }
+
+    #[test]
+    fn cache_requires_one_known_dedicated_device_and_current_placement() {
+        let placement = Event::Placement {
+            gpu_layers: 3,
+            total_layers: 9,
+        };
+        let report = Event::CacheBuffers {
+            kv: Some(gauge_runner::CacheBuffers {
+                host: None,
+                device: Some(1234),
+            }),
+            recurrent: Some(gauge_runner::CacheBuffers::default()),
+        };
+        for (backend, shared, accepted) in [
+            ("cuda", false, true),
+            ("vulkan", false, true),
+            ("cuda", true, false),
+            ("metal", false, false),
+            ("", false, false),
+        ] {
+            let mut before = fixture();
+            before.unified = shared;
+            before.gpus[1].backend = backend.to_owned();
+            let target = Target {
+                origin: (!backend.is_empty()).then(|| before.gpus[1].clone()),
+                unified: shared,
+            };
+            let sampler = Sampler::start(Duration::from_secs(60), |_| unreachable!()).unwrap();
+            let recorder = Recorder::new(Instant::now(), &before, target, sampler);
+            recorder.event(&report);
+            assert!(recorder.trace.borrow().kv_buffers.is_none());
+            recorder.event(&placement);
+            recorder.event(&report);
+            assert_eq!(recorder.trace.borrow().kv_buffers.is_some(), accepted);
+            assert!(recorder.trace.borrow().recurrent_buffers.is_none());
+            recorder.event(&Event::CacheBuffers {
+                kv: None,
+                recurrent: None,
+            });
+            assert!(recorder.trace.borrow().kv_buffers.is_none());
+            recorder.event(&report);
+            recorder.event(&placement);
+            assert!(recorder.trace.borrow().kv_buffers.is_none());
+        }
+    }
+
+    #[test]
+    fn old_recordings_stay_unknown_and_new_ones_validate_each_reported_side() {
+        let mut wire = json!({
+            "startedAt":1,"promptMs":15,"doneMs":30,"unified":false,"load":[],
+            "placement":{"ms":7,"gpuLayers":1,"totalLayers":33},
+            "samples":[{"ms":0,"busy":false},{"ms":10,"busy":false},{"ms":30,"busy":false}],
+            "deltaMs":[26,29]
+        });
+        let decode =
+            |wire: &serde_json::Value| serde_json::from_value::<Trace>(wire.clone()).unwrap();
+        let old = decode(&wire);
+        assert!(old.valid());
+        let saved = serde_json::to_value(old).unwrap();
+        assert!(saved.get("kvBuffers").is_none() && saved.get("recurrentBuffers").is_none());
+        wire["kvBuffers"] = json!({"hostMib":128.0});
+        let one = decode(&wire);
+        assert!(one.valid());
+        assert_eq!(
+            serde_json::to_value(&one).unwrap()["kvBuffers"],
+            wire["kvBuffers"]
+        );
+        wire["recurrentBuffers"] = json!({"deviceMib":19.27});
+        assert!(decode(&wire).valid());
+        for field in ["kvBuffers", "recurrentBuffers"] {
+            for invalid in [
+                json!({}),
+                json!({"hostMib":-1}),
+                json!({"deviceMib":0}),
+                json!({"hostMib":0.123}),
+                json!({"deviceMib":42949672.96}),
+                json!({"deviceMib":64.0,"hostMib":0}),
+            ] {
+                let mut corrupted = wire.clone();
+                corrupted[field] = invalid;
+                assert!(!decode(&corrupted).valid());
+            }
+            let mut log = wire.clone();
+            log[field]["line"] = json!("redacted");
+            assert!(serde_json::from_value::<Trace>(log).is_err());
+        }
+        let mut ambiguous = decode(&wire);
+        ambiguous.unified = true;
+        assert!(!ambiguous.valid());
+        ambiguous.unified = false;
+        ambiguous.placement.as_mut().unwrap().gpu_layers = 0;
+        assert!(!ambiguous.valid());
+        ambiguous.placement = None;
+        assert!(!ambiguous.valid());
     }
 
     #[test]
