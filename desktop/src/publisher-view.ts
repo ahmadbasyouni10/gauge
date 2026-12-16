@@ -111,18 +111,19 @@ function files(listing: Listing, report: Publication, data: Index) {
       listing.files.some(other=>other!==file && other.quant===file.quant))).join('')}</div>`
 }
 
-export function checkedOn(report: Publication) {
+export function checkedOn(report: Publication, live = false) {
   const age = Date.now()-report.checkedAt
-  const when = age < -600_000 ? 'Check system clock' : age > days ? 'Last checked' : 'Checked'
+  const when = age < -600_000 ? 'Check system clock' :
+    !live && report.data.kind==='release' ? 'Last successful check' : age > days || !live ? 'Last checked' : 'Checked'
   return `${when} · ${time(report.checkedAt)}`
 }
 
-export function results(report: Publication, data: Index, query: Lookup) {
+export function results(report: Publication, data: Index, query: Lookup, live = false) {
   const d = report.data
   const body = d.kind==='projects' ? list(d.value,query,data)
     : d.kind==='files' ? files(d.value,report,data)
-    : `<h3>${esc(d.value.tag)}</h3><p>Latest release on GitHub · Published ${day(d.value.published)}.</p>
+    : `<h3>${esc(d.value.tag)}</h3><p>${live?'Latest release on GitHub':'Last known release'} · Published ${day(d.value.published)}.</p>
       <p>This check doesn’t install or change the version Gauge uses.</p>`
-  return `${d.kind==='projects'?`<p class="publisher-date">${checkedOn(report)}</p>`:''}${body}
+  return `${d.kind==='projects'?`<p class="publisher-date">${checkedOn(report, live)}</p>`:''}${body}
     ${report.link ? sources([{title:d.kind==='files'?'Files at this revision':'Releases on GitHub',url:report.link}]):''}`
 }

@@ -28,6 +28,13 @@ export class Publisher {
 
   constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose) {
     dialog.addEventListener('click',event => this.click(event),{signal})
+    const reveal = (item: Element|null) => {
+      if (dialog.open && item?.matches('.publisher-item[open]')) item.scrollIntoView({block:'nearest'})
+    }
+    dialog.addEventListener('toggle',event=>{
+      if (event.target instanceof HTMLDetailsElement) reveal(event.target)
+    },{signal,capture:true})
+    window.addEventListener('resize',()=>reveal(dialog.querySelector('.publisher-item[open]:focus-within')),{signal})
     dialog.addEventListener('close',()=>{ if (!dialog.open) this.leave() },{signal})
     signal.addEventListener('abort',()=>this.leave(),{once:true})
     dialog.addEventListener('submit',event=>{
@@ -135,7 +142,7 @@ export class Publisher {
     if (message) message.textContent = text
   }
 
-  private show(page: Page, report?: Publication) {
+  private show(page: Page, report?: Publication, live = false) {
     page.report = report
     if (report?.data.kind==='files') {
       this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=report.data.value.repo
@@ -145,10 +152,10 @@ export class Publisher {
       this.dialog.querySelector<HTMLElement>('.before-check')!.hidden = true
       button.className = 'link'
       button.textContent = 'Refresh · up to 1 MiB'
-      this.dialog.querySelector<HTMLElement>('.publisher-date')!.textContent=checkedOn(report)
+      this.dialog.querySelector<HTMLElement>('.publisher-date')!.textContent=checkedOn(report,live)
     }
     const out = this.dialog.querySelector<HTMLElement>('.publisher-results')!
-    out.innerHTML = report ? results(report,page.data,page.query) : ''
+    out.innerHTML = report ? results(report,page.data,page.query,live) : ''
   }
 
   private async read(page: Page, online:boolean) {
@@ -200,7 +207,7 @@ export class Publisher {
       const report = await api.discover(page.query,id)
       if (!active()) return
       if (!report) throw new Error('No publisher response.')
-      this.show(page,report)
+      this.show(page,report,true)
       const d = report.data
       const detail = d.kind==='files' ? `${d.value.files.length} file sets.` : d.kind==='projects' ?
         `${d.value.length} repositories.` : 'Release checked.'
@@ -211,7 +218,7 @@ export class Publisher {
         const older = page.report ?? await page.local
         if (!active()) return
         if (older) this.show(page,older)
-        this.note(String(e)+(older?' Showing the last successful check.':''))
+        this.note(String(e)+(older && older.data.kind!=='release'?' Showing the last successful check.':''))
       }
     } finally {
       if (active()) {
