@@ -5,13 +5,14 @@ import { icon } from './icons.js'
 import type { FileKey } from './matching.js'
 import { sheet } from './panels.js'
 import { preference, savePreference } from './preferences.js'
-import { findForm, queryFor, queryLabel, results, type Lookup, type Publication } from './publisher-view.js'
+import { checkedOn, findForm, queryFor, queryLabel, results, type Lookup, type Publication } from './publisher-view.js'
 
 type Choose = (id:string, key:FileKey)=>void
 interface Page {
   query: Lookup
   data: Index
   report?: Publication
+  local?: Promise<Publication|null>
   back?: ()=>void
 }
 interface Request {
@@ -22,6 +23,7 @@ interface Request {
 export class Publisher {
   private page?: Page
   private request?: Request
+  private revision = 0
   private input = ''
 
   constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose) {
@@ -54,6 +56,7 @@ export class Publisher {
   }
 
   private leave() {
+    ++this.revision
     this.page = undefined
     const req = this.request
     this.request = undefined
@@ -97,14 +100,16 @@ export class Publisher {
       const github = query.kind==='release'
       const repo = github ? data.directory.tools.find(t=>t.id===query.tool)?.repo : query.repo
       head = `<p class="publisher-title">${esc(repo)}</p>
-        <p>Check ${github?'GitHub for the latest published release':'Hugging Face for available precisions'}. Up to 1 MiB of metadata. No ${github?'installation':'model download'}.</p>
-        <button class="primary" data-publish="refresh">${github?'Check GitHub':'Check files'}</button>`
+        <p class="before-check">Check ${github?'GitHub for the latest published release':'Hugging Face for other file sizes'}. Up to 1 MiB. No ${github?'installation':'model download'}.</p>
+        <div class="publisher-check"><span class="publisher-date"></span>
+          <button class="primary" data-publish="refresh">${github?'Check GitHub':'Check files'}</button></div>`
     } else {
       head = findForm(this.input,preference('hubDaily')==='yes')
     }
     sheet(query.kind==='release'?'GitHub release':'Hugging Face',`<section class="publisher">
       ${back}<div class="publisher-head">${head}</div>
       <div class="publisher-status"><p role="status"></p><button class="link" data-publish="cancel" hidden>Cancel</button></div>
+      <div class="sr" role="status" data-outcome></div>
       <div class="publisher-results">${page.report?results(page.report,data,query):''}</div>
     </section>`)
   }
@@ -120,18 +125,26 @@ export class Publisher {
 
   private show(page: Page, report?: Publication) {
     page.report = report
+    const button = this.dialog.querySelector<HTMLButtonElement>('[data-publish="refresh"]')
+    if (report && button) {
+      this.dialog.querySelector<HTMLElement>('.before-check')!.hidden = true
+      button.className = 'link'
+      button.textContent = 'Refresh · up to 1 MiB'
+      this.dialog.querySelector<HTMLElement>('.publisher-date')!.textContent=checkedOn(report)
+    }
     const out = this.dialog.querySelector<HTMLElement>('.publisher-results')!
     out.innerHTML = report ? results(report,page.data,page.query) : ''
   }
 
   private async read(page: Page, online:boolean) {
-    let saved
-    try {
-      saved = await api.discover(page.query)
-    } catch (e) {
-      if (this.active(page) && !this.request) this.note(String(e))
-    }
-    if (!this.active(page) || this.request) return
+    const revision = this.revision
+    const current = () => this.active(page) && this.revision===revision
+    page.local = api.discover(page.query).catch(e=>{
+      if (current()) this.note(String(e))
+      return null
+    })
+    const saved = await page.local
+    if (!current()) return
     if (saved) this.show(page,saved)
     const due = page.query.kind==='trending' && !this.input && preference('hubDaily')==='yes' &&
       Date.now()-Math.max(Number(preference('hubAttempt'))||0,saved?.checkedAt??0)>=days
@@ -150,6 +163,7 @@ export class Publisher {
   }
 
   private async fetch(page:Page) {
+    ++this.revision
     const req: Request = {cancelled:false}
     this.request = req
     const active = ()=>this.active(page) && this.request===req
@@ -176,9 +190,14 @@ export class Publisher {
       const detail = d.kind==='files' ? `${d.value.files.length} file sets.` : d.kind==='projects' ?
         `${d.value.length} repositories.` : 'Release checked.'
       this.note(req.cancelled ? 'The response arrived before cancellation.' : '')
-      this.dialog.querySelector<HTMLElement>('.publisher-date')?.insertAdjacentHTML('beforeend',`<span class="sr"> ${detail}</span>`)
+      this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = detail
     } catch (e) {
-      if (active()) this.note(String(e)+(page.report?' The previous list is still shown.':''))
+      if (active()) {
+        const older = page.report ?? await page.local
+        if (!active()) return
+        if (older) this.show(page,older)
+        this.note(String(e)+(older?' Showing the last successful check.':''))
+      }
     } finally {
       if (active()) {
         const focus = document.activeElement===document.body || document.activeElement?.matches('[data-publish="cancel"]')

@@ -1,0 +1,276 @@
+{
+  "files": {
+    "checkedAt": 1797387787704,
+    "choices": [
+      {
+        "id": "q35-9",
+        "kind": "indexed"
+      },
+      {
+        "id": "hub-023713a5240bf58a84d2890a",
+        "kind": "additional"
+      },
+      {
+        "id": "q35-9-q8_0",
+        "kind": "indexed"
+      },
+      {
+        "kind": "listed"
+      }
+    ],
+    "data": {
+      "kind": "files",
+      "value": {
+        "architecture": "qwen35",
+        "files": [
+          {
+            "files": [
+              {
+                "bytes": 5680522464,
+                "name": "Qwen3.5-9B-Q4_K_M.gguf",
+                "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+                "source": "Qwen3.5-9B-Q4_K_M.gguf"
+              }
+            ],
+            "quant": "Q4_K_M"
+          },
+          {
+            "files": [
+              {
+                "bytes": 5394097376,
+                "name": "Qwen3.5-9B-Q4_K_S.gguf",
+                "sha256": "023713a5240bf58a84d2890a30deb2e0485abb5b9b9c33ba67596e9248b35f80",
+                "source": "Qwen3.5-9B-Q4_K_S.gguf"
+              }
+            ],
+            "quant": "Q4_K_S"
+          },
+          {
+            "files": [
+              {
+                "bytes": 9527502048,
+                "name": "Qwen3.5-9B-Q8_0.gguf",
+                "sha256": "809626574d0cb43d4becfa56169980da2bb448f2299270f7be443cb89d0a6ae4",
+                "source": "Qwen3.5-9B-Q8_0.gguf"
+              }
+            ],
+            "quant": "Q8_0"
+          },
+          {
+            "files": [
+              {
+                "bytes": 5966095584,
+                "name": "Qwen3.5-9B-UD-Q4_K_XL.gguf",
+                "sha256": "6f5d30666c2d8ae16a306e616d95341dcf3cc46810df84d7e6f5a7d1e4c1b293",
+                "source": "Qwen3.5-9B-UD-Q4_K_XL.gguf"
+              }
+            ],
+            "quant": "UD-Q4_K_XL"
+          }
+        ],
+        "license": "apache-2.0",
+        "repo": "unsloth/Qwen3.5-9B-GGUF",
+        "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+        "source": "Qwen/Qwen3.5-9B",
+        "updated": "2026-03-02T14:08:36.000Z"
+      }
+    },
+    "link": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5"
+  },
+  "tiny": {
+    "checkedAt": 1797387787810,
+    "choices": [
+      {
+        "id": "q35-08",
+        "kind": "indexed"
+      },
+      {
+        "id": "hub-5f7ccfa6e9df0d9ebbaff9ee",
+        "kind": "additional"
+      },
+      {
+        "id": "hub-0ad885ffd4bb022fc4f0d33a",
+        "kind": "additional"
+      },
+      {
+        "kind": "listed"
+      }
+    ],
+    "data": {
+      "kind": "files",
+      "value": {
+        "architecture": "qwen35",
+        "files": [
+          {
+            "files": [
+              {
+                "bytes": 532517120,
+                "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+                "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+                "source": "Qwen3.5-0.8B-Q4_K_M.gguf"
+              }
+            ],
+            "quant": "Q4_K_M"
+          },
+          {
+            "files": [
+              {
+                "bytes": 508104960,
+                "name": "Qwen3.5-0.8B-Q4_K_S.gguf",
+                "sha256": "5f7ccfa6e9df0d9ebbaff9ee095b18202bec1e0ac313ca688d2c57c9c80a6bc9",
+                "source": "Qwen3.5-0.8B-Q4_K_S.gguf"
+              }
+            ],
+            "quant": "Q4_K_S"
+          },
+          {
+            "files": [
+              {
+                "bytes": 811843840,
+                "name": "Qwen3.5-0.8B-Q8_0.gguf",
+                "sha256": "0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c",
+                "source": "Qwen3.5-0.8B-Q8_0.gguf"
+              }
+            ],
+            "quant": "Q8_0"
+          },
+          {
+            "files": [
+              {
+                "bytes": 558772480,
+                "name": "Qwen3.5-0.8B-UD-Q4_K_XL.gguf",
+                "sha256": "3177ebd67afe4438374da19e690bc1b98756f7e0fea9240e1be404336156a7b5",
+                "source": "Qwen3.5-0.8B-UD-Q4_K_XL.gguf"
+              }
+            ],
+            "quant": "UD-Q4_K_XL"
+          }
+        ],
+        "license": "apache-2.0",
+        "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+        "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+        "source": "Qwen/Qwen3.5-0.8B",
+        "updated": "2026-03-02T14:08:04.000Z"
+      }
+    },
+    "link": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0"
+  },
+  "split": {
+    "checkedAt": 1797387787924,
+    "data": {
+      "kind": "files",
+      "value": {
+        "architecture": null,
+        "files": [],
+        "license": "apache-2.0",
+        "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+        "revision": "6a7eea27f3085e7e74834fc20e4267ef8665f4db",
+        "source": "Qwen/Qwen4-35B-A3B",
+        "updated": "2026-12-15T20:32:45.000Z"
+      }
+    },
+    "link": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/6a7eea27f3085e7e74834fc20e4267ef8665f4db"
+  },
+  "release": {
+    "checkedAt": 1797387787598,
+    "data": {
+      "kind": "release",
+      "value": {
+        "number": 475791634,
+        "published": "2026-12-09T20:39:51Z",
+        "repo": "anomalyco/opencode",
+        "tag": "v2.5.1"
+      }
+    },
+    "link": "https://github.com/anomalyco/opencode/releases"
+  },
+  "projects": {
+    "checkedAt": 1797388122608,
+    "data": {
+      "kind": "projects",
+      "value": [
+        {
+          "repo": "unsloth/Qwen3.5-9B-GGUF",
+          "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+          "updated": "2026-03-02T14:08:36.000Z"
+        },
+        {
+          "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+          "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+          "updated": "2026-03-02T14:08:04.000Z"
+        },
+        {
+          "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+          "revision": "6a7eea27f3085e7e74834fc20e4267ef8665f4db",
+          "updated": "2026-12-15T20:32:45.000Z"
+        },
+        {
+          "repo": "lmstudio-community/Qwen3.5-9B-GGUF",
+          "revision": "1379f25c6b505a3fc737bd7818cb09389cf807c1",
+          "updated": "2026-03-02T13:38:43.000Z"
+        }
+      ]
+    }
+  },
+  "other": {
+    "checkedAt": 1797388122608,
+    "choices": [
+      {
+        "kind": "listed"
+      },
+      {
+        "kind": "listed"
+      },
+      {
+        "kind": "listed"
+      }
+    ],
+    "data": {
+      "kind": "files",
+      "value": {
+        "architecture": "qwen35",
+        "files": [
+          {
+            "files": [
+              {
+                "bytes": 5627044256,
+                "name": "Qwen3.5-9B-Q4_K_M.gguf",
+                "sha256": "cd76ec205963b3b33350093e6904d9de16c4e666fd104e1f632d25c7f15f2a13",
+                "source": "Qwen3.5-9B-Q4_K_M.gguf"
+              }
+            ],
+            "quant": "Q4_K_M"
+          },
+          {
+            "files": [
+              {
+                "bytes": 7359259040,
+                "name": "Qwen3.5-9B-Q6_K.gguf",
+                "sha256": "b2ccc477f0a2449de299bef560b63e498cae94a2f3a3bae13df01168d77773e6",
+                "source": "Qwen3.5-9B-Q6_K.gguf"
+              }
+            ],
+            "quant": "Q6_K"
+          },
+          {
+            "files": [
+              {
+                "bytes": 9527501216,
+                "name": "Qwen3.5-9B-Q8_0.gguf",
+                "sha256": "096a84703a334662086e4b46b6a4dd896bad10a46f67cd84a53cfe1420b24717",
+                "source": "Qwen3.5-9B-Q8_0.gguf"
+              }
+            ],
+            "quant": "Q8_0"
+          }
+        ],
+        "license": "apache-2.0",
+        "repo": "lmstudio-community/Qwen3.5-9B-GGUF",
+        "revision": "1379f25c6b505a3fc737bd7818cb09389cf807c1",
+        "source": "Qwen/Qwen3.5-9B",
+        "updated": "2026-03-02T13:38:43.000Z"
+      }
+    },
+    "link": "https://huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF/tree/1379f25c6b505a3fc737bd7818cb09389cf807c1"
+  }
+}

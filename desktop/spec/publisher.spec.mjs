@@ -1,0 +1,281 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {test} from 'node:test'
+import {open} from './browser.mjs'
+import {browser} from './suite.mjs'
+import {indexFixture} from './catalog-fixture.mjs'
+import {queryFor} from '../dist/publisher-view.js'
+
+// A small selection of public file metadata recorded with gauge discover.
+// List membership, transport errors and the computer are controlled here.
+const sample = JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
+const project = sample.files.data.value.repo
+const tiny = sample.tiny.data.value.repo
+const id = sample.tiny.choices[1].id
+
+async function visit(t, options={}) {
+  const app = await open(browser,{index:indexFixture()})
+  t.after(app.close)
+  const {page,action}=app
+  await page.evaluate(({sample,options})=>{
+    const bridge = window.__TAURI__.core
+    const original = bridge.invoke
+    let token = 0
+    window.publisher=[]
+    window.scenario=options
+    bridge.invoke=async (name,args)=>{
+      if(name==='home' && args.choices.selected===sample.tiny.choices[1].id && !options.changed){
+        const picked = window.index.rows.find(r=>r.setup.model.id==='q35-08').setup
+        const setup = structuredClone(picked)
+        setup.model={...setup.model,...sample.tiny.data.value.files[1],id:args.choices.selected}
+        setup.modelBytes=setup.model.files[0].bytes
+        return structuredClone({...window.data,choices:args.choices,setup})
+      }
+      if (!['discover','reserve_refresh','cancel_refresh','open_source'].includes(name)) return original(name,args)
+      window.publisher.push({name,args})
+      if(name==='reserve_refresh'){
+        if(window.scenario.holdReservation) return new Promise(r=>window.finishReserve=()=>r('delayed'))
+        return String(++token)
+      }
+      if(name==='cancel_refresh'){
+        if(window.abort) window.abort('Check cancelled.')
+        return
+      }
+      if(name==='open_source')return
+      const {query,refreshId}=args
+      const kind=query.kind
+      const result=structuredClone(kind==='files'?Object.values(sample).find(r=>r.data.kind==='files'&&r.data.value.repo===query.repo)
+        :kind==='release'?sample.release:sample.projects)
+      if(!refreshId){
+        if (options.old && result) result.checkedAt=sample.files.checkedAt
+        if(options.slowRead) return new Promise(r=>window.finishRead=()=>r(result))
+        return options.saved?result:null
+      }
+      if(window.scenario.delay) return new Promise((resolve,reject)=>{
+        window.abort=reject
+        window.finish=()=>resolve(result)
+      })
+      if(window.scenario.fail) throw window.scenario.fail
+      if(window.scenario.empty && kind==='search') result.data.value=[]
+      return result
+    }
+  },{sample,options})
+  if (options.old) await page.clock.setFixedTime(new Date(sample.projects.checkedAt+3*86_400_000))
+  if (options.light) await action('theme').click()
+  await action('explore').click()
+  const find=page.locator('[data-index=find]')
+  await find.waitFor()
+  const dialog = page.getByRole('dialog')
+  const input = dialog.getByRole('searchbox')
+  const calls=()=>page.evaluate(()=>window.publisher)
+  const online=async()=> (await calls()).filter(r=>r.name==='discover'&&r.args.refreshId).map(r=>r.args.query)
+  return {...app,dialog,find,input,calls,online}
+}
+
+test('a pasted repository is an exact lookup and unrelated URLs never become search text',()=>{
+  assert.deepEqual(queryFor(''),{kind:'trending'})
+  assert.deepEqual(queryFor('  Qwen3.5  '),{kind:'search',text:'Qwen3.5'})
+  for(const value of [project,'https://huggingface.co/'+project+'/']) assert.deepEqual(queryFor(value),{kind:'files',repo:project})
+  for(const value of ['a','x'.repeat(81),'https://example.com/a/b','a/../b','query?token=abc','hf_'+'a'.repeat(24)]) {
+    assert.equal(queryFor(value),null)
+  }
+})
+
+test('local typing stays private and a new precision needs a fresh quote before any transfer',async t=>{
+  const {page,capture,dialog,find,input,online,calls}=await visit(t)
+  await page.getByRole('searchbox').fill('private note')
+  await find.press('Enter')
+  assert.equal(await input.inputValue(),'')
+  await capture('publisher-first')
+  await input.fill('Qwen3.5')
+  assert.deepEqual(await online(),[])
+  assert(!(JSON.stringify(await calls())).includes('private note'))
+  await input.press('Enter')
+  await dialog.locator('.publisher-list').waitFor()
+  assert.deepEqual(await online(),[{kind:'search',text:'Qwen3.5'}])
+  await capture('publisher-projects')
+  const item=dialog.locator('[data-publish=project][data-row="1"]')
+  await item.press('Enter')
+  await dialog.locator('.publisher-files').waitFor()
+  assert.deepEqual((await online()).at(-1),{kind:'files',repo:tiny})
+  await capture('publisher-files')
+  await dialog.locator('[data-publish=back]').press('Enter')
+  assert(await item.evaluate(el=>el===document.activeElement))
+  assert.equal(await input.inputValue(),'Qwen3.5')
+  assert.equal((await online()).length,2)
+  await item.click()
+  const listed=dialog.locator('.publisher-item').filter({hasText:'UD-Q4_K_XL'})
+  await listed.locator('summary').first().click()
+  assert.equal(await listed.locator('[data-publish=choose]').count(),0)
+  await capture('publisher-listed')
+  const extra=dialog.locator('.publisher-item').filter({hasText:'Q4_K_S'})
+  await extra.locator('summary').first().press('Enter')
+  await extra.locator('summary').last().press('Enter')
+  assert.match(await extra.innerText(),/508,104,960 bytes/)
+  await capture('publisher-precision')
+  await extra.locator('[data-publish=choose]').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.match(await page.locator('.decision').innerText(),/hugging face.*Q4_K_S/i)
+  await capture('publisher-offer')
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+  assert.equal(await page.getByRole('heading',{name:'Qwen3.5 0.8B'}).count(),1)
+  assert.equal((await calls()).some(c=>c.name==='open_source'),false)
+})
+
+test('closed checks, cached copies, cancellation and failure keep different meanings',async t=>{
+  const {capture,dialog,find,online,calls}=await visit(t,{saved:true,delay:true,old:true})
+  await find.click()
+  await dialog.locator('.publisher-list').waitFor()
+  assert.deepEqual(await online(),[])
+  await dialog.getByRole('button',{name:'Show trending models'}).click()
+  await dialog.page().waitForFunction(()=>window.finish)
+  await capture('publisher-checking')
+  await dialog.getByRole('button',{name:'Cancel'}).click()
+  await dialog.getByText(/Check cancelled/).waitFor()
+  await capture('publisher-cancelled')
+  assert.equal((await calls()).find(c=>c.name==='cancel_refresh').args.id,'1')
+  await dialog.page().evaluate(()=>Object.assign(window.scenario,{delay:false,fail:'Hugging Face limited requests. Try again in 2 minutes.'}))
+  await dialog.getByRole('button',{name:'Show trending models'}).click()
+  await dialog.getByText(/limited requests/).waitFor()
+  assert.match(await dialog.innerText(),/Last checked/)
+  await capture('publisher-limited')
+  await dialog.page().evaluate(()=>window.scenario.fail='Could not reach Hugging Face. Check your connection or proxy.')
+  await dialog.locator('[data-publish=project]').first().click()
+  await dialog.getByText(/Could not reach Hugging Face/).waitFor()
+  assert.equal(await dialog.locator('.publisher-item').count(),4)
+  await capture('publisher-offline')
+})
+
+test('a delayed cache read cannot replace a fresh result even for the same query',async t=>{
+  const {page,dialog,find}=await visit(t,{saved:true,old:true,slowRead:true})
+  await find.click()
+  await page.waitForFunction(()=>!!window.finishRead)
+  await dialog.getByRole('button',{name:'Show trending models'}).click()
+  await dialog.locator('.publisher-list').waitFor()
+  const checked = await dialog.locator('.publisher-date').innerText()
+  await page.evaluate(async()=>{window.finishRead();await new Promise(requestAnimationFrame)})
+  assert.equal(await dialog.locator('.publisher-date').innerText(),checked)
+})
+
+test('closing while the reservation is pending never starts the check',async t=>{
+  const {page,dialog,find,online}=await visit(t,{holdReservation:true})
+  await find.click()
+  await dialog.getByRole('button',{name:'Show trending models'}).click()
+  await page.waitForFunction(()=>!!window.finishReserve)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({state:'hidden'})
+  await page.evaluate(()=>window.finishReserve())
+  await page.waitForFunction(()=>window.publisher.some(c=>c.name==='cancel_refresh'&&c.args.id==='delayed'))
+  assert.deepEqual(await online(),[])
+  assert(await find.evaluate(el=>el===document.activeElement))
+})
+
+test('a failed online refresh keeps a local reply that arrived later',async t=>{
+  const {page,dialog,find}=await visit(t,{saved:true,old:true,slowRead:true,fail:'Cannot reach Hugging Face.'})
+  await find.click()
+  await page.waitForFunction(()=>!!window.finishRead)
+  await dialog.getByRole('button',{name:'Show trending models'}).click()
+  await page.waitForFunction(()=>window.publisher.some(r=>r.args?.refreshId))
+  await page.evaluate(()=>window.finishRead())
+  await dialog.getByText(/Cannot reach Hugging Face/).waitFor()
+  await dialog.locator('.publisher-list').waitFor()
+  assert.match(await dialog.innerText(),/Last checked/)
+})
+
+test('a tool release has its own date and no path to installation',async t=>{
+  const {page,capture,dialog,calls,online}=await visit(t)
+  await page.locator('[data-index=section][data-id=harness]').click()
+  await page.locator('[data-index=tool][data-id=opencode]').click()
+  const release=dialog.locator('[data-index=release]')
+  await release.click()
+  assert.deepEqual(await online(),[])
+  await dialog.getByRole('button',{name:'Check GitHub'}).press('Enter')
+  await dialog.getByText('v2.5.1').waitFor()
+  assert.match(await dialog.innerText(),/9 Dec 2026/)
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),0)
+  await capture('publisher-release')
+  await dialog.getByText('Releases on GitHub').click()
+  assert.deepEqual((await calls()).at(-1).args,{url:sample.release.link})
+  await dialog.getByText('Back',{exact:true}).click()
+  assert(await release.evaluate(el=>el===document.activeElement))
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})
+
+test('a file outside the index stays listed and the source opens only on request',async t=>{
+  const {page,dialog,find,capture,calls}=await visit(t,{light:true})
+  await find.click()
+  await dialog.getByRole('button',{name:'Show trending models'}).click()
+  await dialog.locator('[data-publish=project][data-row="3"]').click()
+  await dialog.locator('.publisher-item summary').first().click()
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),0)
+  assert.match(await dialog.innerText(),/lmstudio-community/)
+  await capture('publisher-outside-light')
+  await dialog.locator('[data-publish=back]').click()
+  await dialog.locator('[data-publish=project][data-row="0"]').click()
+  await dialog.locator('.publisher-item').filter({hasText:'Q4_K_S'}).locator('summary').first().click()
+  await capture('publisher-selected-light')
+  await page.setViewportSize({width:320,height:640})
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-selected-320')
+  assert(!(await calls()).some(c=>c.name==='open_source'))
+})
+
+test('a partial split and a search miss never inherit a catalog result',async t=>{
+  const {page,capture,find,input,dialog}=await visit(t,{empty:true})
+  await page.setViewportSize({width:320,height:640})
+  await find.click()
+  await input.fill('empty')
+  await input.press('Enter')
+  await dialog.getByText(/No public text/).waitFor()
+  await capture('publisher-empty-320')
+  await input.fill(sample.split.data.value.repo)
+  await input.press('Enter')
+  await dialog.getByText(/No complete file sets/).waitFor()
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),0)
+  await capture('publisher-split-320')
+  await dialog.locator('[data-publish=back]').click()
+  await input.fill(project)
+  await input.press('Enter')
+  await dialog.locator('.publisher-files').waitFor()
+  await capture('publisher-choices-320')
+  await dialog.getByText('Publisher details').click()
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-files-320')
+})
+
+test('a model page can look up other sizes offline and a changed file blocks the handoff',async t=>{
+  const {page,capture,dialog,online}=await visit(t,{saved:true,changed:true})
+  await page.locator('[data-index=model][data-id=q35-08]').click()
+  const opener = dialog.locator('[data-index=sizes]')
+  await opener.click()
+  await dialog.locator('.publisher-files').waitFor()
+  assert.deepEqual(await online(),[])
+  await dialog.locator('[data-publish=back]').click()
+  assert(await opener.evaluate(el=>el===document.activeElement))
+  await opener.click()
+  await dialog.locator('.publisher-item').filter({hasText:'Q4_K_S'}).locator('summary').first().click()
+  await dialog.locator('[data-publish=choose][data-row="1"]').click()
+  await page.getByRole('heading',{name:'File changed'}).waitFor()
+  await capture('publisher-changed')
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.selected),id)
+})
+
+test('daily consent only refreshes the public list and never sends a local query', async t=>{
+  const {page,dialog,find,online}=await visit(t)
+  await find.click()
+  assert(!(await dialog.getByRole('checkbox').isChecked()))
+  await dialog.getByRole('checkbox').check()
+  await page.keyboard.press('Escape')
+  await page.getByRole('searchbox').fill('private')
+  await find.click()
+  await dialog.locator('.publisher-list').waitFor()
+  assert.deepEqual(await online(),[{kind:'trending'}])
+  await page.keyboard.press('Escape')
+  await find.click()
+  await dialog.getByRole('checkbox').uncheck()
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>localStorage.removeItem('hubAttempt'))
+  await find.click()
+  assert.deepEqual(await online(),[{kind:'trending'}])
+})
