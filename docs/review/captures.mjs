@@ -15,6 +15,8 @@ export const profiles = new Map(
 // the contents of a directory. A capture belongs to exactly one screen here.
 export const supplemental = {
   home: {
+    'preferred-adapter-changed': 'A changed device makes the previous offer unavailable',
+    'home-forced-colors-fixture': 'Selected preference in forced colors',
     'first-check-home': 'Failed initial memory reading',
     'first-precision-fixture': 'First offer with a choice of precision',
     'local-review-fixture': 'An installed alternative to the new download',
@@ -62,10 +64,12 @@ export const supplemental = {
     'job-tools-small': 'Tool requests in a narrow window',
   },
   'setup-details': {
+    'setup-after-game': 'A game starts while the engine details are open',
     'system-load': 'Memory to load the file',
     'processor-details-fixture': 'Cause of the processor recommendation',
   },
   'test-history-and-import': {
+    'history-import-page-error-320-fixture': 'Import saved before a failed read of test history',
     thresholds: 'Results near the speed thresholds',
     'import-9b-history': 'A single imported speed sample',
     'history-newest-fixture': 'The first page of a long test history',
@@ -99,6 +103,7 @@ export const supplemental = {
     'test-stop-pending-fixture': 'Stop while the launch request is still outstanding',
   },
   'test-result': {
+    'clock-ms-320': 'A one-millisecond conflict between a pass and a failure',
     finished: 'Writing sample complete',
     'clock-change': 'Tests dated out of order',
     'sample-failed': 'Short sample with a failed answer',
@@ -113,6 +118,7 @@ export const supplemental = {
     'result-tools-small': 'Tool request result in a narrow window',
   },
   'local-chat': {
+    'reply-selection-narrow': 'Only the reply is selected for copying',
     'draft-normal-fixture': 'A draft within the message limit',
     'draft-expiry-fixture': 'A warning from the idle worker with an unsent draft',
     'draft-long-fixture': 'More text than Gauge can send',
@@ -134,6 +140,8 @@ export const supplemental = {
   },
   'repeat-test': { 'app-capacity': 'Capacity changed before the repeat' },
   'inspect-memory-with-model': {
+    'split-first-crossing': 'The first placement above the graphics budget',
+    'partial-over-320': 'Shortfall with missing live usage at 320 px',
     'first-check-preview': 'Inspect without a memory reading',
     'processor-inspect-fixture': 'Graphics readings with no GPU placement available',
     'processor-lost-driver-fixture': 'Keep a manual split visible after losing the driver',
@@ -153,6 +161,7 @@ export const supplemental = {
     'processor-live-fixture': 'Live graphics sensors during processor use',
   },
   'replay-and-energy': {
+    'replay-cache-1220-fixture': 'Memory recorded by the loader during the test',
     'replay-load-1220': 'Loading at 1220 px',
     'replay-load-380': 'Loading at 380 px',
     'replay-read-1220': 'Reading at 1220 px',
@@ -210,6 +219,7 @@ export const supplemental = {
   },
   'explore-new': { 'dormant-new-narrow-fixture': 'No recent reviews in a narrow window' },
   'explore-top': {
+    'explore-matches-elsewhere': 'Open matching files without retyping the search',
     'explore-skipped-narrow': 'Skipped question in a narrow window',
     'explore-task-top': 'Compare individual checks',
     'explore-focused-top': 'Compare full JSON tests',
@@ -236,6 +246,7 @@ export const supplemental = {
     'explore-vulkan-file': 'Unknown Vulkan driver',
   },
   'hugging-face': {
+    'publisher-review-retry': 'Review the repository after the publisher changes a file',
     'daily-hub-storage': 'Failure to save a preference leaves daily checks off',
     'publisher-details-zone-320': 'Publisher dates include a time zone',
     'publisher-review-search': 'Check the wording before sending a public query',
@@ -280,6 +291,7 @@ export const supplemental = {
     'publisher-review-arrived': 'A previously listed file matches a new review while offline',
   },
   'about-this-index': {
+    'index-offline-short-fixture': 'Update failed in a short window. The saved copy remains available.',
     'daily-check-progress': 'Checking GitHub while a search stays on this computer',
     'daily-check-ready': 'The new response waits until the next view change',
     'daily-check-received': 'An opted-in daily check with separate publication dates',
