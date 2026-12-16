@@ -215,7 +215,7 @@ FunctionEnd
   System::Call 'kernel32::GetFileAttributesW(w "${STAGING_DIR}") i.r1'
   ${If} $0 != -1
   ${OrIf} $1 != -1
-    !insertmacro StopSetup 17 "An earlier Gauge setup stopped partway through. Close Gauge. In File Explorer, open %LOCALAPPDATA%\Programs and rename the whole Gauge folder to an unused backup name. Keep that backup and run setup again."
+    !insertmacro StopSetup 17 "An earlier Gauge setup stopped partway through. Close Gauge. In File Explorer, open %LOCALAPPDATA%\Programs and rename the whole Gauge folder to an unused backup name. Keep that backup and run the same or a newer installer."
   ${EndIf}
 !macroend
 
@@ -456,7 +456,14 @@ Function ${prefix}InspectRegistration
   ${ElseIf} $0 != 0
     Return
   ${EndIf}
+  ; Only our eight values and no subkeys. A changed entry stays intact.
+  System::Call 'advapi32::RegQueryInfoKeyW(p r1, p 0, p 0, p 0, *i .r2, p 0, p 0, *i .r3, p 0, p 0, p 0, p 0) i.r0'
   System::Call 'advapi32::RegCloseKey(p r1)'
+  ${If} $0 != 0
+  ${OrIf} $2 != 0
+  ${OrIf} $3 != 8
+    Return
+  ${EndIf}
   ClearErrors
   ReadRegStr $0 HKCU "${ARP}" "DisplayName"
   ReadRegStr $1 HKCU "${ARP}" "DisplayIcon"
@@ -483,27 +490,11 @@ FunctionEnd
 !insertmacro InspectRegistration ""
 !insertmacro InspectRegistration "un."
 
-!macro Register
-  WriteRegStr HKCU "${ARP}" "DisplayName" "Gauge"
-  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\${DESKTOP}"
-  WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
-  WriteRegDWORD HKCU "${ARP}" "NoModify" 1
-  WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
-!macroend
+!include "registration.nsh"
 
-; Do not recursively remove an entry with other values or subkeys.
+; RegDeleteKeyEx never recurses. Remove one inspected key in a single call.
 !macro Unregister
-  DeleteRegValue HKCU "${ARP}" "DisplayName"
-  DeleteRegValue HKCU "${ARP}" "DisplayVersion"
-  DeleteRegValue HKCU "${ARP}" "DisplayIcon"
-  DeleteRegValue HKCU "${ARP}" "InstallLocation"
-  DeleteRegValue HKCU "${ARP}" "UninstallString"
-  DeleteRegValue HKCU "${ARP}" "QuietUninstallString"
-  DeleteRegValue HKCU "${ARP}" "NoModify"
-  DeleteRegValue HKCU "${ARP}" "NoRepair"
-  DeleteRegKey /ifempty HKCU "${ARP}"
+  System::Call 'advapi32::RegDeleteKeyExW(p 0x80000001, w "${ARP}", i 0x100, i 0) i.r0'
 !macroend
 
 Section "Gauge"
@@ -517,6 +508,14 @@ Section "Gauge"
     ${EndIf}
     ${If} $Registration == "foreign"
       !insertmacro StopSetup 15 "The Gauge entry in Windows Installed apps does not match this copy. Check which app it belongs to before retrying. No files were changed."
+    ${EndIf}
+    ${If} $Registration == "owned"
+    ${AndIf} $OldVersion == ""
+      ; A previous interrupted folder may now be in the user's backup.
+      ${VersionCompare} "$RegisteredVersion" "${VERSION}" $0
+      ${If} $0 = 1
+        !insertmacro StopSetup 16 "Windows lists a newer version of Gauge. Use that version or a newer installer."
+      ${EndIf}
     ${EndIf}
     StrCpy $PreviousRegistration $RegisteredVersion
   ${EndIf}
@@ -590,10 +589,17 @@ Section "Gauge"
     ${EndIf}
     ClearErrors
     ${If} $Registration == "missing"
-      !insertmacro Register
+      Call PrepareRegistration
+      IfErrors rollback
+      System::Call 'KtmW32::CommitTransaction(p R0) i.r0'
+      System::Call 'kernel32::CloseHandle(p R0)'
+      ${If} $0 == 0
+        Goto rollback
+      ${EndIf}
+    ${Else}
+      WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
+      IfErrors rollback
     ${EndIf}
-    WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
-    IfErrors registrationFailed
     Call RegisterShortcut
     IfErrors registrationFailed
   ${EndIf}
@@ -685,6 +691,9 @@ Section "Uninstall"
     ${If} $Registration == "owned"
     ${AndIf} $RegisteredVersion == $OldVersion
       !insertmacro Unregister
+      ${If} $0 != 0
+        !insertmacro StopSetup 18 "Windows could not remove the Installed apps entry. Retry the uninstall from this account."
+      ${EndIf}
     ${EndIf}
   ${EndIf}
   Delete "$INSTDIR\${RECORD}"

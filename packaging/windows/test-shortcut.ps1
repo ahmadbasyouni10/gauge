@@ -359,7 +359,21 @@ $link.Save()
 $custom = Get-GaugeFileHash $second
 Invoke-GaugeShortcutCheck 2
 if ((Get-GaugeFileHash $second) -ne $custom) { throw 'The update recreated a customized shortcut.' }
-Invoke-GaugeShortcutCheck 0
+
+# Leave a valid newer registration without a program folder, just as after
+# preserving an interrupted installation under a backup name.
+if ((Get-GaugeFileHash $uninstaller) -ne $installedUninstallerHash -or
+    (Get-ItemPropertyValue -LiteralPath $registration -Name InstallLocation) -ne $dest) {
+    throw 'Refusing to change an unverified version.'
+}
+Set-ItemProperty -LiteralPath $registration -Name DisplayVersion -Value '65535.0.0'
+Invoke-GaugeShortcutCheck 0 -KeepRegistration
+$recovery = Start-Process -FilePath $Installer -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+if ($recovery.ExitCode -ne 16 -or (Test-Path -LiteralPath $dest) -or
+    (Get-ItemPropertyValue -LiteralPath $registration -Name DisplayVersion) -ne '65535.0.0') {
+    throw 'Setup ignored the installed version after a recovery backup.'
+}
+Set-ItemProperty -LiteralPath $registration -Name DisplayVersion -Value $version
 
 # A changed command line is no longer ours. Its replacement needs the next
 # free slot. Retarget that link before uninstall to exercise the second guard.

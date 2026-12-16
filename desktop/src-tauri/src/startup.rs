@@ -10,7 +10,8 @@ pub(super) fn check_webview(smoke: Smoke) {
         report(
             smoke,
             "Microsoft Edge WebView2 is unavailable for this Windows account. \
-             Run the full offline Gauge installer from this account.",
+             Run the full offline Gauge installer from this account. If WebView2 is already \
+             installed, repair Microsoft Edge WebView2 Runtime in Windows Settings.",
         );
     }
 }
