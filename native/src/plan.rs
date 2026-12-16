@@ -206,6 +206,10 @@ pub struct Home {
     /// A failed chat test is still relevant when choosing a narrower job.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat_failure_id: Option<String>,
+    /// Same file and job under other settings. Historical context only,
+    /// never a source of answers or speed for this offer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_setup_id: Option<String>,
     /// A failed test of an installed setup to review before another download.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_review_id: Option<String>,
@@ -555,12 +559,20 @@ fn select(
     choices: &Choices,
     plans: Vec<Setup>,
 ) -> Result<Home> {
+    let mut other_setups = evidence::OtherSetups::default();
     let evidence::Snapshot {
         page,
         older_speed,
         selected: mut proofs,
         mut chat,
-    } = evidence::read(history, &machine, &plans, choices.evidence_level())?;
+    } = evidence::read(
+        history,
+        &machine,
+        &plans,
+        choices.evidence_level(),
+        Some(&mut other_setups),
+        |_, _, _| {},
+    )?;
     let evidence = evidence::Archive::new(&page, &older_speed, &machine);
     let indexed = |m: &Variant| !m.id.starts_with("hub-");
     let fits = plans
@@ -611,12 +623,15 @@ fn select(
     // Keep the history page bounded and every decision inspectable by ID.
     let failure = chat.remove(&setup.model.id).filter(failed);
     let chat_failure_id = failure.as_ref().map(|r| r.id.clone());
+    let previous = other_setups.take(&setup);
+    let other_setup_id = previous.as_ref().map(|r| r.id.clone());
     let mut history = page.recent;
     let recent = history.len();
     for proof in proofs
         .get(&setup.model.id)
         .into_iter()
         .chain(failure.as_ref())
+        .chain(previous.as_ref())
         .chain(local.as_ref())
         .chain(setup.last.as_ref())
         .chain(peer_id.and_then(|id| proofs.get(id)))
@@ -639,6 +654,7 @@ fn select(
         coding: None,
         alternative,
         chat_failure_id,
+        other_setup_id,
         local_review_id,
         ruled_out_chat,
         reviewable,
@@ -706,6 +722,8 @@ pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result<Option<Run>> 
         &h.machine,
         std::slice::from_ref(&h.setup),
         h.choices.evidence_level(),
+        None,
+        |_, _, _| {},
     )?;
     let id = &h.setup.model.id;
     Ok(snapshot

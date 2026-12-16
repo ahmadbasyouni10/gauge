@@ -13,13 +13,14 @@ use std::{
     collections::{BTreeMap, HashMap},
 };
 
-/// Simulations and study quotes supply rows directly. Only a saved history
-/// can have checks beyond the visible page.
+/// Inspect rows newest first. Only a saved history can have checks beyond
+/// the visible page, with those rows also passed to `older` by value.
 pub(crate) trait Source {
     fn page(
         self,
         machine: &Machine,
         setups: &HashMap<String, &Setup>,
+        inspect: impl FnMut(&Run),
         older: impl FnMut(Run),
     ) -> Result<Page>;
 }
@@ -29,17 +30,29 @@ impl Source for &History {
         self,
         machine: &Machine,
         setups: &HashMap<String, &Setup>,
+        inspect: impl FnMut(&Run),
         older: impl FnMut(Run),
     ) -> Result<Page> {
         let files = setups
             .iter()
             .map(|(k, s)| (k.as_str(), s.model.quant.as_str()));
-        self.for_plan(machine, files, older)
+        self.for_plan(machine, files, inspect, older)
     }
 }
 
 impl Source for Vec<Run> {
-    fn page(self, _: &Machine, _: &HashMap<String, &Setup>, _: impl FnMut(Run)) -> Result<Page> {
+    fn page(
+        mut self,
+        _: &Machine,
+        _: &HashMap<String, &Setup>,
+        mut inspect: impl FnMut(&Run),
+        _: impl FnMut(Run),
+    ) -> Result<Page> {
+        self.sort_unstable_by(|a, b| (b.at, &b.id).cmp(&(a.at, &a.id)));
+        for run in &mut self {
+            run.grade();
+            inspect(run);
+        }
         Ok(Page {
             recent: self,
             ..Page::default()
@@ -57,35 +70,34 @@ pub(super) struct Snapshot {
     pub chat: HashMap<String, Run>,
 }
 
+/// Explore needs individual checks before chat reduces the same history
+/// snapshot to one decision per file. Only Home needs other setups.
 pub(super) fn read(
     source: impl Source,
     machine: &Machine,
     plans: &[Setup],
     level: Level,
-) -> Result<Snapshot> {
-    read_with_checks(source, machine, plans, level, |_, _, _| {})
-}
-
-/// Explore needs individual checks before chat reduces the same history
-/// snapshot to one decision per file. Home doesn't retain those extra runs.
-pub(super) fn read_with_checks(
-    source: impl Source,
-    machine: &Machine,
-    plans: &[Setup],
-    level: Level,
+    mut other: Option<&mut OtherSetups>,
     mut on_checks: impl FnMut(&str, &Run, Verdict),
 ) -> Result<Snapshot> {
     let setups: HashMap<_, _> = plans.iter().map(|s| (s.model.identity(), s)).collect();
     let mut answers = HashMap::<_, Answers>::new();
     let mut focused = HashMap::<_, Answers>::new();
-    let mut inspect = |r: &Run| {
+    let inspect = |r: &Run| {
         if !r.checks.is_empty()
             && let Some(tested) = r.check_level
             && (tested == level || tested.is_chat())
             && let Some(s) = setups.get(&r.identity)
-            && r.on(machine)
-            && same_setup(r, s)
+            && r.quant == s.model.quant
         {
+            if !r.on(machine) || !same_setup(r, s) {
+                if (level.is_chat() || tested == level)
+                    && let Some(previous) = other.as_deref_mut()
+                {
+                    previous.record(s, r);
+                }
+                return;
+            }
             let verdict = assess(r);
             if verdict.grade != Grade::Ungraded {
                 let bucket = if tested.is_chat() {
@@ -106,17 +118,16 @@ pub(super) fn read_with_checks(
     };
     // The archive is newest first. Keep just the latest comparable sample
     // per file, and only if the visible page doesn't already have one.
-    let page = source.page(machine, &setups, |r| {
-        inspect(&r);
+    let page = source.page(machine, &setups, inspect, |r| {
         if let Some(s) = speed_for(&r) {
             older_speed.entry(s.model.id.clone()).or_insert(r);
         }
     })?;
     for run in &page.recent {
-        inspect(run);
-        if !older_speed.is_empty()
-            && let Some(s) = speed_for(run)
-        {
+        if older_speed.is_empty() {
+            break;
+        }
+        if let Some(s) = speed_for(run) {
             older_speed.remove(&s.model.id);
         }
     }
@@ -178,6 +189,77 @@ impl Answers {
         }
         preferred
     }
+}
+
+/// Display only. Follow the newest graded setup for each file and job,
+/// keeping at most one attempt per depth. A pass on a different build or
+/// placement must not clear an older failure on that setup.
+#[derive(Default)]
+pub(super) struct OtherSetups(HashMap<String, Answers>);
+
+impl OtherSetups {
+    fn record(&mut self, setup: &Setup, r: &Run) {
+        // Old answer checks can predate app tracking. Missing settings or an
+        // unverified device, though, cannot establish a different setup.
+        let device = match r.backend.as_str() {
+            "cpu" => r.layers == 0 && r.gpu.is_empty(),
+            "cuda" | "metal" | "vulkan" => {
+                (1..=setup.model.layers as i32 + 1).contains(&r.layers) && !r.gpu.trim().is_empty()
+            }
+            _ => false,
+        };
+        if !device
+            || r.cpu.trim().is_empty()
+            || r.build.trim().is_empty()
+            || r.threads == 0
+            || r.cache.trim().is_empty()
+            || r.context.is_none_or(|n| n == 0)
+            || r.cpu_experts.is_none()
+            || r.environment
+                .as_ref()
+                .is_some_and(|e| e.status == crate::conditions::Status::Device)
+        {
+            return;
+        }
+        let verdict = assess(r);
+        if verdict.grade == Grade::Ungraded {
+            return;
+        }
+        let trials = self.0.entry(setup.model.id.clone()).or_default();
+        if let Some((_, prior)) = trials.0.values().next()
+            && !same_recorded_setup(prior, r)
+        {
+            return;
+        }
+        trials.record(r, verdict);
+    }
+
+    pub(super) fn take(mut self, setup: &Setup) -> Option<Run> {
+        if setup.check_run_id.is_some() {
+            return None;
+        }
+        // All passing depths are relevant history, regardless of the
+        // requested coverage. Keep the deepest unresolved miss first.
+        self.0.remove(&setup.model.id)?.decisive(0)
+    }
+}
+
+// File, quantization, writing method and job were checked before grouping.
+// As for current answer checks, app and driver changes only affect speed.
+fn same_recorded_setup(a: &Run, b: &Run) -> bool {
+    a.backend == b.backend
+        && a.build == b.build
+        && a.gpu.trim().eq_ignore_ascii_case(b.gpu.trim())
+        && a.threads == b.threads
+        && a.layers == b.layers
+        && a.cpu_experts == b.cpu_experts
+        && a.context == b.context
+        && a.cache == b.cache
+        && (a.cpu == b.cpu
+            || a.cpu
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .eq(b.cpu.split_whitespace().map(str::to_lowercase)))
 }
 
 pub(super) struct Archive<'a> {

@@ -547,18 +547,21 @@ impl History {
         Ok(result)
     }
 
-    /// Keep older checks and any subsequent writing samples in the same
-    /// snapshot. A later speed-only run may have changed the measured rate.
+    /// Visit the newest page before streaming older rows in the same snapshot.
+    /// This lets Home follow just the latest tested settings for each file.
+    /// Only older samples need a separate owner beyond the visible page.
     /// Use the database boundary even if a damaged summary was skipped.
     pub(crate) fn for_plan<'a>(
         &self,
         machine: &Machine,
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
-        older: impl FnMut(Run),
+        mut inspect: impl FnMut(&Run),
+        mut older: impl FnMut(Run),
     ) -> Result<Page> {
         let tx = self.0.unchecked_transaction()?;
         let mut remaining = ReplayBudget::new(LEGACY_REPLAY_LIMIT);
         let recent = self.recent(&mut remaining)?;
+        recent.iter().for_each(&mut inspect);
         // Give the time index a lower bound, too. Profiles can have many
         // imported benchmarks predating their first local answer check.
         self.summaries(
@@ -578,7 +581,10 @@ impl History {
             ),
             None,
             &mut remaining,
-            older,
+            |r| {
+                inspect(&r);
+                older(r);
+            },
         )?;
         let fallback = self.baselines(machine, files, &recent, &mut remaining)?;
         tx.commit()?;
@@ -1095,7 +1101,7 @@ mod tests {
         assert_eq!(stmt.get_status(StatementStatus::FullscanStep), 0);
         let steps = stmt.get_status(StatementStatus::VmStep);
         assert!(steps < 1000, "expected index seeks, got {steps} VM steps");
-        let page = db.for_plan(&m, files, |_| unreachable!())?;
+        let page = db.for_plan(&m, files, |_| {}, |_| unreachable!())?;
         assert_eq!(page.recent.len(), RECENT);
         assert_eq!(page.fallback.len(), 1);
         assert_eq!(page.fallback[&r.identity].id, "test-2000");
@@ -1121,7 +1127,7 @@ mod tests {
                  json_set(payload,'$.id','wrong-shape','$.at',2004,'$.apps','unexpected')
              FROM measurements WHERE id='original';",
         )?;
-        let page = db.for_plan(&m, files, |_| unreachable!())?;
+        let page = db.for_plan(&m, files, |_| {}, |_| unreachable!())?;
         assert_eq!(page.fallback[&r.identity].id, padded.id);
         Ok(())
     }
@@ -1163,13 +1169,24 @@ mod tests {
         .unwrap();
         drop(db);
         let db = History::open(root.path()).unwrap();
+        let mut visited = Vec::new();
         let mut older = Vec::new();
         let recent = db
-            .for_plan(&recorded_machine(), [], |r| older.push(r.id))
+            .for_plan(
+                &recorded_machine(),
+                [],
+                |r| visited.push(r.id.clone()),
+                |r| older.push(r.id),
+            )
             .unwrap()
             .recent;
         assert_eq!(recent.len(), RECENT - 1);
         assert_eq!(older, ["a"]);
+        assert!(
+            visited
+                .iter()
+                .eq(recent.iter().map(|r| &r.id).chain(&older))
+        );
         assert_eq!(db.list().unwrap().len(), recent.len());
         assert!(!db.store(&run).unwrap());
     }
@@ -1358,7 +1375,7 @@ mod tests {
         .unwrap();
         for mut rows in [
             db.list().unwrap(),
-            db.for_plan(&recorded_machine(), [], |_| unreachable!())
+            db.for_plan(&recorded_machine(), [], |_| {}, |_| unreachable!())
                 .unwrap()
                 .recent,
         ] {
