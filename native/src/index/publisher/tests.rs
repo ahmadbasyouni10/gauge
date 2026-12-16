@@ -165,6 +165,26 @@ fn exact_reviewed_paths_resolve_aliases_and_shared_tables_without_guessing() -> 
             serde_json::to_value(lookup(dir.path(), &query, None)?)?,
             report
         );
+        // A subsequent data update is not an observation by the publisher.
+        for field in ["path", "size", "quant"] {
+            let mut changed = catalog.clone();
+            let model = changed.models.iter_mut().find(|v| v.id == key).unwrap();
+            let last = model.files.last_mut().unwrap();
+            match field {
+                "path" => last.source = "other.gguf".into(),
+                "size" => last.bytes += 1,
+                _ => model.quant = "Q6_K".into(),
+            }
+            let record = Cache::read(&db)?.take(&query, &m.repo).unwrap();
+            let rendered = serde_json::to_value(Report::build(record, &changed))?;
+            assert!(
+                rendered["data"]["value"]["files"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(rendered.get("choices").is_none());
+        }
         for conflict in ["extra", "different", "removed"] {
             let mut bad = doc.clone();
             match conflict {
@@ -185,6 +205,44 @@ fn exact_reviewed_paths_resolve_aliases_and_shared_tables_without_guessing() -> 
                 assert!(rows.iter().all(|row| row["kind"] == "listed"));
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn two_views_of_one_revision_cannot_disagree_on_a_download() -> Result<()> {
+    for first_is_pin in [true, false] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let (head, body) = example();
+        let pin = Query::Revision {
+            repo: body["id"].as_str().unwrap().into(),
+            revision: body["sha"].as_str().unwrap().into(),
+        };
+        let (one, other) = if first_is_pin {
+            (&pin, &head)
+        } else {
+            (&head, &pin)
+        };
+        let first = serde_json::to_value(trial(one, &db, body.clone())?)?;
+        let mut conflict = body.clone();
+        conflict["siblings"][1]["lfs"]["sha256"] = json!("b".repeat(64));
+        assert!(trial(other, &db, conflict.clone()).is_err());
+        assert_eq!(
+            serde_json::to_value(lookup(root.path(), one, None)?)?,
+            first
+        );
+        assert!(lookup(root.path(), other, None)?.is_none());
+        assert!(
+            db.selected_catalog(Some("hub-bbbbbbbbbbbbbbbbbbbbbbbb"))
+                .is_err()
+        );
+        trial(other, &db, body)?;
+        assert!(trial(one, &db, conflict).is_err());
+        assert!(
+            db.selected_catalog(Some("hub-aaaaaaaaaaaaaaaaaaaaaaaa"))
+                .is_ok()
+        );
     }
     Ok(())
 }
@@ -295,6 +353,15 @@ fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()>
         other["id"] = json!(repo);
         trial(&Query::Files { repo }, &db, other)?;
     }
+    assert!(lookup(dir.path(), &query, None)?.is_none());
+    let mut conflict = example().1;
+    conflict["siblings"][1]["lfs"]["sha256"] = json!("b".repeat(64));
+    assert!(
+        trial(&query, &db, conflict)
+            .unwrap_err()
+            .to_string()
+            .contains("verified")
+    );
     assert!(lookup(dir.path(), &query, None)?.is_none());
     let mut data: Value = serde_json::from_str(include_str!(
         "../../../../desktop/spec/recorded-splits.json"

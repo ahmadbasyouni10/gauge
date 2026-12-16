@@ -1,4 +1,4 @@
-use super::{Data, Query, Record};
+use super::{Catalog, Data, Query, Record, choices, verified};
 use crate::history::History;
 use anyhow::{Result, bail, ensure};
 use gauge_acquire::PublisherLimited;
@@ -45,6 +45,32 @@ impl Cache {
     pub fn take(&mut self, query: &Query, target: &str) -> Option<Record> {
         let index = self.records.iter().position(|v| v.matches(query, target))?;
         Some(self.records.remove(index))
+    }
+
+    // A head and an explicit pin have separate freshness timestamps, but
+    // they cannot describe different bytes at the same immutable URL.
+    pub fn check_update(&self, db: &History, item: &Record, catalog: &Catalog) -> Result<()> {
+        let Data::Files(new) = &item.data else {
+            return Ok(());
+        };
+        for old in &self.records {
+            if item.pinned != old.pinned
+                && let Data::Files(prior) = &old.data
+                && prior.repo == new.repo
+                && prior.revision == new.revision
+            {
+                item.follows(old, catalog)?;
+            }
+        }
+        for (_, model) in verified(db, catalog)? {
+            if model.repo == new.repo && model.revision == new.revision {
+                ensure!(
+                    new.files.iter().any(|file| choices::same(file, &model)),
+                    "This listing conflicts with a file you verified at the same revision. The saved copy is unchanged."
+                );
+            }
+        }
+        Ok(())
     }
 
     pub fn insert(&mut self, item: Record) {

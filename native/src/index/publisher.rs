@@ -215,7 +215,7 @@ impl Record {
         }
     }
 
-    fn follows(&self, old: &Self) -> Result<()> {
+    fn follows(&self, old: &Self, catalog: &Catalog) -> Result<()> {
         ensure!(
             self.checked_at >= old.checked_at,
             "The last check is in the future. Check this computer’s clock."
@@ -232,9 +232,18 @@ impl Record {
                 "The publisher no longer lists any complete files Gauge recognizes."
             );
             if new.revision == prior.revision {
+                let retained = |proof: &String| {
+                    catalog
+                        .models
+                        .iter()
+                        .any(|m| m.repo == prior.repo && hub::confirmation(m) == *proof)
+                };
                 ensure!(
                     serde_json::to_value(&new.files)? == serde_json::to_value(&prior.files)?
-                        && old.confirmed.iter().all(|v| self.confirmed.contains(v)),
+                        && old
+                            .confirmed
+                            .iter()
+                            .all(|v| !retained(v) || self.confirmed.contains(v)),
                     "The file list changed at the same revision. Check the publisher’s page."
                 );
                 for (old, current) in [
@@ -273,11 +282,11 @@ impl Report {
                 let mut choices = choices::list(v, catalog);
                 // Only show the reviewed pairing. Never let an alias teach
                 // Gauge a new filename convention or an alternative layout.
-                for id in std::mem::take(&mut record.confirmed) {
+                for proof in std::mem::take(&mut record.confirmed) {
                     if let Some(m) = catalog
                         .models
                         .iter()
-                        .find(|m| m.repo == v.repo && m.identity() == id)
+                        .find(|m| m.repo == v.repo && hub::confirmation(m) == proof)
                     {
                         v.files.push(hub::HubFile {
                             quant: m.quant.clone(),
@@ -337,8 +346,9 @@ fn check(
     if matches!(query, Query::Search { .. }) {
         return Ok(Report::build(record, &reviewed.catalog));
     }
+    cache.check_update(db, &record, &reviewed.catalog)?;
     if let Some(previous) = cache.take(query, target) {
-        record.follows(&previous)?;
+        record.follows(&previous, &reviewed.catalog)?;
     }
     cache.insert(record);
     cache.save(db, cancel)?;

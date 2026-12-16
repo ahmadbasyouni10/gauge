@@ -5,6 +5,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::Path,
@@ -359,7 +360,7 @@ impl HubFiles {
 // A publisher can reuse one blob under two precision labels, or give a
 // required second shard an unrelated name. These cannot form *new* choices.
 // Match the original reviewed paths, byte counts and hashes independently.
-fn confirmed(models: &[Variant], repo: &str, blobs: &[Blob]) -> Vec<String> {
+fn confirmed<'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec<&'a Variant> {
     let mut names = HashMap::new();
     for blob in blobs {
         names
@@ -375,8 +376,22 @@ fn confirmed(models: &[Variant], repo: &str, blobs: &[Blob]) -> Vec<String> {
                     |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),
                 )
         })
-        .map(Variant::identity)
         .collect()
+}
+
+// A file can move without changing its digest. A prior observation covers
+// only the ordered publisher paths and lengths seen at that time.
+pub(super) fn confirmation(model: &Variant) -> String {
+    let mut hash = Sha256::new();
+    hash.update((model.quant.len() as u64).to_be_bytes());
+    hash.update(&model.quant);
+    for part in &model.files {
+        hash.update((part.source.len() as u64).to_be_bytes());
+        hash.update(&part.source);
+        hash.update(part.bytes.to_be_bytes());
+        hash.update(&part.sha256);
+    }
+    format!("{:x}", hash.finalize())
 }
 
 #[cfg(test)]
@@ -464,14 +479,18 @@ pub(super) fn observe(
         .enumerate()
         .filter_map(|(index, group)| (!duplicates.contains(&index)).then_some(group))
         .collect();
-    matched.retain(|identity| {
-        !files.iter().any(|f| {
-            f.files
-                .iter()
-                .map(|p| p.sha256.as_str())
-                .eq(identity.split('.'))
+    let matched = matched
+        .into_iter()
+        .filter(|model| {
+            !files.iter().any(|f| {
+                f.files
+                    .iter()
+                    .map(|p| &p.sha256)
+                    .eq(model.files.iter().map(|p| &p.sha256))
+            })
         })
-    });
+        .map(confirmation)
+        .collect();
 
     let result = HubFiles {
         repo: data.id,
