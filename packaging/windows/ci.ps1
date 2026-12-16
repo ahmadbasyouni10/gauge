@@ -21,8 +21,7 @@ $hasWebView = Test-GaugeWebView
 $thin = $hasWebView -and $env:GITHUB_EVENT_NAME -eq 'pull_request'
 $cache = Join-Path $env:RUNNER_TEMP 'gauge-tools'
 $exe = Join-Path $env:GAUGE_BIN 'gauge-desktop.exe'
-$version = (Get-Content -Raw -LiteralPath 'desktop/src-tauri/tauri.conf.json' | ConvertFrom-Json).version
-$package = & "$PSScriptRoot\package.ps1" -DesktopExe $exe -Toolchain MSVC -Version $version `
+$package = & "$PSScriptRoot\package.ps1" -DesktopExe $exe -Toolchain MSVC `
     -OutputDirectory $env:GAUGE_DIST -CacheDirectory $cache -FetchTools -RequireInstalledWebView2:$thin
 
 if (-not $hasWebView) {
