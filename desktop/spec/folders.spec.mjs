@@ -71,6 +71,20 @@ test('a publisher precision can use an existing file without changing result imp
   assert.equal(calls.some(c=>c.name==='start'),false)
 })
 
+test('finding a different model leaves the actual download visible in Setup details',async t=>{
+  const {page,action} = await publisherChoice(t)
+  await page.setViewportSize({width:320,height:500})
+  await action('setup').press('Enter')
+  const status = page.getByRole('dialog').getByRole('status')
+  const picker = await chooseFolder(page,action('models'),status)
+  await picker.release({added:1})
+  await status.filter({hasText:'Found 1'}).waitFor()
+  assert.match(await status.innerText(),/Qwen3\.5 0\.8B · Q4_K_S still needs a download/)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await page.keyboard.press('Escape')
+  assert.match(await action('test').innerText(),/Download/)
+})
+
 test('repair keeps the publisher identity and withdraws a changed quote with the same short ID', async t=>{
   const {page,action,selected} = await publisherChoice(t,'modelCopy')
   const picker = await chooseFolder(page,action('replace-copy'),page.locator('main .folder-status'))

@@ -253,7 +253,9 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
     if (restoreFocus || reviewed) announceOffer(h)
     if (folder && reopen) {
       showDetails(h)
-      sheet.querySelector<HTMLElement>('.folder-status')!.textContent = folder.feedback
+      const {model,modelBytes} = h.setup
+      const outcome = modelBytes ? `${model.title} · ${model.quant} still needs a download.` : 'Home has been updated.'
+      sheet.querySelector<HTMLElement>('.folder-status')!.textContent = folder.feedback + ' ' + outcome
       sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
     }
   } catch (e) {
@@ -450,7 +452,28 @@ async function monitor() {
 }
 
 function homeVisible() {
-  return view === 'home' && !document.hidden && !sheet.open && !root.hasAttribute('aria-busy')
+  if (view !== 'home' || document.hidden || root.hasAttribute('aria-busy')) return false
+  return !sheet.open || (home === detailOffer && !!sheet.querySelector('#setup-reason'))
+}
+
+function withdrawPass(h: Home, message: string) {
+  detailOffer = h
+  sheet.querySelector('#setup-reason')!.textContent = message
+  const button = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
+  if (button) {
+    sheet.querySelector('#xray-note')!.textContent = message
+    button.dataset.action = 'refresh'
+    button.setAttribute('aria-describedby','xray-note')
+    button.textContent = 'Check again'
+  }
+  // Updating Home replaced the original dialog trigger. Keep the reading
+  // position in the sheet and restore that control only on dismissal.
+  sheet.addEventListener('close',()=>{
+    const focus = document.activeElement
+    if (home===h && view==='home' && !sheet.open && (focus===document.body || sheet.contains(focus))) {
+      root.querySelector<HTMLElement>('[data-action="setup"]')?.focus()
+    }
+  }, {once:true})
 }
 
 async function sampleHome(snapshot: Home) {
@@ -468,7 +491,9 @@ async function sampleHome(snapshot: Home) {
     home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
     show('home', recommendation(home), false, true)
     panel = instrumentPanel(snapshot.machine)
-    announce.textContent = root.querySelector('.reason')!.textContent
+    const message = root.querySelector('.reason')!.textContent
+    if (sheet.open) withdrawPass(home,message)
+    else announce.textContent = message
     if (focus) restoreOfferFocus(focus,fallback)
   } else if (!paused && snapshot.setup.loadingRam) {
     // File caching can cross the reserve while the working buffers still fit.
@@ -521,6 +546,7 @@ async function sampleCurrentView() {
 const initial: Status = {stage: 'preflight', fraction: null, output: '', run: null, error: null}
 async function start(job: Job) {
   if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return
+  if (home.setup.blocked || home.machine.busy) return
   if (job === 'xray' && (!sheet.open || detailOffer !== home)) return
   const turn = ++epoch
   active = job
@@ -968,7 +994,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       }
       const found = `Found ${added} matching file set${added === 1 ? '' : 's'}.`
       status.textContent = 'Checking the setup with this folder…'
-      return await refresh('[data-action="setup"]', undefined, {button,feedback:found + ' Home has been updated.'})
+      return await refresh('[data-action="setup"]', undefined, {button,feedback:found})
     }
     const feedback = reportSummary(added,duplicates,skipped)
     status.textContent = feedback

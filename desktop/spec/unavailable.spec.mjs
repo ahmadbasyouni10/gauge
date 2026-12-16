@@ -71,6 +71,46 @@ for (const failure of ['timeout','disconnected']) {
 }
 
 
+test('Setup details withdraws X-ray without closing or stealing focus when a game starts',async t=>{
+  const {page,action,close,capture}=await open(browser,{data:fixture(),manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:390,height:520})
+  await action('setup').press('Enter')
+  const sheet=page.getByRole('dialog')
+  const xray=sheet.locator('[data-action="xray"]')
+  await xray.focus()
+  await xray.evaluate(el=>window.passButton=el)
+  await page.evaluate(()=>Object.assign(window.data.machine,{busy:true,appsKnown:true,apps:['game']}))
+  await page.clock.fastForward(2100)
+  assert.equal(await xray.count(),0)
+  assert(await sheet.isVisible())
+  assert.match(await sheet.locator('#xray-note').innerText(),/game or heavy graphics/)
+  assert(await sheet.getByRole('button',{name:'Check again'}).evaluate(el=>el===window.passButton && el===document.activeElement))
+  await capture('setup-after-game')
+  await page.keyboard.press('Escape')
+  await page.locator('[data-action="setup"]:focus').waitFor()
+  assert.equal(await action('test').count(),0)
+  assert.equal(await action('chat').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
+test('Setup details keeps a missing reading blocked until an explicit check',async t=>{
+  const {page,action,close}=await open(browser,{data:fixture(),manualClock:true})
+  t.after(close)
+  await action('setup').press('Enter')
+  await action('xray').focus()
+  await page.evaluate(()=>window.data.machine.unavailable=true)
+  await page.clock.fastForward(2100)
+  assert.equal(await action('xray').count(),0)
+  await page.evaluate(()=>window.data.machine.unavailable=false)
+  await page.clock.fastForward(2100)
+  assert.equal(await action('xray').count(),0)
+  await page.keyboard.press('Enter')
+  await action('test').waitFor()
+  assert.equal(await page.getByRole('dialog').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
 test('Home distinguishes the first failed check from a paused reading',async t=>{
   const {page,action,poll,capture} = await unavailable(t)
   const stamp = page.locator('#sample')
