@@ -6,7 +6,7 @@ import { icon } from './icons.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
 import { memoryObservation } from './prediction.js'
 import { displayGpu, layerNames, memory, memoryBudget, rateAt } from './split.js'
-import type { Home, Machine } from './types.js'
+import type { Home, Machine, Variant } from './types.js'
 import type { Tuning } from './fluid.js'
 
 function picker(h: Home) {
@@ -18,6 +18,14 @@ function picker(h: Home) {
         ${esc(f.title)} · ${esc(f.quant)} · ${fileSize(f.bytes)}</option>`).join('')}
     </select>
   </label>`
+}
+
+function matchesPreview(h: Home, id: string, model: Variant) {
+  if (model.id !== id) return false
+  if (id === h.setup.model.id) return matchesFile(fileKey(h.setup.model),model)
+  // The picker lists the precision and full size. The first quote supplies the hashes.
+  const file = h.projection.files.find(f=>f.id === id)
+  return file?.quant === model.quant && file.bytes === model.files.reduce((n,f)=>n+f.bytes,0)
 }
 
 function marks(points: Home['projection']['points'], auto: number) {
@@ -153,6 +161,8 @@ export class Inspector {
   private request = 0
   private current: number
   private hasReading = false
+  private warning = ''
+  private paused = ''
 
   constructor(private host: HTMLElement, private h: Home, readonly live: boolean,
               swap: Switch, apply: (n: number | null) => void, tuning?: Tuning, readonly profile = '') {
@@ -172,23 +182,37 @@ export class Inspector {
     const auto = host.querySelector<HTMLButtonElement>('#auto')
     let manual = h.choices.layers != null
     let pendingLive: boolean | undefined
-    const load = async (id: string | null, mode: boolean, focus: string) => {
+    let fileChanged = false
+    const failed = () => {
+      pendingLive = undefined
+      delete this.status.dataset.checking
+      if (select) select.value = h.setup.model.id
+      this.warning = fileChanged ? 'Catalog file changed. Check it again on Home.'
+        : live ? 'Couldn’t check this model. Try again.'
+        : this.hasReading ? 'Couldn’t refresh memory. Showing the last reading.' : 'Couldn’t refresh memory.'
+      this.updateStatus()
+      // An unavailable retry cannot confirm a file we already know changed.
+      if (fileChanged) return
+      if (auto) auto.disabled = false
+      if (this.range) this.range.disabled = false
+      if (!live) this.draw(false)
+    }
+    const load = async (id: string, mode: boolean, focus: string) => {
       const turn = ++this.request
       const origin = document.activeElement
       pendingLive = mode
       this.status.dataset.checking = 'true'
       if (auto) auto.disabled = true
-      this.status.textContent = 'Checking memory…'
+      this.updateStatus()
       if (this.range) this.range.disabled = true
       if (button) button.disabled = true
       try {
         const inputs = {...h.choices, selected:id, layers:id === h.setup.model.id && manual ? this.current : null}
         const next = await (this.profile ? api.simulate(this.profile,inputs) : api.home(inputs))
         if (turn !== this.request) return
-        if (id === h.setup.model.id && !matchesFile(fileKey(h.setup.model),next.setup.model)) {
-          delete this.status.dataset.checking
-          this.status.textContent = 'Catalog file changed. Check it again on Home.'
-          return
+        if (!matchesPreview(h,id,next.setup.model)) {
+          fileChanged = true
+          return failed()
         }
         // A Tab during the check belongs to the reader. Rebuilding the inspector
         // also replaces the header and returns the viewport to the top.
@@ -211,20 +235,14 @@ export class Inspector {
           target?.focus()
         }
       } catch {
-        if (turn !== this.request) return
-        pendingLive = undefined
-        delete this.status.dataset.checking
-        if (auto) auto.disabled = false
-        this.status.textContent = this.hasReading ? 'Couldn’t refresh memory. Showing the last reading.' : 'Couldn’t refresh memory.'
-        if (select) select.value = h.setup.model.id
-        if (this.range) this.range.disabled = false
-        if (!this.live) this.draw(false)
+        if (turn === this.request) failed()
       }
     }
     for (const mode of host.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
       mode.addEventListener('click', () => {
         const next = mode.dataset.mode === 'live'
-        if (next !== (pendingLive ?? live)) void load(select?.value ?? h.setup.model.id, next, `[data-mode="${mode.dataset.mode}"]`)
+        const requested = pendingLive ?? (this.warning ? undefined : live)
+        if (next !== requested) void load(select?.value ?? h.setup.model.id, next, `[data-mode="${mode.dataset.mode}"]`)
       }, options)
     }
     if (live) {
@@ -233,12 +251,12 @@ export class Inspector {
     } else {
       select?.addEventListener('change', () => void load(select.value, false, '#preview-file'), options)
       this.range?.addEventListener('input', () => {
-        if (pendingLive !== undefined) return
+        if (this.range?.disabled) return
         manual = true
         this.draw(true)
       }, options)
       auto?.addEventListener('click', () => {
-        if (!this.range || pendingLive !== undefined) return
+        if (!this.range || this.range.disabled) return
         manual = false
         this.range.value = String(h.projection.auto)
         this.draw(true)
@@ -308,6 +326,12 @@ export class Inspector {
     this.host.querySelector('#speed-method')!.textContent = speed?.basis ?? 'Speed needs a matching test or two nearby tests of this file, engine, settings and desktop load.'
   }
 
+  // A sensor poll can clear an outage, but only a new quote can clear a file error.
+  private updateStatus() {
+    const message = this.status.dataset.checking ? 'Checking memory…' : [this.warning,this.paused].filter(Boolean).join(' ')
+    if (this.status.textContent !== message) this.status.textContent = message
+  }
+
   sample(machine: Machine) {
     if (!this.live) return
     if (machine.unavailable) return this.stale()
@@ -333,14 +357,15 @@ export class Inspector {
       if (source.textContent !== label) source.textContent = label
       this.host.querySelector('#basis')!.innerHTML = stamp(machine.at)
     }
-    if (!this.status.dataset.checking) this.status.textContent = ''
+    this.paused = ''
+    this.updateStatus()
   }
 
   stale() {
     this.signal?.interrupt()
-    const note = this.hasReading ? 'Readings paused. Showing the last sample.'
+    this.paused = this.hasReading ? 'Readings paused. Showing the last sample.'
       : this.host.querySelector('#basis time') ? 'Waiting to retry…' : 'Waiting for the first reading…'
-    if (!this.status.dataset.checking && this.status.textContent !== note) this.status.textContent = note
+    this.updateStatus()
     this.gpu?.meter.pause(true)
     this.ram.meter.pause(true)
   }
