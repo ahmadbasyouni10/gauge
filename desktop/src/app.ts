@@ -649,15 +649,24 @@ async function sampleHome(snapshot: Home) {
   if (changed) {
     // Withdraw the exact offer. A recovered reading cannot authorize a new one.
     const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
+    const readingAction = fallback && inView(document.activeElement)
     const focus = focusAfterOffer(fallback)
     const origin = panel.origin
     home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
     show('home', recommendation(home), false, true)
     panel = instrumentPanel(origin)
-    const message = root.querySelector('.reason')!.textContent
+    const reason = root.querySelector('#offer-reason')!
+    const message = reason.textContent
     if (sheet.open) withdrawOffer(home,message)
     else announce.textContent = message
     if (focus) restoreOfferFocus(focus,fallback)
+    // At high zoom a shorter decision can leave only “Check again” in view.
+    // Reveal its reason as far as the focused action will allow.
+    const retry = root.querySelector('.decision .primary:focus')
+    if (readingAction && retry) {
+      const top = reason.getBoundingClientRect().top
+      if (top < 0) window.scrollBy(0,Math.min(0,Math.max(top-8,retry.getBoundingClientRect().bottom+8-innerHeight)))
+    }
   } else if (!paused && snapshot.setup.loadingRam) {
     // File caching can cross the reserve while the working buffers still fit.
     const note = root.querySelector<HTMLElement>('#offer-load')

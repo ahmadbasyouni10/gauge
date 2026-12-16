@@ -92,6 +92,26 @@ for (const [cause,heading,reason] of [
   })
 }
 
+test('a withdrawn test keeps its reason above the focused retry at high zoom',async t=>{
+  const {page,action,capture,close} = await open(browser,{manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:240,height:270})
+  const test = action('test')
+  for (let i=0;i<12 && !await test.evaluate(el=>el===document.activeElement);i++) {
+    await page.keyboard.press('Tab')
+  }
+  assert(await test.evaluate(el=>el===document.activeElement))
+  await poll(page,{ramAvailable:4*GiB})
+  await poll(page,{diskAvailable:3*1024**2})
+  await blocked(page,'Disk space was low',/61\sMiB short/)
+  const reason = await page.locator('#offer-reason').boundingBox()
+  assert.ok(reason.y>=0)
+  assert.ok(await action('refresh').evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight))
+  await capture('withdrawn-disk-zoom')
+  await poll(page,{diskAvailable:20*GiB,ramAvailable:12*GiB})
+  await retry(page,action('refresh'),'Test this model')
+})
+
 test('Setup details keeps the failed graphics memory check by the focused retry',async t=>{
   const data = fixture()
   const [card,other] = data.machine.gpus
