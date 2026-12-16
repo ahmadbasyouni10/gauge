@@ -68,3 +68,7 @@ On 16 December 2026 at 09:00 UTC I ran the installed Ubuntu package from `321b02
 A fixed hint applies only when the complete answer supports it. A sentence that mentions a shelf is insufficient. The [earlier test](ci.md#a-local-run-without-the-network) is still an earlier test. There is no transcript to regrade. Speed changed between the two runs on a shared host. They cannot tell us what caused that change.
 
 The worker exited, the lock was free and the database contained one measurement. I followed [Check alternatives](miss-quote.png) to a 5.3 GiB quote, then [opened Explore](miss-explore.png), [checked the same file](miss-details.png) and reopened [the original test](miss-saved.png). That left the file, answers and row count unchanged. No transfer began.
+
+### Open the same record on a later build
+
+At 09:07 UTC I opened a copy of that profile with `cdf4e09`. The app ran offline. In [Explore](miss-first.png) the result says **0 of 3 passed** above the writing speed. A [GitHub retry](check-offline.png) correctly failed. I reopened [the same test](miss-held.png) and checked the measurement time, processor, explanations and grade. One trial was still saved, the model was unloaded and the lock was free. No new inference ran.
