@@ -14,7 +14,7 @@ X-ray’s job is to show what changes when a model reads a prompt, then takes on
 
 The [viewer](../../desktop/src/xray.ts) places operations in completion order and scales mark height by the logarithm of one plus the product of the four output dimensions. Each pass uses its own largest output as the scale. Positions are ordinal. No timing is inferred. When the capture reaches its limit the viewer reports how many later operations were omitted and only offers the retained positions.
 
-The drawing is an illustration. It groups wide columns and shows up to eight rows as plates. The last two dimensions control plate depth. The four numbers beneath it are the real dimensions in [GGML order](https://github.com/ggml-org/llama.cpp/blob/88405c1afe4557e6e90e078650d94d61a3a568aa/ggml/include/ggml.h#L1445-L1453). A zero dimension corresponds to an empty output. Products use exact integer arithmetic. A view can share storage with its source, so multiplying element counts by a file’s bits per weight would give a misleading memory estimate.
+The drawing is an illustration. It groups wide columns and shows up to eight rows as plates. The last two dimensions control plate depth. The four numbers beneath it are the real dimensions in [GGML order](https://github.com/ggml-org/llama.cpp/blob/88405c1afe4557e6e90e078650d94d61a3a568aa/ggml/include/ggml.h#L520-L533). A zero dimension corresponds to an empty output. Products use exact integer arithmetic. A view can share storage with its source, so multiplying element counts by a file’s bits per weight would give a misleading memory estimate.
 
 ## What was checked
 

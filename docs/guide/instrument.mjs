@@ -29,13 +29,13 @@ export function instrumentPaths(excerpt) {
       id: 'plan', title: 'Budget memory for every split',
       what: 'For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.',
       snippet: excerpt('native/src/plan.rs', 'let placed = weight_bytes(', 'weights - placed + host + 384'),
-      note: 'Reviewed CUDA files use tensor sizes. When that information is missing the planner divides the file evenly. Both methods leave space for cache and working buffers. A shared-memory computer has one pool.',
+      note: 'For a reviewed file on a dedicated CUDA or Vulkan device, Gauge uses the size of each group of tensors. When that information is missing the planner divides the file evenly. Both methods leave space for cache and working buffers. A shared-memory computer has one pool.',
       why: 'The slider and the launch check call the same planner. A separate formula in the interface could recommend a split the runner would reject.',
       deeper: {
         label: 'Follow one layer and check the estimate',
         sections: [
           {
-            text: 'On the CUDA path, check the entire ordered file identity before using a layout. The output moves first, then the final model block and so on. The host keeps the input tables. A file-backed lookup table can use fewer physical pages than the planner reserves.',
+            text: 'For a dedicated CUDA or Vulkan device, check the fingerprint of every part in order before using its layout. The first step asks for the output on the GPU. Each further step asks for another block, starting from the end. The host keeps the input tables. A file-backed lookup table can use fewer physical pages than the planner reserves.',
             snippet: excerpt('native/src/plan/layout.rs','fn placement_order(', 'pub(super) fn fit(')
           },
           {

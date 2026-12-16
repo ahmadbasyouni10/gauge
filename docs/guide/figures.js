@@ -40,7 +40,7 @@ function splitExample(n) {
     : `The CPU gets ${size(model.bytes)} of weights and 512 MiB of working space.`
   const load = loads.find(row=>row.context===context && row.layers===n)
   const kv = n ? `${num(c.deviceKv/2**20)} MiB on the GPU and ${num(c.hostKv/2**20)} MiB in RAM` : `${num(c.hostKv/2**20)} MiB in RAM`
-  const source = load ? `A separate Ubuntu load on ${date(load.at)} confirmed the reported buffers. Each side is rounded independently.` : 'Try 1, 2, 16 or 33 to compare with a separate loader check.'
+  const source = load ? `A separate Ubuntu load on ${date(load.at)} matched the cache and state sizes the loader reported. An absent row can’t verify a zero. Each side is rounded independently.` : 'Try 1, 2, 16 or 33 to compare with a separate loader check.'
   return metric(rate ? num(rate.speed,2)+' tokens/s' : 'Speed unknown', basis) +
     `<p>${seconds}</p>` +
     `<div class="scale"><span>Memory estimate</span><span>Needed / available</span></div>` +

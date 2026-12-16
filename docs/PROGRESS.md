@@ -276,3 +276,12 @@ Next, record a short demo that a person can repeat and check the learning page w
 - Removed repeated download instructions, the stale forward-pass action after a game opens and a delay that hid a successful import behind a failed recommendation request. The changed files, test names and dated results stay visible in their own views.
 
 Next, run the complete installer and review the updated screens with fresh operators. Keep the first-time Windows hardware and signing limits in [NEEDS-AHMAD](NEEDS-AHMAD.md).
+
+## Find a specific file and check its sources · 16 December 2026 UTC
+
+- The [11:05 UTC read](research/freshness.md#with-no-community-submissions) checked the metadata for 22 model parts and 118 links. A Qwen4 publisher changed its listing while the two reviewed parts still matched. The independent 40-day exercise uses simulated upstream changes and no real community reports.
+- Explore can find a file on disk by its exact name or a part’s digest. I checked local matches, missed searches and new Hugging Face results at 320 px. A new answer no longer lands below a short window. A keyboard user can stay on the same section while a folder is checked.
+- The [first GPU step](research/layout.md#one-slider-step-on-vulkan) on a reviewed 9B file costs 795.72 MiB before the allowances. I checked the one-byte boundary on a simulated Vulkan device, then inspected the requested placement, shared memory and no-sensor views. No physical AMD or Apple claim.
+- Removed overly broad precision matches, duplicate screenshots, the implied measurement when no sensor responded and a stale test action during an open-app comparison.
+
+Next, reproduce what happens when a folder import, a preference change and a live reading finish in different orders. Check every recovery path using just the keyboard.
