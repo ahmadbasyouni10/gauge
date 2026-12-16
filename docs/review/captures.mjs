@@ -15,6 +15,7 @@ export const profiles = new Map(
 // the contents of a directory. A capture belongs to exactly one screen here.
 export const supplemental = {
   home: {
+    'first-check-home': 'Failed initial memory reading',
     'first-precision-fixture': 'First offer with a choice of precision',
     'local-review-fixture': 'An installed alternative to the new download',
     'local-review-small-fixture': 'Installed alternative in a narrow window',
@@ -133,6 +134,7 @@ export const supplemental = {
   },
   'repeat-test': { 'app-capacity': 'Capacity changed before the repeat' },
   'inspect-memory-with-model': {
+    'first-check-preview': 'Inspect without a memory reading',
     'processor-inspect-fixture': 'Graphics readings with no GPU placement available',
     'processor-lost-driver-fixture': 'Keep a manual split visible after losing the driver',
     'processor-lost-device-fixture': 'Review a processor estimate after the card disappears',
@@ -146,6 +148,8 @@ export const supplemental = {
     'reserve-short-320': 'Reserve shortfall at 320 px',
   },
   'inspect-memory-live': {
+    'first-check-live-320': 'Waiting for the first reading in a narrow window',
+    'first-check-live-1220': 'Waiting for the first reading',
     'processor-live-fixture': 'Live graphics sensors during processor use',
   },
   'replay-and-energy': {
