@@ -48,10 +48,7 @@ export class Explorer {
       const row = data.rows.find(row=>row.setup.model.id===selected)
       const level = row ? reviewLevel(data,row) : data.choices.level
       this.choose({...data.choices,selected,level,layers:null},expected)
-    },unbound=>{
-      this.index.release()
-      if (unbound) return this.index.accept('[data-index="find"]') ?? this.data
-    })
+    },automatic=>this.index.beforePublisher(automatic),()=>this.index.accept('[data-index="find"]') ?? this.data)
     document.addEventListener('click',e => this.click(e),{signal})
     document.addEventListener('visibilitychange',this.checkDay,{signal})
     window.addEventListener('pageshow',this.checkDay,{signal})

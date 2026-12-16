@@ -427,6 +427,7 @@ export function manual(excerpt, example) {
       deeper: {label: 'Check the exact rules', sections: [
         {text: 'A reply cut off at the limit fails, even if the beginning looks right.', snippet: excerpt(grade,'if reply.finish == "length"', 3)},
         {text: 'A plain answer can have whitespace around it. The order and slash still have to match.', snippet: excerpt(grade,'let text = reply.text.trim()', 'Task::Instructions => Err(')},
+        {text: 'The dictionary moved to maple. The atlas stayed on oak. A complete one-word answer can identify the wrong shelf. A longer explanation that mentions both cannot. Gauge saves a fixed hint and discards the reply.', snippet: excerpt(grade,'fn shelf_miss(', 'The reply didn’t match the required one-word')},
         {text: 'Typed fields reject extra or duplicate keys and wrong types. The parser also requires an object, excluding arrays.', snippet: excerpt(grade, 'fn object<T:', 'serde_json::from_str(text)')},
         {text: 'The stock tool is only a declaration. The grader checks the name, shape and arguments without executing the call.', snippet: excerpt(grade,'let fields: Stock', '"Requested the right item')}
       ]}

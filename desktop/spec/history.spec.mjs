@@ -155,6 +155,7 @@ test('a benchmark that listed a graphics card but used zero GPU layers is a proc
   await row.press('Enter')
   const text = await page.locator('.sheet-body').innerText()
   assert.doesNotMatch(text,/Measured .*RTX/)
+  assert.match(text,/Measured [^\n]+\n[^\n]*CPU only/)
   assert.match(text,/Detected card\s+NVIDIA GeForce RTX 3060/)
   await capture('history-detected-graphics-fixture')
 })

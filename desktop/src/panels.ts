@@ -109,7 +109,7 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
     </div>
     ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">${current ? 'Recheck fit on Home' : 'Choose this file on Home'} ${icon('next')}</button>
       ${current ? '' : '<p>Gauge will check the fit and download size again before you decide.</p>'}` : ''}
-    <p>Measured <time>${time(r.at)}</time>${source ? ' · '+esc(source) : ''}</p>
+    <p>Measured <time>${time(r.at)}</time>${source ? (r.backend === 'cpu' ? '<br>' : ' · ')+esc(source) : ''}</p>
     <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>
     ${r.verdict ? `<p>${grades[r.verdict.grade]} · ${totals(r)}${r.checkMs == null ? '' : ' in '+duration(r.checkMs)}.</p>` : ''}
     ${checkList(r)}

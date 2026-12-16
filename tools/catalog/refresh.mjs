@@ -46,14 +46,14 @@ export async function refresh(data, {
     const notice = review(previous.state, report, issue?.state === 'open')
     for (const change of notice.changed) log('Review — ' + change)
     if (write) {
-      const commit = await publish(own, previous, issue, activity, notice)
+      const commit = await publish(own, previous, issue, activity, notice, env.GITHUB_SHA)
       log(commit ? 'Updated gauge-activity at ' + commit : 'Activity history unchanged')
     }
     return { report, activity, notice }
   } catch (error) {
     if (write && previous.parent && activity !== previous.activity && error instanceof IssueUnavailable) {
       log(error.message + '. Keeping the previous review state.')
-      const commit = await publishCounts(own, previous, activity)
+      const commit = await publishCounts(own, previous, activity, env.GITHUB_SHA)
       if (commit) log('Updated observations only at ' + commit)
     }
     throw error

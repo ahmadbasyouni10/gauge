@@ -16,7 +16,7 @@ const {repo,revision,source} = sample.data.value
 const query = {kind:'files',repo}
 const gib = 1024**3
 
-async function visit(t,{width=1220,free=2*gib,fail=false,saved=false,report=sample,disk,beforeReview=false}={}) {
+async function visit(t,{width=1220,free=2*gib,fail=false,saved=false,report=sample,disk,at,beforeReview=false}={}) {
   const index = indexFixture()
   if (beforeReview) {
     const {repo,source} = report.data.value
@@ -25,7 +25,7 @@ async function visit(t,{width=1220,free=2*gib,fail=false,saved=false,report=samp
   }
   const {machine} = index
   machine.ramAvailable = free==null ? null : free+index.rows[0].setup.reserveRam
-  machine.at = report.checkedAt-5000
+  machine.at = at ?? report.checkedAt-5000
   if (disk!=null) machine.diskAvailable=disk
   const app = await open(browser,{index})
   t.after(app.close)
@@ -219,6 +219,46 @@ test('The smallest listed download is compared to disk in bytes, even if rounded
   }
   Object.assign(index.machine,{diskAvailable:0,unavailable:true})
   assert.doesNotMatch(show(),/short by|memory in total|more disk space/i)
+})
+
+test('A disk shortage stays visible before and after a memory estimate',async t=>{
+  const {dialog,estimate,check,reads,capture}=await visit(t,{width:320,disk:512*1024**2,free:2*gib})
+  const panel=dialog.locator('.publisher-results')
+  const shortage=panel.getByRole('heading',{name:'Short by 62 MiB on disk'})
+  assert.equal(await shortage.isVisible(),true)
+  assert.match(await panel.innerText(),/smallest listed copy needs 0\.56\sGiB.*0\.50\sGiB is available.*Free up space/)
+  assert.ok(await estimate.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+  assert.deepEqual(await reads(),[{query,refreshId:'1'}])
+  await estimate.press('Enter')
+  await check.waitFor()
+  assert.equal(await check.innerText(),'2 of 4 may fit in memory')
+  assert.equal(await check.evaluate(el=>el===document.activeElement),true)
+  assert.equal(await shortage.isVisible(),true)
+  assert.match(await panel.innerText(),/Computer checked · 16 Dec 2026/)
+  assert.equal(await panel.locator('.publisher-item[open],[data-publish=choose]').count(),0)
+  await capture('publisher-memory-disk')
+})
+
+test('A saved estimate uses the current disk reading, even one byte short',async t=>{
+  const smallest=Math.min(...sample.data.value.files.map(set=>set.files.reduce((n,f)=>n+f.bytes,0)))
+  const at=Date.parse('2027-06-16T12:00:00Z')
+  const {dialog,check,capture}=await visit(t,{width:320,disk:smallest-1,saved:true,at})
+  await dialog.getByText(/Couldn’t reach Hugging Face/).waitFor()
+  assert.equal(await check.innerText(),'2 of 4 may fit in memory')
+  assert.match(await dialog.innerText(),/Short by 1 byte on disk.*match only after rounding/s)
+  assert.match(await dialog.innerText(),/Computer checked · 16 Jun 2027.*Settings checked · 16 Dec 2026/s)
+  assert.equal(await dialog.evaluate(el=>el.scrollWidth>el.clientWidth),false)
+  await capture('publisher-memory-disk-offline-320')
+  const index=indexFixture()
+  index.machine.ramAvailable=index.rows[0].setup.reserveRam+4*gib
+  index.machine.diskAvailable=smallest-1
+  assert.match(results(sample,index,query),/Short by 1 byte on disk.*4 files may fit in memory, one at a time/s)
+  for (const diskAvailable of [smallest,smallest+1,null]) {
+    index.machine.diskAvailable=diskAvailable
+    assert.doesNotMatch(results(sample,index,query),/short by|free up space/i)
+  }
+  Object.assign(index.machine,{diskAvailable:0,unavailable:true})
+  assert.doesNotMatch(results(sample,index,query),/short by|free up space|more disk space|may fit/i)
 })
 
 test('An unconfirmed estimate leaves the original files available',async t=>{

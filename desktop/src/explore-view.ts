@@ -72,7 +72,7 @@ function why(data: Index, f: Filters): string | [string,string] {
   }
 }
 
-function reason(row: Entry, data: Index, filters: Filters, gain: number): [reading:string, note:string, date?:string, scope?:string, writingDate?:string] {
+function reason(row: Entry, data: Index, filters: Filters, gain: number): [reading:string, note:string, date?:string, scope?:string, readingDate?:string] {
   const {setup} = row
   const m = setup.model
   if (filters.view === 'new') {
@@ -85,27 +85,35 @@ function reason(row: Entry, data: Index, filters: Filters, gain: number): [readi
   const answer = trialFor(row,level)
   if (answer?.checkLevel && answer.verdict) {
     const missed = answer.checks.filter(c=>!c.passed).length
+    const attempted = answer.checks.length
     const single = task && isChat(answer.checkLevel) && answer.checks.find(c=>c.name === task)
     const writing = separateWriting(row,answer)
+    const scope = single ? 'One chat question' : isChat(answer.checkLevel) ? tests[answer.checkLevel].title+' chat' : undefined
+    if (missed && !single && answer.verdict.reason==='failed') {
+      const sample = writing ?? answer
+      const speed = (writing && setup.timing === 'tooSlow' ? 'Too slow · ' : '') + rate(sample.decode) + ' tokens/s'
+      return [totals(answer), speed, time(sample.at,true), scope,
+        writing ? time(answer.at,true) : undefined]
+    }
     if (writing || recheckSpeed(row,answer)) {
       // The grade belongs to the original speed. Show the dated answers
       // separately when another test supplies the rate or a retest is due.
       const checks = single ? (single.passed ? 'Chat check passed' : 'Chat check missed') :
         task ? totals(answer) : tests[answer.checkLevel].title + ' · ' +
-          (missed ? `${missed} missed` : `${answer.checks.length} passed`)
+          (missed ? totals(answer) : `${attempted} passed`)
       if (!writing) return ['Recheck speed', checks, time(answer.at,true)]
       return [`${rate(writing.decode)} tokens/s`, checks, time(answer.at,true),
         setup.timing === 'tooSlow' ? 'Too slow' : undefined, time(writing.at,true)]
     }
     const detail = single ? (single.passed ? 'Passed this check' : 'Missed this check') :
       answer.verdict.reason === 'verySlow' ? 'Too slow' : task ? totals(answer) :
-      missed ? `${missed} missed` : grades[answer.verdict.grade]
-    const scope = single ? 'One chat question' : isChat(answer.checkLevel) ? tests[answer.checkLevel].title+' chat' : undefined
+      missed ? totals(answer) : grades[answer.verdict.grade]
     return [`${rate(answer.decode)} tokens/s`, detail, time(answer.at,true), scope]
   }
   const sample = setup.last
   if (sample) {
-    const source = sample.checkLevel ? testTitle(sample.checkLevel) : 'Speed only'
+    const source = sample.checkLevel ? testTitle(sample.checkLevel) :
+      sample.method==='llama-bench' ? 'Speed only · Imported' : 'Speed only'
     return [`${rate(sample.decode)} tokens/s`, source, time(sample.at,true)]
   }
   const download = setup.modelBytes + setup.runtimeBytes
@@ -152,7 +160,7 @@ function budget(row: Entry, data: Index) {
 function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   const s = row.setup
   const m = s.model
-  const [result, note, date, scope, writingDate] = reason(row,data,filters,gain)
+  const [result, note, date, scope, readingDate] = reason(row,data,filters,gain)
   const repairs = filters.job === 'code' && ['personal','top'].includes(filters.view)
   const best = repairs && pairs(data,row)[0]
   if (best && data.coding) {
@@ -168,7 +176,7 @@ function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   return `<button class="catalog-row" data-index="model" data-id="${esc(m.id)}" aria-haspopup="dialog">
     <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}</small></span>
     ${budget(row,data)}
-    <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}${stamp(writingDate)}
+    <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}${stamp(readingDate)}
       <small>${esc(note)}${stamp(date)}</small>
     </span>${icon('next')}</button>`
 }
@@ -315,7 +323,9 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const task = models && (f.view==='personal' || f.view==='top')
   const study = task && f.job==='code' ? data.coding?.report.study : null
   const noRepairs = study && !list(data,{...f,search:''}).length
-  const measured = data.rows.filter(r=>r.setup.last||r.answer||r.focused).length
+  const measured = data.rows.filter(r=>r.setup.last||r.answer||r.focused||r.taskRuns?.length)
+  const imported = measured.filter(r=>r.setup.last?.method==='llama-bench' && !r.answer && !r.focused && !r.taskRuns?.length).length
+  const samples = `${number(measured.length)} measured` + (imported ? ` (${number(imported)} imported)` : ' here')
   const added = data.rows.filter(r=>r.publisherCheckedAt).length
   const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')
   const fits = data.rows.filter(r=>!r.setup.blocked).length
@@ -330,7 +340,9 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       <div role="group" aria-label="Explore by" class="catalog-sections">
         ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
       </div>
-      <button data-index="about" class="index-date link" aria-haspopup="dialog"><span><span data-index-date>${indexDate(data,f)}</span><span data-index-status role="status"></span></span>${icon('next')}</button>
+      <button data-index="about" class="index-date link" aria-haspopup="dialog">
+        <span><span data-index-status role="status"></span><span>Sources &amp; updates</span><span data-index-date>${indexDate(data,f)}</span></span>${icon('next')}
+      </button>
     </div>
     <div class="catalog-body">
       <div class="catalog-head">`
@@ -356,7 +368,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       ${scope ? `<p class="catalog-why">${scope}</p>` : ''}
       ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
-        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${fits} estimated fits · ${measured} measured</span>
+        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${number(fits)} may fit · ${samples}</span>
         ${scope ? budgetNote(data) : ''}
         <label>Conversation length <span class="select-control"><select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
           `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select>${icon('down')}</span></label></div>`:''}

@@ -103,11 +103,8 @@ pub(super) fn answer(task: Task, reply: &Response, context: u32) -> Grade {
     }
     let text = reply.text.trim();
     match task {
-        Task::Chat => check(
-            text == "oak",
-            "Named the right shelf after another book moved.",
-            "The atlas stayed on the oak shelf. The answer should be “oak”.",
-        ),
+        Task::Chat if text == "oak" => Ok("Named the right shelf after another book moved."),
+        Task::Chat => Err(shelf_miss(text)),
         Task::Instructions if text == "tea/water" => {
             Ok("Returned both words in the requested order and format.")
         }
@@ -170,10 +167,44 @@ pub(super) fn answer(task: Task, reply: &Response, context: u32) -> Grade {
     }
 }
 
+// Only complete answers can identify the chosen book or word positions.
+// A mention in a refusal or explanation is not a choice.
+fn shelf_miss(text: &str) -> &'static str {
+    match text.to_ascii_lowercase().as_str() {
+        "" => "No answer came back. The atlas stayed on the oak shelf.",
+        "oak" => "It used a capital letter. The answer had to be lowercase “oak”.",
+        "oak." | "oak!" | "\"oak\"" | "'oak'" | "`oak`" => {
+            "It added punctuation. The answer had to be just “oak”."
+        }
+        "oak shelf" | "the oak shelf" | "the oak shelf." => {
+            "It named the right shelf but added words. Only “oak” was requested."
+        }
+        "maple" | "maple." | "maple shelf" => {
+            "It named the dictionary’s new shelf. The atlas stayed on the oak shelf."
+        }
+        "pine" | "pine." | "pine shelf" => {
+            "It named the dictionary’s old shelf. The atlas stayed on the oak shelf."
+        }
+        _ => "The reply didn’t match the required one-word answer, “oak”.",
+    }
+}
+
 fn word_miss(text: &str) -> &'static str {
     let lower = text.to_ascii_lowercase();
-    let pair = lower.split_once('/').map(|(a, b)| (a.trim(), b.trim()));
+    let pair = lower
+        .split_once(['/', ','])
+        .map(|(a, b)| (a.trim(), b.trim()));
     match pair {
+        None if text.is_empty() => "No answer came back. Expected “tea/water”.",
+        Some(("bread", "water")) if lower.contains(',') => {
+            "It chose the first word instead of the second and used a comma. Expected “tea/water”."
+        }
+        Some(("bread", "water")) => {
+            "It chose the first word instead of the second. Expected “tea/water”."
+        }
+        Some(("rice", "water")) => {
+            "It chose the third word instead of the second. Expected “tea/water”."
+        }
         Some(("tea", "bread")) => {
             "It chose the first word instead of the fourth. Expected “tea/water”."
         }
@@ -181,12 +212,15 @@ fn word_miss(text: &str) -> &'static str {
             "It chose the third word instead of the fourth. Expected “tea/water”."
         }
         Some(("water", "tea")) => "It reversed the two words. Expected “tea/water”.",
+        Some(("tea", "water")) if lower.contains(',') => {
+            "It joined the right words with a comma. Expected “tea/water”."
+        }
         Some(("tea", "water")) if lower == text => "It added spaces. Expected “tea/water”.",
         Some(("tea", "water")) if lower == "tea/water" => {
             "It used capital letters. Expected “tea/water”."
         }
         Some(("tea", "water")) => "It used capital letters and spaces. Expected “tea/water”.",
-        _ => "The second and fourth words should read “tea/water”.",
+        _ => "The reply didn’t match “tea/water”. The second and fourth words needed a slash.",
     }
 }
 

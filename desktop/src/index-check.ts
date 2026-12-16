@@ -9,6 +9,7 @@ interface Request {
   automatic: boolean
   cancelled: boolean
   id?: string
+  done?: Promise<void>
 }
 
 const checking = 'Checking the published index on GitHub…'
@@ -64,7 +65,14 @@ export class IndexCheck {
     this.note = checking
     if (!automatic) this.progress(true)
     this.status('Checking GitHub…')
-    void this.check(data,req)
+    req.done = this.check(data,req)
+  }
+
+  // Wait through reservation as well as the native read. An explicit
+  // lookup takes priority, but two daily checks should both get a turn.
+  beforePublisher(automatic: boolean) {
+    if (!automatic) void this.cancel()
+    return this.current?.done ?? api.pendingRefresh()
   }
 
   private async check(data: Index, req: Request) {

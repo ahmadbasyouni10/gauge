@@ -161,11 +161,46 @@ fn fixed_hints_explain_wrong_answers_without_echoing_them() {
 }
 
 #[test]
+fn shelf_hints_distinguish_the_book_from_the_format_without_storing_a_reply() {
+    let miss = |text: &str| grade::answer(Task::Chat, &reply(text), 4096).unwrap_err();
+    for (text, hint) in [
+        (" maple ", "dictionary’s new shelf"),
+        ("Pine", "dictionary’s old shelf"),
+        ("OAK", "capital letter"),
+        ("oak.", "punctuation"),
+        ("the oak shelf", "added words"),
+        (" \n", "No answer"),
+    ] {
+        let reason = miss(text);
+        assert!(reason.contains(hint) && reason.contains("oak"));
+        assert!(!reason.contains(text));
+    }
+    for text in [
+        "not maple",
+        "pine or oak",
+        "maple\nPRIVATE",
+        "oak. More text",
+    ] {
+        assert_eq!(
+            miss(text),
+            "The reply didn’t match the required one-word answer, “oak”."
+        );
+    }
+}
+
+#[test]
 fn word_hints_use_only_complete_pairs_from_the_list() {
     let miss = |text: &str| grade::answer(Task::Instructions, &reply(text), 4096).unwrap_err();
     for (text, hint) in [
         ("tea/bread", "first word instead of the fourth"),
         ("tea/rice", "third word instead of the fourth"),
+        (
+            "Bread, Water",
+            "first word instead of the second and used a comma",
+        ),
+        ("bread/water", "first word instead of the second."),
+        ("rice/water", "third word instead of the second"),
+        ("Tea,Water", "joined the right words with a comma"),
         (" Water / Tea ", "reversed"),
         ("TEA/water", "capital letters"),
         ("tea / water", "added spaces"),
@@ -177,12 +212,14 @@ fn word_hints_use_only_complete_pairs_from_the_list() {
     }
     for text in [
         "tea/rice/PRIVATE",
+        "bread,water,tea",
+        "bread/water,PRIVATE",
         "tea/water\nPRIVATE",
         "PRIVATE water/tea",
     ] {
         assert_eq!(
             miss(text),
-            "The second and fourth words should read “tea/water”."
+            "The reply didn’t match “tea/water”. The second and fourth words needed a slash."
         );
     }
 }

@@ -76,6 +76,7 @@ async function visit(t,index = indexFixture(),options = {}) {
 test('first visit stays offline, keeps speed history and distinguishes missing evidence from no fit',async t=>{
   const {page,button,calls,capture} = await visit(t)
   const models = page.locator('.catalog-row')
+  assert.match(await button('about').innerText(),/^Sources & updates\s+(Older index|Index|Future index) · /)
   assert.equal(await models.count(),catalog.models.length)
   assert.equal(await models.first().getAttribute('data-id'),'q35-9')
   assert.match(await page.locator('.catalog-summary').innerText(),/1 measured/)
@@ -158,7 +159,8 @@ test('a Deep failure leads to the quoted Deep retest, through a new Home quote o
   assert.match(await page.locator('.catalog-empty').innerText(),/fit, pass your Quick chat test and clear any earlier failures/)
   await capture('explore-personal-failed-fixture')
   await button('all').click()
-  assert.match(await button('model','q35-9').innerText(),/1 missed/)
+  assert.match(await page.locator('.catalog-summary').innerText(),/1 measured here/)
+  assert.match(await button('model','q35-9').innerText(),/Deep chat · 5 of 6 passed\s+21 tokens\/s/)
   await button('model','q35-9').click()
   const text = await dialog.innerText()
   assert(text.includes('Find two records') && text.indexOf('Find two records')<text.indexOf('Review a Deep retest'))
@@ -229,7 +231,7 @@ test('a new missed question leaves both lists and stays visible beside the older
   assert.match(await dialog.innerText(),/Extract JSON failed\.[\s\S]*Find two records[\s\S]*Review test on Home\s+JSON extraction · 3 questions/)
   await page.keyboard.press('Escape')
   await page.getByLabel('Task').selectOption('chat')
-  assert.match(await row.innerText(),/80 tokens\/s\s+1 missed · 5 Aug 2025/)
+  assert.match(await row.innerText(),/Deep chat · 5 of 6 passed\s+80 tokens\/s · 5 Aug 2025/)
   await row.press('Enter')
   const text = await dialog.innerText()
   assert.match(text,/Extract JSON failed\.\s+Quick · 22 Aug 2025 · 13:30 · 59 tokens\/s\s+The reply was not valid JSON\./)
@@ -433,7 +435,7 @@ test('three JSON answers outweigh one chat answer without changing chat or mixin
   await page.setViewportSize({width:1220,height:820})
   await page.keyboard.press('Escape')
   await button('view','all').click()
-  assert.match(await page.locator('.catalog-row[data-id="q35-9-q5_k_m"]').innerText(),/60 tokens\/s\s+2 of 3 passed/)
+  assert.match(await page.locator('.catalog-row[data-id="q35-9-q5_k_m"]').innerText(),/2 of 3 passed\s+60 tokens\/s/)
   await button('model','q35-4').click()
   assert.doesNotMatch(await dialog.innerText(),/chat on this computer/i)
   await page.keyboard.press('Escape')
@@ -441,6 +443,27 @@ test('three JSON answers outweigh one chat answer without changing chat or mixin
   await button('view','personal').click()
   assert.deepEqual((await ids()).sort(),chatRows)
   assert.deepEqual(await calls('start'),[])
+})
+
+test('a fast retest keeps the earlier missed answer first and dates the samples separately',async t=>{
+  const data = indexFixture()
+  quickAfterDeep(data,'q35-9',true,83)
+  entry(data,'q35-9').setup.timing = 'responsive'
+  const {button,page} = await visit(t,data)
+  const row = button('model','q35-9')
+  assert.match(await row.innerText(),/Deep chat · 5 of 6 passed · 5 Aug 2025\s+83 tokens\/s · 22 Aug 2025/)
+  await page.setViewportSize({width:320,height:640})
+  assert.deepEqual(await row.locator('.file-measure').allInnerTexts(),['5 Aug 2025','22 Aug 2025'])
+  assert(await row.evaluate(el=>el.scrollWidth<=el.clientWidth))
+})
+
+test('a missed answer and a slower sample keep both warnings',async t=>{
+  const data = indexFixture()
+  quickAfterDeep(data,'q35-9',true,2.5)
+  entry(data,'q35-9').setup.timing = 'tooSlow'
+  const {button} = await visit(t,data)
+  assert.match(await button('model','q35-9').innerText(),
+    /Deep chat · 5 of 6 passed · 5 Aug 2025\s+Too slow · 2\.5 tokens\/s · 22 Aug 2025/)
 })
 
 test('Explore ranks a separate writing sample and keeps the original answers and dates',async t=>{
@@ -516,6 +539,7 @@ test('an early stop offers the missing task directly and returns to the selected
   deep.checks[0].passed = deep.checks[1].passed = false
   deep.verdict.passed = 1
   const {page,button,dialog,action,capture,calls} = await visit(t,data)
+  assert.match(await button('model','q35-9').innerText(),/Deep chat · 1 passed, 2 failed, 3 skipped\s+21 tokens\/s/)
   const task = page.getByLabel('Task')
   await button('view','personal').press('Enter')
   await task.selectOption('recall')

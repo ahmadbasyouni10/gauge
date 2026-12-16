@@ -258,3 +258,11 @@ Next, constrain a live installation check to the exact small CPU model, runtime 
 - Removed the forced first choice and the Chat button shortcut in the installation test. A missed answer, stale session, hidden speed or swapped file can’t pass unnoticed. The [learning page](../Inside-Will-It-Cook.html#test/2) follows the request. The new hosted Windows path checks a restricted role at setup as well as launch. A clean consumer PC remains a separate check.
 
 Next, follow two upstream requests that finish out of order. Keep the order of the visible list stable while letting a newly opened publisher page use the current decision.
+
+## Show which answer and which update mattered · 16 December 2026 UTC
+
+- An explicit lookup can interrupt a daily check. If GitHub already saved a new review, the next Hugging Face listing sees it. Two automatic checks take turns. An offline regression caught a retry of an old collector closing a current warning. The fix preserved it through [35 simulated days](research/freshness.md#handling-a-review).
+- In a browser test with 512 MiB of free disk, even the smallest public file needed another 62 MiB. That warning used to disappear when two files fit the RAM budget. It now appears with the hardware date, before and after the estimate. A one-byte shortage stayed visible six simulated months later.
+- The [09:00 UTC test](research/checks.md#one-fast-answer-and-three-mistakes) failed all three questions. I checked the explanations, followed the next file and opened [the same trial on a later build](research/checks.md#open-the-same-record-on-a-later-build). The review removed repeated automatic requests, an unlabeled date control, generic hints for two identifiable errors and the speed-first reading on a failed trial.
+
+Next, record a short demo that a person can repeat and check the learning page with a first-time reader.

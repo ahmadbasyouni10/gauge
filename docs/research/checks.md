@@ -52,3 +52,23 @@ Box numbers start at 1000. Each seal is the first three bytes of SHA-256 of the 
 The questions are public and can be memorized. A pass applies to these prompts, this file, runtime, template and settings. It says little about open conversation, coding or full context capacity. Gauge saves names, outcomes and fixed explanations. Prompts, model replies, reasoning and tool calls stay out of history. Cancellation, a broken stream, a rejected request or inconsistent token counts leave no partial grade.
 
 The [original chat tests](../../native/src/checks/tests.rs) passed with fixture responses on Linux under WSL on 15 December 2026 UTC. Run `cargo test --locked -p gauge-local --lib checks::` from `native/` to exercise the grader, including the [focused cases](../../native/src/checks/tests/jobs.rs). These offline tests supply no model measurements.
+
+## One fast answer and three mistakes
+
+On 16 December 2026 at 09:00 UTC I ran the installed Ubuntu package from `321b024` under WSL2 with no network or GPU. I opened the app in a new profile with a verified processor engine and one file on disk, chose **Test this model** and left everything on Auto. The setup was Qwen2.5 0.5B Q4_K_M with `b13171-linux-cpu`, 4,096 tokens of context and eight threads. The 397,808,192-byte file’s SHA-256 was `6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653`.
+
+[The result](miss-result.png) showed 116 ms to the first token and 102.7 tokens/s over the 128-token writing sample. The three checks took 702 ms. The full trial took 2.586 seconds. It earned **Cooked**. All three answers missed the requirement.
+
+| Check | What the grader could establish |
+| --- | --- |
+| Shelf | It chose the dictionary’s new shelf. The question was about the atlas. |
+| Instructions | It chose the first word in place of the second and joined the pair with a comma. |
+| JSON | It got the values right and wrapped the object in a code block. A JSON reader would reject it. |
+
+A fixed hint applies only when the complete answer supports it. A sentence that mentions a shelf is insufficient. The [earlier test](ci.md#a-local-run-without-the-network) is still an earlier test. There is no transcript to regrade. Speed changed between the two runs on a shared host. They cannot tell us what caused that change.
+
+The worker exited, the lock was free and the database contained one measurement. I followed [Check alternatives](miss-quote.png) to a 5.3 GiB quote, then [opened Explore](miss-explore.png), [checked the same file](miss-details.png) and reopened [the original test](miss-saved.png). That left the file, answers and row count unchanged. No transfer began.
+
+### Open the same record on a later build
+
+At 09:07 UTC I opened a copy of that profile with `cdf4e09`. The app ran offline. In [Explore](miss-first.png) the result says **0 of 3 passed** above the writing speed. A [GitHub retry](check-offline.png) correctly failed. I reopened [the same test](miss-held.png) and checked the measurement time, processor, explanations and grade. One trial was still saved, the model was unloaded and the lock was free. No new inference ran.

@@ -4,7 +4,7 @@ The [catalog workflow](../../.github/workflows/providers.yml) is scheduled every
 
 ## If nobody else runs Gauge
 
-The [desktop finder](publishers.md) can ask Hugging Face about public models and GitHub about one tool release without waiting for a user submission, a new build or this workflow. Search runs on request. [New listings and Trending](listings.md) each offer a daily check when that list opens. On a fresh install, choose **Explore → the index date → Check for updates** to read the latest reviewed list on GitHub. The checkbox there runs the same check on opening Explore. All three switches start off. All catalog dates belong to the source observation. A successful check of an unchanged file cannot make an old week current.
+The [desktop finder](publishers.md) can ask Hugging Face about public models and GitHub about one tool release without waiting for a user submission, a new build or this workflow. Search runs on request. [New listings and Trending](listings.md) each offer a daily check when that list opens. On a fresh install, choose **Explore → Sources & updates → Check for updates** to read the latest reviewed list on GitHub. The checkbox there runs the same check on opening Explore. All three switches start off. All catalog dates belong to the source observation. A successful check of an unchanged file cannot make an old week current.
 
 A published review must preserve the [download mapping](../../native/src/catalog.rs). The reader checks that the publisher paths identify the complete, ordered set. A separately named auxiliary part is accepted only when its repository, filenames, sizes, order and hashes match a set shipped with Gauge. Saved bindings keep a renamed loader or a new file ID from repurposing those bytes in another position. Retiring a file does not release its ID for reuse.
 
@@ -47,6 +47,8 @@ Each new GGUF candidate links to the exact repository revision whose files passe
 Use comments for notes. The workflow owns the issue body and skips identical updates. Close the issue to acknowledge the current changes. A new change or persistent failure reopens the same issue. A temporary outage that clears with no pending changes closes automatically. Recovery keeps the last good comparison for each failed source. If the issue is ambiguous or a publication fails, inspect the run log before retrying.
 
 On an established branch, a confirmed issue-service outage or permission refusal can still leave the activity data usable. After rechecking the branch head, the workflow can save that day’s counts beside the exact previous `state.json` blob. It still reports the failure. The next check compares against the unacknowledged state. There is no fallback on first publication, ambiguous identity, a rate limit, a request to wait or a competing edit. These failure cases use the [offline GitHub fixtures](../../test/signals.test.mjs).
+
+A retry of an older run still has its original commit. Immediately before publishing a normal review or saving counts alone, [check both branch heads](../../tools/catalog/publish.mjs). If the source commit differs from main or the activity parent has changed, leave the issue and history alone. Start a new run on current main. A change between that check and a write is still possible. This guard applies to runs whose checkout includes it. In the offline regression an older retry had removed a new watch and closed its warning. With the guard it made no writes. The warning survived another 35 simulated days.
 
 ## Boundaries
 

@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cgTUoQLg3eCGZ22/7aX2TL/ZJUKeZVpGLMHh1oJi5vE='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-a3r7mbQCoT2sqam/gHLWkmMIDhcAbUr+n//Zr9lEyis='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -815,7 +815,7 @@ const book = {
             "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 85,
+              "line": 82,
               "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
@@ -1497,7 +1497,7 @@ const book = {
       "why": "A small rule can identify a specific miss. Asking a second model to judge would add another source of uncertainty.",
       "snippet": {
         "file": "native/src/checks/grade.rs",
-        "line": 115,
+        "line": 112,
         "code": "        Task::Extract => {\n            let packing_note = |fields: Folders| {\n                check(\n                    fields.color == \"green\" && fields.count == 17 && !fields.labeled,\n                    \"All three fields matched the packing note.\",\n                    \"The note lists 17 green folders with no labels.\",\n                )\n            };\n            grade_json(&reply.text, packing_note)"
       },
       "note": "This synthetic test passes the shelf question and misses instructions and JSON. It provides outcomes only.",
@@ -1517,7 +1517,15 @@ const book = {
             "snippet": {
               "file": "native/src/checks/grade.rs",
               "line": 104,
-              "code": "    let text = reply.text.trim();\n    match task {\n        Task::Chat => check(\n            text == \"oak\",\n            \"Named the right shelf after another book moved.\",\n            \"The atlas stayed on the oak shelf. The answer should be “oak”.\",\n        ),\n        Task::Instructions if text == \"tea/water\" => {\n            Ok(\"Returned both words in the requested order and format.\")\n        }\n        Task::Instructions => Err(word_miss(text)),"
+              "code": "    let text = reply.text.trim();\n    match task {\n        Task::Chat if text == \"oak\" => Ok(\"Named the right shelf after another book moved.\"),\n        Task::Chat => Err(shelf_miss(text)),\n        Task::Instructions if text == \"tea/water\" => {\n            Ok(\"Returned both words in the requested order and format.\")\n        }\n        Task::Instructions => Err(word_miss(text)),"
+            }
+          },
+          {
+            "text": "The dictionary moved to maple. The atlas stayed on oak. A complete one-word answer can identify the wrong shelf. A longer explanation that mentions both cannot. Gauge saves a fixed hint and discards the reply.",
+            "snippet": {
+              "file": "native/src/checks/grade.rs",
+              "line": 172,
+              "code": "fn shelf_miss(text: &str) -> &'static str {\n    match text.to_ascii_lowercase().as_str() {\n        \"\" => \"No answer came back. The atlas stayed on the oak shelf.\",\n        \"oak\" => \"It used a capital letter. The answer had to be lowercase “oak”.\",\n        \"oak.\" | \"oak!\" | \"\\\"oak\\\"\" | \"'oak'\" | \"`oak`\" => {\n            \"It added punctuation. The answer had to be just “oak”.\"\n        }\n        \"oak shelf\" | \"the oak shelf\" | \"the oak shelf.\" => {\n            \"It named the right shelf but added words. Only “oak” was requested.\"\n        }\n        \"maple\" | \"maple.\" | \"maple shelf\" => {\n            \"It named the dictionary’s new shelf. The atlas stayed on the oak shelf.\"\n        }\n        \"pine\" | \"pine.\" | \"pine shelf\" => {\n            \"It named the dictionary’s old shelf. The atlas stayed on the oak shelf.\"\n        }\n        _ => \"The reply didn’t match the required one-word answer, “oak”.\","
             }
           },
           {
@@ -1532,7 +1540,7 @@ const book = {
             "text": "The stock tool is only a declaration. The grader checks the name, shape and arguments without executing the call.",
             "snippet": {
               "file": "native/src/checks/grade.rs",
-              "line": 297,
+              "line": 331,
               "code": "    let fields: Stock = object(raw).map_err(|_| invalid)?;\n    check(\n        fields.item == \"pencils\" && fields.shelf == 27,\n        \"Requested the right item and shelf. Nothing was executed.\","
             }
           }
@@ -1736,7 +1744,7 @@ const book = {
             "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 85,
+              "line": 82,
               "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
@@ -2391,7 +2399,7 @@ const book = {
         "line": 159,
         "code": "    choices.layers = None;\n    choices.selected = None;\n    choices.repair_engine = false;\n    choices.validate_context()?;\n    crate::library::recover(root, None);\n    let db = History::open(root)?;\n    let source = match refresh {\n        Some(cancel) => index::refresh(root, cancel)?,\n        None => index::current(&db)?,\n    };\n    let mut catalog = source.reviewed.catalog.clone();\n    let mut additions = index::publisher::for_comparison(&db, &mut catalog)?;\n    let library = Library::scan(root, &db.links()?, &catalog);\n    let machine = gauge_sensors::preflight(root);"
       },
-      "note": "The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under the index date.",
+      "note": "The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under Sources & updates.",
       "why": "One reading keeps the comparison still. Measuring a file requires permission later, on Home.",
       "deeper": {
         "label": "Where new releases come from",
@@ -2400,8 +2408,8 @@ const book = {
             "text": "The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.",
             "snippet": {
               "file": "desktop/src/publisher.ts",
-              "line": 304,
-              "code": "    if (optedIn && !this.input && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {\n      await this.fetch(page)\n    }"
+              "line": 314,
+              "code": "    if (optedIn && !this.input && current() && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {\n      await this.fetch(page)\n    }"
             }
           },
           {
@@ -2470,6 +2478,14 @@ const book = {
             }
           },
           {
+            "text": "On 16 December the 0.5B processor run wrote at 102.7 tokens/s. It missed all three questions. Explore puts 0 of 3 passed first. When a separate trial supplies the writing speed, look for a date on each line.",
+            "snippet": {
+              "file": "desktop/src/explore-view.ts",
+              "line": 92,
+              "code": "    if (missed && !single && answer.verdict.reason==='failed') {\n      const sample = writing ?? answer\n      const speed = (writing && setup.timing === 'tooSlow' ? 'Too slow · ' : '') + rate(sample.decode) + ' tokens/s'\n      return [totals(answer), speed, time(sample.at,true), scope,\n        writing ? time(answer.at,true) : undefined]\n    }"
+            }
+          },
+          {
             "text": "For that earlier clue the desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
@@ -2495,7 +2511,7 @@ const book = {
     {
       "id": "files",
       "title": "Ask GitHub for one revision",
-      "what": "Under the index date, Check for updates reads GitHub. A commit identifier pins the three core files and the optional Rigs file during the check.",
+      "what": "Under Sources & updates, Check for updates reads GitHub. A commit identifier pins the three core files and the optional Rigs file during the check.",
       "snippet": {
         "file": "native/src/index/refresh.rs",
         "line": 173,
@@ -2515,18 +2531,26 @@ const book = {
             }
           },
           {
+            "text": "Two updates can be due together. The daily publisher check waits for GitHub before reserving its turn. You can still type. A search you start yourself takes priority and uses any review already saved.",
+            "snippet": {
+              "file": "desktop/src/publisher.ts",
+              "line": 312,
+              "code": "    const pending = optedIn && this.waitForIndex(true)\n    if (pending) await pending\n    if (optedIn && !this.input && current() && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {\n      await this.fetch(page)\n    }"
+            }
+          },
+          {
             "text": "Suppose the publisher moves a model up one row while you are reaching for a different one. The existing rows keep their original order until you choose Show updates. The new list is already here. Applying it costs no extra request.",
             "snippet": {
               "file": "desktop/src/publisher.ts",
-              "line": 240,
-              "code": "  private compareList(page: Page, report: Publication) {\n    const old = page.report?.data\n    const next = report.data\n    if (old?.kind!=='projects' || !old.value.length || next.kind!=='projects') return false\n    const same = old.value.length===next.value.length && old.value.every((item,i)=>{\n      const row = next.value[i]!\n      return item.repo===row.repo && item.revision===row.revision &&\n        item.updated===row.updated && item.created===row.created\n    })\n    page.updates = same ? undefined : report\n    if (same) {\n      page.report = report"
+              "line": 237,
+              "code": "  private compareList(page: Page, report: Publication) {\n    const old = page.report?.data\n    const next = report.data\n    if (old?.kind!=='projects' || !old.value.length || next.kind!=='projects') return false\n    const previous = page.listIndex\n    const same = old.value.length===next.value.length && old.value.every((item,i)=>{\n      const row = next.value[i]!\n      return item.repo===row.repo && item.revision===row.revision &&\n        item.updated===row.updated && item.created===row.created &&\n        (!previous || previous===page.data || reviewLabel(item,previous)===reviewLabel(row,page.data))\n    })\n    page.updates = same ? undefined : report"
             }
           },
           {
             "text": "The new rows wait until you change views or close the index details. Find on Hugging Face can use the new review immediately. This keeps the row under a mouse pointer still. A file sent to Home must still match its fingerprint.",
             "snippet": {
               "file": "desktop/src/index-check.ts",
-              "line": 120,
+              "line": 128,
               "code": "  open(data: Index) {\n    indexSheet(this.ready ?? data)\n    this.progress(!!this.current,true)\n  }\n\n  dismiss() {\n    if (!this.sheet.querySelector('.refresh-note')) return\n    this.release()\n    this.accept()\n  }\n\n  accept(focus = '[data-index=\"about\"]') {\n    const next = this.take()\n    if (next) this.apply(next,focus)"
             }
           },
@@ -2534,7 +2558,7 @@ const book = {
             "text": "A new review can arrive years after the original release. On 16 December we added Qwen’s 0.6B and 1.7B Q8_0 files for Qwen3, released in April 2025. A successful check compares the precision and ordered file fingerprints. A rename or a personal download cannot inflate that count.",
             "snippet": {
               "file": "desktop/src/index-check.ts",
-              "line": 16,
+              "line": 17,
               "code": "export function additions(previous: Index, next: Index) {\n  const reviewed = (row: Entry) => row.publisherCheckedAt==null\n  const key = (row: Entry) => {\n    const {identity,quant} = fileKey(row.setup.model)\n    return quant+':'+identity\n  }\n  const prior = new Set(previous.rows.filter(reviewed).map(key))\n  return next.rows.filter(r=>reviewed(r) && !prior.has(key(r))).map(r=>r.setup.model)"
             }
           },
@@ -2612,7 +2636,7 @@ const book = {
       "what": "Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.",
       "snippet": {
         "file": "desktop/src/publisher.ts",
-        "line": 362,
+        "line": 376,
         "code": "      const report = await api.discover(page.query,id,memory)\n      if (!active()) return\n      if (!report) throw new Error('No publisher response.')\n      if (memory) {\n        const result = memoryRequest(page.query,report)\n        if (!report.memory || result?.checkedAt!==memory.checkedAt || result.revision!==memory.revision || result.source!==memory.source) {\n          throw 'The file listing changed. Check the latest files again.'\n        }\n      }"
       },
       "note": "This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. If a listing offers Estimate memory, checking the original model takes up to 128 KiB more. None of these steps installs anything.",
@@ -2694,6 +2718,14 @@ const book = {
             }
           },
           {
+            "text": "Disk is where you save a file. RAM is where the processor works with it. Give a test computer 512 MiB of disk and 2 GiB of available RAM. The smallest download in our example is 601,054,816 bytes. Two files may fit in memory, but even the smallest needs another 62 MiB on disk.",
+            "snippet": {
+              "file": "desktop/src/publisher-view.ts",
+              "line": 276,
+              "code": "function listingLimit(ordered:FileRow[], {machine}:Index, hasMemoryCheck:boolean) {\n  const {at,diskAvailable,ramTotal,unified,unavailable} = machine\n  if (unavailable || !ordered.length) return\n  const required = bytes(ordered[0]!.file)\n  const size = ordered.length===1 ? 'A new copy' : 'The smallest listed copy'\n  const amount = (n:number)=>`\u003cspan class=\"file-measure\">${fileSize(n)}\u003c/span>`\n  const date = `\u003cp class=\"publisher-date\">Computer checked · ${publisherTime(at)}\u003c/p>`\n  if (diskAvailable!=null && diskAvailable>=0 && diskAvailable\u003crequired) {\n    const rounded = fileSize(required)===fileSize(diskAvailable) ? ' The sizes match only after rounding.' : ''\n    return `\u003ch3>Short by ${difference(required-diskAvailable)} on disk\u003c/h3>"
+            }
+          },
+          {
             "text": "Try unsloth/Qwen3-0.6B-GGUF. Its original model shares a table between reading and predicting tokens. The two published parameter counts differ by exactly 151,936 token slots × 1,024 values each. Gauge checks the full model and the size of that shared table. One extra parameter would rule out this estimate.",
             "snippet": {
               "file": "native/src/index/publisher/shape.rs",
@@ -2721,7 +2753,7 @@ const book = {
             "text": "At 4,096 tokens the 1.5B Qwen2.5 conversation cache takes 112 MiB. Add 512 MiB for engine workspace and the 986,048,768-byte Q4_K_M file. The result is about 1.53 GiB, plus room for other apps. This estimates processor memory. It can’t prove the actual file layout, speed or quality.",
             "snippet": {
               "file": "desktop/src/publisher-view.ts",
-              "line": 215,
+              "line": 219,
               "code": "  const positions = Math.ceil(context/256)*256\n  const cache = positions*m.cacheBytesPerToken\n  const reserve = data.rows[0]?.setup.reserveRam\n  const {ramTotal,ramAvailable,unavailable,at,unified} = data.machine\n  const budget = !unavailable && ramAvailable != null && ramAvailable>=0 && ramTotal>0 && ramAvailable\u003c=ramTotal &&\n    reserve!=null && reserve>0 && data.rows.every(r=>r.setup.reserveRam===reserve) ? Math.max(0,ramAvailable-reserve) : null\n  const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes\n  const fit = budget==null ? null : listing.files.filter(f=>required(f)\u003c=budget).length\n  const heading = fit==null ? 'Estimated memory use' :\n    single ? (fit ? 'This file may fit in memory' : 'This file exceeds the memory budget') :"
             }
           },
@@ -2729,7 +2761,7 @@ const book = {
             "text": "On 16 December 2026 two Qwen3.5 9B Q8_0 files both showed 8.9 GiB. Their sizes differed by 832 bytes and their hashes differed too. Gauge can point to another publisher’s reviewed copy. A test stays with the exact file.",
             "snippet": {
               "file": "desktop/src/publisher-view.ts",
-              "line": 117,
+              "line": 121,
               "code": "  const alternatives = data.rows.filter(({publisherCheckedAt,setup:{model}})=>\n    !publisherCheckedAt && model.repo!==listing.repo && model.source===listing.source &&\n    model.architecture===listing.architecture && model.license===listing.license && model.quant===item.quant)\n  if (alternatives.length!==1) return short\n  const {model} = alternatives[0]!.setup\n  const same = item.files.length===model.files.length && item.files.every((p,i)=>\n    p.sha256===model.files[i]!.sha256 && p.bytes===model.files[i]!.bytes)\n  const publisher = esc(model.repo.split('/')[0])\n  return `${short}\u003cp>${publisher} lists the same original model and precision. ${same\n    ? 'The file fingerprints match.' : 'The files differ. Test results apply only to the copy tested.'}\u003c/p>"
             }
           },

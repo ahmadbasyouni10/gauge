@@ -72,6 +72,11 @@ export function queryLabel(text: string, feed:Feed, refresh=false) {
   return queryFor(text)?.kind === 'files' ? 'Check files' : 'Search Hugging Face'
 }
 
+export function reviewLabel({repo,revision}: Project, data: Index) {
+  const known = data.rows.filter(r=>!r.publisherCheckedAt && r.setup.model.repo===repo)
+  return known.some(r=>r.setup.model.revision===revision) ? ' ·&nbsp;In&nbsp;Gauge' : known.length ? ' · Reviewed version available' : ''
+}
+
 function list(projects: Project[], query: Lookup, data: Index) {
   const recent = query.kind==='recent'
   const title = query.kind === 'search' ? `Results for “${esc(query.text)}”` :
@@ -81,15 +86,14 @@ function list(projects: Project[], query: Lookup, data: Index) {
       `No public text models in ${recent?'these new listings':'this trending list'}. Try a model name or publisher/repository.`
     return `<h3>${title}</h3><p>${hint}</p>`
   }
-  const reviewed = data.rows.filter(r=>!r.publisherCheckedAt).map(r=>r.setup.model)
   const dates = recent ? 'Dates show when each listing was created. The original model can be older.'
     : 'Choose one to check files. Dates show when the publisher last updated the repository.'
   return `<h3>${title}</h3>
     <p>${number(projects.length)} public ${projects.length===1?'result':'results'} · ${dates}</p>
-    <div class="options publisher-list">${projects.map(({repo,revision,updated,created},index)=>{
+    <div class="options publisher-list">${projects.map((project,index)=>{
+      const {repo,updated,created} = project
       const [publisher,name] = repo.split('/')
-      const known = reviewed.filter(m=>m.repo===repo)
-      const label = known.some(m=>m.revision===revision) ? ' ·&nbsp;In&nbsp;Gauge' : known.length ? ' · Reviewed version available' : ''
+      const label = reviewLabel(project,data)
       const stamp = recent ? created : updated
       return `<button data-publish="project" data-row="${index}">
         <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${stamp ? `<time class="file-measure">${publisherTime(stamp,!recent)}</time>` : 'Date missing'}${label}</small></span>
@@ -207,7 +211,7 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   const m = report.memory
   const single = listing.files.length===1
   const scope = single ? 'Gauge can’t test this file yet.' : 'Gauge can’t test these files yet.'
-  if (!m) return {body:`<p>${scope} Check the original model’s settings to estimate memory use.</p>
+  if (!m) return {body:`<p>${scope} Check the original settings to estimate memory.</p>
     <p class="publisher-date">${source} · Up to 128 KiB on Hugging Face</p>
     <button class="primary" data-publish="estimate">Estimate memory</button>`}
   const {parameters,contextLimit} = listing.dimensions
@@ -223,7 +227,7 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   const heading = fit==null ? 'Estimated memory use' :
     single ? (fit ? 'This file may fit in memory' : 'This file exceeds the memory budget') :
     fit===0 ? 'No files fit this memory budget' :
-    fit===listing.files.length ? `${fit} files may fit, one at a time` : `${fit} of ${listing.files.length} may fit in memory`
+    fit===listing.files.length ? `${fit} files may fit in memory, one at a time` : `${fit} of ${listing.files.length} may fit in memory`
   const pool = unified ? 'shared' : 'system'
   const room = budget==null ? 'Available memory is unknown, so Gauge can’t check fit.' :
     `${memorySize(budget)} of ${pool} memory left after allowing for other apps.`
@@ -269,7 +273,7 @@ function difference(n:number) {
 
 // The full file can be larger than RAM. The OS can still page parts in.
 // Only a storage shortfall rules out keeping a new copy on this drive.
-function listingLimit(ordered:FileRow[], {machine}:Index) {
+function listingLimit(ordered:FileRow[], {machine}:Index, hasMemoryCheck:boolean) {
   const {at,diskAvailable,ramTotal,unified,unavailable} = machine
   if (unavailable || !ordered.length) return
   const required = bytes(ordered[0]!.file)
@@ -279,9 +283,9 @@ function listingLimit(ordered:FileRow[], {machine}:Index) {
   if (diskAvailable!=null && diskAvailable>=0 && diskAvailable<required) {
     const rounded = fileSize(required)===fileSize(diskAvailable) ? ' The sizes match only after rounding.' : ''
     return `<h3>Short by ${difference(required-diskAvailable)} on disk</h3>
-      <p>${size} needs ${amount(required)}. This drive has ${amount(diskAvailable)} free.${rounded}</p>${date}`
+      <p>${size} needs ${amount(required)}. Only ${amount(diskAvailable)} is available.${rounded} Free up space to save it.</p>${date}`
   }
-  if (ramTotal>0 && ramTotal<required && fileSize(ramTotal)!==fileSize(required)) {
+  if (!hasMemoryCheck && ramTotal>0 && ramTotal<required && fileSize(ramTotal)!==fileSize(required)) {
     const pool = unified ? 'shared' : 'system'
     return `<h3>${ordered.length===1?'This copy':'Smallest copy'} exceeds ${pool} memory</h3>
       <p>${amount(required)} on disk. This computer reports ${amount(ramTotal)} of ${pool} memory in total.
@@ -301,7 +305,7 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
   const reviewed = data.rows.filter(r=>!r.publisherCheckedAt && r.setup.model.repo===listing.repo).map(r=>r.setup.model)
   const note = revisionNote(listing,reviewed,ordered,fromReview)
   const memory = processorMemory(listing,report,query,data)
-  const limit = !count && !memory ? listingLimit(ordered,data) : undefined
+  const limit = !count ? listingLimit(ordered,data,!!memory) : undefined
   const detail = !count ? '<p>Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.</p>'
     : note ? '' : '<p>File sizes show storage needed. Check memory on Home.</p>'
   const license = listing.license?.toLowerCase()==='other' ? listing.licenseName ?? 'Custom terms' : listing.license
@@ -313,11 +317,13 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
   const heading = memory?.heading
     ? `<h3 class="memory-heading" tabindex="-1">${memory.heading}</h3>`
     : `<h3>${versions}${status}</h3>`
-  const summary = !ordered.length ? noFiles(listing) : limit ?? heading+(memory?.body ?? detail)
+  const summary = !ordered.length ? noFiles(listing)
+    : memory ? (limit ?? '') + heading + memory.body
+    : limit ?? heading + detail
   return `${summary}
     ${note}${splits(listing,ordered)}
     ${memory ? '' : publisher}
-    ${limit?heading:''}
+    ${limit && !memory ? heading : ''}
     <div class="publisher-files">${ordered.map(row=>fileItem(row,count===0,
       listing.files.some(other=>other!==row.file && other.quant===row.file.quant),
       row.choice.kind==='listed'?listedFile(data,listing,row.file,row.index,!reviewed.length):'',memory?.label?.(row.file))).join('')}</div>
