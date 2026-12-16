@@ -153,11 +153,29 @@ function validBlob(item) {
     matches(item.lfs.sha256, /^[a-f0-9]{64}$/)
 }
 
+// Use the desktop reader's bounds per part, including in split uploads.
+const candidateBlob = item => validBlob(item) && item.size >= 24 && item.size <= 2_000_000_000_000
+
+// A repository can declare an adapter even when its files have ordinary names.
+const validTags = tags => Array.isArray(tags) && tags.every(tag => typeof tag === 'string')
+const adapter = tags => tags.some(tag => ['adapter', 'lora', 'peft'].includes(tag) ||
+  matches(tag, /^base_model:adapter:/))
+
 // Match the sidecar names in native/src/index/hub.rs. A projector or adapter
 // can have a valid LFS digest days before the actual model is uploaded.
 function sidecar(path) {
   return path.toLowerCase().split(/[._/-]/).some(part => part.startsWith('mmproj') ||
     /^(?:projectors?|adapters?|loras?|(?:dspark|draft|eagle|dflash)\d*)$/.test(part))
+}
+
+// These tokens identify separate components in file paths. A whole model
+// can still carry "Vision-Instruct" in its name on the editorial shortlist.
+const components = new Set(['vision', 'encoder', 'vocab', 'tokenizer', 'imatrix', 'ngram', 'mtp',
+  'clip', 'controlnet', 'vae', 'aux', 'audio', 'vocoder'])
+function auxiliary(path) {
+  return sidecar(path) || path.toLowerCase().split('/').some(name =>
+    name.split(/[._-]/).some((part, i, parts) => components.has(part) &&
+      !(part === 'vision' && parts[i + 1] === 'instruct')))
 }
 
 async function discover({ indexed, publishers }, request, { state, day, issues }) {
@@ -167,7 +185,8 @@ async function discover({ indexed, publishers }, request, { state, day, issues }
   // Check the provider's response before applying the editorial filters.
   const listed = validList(rows, 50) ? rows.filter(item => repo(item?.id) &&
     typeof item.pipeline_tag === 'string' && Array.isArray(item.tags) && item.tags.includes('gguf')) : []
-  const usable = item => available(item) && sha(item.sha) && popularity(item.likes) && count(item.downloads)
+  const usable = item => available(item) && sha(item.sha) && popularity(item.likes) &&
+    count(item.downloads) && validTags(item.tags)
   check(listed.some(usable), 'Missing or invalid discovery results')
   const known = new Set([...indexed, ...(state?.seen ?? []), ...(state?.pending ?? [])]
     .map(id => id.toLowerCase()))
@@ -176,6 +195,7 @@ async function discover({ indexed, publishers }, request, { state, day, issues }
   for (const item of listed) {
     const [owner, name] = item.id.split('/')
     if (!publishers.has(owner.toLowerCase()) || known.has(item.id.toLowerCase()) || sidecar(name) ||
+      adapter(item.tags) ||
       !['text-generation', 'image-text-to-text'].includes(item.pipeline_tag) ||
       item.private === true || item.disabled === true || [true, 'auto', 'manual'].includes(item.gated) ||
       (popularity(item.likes) && item.likes < 20) || (count(item.downloads) && item.downloads < 100))
@@ -197,7 +217,7 @@ function hasCompleteGGUF(files) {
   const groups = new Map()
   for (const file of files) {
     const path = file?.rfilename
-    if (!matches(path, /\.gguf$/i) || path.length > 512 || sidecar(path)) continue
+    if (!matches(path, /\.gguf$/i) || path.length > 512 || auxiliary(path)) continue
     const name = path.slice(0, -5)
     const split = /-(\d{5})-of-(\d{5})$/.exec(name)
     if (!split && /-of-\d*$|-\d{5}-of-/i.test(name)) continue
@@ -212,7 +232,7 @@ function hasCompleteGGUF(files) {
     if (parts.length > 128) continue
     parts.sort((a, b) => a.index - b.index)
     const complete = parts.every(({ file, index, total }, i) =>
-      index === i + 1 && total === parts.length && validBlob(file))
+      index === i + 1 && total === parts.length && candidateBlob(file))
     if (complete && new Set(parts.map(({ file }) => file.lfs.sha256)).size === parts.length) return true
   }
   return false
@@ -220,8 +240,15 @@ function hasCompleteGGUF(files) {
 
 async function verifyCandidate({ id, sha }, request) {
   const data = model(await request(hub + '/' + id + '/revision/' + sha + '?blobs=true'), id, sha)
+  // A tag may only be present on the pinned response. Skip declared
+  // adapters without reporting a source outage or consuming a review slot.
+  if (data.tags !== undefined) {
+    check(validTags(data.tags), 'Invalid GGUF tags')
+    if (adapter(data.tags)) return false
+  }
   check(Array.isArray(data.siblings) && hasCompleteGGUF(data.siblings),
     'No GGUF model with complete public file metadata')
+  return true
 }
 
 // Each queue is serial. Independent hosts can proceed during a slow request.
@@ -294,8 +321,7 @@ export async function collect(data, { request, page }, { state, start = new Date
     const found = await probe('GGUF discovery', () => discover(work, request, { state, day, issues }))
     for (const item of found ?? []) {
       await probe('GGUF candidate ' + item.id, async () => {
-        await verifyCandidate(item, request)
-        candidates.push(item.id)
+        if (await verifyCandidate(item, request)) candidates.push(item.id)
       })
       if (candidates.length === 3) break
     }

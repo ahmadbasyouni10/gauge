@@ -284,7 +284,8 @@ test('a mixed discovery page flags missing candidate metadata without losing hea
   assert.deepEqual(partial.notice.state.seen, [other])
   assert.ok(!db.calls.some(c => c.url.includes('/pack/new/')))
 
-  for (const bad of [{ likes: -1 }, { sha: 'bad' }, { gated: null }, { disabled: undefined }, { private: 0 }]) {
+  for (const bad of [{ likes: -1 }, { sha: 'bad' }, { gated: null }, { disabled: undefined }, { private: 0 },
+    { tags: ['gguf', null] }]) {
     db.candidates = [candidate, { ...candidate, id: 'pack/new', ...bad }]
     const failed = await db.run({ now: () => later })
     assert.deepEqual(failed.report.issues, partial.report.issues)
@@ -361,6 +362,86 @@ test('a projector-only upload stays eligible when its model follows', async () =
   assert.deepEqual(next.report.candidates, [other])
   assert.deepEqual(next.notice.state.pending, [other])
   assert.deepEqual(next.report.issues, [])
+})
+
+test('adapter tags on either Hub response leave a later standalone revision eligible', async () => {
+  const tags = ['adapter', 'lora', 'peft', 'base_model:adapter:studio/Name']
+  for (const fromSearch of [true, false]) {
+    const db = fixture()
+    const listing = db.sources[other + '/revision/' + a]
+    listing.siblings = [file({ ...first, source: 'Name-Q4_K_M.gguf' })]
+    for (const tag of tags) {
+      db.calls.length = 0
+      const tagged = ['gguf', tag]
+      db.candidates = [{ ...candidate, tags: fromSearch ? tagged : ['gguf'] }]
+      listing.tags = fromSearch ? ['gguf'] : tagged
+      const skipped = await db.run()
+      assert.deepEqual(skipped.report.candidates, [])
+      assert.deepEqual(skipped.report.issues, [])
+      assert.deepEqual(skipped.notice.state.seen, [])
+      assert.deepEqual(skipped.notice.state.pending, [])
+      assert.equal(db.calls.filter(c => c.url.includes('/' + other + '/revision/')).length, fromSearch ? 0 : 1)
+    }
+    const allowed = ['gguf', 'adapters', 'lora-style', 'peft-model', 'base_model:quantized:studio/Name']
+    db.candidates = [{ ...candidate, sha: b, tags: allowed }]
+    db.sources[other + '/revision/' + b] = { ...listing, sha: b, tags: allowed }
+    const next = await db.run({ now: () => later })
+    assert.deepEqual(next.report.issues, [])
+    assert.deepEqual(next.report.candidates, [other])
+    assert.deepEqual(next.notice.state.pending, [other])
+    assert.deepEqual(next.notice.state.seen, [other])
+  }
+})
+
+test('declared adapters do not displace valid reviews within the five revision requests', async () => {
+  const db = fixture()
+  const ids = [...'ABCDEF'].map(letter => 'pack/' + letter)
+  db.candidates = [{ ...candidate, tags: ['gguf', 'lora'] }, ...ids.map(id => ({ ...candidate, id }))]
+  for (const [i, id] of ids.entries()) {
+    const tags = i < 2 ? ['gguf', 'peft'] : ['gguf']
+    db.sources[id + '/revision/' + a] = { ...metadata(id), tags, siblings: [file({ ...first, bytes: 24 })] }
+  }
+  const result = await db.run()
+  const probes = db.calls.filter(c => c.url.startsWith(hub + '/pack/') &&
+    c.url.includes('/revision/') && !c.url.includes(weights))
+  assert.deepEqual(probes.map(c => c.url), ids.slice(0, 5).map(id => hub + '/' + id + '/revision/' + a + '?blobs=true'))
+  assert.deepEqual(result.report.issues, [])
+  assert.deepEqual(result.report.candidates, ids.slice(2, 5))
+  assert.deepEqual(result.notice.state.seen, ids.slice(2, 5))
+})
+
+test('auxiliary files and implausible part sizes cannot consume a repository review', async () => {
+  const db = fixture()
+  const listing = db.sources[other + '/revision/' + a]
+  const extras = ['tokenizer.gguf', 'Ngram/Name-Q8_0.gguf', 'model-MTP.gguf', 'model.VOCAB.gguf',
+    'vision/Name-Q4_0.gguf', 'encoder-Q4_0.gguf', 'imatrix-Q4_0.gguf', 'clip-Q4_0.gguf',
+    'controlnet.gguf', 'vae.gguf', 'aux/Name-Q4_0.gguf', 'audio.gguf', 'vocoder.gguf']
+    .map(source => file({ ...first, source }))
+  const split = [first, second].map((part, i) =>
+    file({ ...part, source: 'Name-Q4_0-0000' + (i + 1) + '-of-00002.gguf' }))
+  for (const tags of [null, 'peft', ['gguf', 0]]) {
+    listing.tags = tags
+    const failed = await db.run()
+    assert.match(failed.notice.body, /Invalid GGUF tags/)
+    assert.deepEqual(failed.notice.state.seen, [])
+  }
+  listing.tags = ['gguf']
+  for (const bytes of [1, 23, 2_000_000_000_001]) {
+    const bad = { ...split[1], size: bytes, lfs: { ...split[1].lfs, size: bytes } }
+    listing.siblings = [...extras, split[0], bad, file({ ...first, bytes })]
+    const failed = await db.run()
+    assert.deepEqual(failed.report.candidates, [])
+    assert.deepEqual(failed.notice.state.seen, [])
+    assert.deepEqual(failed.notice.state.pending, [])
+    assert.match(failed.notice.body, /GGUF candidate pack\/other.*No GGUF/)
+  }
+  db.candidates = [{ ...candidate, sha: b }]
+  db.sources[other + '/revision/' + b] = { ...metadata(other), sha: b, siblings: [...extras,
+    file({ ...second, source: 'Audiobook-TokenizerPlus-Q8_0.gguf', bytes: 2_000_000_000_000 })] }
+  const next = await db.run({ now: () => later })
+  assert.deepEqual(next.report.issues, [])
+  assert.deepEqual(next.report.candidates, [other])
+  assert.deepEqual(next.notice.state.pending, [other])
 })
 
 test('a newly indexed family leaves the pending list even if its case changed', async () => {

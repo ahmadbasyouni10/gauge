@@ -6,7 +6,7 @@ import { github, hub, scanBudget, transport } from '../tools/catalog/network.mjs
 import { collect } from '../tools/catalog/signals.mjs'
 
 const sha = 'a'.repeat(40)
-const file = { source: 'model.gguf', bytes: 20, sha256: 'b'.repeat(64) }
+const file = { source: 'model.gguf', bytes: 120, sha256: 'b'.repeat(64) }
 const model = { repo: 'pack/model', source: 'author/base', revision: sha, files: [file] }
 const guide = 'https://docs.vllm.ai/guide'
 const listing = 'https://huggingface.co/' + model.repo + '/tree/' + sha
