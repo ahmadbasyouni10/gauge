@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-GzYs3l2eAMoz22mOL0bfFY9vOb3M99t0m/tPxRYY8/8='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hn3jEf2TWkuP8sw/WYqE6JQuDaWNMdypHKezS64qRtc='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -1830,10 +1830,10 @@ const book = {
             }
           },
           {
-            "text": "If a Quick pass leaves a Deep failure unresolved, “Deep needs a retest” leads to the earlier miss. A successful test for one job cannot settle an earlier chat failure. The result names both. A tie in time keeps the failure. Check the clock before repeating the test.",
+            "text": "If a Quick pass leaves a Deep failure unresolved, “Deep needs a retest” leads to the earlier miss. A successful test for one job cannot settle an earlier chat failure. The result names both. A tie in time keeps the failure. When a pass is dated earlier or the two times match, the result shows both UTC times to the millisecond. Check the clock before repeating the test.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 86,
+              "line": 93,
               "code": "  const earlier = previousFailure?.checkLevel\n  const chatMiss = task && earlier && isChat(earlier) ? tests[earlier].title : undefined\n  const missedLevel = passed && earlier && !chatMiss ? earlier : undefined\n  const clockConflict = missedLevel && previousFailure && previousFailure.at >= r.at\n  const retest = missedLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)"
             }
           },
@@ -1841,8 +1841,8 @@ const book = {
             "text": "This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 110,
-              "code": "          ? (clockConflict\n            ? 'A failed test has the same or a later date. Check the computer clock before retesting.'\n            : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)\n          : esc(explanation(r))}\u003c/p>\n        ${previousFailure && chatMiss ? chatFailure(previousFailure,true) : previousFailure && missedLevel\n          ? `\u003cbutton class=\"link\" data-action=\"record\" data-id=\"${esc(previousFailure.id)}\">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}\u003c/button>` : ''}"
+              "line": 117,
+              "code": "          ? (clockConflict\n            ? (previousFailure.at === r.at ? 'The pass and failure have the same time.' : 'The failure is dated later than this pass.') + ' Check the computer clock before retesting.'\n            : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)\n          : esc(explanation(r))}\u003c/p>\n        ${previousFailure && chatMiss ? chatFailure(previousFailure,true) : previousFailure && missedLevel\n          ? `\u003cbutton class=\"link\" data-action=\"record\" data-id=\"${esc(previousFailure.id)}\">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}\u003c/button>` : ''}"
             }
           }
         ]
@@ -2209,7 +2209,7 @@ const book = {
             "text": "If a shorter test leaves an earlier failure unresolved, the result puts a retest first. You can still try the model in chat.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 91,
+              "line": 98,
               "code": "  const chatLabel = task && !tools && passed ? tryLabel(task)\n    : passed && !missedLevel ? 'Open chat' : 'Try it in chat'"
             }
           },
@@ -2461,7 +2461,7 @@ const book = {
       "what": "For you checks fit and the job you chose. A single chat question gives a clue until this file has a separate test for that job. All three answers must then pass. If the driver changed, measure speed again before ranking it.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 208,
+        "line": 214,
         "code": "export function success(row: Entry, job: string, level: Level) {\n  const {check,level:task} = purpose(job)\n  if (!isChat(level) && level !== task) return false\n  const a = trialFor(row,task ?? level)\n  if (!a?.checkLevel || !a.verdict || a.verdict.grade === 'ungraded') return false\n  if (a.environment?.status === 'device') return false\n  if (row.setup.timing === 'tooSlow') return false\n  if (check && isChat(a.checkLevel)) return a.checks.some(c => c.name === check && c.passed)\n  // Correct answers survive a slow sample. Its original verdict stays on\n  // that test, even if another matching writing sample clears the limit.\n  if (row.ruledOut || (a.verdict.grade === 'cooked' && a.verdict.reason !== 'verySlow') ||\n      a.verdict.passed !== a.verdict.expected || a.checks.length !== a.verdict.expected || a.checks.some(c=>!c.passed)) return false"
       },
       "note": "As soon as a focused test exists for this job, Top drops the single-question clues. It compares writing speed for passing trials with the same app categories open. Coding uses separate evidence.",
@@ -2489,7 +2489,7 @@ const book = {
             "text": "For that earlier clue the desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
-              "line": 163,
+              "line": 169,
               "code": "export function answerFor(row: Entry, check?: string): Run | null {\n  if (!check) return row.answer?.checkLevel && isChat(row.answer.checkLevel) ? row.answer : null\n  const id = row.taskRunIds?.[check]\n  const trial = id === undefined ? row.answer :\n    row.setup.last?.id === id ? row.setup.last : row.taskRuns?.find(r => r.id === id)\n  return trial?.checkLevel && isChat(trial.checkLevel) && trial.verdict && trial.verdict.grade !== 'ungraded' &&\n    trial.checks.some(c => c.name === check) ? trial : null\n}"
             }
           },
@@ -2497,7 +2497,7 @@ const book = {
             "text": "This branch selects the full test for a job whenever the file has one. An unrelated or later chat result cannot replace it.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
-              "line": 174,
+              "line": 180,
               "code": "export function trialFor(row: Entry, level: Level): Run | null {\n  if (isChat(level)) return answerFor(row)\n  return row.focused?.checkLevel === level ? row.focused : answerFor(row,purpose(level).check)\n}"
             }
           }
@@ -2623,7 +2623,7 @@ const book = {
             "text": "New looks at the last 90 UTC dates. It checks both the release and the review date. At midnight the heading and rows change together without an extra request.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
-              "line": 112,
+              "line": 118,
               "code": "export function releaseWindow(index: Index, now = Date.now()) {\n  const reviewed = Date.parse(index.families.asOf)\n  const today = utcDay(now)\n  return {from:today-89*days, through:Math.min(now,reviewed), reviewed, today}\n}"
             }
           }
@@ -2863,7 +2863,7 @@ const book = {
       "what": "A file choice takes the current job back to Home. Within Chat, a missed Deep question prompts a Deep retest. The model is still unloaded.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 224,
+        "line": 230,
         "code": "export function reviewLevel(data: Index, row: Entry): Level {\n  const level = data.choices.level\n  if (!isChat(level)) return level\n  const prior = answerFor(row)\n  if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&\n      (prior.verdict.reason === 'failed' || row.setup.timing === 'tooSlow') &&\n      tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel\n  return level"
       },
       "note": "Review the new estimate before accepting the test. A changed fingerprint withdraws the action.",
@@ -3854,7 +3854,7 @@ const book = {
       "what": "Home → Coding shows a matching local study. “Try one repair” requires a measured pick, available files and trusted client tools.",
       "snippet": {
         "file": "desktop/src/coding.ts",
-        "line": 67,
+        "line": 73,
         "code": "function next(c: Comparison) {\n  if (!pick(c)) return '\u003cbutton class=\"primary\" data-action=\"method\">How it was tested\u003c/button>'\n  return `${c.clients && !c.blocked\n      ? '\u003cbutton class=\"primary\" data-action=\"edit\">Try one repair\u003c/button>'\n      : `\u003cbutton class=\"primary\" data-action=\"attempts\" data-value=\"${c.advice.pick}\">Review the repairs\u003c/button>`}"
       },
       "note": "Linux or Windows with WSL2 only. A normal launch can review the comparison. The reader itself cannot start an edit.",
@@ -3879,7 +3879,7 @@ const book = {
       "what": "The example asks to keep zero, false and empty strings. Use non-sensitive text. Allow 4,096 bytes for source and 600 bytes for the request.",
       "snippet": {
         "file": "desktop/src/edit.ts",
-        "line": 228,
+        "line": 257,
         "code": "      id = await api.reserveEdit()\n      if (cancelled) {\n        await api.stopEdit(id)\n        return retry('Cancelled before sending the code.')\n      }\n      watch(root,id,controls)\n      const reply = await api.suggest(id,target,snippet)\n      if (cancelled) return retry('Edit cancelled. The reply was discarded.')"
       },
       "note": "A mapped setup also needs permission to load pages from disk. Cancel before the ID arrives and the desktop releases the reservation without sending the snippet.",
@@ -4022,7 +4022,7 @@ const book = {
             "text": "After a reload the window asks for status. It follows a replacement ID, or returns Home once no work remains. The original caller still waits for the actual suggestion.",
             "snippet": {
               "file": "desktop/src/edit.ts",
-              "line": 165,
+              "line": 194,
               "code": "      const state = await api.editStatus()\n      if (current !== root.firstElementChild) return\n      if (!state) { done?.(id); return }\n      if (state.editId !== id) {\n        if (done) reconnect(root, state, done)\n        return\n      }\n      controls.update(state)"
             }
           },
