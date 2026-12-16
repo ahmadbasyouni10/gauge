@@ -69,6 +69,7 @@ enum Command {
 gauge discover --recent --online
 gauge discover --search Qwen3.5 --online
 gauge discover --files unsloth/Qwen3.5-9B-GGUF --online
+gauge discover --files bartowski/Qwen2.5-1.5B-Instruct-GGUF --online --memory
 gauge discover --release opencode --online")]
     Discover {
         /// List public GGUF repositories by creation date. The default list is Trending.
@@ -81,8 +82,11 @@ gauge discover --release opencode --online")]
         #[arg(long, value_name = "PUBLISHER/REPO", conflicts_with = "release")]
         files: Option<String>,
         /// Look up a specific commit from the reviewed file index.
-        #[arg(long, value_name = "SHA", requires = "files")]
+        #[arg(long, value_name = "SHA", requires = "files", conflicts_with_all = ["recent","search","release"])]
         revision: Option<String>,
+        /// Also check the original model on Hugging Face for a CPU estimate (128 KiB extra).
+        #[arg(long, requires_all = ["files", "online"], conflicts_with_all = ["recent","search","release","revision"])]
+        memory: bool,
         /// Look up the latest GitHub release for a reviewed tool ID.
         #[arg(long, value_name = "TOOL")]
         release: Option<String>,
@@ -377,10 +381,11 @@ fn execute(command: Command) -> Result<Value> {
             search,
             files,
             revision,
+            memory,
             release,
             online,
         } => {
-            use gauge_local::index::publisher::{Query, lookup};
+            use gauge_local::index::publisher::{Query, estimate, lookup};
             let query = if recent {
                 Query::Recent
             } else if let Some(text) = search {
@@ -396,8 +401,19 @@ fn execute(command: Command) -> Result<Value> {
                 Query::Trending
             };
             let root = gauge_local::library::app_dir()?;
-            let answer = lookup(&root, &query, online.then(process::interruption))?
+            let request = online.then(process::interruption);
+            let answer = lookup(&root, &query, request)?
                 .context("No saved copy. Add --online to check the publisher.")?;
+            let answer = if memory {
+                estimate(
+                    &root,
+                    &query,
+                    &answer.memory_request()?,
+                    request.context("Use --online to check memory.")?,
+                )?
+            } else {
+                answer
+            };
             Ok(serde_json::to_value(answer)?)
         }
         Command::Recommend(selection) => {
@@ -726,6 +742,22 @@ mod tests {
             assert!(parse(&format!("gauge discover --recent {other} --online")).is_err());
         }
         assert!(parse("gauge discover --files owner/project").is_ok());
+        assert!(parse("gauge discover --files owner/project --memory --online").is_ok());
+        for invalid in [
+            "--memory --online",
+            "--files owner/project --memory",
+            "--files owner/project --revision sha --memory --online",
+            "--search qwen --memory --online",
+            "--recent --memory --online",
+            "--release opencode --memory --online",
+            "--release opencode --revision sha --online",
+            "--search qwen --revision sha --online",
+        ] {
+            assert!(
+                parse(&format!("gauge discover {invalid}")).is_err(),
+                "{invalid}"
+            );
+        }
         assert!(parse("gauge discover --search qwen").is_err());
         assert!(parse("gauge discover --search qwen --online").is_ok());
         assert!(parse("gauge discover --files owner/repo --release opencode --online").is_err());

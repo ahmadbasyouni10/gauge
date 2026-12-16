@@ -5,7 +5,7 @@ import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
-import { checkedRun, comparison, condition, localReview, otherSetup } from './choice.js'
+import { checkedRun, comparison, condition, localReview, otherSetup, smallerChoice } from './choice.js'
 
 export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
   const title = light ? 'Use dark theme' : 'Use light theme'
@@ -144,8 +144,18 @@ function reviewLink(local: Run, title: string) {
   return `<button class="link on-disk" data-action="local-review" data-id="${esc(local.id)}">Review ${esc(label)} on disk ${icon('next')}</button>`
 }
 
+function capacityReason({setup, machine}: Home) {
+  const needed = size(setup.ramNeeded + setup.reserveRam)
+  const total = size(machine.ramTotal)
+  const system = machine.platform==='linux' ? 'Linux' : machine.platform==='windows' ? 'Windows' :
+    machine.platform==='macos' ? 'macOS' : 'Your system'
+  return needed === total ? `This setup would take up nearly all ${total}, leaving too little for other apps.`
+    : `Allow about ${needed} with room for other apps. ${system} reports ${total} in total.`
+}
+
 export function recommendation(h: Home, repeat?:string): string {
   const s = h.setup
+  const smaller = smallerChoice(h)
   const error = blocked(h)
   const warning = loadWarning(h)
   const modelConflict = s.blocked === 'modelCopy'
@@ -214,6 +224,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : modelConflict ? 'Check model files'
     : engineConflict ? 'Check local engine'
     : canSwitch ? 'Can’t test on this GPU'
+    : smaller ? h.machine.unified ? 'Not enough shared memory' : 'Not enough system memory'
     : error ? 'Setup unavailable'
     : repair ? 'Review engine repair'
     : exhausted ? `Local ${job}`
@@ -221,7 +232,9 @@ export function recommendation(h: Home, repeat?:string): string {
     : tooSlow ? 'Slow replies' : checkSpeed ? 'Check writing speed again'
     : (h.choices.layers === 0 || s.graphicsIssue) && !next ? `${job} on your processor` : h.choices.selected ? s.model.id.startsWith('hub-') ? 'From Hugging Face' : 'Your selection' : next ? `Next to test for ${job}` :
       missedElsewhere || (!chat && !proof) ? `Try for ${job}` : `Recommended for ${job}`
-  const scope = !chat && !title.includes(job) ? ` · ${job}` : ''
+  const scope = !chat && !title.includes(job) ? job : ''
+  const precision = !exhausted && (proof || different || next || modelConflict || repeated || h.choices.selected) ? s.model.quant : ''
+  const labels = [title,scope,precision].filter(Boolean).map(label=>`<span>${esc(label)}</span>`).join(' ')
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const nextReason = local && ruledOut === 1 ? earlierChoice(local,s.model.title)
     : `${earlier} missed a check or wrote too slowly.`
@@ -236,7 +249,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const fit = missedElsewhere && priorGpu
     ? `It should fit on your processor using about ${size(s.ramNeeded)} of memory. It missed a check with the ${device(different.gpu)}.`
     : reason(h) + (missedElsewhere ? ` This file missed a check with ${detail}.` : '')
-  const explanation = error || (repair
+  const explanation = smaller ? capacityReason(h) : error || (repair
     ? 'Gauge will install a separate copy of the engine and keep the original.' + (s.failedChecks ? ' This setup missed an answer last time.' : '')
     : exhausted ? 'The options Gauge tested here missed an answer or wrote under 3 tokens/s. For non-private questions, try a cloud model in ChatGPT. Gauge won’t send your work.'
     : repeat ? repeat + (s.failedChecks ? ' This setup missed an answer.' : '')
@@ -251,6 +264,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
     canSwitch ? ['processor','Check processor instead'] :
+    smaller ? ['smaller','Check smaller file'] :
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     offerAlternatives ? ['reset','Check alternatives'] :
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
@@ -264,12 +278,13 @@ export function recommendation(h: Home, repeat?:string): string {
     `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : failedHere && failedHere.checkLevel!==level ? 'Test this model' : 'Test again'}</button>` : chatLink
   return `<section class="hero">
     <article class="decision">
-      <p class="kicker">${title}${scope}${!exhausted && (proof || different || next || modelConflict || repeated || h.choices.selected) ? ` · ${esc(s.model.quant)}` : ''}</p>
+      <p class="kicker">${labels}</p>
       ${exhausted ? `<h1>Don’t bother</h1><span hidden id="offer-file">${esc(s.model.title)}</span>` :
         `<h1 id="offer-file" aria-describedby="offer-precision">${esc(s.model.title)}</h1>`}
       <span hidden id="offer-precision">${esc(s.model.quant)}</span>
       ${canChat ? `<span hidden id="offer-answers">${esc(answerDetail)}</span>` : ''}
-      <p class="reason" id="offer-reason">${esc(explanation)}</p>
+      <p class="reason" id="offer-reason">${esc(explanation)}${smaller ?
+        ` <span>${esc(smaller.title)} (${esc(smaller.quant)}) should fit${h.choices.layers ? ' with automatic placement' : ''}.</span>` : ''}</p>
       ${!error && !exhausted && warning ? `<p class="note load-note" id="offer-load">${esc(warning)}</p>` : ''}
       <div class="test">
         ${exhausted ? `<p class="note">Retest · ${esc(s.model.title)} · ${esc(s.model.quant)}</p>` : ''}

@@ -146,6 +146,7 @@ pub(crate) async fn discover(
     state: State<'_, Updates>,
     query: index::publisher::Query,
     refresh_id: Option<String>,
+    memory: Option<index::publisher::MemoryRequest>,
 ) -> Result<Option<index::publisher::Report>, String> {
     let dir = app.profile.clone()?;
     let cancel = refresh_id
@@ -153,7 +154,16 @@ pub(crate) async fn discover(
         .map(|id| state.gate().start(id))
         .transpose()?;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        index::publisher::lookup(&dir, &query, cancel.as_deref()).map_err(|e| e.to_string())
+        let answer = match (memory, cancel.as_deref()) {
+            (Some(expected), Some(token)) => {
+                index::publisher::estimate(&dir, &query, &expected, token).map(Some)
+            }
+            (Some(_), None) => {
+                return Err("Choose Estimate memory to check the original model.".into());
+            }
+            (None, token) => index::publisher::lookup(&dir, &query, token),
+        };
+        answer.map_err(|e| e.to_string())
     })
     .await;
     if refresh_id.is_some() {

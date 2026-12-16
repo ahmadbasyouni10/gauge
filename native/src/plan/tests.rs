@@ -7,6 +7,7 @@ use crate::{
 use serde_json::json;
 
 mod other_setup;
+mod smaller;
 
 const CUDA_DRIVER: &str = "601.23";
 

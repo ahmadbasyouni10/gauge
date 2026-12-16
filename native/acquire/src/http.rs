@@ -191,6 +191,8 @@ impl Drop for Reader {
 enum Metadata {
     Index(u64),
     Publisher(Origin),
+    HubBase,
+    HubConfig(String),
 }
 
 fn interruptible(
@@ -243,6 +245,7 @@ fn read_metadata(client: &Agent, url: &str, request: Metadata) -> Result<String>
     let (origin, limit) = match request {
         Metadata::Index(limit) => (Origin::GitHub, limit),
         Metadata::Publisher(origin) => (origin, 1024 * 1024),
+        Metadata::HubBase | Metadata::HubConfig(_) => (Origin::HuggingFace, 64 * 1024),
     };
     let provider = origin.name();
     let timeout = || anyhow!("{provider} timed out. Check your connection or proxy.");
@@ -267,6 +270,12 @@ fn read_metadata(client: &Agent, url: &str, request: Metadata) -> Result<String>
     }
     let headers = response.headers();
     publisher::check_status(origin, status, headers)?;
+    if let Metadata::HubConfig(commit) = request {
+        ensure!(
+            header(headers, "x-repo-commit")? == Some(commit.as_str()),
+            "Hugging Face did not confirm the requested revision for config.json."
+        );
+    }
     let length = header(headers, "content-length")?;
     ensure!(
         header(headers, "content-encoding")?.is_none_or(|s| s.eq_ignore_ascii_case("identity"))

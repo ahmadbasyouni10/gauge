@@ -54,6 +54,16 @@
 .publisher-limit + .publisher-check .primary { margin-top: 0 }
 .publisher:has(.publisher-check) .publisher-results { margin-top: 12px }
 .publisher-results .publisher-date + h3 { margin-top: 4px }
+.publisher-results > .primary { margin-top: 16px }
+.publisher-results [data-publish="estimate"][hidden] { display: none }
+.publisher-results .publisher-status { min-height: 48px; margin-top: 16px }
+.publisher-results .publisher-status p:not(:empty) { padding-top: 0; margin: 0 }
+.publisher-results details { scroll-margin-top: 16px }
+.publisher-results .memory-method { margin-top: 4px }
+.memory-method summary { padding-block: 8px }
+.memory-method small { display: block; margin-top: 4px; font-weight: 440 }
+.publisher-results .memory-heading:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.publisher-results p.publisher-date { font-size: 12px }
 .publisher-list strong { color: var(--ink); font-weight: 550; font-size: 16px }
 .publisher-list small { text-wrap: balance }
 .publisher-files { margin-top: 12px; border-top: 1px solid var(--line) }
@@ -63,7 +73,7 @@
 .publisher-item > summary:hover,.publisher-item[open] > summary { color: var(--accent) }
 .publisher-item > summary::-webkit-details-marker { display: none }
 .publisher-item small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); font-weight: 440 }
-.publisher-item > summary > span:last-of-type { margin-left: auto; white-space: nowrap }
+.publisher-item > summary > span:last-of-type { margin-left: auto; white-space: nowrap; text-align: right }
 .publisher-item > summary .icon { width: 16px; height: 16px; color: var(--muted) }
 .publisher-item[open] > summary .icon { transform: rotate(90deg) }
 .publisher-item :is(.primary,.secondary) { margin-top: 16px; max-width: 100%; overflow-wrap: anywhere }

@@ -23,6 +23,58 @@ fn read(input: &Value) -> HubFiles {
 }
 
 #[test]
+fn original_settings_require_one_unambiguous_text_series() {
+    let mut item = response(&["Name-UD-IQ2_M.gguf", "name.Q4_K_M.gguf"]);
+    item["pipeline_tag"] = json!(null);
+    item["tags"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("conversational"));
+    item["gguf"] = json!({"architecture":"qwen3", "total":256, "context_length":16384});
+    let listed = read(&item);
+    assert_eq!(listed.dimensions.unwrap().context_limit, 16384);
+    let mut pair = item.clone();
+    // The Hub can offer two names for the same additional file. Neither
+    // participates in the estimate, but other distinct copies still can.
+    for name in ["Name-Q2_K.gguf", "Name-Q2_K_L.gguf"] {
+        pair["siblings"].as_array_mut().unwrap().push(blob(name, 3));
+    }
+    assert_eq!(read(&pair).files.len(), 2);
+    assert_eq!(read(&pair).dimensions, listed.dimensions);
+    for (key, change) in [
+        ("pipeline_tag", json!("image-text-to-text")),
+        (
+            "gguf",
+            json!({"architecture":"qwen3","total":"256","context_length":16384}),
+        ),
+        (
+            "gguf",
+            json!({"architecture":"qwen3moe","total":256,"context_length":16384}),
+        ),
+        (
+            "gguf",
+            json!({"architecture":"qwen3","total":9000,"context_length":16384}),
+        ),
+        (
+            "gguf",
+            json!({"architecture":"qwen3","total":256,"context_length":0}),
+        ),
+        (
+            "siblings",
+            json!([blob("Name-Q8_0.gguf", 1), blob("Name-plus-Q4_0.gguf", 2)]),
+        ),
+    ] {
+        let mut other = item.clone();
+        other[key] = change;
+        let unpriced = read(&other);
+        assert!(unpriced.dimensions.is_none());
+        assert!(!unpriced.preserves_files(&listed));
+    }
+    item["gguf"] = json!(["qwen3", 256, 16384]);
+    assert!(parse(REPO, &item.to_string()).is_err());
+}
+
+#[test]
 fn public_listing_uses_each_lfs_file_and_groups_in_shard_order() {
     let result = read(&response(&[
         "BF16/Model-BF16-00002-of-00002.gguf",

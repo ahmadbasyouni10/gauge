@@ -173,3 +173,28 @@ export async function open(browser, options = {}) {
   }
   return {page, action, capture, close}
 }
+
+// Observe both targets before the document guard runs. A layout change that
+// moves the second control away must not turn this into a passing test.
+export async function gestureHits(trigger,gesture,at={}) {
+  const page = trigger.page()
+  await page.evaluate(()=>{
+    window.hits=[]
+    window.addEventListener('click',e=>{
+      const button = e.target.closest('button,input')
+      if (button) window.hits.push([button.dataset.action ?? button.dataset.index ?? button.dataset.publish ?? button.type,e.detail])
+    },true)
+  })
+  if (gesture==='double click') {
+    await trigger.dblclick({...at,delay:70})
+  } else {
+    // Independent clicks can both have detail 1 when a new element appears.
+    const box = await trigger.boundingBox()
+    const x = box.x+(at.position?.x ?? box.width/2)
+    const y = box.y+(at.position?.y ?? box.height/2)
+    await page.mouse.click(x,y)
+    await page.waitForTimeout(100)
+    await page.mouse.click(x,y)
+  }
+  return page.evaluate(()=>window.hits)
+}

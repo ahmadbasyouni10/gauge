@@ -83,6 +83,8 @@ gauge discover --release qwen-code --online
 
 Match each row of `data.value.files` with its entry in `choices` by position. A row marked `indexed` or `additional` has an ID for `gauge recommend --model ID`. Only an exact reviewed repository and commit can supply `--revision`. Use `gauge discover --files OWNER/REPO` without that flag to read the separately saved latest listing. Checking a release cannot update an executable.
 
+Use `gauge discover --files bartowski/Qwen2.5-1.5B-Instruct-GGUF --online --memory` to check the original settings as well. This can read another 128 KiB from Hugging Face. See the [example calculation](../docs/research/memory.md) using `data.value.dimensions.contextLimit`, `memory.cacheBytesPerToken` and `memory.workspaceBytes`. The estimate has a separate `memory.checkedAt`. It does not make a listed file runnable.
+
 `unmatchedSplits` counts sets with gaps in the numbered parts. `unmatchedQuants` gives the distinct precisions among those sets. A missing part can have another name. When the ordered paths, hashes and sizes of a reviewed set still match, it can appear in `files` even after the repository changes. [Qwen4 has a real example](../docs/research/listings.md). Never add the two counts or guess the size of a missing part.
 
 Some repositories publish several products. For Qwen Code, `cliWindow` is the maximum number of recent releases considered when selecting a stable command-line version. If the page has none, an older successful check keeps its own date.

@@ -1,0 +1,85 @@
+{
+  "checkedAt": 1797400097410,
+  "choices": [
+    {
+      "kind": "listed"
+    },
+    {
+      "kind": "listed"
+    },
+    {
+      "kind": "listed"
+    },
+    {
+      "kind": "listed"
+    }
+  ],
+  "data": {
+    "kind": "files",
+    "value": {
+      "architecture": "qwen2",
+      "dimensions": {
+        "contextLimit": 32768,
+        "parameters": 1543714304
+      },
+      "files": [
+        {
+          "files": [
+            {
+              "bytes": 3093669376,
+              "name": "Qwen2.5-1.5B-Instruct-f16.gguf",
+              "sha256": "b6eaec3509f1d0373d1f4802654c4a7bfcde0768645d2d45e8885f6922b428ee",
+              "source": "Qwen2.5-1.5B-Instruct-f16.gguf"
+            }
+          ],
+          "quant": "F16"
+        },
+        {
+          "files": [
+            {
+              "bytes": 601054816,
+              "name": "Qwen2.5-1.5B-Instruct-IQ2_M.gguf",
+              "sha256": "cee720c998e71ff3f02fbb3d392c7598bc0f845ae08bbb585ef2ff5fcbd45b81",
+              "source": "Qwen2.5-1.5B-Instruct-IQ2_M.gguf"
+            }
+          ],
+          "quant": "IQ2_M"
+        },
+        {
+          "files": [
+            {
+              "bytes": 986048768,
+              "name": "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+              "sha256": "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
+              "source": "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
+            }
+          ],
+          "quant": "Q4_K_M"
+        },
+        {
+          "files": [
+            {
+              "bytes": 1646573312,
+              "name": "Qwen2.5-1.5B-Instruct-Q8_0.gguf",
+              "sha256": "7185d306cf45956c8c017cd0d3b05ecc6bc18b3ea8eb5c240dce40e87563db7f",
+              "source": "Qwen2.5-1.5B-Instruct-Q8_0.gguf"
+            }
+          ],
+          "quant": "Q8_0"
+        }
+      ],
+      "license": "apache-2.0",
+      "repo": "bartowski/Qwen2.5-1.5B-Instruct-GGUF",
+      "revision": "9eadc66189c7641e1ddd226b8267a9119b2ce2d4",
+      "source": "Qwen/Qwen2.5-1.5B-Instruct",
+      "updated": "2024-09-19T17:48:04.000Z"
+    }
+  },
+  "link": "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/tree/9eadc66189c7641e1ddd226b8267a9119b2ce2d4",
+  "memory": {
+    "baseRevision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "cacheBytesPerToken": 28672,
+    "checkedAt": 1797400097649,
+    "workspaceBytes": 536870912
+  }
+}

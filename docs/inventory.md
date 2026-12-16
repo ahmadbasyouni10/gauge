@@ -16,6 +16,8 @@ Open **Explore → Models** and choose a task and conversation length. **All fil
 
 **Find on Hugging Face** [asks the publisher directly](research/publishers.md). Start with a model name, an exact repository or the public trending list. An optional daily check runs when you open the finder. It never searches for your local terms by itself. A file needs a known layout before Gauge can estimate memory on Home.
 
+On some unreviewed text models, [Estimate memory](research/memory.md) gives a processor-only comparison using the current context and a second check of the original settings. The result keeps the file size, expected RAM and date together. A model that exceeds a computer’s total reported memory on Home can lead to another, smaller reviewed option. It gets a fresh cost check before any transfer.
+
 To check one tool, open its details and choose **Latest release on GitHub → Check GitHub**. A public project might have no stable releases. A previously observed release keeps the date of its last successful check. The tool and the runtime packaged with Gauge stay unchanged.
 
 **Listed only** means Gauge can read the publisher’s file details but cannot plan a test of that copy. Open a size to check for a disk shortage or a separate reviewed copy. Two files with the same name, precision and rounded size can have different fingerprints. **Back to files** restores your place.

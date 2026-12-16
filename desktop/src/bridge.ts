@@ -1,7 +1,7 @@
 import type { EditStatus, Proposal, Snippet, Target } from './coding-types.js'
 import type { GraphTrace } from './xray.js'
 import type { Index } from './explore-data.js'
-import type { Lookup, Publication } from './publisher-view.js'
+import type { Lookup, MemoryRequest, Publication } from './publisher-view.js'
 import type { Preview } from './rigs.js'
 import type { Comparison } from './conditions.js'
 import type { Source, Ticket } from './ticket.js'
@@ -57,7 +57,8 @@ function quotedAdapter({machine, setup}: Home) {
 export const api = {
   home,
   browse: (choices: Choices, refreshId: string | null = null) => call<Index>('browse', {choices, refreshId}),
-  discover: (query:Lookup, refreshId:string | null=null) => call<Publication|null>('discover',{query,refreshId}),
+  discover: (query:Lookup, refreshId:string | null=null, memory?:MemoryRequest) =>
+    call<Publication|null>('discover',{query,refreshId,...(memory && {memory})}),
   reserveRefresh: () => call<string>('reserve_refresh'),
   cancelRefresh: (id: string) => call<void>('cancel_refresh', {id}),
   openSource: (url: string) => call<void>('open_source', {url}),

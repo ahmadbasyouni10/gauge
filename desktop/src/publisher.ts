@@ -5,13 +5,14 @@ import { icon } from './icons.js'
 import type { FileKey } from './matching.js'
 import { sheet } from './panels.js'
 import { preference, savePreference } from './preferences.js'
-import { checkedOn, findForm, queryFor, queryLabel, results, type Feed, type Lookup, type Publication } from './publisher-view.js'
+import { checkedOn, findForm, memoryRequest, queryFor, queryLabel, results, type Feed, type Lookup, type MemoryRequest, type Publication } from './publisher-view.js'
 
 type Choose = (id:string, key:FileKey)=>void
 interface Page {
   query: Lookup
   data: Index
   report?: Publication
+  live?: boolean
   local?: Promise<Publication|null>
   localError?: string
   back?: ()=>void
@@ -44,12 +45,15 @@ export class Publisher {
   constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose) {
     dialog.addEventListener('click',event => this.click(event),{signal})
     const reveal = (item: Element|null) => {
-      if (dialog.open && item?.matches('.publisher-item[open]')) item.scrollIntoView({block:'nearest'})
+      if (!dialog.open || !item?.matches('.publisher-item[open],.memory-method[open]')) return
+      const edge = dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
+      const tall = item.getBoundingClientRect().height > dialog.getBoundingClientRect().bottom - edge - 32
+      item.scrollIntoView({block:tall?'start':'nearest'})
     }
     dialog.addEventListener('toggle',event=>{
       if (event.target instanceof HTMLDetailsElement) reveal(event.target)
     },{signal,capture:true})
-    window.addEventListener('resize',()=>reveal(dialog.querySelector('.publisher-item[open]:focus-within')),{signal})
+    window.addEventListener('resize',()=>reveal(dialog.querySelector('.publisher-item[open]:focus-within,.memory-method[open]:focus-within')),{signal})
     dialog.addEventListener('close',()=>{ if (!dialog.open) this.leave() },{signal})
     signal.addEventListener('abort',()=>this.leave(),{once:true})
     dialog.addEventListener('submit',event=>{
@@ -213,6 +217,7 @@ export class Publisher {
 
   private show(page: Page, report?: Publication, live = false) {
     page.report = report
+    page.live = live
     if (report?.data.kind==='files') {
       const {repo,revision}=report.data.value
       this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=repo
@@ -232,6 +237,8 @@ export class Publisher {
       this.dialog.querySelector<HTMLElement>('.publisher-date')!.textContent=checkedOn(report,live)
     }
     const out = this.dialog.querySelector<HTMLElement>('.publisher-results')!
+    const pending = out.querySelector('.publisher-status')
+    if (pending) out.before(pending)
     out.innerHTML = report ? results(report,page.data,page.query,live,page.parent==='review') : ''
   }
 
@@ -256,18 +263,28 @@ export class Publisher {
     if (due && savePreference(attempt, String(Date.now()))) await this.fetch(page)
   }
 
-  private busy(on:boolean) {
+  private busy(on:boolean, memory = false) {
     const panel = this.dialog.querySelector<HTMLElement>('.publisher')!
-    for (const el of panel.querySelectorAll<HTMLButtonElement|HTMLInputElement>('.publisher-head button,.publisher-head input')) {
+    for (const el of panel.querySelectorAll<HTMLButtonElement|HTMLInputElement>('.publisher-head button,.publisher-head input,[data-publish="estimate"]')) {
       el.disabled = on
     }
-    panel.querySelector<HTMLElement>('.publisher-results')!.inert = on
+    const list = panel.querySelector<HTMLElement>('.publisher-results')!
+    const estimate = list.querySelector<HTMLButtonElement>('[data-publish="estimate"]')
+    if (memory && estimate) {
+      // Keep Cancel in the space occupied by the estimate action. A moved
+      // target is especially easy to miss on a short screen.
+      const progress = panel.querySelector<HTMLElement>('.publisher-status')!
+      if (on) estimate.before(progress)
+      else if (list.contains(progress)) list.before(progress)
+      estimate.hidden = on
+      for (const el of list.querySelectorAll<HTMLElement>('summary,button:not([data-publish="cancel"])')) el.inert = on
+    } else list.inert = on
     const cancel = panel.querySelector<HTMLButtonElement>('[data-publish="cancel"]')!
     cancel.hidden = !on
     cancel.disabled = false
   }
 
-  private async fetch(page:Page) {
+  private async fetch(page:Page, memory?: MemoryRequest) {
     ++this.revision
     const req: Request = {cancelled:false}
     this.request = req
@@ -275,11 +292,11 @@ export class Publisher {
     const focused = this.dialog.querySelector<HTMLElement>('.publisher-head :focus')
     const restore = focused ?? this.dialog.querySelector<HTMLElement>('.publisher-head button')
     this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = ''
-    this.show(page,page.report)
-    this.busy(true)
-    this.note(page.query.kind==='release' ? 'Checking GitHub…' : 'Checking Hugging Face…')
+    if (!memory) this.show(page,page.report)
+    this.busy(true,!!memory)
+    this.note(memory ? 'Checking model settings…' : page.query.kind==='release' ? 'Checking GitHub…' : 'Checking Hugging Face…')
     if (!page.report && page.local) void this.restore(page)
-    if (focused) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
+    if (focused || memory) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
     try {
       const id = await api.reserveRefresh()
       if (!active() || req.cancelled) {
@@ -289,26 +306,37 @@ export class Publisher {
       }
       req.id=id
       if (page.query.kind===this.feed) savePreference(feeds[this.feed].attempt,String(Date.now()))
-      const report = await api.discover(page.query,id)
+      const report = await api.discover(page.query,id,memory)
       if (!active()) return
       if (!report) throw new Error('No publisher response.')
-      this.show(page,report,true)
+      if (memory) {
+        const result = memoryRequest(page.query,report)
+        if (!report.memory || result?.checkedAt!==memory.checkedAt || result.revision!==memory.revision || result.source!==memory.source) {
+          throw 'The file listing changed. Check the latest files again.'
+        }
+      }
+      this.show(page,report,!memory || page.live)
       const d = report.data
-      const detail = d.kind==='files' ? `${d.value.files.length} file ${d.value.files.length===1?'set':'sets'}.` : d.kind==='projects' ?
+      const detail = memory ? 'Processor memory estimated.' :
+        d.kind==='files' ? `${d.value.files.length} file ${d.value.files.length===1?'set':'sets'}.` : d.kind==='projects' ?
         `${d.value.length} ${d.value.length===1?'repository':'repositories'}.` : 'Release checked.'
       this.note(req.cancelled ? 'The response arrived before cancellation.' : '')
       this.dialog.querySelector<HTMLElement>('[data-outcome]')!.textContent = detail
     } catch (e) {
-      if (active()) this.note(String(e)+(page.report && page.report.data.kind!=='release'?' Showing the last successful check.':''))
+      if (active()) this.note(String(e)+(memory ? page.report?.memory ? ' Keeping the previous estimate.' : '' :
+        page.report && page.report.data.kind!=='release'?' Showing the last successful check.':''))
     } finally {
       if (active()) {
         const focus = document.activeElement===document.body || document.activeElement?.matches('[data-publish="cancel"]')
         this.request = undefined
-        this.busy(false)
+        this.busy(false,!!memory)
         if (focus) {
           const note = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
           const edge = this.dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
-          if (note.textContent && restore && restore.getBoundingClientRect().top < edge) {
+          if (memory) {
+            const target = note.textContent ? note : this.dialog.querySelector<HTMLElement>('.memory-heading')
+            target?.focus()
+          } else if (note.textContent && restore && restore.getBoundingClientRect().top < edge) {
             note.focus({preventScroll:true})
           } else restore?.focus()
         }
@@ -342,6 +370,11 @@ export class Publisher {
       return
     }
     if (publish==='refresh') return void this.fetch(page)
+    if (publish==='estimate') {
+      const request = memoryRequest(page.query,page.report)
+      if (request) void this.fetch(page,request)
+      return
+    }
     if (publish==='switch' && !this.input.trim()) {
       return this.find(page.data,'',this.feed==='trending'?'recent':'trending',true)
     }

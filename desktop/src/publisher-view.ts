@@ -17,11 +17,15 @@ type FileSet = Pick<Variant,'files'|'quant'>
 type Listing = Project & {
   source:string|null, license:string|null, architecture:string|null, files:FileSet[]
   unmatchedSplits?: number, unmatchedQuants?: string[]
+  dimensions?: {parameters:number, contextLimit:number}
 }
+export type MemoryRequest = {revision:string, source:string, checkedAt:number}
+type Memory = {baseRevision:string, checkedAt:number, cacheBytesPerToken:number, workspaceBytes:number}
 type Release = {repo:string, tag:string, published:string, number:number}
 type Choice = {kind:'indexed'|'additional', id:string} | {kind:'listed'}
 export type Publication = {
   checkedAt:number
+  memory?:Memory
   cliWindow?:number
   link?:string
   choices?:Choice[]
@@ -115,7 +119,7 @@ function listedFile(data: Index, listing: Listing, item: FileSet, index: number,
 
 type FileRow = {file:FileSet, index:number, choice:Choice, known?:Entry}
 
-function fileItem({file:item,index,choice,known}: FileRow, allListed:boolean, sameLabel:boolean, help:string) {
+function fileItem({file:item,index,choice,known}: FileRow, allListed:boolean, sameLabel:boolean, help:string, estimate?:string) {
   const label = known ? known.setup.installed ? 'On disk' : known.publisherCheckedAt ? 'Added here' : 'Reviewed · Check fit'
     : choice.kind==='additional' ? 'Check fit' : 'Listed only'
   const failures = [known?.focused, known?.answer].flatMap(trial=>
@@ -129,7 +133,7 @@ function fileItem({file:item,index,choice,known}: FileRow, allListed:boolean, sa
   const choose = choice.kind==='additional' || known
   const parts = fileIdentifiers(known?.setup.model.files ?? item.files, !!known)
   return `<details class="publisher-item" name="precision">
-    <summary><span>${esc(item.quant)}<small>${sameLabel?esc(item.files[0]!.source)+' · ':''}${label}${caution}</small></span><span>${fileSize(bytes(item))}</span>${icon('next')}</summary>
+    <summary><span>${esc(item.quant)}<small>${sameLabel?esc(item.files[0]!.source)+' · ':''}${estimate??label}${caution}</small></span><span>${fileSize(bytes(item))}${choose?'':'<small>File size</small>'}</span>${icon('next')}</summary>
     ${failures.length ? failures.map(t=>`<p>${esc(testName(t.checkLevel!))} · ${time(t.at)}. ${esc(summary(t))}</p>`).join('') :
       allListed?'':`<p>${note}</p>`}
     ${help}
@@ -171,7 +175,60 @@ function revisionNote(listing:Listing, reviewed:Variant[], items:FileRow[], from
     ${fromReview ? '' : `<button class="link" data-publish="pinned" data-id="${esc(earlier.id)}">See reviewed version ${icon('next')}</button>`}`
 }
 
-function files(listing: Listing, report: Publication, data: Index, fromReview:boolean) {
+export function memoryRequest(query: Lookup, report?: Publication): MemoryRequest | undefined {
+  if (query.kind!=='files' || report?.data.kind!=='files') return
+  const {repo,source,revision,dimensions,files} = report.data.value
+  if (repo.toLowerCase() !== query.repo.toLowerCase() || !source || !dimensions || !files.length ||
+      report.choices?.length !== files.length || !report.choices.every(c=>c.kind==='listed')) return
+  return {revision,source,checkedAt:report.checkedAt}
+}
+
+// No offer or measured score is derived from this calculation. Use the same
+// 256-position F16 allocation and the same reserve as the processor planner.
+function processorMemory(listing: Listing, report: Publication, query: Lookup, data: Index) {
+  const request = memoryRequest(query,report)
+  if (!request || !listing.dimensions) return
+  const source = esc(request.source)
+  const m = report.memory
+  if (!m) return {body:`<p>Gauge can’t run these files yet. Check the original model’s settings to estimate memory use.</p>
+    <p class="publisher-date">${source} · Up to 128 KiB on Hugging Face</p>
+    <button class="primary" data-publish="estimate">Estimate memory</button>`}
+  const {parameters,contextLimit} = listing.dimensions
+  const context = Math.min(data.choices.context,contextLimit)
+  const positions = Math.ceil(context/256)*256
+  const cache = positions*m.cacheBytesPerToken
+  const reserve = data.rows[0]?.setup.reserveRam
+  const {ramTotal,ramAvailable,unavailable,at,unified} = data.machine
+  const budget = !unavailable && ramAvailable != null && ramAvailable>=0 && ramTotal>0 && ramAvailable<=ramTotal &&
+    reserve!=null && reserve>0 && data.rows.every(r=>r.setup.reserveRam===reserve) ? Math.max(0,ramAvailable-reserve) : null
+  const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes
+  const fit = budget==null ? null : listing.files.filter(f=>required(f)<=budget).length
+  const heading = fit==null ? 'Estimated memory use' : fit===0 ? 'No files fit this memory budget' :
+    fit===1 && listing.files.length===1 ? 'This file may fit in memory' :
+    fit===listing.files.length ? `Each of the ${fit} files may fit` : `${fit} of ${listing.files.length} may fit in memory`
+  const pool = unified ? 'shared' : 'system'
+  const room = budget==null ? 'Available memory is unknown, so Gauge can’t check fit.' :
+    `${memorySize(budget)} of ${pool} memory left after allowing for other apps.`
+  const capped = context<data.choices.context ? ' (model limit)' : ''
+  const reading: [string,string][] = budget==null || reserve==null ? [] :
+    [['Set aside for apps',memorySize(reserve)],['Memory read',publisherTime(at)]]
+  const exact = (n:number) => n%2**20===0 ? number(n/2**20)+' MiB' : number(n)+' bytes'
+  const body = `<p>Processor estimate for ${number(context)} tokens${capped}. ${room} Gauge can’t run these files yet.</p>
+    <details class="memory-method"><summary>How this was estimated<small class="publisher-date">Settings checked · ${publisherTime(m.checkedAt)}</small></summary>
+      <p>File size plus a 16-bit conversation cache and space for the engine. The original settings match the published model size and context limit. Gauge hasn’t inspected the weights.</p>
+      ${rows([['Original',request.source],['Original revision',m.baseRevision],['Parameters',number(parameters)],['Cache per token',number(m.cacheBytesPerToken)+' bytes'],
+        ['Cache positions',number(positions)],['Conversation cache',exact(cache)],['Engine allowance',exact(m.workspaceBytes)],...reading])}
+      <button class="link" data-publish="estimate">Recheck settings · up to 128 KiB</button>
+    </details>`
+  const label = (file: FileSet) => {
+    const memory = required(file)
+    const compare = budget==null ? '' : memory<=budget ? ' · Within budget' : ' · Over budget'
+    return `Est. ${fileSize(memory)} RAM${compare}`
+  }
+  return {heading,body,label}
+}
+
+function files(listing: Listing, report: Publication, data: Index, fromReview:boolean, query: Lookup) {
   const {choices=[]} = report
   const ordered = listing.files.map((file,index)=>{
     const choice = choices[index]??{kind:'listed'} as const
@@ -182,18 +239,22 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
   const count = ordered.filter(f=>f.known || f.choice.kind==='additional').length
   const reviewed = data.rows.filter(r=>!r.publisherCheckedAt && r.setup.model.repo===listing.repo).map(r=>r.setup.model)
   const note = revisionNote(listing,reviewed,ordered,fromReview)
+  const memory = processorMemory(listing,report,query,data)
   const detail = !count ? 'Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.'
     : note ? '' : 'File sizes show storage needed. Check memory on Home.'
+  const publisher = `<details><summary>Publisher details</summary>
+    ${rows([['Updated',publisherTime(listing.updated)],['Original',listing.source??'Unconfirmed'],
+      ['License',listing.license??'Unconfirmed'],['Revision',listing.revision]])}</details>`
   return `${!ordered.length ? '<p>No complete file sets could be confirmed from this listing.</p>' :
-    `<h3>${number(ordered.length)} ${ordered.length===1?'version':'versions'}${count?(count===ordered.length?'':' · '+count)+' to check on Home':' · Listed only'}</h3>
-      ${detail ? `<p>${detail}</p>` : ''}`}
+    `${memory?.heading ? `<h3 class="memory-heading" tabindex="-1">${memory.heading}</h3>` :
+      `<h3>${number(ordered.length)} ${ordered.length===1?'version':'versions'}${count?(count===ordered.length?'':' · '+count)+' to check on Home':' · Listed only'}</h3>`}
+      ${memory?.body ?? (detail ? `<p>${detail}</p>` : '')}`}
     ${note}${splits(listing,ordered)}
-    <details><summary>Publisher details</summary>
-      ${rows([['Updated',publisherTime(listing.updated)],['Original',listing.source??'Unconfirmed'],
-        ['License',listing.license??'Unconfirmed'],['Revision',listing.revision]])}</details>
+    ${memory ? '' : publisher}
     <div class="publisher-files">${ordered.map(row=>fileItem(row,count===0,
       listing.files.some(other=>other!==row.file && other.quant===row.file.quant),
-      row.choice.kind==='listed'?listedFile(data,listing,row.file,row.index,!reviewed.length):'')).join('')}</div>`
+      row.choice.kind==='listed'?listedFile(data,listing,row.file,row.index,!reviewed.length):'',memory?.label?.(row.file))).join('')}</div>
+    ${memory ? publisher : ''}`
 }
 
 export function checkedOn(report: Publication, live = false) {
@@ -208,7 +269,7 @@ export function results(report: Publication, data: Index, query: Lookup, live = 
   const release = report.cliWindow ? live ? 'Stable command-line release' : 'Last known command-line release'
     : live ? 'Latest release on GitHub' : 'Last known release'
   const body = d.kind==='projects' ? list(d.value,query,data)
-    : d.kind==='files' ? files(d.value,report,data,fromReview)
+    : d.kind==='files' ? files(d.value,report,data,fromReview,query)
     : `<h3>${esc(d.value.tag)}</h3><p>${release}<br>Published <time class="file-measure">${publisherTime(d.value.published)}</time></p>
       ${report.cliWindow ? `<p>Gauge checks up to ${number(report.cliWindow)} recent releases. Desktop and SDK versions are separate.</p>` : ''}
       <p>Checking releases leaves installed tools unchanged.</p>`

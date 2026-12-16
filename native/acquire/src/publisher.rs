@@ -19,6 +19,10 @@ pub enum Listing<'a> {
     HubFiles(&'a str),
     /// Repository and full commit ID from the reviewed catalog.
     HubRevision(&'a str, &'a str),
+    /// Access flags, revision and parameter counts for a base model.
+    HubBase(&'a str),
+    /// Only config.json at the supplied full commit ID.
+    HubConfig(&'a str, &'a str),
     GitHubRelease(&'a str),
 }
 
@@ -48,12 +52,13 @@ impl fmt::Display for PublisherLimited {
 
 impl std::error::Error for PublisherLimited {}
 
-/// Fetch one explicitly requested listing, up to 1 MiB. Validate the returned
-/// text before use. No returned link, template or executable is acted upon.
+/// Fetch one explicitly requested listing. Base metadata and config.json are
+/// limited to 64 KiB each, other listings to 1 MiB. Validate the returned text
+/// before use. No returned link, template or executable is acted upon.
 pub fn publisher_data(cancel: &AtomicBool, query: Listing<'_>) -> Result<String> {
     check_cancel(cancel)?;
-    let (origin, url) = query.endpoint()?;
-    interruptible(&agent()?, cancel, &url, Metadata::Publisher(origin))
+    let (request, url) = query.endpoint()?;
+    interruptible(&agent()?, cancel, &url, request)
 }
 
 // Expanding "gguf" would include publisher-supplied chat templates.
@@ -75,8 +80,10 @@ impl Listing<'_> {
     pub fn validate(self) -> Result<()> {
         match self {
             Self::HubTrending | Self::HubRecent => Ok(()),
-            Self::HubFiles(repo) | Self::GitHubRelease(repo) => check_repo(repo),
-            Self::HubRevision(repo, commit) => {
+            Self::HubFiles(repo) | Self::HubBase(repo) | Self::GitHubRelease(repo) => {
+                check_repo(repo)
+            }
+            Self::HubRevision(repo, commit) | Self::HubConfig(repo, commit) => {
                 check_repo(repo)?;
                 ensure!(
                     commit.len() == 40
@@ -106,14 +113,15 @@ impl Listing<'_> {
         }
     }
 
-    fn endpoint(self) -> Result<(Origin, String)> {
+    fn endpoint(self) -> Result<(Metadata, String)> {
         self.validate()?;
+        let hub = Metadata::Publisher(Origin::HuggingFace);
         let models = |sort: &str| {
             format!("https://huggingface.co/api/models?filter=gguf&sort={sort}{FIELDS}")
         };
         match self {
-            Self::HubTrending => Ok((Origin::HuggingFace, models("trendingScore"))),
-            Self::HubRecent => Ok((Origin::HuggingFace, models("createdAt"))),
+            Self::HubTrending => Ok((hub, models("trendingScore"))),
+            Self::HubRecent => Ok((hub, models("createdAt"))),
             Self::HubSearch(text) => {
                 let mut url = models("trendingScore");
                 url.push_str("&search=");
@@ -124,15 +132,26 @@ impl Listing<'_> {
                         write!(url, "%{b:02X}")?;
                     }
                 }
-                Ok((Origin::HuggingFace, url))
+                Ok((hub, url))
             }
             Self::HubFiles(repo) => Ok((
-                Origin::HuggingFace,
+                hub,
                 format!("https://huggingface.co/api/models/{repo}?blobs=true"),
             )),
             Self::HubRevision(repo, commit) => Ok((
-                Origin::HuggingFace,
+                hub,
                 format!("https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true"),
+            )),
+            Self::HubBase(repo) => Ok((
+                Metadata::HubBase,
+                format!(
+                    "https://huggingface.co/api/models/{repo}?expand[]=sha&expand[]=safetensors\
+                     &expand[]=private&expand[]=disabled&expand[]=gated&expand[]=pipeline_tag"
+                ),
+            )),
+            Self::HubConfig(repo, commit) => Ok((
+                Metadata::HubConfig(commit.to_owned()),
+                format!("https://huggingface.co/{repo}/raw/{commit}/config.json"),
             )),
             Self::GitHubRelease(repo) => {
                 let url = format!("https://api.github.com/repos/{repo}/releases");
@@ -140,7 +159,7 @@ impl Listing<'_> {
                     Some(n) => format!("{url}?per_page={n}"),
                     None => format!("{url}/latest"),
                 };
-                Ok((Origin::GitHub, url))
+                Ok((Metadata::Publisher(Origin::GitHub), url))
             }
         }
     }

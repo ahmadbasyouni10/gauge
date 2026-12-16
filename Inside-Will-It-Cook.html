@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bqe0ksT6GAYe+1/h0I2rLv5aUyvoezVBwdGgvJHHt0o='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u/D0/SS6xU9ZwYWiEE+URcbVb8JV5qgMgWdY0jK+o/U='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -542,7 +542,7 @@ const book = {
       "reject": "Testing every candidate up front would spend bandwidth and time before the user had agreed to a download.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 323,
+        "line": 335,
         "code": "    let machine = gauge_sensors::preflight(root);\n    let db = History::open(root)?;\n    selection(&db, machine, choices, |catalog| {\n        Ok(Library::scan(root, &db.links()?, catalog))\n    })\n}"
       },
       "note": "The choose function returns a proposal. Checking memory or changing preferences never starts a test.",
@@ -577,7 +577,7 @@ const book = {
             "text": "Quality gives credit for a deeper chat test that passed. The test you selected stays the same. If two files cover the same questions, Quality tries to keep everything on one device, then prefers a larger file. More bytes cannot establish greater accuracy.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 81,
+              "line": 82,
               "code": "    fn evidence_level(&self) -> crate::checks::Level {\n        if self.priority == Priority::Quality && self.level.is_chat() {\n            crate::checks::Level::Deep\n        } else {\n            self.level"
             }
           },
@@ -593,7 +593,7 @@ const book = {
             "text": "Open Setup details after speed decides between two passing files. The other file has two references, one for the answers and one for writing. They can point to the same test. Click either reading to see the recorded trial. No new grade is created.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 612,
+              "line": 657,
               "code": "    let alternative = peer.and_then(|other| {\n        Some(Alternative {\n            checks: other.setup.check_run_id.clone()?,\n            writing: other.setup.last.as_ref()?.id.clone(),\n        })\n    });\n    let peer_id = peer.map(|c| &c.setup.model.id);"
             }
           },
@@ -640,15 +640,15 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 251,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
+              "line": 264,
+              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    smaller ? ['smaller','Check smaller file'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
             }
           },
           {
             "text": "The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 278,
+              "line": 293,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${main[0]}\" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}\u003c/button>"
             }
           },
@@ -664,7 +664,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1135,
+              "line": 1144,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -700,7 +700,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 79,
+        "line": 80,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    adapter: quotedAdapter(h),\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n    ramNeeded: h.setup.ramNeeded, gpuNeeded: h.setup.gpuNeeded, loadingRam: h.setup.loadingRam,\n    reserveRam: h.setup.reserveRam, reserveGpu: h.setup.reserveGpu,\n    diskNeeded: h.setup.diskNeeded,\n    alternateEngine: h.setup.alternateEngine ?? false,\n  }}),"
       },
       "note": "A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation."
@@ -791,7 +791,7 @@ const book = {
             "text": "Home offered the 9B again when I opened its profile on a processor without the GPU. The same file missed an instruction with the RTX 3060. That is useful context, even though it cannot tell you how fast the processor will write. The link uses the file fingerprints and the job, so a new file under the same name starts fresh.",
             "snippet": {
               "file": "desktop/src/choice.ts",
-              "line": 13,
+              "line": 25,
               "code": "export function otherSetup(h: Home) {\n  if (!h.otherSetupId || h.setup.checkRunId) return\n  const r = h.history.find(row => row.id === h.otherSetupId)\n  if (!r?.verdict || !r.checkLevel || !matchesFile(r,h.setup.model)) return\n  if (r.checkLevel === h.choices.level || (isChat(r.checkLevel) && isChat(h.choices.level))) return r\n}"
             }
           },
@@ -878,15 +878,15 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 251,
-              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
+              "line": 264,
+              "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    smaller ? ['smaller','Check smaller file'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
             }
           },
           {
             "text": "The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 278,
+              "line": 293,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${main[0]}\" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}\u003c/button>"
             }
           },
@@ -902,7 +902,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1135,
+              "line": 1144,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -934,7 +934,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 79,
+        "line": 80,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    adapter: quotedAdapter(h),\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n    ramNeeded: h.setup.ramNeeded, gpuNeeded: h.setup.gpuNeeded, loadingRam: h.setup.loadingRam,\n    reserveRam: h.setup.reserveRam, reserveGpu: h.setup.reserveGpu,\n    diskNeeded: h.setup.diskNeeded,\n    alternateEngine: h.setup.alternateEngine ?? false,\n  }}),"
       },
       "note": "A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation."
@@ -994,7 +994,7 @@ const book = {
             "text": "A partial download already uses some disk space. The publisher may ignore a resume request and send the entire file. The download limit stays high while the extra disk allowance shrinks.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 503,
+              "line": 515,
               "code": "            setup.resumable_bytes = setup.model_bytes.saturating_sub(model_space);\n            setup.disk_needed = model_space + setup.local_copy_bytes + runtime.space + 64 * MIB;\n            check_disk(&mut setup, machine.disk_available);"
             }
           },
@@ -1010,7 +1010,7 @@ const book = {
             "text": "A card can report its temperature even if the engine lacks its driver. If Gauge already knows that, Auto compares processor options from the start. It never rewrites a manual split.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 389,
+              "line": 401,
               "code": "    let issue = prerequisites::graphics_issue(machine, windows, linux);\n    let mut placement = choices.clone();\n    if issue.is_some() && choices.layers.is_none() && !choices.repair_engine {\n        placement.layers = Some(0);\n    }\n    let mut plans = proposals(machine, cat, lib, &placement, windows, linux);\n    for setup in &mut plans {\n        setup.graphics_issue = issue;"
             }
           },
@@ -1018,7 +1018,7 @@ const book = {
             "text": "If a failed setup still fits and needs no download, Home can offer a review beside the next candidate. The planner checks the model and engine are both present and uses the failure for the selected job.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 698,
+              "line": 752,
               "code": "    let file = others\n        .iter()\n        .map(|c| &c.setup)\n        .filter(|s| {\n            s.failed_checks\n                && s.blocked.is_none()\n                && s.installed\n                && s.model_bytes == 0\n                && s.local_copy_bytes == 0\n                && s.runtime_bytes == 0\n                && !s.runtime_id.is_empty()\n        })\n        .max_by_key(|s| proofs.get(&s.model.id).map(|r| (r.at, &r.id)))?;\n    proofs.remove(&file.model.id)"
             }
           },
@@ -1027,7 +1027,23 @@ const book = {
             "snippet": {
               "file": "desktop/src/app.ts",
               "line": 194,
-              "code": "    if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()\n    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))\n      return\n    }\n    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))\n      return\n    }\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
+              "code": "    if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()\n    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))\n      return\n    }\n    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))\n      return\n    }\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
+            }
+          },
+          {
+            "text": "Closing apps can free memory, up to the amount physically installed. When the selected file needs even more, Rust looks for a smaller reviewed file that fits and has no disqualifying result for this job.",
+            "snippet": {
+              "file": "native/src/plan.rs",
+              "line": 633,
+              "code": "        } else if let Some((bytes, identity)) = &limit\n            && is_chat\n            && reviewed\n            && s.blocked.is_none()\n            && !s.runtime_id.is_empty()\n            && !c.ruled_out()\n            && model.bytes() \u003c *bytes\n            && model.identity() != *identity\n            && smaller\n                .as_ref()\n                .is_none_or(|other| c.compare(other, &choices.priority).is_gt())\n        {\n            // Reuse Auto's ranking and the same evidence without replacing the selection.\n            smaller = Some(c);\n        }"
+            }
+          },
+          {
+            "text": "Check smaller file asks for another price and memory reading. It keeps your job and a processor-only choice. A hand-picked split goes back to Auto because two models can have different numbers of layers. This branch never calls start.",
+            "snippet": {
+              "file": "desktop/src/app.ts",
+              "line": 1087,
+              "code": "    case 'smaller': {\n      if (!home || view !== 'home' || sheet.open || root.hasAttribute('aria-busy') || !root.contains(button)) break\n      const file = smallerChoice(home)\n      if (!file) break\n      const layers = home.choices.layers === 0 ? 0 : null\n      Object.assign(choices,home.choices,{selected:file.id,layers,repairEngine:false})\n      await refresh(undefined,file)\n      break\n    }"
             }
           }
         ]
@@ -1059,7 +1075,7 @@ const book = {
             "text": "When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1143,
+              "line": 1152,
               "code": "    case 'cancel': {\n      const job = active || 'test'\n      const turn = ++epoch\n      button.setAttribute('disabled', '')\n      // An explicit stop clears private text before the worker acknowledges it,\n      // even if automatic shutdown won the race on the other side of the bridge.\n      if ((view === 'chat' || launching) && home) {\n        displayed = 'stopping'\n        show('test', working(home, {...initial, stage:'stopping'}, job))\n      }\n      try {\n        await stopWorker(turn)\n        await poll(turn, job)"
             }
           },
@@ -1394,7 +1410,7 @@ const book = {
             "text": "The window turns the fraction back into a count for the selected level.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 343,
+              "line": 358,
               "code": "export function progress(h: Home, job: Status): string {\n  const fraction = job.fraction ?? 0\n  const count = tests[h.choices.level].count\n  if (job.stage === 'check') return `${Math.round(fraction * count)} of ${count} answers checked`"
             }
           }
@@ -1680,7 +1696,7 @@ const book = {
             "text": "Home offered the 9B again when I opened its profile on a processor without the GPU. The same file missed an instruction with the RTX 3060. That is useful context, even though it cannot tell you how fast the processor will write. The link uses the file fingerprints and the job, so a new file under the same name starts fresh.",
             "snippet": {
               "file": "desktop/src/choice.ts",
-              "line": 13,
+              "line": 25,
               "code": "export function otherSetup(h: Home) {\n  if (!h.otherSetupId || h.setup.checkRunId) return\n  const r = h.history.find(row => row.id === h.otherSetupId)\n  if (!r?.verdict || !r.checkLevel || !matchesFile(r,h.setup.model)) return\n  if (r.checkLevel === h.choices.level || (isChat(r.checkLevel) && isChat(h.choices.level))) return r\n}"
             }
           },
@@ -1769,7 +1785,7 @@ const book = {
             "text": "A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 719,
+              "line": 773,
               "code": "pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result\u003cOption\u003cRun>> {\n    let mut snapshot = evidence::read(\n        db,\n        &h.machine,\n        std::slice::from_ref(&h.setup),\n        h.choices.evidence_level(),\n        None,\n        |_, _, _| {},\n    )?;\n    let id = &h.setup.model.id;\n    Ok(snapshot\n        .selected"
             }
           },
@@ -1777,7 +1793,7 @@ const book = {
             "text": "The synthetic retest uses a first output at 150 ms. The failed test misses just its last check.",
             "snippet": {
               "file": "native/src/plan/tests.rs",
-              "line": 91,
+              "line": 92,
               "code": "    trial.first_ms = Some(150);\n    trial.check_level = Some(level);\n    trial.checks = checks::names(level)\n        .map(|name| Check {\n            name: name.into(),\n            passed: true,\n            detail: String::new(),\n        })\n        .collect();\n    trial.checks.last_mut().unwrap().passed = passed;"
             }
           },
@@ -1785,7 +1801,7 @@ const book = {
             "text": "The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.",
             "snippet": {
               "file": "native/src/plan/tests.rs",
-              "line": 1546,
+              "line": 1547,
               "code": "    let levels = [Level::Quick, Level::Standard, Level::Deep];\n    for (required, failed_level) in levels.into_iter().enumerate() {\n        let mut failed = run(&big, 2, 99., None);\n        failed.id = \"failed\".into();\n        set_checks(&mut failed, failed_level, false);\n        for (retested, pass_level) in levels.into_iter().enumerate() {\n            for at in [1, 2, 3] {\n                let mut passed = run(&big, at, 35., None);\n                passed.id = \"passed\".into();\n                set_checks(&mut passed, pass_level, true);\n                let resolved = at > failed.at && retested >= required;\n                for rows in [\n                    vec![passed.clone(), failed.clone()],\n                    vec![failed.clone(), passed.clone()],\n                ] {\n                    let picked = winner(rows);"
             }
           },
@@ -2048,7 +2064,7 @@ const book = {
       "why": "The desktop remembers your choices. To match them on the command line, use --priority balanced, speed, quality or quiet. Add --reserve to leave more room for other apps. Keep those flags on both the recommendation and the test.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 403,
+        "line": 419,
         "code": "        Command::Recommend(selection) => {\n            let root = gauge_local::library::app_dir()?;\n            let opts = selection.into_choices();\n            let home = gauge_local::plan::recommend(&root, &opts, false)?;\n            let mut report = serde_json::to_value(&home)?;\n            if home.setup.blocked.is_none() && !home.machine.busy {\n                report[\"quote\"] = Value::String(quote(&home)?);\n            }\n            Ok(report)"
       },
       "note": "The command reads the profile and machine without starting the model. For a damaged engine folder, use --model with the chosen ID and --repair-engine on both commands to review a separate copy. The original stays on disk."
@@ -2060,7 +2076,7 @@ const book = {
       "why": "The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 587,
+        "line": 603,
         "code": "    let offer = Offer::from_home(&home, job);\n    offer.check(&home)?;\n    check_consent(&home, accept)?;\n    let controller = Controller::default();\n    controller.start("
       },
       "note": "Run gauge recommend with the same options first. Review the transfer and pass its quote to --accept. A different file, publisher revision, configuration or cost requires a new decision."
@@ -2085,7 +2101,7 @@ const book = {
       "what": "Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 93,
+        "line": 97,
         "code": "    /// Choose a model from available memory, installed weights and local evidence.\n    Recommend(Selection),"
       },
       "edit": "Replace the documentation line above Recommend with this line.",
@@ -2368,7 +2384,7 @@ const book = {
             "text": "The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.",
             "snippet": {
               "file": "desktop/src/publisher.ts",
-              "line": 254,
+              "line": 261,
               "code": "    const due = page.query.kind===this.feed && !this.input && preference(daily)==='yes' &&\n      dueToday(preference(attempt),saved?.checkedAt)\n    if (due && savePreference(attempt, String(Date.now()))) await this.fetch(page)"
             }
           },
@@ -2384,8 +2400,8 @@ const book = {
             "text": "The latest repository and one reviewed commit have different addresses. A commit is a particular version of a repository. A publisher might have changed only the README since the review.",
             "snippet": {
               "file": "native/acquire/src/publisher.rs",
-              "line": 129,
-              "code": "            Self::HubFiles(repo) => Ok((\n                Origin::HuggingFace,\n                format!(\"https://huggingface.co/api/models/{repo}?blobs=true\"),\n            )),\n            Self::HubRevision(repo, commit) => Ok((\n                Origin::HuggingFace,\n                format!(\"https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true\"),\n            )),\n            Self::GitHubRelease(repo) => {\n                let url = format!(\"https://api.github.com/repos/{repo}/releases\");\n                let url = match self.qwen_code_window() {"
+              "line": 137,
+              "code": "            Self::HubFiles(repo) => Ok((\n                hub,\n                format!(\"https://huggingface.co/api/models/{repo}?blobs=true\"),\n            )),\n            Self::HubRevision(repo, commit) => Ok((\n                hub,\n                format!(\"https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true\"),\n            )),\n            Self::HubBase(repo) => Ok((\n                Metadata::HubBase,\n                format!("
             }
           }
         ]
@@ -2498,10 +2514,10 @@ const book = {
       "what": "Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.",
       "snippet": {
         "file": "desktop/src/publisher.ts",
-        "line": 292,
-        "code": "      const report = await api.discover(page.query,id)\n      if (!active()) return\n      if (!report) throw new Error('No publisher response.')\n      this.show(page,report,true)\n      const d = report.data\n      const detail = d.kind==='files' ? `${d.value.files.length} file ${d.value.files.length===1?'set':'sets'}.` : d.kind==='projects' ?\n        `${d.value.length} ${d.value.length===1?'repository':'repositories'}.` : 'Release checked.'\n      this.note(req.cancelled ? 'The response arrived before cancellation.' : '')\n      this.dialog.querySelector\u003cHTMLElement>('[data-outcome]')!.textContent = detail"
+        "line": 309,
+        "code": "      const report = await api.discover(page.query,id,memory)\n      if (!active()) return\n      if (!report) throw new Error('No publisher response.')\n      if (memory) {\n        const result = memoryRequest(page.query,report)\n        if (!report.memory || result?.checkedAt!==memory.checkedAt || result.revision!==memory.revision || result.source!==memory.source) {\n          throw 'The file listing changed. Check the latest files again.'\n        }\n      }"
       },
-      "note": "This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. Neither action installs anything.",
+      "note": "This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. If a listing offers Estimate memory, checking the original model takes up to 128 KiB more. None of these steps installs anything.",
       "why": "A reviewed index can fall behind. Live lookup lets you see what exists without waiting for other people to run Gauge.",
       "deeper": {
         "label": "What if the source goes away?",
@@ -2510,15 +2526,15 @@ const book = {
             "text": "Opening a saved list needs no connection. A search query and its results are never saved. A repository you open and its validated file list can be saved.",
             "snippet": {
               "file": "native/src/index/publisher.rs",
-              "line": 431,
-              "code": "    if matches!(query, Query::Search { .. }) {\n        return Ok(Report::build(record, &reviewed.catalog));\n    }\n    cache.check_update(db, &record, &reviewed.catalog)?;\n    if let Some(previous) = cache.saved(db, query, target)? {\n        record.follows(&previous, &reviewed.catalog)?;\n    }\n    let saved = cache.replace(db, query, target, record, cancel)?;\n    Ok(Report::build(saved, &reviewed.catalog))"
+              "line": 443,
+              "code": "    if matches!(query, Query::Search { .. }) {\n        return Ok(Report::build(record, &reviewed.catalog));\n    }\n    cache.check_update(db, &record, &reviewed.catalog)?;\n    if let Some(previous) = cache.saved(db, query, target)? {\n        record.follows(&previous, &reviewed.catalog)?;\n        if let (Data::Files(old), Data::Files(new)) = (&previous.data, &record.data)\n            && old.revision == new.revision\n        {"
             }
           },
           {
             "text": "The publisher cache reserves separate spaces for up to 32 review listings and 16 latest listings. They share a two MiB limit with tool releases and Trending. The first files dropped under pressure are the oldest unpinned listings. Verified files and their test history live separately.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 116,
+              "line": 126,
               "code": "    fn insert(&mut self, item: Record) {\n        let max = match item.data {\n            Data::Files(_) if item.pinned => 32,\n            Data::Files(_) => 16,\n            Data::Release(_) => 64,\n            Data::Projects(_) => 1,\n        };"
             }
           },
@@ -2534,8 +2550,8 @@ const book = {
             "text": "Older revisions and contradictory metadata cannot replace good results. A refusal from a provider gives Gauge a time to try again. The waiting period survives a restart.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 162,
-              "code": "        let seconds = until.saturating_sub(now().unix_timestamp());\n        if (1..=86_400).contains(&seconds) {\n            let limit = PublisherLimited {\n                retry_seconds: seconds as u32,\n            };\n            bail!(limit.message(name));\n        }\n        let result = get();\n        if let Err(error) = &result\n            && let Some(limit) = error.downcast_ref::\u003cPublisherLimited>()\n            && !cancel.load(Ordering::Acquire)\n        {\n            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);\n            self.save(db, cancel)?;\n        }\n        result"
+              "line": 172,
+              "code": "        let seconds = until.saturating_sub(now().unix_timestamp());\n        if (1..=86_400).contains(&seconds) {\n            let limit = PublisherLimited {\n                retry_seconds: seconds as u32,\n            };\n            bail!(limit.message(name));\n        }\n        let result = get();\n        if let Err(error) = &result\n            && let Some(limit) = error.downcast_ref::\u003cPublisherLimited>()\n            && !cancel.load(Ordering::Acquire)\n        {\n            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);\n            write(db, KEY, &self.payload(BUDGET)?, cancel)?;\n        }\n        result"
             }
           }
         ]
@@ -2547,7 +2563,7 @@ const book = {
       "what": "One repository can contain dozens of sizes, image adapters and incomplete files. A file can even appear under two names. Each complete set needs the correct names, byte counts and SHA-256 fingerprints.",
       "snippet": {
         "file": "native/src/index/hub.rs",
-        "line": 445,
+        "line": 495,
         "code": "fn confirmed\u003c'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec\u003c&'a Variant> {\n    let mut names = HashMap::new();\n    for blob in blobs {\n        names\n            .entry(blob.rfilename.as_str())\n            .and_modify(|v| *v = None)\n            .or_insert(Some(blob));\n    }\n    models\n        .iter()\n        .filter(|m| {\n            m.repo == repo\n                && !draft_parts(&m.files)\n                && m.files.iter().all(\n                    |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),\n                )\n        })"
       },
       "note": "The reviewed Qwen4 file uses a separately named lookup table. Gauge can match that exact pair. It cannot guess which table goes with an unfamiliar file.",
@@ -2556,10 +2572,34 @@ const book = {
         "label": "What if two sources disagree?",
         "sections": [
           {
+            "text": "Try bartowski/Qwen2.5-1.5B-Instruct-GGUF. If you choose Estimate memory, Gauge compares the parameter count in the GGUF listing with the original weights. A mismatch stops the second request. A match lets it read config.json at the original model’s exact commit.",
+            "snippet": {
+              "file": "native/src/index/publisher/estimate.rs",
+              "line": 144,
+              "code": "    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;\n    ensure!(\n        original.id == *source\n            && digest(&original.sha, 40)\n            && !original.private\n            && !original.disabled\n            && !original.gated\n            && original.pipeline_tag == \"text-generation\"\n            && original.safetensors.total == size.parameters,\n        UNSUPPORTED\n    );\n    let config = request(Listing::HubConfig(source, &original.sha))?;\n    let bytes = shape::cache_bytes(&config, &arch, size.parameters, size.context_limit)"
+            }
+          },
+          {
+            "text": "For a dense Qwen2 model, two 16-bit vectors per KV head need 4 bytes per position in that head. Multiply by 28 layers, 2 KV heads per layer and 128 values per head. That is 28,672 bytes per token. The published Qwen3 4B Instruct 2507 head width is 128 even though dividing hidden width by head count gives 80.",
+            "snippet": {
+              "file": "native/src/index/publisher/shape.rs",
+              "line": 106,
+              "code": "    let d = c.head_dim.map_or(h / heads, |w| u128::from(w.get()));\n    if !d.is_multiple_of(2) {\n        return None;\n    }\n    let q = heads * d;\n    let k = kv_heads * d;\n    let extra = match (architecture, c.architectures[0].as_str()) {\n        // Qwen2 biases Q, K and V. Qwen3 normalizes Q and K per head and\n        // can project to a wider space than the hidden state.\n        (\"qwen2\", \"Qwen2ForCausalLM\") if q == h && c.attention_bias.is_none() => q + 2 * k,\n        (\"qwen3\", \"Qwen3ForCausalLM\") if c.head_dim.is_some() => 2 * d,\n        (\"llama\", \"LlamaForCausalLM\") if q == h => 0,\n        _ => return None,\n    };\n"
+            }
+          },
+          {
+            "text": "At 4,096 tokens the 1.5B Qwen2.5 conversation cache takes 112 MiB. Add 512 MiB for engine workspace and the 986,048,768-byte Q4_K_M file. The result is about 1.53 GiB, plus room for other apps. This estimates processor memory. It can’t prove the actual file layout, speed or quality.",
+            "snippet": {
+              "file": "desktop/src/publisher-view.ts",
+              "line": 198,
+              "code": "  const positions = Math.ceil(context/256)*256\n  const cache = positions*m.cacheBytesPerToken\n  const reserve = data.rows[0]?.setup.reserveRam\n  const {ramTotal,ramAvailable,unavailable,at,unified} = data.machine\n  const budget = !unavailable && ramAvailable != null && ramAvailable>=0 && ramTotal>0 && ramAvailable\u003c=ramTotal &&\n    reserve!=null && reserve>0 && data.rows.every(r=>r.setup.reserveRam===reserve) ? Math.max(0,ramAvailable-reserve) : null\n  const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes\n  const fit = budget==null ? null : listing.files.filter(f=>required(f)\u003c=budget).length\n  const heading = fit==null ? 'Estimated memory use' : fit===0 ? 'No files fit this memory budget' :\n    fit===1 && listing.files.length===1 ? 'This file may fit in memory' :"
+            }
+          },
+          {
             "text": "On 16 December 2026 two Qwen3.5 9B Q8_0 files both showed 8.9 GiB. Their sizes differed by 832 bytes and their hashes differed too. Gauge can point to another publisher’s reviewed copy. A test stays with the exact file.",
             "snippet": {
               "file": "desktop/src/publisher-view.ts",
-              "line": 103,
+              "line": 107,
               "code": "  const alternatives = data.rows.filter(({publisherCheckedAt,setup:{model}})=>\n    !publisherCheckedAt && model.repo!==listing.repo && model.source===listing.source &&\n    model.architecture===listing.architecture && model.license===listing.license && model.quant===item.quant)\n  if (alternatives.length!==1) return short\n  const {model} = alternatives[0]!.setup\n  const same = item.files.length===model.files.length && item.files.every((p,i)=>\n    p.sha256===model.files[i]!.sha256 && p.bytes===model.files[i]!.bytes)\n  const publisher = esc(model.repo.split('/')[0])\n  return `${short}\u003cp>${publisher} lists the same original model and precision. ${same\n    ? 'The file fingerprints match.' : 'The files differ. Test results apply only to the copy tested.'}\u003c/p>"
             }
           },
@@ -2583,7 +2623,7 @@ const book = {
             "text": "The latest files and a reviewed commit are separate requests. If they refer to the same commit, Gauge rejects a change to the files. It also checks a verified copy even when the old listing has left the cache.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 88,
+              "line": 98,
               "code": "    pub fn check_update(&self, db: &History, item: &Record, catalog: &Catalog) -> Result\u003c()> {\n        let Data::Files(new) = &item.data else {\n            return Ok(());\n        };\n        for old in &self.records {\n            if item.pinned != old.pinned\n                && let Data::Files(prior) = &old.data\n                && prior.repo == new.repo\n                && prior.revision == new.revision\n            {\n                item.follows(old, catalog)?;\n            }\n        }\n        let restored = choices::with_anchor(item, catalog);\n        let new = restored.as_ref().unwrap_or(new);\n        for (_, model) in verified(db, catalog)? {\n            if model.repo == new.repo && model.revision == new.revision {\n                ensure!(\n                    choices::candidates(new, catalog)\n                        .flatten()\n                        .any(|m| choices::same_choice(&m, &model)),\n                    \"This listing conflicts with a file you verified at the same revision. The saved copy is unchanged.\""
             }
           },
@@ -2591,7 +2631,7 @@ const book = {
             "text": "A file can move without changing its contents. The proof for an unusual split includes each path, length and digest in order. A later edit cannot put a new path on an old reading.",
             "snippet": {
               "file": "native/src/index/hub.rs",
-              "line": 467,
+              "line": 517,
               "code": "pub(super) fn confirmation(model: &Variant) -> String {\n    let mut hash = Sha256::new();\n    hash.update((model.quant.len() as u64).to_be_bytes());\n    hash.update(&model.quant);\n    for part in &model.files {\n        hash.update((part.source.len() as u64).to_be_bytes());\n        hash.update(&part.source);\n        hash.update(part.bytes.to_be_bytes());\n        hash.update(&part.sha256);\n    }\n    format!(\"{:x}\", hash.finalize())\n}"
             }
           }
@@ -2657,7 +2697,7 @@ const book = {
             "text": "A source link must match a validated index link, a saved public listing or the fixed blank GitHub submission form.",
             "snippet": {
               "file": "desktop/src-tauri/src/explore.rs",
-              "line": 185,
+              "line": 195,
               "code": "pub(crate) async fn open_source(app: State\u003c'_, Desktop>, url: String) -> Result\u003c(), String> {\n    let dir = app.profile.clone()?;\n    if app.smoke != Smoke::Off || url.len() > 640 {\n        return Err(\"This link is unavailable.\".into());\n    }\n    tauri::async_runtime::spawn_blocking(move || {\n        let db = History::open(&dir).map_err(|e| e.to_string())?;\n        let snapshot = index::current(&db).map_err(|e| e.to_string())?;\n        if url != FORM\n            && !snapshot.reviewed.contains_link(&url)\n            && !index::publisher::contains_link(&db, &url).unwrap_or(false)\n        {\n            return Err(\"The source list changed. Reopen Explore.\".into());\n        }\n        open::that_detached(&url)"
             }
           },
@@ -2666,7 +2706,7 @@ const book = {
             "snippet": {
               "file": "desktop/src/app.ts",
               "line": 194,
-              "code": "    if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()\n    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))\n      return\n    }\n    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))\n      return\n    }\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
+              "code": "    if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()\n    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))\n      return\n    }\n    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))\n      return\n    }\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
             }
           }
         ]
@@ -2898,7 +2938,7 @@ const book = {
             "text": "The repeat uses the earlier test ID. The app sends it only for that offer. Changing the settings asks for an ordinary quote.",
             "snippet": {
               "file": "desktop/src/bridge.ts",
-              "line": 79,
+              "line": 80,
               "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    adapter: quotedAdapter(h),"
             }
           },
@@ -3063,8 +3103,8 @@ const book = {
       "what": "For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 790,
-        "code": "    let placed = weight_bytes(layers);\n    let context_memory = cache.split(if machine.unified { 0 } else { layers });\n    let host = context_memory.host();\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + host + 512 * MIB)\n    } else if machine.unified {\n        (0, weights + host + gpu_overhead)\n    } else {\n        (\n            placed + context_memory.device() + gpu_overhead,\n            weights - placed + host + 384 * MIB,"
+        "line": 844,
+        "code": "    let placed = weight_bytes(layers);\n    let context_memory = cache.split(if machine.unified { 0 } else { layers });\n    let host = context_memory.host();\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + host + PROCESSOR_WORKSPACE)\n    } else if machine.unified {\n        (0, weights + host + gpu_overhead)\n    } else {\n        (\n            placed + context_memory.device() + gpu_overhead,\n            weights - placed + host + 384 * MIB,"
       },
       "note": "Reviewed CUDA files use tensor sizes. When that information is missing the planner divides the file evenly. Both methods leave space for cache and working buffers. A shared-memory computer has one pool.",
       "why": "The slider and the launch check call the same planner. A separate formula in the interface could recommend a split the runner would reject.",

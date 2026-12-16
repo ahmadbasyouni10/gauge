@@ -22,8 +22,11 @@ use time::{Duration, OffsetDateTime};
 mod cache;
 mod choices;
 pub(super) use choices::include;
+mod estimate;
+pub use estimate::{MemoryRequest, estimate};
 mod projects;
 mod retained;
+mod shape;
 use cache::Cache;
 use projects::{Project, Release};
 pub(crate) use retained::{for_comparison, remember, verified};
@@ -173,6 +176,7 @@ impl Query {
             Self::Release { .. } => Data::Release(projects::release(target, body, until)?),
         };
         let result = Record {
+            memory: None,
             confirmed,
             aliased,
             pinned: matches!(self, Self::Revision { .. }),
@@ -203,6 +207,8 @@ enum Data {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    memory: Option<estimate::Memory>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     confirmed: Vec<String>,
     // Older confirmations prove the reviewed paths, but not why the
@@ -219,6 +225,9 @@ impl Record {
     // Older parsers could keep a draft model alongside the actual weights.
     // Keep the other rows and the check time when reopening such a listing.
     fn usable(&mut self) -> bool {
+        if self.memory.as_ref().is_some_and(|m| !m.valid(self)) {
+            self.memory = None;
+        }
         match &mut self.data {
             Data::Projects(items) => items.retain(|p| !hub::sidecar_repo(&p.repo)),
             Data::Files(list) => {
@@ -238,6 +247,9 @@ impl Record {
     }
 
     fn valid(&self) -> bool {
+        if self.memory.as_ref().is_some_and(|m| !m.valid(self)) {
+            return false;
+        }
         let Ok(when) = OffsetDateTime::from_unix_timestamp(self.checked_at / 1000) else {
             return false;
         };
@@ -426,7 +438,7 @@ fn check(
     );
     ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
     let checked = now();
-    let record = query.parse(target, &result?, checked, &reviewed.catalog)?;
+    let mut record = query.parse(target, &result?, checked, &reviewed.catalog)?;
     ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
     if matches!(query, Query::Search { .. }) {
         return Ok(Report::build(record, &reviewed.catalog));
@@ -434,6 +446,12 @@ fn check(
     cache.check_update(db, &record, &reviewed.catalog)?;
     if let Some(previous) = cache.saved(db, query, target)? {
         record.follows(&previous, &reviewed.catalog)?;
+        if let (Data::Files(old), Data::Files(new)) = (&previous.data, &record.data)
+            && old.revision == new.revision
+        {
+            // The file list was rechecked. The original config was not.
+            record.memory = previous.memory.filter(|m| m.valid(&record));
+        }
     }
     let saved = cache.replace(db, query, target, record, cancel)?;
     Ok(Report::build(saved, &reviewed.catalog))

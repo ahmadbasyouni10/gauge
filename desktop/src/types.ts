@@ -227,6 +227,7 @@ export interface Projection {
 
 export interface Home {
   alternative?: { checks: string, writing: string }
+  smaller?: { id: string, title: string, quant: string, identity: string }
   repeatOf?: string
   coding?: import('./coding-types.js').Comparison
   projection: Projection

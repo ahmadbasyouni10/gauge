@@ -210,3 +210,11 @@ Next, make a changed publisher revision understandable. A person finding a new u
 - Removed an unintended submission path, mixed cache dates, an eviction conflict, draft add-ons and two ambiguous file labels. Design review asked for the creation time, a specific split confirmation and a clear fit action. The [guide](../Inside-Will-It-Cook.html#explore/6) follows the code and its failure paths.
 
 Next, improve the [memory refusal](research/hub-too-large.png). A repeated check cannot make a 37.3 GiB budget possible on a computer with 15.2 GiB installed.
+
+## Estimate memory for a new file · 16 December 2026 UTC
+
+- The [live and disconnected checks](research/memory.md) covered 60 complete sets across three public repositories. Two more listings lacked matching evidence. No weights were fetched. The [installed Ubuntu app](research/memory-hub.png) checked all 24 files in one repository and showed [the calculation](research/memory-calculation.png). A failed request [kept the original dates](research/memory-restored.png). A fresh offline profile reached its first recommendation in 1,090 ms.
+- With 15.2 GiB visible to Linux, [a processor setup needing 37.3 GiB](research/memory-capacity.png) led to a [smaller choice and its cost](research/memory-next.png). A second click at the same location 163 ms later did not start a download. The [guide](../Inside-Will-It-Cook.html#explore/6) explains how the two settings checks work.
+- Removed the impossible retry, an overstatement of physical capacity, an icon crossing the header and the trip to the bottom of a 24-file list to find the math.
+
+Next, keep discovery useful through a missed daily check. Separate an earlier week of observations from a current week and explain which upstream sources are still reachable.

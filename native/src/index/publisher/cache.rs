@@ -50,6 +50,16 @@ impl Cache {
             .collect()
     }
 
+    // A throttle may write to a full cache. Protect the listing we're reading.
+    pub fn revisit(&mut self, query: &Query, target: &str) -> Option<&Record> {
+        let i = self
+            .records
+            .iter()
+            .position(|item| item.matches(query, target))?;
+        self.records[..=i].rotate_right(1);
+        self.records.first()
+    }
+
     pub fn take(&mut self, query: &Query, target: &str) -> Option<Record> {
         let index = self.records.iter().position(|v| v.matches(query, target))?;
         Some(self.records.remove(index))
@@ -172,7 +182,7 @@ impl Cache {
             && !cancel.load(Ordering::Acquire)
         {
             *until = now().unix_timestamp() + i64::from(limit.retry_seconds);
-            self.save(db, cancel)?;
+            write(db, KEY, &self.payload(BUDGET)?, cancel)?;
         }
         result
     }
@@ -199,7 +209,8 @@ impl Cache {
     }
 
     fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
-        write(db, KEY, &self.payload(BUDGET)?, cancel)
+        // Keep room for two expanded retry timestamps, even at the byte cap.
+        write(db, KEY, &self.payload(BUDGET - 40)?, cancel)
     }
 }
 
@@ -233,12 +244,14 @@ mod tests {
                     source: None,
                     license: None,
                     architecture: None,
+                    dimensions: None,
                     files: vec![],
                     unmatched_splits: None,
                     unmatched_quants: vec![],
                 })
             };
             cache.insert(Record {
+                memory: None,
                 data,
                 checked_at,
                 pinned: checked_at == 2,

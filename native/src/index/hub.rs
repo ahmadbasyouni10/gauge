@@ -23,6 +23,8 @@ pub struct HubFiles {
     pub updated: String,
     pub source: Option<String>,
     pub architecture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<Dimensions>,
     pub license: Option<String>,
     pub files: Vec<HubFile>,
     // Count numbered sets whose filenames alone cannot identify all parts.
@@ -80,6 +82,52 @@ enum Labels {
 #[derive(Deserialize)]
 struct Gguf {
     architecture: Option<String>,
+    #[serde(default)]
+    total: serde_json::Value,
+    #[serde(default)]
+    context_length: serde_json::Value,
+    // The three hints must be named. Ignore other fields such as chat templates.
+    #[serde(flatten)]
+    _other: BTreeMap<String, serde::de::IgnoredAny>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Dimensions {
+    pub parameters: u64,
+    pub context_limit: u64,
+}
+
+impl Dimensions {
+    // The Hub publishes one GGUF summary per repository. Don't apply it
+    // to mixed stems, unusual splits or files outside the original series.
+    fn covers(self, list: &HubFiles) -> bool {
+        let Some((_, name)) = list.source.as_deref().and_then(|s| s.split_once('/')) else {
+            return false;
+        };
+        matches!(
+            list.architecture.as_deref(),
+            Some("qwen2" | "qwen3" | "llama")
+        ) && (1..=1_000_000_000_000).contains(&self.parameters)
+            && (256..=16_777_216).contains(&self.context_limit)
+            && !list.files.is_empty()
+            && list.unmatched_splits.is_none()
+            && list.files.iter().all(|group| {
+                let [part] = group.files.as_slice() else {
+                    return false;
+                };
+                let path = part.source.to_ascii_uppercase();
+                let stem = path
+                    .strip_suffix(".GGUF")
+                    .and_then(|s| s.strip_suffix(&group.quant));
+                !group.ambiguous_quant
+                    && part.bytes >= self.parameters.div_ceil(8)
+                    && part.bytes <= self.parameters * 9
+                    && stem
+                        .and_then(|s| s.strip_suffix(['-', '.']))
+                        .is_some_and(|s| s.eq_ignore_ascii_case(name))
+            })
+    }
 }
 
 #[derive(Deserialize)]
@@ -376,9 +424,10 @@ impl HubFiles {
     // Older observations have no split counts or hidden alias information.
     // Allow a refresh to add that evidence, never to erase it at the same pin.
     pub(super) fn preserves_files(&self, prior: &Self) -> bool {
-        (prior.unmatched_splits.is_none()
-            || (self.unmatched_splits == prior.unmatched_splits
-                && self.unmatched_quants == prior.unmatched_quants))
+        (prior.dimensions.is_none() || self.dimensions == prior.dimensions)
+            && (prior.unmatched_splits.is_none()
+                || (self.unmatched_splits == prior.unmatched_splits
+                    && self.unmatched_quants == prior.unmatched_quants))
             && self.files.len() == prior.files.len()
             && self.files.iter().zip(&prior.files).all(|(new, old)| {
                 new.quant == old.quant
@@ -403,7 +452,8 @@ impl HubFiles {
                 .as_deref()
                 .is_none_or(|id| valid_repo(id) && !id.eq_ignore_ascii_case(&self.repo))
                 && self.architecture.as_deref().is_none_or(architecture)
-                && self.license.as_deref().is_none_or(license),
+                && self.license.as_deref().is_none_or(license)
+                && self.dimensions.is_none_or(|d| d.covers(self)),
             "Invalid model metadata."
         );
         let mut keys = HashSet::new();
@@ -522,6 +572,10 @@ pub(super) fn observe(
         body.len() <= 2 * 1024 * 1024,
         "Model metadata exceeded the size limit."
     );
+    ensure!(
+        body.trim_start().starts_with('{'),
+        "Unrecognized model metadata."
+    );
     let data: Response = serde_json::from_str(body).context("Unrecognized model metadata.")?;
     ensure!(
         data.id == repo
@@ -547,6 +601,12 @@ pub(super) fn observe(
     let source = agreed(card.base_model, &data.tags, "base_model:")
         .filter(|s| valid_repo(s) && !s.eq_ignore_ascii_case(repo));
     let license = agreed(card.license, &data.tags, "license:").filter(|s| license(s));
+    let dimensions = data.gguf.as_ref().and_then(|g| {
+        Some(Dimensions {
+            parameters: g.total.as_u64()?,
+            context_limit: g.context_length.as_u64()?,
+        })
+    });
     let architecture = data
         .gguf
         .and_then(|g| g.architecture)
@@ -621,19 +681,29 @@ pub(super) fn observe(
             (!duplicates.contains(&index)).then_some(group)
         })
         .collect();
-    let matched = matched.into_iter().map(confirmation).collect();
+    let matched: Vec<_> = matched.into_iter().map(confirmation).collect();
 
-    let result = HubFiles {
+    let mut result = HubFiles {
         repo: data.id,
         revision: data.sha,
         updated: data.last_modified,
         source,
         architecture,
+        dimensions: None,
         license,
         files,
         unmatched_splits,
         unmatched_quants,
     };
+    // Excluded aliases don't disqualify unrelated, unambiguous files.
+    if matched.is_empty()
+        // Some converters list only the conversational tag. The original
+        // must independently identify itself as a text generator.
+        && data.pipeline_tag.as_deref() != Some("image-text-to-text")
+        && !data.tags.iter().any(|s| matches!(s.as_str(), "image-text-to-text" | "any-to-any"))
+    {
+        result.dimensions = dimensions.filter(|d| d.covers(&result));
+    }
     result.validate()?;
     Ok((result, matched, aliased))
 }
