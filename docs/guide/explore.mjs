@@ -2,13 +2,19 @@ export function comparisonPath(excerpt) {
   const guard = 'desktop/src-tauri/src/explore.rs'
   const ranking = 'desktop/src/explore-data.ts'
   const refresh = 'native/src/index/refresh.rs'
+  const publisher = 'native/src/index/publisher.rs'
+  const finder = 'desktop/src/publisher.ts'
   return [
     {
       id:'library', title:'Open Explore without a transfer',
-      what:'Explore starts with the index on disk. It clears a hand-picked layer count so every file gets its own automatic fit check.',
+      what:'Explore starts with reviewed files it can compare immediately. It clears a hand-picked layer count so every file gets its own automatic fit check. Find on Hugging Face looks beyond that list.',
       snippet:excerpt('native/src/plan/explore.rs','choices.layers = None;','let machine = gauge_sensors::preflight(root)'),
       note:'The CLI path is gauge explore. The desktop sends the same request through the browse command.',
       why:'One reading keeps the comparison still. Measuring a file requires permission later, on Home.',
+      deeper:{label:'Where new releases come from',sections:[
+        {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. Search sends the words you submit. The optional daily check on opening the finder requests only the public trending list.',snippet:excerpt(finder,'const due = page.query.kind',3)},
+        {text:'The latest repository and one reviewed commit have different addresses. A commit is a particular version of a repository. A publisher might have changed only the README since the review.',snippet:excerpt('native/acquire/src/publisher.rs','Self::HubFiles(repo) => Ok((',11)}
+      ]},
       link:['#rigs/0','Compare a public report with this machine']
     },
     {
@@ -20,7 +26,7 @@ export function comparisonPath(excerpt) {
     },
     {
       id:'screen', title:'Separate the question from the grade',
-      what:'For you checks fit and the job you chose. A single chat question gives a clue only until this file has a separate test for that job. A focused pass needs all three answers and usable speed.',
+      what:'For you checks fit and the job you chose. A single chat question gives a clue until this file has a separate test for that job. All three answers must then pass. If the driver changed, measure speed again before ranking it.',
       snippet:excerpt(ranking,'export function success(',12),
       note:'As soon as a focused test exists for this job, Top drops the single-question clues. It compares writing speed for passing trials with the same app categories open. Coding uses separate evidence.',
       why:'A valid tool request proves neither that the tool was executed nor that the model can edit a repository.',
@@ -39,7 +45,7 @@ export function comparisonPath(excerpt) {
       why:'If a maintainer edits the catalog during the request, following a moving branch could mix a new model with old documentation.'
     },
     {
-      id:'archive', title:'Keep the last good snapshot',
+      id:'archive', title:'Keep a copy for offline use',
       what:'The app checks the model files and their notes together. Popularity observations arrive separately. A missing activity update leaves the earlier data available.',
       snippet:excerpt(refresh,'let reports = crate::rigs::update','db.write_index('),
       note:'The update checks cancellation before saving. A later Cancel cannot undo a completed write.',
@@ -50,8 +56,44 @@ export function comparisonPath(excerpt) {
       id:'archive', title:'Count seven days, even with gaps',
       what:'Hot looks up a second saved date exactly seven days earlier. It compares increases in likes for a model or stars for a project.',
       snippet:excerpt('native/src/index/activity.rs','let start = parse_day(&latest.day)?','out.stars = changes('),
-      note:'If the matching date is missing, there is no ranking. New uses the original release date. Neither changes the local verdict.',
+      note:'With a missing date there is no ranking. A week ending before yesterday is historical. New checks the last 90 UTC dates against the original release date and the end of the review period.',
       why:'Seven observations could span weeks. A popularity trend also says nothing about speed on this computer.'
+    },
+    {
+      id:'screen', title:'Ask the publisher directly',
+      what:'Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.',
+      snippet:excerpt(finder,'const report = await api.discover(',9),
+      note:'This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. Neither action installs anything.',
+      why:'A reviewed index can fall behind. Live lookup lets you see what exists without waiting for other people to run Gauge.',
+      deeper:{label:'What if the source goes away?',sections:[
+        {text:'Opening a saved list needs no connection. A search query and its results are never saved. A repository you open and its validated file list can be saved.',snippet:excerpt(publisher,'if matches!(query, Query::Search',9)},
+        {text:'Older revisions and contradictory metadata cannot replace good results. A refusal from a provider gives Gauge a time to try again. The waiting period survives a restart.',snippet:excerpt('native/src/index/publisher/cache.rs','let seconds = until.saturating_sub',16)}
+      ]}
+    },
+    {
+      id:'library', title:'Find out which bytes belong together',
+      what:'One repository can contain dozens of sizes, image adapters and incomplete files. A file can even appear under two names. Each complete set needs the correct names, byte counts and SHA-256 fingerprints.',
+      snippet:excerpt('native/src/index/hub.rs',"fn confirmed<'a>(",17),
+      note:'The reviewed Qwen4 file uses a separately named lookup table. Gauge can match that exact pair. It cannot guess which table goes with an unfamiliar file.',
+      why:'The repository’s total size can refer to a different precision. Using it to quote a smaller download would overstate the cost.',
+      deeper:{label:'What if two sources disagree?',sections:[
+        {text:'On 16 December 2026 two Qwen3.5 9B Q8_0 files both showed 8.9 GiB. Their sizes differed by 832 bytes and their hashes differed too. Gauge can point to another publisher’s reviewed copy. A test stays with the exact file.',snippet:excerpt('desktop/src/publisher-view.ts','const alternatives = data.rows.filter',10)},
+        {text:'The Qwen4 table is called ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf at the source. The loader needs numbered parts. The two names in File identifiers describe the very same bytes.',snippet:excerpt('desktop/src/panels.ts','export function fileIdentifiers(',5)},
+        {text:'The latest files and a reviewed commit are separate requests. If they refer to the same commit, Gauge rejects a change to the files. It also checks a verified copy even when the old listing has left the cache.',snippet:excerpt('native/src/index/publisher/cache.rs','pub fn check_update(',22)},
+        {text:'A file can move without changing its contents. The proof for an unusual split includes each path, length and digest in order. A later edit cannot put a new path on an old reading.',snippet:excerpt('native/src/index/hub.rs','pub(super) fn confirmation(',12)}
+      ]}
+    },
+    {
+      id:'plan', title:'Try a precision outside Auto',
+      what:'Choose Q4_K_S. Gauge can estimate another precision if it can verify the same publisher, revision, original model, architecture and license. The fit estimate is separate from the test.',
+      snippet:excerpt('native/src/index/publisher/choices.rs','if list.repo != base.repo',12),
+      note:'This selection changes one quote. On 16 December 2026 the installed Ubuntu app tested that Q4_K_S file on a processor. It wrote 72.3 tokens/s and passed one of three Quick checks. Auto kept its existing list.',
+      why:'A compatible name does not prove the bytes match. The app checks the actual file again before the engine can load it.',
+      deeper:{label:'What happens on Test?',sections:[
+        {text:'Suppose the metadata changes the required memory by 144 MiB while you read the offer. Even if it still fits, the new amount needs your approval. Ordinary changes to free memory only matter when the allocation no longer fits.',snippet:excerpt('native/src/session.rs','fn same_memory(',7)},
+        {text:'The downloaded bytes must match the fingerprint. For an extra precision Gauge then checks the file header, including the declared architecture, layer count, context and expert count.',snippet:excerpt('native/src/session.rs','let check_layout = |path:',14)},
+        {text:'Looking at a long list of other models can push the old listing out of the browsing cache. A verified choice keeps its exact evidence separately and checks it against the reviewed layout on every return.',snippet:excerpt('native/src/index/publisher/retained.rs','pub(crate) fn verified(',12)}
+      ]}
     },
     {
       id:'guard', title:'Return one file to Home',
@@ -60,7 +102,7 @@ export function comparisonPath(excerpt) {
       note:'Review the new estimate before accepting the test. A changed fingerprint withdraws the action.',
       why:'A Quick pass can leave a failed Deep question untested. Home offers the deeper test again.',
       deeper:{label:'Two checks at the boundary',sections:[
-        {text:'A source link must be in the validated local index. The only separate destination is a fixed blank GitHub submission form.',snippet:excerpt(guard, 'pub(crate) async fn open_source(',15)},
+        {text:'A source link must match a validated index link, a saved public listing or the fixed blank GitHub submission form.',snippet:excerpt(guard, 'pub(crate) async fn open_source(',15)},
         {text:'Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.',snippet:excerpt('desktop/src/app.ts','if (expected && !matchesFile','showOffer(h,')}
       ]}
     }

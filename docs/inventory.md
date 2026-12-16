@@ -10,6 +10,8 @@ Open **Explore → Models** and choose a task and conversation length. **All fil
 
 **Top** ranks qualifying results by writing speed with matching settings and app categories. For a focused job, it uses one chat question only if no file has a matching three-question result. Once any file has one, only full passes qualify, even if the list is empty. [Code repairs](../coding/README.md) compare solved repairs by model and tool.
 
+**Recheck speed** keeps the passing answers visible when a previous slow sample no longer applies, for example after a driver update. It cannot supply a rank. A slow sample under the current conditions still rules out the setup. A missed answer still needs a test that covers it.
+
 **New** uses the original release date within the last 90 UTC dates, up to the review time. **Hot** needs two activity readings seven days apart. The app labels a week ending before yesterday as historical. Open the index date to check for updates. The [daily source review](research/freshness.md) runs separately.
 
 **Find on Hugging Face** [asks the publisher directly](research/publishers.md). Start with a model name, an exact repository or the public trending list. An optional daily check runs when you open the finder. It never searches for your local terms by itself. A file needs a known layout before Gauge can estimate memory on Home.
