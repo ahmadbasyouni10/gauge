@@ -17,11 +17,15 @@ type Project = {repo:string, revision:string, updated:string, created?:string}
 type FileSet = Pick<Variant,'files'|'quant'>
 type Listing = Project & {
   source:string|null, license:string|null, architecture:string|null, files:FileSet[]
-  unmatchedSplits?: number, unmatchedQuants?: string[]
+  licenseName?:string, excluded?:'adapter'|'component'
+  unmatchedSplits?: number, unmatchedQuants?: string[], conflictingSplits?:number
   dimensions?: {parameters:number, contextLimit:number}
 }
 export type MemoryRequest = {revision:string, source:string, checkedAt:number}
-type Memory = {baseRevision:string, checkedAt:number, cacheBytesPerToken:number, workspaceBytes:number}
+type Memory = {
+  baseRevision:string, checkedAt:number, cacheBytesPerToken:number, workspaceBytes:number
+  tiedEmbeddingParameters?:number
+}
 type Release = {repo:string, tag:string, published:string, number:number}
 type Choice = {kind:'indexed'|'additional', id:string} | {kind:'listed'}
 export type Publication = {
@@ -29,6 +33,7 @@ export type Publication = {
   memory?:Memory
   cliWindow?:number
   link?:string
+  settingsLink?:string
   choices?:Choice[]
   data: {kind:'projects',value:Project[]} | {kind:'files', value:Listing} | {kind:'release',value:Release}
 }
@@ -104,11 +109,11 @@ function knownCopy(data: Index, repo: string, item: FileSet, choice: Choice) {
 // A listing tells us how much space a new copy takes. It cannot tell us
 // which parts the engine will put in memory or on a graphics card.
 function listedFile(data: Index, listing: Listing, item: FileSet, index: number, otherPublisher: boolean) {
-  const {diskAvailable,at} = data.machine
-  const short = diskAvailable != null && bytes(item)>diskAvailable
-    ? `<p>A new copy would need ${memorySize(bytes(item)-diskAvailable)} more disk space.
-       Gauge had ${memorySize(diskAvailable)} free · ${time(at)}.</p>` : ''
-  if (!otherPublisher) return short
+  const {diskAvailable,at,unavailable} = data.machine
+  const short = !unavailable && diskAvailable != null && diskAvailable>=0 && bytes(item)>diskAvailable
+    ? `<p>A new copy would need ${difference(bytes(item)-diskAvailable)} more disk space.
+       Gauge had ${fileSize(diskAvailable)} free · ${publisherTime(at)}.</p>` : ''
+  if (!otherPublisher || listing.license?.toLowerCase()==='other') return short
   const alternatives = data.rows.filter(({publisherCheckedAt,setup:{model}})=>
     !publisherCheckedAt && model.repo!==listing.repo && model.source===listing.source &&
     model.architecture===listing.architecture && model.license===listing.license && model.quant===item.quant)
@@ -149,7 +154,12 @@ function fileItem({file:item,index,choice,known}: FileRow, allListed:boolean, sa
 
 function splits(listing:Listing, items:FileRow[]) {
   const count = listing.unmatchedSplits
-  if (!count || !listing.unmatchedQuants?.length) return ''
+  const conflicts = listing.conflictingSplits
+  const warning = conflicts ? `<details class="publisher-splits">
+    <summary>${conflicts===1?'1 split set':number(conflicts)+' split sets'} with conflicting parts</summary>
+    <p>Names or file fingerprints overlap across different sequences. Gauge left these sets out unless it could verify an exact reviewed copy.</p>
+  </details>` : ''
+  if (!count || !listing.unmatchedQuants?.length) return warning
   const paired = new Set(items.filter(row=>row.known && row.file.files.length>1).map(row=>row.file.quant))
   const found = listing.unmatchedQuants.filter(q=>paired.has(q))
   const unknown = listing.unmatchedQuants.filter(q=>!paired.has(q))
@@ -158,7 +168,7 @@ function splits(listing:Listing, items:FileRow[]) {
     <p>These sets have gaps in their numbered files. A part can have another name or serve several sizes.</p>
     ${found.length ? `<p>Gauge confirmed a complete set for ${esc(found.join(', '))}.</p>` : ''}
     ${unknown.length ? `<p>No verified pairing for ${esc(unknown.join(', '))}.</p>` : ''}
-  </details>`
+  </details>${warning}`
 }
 
 function revisionNote(listing:Listing, reviewed:Variant[], items:FileRow[], fromReview:boolean) {
@@ -218,12 +228,20 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
   const reading: [string,string][] = budget==null || reserve==null ? [] :
     [['Set aside for apps',memorySize(reserve)],['Memory read',publisherTime(at)]]
   const exact = (n:number) => n%2**20===0 ? number(n/2**20)+' MiB' : number(n)+' bytes'
+  const shared = m.tiedEmbeddingParameters
+  const counts: [string,string][] = shared
+    ? [['Original parameters',number(parameters+shared)],['GGUF parameters',number(parameters)],['Shared table',number(shared)]]
+    : [['Parameters',number(parameters)]]
+  const evidence = shared
+    ? 'The difference matches one table shared by the input and output layers.'
+    : 'The original settings match the published model size and context limit.'
   const body = `<p>Gauge can’t run these files yet. Processor estimate for ${number(context)} tokens${capped}. ${room}</p>
     <details class="memory-method"><summary>How this was estimated<small class="publisher-date">Settings checked · ${publisherTime(m.checkedAt)}</small></summary>
-      <p>File size plus a 16-bit conversation cache and space for the engine. The original settings match the published model size and context limit. Gauge hasn’t inspected the weights.</p>
-      ${rows([['Parameters',number(parameters)],['Cache per token',number(m.cacheBytesPerToken)+' bytes'],
+      <p>File size plus a 16-bit conversation cache and space for the engine. ${evidence} Gauge hasn’t inspected the weights.</p>
+      ${rows([...counts,['Cache per token',number(m.cacheBytesPerToken)+' bytes'],
         ['Cache positions',number(positions)],['Conversation cache',exact(cache)],['Engine allowance',exact(m.workspaceBytes)],...reading,
         ['Original',request.source],['Original revision',m.baseRevision]])}
+      ${report.settingsLink?sources([{title:'Original settings on Hugging Face',url:report.settingsLink}]):''}
       <button class="link" data-publish="estimate">Recheck settings · up to 128 KiB</button>
     </details>`
   const label = (file: FileSet) => {
@@ -232,6 +250,40 @@ function processorMemory(listing: Listing, report: Publication, query: Lookup, d
     return `Est. ${fileSize(memory)} RAM${compare}`
   }
   return {heading,body,label}
+}
+
+function noFiles(listing:Listing) {
+  switch (listing.excluded) {
+    case 'adapter': return '<h3>An adapter needs a base model</h3><p>This repository is tagged for adapters. Gauge can’t confirm which files here can run on their own.</p>'
+    case 'component': return '<h3>These may be add-ons</h3><p>Check the original model for a file that runs on its own.</p>'
+    default: return '<p>No complete file sets could be confirmed from this listing.</p>'
+  }
+}
+
+function difference(n:number) {
+  return n<1024**2 ? number(n)+(n===1?' byte':' bytes') : fileSize(n)
+}
+
+// The full file can be larger than RAM. The OS can still page parts in.
+// Only a storage shortfall rules out keeping a new copy on this drive.
+function listingLimit(ordered:FileRow[], {machine}:Index) {
+  const {at,diskAvailable,ramTotal,unified,unavailable} = machine
+  if (unavailable || !ordered.length) return
+  const required = bytes(ordered[0]!.file)
+  const size = ordered.length===1 ? 'A new copy' : 'The smallest listed copy'
+  const amount = (n:number)=>`<span class="file-measure">${fileSize(n)}</span>`
+  const date = `<p class="publisher-date">Computer checked · ${publisherTime(at)}</p>`
+  if (diskAvailable!=null && diskAvailable>=0 && diskAvailable<required) {
+    const rounded = fileSize(required)===fileSize(diskAvailable) ? ' The sizes match only after rounding.' : ''
+    return `<h3>Short by ${difference(required-diskAvailable)} on disk</h3>
+      <p>${size} needs ${amount(required)}. This drive has ${amount(diskAvailable)} free.${rounded}</p>${date}`
+  }
+  if (ramTotal>0 && ramTotal<required && fileSize(ramTotal)!==fileSize(required)) {
+    const pool = unified ? 'shared' : 'system'
+    return `<h3>${ordered.length===1?'This copy':'Smallest copy'} exceeds ${pool} memory</h3>
+      <p>${amount(required)} on disk. This computer reports ${amount(ramTotal)} of ${pool} memory in total.
+      Gauge can’t confirm how much of the file would need to stay in memory.</p>${date}`
+  }
 }
 
 function files(listing: Listing, report: Publication, data: Index, fromReview:boolean, query: Lookup) {
@@ -246,17 +298,23 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
   const reviewed = data.rows.filter(r=>!r.publisherCheckedAt && r.setup.model.repo===listing.repo).map(r=>r.setup.model)
   const note = revisionNote(listing,reviewed,ordered,fromReview)
   const memory = processorMemory(listing,report,query,data)
-  const detail = !count ? 'Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.'
-    : note ? '' : 'File sizes show storage needed. Check memory on Home.'
+  const limit = !count && !memory ? listingLimit(ordered,data) : undefined
+  const detail = !count ? '<p>Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.</p>'
+    : note ? '' : '<p>File sizes show storage needed. Check memory on Home.</p>'
+  const license = listing.license?.toLowerCase()==='other' ? listing.licenseName ?? 'Custom terms' : listing.license
   const publisher = `<details><summary>Publisher details</summary>
     ${rows([['Updated',publisherTime(listing.updated)],['Original',listing.source??'Unconfirmed'],
-      ['License',listing.license??'Unconfirmed'],['Revision',listing.revision]])}</details>`
-  return `${!ordered.length ? '<p>No complete file sets could be confirmed from this listing.</p>' :
-    `${memory?.heading ? `<h3 class="memory-heading" tabindex="-1">${memory.heading}</h3>` :
-      `<h3>${number(ordered.length)} ${ordered.length===1?'version':'versions'}${count?(count===ordered.length?'':' · '+count)+' to check on Home':' · Listed only'}</h3>`}
-      ${memory?.body ?? (detail ? `<p>${detail}</p>` : '')}`}
+      ['License',license??'Unconfirmed'],['Revision',listing.revision]])}</details>`
+  const versions = number(ordered.length)+(ordered.length===1?' version':' versions')
+  const status = count ? (count===ordered.length?'':' · '+count)+' to check on Home' : ' · Listed only'
+  const heading = memory?.heading
+    ? `<h3 class="memory-heading" tabindex="-1">${memory.heading}</h3>`
+    : `<h3>${versions}${status}</h3>`
+  const summary = !ordered.length ? noFiles(listing) : limit ?? heading+(memory?.body ?? detail)
+  return `${summary}
     ${note}${splits(listing,ordered)}
     ${memory ? '' : publisher}
+    ${limit?heading:''}
     <div class="publisher-files">${ordered.map(row=>fileItem(row,count===0,
       listing.files.some(other=>other!==row.file && other.quant===row.file.quant),
       row.choice.kind==='listed'?listedFile(data,listing,row.file,row.index,!reviewed.length):'',memory?.label?.(row.file))).join('')}</div>

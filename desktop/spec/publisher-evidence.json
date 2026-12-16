@@ -1,0 +1,137 @@
+{
+  "tied": {
+    "checkedAt": 1797405348169,
+    "choices": [
+      {
+        "kind": "listed"
+      }
+    ],
+    "data": {
+      "kind": "files",
+      "value": {
+        "architecture": "qwen3",
+        "dimensions": {
+          "contextLimit": 40960,
+          "parameters": 596049920
+        },
+        "files": [
+          {
+            "files": [
+              {
+                "bytes": 639446688,
+                "name": "Qwen3-0.6B-Q8_0.gguf",
+                "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+                "source": "Qwen3-0.6B-Q8_0.gguf"
+              }
+            ],
+            "quant": "Q8_0"
+          }
+        ],
+        "license": "apache-2.0",
+        "repo": "Qwen/Qwen3-0.6B-GGUF",
+        "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+        "source": "Qwen/Qwen3-0.6B",
+        "updated": "2025-05-09T07:15:43.000Z"
+      }
+    },
+    "link": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/23749fefcc72300e3a2ad315e1317431b06b590a",
+    "memory": {
+      "baseRevision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "cacheBytesPerToken": 114688,
+      "checkedAt": 1797405348293,
+      "tiedEmbeddingParameters": 155582464,
+      "workspaceBytes": 536870912
+    },
+    "settingsLink": "https://huggingface.co/Qwen/Qwen3-0.6B/blob/c1899de289a04d12100db370d81485cdf75e47ca/config.json"
+  },
+  "adapter": {
+    "checkedAt": 1797405349344,
+    "data": {
+      "kind": "files",
+      "value": {
+        "architecture": "qwen4exp",
+        "excluded": "adapter",
+        "files": [],
+        "license": "apache-2.0",
+        "repo": "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+        "revision": "f0341d188c5a9b7b1189705216afc071a94646c7",
+        "source": "unsloth/Qwen4-35B-A3B-GGUF",
+        "updated": "2026-12-16T04:30:40.000Z"
+      }
+    },
+    "link": "https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF/tree/f0341d188c5a9b7b1189705216afc071a94646c7"
+  },
+  "parts": {
+    "checkedAt": 1797405349217,
+    "choices": [
+      {
+        "kind": "listed"
+      },
+      {
+        "kind": "listed"
+      }
+    ],
+    "data": {
+      "kind": "files",
+      "value": {
+        "architecture": "qwen4exp",
+        "conflictingSplits": 3,
+        "files": [
+          {
+            "files": [
+              {
+                "bytes": 10946618,
+                "name": "Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
+                "sha256": "df6ba2c00267aa4853231fdb203ba76b67b7eadcfb372df65842760b9efa1a8d",
+                "source": "UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
+              },
+              {
+                "bytes": 37568095648,
+                "name": "Qwen3.8-Flash-Next-UD-IQ1_S-00002-of-00003.gguf",
+                "sha256": "7101e65fb6084e65c9e2c678291d8b6b62dfcce89c422958633cf5585a68cbb6",
+                "source": "UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00002-of-00003.gguf"
+              },
+              {
+                "bytes": 28800138432,
+                "name": "Qwen3.8-Flash-Next-UD-IQ1_S-00003-of-00003.gguf",
+                "sha256": "05716382c280d999b81afff92b2d527fadbfd926ac225ffdc273f2d1d13331c6",
+                "source": "UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00003-of-00003.gguf"
+              }
+            ],
+            "quant": "UD-IQ1_S"
+          },
+          {
+            "files": [
+              {
+                "bytes": 10946618,
+                "name": "Qwen3.8-Flash-Next-UD-Q2_0-00001-of-00003.gguf",
+                "sha256": "38803c4e8d13077165aa9854502b3d4e7fef750e72a21d27a38ee42089f96ad6",
+                "source": "UD-Q2_0/Qwen3.8-Flash-Next-UD-Q2_0-00001-of-00003.gguf"
+              },
+              {
+                "bytes": 41738806688,
+                "name": "Qwen3.8-Flash-Next-UD-Q2_0-00002-of-00003.gguf",
+                "sha256": "57af20207d5f18fa72fba503806d98d65f58ba3982fe55c89c6ed6e691471acc",
+                "source": "UD-Q2_0/Qwen3.8-Flash-Next-UD-Q2_0-00002-of-00003.gguf"
+              },
+              {
+                "bytes": 28800138432,
+                "name": "Qwen3.8-Flash-Next-UD-Q2_0-00003-of-00003.gguf",
+                "sha256": "05716382c280d999b81afff92b2d527fadbfd926ac225ffdc273f2d1d13331c6",
+                "source": "UD-Q2_0/Qwen3.8-Flash-Next-UD-Q2_0-00003-of-00003.gguf"
+              }
+            ],
+            "quant": "UD-Q2_0"
+          }
+        ],
+        "license": "other",
+        "licenseName": "qwen-community-1.0",
+        "repo": "unsloth/Qwen3.8-Flash-Next-GGUF",
+        "revision": "f5d175de2cf7f720d45d6064019a81fcf056e986",
+        "source": "Qwen/Qwen3.8-Flash-Next",
+        "updated": "2026-11-13T10:49:42.000Z"
+      }
+    },
+    "link": "https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF/tree/f5d175de2cf7f720d45d6064019a81fcf056e986"
+  }
+}

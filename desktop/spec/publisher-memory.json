@@ -76,6 +76,7 @@
     }
   },
   "link": "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/tree/9eadc66189c7641e1ddd226b8267a9119b2ce2d4",
+  "settingsLink": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/989aa7980e4cf806f80c7fef2b1adb7bc71aa306/config.json",
   "memory": {
     "baseRevision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
     "cacheBytesPerToken": 28672,
