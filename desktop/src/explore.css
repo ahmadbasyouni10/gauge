@@ -18,6 +18,7 @@
 .check [data-daily] { flex-shrink: 0 }
 .sheet-body [data-preference] { font-weight: 550; color: var(--fault) }
 .actions.index-actions { flex-wrap: nowrap; gap: 16px }
+.index-actions .primary { scroll-margin-top: 96px }
 .index-actions [hidden] { display: none }
 .index-actions .link { min-width: 64px }
 .index-actions .link:enabled { color: var(--accent) }

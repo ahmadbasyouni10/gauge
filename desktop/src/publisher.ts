@@ -453,10 +453,13 @@ export class Publisher {
           if (memory) {
             const target = note.textContent ? note : this.dialog.querySelector<HTMLElement>('.memory-heading')
             target?.focus()
-          } else if (note.textContent && restore && restore.getBoundingClientRect().top < edge+4) {
+          } else if (note.textContent && restore && (restore.getBoundingClientRect().top < edge+4 ||
+            restore.getBoundingClientRect().bottom > innerHeight-4)) {
             note.focus({preventScroll:true})
           } else {
-            restore?.focus()
+            // The focus scroll margin includes the cost of a new check.
+            // Reapplying it here can hide the outcome we just revealed.
+            restore?.focus({preventScroll:failed && !!note.textContent})
             if (submitted && !note.textContent) this.revealList(true)
           }
         }

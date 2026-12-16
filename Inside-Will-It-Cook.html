@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ULiMi0t8WxRYPo7UPasC1OCVexCWN7e/UVZrGjOPEGo='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Hi643i+1GfB7SQrf8zzv+EVgJWGAaXMPvkHvm1V1n5k='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -2433,7 +2433,7 @@ const book = {
             "snippet": {
               "file": "desktop/src/views.ts",
               "line": 342,
-              "code": "      ${!repeat && !h.publisherCheckedAt && olderIndex(h.catalogDate) ? `\u003cdiv class=\"review-age\">\n        \u003cspan id=\"file-list-date\">Model list from ${day(h.catalogDate)}\u003c/span>\n        \u003cbutton class=\"link\" data-action=\"new-listings\" aria-describedby=\"file-list-date\" aria-haspopup=\"dialog\">New listings on Hugging Face ${icon('next')}\u003c/button>\n      \u003c/div>` : ''}"
+              "code": "      ${!repeat && !h.publisherCheckedAt && olderIndex(h.catalogDate) ? `\u003cdiv class=\"review-age\">\n        \u003cspan id=\"file-list-date\">List last reviewed ${day(h.catalogDate)}\u003c/span>\n        \u003cbutton class=\"link\" data-action=\"new-listings\" aria-describedby=\"file-list-date\" aria-haspopup=\"dialog\">New listings on Hugging Face ${icon('next')}\u003c/button>\n      \u003c/div>` : ''}"
             }
           },
           {
@@ -2587,7 +2587,7 @@ const book = {
             "text": "The reviewed list and two Hugging Face lists each have their own switch. With permission, Gauge checks on opening that view after 24 hours. If it can’t record the attempt, it leaves the network alone. You can still check manually.",
             "snippet": {
               "file": "desktop/src/daily.ts",
-              "line": 71,
+              "line": 72,
               "code": "export function beginDaily(source: Source, checkedAt?: number|null, dialog?: HTMLDialogElement) {\n  if (!enabled(source)) return false\n  if (Date.now()\u003clastCheck(source,checkedAt).next) return false\n  const recorded = markAttempt(source)\n  notify(source,recorded ? '' : 'Daily checks paused. Gauge couldn’t save the check time. You can still check manually.',dialog)\n  return recorded"
             }
           },
@@ -2595,7 +2595,7 @@ const book = {
             "text": "Suppose you went offline during the last check. A later attempt time without a new saved response can also mean you stopped the check. Gauge gives you the next opening time and keeps the last successful date separate.",
             "snippet": {
               "file": "desktop/src/daily.ts",
-              "line": 47,
+              "line": 48,
               "code": "function lastCheck(source: Source, checkedAt?: number|null) {\n  const now = Date.now()\n  const valid = (at:number) => Number.isSafeInteger(at) && at>0 && at\u003c=now+600_000 ? at : 0\n  const attempted = valid(Number(preference(sources[source].attempt)))\n  const saved = valid(checkedAt ?? 0)\n  return {incomplete:attempted>saved, next:Math.max(attempted,saved)+days}\n}"
             }
           },

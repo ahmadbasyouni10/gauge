@@ -340,7 +340,7 @@ export function recommendation(h: Home, repeat?:string): string {
         ${modelConflict ? '<p class="folder-status" role="status"></p>' : ''}
       </div>
       ${!repeat && !h.publisherCheckedAt && olderIndex(h.catalogDate) ? `<div class="review-age">
-        <span id="file-list-date">Model list from ${day(h.catalogDate)}</span>
+        <span id="file-list-date">List last reviewed ${day(h.catalogDate)}</span>
         <button class="link" data-action="new-listings" aria-describedby="file-list-date" aria-haspopup="dialog">New listings on Hugging Face ${icon('next')}</button>
       </div>` : ''}
     </article>

@@ -95,7 +95,7 @@ for (const gesture of ['double click','two separate clicks']) {
     await action('explore').press('Enter')
     await page.locator('select[data-filter=section]').selectOption('runtime')
     await page.locator('[data-index=view][data-id=hot]').press('Enter')
-    await page.evaluate(()=>window.scrollTo(0,102))
+    await page.evaluate(()=>window.scrollTo(0,165))
     const trigger = page.locator('[data-index=counts]')
     const at = gesture==='double click' ? {} : {position:{x:10,y:24}}
     assert.deepEqual(await gestureHits(trigger,gesture,at),[['counts',1],['checkbox',gesture==='double click'?2:1]])

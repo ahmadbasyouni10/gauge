@@ -265,3 +265,9 @@ A report can add evidence about the same file. It cannot replace a price, interr
 If the list behind a recommendation is over 30 days old, keep its review date with the choice. Reuse the 14 px source text and a single 44 px link after the Home actions. A new listing describes when someone posted a file. A new listing does not establish when a model was trained or whether the file will work. Give it a direct route to the existing Hugging Face sheet without silently checking a source, changing preferences or accepting a file.
 
 Keep the Test history cursor and its page together if a report arrives while someone reads a row. Reuse the status line and link style. At any zoom level, a keyboard change to a layer split must leave both the control and its selected value visible. If they are already in view, leave them still.
+
+## Asking a publisher
+
+Keep an online check’s destination, cost and privacy limit above the action. Attach the same short explanation to the controls that can send it, even when a screen reader goes straight to a button. Reuse the 14 px sheet text, 8 px gaps, 44 px text actions and 48 px primary. Keep numbers with their units. A warning stays legible below the sticky title on a short screen. Status follows the action.
+
+Daily checks require an explicit choice. Use the start of the last request to space calls. Date a saved response when it arrives. A denial on this computer before any request left it does not count as a request to the publisher. Wait for the publisher’s deadline, then try only on the next opted-in visit. Closing a sheet, a slow response or a correction to the computer clock must not authorize a second request.

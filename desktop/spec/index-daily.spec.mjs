@@ -124,6 +124,31 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
   return {...ui,button,calls,enter,leave,close,dialog,check,active,finish,pendingImport}
 }
 
+test('Check GitHub keeps cost and privacy in view before the first request',async t=>{
+  const {page,button,enter,close,dialog,calls,capture,check} = await setup(t)
+  await enter()
+  for (const [width,height] of [[240,270],[320,270],[320,420],[640,360],[1220,820]]) {
+    await page.setViewportSize({width,height})
+    await button('about').press('Enter')
+    await page.keyboard.press('Tab')
+    const update = button('update')
+    if (!await update.evaluate(el=>el===document.activeElement)) await page.keyboard.press('Tab')
+    const note = dialog.locator('#index-disclosure')
+    assert.match(await note.innerText(),/4 MiB.*No model download.*No tests or device details sent/)
+    assert.equal(await check.getAttribute('aria-describedby'),'index-disclosure')
+    assert.equal(await update.getAttribute('aria-describedby'),'index-disclosure')
+    await capture(`github-disclosure-${width}-${height}`)
+    const rects = await update.evaluate(el=>{
+      const d = el.closest('dialog')
+      return {focused:el===document.activeElement,top:d.querySelector('.sheet-body > p:first-child').getBoundingClientRect().top,
+        edge:d.querySelector('.sheet-head').getBoundingClientRect().bottom,bottom:el.getBoundingClientRect().bottom}
+    })
+    assert.ok(rects.focused && rects.top>=rects.edge && rects.bottom<=height-4,JSON.stringify(rects))
+    await close()
+  }
+  assert.deepEqual(await calls('reserve_refresh'),[])
+})
+
 test('Hugging Face explains a search before any keyboard action can send it',async t=>{
   const {page,button,enter,close,dialog,calls,capture} = await setup(t)
   await enter()
@@ -134,6 +159,7 @@ test('Hugging Face explains a search before any keyboard action can send it',asy
     await query.focus()
     const note = dialog.locator('#hub-disclosure')
     assert.match(await note.innerText(),/Hugging Face gets your search.*1 MiB.*No model download/)
+    assert.equal(await dialog.getByRole('checkbox').getAttribute('aria-describedby'),'hub-cost')
     for (const el of [query,dialog.locator('[type="submit"]'),dialog.locator('[data-publish="switch"]')]) {
       if (el!==query) await page.keyboard.press('Tab')
       assert.equal(await el.getAttribute('aria-describedby'),'hub-disclosure')
@@ -175,7 +201,7 @@ for (const width of [320,1220]) {
     await enter()
     await leave()
     const main = page.locator('.decision')
-    assert.match(await main.innerText(),/Model list from 16 Dec 2026/)
+    assert.match(await main.innerText(),/List last reviewed 16 Dec 2026/)
     assert.match(await link.innerText(),/New listings on Hugging Face/)
     assert(await action('test').evaluate(el=>el.getBoundingClientRect().bottom <= innerHeight))
     assert(await link.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth))

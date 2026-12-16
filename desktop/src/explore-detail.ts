@@ -313,13 +313,13 @@ export function indexAdditions(items: (Variant|Tool)[]) {
 
 export function indexSheet(data: Index) {
   const {cache} = data
-  sheet('About this index',`<p>Gauge checks GitHub for the reviewed list of models and tools, activity counts and test reports. Your saved copy works offline.</p>
+  sheet('About this index',`<p>GitHub lists reviewed models, tools, activity and reports.</p>
+    <p id="index-disclosure">Up to <span class="file-measure">4 MiB</span>. No model download. No tests or device details sent.</p>
     <div class="actions index-actions">
-      <button data-index="update" class="primary">${icon('refresh')} Check GitHub</button>
+      <button data-index="update" class="primary" aria-describedby="index-disclosure">${icon('refresh')} Check GitHub</button>
       <button data-index="cancel" class="link" aria-label="Cancel update" hidden>Cancel</button>
     </div>
     <p role="status" tabindex="-1" class="refresh-note"></p>
-    <p>Up to 4 MiB per check. No model download. Gauge sends no test results or machine details.</p>
     ${dailyControl('index')}
     <div data-index-additions></div>
     <button class="link recent-listings" data-index="recent">New listings on Hugging Face ${icon('next')}</button>
