@@ -260,6 +260,7 @@ impl Run {
         self.at > 0
             && !self.id.is_empty()
             && self.id.len() <= 280
+            && !self.id.chars().any(char::is_control)
             && !self.identity.is_empty()
             && self.decode.is_finite()
             && self.decode > 0.0

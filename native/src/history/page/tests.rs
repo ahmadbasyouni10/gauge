@@ -23,6 +23,26 @@ fn tied(db: &History, count: usize) -> Result<()> {
 }
 
 #[test]
+fn control_characters_cannot_alias_another_record_in_the_window() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let mut r = recorded();
+    r.trace = None;
+    for id in ["a\rb", "a\nb", "a\0b", "ab"] {
+        r.id = id.into();
+        db.0.execute(
+            "INSERT INTO measurements VALUES (?1,?2,?3,?4)",
+            params![id, r.at as i64, r.identity, serde_json::to_string(&r)?],
+        )?;
+    }
+    let page = db.page(None)?;
+    assert_eq!((page.runs.len(), page.skipped), (1, 3));
+    assert_eq!(page.runs[0].id, "ab");
+    assert_eq!(db.list()?.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn walk_beyond_home_keeps_ties_and_excludes_overlapping_imports() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;

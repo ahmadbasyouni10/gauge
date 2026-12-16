@@ -36,6 +36,7 @@ let active: Job | undefined
 let sessionId: string | undefined
 let launching: Promise<void> | undefined
 let playback: Playback | undefined
+let recording: {run: Run, model?: string, restore?: () => void} | undefined
 let inspector: Inspector | undefined
 let explorer: Explorer | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
@@ -83,6 +84,7 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   graph = undefined
   playback?.dispose()
   playback = undefined
+  recording = undefined
   inspector?.dispose()
   inspector = undefined
   if (page !== 'machine' && tuner) closePanel()
@@ -329,19 +331,23 @@ function inspect(h: Home, live = false, focus = '', profile = '') {
   if (focus) root.querySelector<HTMLElement>(focus)?.focus({preventScroll: true})
 }
 
-async function replay(run: Run) {
+async function replay(run: Run, source: Home) {
   const turn = ++epoch
   const fromResult = view === 'result'
+  const model = source.reviewable && Object.hasOwn(source.reviewable,run.id) ? source.reviewable[run.id] : undefined
+  const origin = {run,model,restore:saved.bookmark()}
   if (sheet.open) sheet.close()
   show('replay', '<p class="waiting" role="status">Reading the saved test…</p>')
   try {
     const trace = run.trace || await api.replay(run.id)
     if (turn !== epoch) return
     if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))
-    show('replay', replayView(run,trace,fromResult))
+    show('replay', replayView(run,trace,fromResult,!!origin.restore))
     playback = new Playback(root,run,trace)
   } catch {
     if (turn === epoch) show('message', replayFailure(run))
+  } finally {
+    if (turn === epoch) recording = origin
   }
 }
 
@@ -958,10 +964,16 @@ document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
-  // A failed replay offers the original test again. Every other action
-  // outside the sheet ends this walk through the archive.
-  if (!sheet.contains(button) && !(view === 'message' && action === 'record')) saved.clear()
-  const context = home && id ? saved.context(home,id) : home
+  // History can be reopened over a replay. Its new page must not take
+  // ownership of the original recording’s details or return position.
+  if (!sheet.contains(button)) {
+    saved.clear()
+    if (action === 'record' && recording?.run.id === id) recording?.restore?.()
+  }
+  let context = home && id ? saved.context(home,id) : home
+  if (context && id && recording?.run.id === id && !context.history.some(r=>r.id===id)) {
+    context = {...context, history:[recording.run],reviewable:recording.model ? {[id]:recording.model} : {}}
+  }
   if (root.hasAttribute('aria-busy') && ['setup','history','record','xray','coding','edit','open-apps','conditions','repeat-apps'].includes(action ?? '')) return
   switch (action) {
     case 'files':
@@ -1012,7 +1024,7 @@ document.addEventListener('click', async event => {
       break
     case 'replay': {
       const run = id ? context?.history.find(r => r.id === id) : last
-      if (run) await replay(run)
+      if (run && context) await replay(run,context)
       break
     }
     case 'result':

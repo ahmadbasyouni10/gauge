@@ -69,6 +69,9 @@ export const supplemental = {
     'history-oldest-320-fixture': 'A real GPU test among simulated older results',
     'history-resume-320-fixture': 'Keyboard focus returns to the row on the earlier page',
     'history-skipped-fixture': 'A damaged page still has a route to earlier tests',
+    'history-detected-graphics-fixture': 'A simulated CPU-only import reports a graphics card in the inventory',
+    'history-replay-320': 'A direct link to the saved test from replay at 320 px',
+    'prior-offload-depth-fixture': 'A Deep miss at another split cannot supply today’s writing speed',
   },
   'saved-test': {
     'review-record': 'Review a previously tested file',

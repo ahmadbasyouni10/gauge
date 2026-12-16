@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-lxk76rEkrwdhFVQm43qVHObU81FpKbb7sw8YKNOQzVE='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-doPQfnjVPi1ahW70SS061i1OTj4MKgEr+SHXjSVr1l4='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -609,7 +609,7 @@ const book = {
             "text": "The first estimate allows time for file checks, startup, writing and answer checks. Deep budgets one longer prompt. Record lookup budgets three. Downloads take extra time. To use a previous duration, check for a complete graded test at this level with matching settings, app groups and device information.",
             "snippet": {
               "file": "desktop/src/prediction.ts",
-              "line": 117,
+              "line": 118,
               "code": "  const bytes = s.model.files.reduce((sum,f) => sum + f.bytes, 0)\n  const assumed = s.gpu && s.layers > s.model.layers ? 15 : 3\n  const rate = measured && measured \u003c assumed ? measured : assumed\n  const setup = 15\n  const tokens = output + test.tokens\n  const documents = level === 'recall' ? 3 : level === 'deep' ? 1 : 0\n  const prompt = documents * Math.min(20_480, s.context)\n  const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125\n  const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)"
             }
           }
@@ -629,7 +629,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 478,
+        "line": 484,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  sessionId = undefined\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job))\n  try {\n    launching = api.start(home, job)\n    try { await launching } finally { launching = undefined }\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "The turn counter ties the response to this click. An older response must not replace a newer screen.",
@@ -640,7 +640,7 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 246,
+              "line": 247,
               "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
             }
           },
@@ -648,7 +648,7 @@ const book = {
             "text": "The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 273,
+              "line": 274,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${main[0]}\" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}\u003c/button>"
             }
           },
@@ -656,7 +656,7 @@ const book = {
             "text": "Selecting a job requests a new offer. Returning to Chat restores your last chat depth. A successful tool test opens the harness directory because built-in chat can only answer in text.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 59,
+              "line": 60,
               "code": "function rememberLevel(level: Level) {\n  choices.level = level\n  savePreference('level',level)\n  if (isChat(level)) savePreference('chatDepth',level)\n}\n\nfunction chatDepth(): ChatLevel {\n  const saved = preference('chatDepth') as Level | null\n  return saved && isChat(saved) ? saved : 'quick'"
             }
           },
@@ -664,7 +664,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1123,
+              "line": 1135,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -680,8 +680,8 @@ const book = {
             "text": "Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 76,
-              "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  inspector?.dispose()\n  inspector = undefined"
+              "line": 77,
+              "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  recording = undefined\n  inspector?.dispose()\n  inspector = undefined"
             }
           }
         ]
@@ -746,7 +746,7 @@ const book = {
       "reject": "Seeding personal history with a public sample would make another computer’s speed look like yours.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 425,
+        "line": 426,
         "code": "        let mut summary = run.clone();\n        let mut trace = summary.trace.take();\n        if let Some(t) = &mut trace {\n            t.clear_missing();\n            ensure!(t.valid_for(run.output), \"Invalid replay measurements.\");\n        }\n        summary.has_trace = trace.is_some();\n        // An empty object in storage means the sensors were checked. Only\n        // older recordings omit this key and need a replay lookup on list.\n        summary.memory_change = trace.as_ref().map(Trace::memory_change);\n        summary.reported_layers =\n            loader.or_else(|| trace.as_ref().and_then(Trace::reported_layers));\n        summary.verdict = None;\n        let encoded = serde_json::to_string(&summary)?;"
       },
       "note": "Open Test history and choose Older tests to read another page. To recover a test from an earlier installation, choose Import earlier Gauge results and pick the original runs folder. Model files alone carry no test history.",
@@ -775,7 +775,7 @@ const book = {
             "text": "One transaction saves the summary and any recording under the same test ID. The planner can read eight older recordings for missing memory and placement, and eight more to correct peaks after missing readings. A GPU recording with no confirmed split cannot decide the winner. The original rows stay intact.",
             "snippet": {
               "file": "native/src/history.rs",
-              "line": 448,
+              "line": 449,
               "code": "        if added && let Some(trace) = trace {\n            let payload = serde_json::to_string(&trace)?;\n            ensure!(\n                payload.len() \u003c= MAX_TRACE_BYTES,\n                \"Replay exceeds the size limit.\"\n            );\n            tx.execute(\n                \"INSERT INTO traces VALUES (?1,?2)\",\n                params![run.id, payload],\n            )?;\n        }\n        tx.commit()?;"
             }
           },
@@ -807,7 +807,7 @@ const book = {
             "text": "Open an older test and press All tests. The app keeps one page in memory and restores its scroll position. Keyboard focus moves back to the exact row. A newly saved test appears when you reopen history.",
             "snippet": {
               "file": "desktop/src/history.ts",
-              "line": 91,
+              "line": 96,
               "code": "  back(id?: string) {\n    const current = this.position\n    if (!current || (id && !current.page.runs.some(r=>r.id===id))) return this.open()\n    sheet(title, contents(current.page,current.path.length === 1))\n    this.dialog.scrollTop = current.top\n    if (!id) return\n    const buttons = this.dialog.querySelectorAll\u003cHTMLButtonElement>('.history button')\n    const target = [...buttons].find(button=>button.dataset.id===id)\n    target?.focus({preventScroll:true})\n    target?.scrollIntoView({block:'nearest'})"
             }
           },
@@ -823,8 +823,8 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 338,
-              "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))\n    show('replay', replayView(run,trace,fromResult))"
+              "line": 342,
+              "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))\n    show('replay', replayView(run,trace,fromResult,!!origin.restore))"
             }
           },
           {
@@ -867,7 +867,7 @@ const book = {
       "reject": "A Node dashboard required extra setup. Shipping a second browser engine with Electron cost more disk space in the packaging trial.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 478,
+        "line": 484,
         "code": "async function start(job: Job) {\n  if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return\n  if (job === 'xray' && (!sheet.open || detailOffer !== home)) return\n  const turn = ++epoch\n  active = job\n  sessionId = undefined\n  displayed = initial.stage\n  if (sheet.open) sheet.close()\n  show('test', working(home, initial, job))\n  try {\n    launching = api.start(home, job)\n    try { await launching } finally { launching = undefined }\n    if (turn === epoch) await poll(turn, job)"
       },
       "note": "This walkthrough uses a synthetic example from the desktop tests. No model runs in this page.",
@@ -878,7 +878,7 @@ const book = {
             "text": "A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 246,
+              "line": 247,
               "code": "  const main = modelConflict ? ['replace-copy','Choose another folder'] :\n    engineConflict ? ['repair-engine','Review repair'] :\n    canSwitch ? ['processor','Check processor instead'] :\n    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :\n    offerAlternatives ? ['reset','Check alternatives'] :\n    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :\n    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']"
             }
           },
@@ -886,7 +886,7 @@ const book = {
             "text": "The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 273,
+              "line": 274,
               "code": "          \u003cbutton class=\"primary\" data-action=\"${main[0]}\" ${describe(tested ? 'answers' : main[0] === 'test' ? 'test' : 'reason')}>${main[1]}\u003c/button>"
             }
           },
@@ -894,7 +894,7 @@ const book = {
             "text": "Selecting a job requests a new offer. Returning to Chat restores your last chat depth. A successful tool test opens the harness directory because built-in chat can only answer in text.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 59,
+              "line": 60,
               "code": "function rememberLevel(level: Level) {\n  choices.level = level\n  savePreference('level',level)\n  if (isChat(level)) savePreference('chatDepth',level)\n}\n\nfunction chatDepth(): ChatLevel {\n  const saved = preference('chatDepth') as Level | null\n  return saved && isChat(saved) ? saved : 'quick'"
             }
           },
@@ -902,7 +902,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1123,
+              "line": 1135,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -918,8 +918,8 @@ const book = {
             "text": "Switching away from Home stops the expensive drawing. Timed tests need only a small progress view.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 76,
-              "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  inspector?.dispose()\n  inspector = undefined"
+              "line": 77,
+              "code": "function show(page: typeof view, content: string, focus = true, preserveScroll = false) {\n  window.clearTimeout(clearConversation)\n  explorer?.dispose()\n  explorer = undefined\n  panel?.dispose()\n  panel = undefined\n  graph?.dispose()\n  graph = undefined\n  playback?.dispose()\n  playback = undefined\n  recording = undefined\n  inspector?.dispose()\n  inspector = undefined"
             }
           }
         ]
@@ -1026,7 +1026,7 @@ const book = {
             "text": "Clicking Review asks for a fresh quote. The window compares the ordered file hashes again. If a copy has gone missing, review stops here and no test starts.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 192,
+              "line": 194,
               "code": "    if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()\n    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))\n      return\n    }\n    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))\n      return\n    }\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
             }
           }
@@ -1051,7 +1051,7 @@ const book = {
             "text": "An automatic stop changes the composer to read-only. Focus stays away from the button that clears the conversation. The text clears after ten minutes.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 676,
+              "line": 682,
               "code": "  const field = form.querySelector('textarea')!\n  draftWarning(field, '')\n  field.hidden = !field.value\n  field.readOnly = true\n  field.setAttribute('aria-label','Unsent draft')\n  if (field.value) {\n    const label = document.createElement('span')\n    label.className = 'note'\n    label.textContent = 'Unsent draft · Copy it before closing.'\n    form.prepend(label)"
             }
           },
@@ -1059,7 +1059,7 @@ const book = {
             "text": "When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1131,
+              "line": 1143,
               "code": "    case 'cancel': {\n      const job = active || 'test'\n      const turn = ++epoch\n      button.setAttribute('disabled', '')\n      // An explicit stop clears private text before the worker acknowledges it,\n      // even if automatic shutdown won the race on the other side of the bridge.\n      if ((view === 'chat' || launching) && home) {\n        displayed = 'stopping'\n        show('test', working(home, {...initial, stage:'stopping'}, job))\n      }\n      try {\n        await stopWorker(turn)\n        await poll(turn, job)"
             }
           },
@@ -1067,7 +1067,7 @@ const book = {
             "text": "A stop can arrive before the launch request. Ask the current worker to stop now and check again once the launch request settles. Every stop from the window carries the worker’s own session number.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 503,
+              "line": 509,
               "code": "async function requestStop(turn: number) {\n  const id = sessionId ?? (await api.status()).sessionId\n  if (turn === epoch && id) await api.stop(id)\n}\n\nasync function stopWorker(turn: number) {\n  const pending = launching\n  if (pending) {\n    // A stop can reach Rust before a queued start. Ask now, then once more\n    // after dispatch. An idle slot in between cannot confirm cancellation.\n    await Promise.allSettled([pending,requestStop(turn)])\n    if (turn !== epoch) return\n  }\n  await requestStop(turn)"
             }
           },
@@ -1394,7 +1394,7 @@ const book = {
             "text": "The window turns the fraction back into a count for the selected level.",
             "snippet": {
               "file": "desktop/src/views.ts",
-              "line": 338,
+              "line": 339,
               "code": "export function progress(h: Home, job: Status): string {\n  const fraction = job.fraction ?? 0\n  const count = tests[h.choices.level].count\n  if (job.stage === 'check') return `${Math.round(fraction * count)} of ${count} answers checked`"
             }
           }
@@ -1635,7 +1635,7 @@ const book = {
       "reject": "Seeding personal history with a public sample would make another computer’s speed look like yours.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 425,
+        "line": 426,
         "code": "        let mut summary = run.clone();\n        let mut trace = summary.trace.take();\n        if let Some(t) = &mut trace {\n            t.clear_missing();\n            ensure!(t.valid_for(run.output), \"Invalid replay measurements.\");\n        }\n        summary.has_trace = trace.is_some();\n        // An empty object in storage means the sensors were checked. Only\n        // older recordings omit this key and need a replay lookup on list.\n        summary.memory_change = trace.as_ref().map(Trace::memory_change);\n        summary.reported_layers =\n            loader.or_else(|| trace.as_ref().and_then(Trace::reported_layers));\n        summary.verdict = None;\n        let encoded = serde_json::to_string(&summary)?;"
       },
       "note": "A failed database operation stops the test from claiming a saved result.",
@@ -1664,7 +1664,7 @@ const book = {
             "text": "One transaction saves the summary and any recording under the same test ID. The planner can read eight older recordings for missing memory and placement, and eight more to correct peaks after missing readings. A GPU recording with no confirmed split cannot decide the winner. The original rows stay intact.",
             "snippet": {
               "file": "native/src/history.rs",
-              "line": 448,
+              "line": 449,
               "code": "        if added && let Some(trace) = trace {\n            let payload = serde_json::to_string(&trace)?;\n            ensure!(\n                payload.len() \u003c= MAX_TRACE_BYTES,\n                \"Replay exceeds the size limit.\"\n            );\n            tx.execute(\n                \"INSERT INTO traces VALUES (?1,?2)\",\n                params![run.id, payload],\n            )?;\n        }\n        tx.commit()?;"
             }
           },
@@ -1696,7 +1696,7 @@ const book = {
             "text": "Open an older test and press All tests. The app keeps one page in memory and restores its scroll position. Keyboard focus moves back to the exact row. A newly saved test appears when you reopen history.",
             "snippet": {
               "file": "desktop/src/history.ts",
-              "line": 91,
+              "line": 96,
               "code": "  back(id?: string) {\n    const current = this.position\n    if (!current || (id && !current.page.runs.some(r=>r.id===id))) return this.open()\n    sheet(title, contents(current.page,current.path.length === 1))\n    this.dialog.scrollTop = current.top\n    if (!id) return\n    const buttons = this.dialog.querySelectorAll\u003cHTMLButtonElement>('.history button')\n    const target = [...buttons].find(button=>button.dataset.id===id)\n    target?.focus({preventScroll:true})\n    target?.scrollIntoView({block:'nearest'})"
             }
           },
@@ -1712,8 +1712,8 @@ const book = {
             "text": "A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 338,
-              "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))\n    show('replay', replayView(run,trace,fromResult))"
+              "line": 342,
+              "code": "    const trace = run.trace || await api.replay(run.id)\n    if (turn !== epoch) return\n    if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))\n    show('replay', replayView(run,trace,fromResult,!!origin.restore))"
             }
           },
           {
@@ -1734,7 +1734,7 @@ const book = {
       "why": "A newer Quick pass covers only three checks. It cannot clear a Deep failure for the same setup.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 558,
+        "line": 564,
         "code": "        if (!state.run) return fail('The test finished without a measurement.')\n        last = state.run\n        previousFailure = state.previousFailure\n        if (previousFailure && !home.history.some(run => run.id === previousFailure?.id)) {\n          home.history.unshift(previousFailure)\n        }\n        home.history.unshift(last)\n        home.setup.last = last\n        for (const record of [last,previousFailure]) {\n          if (!record || !matchesFile(record,home.setup.model)) continue\n          home.reviewable ??= {}\n          home.reviewable[record.id] = home.setup.model.id\n        }\n        show('result', result(last,previousFailure,home.setup.localCopyBytes))"
       },
       "note": "The worker reads history again before showing a pass. A CLI test could have finished since Home opened. The saved date comes from the machine reading after the reply, before the answer checks. The recording has its own marker for the end of the reply.",
@@ -1834,7 +1834,7 @@ const book = {
             "text": "For the separate recording, the desktop divides the reply length by the measured rate. This assumes a steady pace.",
             "snippet": {
               "file": "desktop/src/format.ts",
-              "line": 77,
+              "line": 83,
               "code": "export function writing(run: Run): string {\n  const s = 500 / run.decode\n  if (s \u003c 1) return 'under a second'\n  if (s \u003c 1.5) return '1 second'"
             }
           }
@@ -1977,7 +1977,7 @@ const book = {
       "why": "Another screen may have opened while the worker was reading hardware counters. That snapshot would now belong to the wrong view.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 428,
+        "line": 434,
         "code": "    const snapshot = home\n    try {\n      const machine = await api.sample()\n      if (view === 'home' && home === snapshot && !root.hasAttribute('aria-busy') && !sheet.open) {\n        if (machine.unavailable) throw new Error('Sensor paused')\n        const changed = revisedBlock(snapshot, machine)\n        if (changed) {\n          // Withdraw an outdated offer without switching to a different file.\n          const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''\n          const focus = focusAfterOffer(fallback)\n          home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}\n          show('home', recommendation(home), false, true)\n          panel = instrumentPanel(snapshot.machine)\n          announce.textContent = root.querySelector('.reason')!.textContent\n          if (focus) restoreOfferFocus(focus,fallback)\n        }\n        panel?.pause(false)\n        panel?.readings(machine,snapshot.setup)"
       },
       "note": "Home and Inspect memory make separate requests. The guard compares the object saved before the wait with the one on screen now.",
@@ -2072,7 +2072,7 @@ const book = {
       "why": "Each file contributes exactly one validated SHA-256 digest. The two lists must match in order and length. Checking a single joined string could mistake a damaged file list for a complete model.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 844,
+        "line": 845,
         "code": "    cat.models\n        .iter()\n        .find(|v| v.files.iter().map(|p| &p.sha256).eq(&hashes))\n        .context(\"File set is unknown or incomplete.\")"
       },
       "note": "Use “gauge import” with the old results folder to bring in compatible tests. Use “gauge link” with the weights folder to find model files."
@@ -2113,7 +2113,7 @@ const book = {
       "what": "An earlier report may have a correct first file but a different set of parts. Check that import matches the entire ordered set.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 1570,
+        "line": 1571,
         "code": "        let mut wrong: Value = serde_json::from_str(json).unwrap();\n        wrong[\"meta\"][\"sha256\"] = Value::String(\"f\".repeat(64));\n        assert!(legacy(wrong, &cat).is_err());"
       },
       "edit": "Insert these lines immediately before the existing assignment to the wrong hash. The original report has one part.",
@@ -2141,7 +2141,7 @@ const book = {
       "what": "Make the blocked state actionable without promising that a retry will fix a driver problem.",
       "snippet": {
         "file": "desktop/src/format.ts",
-        "line": 144,
+        "line": 150,
         "code": "    case 'memoryUnknown': return 'Gauge can’t read free system memory. Check your system monitor and try again.'"
       },
       "edit": "Replace this message. Keep the condition. Run these commands from the repository root in PowerShell with Node 24, pnpm and Microsoft Edge. Run pnpm --dir desktop install --frozen-lockfile first on a new checkout.",
@@ -2190,7 +2190,7 @@ const book = {
       "what": "Rust numbers each session. The window numbers each message. If delivery is uncertain, the window checks both numbers before it shows a reply.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 824,
+        "line": 830,
         "code": "  const turn = ++epoch\n  // Either a rejected message or a lost acknowledgement can reject this\n  // promise. Only the matching worker reply can prove delivery.\n  try { await api.send(sessionId, message, turn) } catch { /* Check the turn below. */ }\n  if (turn !== epoch || form.dataset.delivery !== 'sending') return\n  form.dataset.delivery = 'reply'\n  await poll(turn, 'chat')"
       },
       "note": "The turn number also changes when you leave the conversation. A late response then belongs to an older screen.",
@@ -2202,7 +2202,7 @@ const book = {
             "text": "Pasting 4,602 characters used to drop the last 602. The window now keeps the whole draft and counts Unicode code points after trimming outer whitespace, just as the Rust worker does. A character like 𐐀 takes two JavaScript string positions but only one place in this limit. The model has a separate limit in tokens.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 777,
+              "line": 783,
               "code": "  // Match Rust str::trim and chars(). JS trim differs at U+0085 and U+FEFF,\n  // and maxlength counts a supplementary character twice.\n  const value = field.value\n  let start = 0, end = value.length\n  while (start \u003c end && /\\p{White_Space}/u.test(value[start]!)) start++\n  while (end > start && /\\p{White_Space}/u.test(value[end-1]!)) end--\n  const message = value.slice(start,end)\n  let count = 0\n  for (const _ of message) count++\n  const extra = count - 4000\n  const problem = extra > 0 ?\n    `Remove ${extra.toLocaleString('en-US')} character${extra === 1 ? '' : 's'} to fit the 4,000-character limit.` :\n    /\\p{Surrogate}/u.test(message) ? 'Replace the incomplete character before sending.' : ''\n  draftWarning(field, problem, extra > 0)"
             }
           },
@@ -2226,7 +2226,7 @@ const book = {
             "text": "The worker can start answering before the window hears that Send succeeded. When the session and message numbers match, Gauge can use that reply immediately. A later acknowledgement cannot start a second reader.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 466,
+              "line": 472,
               "code": "      if (st.sessionId !== sessionId) return recover()\n      if (st.stage === 'failed') return workerFailed(st)\n      if (phase === 'sending' && st.replyId === turn && (st.stage === 'reply' || st.stage === 'ready')) {\n        form.dataset.delivery = 'reply'\n        return poll(turn, 'chat', st)"
             }
           },
@@ -2234,7 +2234,7 @@ const book = {
             "text": "The window checks both partial and complete replies. If delivery is uncertain, Gauge says so and leaves the choice to you.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 577,
+              "line": 583,
               "code": "      case 'ready':\n        if (view !== 'chat') {\n          show('chat', chat(home))\n          const draft = root.querySelector('textarea')!\n          draft.focus()\n          keepDraftVisible(draft)\n        } else {\n          chatConnection(true)\n          if (state.replyId === turn) reply(state.output, true, state.truncated)\n          else reply('Couldn’t confirm delivery. Gauge didn’t resend your message.', true, false, 'notice')\n        }\n        return\n      case 'reply':\n        if (state.replyId === turn && view === 'chat') {\n          chatConnection(true)\n          reply(state.output, false)\n        }\n        break"
             }
           }
@@ -2296,7 +2296,7 @@ const book = {
             "text": "The same renderer draws each update. The window announces the finished reply once. A delivery notice has Gauge’s name on it.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 718,
+              "line": 724,
               "code": "  if (done) {\n    // Announce the completed answer once, without reading every partial prefix.\n    const line = messageLine(kind === 'notice' ? 'Gauge' : home!.setup.model.title)\n    if (kind === 'notice') {\n      line.className = 'delivery'\n      line.textContent = value\n    } else if (value) answer(line, value)\n    else line.textContent = 'The model returned no text.'\n    log.lastElementChild!.replaceWith(line)\n  } else {\n    const partial = log.lastElementChild!\n    partial.toggleAttribute('data-pending', !value)\n    if (value) answer(partial, value)\n    else partial.textContent = 'Reading…'"
             }
           },
@@ -2337,7 +2337,7 @@ const book = {
             "text": "After a confirmed interruption, a separate timer in the window clears the text only if you are still looking at that conversation.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 702,
+              "line": 708,
               "code": "  clearConversation = window.setTimeout(() => {\n    if (turn === epoch && view === 'ended') void refresh()\n  }, 600_000)"
             }
           }
@@ -2633,7 +2633,7 @@ const book = {
             "text": "Home compares the requested file with the new quote. An old selection cannot quietly turn into a new download.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 192,
+              "line": 194,
               "code": "    if (expected && !matchesFile(expected,h.setup.model)) return fileChanged()\n    if (choices.layers === 0 && (h.setup.layers !== 0 || h.setup.backend !== 'cpu' || h.setup.gpu != null)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      choices.repairEngine = false\n      show('message',notice('Processor check changed','Gauge couldn’t confirm a processor-only setup. Check the choices again before testing.'))\n      return\n    }\n    if (expected?.localOnly && (h.setup.modelBytes || h.setup.runtimeBytes || h.setup.localCopyBytes || !h.setup.installed)) {\n      selectedFile = undefined\n      choices.selected = choices.layers = null\n      show('message',notice('This setup changed','The model or its engine needs another copy. Gauge didn’t start a download. Check the new choices on Home.'))\n      return\n    }\n    const focus = restoreFocus && (document.activeElement === origin ? restoreFocus : focusAfterOffer(restoreFocus))\n    showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus)"
             }
           }
@@ -2776,7 +2776,7 @@ const book = {
       "what": "A repeat keeps the earlier test you chose, even after you close the app. For an ordinary test, SQLite searches outward in both directions, up to seven days away. The first eligible pair wins.",
       "snippet": {
         "file": "native/src/history.rs",
-        "line": 538,
+        "line": 539,
         "code": "        let low = at.saturating_sub(span);\n        let high = now.min(at.saturating_add(span));\n        let mut result = None;\n        self.visit(\n            &format!(\n                \"WHERE identity=?2 AND recorded_at BETWEEN {low} AND {high} AND recorded_at != {at}\n                 ORDER BY abs(recorded_at - {at}), recorded_at DESC, id DESC\"\n            ),\n            Some(&anchor.identity),\n            &mut ReplayBudget::new(0),\n            |r| {\n                result = choose(&r);\n                result.is_none()\n            },\n        )?;"
       },
       "note": "On 15 December 2026 UTC the first Linux Qwen3.5 9B test ended at 11:46:35. The next ended at 11:47:40 with video encoding active. These two were the only eligible pair at that point.",
@@ -2813,7 +2813,7 @@ const book = {
       "what": "The first pair wrote 54.78 and 54.74 tokens/s. Divide 500 by each rate. Both estimates round to 9.1 seconds after startup, even though the measurements differ.",
       "snippet": {
         "file": "desktop/src/conditions.ts",
-        "line": 59,
+        "line": 60,
         "code": "function finding(a: Reading, b: Reading) {\n  const seconds = (r:Reading) => 500 / r.decode\n  const extra = Math.abs(seconds(a)-seconds(b))\n  if (duration(seconds(a)*1000)===duration(seconds(b)*1000)) {\n    return `Estimated writing time for 500 tokens was ${duration(seconds(a)*1000)} in both tests.`\n  }\n  if (extra \u003c .1) return 'The estimates for 500 tokens differ by less than 0.1 s.'\n  const difference = seconds(b) > seconds(a) ? 'longer' : 'less'\n  const wait = extra \u003c 90 ? `${number(extra)} s` : `${number(extra/60)} min`\n  return `With more app groups open, a 500-token reply would take about ${wait} ${difference}.`\n}\n"
       },
       "note": "These were 128-token samples on an RTX 3060 under WSL2. Both missed the same instruction. Neither gets a passing verdict. Across four runs per group the medians were 54.87 and 54.80 tokens/s.",
@@ -2854,7 +2854,7 @@ const book = {
       "what": "After opening or closing a group of apps, choose Review repeat test. Gauge requests the same file and settings with a fresh memory reading and download cost.",
       "snippet": {
         "file": "desktop/src/conditions.ts",
-        "line": 178,
+        "line": 179,
         "code": "    const next=await api.home(choices,r.id)\n    if (!current()) return\n    if (!next) {\n      unavailable('Gauge couldn’t verify the same setup. Start a new comparison on Home.')\n      return\n    }\n    const {setup:s,machine:m}=next\n    const device = s.gpu ? findGpu(m,s) : undefined\n    const reason=blocked(next)\n    const pause = !!reason || !m.appsKnown || m.unavailable || m.apps.includes('inference')\n    dialog.querySelectorAll\u003cHTMLElement>('[data-repeat-hint]').forEach(el=>el.hidden=pause)\n    if (reason && graphicsBlocked(s.blocked)) unavailable(reason,true)\n    else if (reason) message.textContent=reason\n    else if (!m.appsKnown || m.unavailable) message.textContent='Gauge can’t check open apps right now.'\n    else if (m.apps.includes('inference')) message.textContent='Another AI runtime is open. Wait for it to finish.'"
       },
       "note": "On the command line, gauge compare-apps ID reads the two records without starting a test. Use gauge history to find the ID.",
@@ -2913,7 +2913,7 @@ const book = {
             "text": "Older tools put the hashes in different fields. Check each entry before comparing the ordered lists. One string with a dot between two hashes cannot stand for two files.",
             "snippet": {
               "file": "native/src/history.rs",
-              "line": 804,
+              "line": 805,
               "code": "    let shards = meta.get(\"shardSha256\");\n    let manifest = meta[\"source\"].get(\"files\");\n    let mut hashes = Vec::new();\n    for (list, plain) in [\n        (meta.get(\"files\"), false),\n        (shards, true),\n        (manifest, false),\n    ] {\n        let Some(list) = list else { continue };\n        let parts = list\n            .as_array()\n            .filter(|a| (1..=128).contains(&a.len()))\n            .context(\"Invalid file list.\")?\n            .iter()\n            .map(|p| hash(if plain { p } else { &p[\"sha256\"] }))\n            .collect::\u003cResult\u003cVec\u003c_>>>()?;"
             }
           }
@@ -2998,7 +2998,7 @@ const book = {
       "what": "Open “Inspect memory”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.",
       "snippet": {
         "file": "desktop/src/app.ts",
-        "line": 418,
+        "line": 424,
         "code": "  if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {\n    const current = inspector\n    try {\n      const machine = await api.sample()\n      if (current === inspector) current.sample(machine)"
       },
       "note": "Only the Live view asks for periodic updates. A simulated profile never reads your PC through this branch.",
@@ -3010,7 +3010,7 @@ const book = {
             "text": "Inside Inspect memory, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 296,
+              "line": 298,
               "code": "  if (view !== 'machine' || sheet.open || !event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'd') return\n  event.preventDefault()\n  if (event.repeat) return\n  if (tuner) tuning.querySelector\u003cHTMLButtonElement>('[data-close]')!.click()\n  else motionPanel()"
             }
           },

@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { allowance, blocked, device, duration, esc, fileSize, graphicsDetail, number, placementNote, rate, size, time, writing } from './format.js'
+import { allowance, blocked, device, duration, esc, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
 import type { Home, Run, Variant } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
 
@@ -98,10 +98,10 @@ export function details(h: Home) {
 }
 
 export function record(r: Run, comparison?: Home, canReview = false, onHome = false) {
-  const compare = comparison?.setup.runtimeId ? changes(comparison.setup, r) : []
+  const compare = comparison?.setup.runtimeId ? changes(comparison.setup, r, comparison.machine) : []
   const observed = memoryObservation(r)
   const current = onHome && comparison && (!r.checkLevel || comparison.choices.level === r.checkLevel)
-  const source = r.gpu ? device(r.gpu) : r.backend === 'cpu' ? 'CPU only' : ''
+  const source = testDevice(r)
   sheet(r.title, `<div class="record-actions">
       <button class="back link" data-action="history" data-id="${esc(r.id)}">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
@@ -138,7 +138,9 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
     </div>
     ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
     ${rows([
-      ['Processor', r.cpu], ['Graphics', r.gpu || 'CPU only'], ['Runtime', r.backend + ' · ' + r.build],
+      ['Processor', r.cpu], ['Graphics', r.backend === 'cpu' ? 'CPU only' : r.gpu || 'Not recorded'],
+      ...(r.backend === 'cpu' && r.gpu ? [['Detected card',r.gpu] as [string,string]] : []),
+      ['Runtime', r.backend + ' · ' + r.build],
       ['File format', r.quant], ['GPU layers requested', r.layers === 99 ? 'All (legacy request)' : String(r.layers)],
       ...(r.reportedLayers == null ? [] : [['GPU layers confirmed', String(r.reportedLayers)] as [string,string]]),
       ['Expert layers on CPU', r.cpuExperts === null ? 'Not recorded' : String(r.cpuExperts)],

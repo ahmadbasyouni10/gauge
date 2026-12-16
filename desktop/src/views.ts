@@ -1,6 +1,6 @@
 import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
-import { allowance, blocked, device, esc, graphicsBlocked, number, rate, reason, size, time, transfer, writing } from './format.js'
+import { allowance, blocked, device, esc, graphicsBlocked, number, rate, reason, size, testDevice, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
@@ -124,7 +124,7 @@ function existingCopy(r: Run) {
 
 function priorAnswers(r: Run) {
   if (!r.checkLevel) return ''
-  const on = r.gpu ? device(r.gpu) : r.backend === 'cpu' ? 'CPU only' : ''
+  const on = testDevice(r)
   return `<button class="evidence brief" data-action="record" data-id="${esc(r.id)}">
     <span>
       <b>Same file, different setup${on ? ' · '+esc(on) : ''}</b>
@@ -159,6 +159,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const prior = proof ?? s.last
   const different = otherSetup(h)
   const missedElsewhere = different?.verdict?.reason === 'failed'
+  const showSample = different ? !!s.timing && s.last?.id !== different.id : true
   const faster = comparison(h)
   const tooSlow = s.timing === 'tooSlow'
   const checkSpeed = !s.timing && proof?.verdict?.reason === 'verySlow'
@@ -286,7 +287,7 @@ export function recommendation(h: Home, repeat?:string): string {
     <div>
       ${purpose(h)}
       ${different ? priorAnswers(different) : ''}
-      ${((local || different) && !s.last) || (different && different.id === s.last?.id) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
+      ${!showSample || (local && !s.last) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
         failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}
       ${local ? existingCopy(local) : ''}
       ${offerAlternatives ? chatLink : ''}

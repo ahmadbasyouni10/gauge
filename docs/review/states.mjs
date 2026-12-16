@@ -73,7 +73,7 @@ export const screens = [
     name: 'Test history and import',
     job: 'Find an earlier test or import results from a local folder.',
     source: 'Completed tests from the local database and the selected import folder.',
-      freshness: 'Opening the sheet reads the newest page from local storage. Importing more results starts again at the newest page.',
+    freshness: 'Opening the sheet reads the newest page from local storage. Importing more results starts again at the newest page.',
     states: {
       first: { shot: 'empty-history', note: 'A new profile offers import before the first test.' },
       loading: { shot: 'history-import-wait-fixture', note: 'The import is waiting for a folder selection.' },
@@ -81,7 +81,7 @@ export const screens = [
       partial: { shot: 'history-import-partial-fixture', note: 'The import distinguishes added results from skipped reports.' },
       offline: { shared: 'history', note: 'The list opens from local storage.' },
       stale: { shared: 'history-unavailable-file-fixture', note: 'An old test remains readable after the catalog file disappears.' },
-        error: { shot: 'history-read-error-fixture', note: 'A failed read lets you return to the last page or start again with the newest tests.' },
+      error: { shot: 'history-read-error-fixture', note: 'A failed read lets you return to the last page or start again with the newest tests.' },
       cancelled: { shared: 'history', note: 'Dismissing the folder picker returns to the unchanged list.' },
       finished: { shot: 'history-duplicate-import-fixture', note: 'The import reports a duplicate without adding another row.' },
     },

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
-import { fixture, holdNextReply, open } from './browser.mjs'
+import { checked, fixture, holdNextReply, open } from './browser.mjs'
 
 const prior = JSON.parse(readFileSync(new URL('../../docs/research/cache-trial.json', import.meta.url)))
 
@@ -107,9 +107,94 @@ test('a late page restores the same row across details, comparison, review and r
   await get.wait()
   await get.release(trace)
   await page.locator('#playhead').waitFor()
+  await action('theme').press('Enter')
+  await capture('history-replay-320')
+  await page.getByRole('button',{name:/Test details ·/}).press('Enter')
+  await dialog.getByText('Follow instructions').waitFor()
+  await dialog.getByRole('button',{name:'All tests'}).press('Enter')
+  assert(await entry.evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Escape')
+  await action('home').press('Enter')
+  await page.locator('.decision').waitFor()
   const commands = await page.evaluate(()=>window.commands)
   assert.deepEqual(commands.filter(c=>['replay','compare_apps'].includes(c.name)).map(c=>c.args.id),[prior.id,prior.id])
   assert(!commands.some(c=>c.name==='start'))
+})
+
+test('an unavailable recording keeps its own test after a theme change and another trip through history',async t=>{
+  const {action,page,dialog} = await many(t)
+  for (let n=0;n<13;n++) await action('older').press('Enter')
+  await dialog.locator('.history button').first().press('Enter')
+  const get = await holdNextReply(page,'replay')
+  await action('replay').press('Enter')
+  await get.wait()
+  await get.fail('Unavailable')
+  const reopen = page.getByRole('button',{name:'Open saved test'})
+  await reopen.waitFor()
+  await action('theme').press('Enter')
+  await action('history').press('Enter')
+  await action('older').waitFor()
+  await page.keyboard.press('Escape')
+  await reopen.press('Enter')
+  assert.equal(await action('review').getAttribute('data-id'),prior.id)
+  await dialog.getByRole('button',{name:'All tests'}).press('Enter')
+  assert.equal(await dialog.locator('.history button').first().getAttribute('data-id'),prior.id)
+  assert.equal(await action('older').count(),0)
+})
+
+test('a benchmark that listed a graphics card but used zero GPU layers is a processor result',async t=>{
+  const data = fixture()
+  const r = {...data.history[2],backend:'cpu',layers:0,method:'llama-bench',gpu:'NVIDIA GeForce RTX 3060'}
+  data.history = [r]
+  const {page,action,capture,close} = await open(browser,{data})
+  t.after(close)
+  await action('history').press('Enter')
+  const row = page.locator('.history button')
+  assert.doesNotMatch(await row.innerText(),/RTX/)
+  assert.match(await row.innerText(),/CPU only/)
+  await row.press('Enter')
+  const text = await page.locator('.sheet-body').innerText()
+  assert.doesNotMatch(text,/Measured .*RTX/)
+  assert.match(text,/Detected card\s+NVIDIA GeForce RTX 3060/)
+  await capture('history-detected-graphics-fixture')
+})
+
+test('a host change cannot suggest another processor’s previous trial for an app comparison',async t=>{
+  const data = cpuOffer()
+  const r = {...prior,backend:'cpu',layers:0,reportedLayers:0,build:data.setup.runtimeId,gpu:'',
+    cpu:'Earlier processor',cache:data.setup.cache,threads:data.setup.threads,cpuExperts:data.setup.cpuExperts,
+    environment:{...prior.environment,platform:data.machine.platform,arch:data.machine.arch,threads:data.machine.threads}}
+  data.history = [r]
+  const {page,action,close} = await open(browser,{data})
+  t.after(close)
+  await action('open-apps').press('Enter')
+  assert.equal(await action('conditions').count(),0)
+  await page.keyboard.press('Escape')
+  assert.match(await action('record').innerText(),/Earlier processor/)
+  await action('record').press('Enter')
+  assert.match(await page.locator('.sheet-body').innerText(),/Different from the setup on Home.*processor/)
+})
+
+test('an earlier Deep miss and a later Quick pass at another split can’t predict current speed',async t=>{
+  const data = fixture()
+  const deep = {...checked('cooked','deep'),layers:16,reportedLayers:16}
+  const quick = {...checked(),layers:16,reportedLayers:16,decode:47.7,at:deep.at+1}
+  data.history = [quick,deep]
+  data.otherSetupId = deep.id
+  Object.assign(data.setup,{last:quick,timing:undefined})
+  const {page,action,close,capture} = await open(browser,{data})
+  t.after(close)
+  assert.equal(await action('record').getAttribute('data-id'),deep.id)
+  assert.doesNotMatch(await page.locator('main').innerText(),/47\.7|500 tokens/)
+  await capture('prior-offload-depth-fixture')
+  await page.evaluate(()=>{
+    const s = window.data.setup
+    s.last = {...s.last,layers:s.layers,reportedLayers:s.layers,decode:31.1,checkLevel:undefined,verdict:undefined,checks:[]}
+    s.timing = 'responsive'
+  })
+  await action('reserve').press('Space')
+  await page.locator('.evidence').filter({hasText:'31.1 tokens/s'}).waitFor()
+  assert.equal(await page.locator('.evidence').count(),2)
 })
 
 test('an archived result can request a fresh quote without running anything',async t=>{

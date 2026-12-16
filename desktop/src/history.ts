@@ -1,5 +1,5 @@
 import { api } from './bridge.js'
-import { device, esc, number, rate, time } from './format.js'
+import { esc, number, rate, testDevice, time } from './format.js'
 import { icon } from './icons.js'
 import { sheet } from './panels.js'
 import { tests } from './prediction.js'
@@ -14,7 +14,7 @@ function scope(r: Run) {
 }
 
 function row(r: Run) {
-  const hardware = r.gpu ? device(r.gpu) : r.backend === 'cpu' ? 'CPU only' : ''
+  const hardware = testDevice(r)
   return `<button data-action="record" data-id="${esc(r.id)}">
     <span><b>${esc(r.title)}</b><small>${esc(r.quant)} · ${scope(r)}</small></span>
     <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}
@@ -48,6 +48,11 @@ export class TestHistory {
 
   clear() {
     this.position = undefined
+  }
+
+  bookmark() {
+    const origin = this.position
+    if (origin) return () => { this.position = origin }
   }
 
   open() {
