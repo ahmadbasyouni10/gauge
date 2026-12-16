@@ -145,7 +145,7 @@ function fitFinding({machine}: Index, {setup:s}: Entry, {pools,host}: Budget) {
   const reserve = 'Available memory excludes the reserve for other apps.'
   if (pools.some(p=>p.short)) return 'It won’t fit. '+reserve
   if (pools.some(p=>p.room===null)) return 'Gauge couldn’t confirm a fit. '+reserve
-  if (s.blocked || machine.busy) return 'This setup is blocked. '+reserve
+  if (s.blocked || machine.busy) return 'Can’t test this file right now. '+reserve
   if (!s.loadingRam || host.room===null) return (s.graphicsIssue?'It should fit on your processor. ':'It should fit. ')+reserve
 
   // Windows can release cached file pages. A high loading estimate

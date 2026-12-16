@@ -4,7 +4,7 @@ import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
-import { isChat, question, tests, testTitle } from './prediction.js'
+import { isChat, question, testName, tests, testTitle } from './prediction.js'
 import { age, appStatus, day, days, eligible, hasFocused, list, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
   sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
@@ -138,11 +138,14 @@ function budget(row: Entry, data: Index) {
   const {room,need,pool,short} = memoryBudget(data.machine,s).mark
   if (s.blocked) {
     const issue = s.blocked==='disk' ? 'Low disk space' :
+      s.blocked==='diskUnknown' ? 'Disk space unknown' :
+      s.blocked==='memoryUnknown' ? 'Free memory unknown' :
+      s.blocked==='runtimeUnavailable' ? 'Engine unavailable' :
       s.blocked==='modelCopy' ? 'Check model files' :
-      s.blocked==='runtimeCopy' ? 'Check engine' :
+      s.blocked==='runtimeCopy' || s.blocked==='repairBlocked' ? 'Check engine' :
       graphicsBlocked(s.blocked) ? 'Check processor' :
       ['memory','gpu'].includes(s.blocked) && short ?
-        `${memorySize(short)} short · ${pool}` : 'Unavailable'
+        `${memorySize(short)} short · ${pool}` : 'Can’t test now'
     return `<span class="capacity obstacle">${esc(issue)}</span>`
   }
   const split = pool==='GPU' && s.layers <= s.model.layers
@@ -193,7 +196,7 @@ function empty(data: Index, f: Filters) {
   const button = (label: string, action: string) => `<button class="secondary" data-index="${action}">${label}</button>`
   const showAll = button(f.section === 'models' ? 'Browse all files' : 'See the full list','all')
   const none = (title: string, message: string, actions = showAll) =>
-    `<div class="catalog-empty"><h2>${esc(title)}</h2><p>${esc(message)}</p>${actions}</div>`
+    `<div class="catalog-empty"><h2>${esc(title)}</h2>${message ? `<p>${esc(message)}</p>` : ''}${actions}</div>`
   const lookFurther = (title: string, message: string) =>
     none(title,message,`<div class="actions">${findModels('primary')}${showAll}</div>`)
   if (f.search.trim()) {
@@ -222,28 +225,31 @@ function empty(data: Index, f: Filters) {
     if (through && age(through)<0) return none('Check your clock',`The latest reading is dated ${day(through)} UTC, in the future.`)
     const models = f.section==='models'
     const metric = models ? 'likes' : 'stars'
+    const unit = models ? 'like' : 'star'
     const week = weekFor(data.trends,metric)
     const missing = models ? lookFurther : (title:string, message:string)=>none(title,message,
       `<div class="actions"><button class="primary" data-index="counts" aria-haspopup="dialog">Check index on GitHub</button>${showAll}</div>`)
-    const hint = models && !(week && olderWeek(through)) ? ' Check what’s trending now.' : ''
-    if (!through) return missing('No weekly comparison yet','Gauge has no saved counts yet.'+hint)
+    const hint = models && !(week && olderWeek(through)) ? ' See what’s trending on Hugging Face.' : ''
+    if (!through) return missing(`No weekly ${unit} counts yet`,'Gauge has no saved counts to compare.'+hint)
     if (!week && data.trends.captures===1 && age(through)<8*days) {
       const next = day(Date.parse(through)+7*days)
       return missing('One day of counts',
         `The first counts are from ${day(through)} UTC. The first possible comparison is ${next} UTC.`+hint)
     }
     if (!week && !data.trends.since) return missing('Missing the earlier reading',
-      `Gauge has counts for ${day(through)} UTC. It needs a reading from exactly seven days earlier.`+hint)
+      `Gauge needs readings for ${day(through)} UTC and exactly seven days earlier.`+hint)
     const ids = models ? data.rows.map(r=>r.setup.model.source) :
       toolList(data,{...f,view:'all'}).map(t=>t.repo)
-    if (!week || !ids.some(id=>id && Object.hasOwn(week.changes,id)))
-      return missing('No matching counts',`No entry here has ${metric} recorded on both dates.`+hint)
-    return missing('No recorded gains',`None of the paired ${metric} counts rose.`+hint)
+    if (!week || !ids.some(id=>id && Object.hasOwn(week.changes,id))) {
+      const when = week ? 'on both dates' : `on ${day(through)} UTC and seven days earlier`
+      return missing(`No paired ${unit} counts`,`No entry here has ${metric} recorded ${when}.`+hint)
+    }
+    return missing(`No gain in ${metric}`,'Gauge compared counts seven days apart.'+hint)
   }
   if (f.view === 'new') {
     const {from,reviewed} = releaseWindow(data)
     return reviewed < from
-      ? lookFurther('No reviews in this period','Check new listings on Hugging Face.')
+      ? lookFurther('No models reviewed in this period','')
       : lookFurther('No recent releases','No indexed model has a confirmed release date in this period.')
   }
   if (f.job === 'code') return none('No match for repairs',
@@ -253,26 +259,31 @@ function empty(data: Index, f: Filters) {
   const checked = data.rows.some(r=>trialFor(r,level)?.verdict)
   const focused = hasFocused(data,level)
   if (f.view !== 'top' && !data.rows.some(r=>!r.setup.blocked)) {
-    return none('No available setups', 'Open a file to see what it needs on this computer.')
+    return none('No file is ready to test', 'Open a file to see what it needs on this computer.')
   }
   if (check && !checked && data.rows.some(r=>skipped(r,level))) {
     return none(`“${question(check)}” was never asked`,`Chat stopped early. Choose a file to run the three-question ${tests[level].title} test on Home.`)
   }
+  const title = f.view === 'top' ? 'No tests to rank' : 'No file qualifies for '+testTitle(level)
   if (data.rows.some(r=>r.setup.timing === 'tooSlow' && trialFor(r,level))) {
-    return none(f.view === 'top' ? 'No comparable passes' : 'No matches yet',
+    return none(title,
       'Gauge leaves out files that wrote under 3 tokens/s in their latest matching test. Open a file to compare its speed and answers.')
   }
-  if (f.view === 'top' && data.rows.some(r=>{
-    const trial = trialFor(r,level)
-    return trial && (!focused || trial.checkLevel===level) && eligible(data,r,f.job,false) &&
-      appStatus(data,trial)==='driverChanged'
-  })) return none('No comparable passes','The graphics driver changed. Test again on Home to compare writing speeds.')
-  if (f.view === 'top') return none('No comparable passes',data.machine.unavailable || !data.machine.appsKnown ?
-    'Gauge couldn’t check which apps are open. Reopen Explore to try again.' :
-    focused ? 'Top needs all three answers to pass with matching settings and apps. A single chat answer can’t qualify.' :
-    'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
-  if (checked) return none('No matches yet',focused ?
-    `No fitting file qualified for ${tests[level].title}. Open a file to see its results and test conditions.` : check ?
+  if (f.view === 'top') {
+    if (!checked) return none(title,`Run the ${testName(level)} on Home. Top compares writing speeds for files that passed with matching settings and apps.`)
+    if (data.machine.unavailable || !data.machine.appsKnown) return none('Can’t check open apps',
+      'Top compares tests with matching apps and settings. Reopen Explore to try again.')
+    const candidates = data.rows.filter(r=>(!focused || trialFor(r,level)?.checkLevel===level) && eligible(data,r,f.job,false))
+    if (candidates.length && candidates.every(r=>{
+      const trial = trialFor(r,level)
+      return trial && appStatus(data,trial)==='driverChanged'
+    })) return none('Graphics driver changed since testing','Test again on Home to compare writing speeds.')
+    return none(title,focused ?
+      'Top needs all three answers to pass with matching settings and apps. A single chat answer can’t qualify.' :
+      'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
+  }
+  if (checked) return none(title,focused ?
+    'A file needs to fit and pass all three checks. Open a file to see its results and test conditions.' : check ?
     `No fitting file passed “${question(check)}” on its latest attempt at this conversation length.` :
     `A file needs to fit, pass your ${tests[data.choices.level].title} chat test and clear any earlier failures on longer tests.`)
   return none('No local answers to compare',check ?

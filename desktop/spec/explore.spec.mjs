@@ -168,10 +168,11 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   assert.equal(await page.locator('[data-filter="job"] option[value="code"]').count(),0)
   await capture('explore-personal-empty-fixture')
   await button('view','top').click()
-  assert.match(await page.locator('.catalog-empty').innerText(),/No comparable passes/)
+  assert.match(await page.locator('.catalog-empty').innerText(),/No tests to rank\s+Run the Quick chat test on Home\./)
   await capture('explore-top-empty-fixture')
   await button('view','hot').click()
   assert.equal(await models.count(),0)
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No weekly like counts yet')
   await capture('explore-missing-snapshots-fixture')
   await page.clock.setFixedTime(new Date(read('families').asOf))
   await button('view','new').click()
@@ -193,6 +194,30 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   assert(await page.getByRole('searchbox').evaluate(el=>el===document.activeElement))
   assert.equal((await calls('browse')).length,1)
   for (const name of ['reserve_refresh','open_source','start']) assert.deepEqual(await calls(name),[])
+})
+
+test('when every file is blocked, All files still explains what this computer needs',async t=>{
+  const data = indexFixture()
+  for (const row of data.rows) row.setup.blocked='runtimeUnavailable'
+  entry(data,'q35-9').setup.blocked='diskUnknown'
+  entry(data,'q35-4').setup.blocked='memoryUnknown'
+  entry(data,'q35-2').setup.blocked='repairBlocked'
+  const {page,dialog,button,calls,capture} = await visit(t,data)
+  await page.setViewportSize({width:320,height:640})
+  await button('view','personal').press('Enter')
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No file is ready to test')
+  assert.match(await page.locator('.catalog-empty').innerText(),/Open a file to see what it needs/)
+  await capture('explore-blocked-files-320')
+  await button('all').press('Space')
+  for (const [id,reason] of [['q35-9','Disk space unknown'],['q35-4','Free memory unknown'],['q35-2','Check engine'],['q35-08','Engine unavailable']]) {
+    assert.equal(await button('model',id).locator('.capacity').innerText(),reason)
+  }
+  await button('model','q35-9').press('Enter')
+  assert.match(await dialog.innerText(),/could not check free disk space[\s\S]*Can’t test this file right now\./)
+  assert.equal(await button('choose').count(),0)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('explore-disk-unknown-320')
+  assert.deepEqual(await calls('start'),[])
 })
 
 test('a conflicting model in Explore can be replaced from Home without a download',async t=>{
@@ -230,6 +255,7 @@ test('a Deep failure leads to the quoted Deep retest, through a new Home quote o
   answer(data,'q35-9',true)
   const {page,button,dialog,action,calls,capture} = await visit(t,data)
   await button('view','personal').click()
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No file qualifies for Quick chat')
   assert.match(await page.locator('.catalog-empty').innerText(),/fit, pass your Quick chat test and clear any earlier failures/)
   await capture('explore-personal-failed-fixture')
   await button('all').click()
@@ -294,6 +320,7 @@ test('a new missed question leaves both lists and stays visible beside the older
   const {page,button,dialog,capture} = await visit(t,data)
   await button('view','personal').click()
   await page.getByLabel('Task').selectOption('json')
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No file qualifies for JSON extraction')
   assert.match(await page.locator('.catalog-empty').innerText(),/No fitting file passed “Extract JSON” on its latest attempt/)
   await button('view','top').click()
   assert.equal(await page.locator('.catalog-row').count(),0)
@@ -380,6 +407,7 @@ test('Top checks the task’s own apps and driver even when the chat sample matc
   }
   await button('view','top').click()
   assert.equal(await page.locator('.catalog-row').count(),0)
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'No tests to rank')
 })
 
 test('a different driver keeps the answers but calls for a new writing sample at the chosen depth',async t=>{
@@ -397,7 +425,8 @@ test('a different driver keeps the answers but calls for a new writing sample at
   await capture('explore-recheck-driver')
   await button('view','top').press('Enter')
   assert.equal(await page.locator('.catalog-row').count(),0)
-  assert.match(await page.locator('.catalog-empty').innerText(),/driver/)
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'Graphics driver changed since testing')
+  await capture('explore-top-driver-changed')
   await button('all').press('Enter')
   await page.setViewportSize({width:320,height:640})
   assert.match(await row.innerText(),/Recheck speed\s+Deep · 6 passed/)
@@ -599,6 +628,7 @@ test('a passing chat clue under the writing minimum explains an empty task list'
   for (const view of ['personal','top']) {
     await button('view',view).click()
     assert.equal(await page.locator('.catalog-row').count(),0)
+    assert.equal(await page.locator('.catalog-empty h2').innerText(),view==='top'?'No tests to rank':'No file qualifies for JSON extraction')
     assert.match(await page.locator('.catalog-empty').innerText(),/under 3 tokens\/s/)
   }
   await button('all').click()
@@ -725,7 +755,7 @@ test('older checks stay in For you with a qualified comparison and no speed rank
   assert.doesNotMatch(await dialog.innerText(),/differed on|same result|Same settings and app categories/)
   await page.keyboard.press('Escape')
   await button('view','top').click()
-  assert.match(await page.locator('.catalog-empty').innerText(),/No comparable passes/)
+  assert.match(await page.locator('.catalog-empty').innerText(),/No tests to rank/)
 })
 
 test('an interrupted current scan cannot confirm a match even when the lists are empty',async t=>{
@@ -739,6 +769,7 @@ test('an interrupted current scan cannot confirm a match even when the lists are
   assert.doesNotMatch(await dialog.innerText(),/Same settings|Different kinds of apps/)
   await page.keyboard.press('Escape')
   await button('view','top').click()
+  assert.equal(await page.locator('.catalog-empty h2').innerText(),'Can’t check open apps')
   assert.match(await page.locator('.catalog-empty').innerText(),/Reopen Explore/)
   await capture('explore-unknown-apps')
 })
@@ -961,7 +992,7 @@ test('no confirmed releases or gains leaves both lists empty with access to all 
     likes:{[source]:{from:10,to:10}},stars:{}}
   const {page,button,capture,calls} = await visit(t,index)
   await page.clock.setFixedTime(new Date(index.families.asOf))
-  for (const [view,reason] of [['new','No recent releases'],['hot','No recorded gains']]) {
+  for (const [view,reason] of [['new','No recent releases'],['hot','No gain in likes']]) {
     await button('view',view).click()
     assert.equal(await page.locator('.catalog-row').count(),0)
     assert.equal(await page.locator('.catalog-empty h2').innerText(),reason)
