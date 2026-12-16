@@ -64,6 +64,25 @@ enum Command {
         #[arg(long, value_enum, default_value_t)]
         level: Level,
     },
+    /// Inspect public Hugging Face files or a GitHub release. Reads the last local copy by default.
+    #[command(after_help = "gauge discover --online
+gauge discover --search Qwen3.5 --online
+gauge discover --files unsloth/Qwen3.5-9B-GGUF --online
+gauge discover --release opencode --online")]
+    Discover {
+        /// Send this public query to Hugging Face. Searches are never cached.
+        #[arg(long, requires = "online", conflicts_with_all = ["files","release"])]
+        search: Option<String>,
+        /// Check model files at one public Hugging Face repository.
+        #[arg(long, value_name = "PUBLISHER/REPO", conflicts_with = "release")]
+        files: Option<String>,
+        /// Look up the latest GitHub release for a reviewed tool ID.
+        #[arg(long, value_name = "TOOL")]
+        release: Option<String>,
+        /// Request up to 1 MiB of public metadata. No weights or executables.
+        #[arg(long)]
+        online: bool,
+    },
     /// Choose a model from available memory, installed weights and local evidence.
     Recommend(Selection),
     /// Test one verified model, save its measurements and unload it.
@@ -339,6 +358,27 @@ fn execute(command: Command) -> Result<Value> {
             )?;
             Ok(serde_json::to_value(index)?)
         }
+        Command::Discover {
+            search,
+            files,
+            release,
+            online,
+        } => {
+            use gauge_local::index::publisher::{Query, lookup};
+            let query = if let Some(text) = search {
+                Query::Search { text }
+            } else if let Some(repo) = files {
+                Query::Files { repo }
+            } else if let Some(tool) = release {
+                Query::Release { tool }
+            } else {
+                Query::Trending
+            };
+            let root = gauge_local::library::app_dir()?;
+            let answer = lookup(&root, &query, online.then(process::interruption))?
+                .context("No saved copy. Add --online to check the publisher.")?;
+            Ok(serde_json::to_value(answer)?)
+        }
         Command::Recommend(selection) => {
             let root = gauge_local::library::app_dir()?;
             let opts = selection.into_choices();
@@ -583,7 +623,15 @@ fn main() -> Result<()> {
     }
     process::listen()?;
     let budget = compact_budget(&cli.command);
-    let refreshing = matches!(cli.command, Command::Explore { refresh: true, .. });
+    let refreshing = matches!(
+        cli.command,
+        Command::Explore { refresh: true, .. }
+            | Command::Discover {
+                online: true,
+                search: None,
+                ..
+            }
+    );
     let output = execute(cli.command)?;
     // A successful refresh already committed its copy. A late Ctrl+C must
     // not report that update as cancelled.
@@ -608,6 +656,7 @@ fn main() -> Result<()> {
 fn compact_budget(command: &Command) -> Option<usize> {
     match command {
         Command::Explore { .. } => Some(EXPLORE_LIMIT),
+        Command::Discover { .. } => Some(4 * 1024 * 1024),
         // The graph has a separate worker limit. Allow a small provenance envelope.
         Command::Xray { .. } => Some(gauge_local::xray::MAX_BYTES + 4096),
         _ => None,
@@ -631,6 +680,17 @@ fn encode(output: &Value, compact_budget: Option<usize>) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovery_requires_consent_for_searches_and_only_one_target() {
+        let parse = |args: &str| Cli::try_parse_from(args.split_whitespace());
+        assert!(parse("gauge discover").is_ok());
+        assert!(parse("gauge discover --files owner/project").is_ok());
+        assert!(parse("gauge discover --search qwen").is_err());
+        assert!(parse("gauge discover --search qwen --online").is_ok());
+        assert!(parse("gauge discover --files owner/repo --release opencode --online").is_err());
+        assert!(parse("gauge discover --files owner/repo --search qwen --online").is_err());
+    }
 
     #[test]
     fn home_preferences_apply_to_every_planning_command() -> Result<()> {

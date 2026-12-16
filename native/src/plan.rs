@@ -311,7 +311,7 @@ pub(crate) fn build_with_lease(
     crate::library::recover(root, lease);
     let machine = gauge_sensors::preflight(root);
     let db = History::open(root)?;
-    let catalog = db.catalog()?;
+    let catalog = db.selected_catalog(choices.selected.as_deref())?;
     let lib = Library::scan(root, &db.links()?, &catalog);
     let home = choose(machine, &catalog, &lib, &db, choices)?;
     Ok((home, lib))

@@ -38,7 +38,7 @@ pub struct Part {
     pub sha256: String,
 }
 
-fn segment(s: &str) -> bool {
+pub(crate) fn segment(s: &str) -> bool {
     let stem = s.split('.').next().unwrap_or_default().to_ascii_uppercase();
     !s.is_empty()
         && s.len() <= 170

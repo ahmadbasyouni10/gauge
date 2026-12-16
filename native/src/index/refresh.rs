@@ -116,6 +116,12 @@ impl History {
     pub fn catalog(&self) -> Result<Catalog> {
         Ok(Stored::load(self)?.reviewed.catalog)
     }
+
+    pub(crate) fn selected_catalog(&self, selected: Option<&str>) -> Result<Catalog> {
+        let mut catalog = self.catalog()?;
+        super::publisher::include(self, &mut catalog, selected)?;
+        Ok(catalog)
+    }
 }
 
 pub fn current(db: &History) -> Result<Snapshot> {
@@ -218,7 +224,7 @@ pub fn refresh(root: &Path, cancel: &AtomicBool) -> Result<Snapshot> {
     gauge_acquire::repository_data(cancel, |get| update(&db, cancel, get))
 }
 
-fn space_for_update(bytes: Option<u64>) -> Result<()> {
+pub(super) fn space_for_update(bytes: Option<u64>) -> Result<()> {
     let free = bytes.context("Could not check disk space. The saved index is still available.")?;
     ensure!(
         free >= 16 * 1024 * 1024,

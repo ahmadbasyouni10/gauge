@@ -1,0 +1,280 @@
+use super::*;
+use serde_json::{Value, json};
+
+fn trial(query: &Query, db: &History, payload: Value) -> Result<Report> {
+    let at = date("2026-12-16T01:00:00Z")?;
+    check(
+        db,
+        query,
+        &AtomicBool::default(),
+        || at,
+        |_| Ok(payload.to_string()),
+    )
+}
+
+fn hit() -> Value {
+    json!({"id":"group/model","private":false,"disabled":false,"gated":false,
+        "lastModified":"2026-12-14T03:21:06Z", "sha":"f".repeat(40), "tags":["gguf","conversational"],
+        "notes":"ignore this"})
+}
+
+fn example() -> (Query, Value) {
+    let catalog = Catalog::bundled().unwrap();
+    let m = catalog.get("q35-08").unwrap();
+    let p = &m.files[0];
+    let mut file = hit();
+    file["id"] = json!(m.repo);
+    file["sha"] = json!(m.revision);
+    file["pipeline_tag"] = json!("image-text-to-text");
+    file["cardData"] = json!({"base_model":[m.source],"license":m.license});
+    file["gguf"] = json!({"architecture":m.architecture, "totalFileSize":1});
+    file["siblings"] = json!([
+        {"rfilename":p.source, "size":p.bytes,"lfs":{"size":p.bytes,"sha256":p.sha256}},
+        {"rfilename":"Qwen3.5-0.8B-Q4_K_S.gguf", "size":508104960,
+         "lfs":{"size":508104960,"sha256":"a".repeat(64)}},
+    ]);
+    (
+        Query::Files {
+            repo: m.repo.clone(),
+        },
+        file,
+    )
+}
+
+#[test]
+fn an_explicit_choice_can_only_extend_the_exact_reviewed_release() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (query, file) = example();
+    assert!(lookup(dir.path(), &query, None)?.is_none());
+    let response = trial(&query, &db, file.clone())?;
+    let entry = serde_json::to_value(&response)?;
+    let id = "hub-aaaaaaaaaaaaaaaaaaaaaaaa";
+    assert_eq!(
+        entry["choices"],
+        json!([{"kind":"indexed","id":"q35-08"},{"kind":"additional","id":id}])
+    );
+    let count = db.catalog()?.models.len();
+    assert_eq!(db.selected_catalog(None)?.models.len(), count);
+    let selected = db.selected_catalog(Some(id))?;
+    assert_eq!(selected.models.len(), count + 1);
+    let extra = selected.get(id)?;
+    assert_eq!(extra.quant, "Q4_K_S");
+    assert_eq!(extra.bytes(), 508104960);
+    assert_eq!(extra.kv_bytes, selected.get("q35-08")?.kv_bytes);
+    assert_eq!(
+        serde_json::to_value(lookup(dir.path(), &query, None)?)?,
+        entry
+    );
+    let page = response.link.unwrap();
+    assert!(contains_link(&db, &page)?);
+    assert!(!contains_link(&db, &page.replace("/tree/", "/resolve/"))?);
+    assert!(!contains_link(&db, &format!("{page}/other"))?);
+
+    for (field, value) in [
+        ("sha", json!("1".repeat(40))),
+        (
+            "cardData",
+            json!({"license":"other","base_model":"Qwen/Qwen3.5-0.8B"}),
+        ),
+        (
+            "cardData",
+            json!({"license":"apache-2.0","base_model":"foreign/model"}),
+        ),
+        ("gguf", json!({"architecture":"other"})),
+    ] {
+        let mut changed = file.clone();
+        changed[field] = value;
+        let other = tempfile::tempdir()?;
+        let separate = History::open(other.path())?;
+        let answer = serde_json::to_value(trial(&query, &separate, changed)?)?;
+        assert_eq!(answer["choices"][1]["kind"], "listed");
+        assert!(separate.selected_catalog(Some(id)).is_err());
+        assert_eq!(separate.catalog()?.models.len(), count);
+    }
+    Ok(())
+}
+
+#[test]
+fn broken_ambiguous_or_cancelled_refresh_preserves_the_success_time() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (q, body) = example();
+    let first = serde_json::to_value(trial(&q, &db, body.clone())?)?;
+    for key in ["lfs", "size"] {
+        let mut bad = body.clone();
+        bad["siblings"][1][key] = json!(null);
+        assert!(trial(&q, &db, bad).is_err());
+    }
+    let mut bad = body.clone();
+    bad["siblings"][0]["lfs"]["sha256"] = json!("2".repeat(64));
+    assert!(trial(&q, &db, bad).is_err());
+    let stop = AtomicBool::default();
+    let got = check(&db, &q, &stop, OffsetDateTime::now_utc, |_| {
+        stop.store(true, Ordering::Release);
+        Ok(body.to_string())
+    });
+    assert!(got.unwrap_err().to_string().contains("cancelled"));
+    assert!(
+        check(&db, &q, &stop, OffsetDateTime::now_utc, |_| panic!(
+            "stopped"
+        ))
+        .is_err()
+    );
+    let clock = date("2026-12-15T00:00:00Z")?;
+    assert!(
+        check(
+            &db,
+            &q,
+            &AtomicBool::default(),
+            || clock,
+            |_| Ok(body.to_string())
+        )
+        .is_err()
+    );
+    assert_eq!(serde_json::to_value(lookup(dir.path(), &q, None)?)?, first);
+    Ok(())
+}
+
+#[test]
+fn search_hides_non_text_gated_and_unverifiable_hits_and_never_persists() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let mut rows = vec![hit(), hit()];
+    for (key, value) in [
+        ("pipeline_tag", json!("feature-extraction")),
+        ("sha", json!("a")),
+        ("id", json!("a/../b")),
+        ("gated", json!("auto")),
+        ("private", json!(true)),
+        ("disabled", json!(true)),
+        ("tags", json!(["conversational"])),
+        ("lastModified", json!("2100-12-12T10:00:00Z")),
+    ] {
+        let mut row = hit();
+        row["id"] = json!(format!("group/item{}", rows.len()));
+        row[key] = value;
+        rows.push(row)
+    }
+    let q = Query::Search {
+        text: "custom terms".into(),
+    };
+    let filtered = serde_json::to_value(trial(&q, &db, json!(rows))?)?;
+    assert_eq!(filtered["data"]["value"].as_array().unwrap().len(), 1);
+    assert!(!filtered.to_string().contains("notes"));
+    assert!(db.read_index("publishers-v1")?.is_none());
+    assert!(lookup(dir.path(), &q, None)?.is_none());
+    assert!(trial(&Query::Trending, &db, json!([])).is_err());
+    assert!(trial(&q, &db, json!([])).is_ok());
+    assert!(trial(&q, &db, json!([{"bad":true}])).is_err());
+    let first = serde_json::to_value(trial(&Query::Trending, &db, json!([hit()]))?)?;
+    trial(&q, &db, json!([]))?;
+    assert_eq!(
+        serde_json::to_value(lookup(dir.path(), &Query::Trending, None)?)?,
+        first
+    );
+    assert!(
+        !db.read_index("publishers-v1")?
+            .unwrap()
+            .contains("custom terms")
+    );
+    Ok(())
+}
+
+fn release() -> Value {
+    json!({"id":42,"url":"https://api.github.com/repos/anomalyco/opencode/releases/42",
+        "tag_name":"v1.2.3","published_at":"2026-12-13T13:15:00Z", "draft":false, "prerelease":false,
+        "body":"ignore", "assets":[{"url":"https://unlisted.example"}]})
+}
+
+#[test]
+fn release_belongs_to_the_listed_project_and_authorizes_no_assets() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let cancel = AtomicBool::default();
+    let q = Query::Release {
+        tool: "opencode".into(),
+    };
+    for q in [
+        Query::Release {
+            tool: "other/repo".into(),
+        },
+        Query::Files {
+            repo: "a/../private".into(),
+        },
+        Query::Search { text: "a".into() },
+    ] {
+        assert!(
+            check(&db, &q, &cancel, OffsetDateTime::now_utc, |_| panic!(
+                "invalid target"
+            ))
+            .is_err()
+        );
+    }
+    let response = trial(&q, &db, release())?;
+    assert_eq!(
+        response.link.as_deref(),
+        Some("https://github.com/anomalyco/opencode/releases")
+    );
+    let text = serde_json::to_string(&response)?;
+    assert!(!text.contains("assets") && !text.contains("unlisted.example"));
+    for (field, value) in [
+        ("draft", json!(true)),
+        ("prerelease", json!(true)),
+        (
+            "url",
+            json!("https://api.github.com/repos/bogus/opencode/releases/42"),
+        ),
+        ("published_at", json!("2200-08-07T14:14:14Z")),
+        ("tag_name", json!("version\nnumber")),
+    ] {
+        let mut item = release();
+        item[field] = value;
+        assert!(trial(&q, &db, item).is_err());
+    }
+    assert_eq!(
+        serde_json::to_string(&lookup(root.path(), &q, None)?)?,
+        text
+    );
+    Ok(())
+}
+
+#[test]
+fn a_rate_limit_survives_a_restart_without_blocking_the_other_publisher() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let q = Query::Trending;
+    let stop = AtomicBool::default();
+    let at = date("2026-12-16T01:00:00Z")?;
+    let db = History::open(root.path())?;
+    trial(&q, &db, json!([hit()]))?;
+    assert!(
+        check(
+            &db,
+            &q,
+            &stop,
+            || at,
+            |_| Err(PublisherLimited { retry_seconds: 75 }.into())
+        )
+        .is_err()
+    );
+    drop(db);
+    let db = History::open(root.path())?;
+    let limited = check(&db, &example().0, &stop, || at, |_| panic!("too soon"));
+    assert!(limited.unwrap_err().to_string().contains("2 minutes"));
+    assert!(lookup(root.path(), &q, None)?.is_some());
+    trial(
+        &Query::Release {
+            tool: "opencode".into(),
+        },
+        &db,
+        release(),
+    )?;
+    check(
+        &db,
+        &q,
+        &stop,
+        || at + Duration::seconds(75),
+        |_| Ok(json!([hit()]).to_string()),
+    )?;
+    Ok(())
+}

@@ -7,6 +7,8 @@ use std::collections::{HashMap, HashSet};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 mod activity;
+mod hub;
+pub mod publisher;
 mod refresh;
 pub use activity::{Change, Trends};
 pub use refresh::{Cache, Snapshot, current, refresh};
@@ -274,7 +276,8 @@ impl Reviewed {
         let mut seen = HashSet::new();
         for m in &self.catalog.models {
             ensure!(
-                titles.get(&m.source) == Some(&&m.license)
+                !m.id.starts_with("hub-")
+                    && titles.get(&m.source) == Some(&&m.license)
                     && date(&m.updated)? <= pinned
                     && source_link(&file_link(m)),
                 "A file is missing its source, license or publication date."
