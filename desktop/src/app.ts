@@ -562,7 +562,7 @@ async function poll(turn: number, job: Job, observed?: Status) {
         if (job === 'xray') return show('message', notice('X-ray cancelled','The model has stopped. No graph was saved.'))
         return show('message', notice('Test cancelled', 'No result was counted. Verified files stay on disk for next time.'))
       case 'complete':
-        if (smokeTrial && (!state.sessionId || (sessionId && sessionId !== state.sessionId))) {
+        if (!state.sessionId || (sessionId && sessionId !== state.sessionId)) {
           return fail('The completed trial belongs to a different session.')
         }
         if (job === 'xray') {
@@ -585,6 +585,9 @@ async function poll(turn: number, job: Job, observed?: Status) {
           home.reviewable[record.id] = home.setup.model.id
         }
         show('result', result(last,previousFailure,home.setup.localCopyBytes))
+        // Focus can stay on main for the entire test. An earlier failure can change the displayed verdict.
+        const label = last.checkLevel ? testName(last.checkLevel) : 'Writing test'
+        announce.textContent = `${label} complete. ${root.querySelector('h1')!.textContent}. ${root.querySelector('.reason')!.textContent}`
         if (smokeTrial === 'test') {
           const check = await import('./explore-smoke.js')
           const visible = await check.checkResult(root,home,state.run).catch(()=>false)

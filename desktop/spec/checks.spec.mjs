@@ -47,6 +47,8 @@ test('the result explains a miss and never treats a skipped check as a pass', as
   await page.getByRole('heading',{name:'Cooked'}).waitFor()
   await page.getByText(/3 more checks were skipped/).waitFor()
   assert.match(await page.locator('.reason').innerText(),/1 passed, 2 failed, 3 skipped.*Follow instructions.*Extract JSON/)
+  assert.equal(await page.getByRole('status').textContent(),
+    'Deep chat test complete. Cooked. '+await page.locator('.reason').textContent())
   assert.deepEqual(await page.locator('.checks b').allInnerTexts(),['Passed','Failed','Failed'])
   assert.equal(await page.locator('.checks img').count(),0)
   assert.equal(await page.locator('.checks details[open]').count(),2)
@@ -80,13 +82,29 @@ test('all three opening misses count before the early stop', async t=>{
   assert.match(await page.locator('.reason').innerText(),/0 passed, 3 failed, 3 skipped/)
 })
 
+test('a completion from another session cannot replace or announce a result', async t=>{
+  const {page,action,close}=await open(browser,{manualClock:true})
+  t.after(close)
+  await action('test').press('Enter')
+  await page.getByRole('heading',{name:'Checking file integrity'}).waitFor()
+  await page.evaluate(run=>{window.stage={stage:'complete',sessionId:'other',run}},checked())
+  await page.clock.runFor(300)
+  assert.match(await page.getByRole('alert').innerText(),/different session/)
+  assert.equal(await page.locator('.result').count(),0)
+  assert.equal(await page.getByRole('status').textContent(),'')
+})
+
 for (const [grade,title] of [['cooking','Cooking'],['simmering','Simmering']]) {
   test(title+' keeps one action and readable test details at 320 px', async () => {
     const {page,action,capture,close} = await open(browser)
-    await action('test').click()
-    await action('cancel').waitFor()
-    await page.evaluate(run=>{window.stage={stage:'complete',run}},checked(grade))
+    await action('test').press('Enter')
+    await page.evaluate(()=>{window.stage={stage:'saving',fraction:null}})
+    await page.getByRole('heading',{name:'Saving the result'}).waitFor()
+    assert.equal(await page.getByRole('status').textContent(),'Saving the result')
+    await page.evaluate(run=>{window.stage={stage:'complete',run,output:'Private reply'}},checked(grade))
     await page.getByRole('heading',{name:title}).waitFor()
+    assert.equal(await page.getByRole('status').textContent(),
+      'Quick chat test complete. '+title+'. '+await page.locator('.result .reason').textContent())
     assert.equal(await page.locator('main .primary').getAttribute('data-action'),'chat')
     assert.equal(await page.locator('.checks summary').count(),3)
     await capture(grade+'-fixture')
@@ -123,6 +141,7 @@ test('Home preserves the decisive deeper failure alongside a newer short pass', 
   await action('cancel').waitFor()
   await page.evaluate(([run,previousFailure])=>{window.stage={stage:'complete',run,previousFailure}},[quick,deep])
   await page.getByRole('heading',{name:'More to check'}).waitFor()
+  assert.match(await page.getByRole('status').textContent(),/^Quick chat test complete\. More to check\. .*earlier Deep test failed/)
   await page.getByText('See the earlier failure').click()
   await page.getByText('Deep answer checks').waitFor()
   await page.keyboard.press('Escape')
