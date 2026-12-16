@@ -47,6 +47,18 @@ function home(choices:Choices, repeatOf?:string) {
   return call<Home|null>('home', {choices,repeatOf})
 }
 
+// Only the engine that failed needs a separate copy. A switch between
+// graphics backends can first become visible in the new machine reading.
+async function review(choices:Choices, source?:Home):Promise<Home> {
+  if (!choices.repairEngine) return home(choices)
+  const ordinary = {...choices,repairEngine:false}
+  const target = source?.setup
+  if (!target || choices.selected !== target.model.id || choices.layers == null ||
+      (choices.layers === 0) !== (target.backend === 'cpu')) return home(ordinary)
+  const quote = await home(choices)
+  return quote.setup.backend === target.backend ? quote : home(ordinary)
+}
+
 function quotedAdapter({machine, setup}: Home) {
   const gpu = findGpu(machine, setup)
   if (!gpu) return
@@ -69,6 +81,7 @@ function read<T>(id: string|null, response: Promise<T>) {
 
 export const api = {
   home,
+  review,
   pendingModelScans: () => modelScans.size ? Promise.allSettled(modelScans) : undefined,
   pendingRefresh: () => reading,
   browse: (choices: Choices, refreshId: string | null = null) =>
