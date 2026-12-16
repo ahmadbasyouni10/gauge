@@ -1,12 +1,14 @@
 use super::{Catalog, Data, Query, Record, choices, verified};
 use crate::history::History;
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::PublisherLimited;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use time::OffsetDateTime;
 
 const KEY: &str = "publishers-v1";
+// The two public feeds have independent dates and one provider rate limit.
+const RECENT: &str = "hub-recent-v1";
 const BUDGET: usize = 2 * 1024 * 1024;
 
 // Keep the installable index independent of public discovery. Search terms
@@ -31,20 +33,54 @@ impl Cache {
             return Ok(Self::default());
         };
         let mut cache = serde_json::from_str::<Self>(&text).unwrap_or_default();
-        cache.records.retain(Record::valid);
+        cache.records.retain_mut(Record::usable);
         Ok(cache)
     }
 
-    pub fn files(&self) -> impl Iterator<Item = (i64, &super::HubFiles)> {
-        self.records.iter().filter_map(|r| match &r.data {
-            Data::Files(v) => Some((r.checked_at, v)),
-            _ => None,
-        })
+    pub fn files(self, catalog: &Catalog) -> Vec<(i64, super::HubFiles)> {
+        self.records
+            .into_iter()
+            .filter_map(|r| {
+                let restored = choices::with_anchor(&r, catalog);
+                match r.data {
+                    Data::Files(v) => Some((r.checked_at, restored.unwrap_or(v))),
+                    _ => None,
+                }
+            })
+            .collect()
     }
 
     pub fn take(&mut self, query: &Query, target: &str) -> Option<Record> {
         let index = self.records.iter().position(|v| v.matches(query, target))?;
         Some(self.records.remove(index))
+    }
+
+    pub fn saved(&mut self, db: &History, query: &Query, target: &str) -> Result<Option<Record>> {
+        if matches!(query, Query::Recent) {
+            return Ok(db
+                .read_index(RECENT)?
+                .and_then(|text| serde_json::from_str::<Record>(&text).ok())
+                .take_if(|r| r.usable() && r.matches(query, target)));
+        }
+        Ok(self.take(query, target))
+    }
+
+    pub fn replace(
+        &mut self,
+        db: &History,
+        query: &Query,
+        target: &str,
+        item: Record,
+        cancel: &AtomicBool,
+    ) -> Result<Record> {
+        if matches!(query, Query::Recent) {
+            write(db, RECENT, &serde_json::to_string(&item)?, cancel)?;
+            return Ok(item);
+        }
+        self.insert(item);
+        self.save(db, cancel)?;
+        self.take(query, target)
+            .context("Couldn’t read the new listing.")
     }
 
     // A head and an explicit pin have separate freshness timestamps, but
@@ -62,10 +98,14 @@ impl Cache {
                 item.follows(old, catalog)?;
             }
         }
+        let restored = choices::with_anchor(item, catalog);
+        let new = restored.as_ref().unwrap_or(new);
         for (_, model) in verified(db, catalog)? {
             if model.repo == new.repo && model.revision == new.revision {
                 ensure!(
-                    new.files.iter().any(|file| choices::same(file, &model)),
+                    choices::candidates(new, catalog)
+                        .flatten()
+                        .any(|m| choices::same_choice(&m, &model)),
                     "This listing conflicts with a file you verified at the same revision. The saved copy is unchanged."
                 );
             }
@@ -73,15 +113,31 @@ impl Cache {
         Ok(())
     }
 
-    pub fn insert(&mut self, item: Record) {
+    fn insert(&mut self, item: Record) {
         let max = match item.data {
+            Data::Files(_) if item.pinned => 32,
             Data::Files(_) => 16,
             Data::Release(_) => 64,
             Data::Projects(_) => 1,
         };
         let mut count = 0;
-        self.records.retain(|saved| {
+        self.records.retain_mut(|saved| {
             if std::mem::discriminant(&saved.data) != std::mem::discriminant(&item.data) {
+                return true;
+            }
+            // check_update established equal, ordered files. An older reader
+            // may have missed the duplicate label on the other view of this
+            // commit. Withdraw that offer without refreshing its check time.
+            if item.pinned != saved.pinned {
+                if let (Data::Files(old), Data::Files(new)) = (&mut saved.data, &item.data)
+                    && old.repo == new.repo
+                    && old.revision == new.revision
+                {
+                    for (prior, file) in old.files.iter_mut().zip(&new.files) {
+                        prior.ambiguous_quant |= file.ambiguous_quant;
+                    }
+                }
+                // Browsing upstream should not use a reviewed revision's slot.
                 return true;
             }
             count += 1;
@@ -121,19 +177,91 @@ impl Cache {
         result
     }
 
-    pub fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
-        let mut payload = serde_json::to_string(&self)?;
-        while payload.len() > BUDGET && self.records.len() > 1 {
-            self.records.pop();
-            payload = serde_json::to_string(&self)?;
+    fn payload(&mut self, limit: usize) -> Result<String> {
+        let payload = serde_json::to_string(&self)?;
+        if payload.len() <= limit {
+            return Ok(payload);
         }
-        ensure!(
-            payload.len() <= BUDGET,
-            "This list is too large to keep offline."
-        );
-        db.write_index(KEY, &payload, || {
-            ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
-            Ok(())
-        })
+        // Prefer the last checked review and tool dates to a browsing backlog.
+        // Keep the item being saved. If it is too large, leave SQLite untouched.
+        let mut size = payload.len();
+        while size > limit && self.records.len() > 1 {
+            let older = &self.records[1..];
+            let index = older
+                .iter()
+                .rposition(|v| !v.pinned && matches!(v.data, Data::Files(_)))
+                .or_else(|| older.iter().rposition(|v| matches!(v.data, Data::Files(_))))
+                .unwrap_or(older.len() - 1);
+            let removed = self.records.remove(index + 1);
+            size -= serde_json::to_vec(&removed)?.len() + 1;
+        }
+        Ok(serde_json::to_string(&self)?)
+    }
+
+    fn save(&mut self, db: &History, cancel: &AtomicBool) -> Result<()> {
+        write(db, KEY, &self.payload(BUDGET)?, cancel)
+    }
+}
+
+fn write(db: &History, key: &str, payload: &str, cancel: &AtomicBool) -> Result<()> {
+    ensure!(
+        payload.len() <= BUDGET,
+        "This list is too large to keep offline."
+    );
+    db.write_index(key, payload, || {
+        ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::hub::HubFiles;
+
+    #[test]
+    fn byte_pressure_protects_the_new_result_and_evicts_old_browsing_first() -> Result<()> {
+        let mut cache = Cache::default();
+        for checked_at in 1..=5 {
+            let data = if checked_at == 1 {
+                Data::Projects(vec![])
+            } else {
+                Data::Files(HubFiles {
+                    repo: format!("group/item{checked_at}"),
+                    revision: "b".repeat(40),
+                    updated: "2026-12-14T03:21:06Z".into(),
+                    source: None,
+                    license: None,
+                    architecture: None,
+                    files: vec![],
+                    unmatched_splits: None,
+                    unmatched_quants: vec![],
+                })
+            };
+            cache.insert(Record {
+                data,
+                checked_at,
+                pinned: checked_at == 2,
+                aliased: false,
+                confirmed: vec![],
+            });
+        }
+        let mut limit = serde_json::to_vec(&cache)?.len();
+        for expected in [vec![5, 4, 2, 1], vec![5, 2, 1], vec![5, 1], vec![5]] {
+            let payload = cache.payload(limit - 1)?;
+            assert!(payload.len() < limit);
+            let saved: Cache = serde_json::from_str(&payload)?;
+            assert_eq!(
+                saved
+                    .records
+                    .iter()
+                    .map(|r| r.checked_at)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            limit = payload.len();
+        }
+        assert_eq!(cache.payload(1)?.len(), limit);
+        Ok(())
     }
 }

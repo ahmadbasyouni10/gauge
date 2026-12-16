@@ -13,6 +13,7 @@ use std::{
 
 const MAX_GROUPS: usize = 128;
 const MAX_PARTS: usize = 1024;
+const MAX_SIBLINGS: usize = 4096;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -24,6 +25,12 @@ pub struct HubFiles {
     pub architecture: Option<String>,
     pub license: Option<String>,
     pub files: Vec<HubFile>,
+    // Count numbered sets whose filenames alone cannot identify all parts.
+    // A separate reviewed pairing can still cover one of these sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unmatched_splits: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unmatched_quants: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,6 +38,9 @@ pub struct HubFiles {
 pub struct HubFile {
     pub quant: String,
     pub files: Vec<Part>,
+    // An excluded alias used the same precision as this otherwise valid set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) ambiguous_quant: bool,
 }
 
 // Read only fields with a defined use. In particular, gguf.totalFileSize may
@@ -129,14 +139,31 @@ fn text_task(s: &str) -> bool {
     )
 }
 
+fn draft(s: &str) -> bool {
+    ["DSPARK", "DRAFT", "EAGLE", "DFLASH"].iter().any(|prefix| {
+        s.strip_prefix(prefix)
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+pub(super) fn draft_parts(parts: &[Part]) -> bool {
+    parts.iter().any(|p| {
+        p.source
+            .to_ascii_uppercase()
+            .split(['-', '_', '.', '/'])
+            .any(draft)
+    })
+}
+
 fn sidecar(s: &str) -> bool {
     matches!(
         s,
         "PROJECTOR" | "PROJECTORS" | "ADAPTER" | "ADAPTERS" | "LORA" | "LORAS"
     ) || s.starts_with("MMPROJ")
+        || draft(s)
 }
 
-fn sidecar_repo(repo: &str) -> bool {
+pub(super) fn sidecar_repo(repo: &str) -> bool {
     repo.split_once('/').is_some_and(|(_, name)| {
         name.to_ascii_uppercase()
             .split(['-', '_', '.'])
@@ -153,12 +180,8 @@ fn auxiliary(path: &str) -> bool {
             )
             || matches!(
                 s,
-                "DRAFT" | "CLIP" | "CONTROLNET" | "VAE" | "AUX" | "AUDIO" | "VOCODER"
+                "CLIP" | "CONTROLNET" | "VAE" | "AUX" | "AUDIO" | "VOCODER"
             )
-            || ["EAGLE", "DFLASH"].iter().any(|prefix| {
-                s.strip_prefix(prefix)
-                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
-            })
     })
 }
 
@@ -260,6 +283,10 @@ impl Blob {
     }
 }
 
+fn valid_part(part: &Part) -> bool {
+    (24..=2_000_000_000_000).contains(&part.bytes) && digest(&part.sha256, 64)
+}
+
 impl HubFile {
     fn checked_key(&self) -> Option<(String, &str)> {
         if !(1..=128).contains(&self.files.len()) {
@@ -277,10 +304,29 @@ impl HubFile {
             && self.files.iter().zip(expected).all(|(part, path)| {
                 path.to_str() == Some(&part.name)
                     && part.source.strip_prefix(directory) == Some(&part.name)
-                    && (24..=2_000_000_000_000).contains(&part.bytes)
-                    && digest(&part.sha256, 64)
+                    && valid_part(part)
             }))
         .then_some(key)
+    }
+
+    // Called only on sorted parts grouped by exact directory and stem.
+    // Require a first part and a strict ordered subset of its numbered paths.
+    // Mixed totals, duplicate indices and invalid LFS data tell us nothing.
+    fn unmatched_split(&self) -> bool {
+        let Some(first) = self.files.first() else {
+            return false;
+        };
+        let Ok(expected) = model::parts(Path::new(&first.name)) else {
+            return false;
+        };
+        let mut paths = expected.into_iter();
+        let mut digests = HashSet::new();
+        self.files.len() < paths.len()
+            && self.files.iter().all(|part| {
+                valid_part(part)
+                    && digests.insert(&part.sha256)
+                    && paths.any(|path| path.to_str() == Some(&part.name))
+            })
     }
 }
 
@@ -327,6 +373,25 @@ fn ambiguous(files: &[HubFile]) -> HashSet<usize> {
 }
 
 impl HubFiles {
+    // Older observations have no split counts or hidden alias information.
+    // Allow a refresh to add that evidence, never to erase it at the same pin.
+    pub(super) fn preserves_files(&self, prior: &Self) -> bool {
+        (prior.unmatched_splits.is_none()
+            || (self.unmatched_splits == prior.unmatched_splits
+                && self.unmatched_quants == prior.unmatched_quants))
+            && self.files.len() == prior.files.len()
+            && self.files.iter().zip(&prior.files).all(|(new, old)| {
+                new.quant == old.quant
+                    && (!old.ambiguous_quant || new.ambiguous_quant)
+                    && same_tail(&new.files, &old.files)
+                    && new
+                        .files
+                        .iter()
+                        .zip(&old.files)
+                        .all(|(a, b)| a.source == b.source && a.name == b.name)
+            })
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
             valid_repo(&self.repo) && digest(&self.revision, 40) && self.updated.len() <= 35,
@@ -342,16 +407,33 @@ impl HubFiles {
             "Invalid model metadata."
         );
         let mut keys = HashSet::new();
+        let part_count = self.files.iter().map(|g| g.files.len()).sum::<usize>();
         ensure!(
-            (self.files.is_empty() || !sidecar_repo(&self.repo))
+            ((self.files.is_empty() && self.unmatched_splits.is_none())
+                || !sidecar_repo(&self.repo))
                 && self.files.len() <= MAX_GROUPS
                 && self
                     .files
                     .iter()
                     .all(|g| g.checked_key().is_some_and(|key| keys.insert(key)))
-                && self.files.iter().map(|g| g.files.len()).sum::<usize>() <= MAX_PARTS
+                && part_count <= MAX_PARTS
                 && ambiguous(&self.files).is_empty(),
             "Invalid or ambiguous model files."
+        );
+        ensure!(
+            match self.unmatched_splits {
+                None => self.unmatched_quants.is_empty(),
+                Some(n) => {
+                    (1..=usize::from(n)).contains(&self.unmatched_quants.len())
+                        && part_count + usize::from(n) <= MAX_SIBLINGS
+                        && self.unmatched_quants.windows(2).all(|w| w[0] < w[1])
+                        && self
+                            .unmatched_quants
+                            .iter()
+                            .all(|q| known(q.strip_prefix("UD-").unwrap_or(q)))
+                }
+            },
+            "Invalid split file summary."
         );
         Ok(())
     }
@@ -372,6 +454,7 @@ fn confirmed<'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec<&'a V
         .iter()
         .filter(|m| {
             m.repo == repo
+                && !draft_parts(&m.files)
                 && m.files.iter().all(
                     |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),
                 )
@@ -394,6 +477,37 @@ pub(super) fn confirmation(model: &Variant) -> String {
     format!("{:x}", hash.finalize())
 }
 
+// A confirmed path can also have been excluded for a broken split or an
+// ambiguous local name. Only a complete single file with a second name for
+// the very same bytes can still establish a layout for another precision.
+fn identical_alias(model: &Variant, groups: &[HubFile]) -> bool {
+    let [pin] = &model.files[..] else {
+        return false;
+    };
+    let mut original = false;
+    let mut alias = false;
+    for group in groups {
+        for part in &group.files {
+            let same_name = part.name.eq_ignore_ascii_case(&pin.name);
+            if !same_name && part.sha256 != pin.sha256 {
+                continue;
+            }
+            if group.files.len() != 1 || part.sha256 != pin.sha256 || part.bytes != pin.bytes {
+                return false;
+            }
+            if same_name {
+                if part.source != pin.source || group.quant != model.quant {
+                    return false;
+                }
+                original = true;
+            } else {
+                alias = true;
+            }
+        }
+    }
+    original && alias
+}
+
 #[cfg(test)]
 fn parse(repo: &str, body: &str) -> Result<HubFiles> {
     Ok(observe(repo, body, &[])?.0)
@@ -403,7 +517,7 @@ pub(super) fn observe(
     repo: &str,
     body: &str,
     models: &[Variant],
-) -> Result<(HubFiles, Vec<String>)> {
+) -> Result<(HubFiles, Vec<String>, bool)> {
     ensure!(
         body.len() <= 2 * 1024 * 1024,
         "Model metadata exceeded the size limit."
@@ -418,7 +532,7 @@ pub(super) fn observe(
         "Expected a public, ungated model repository."
     );
     ensure!(
-        data.tags.len() <= 512 && data.siblings.len() <= 4096,
+        data.tags.len() <= 512 && data.siblings.len() <= MAX_SIBLINGS,
         "The model listing exceeded the size limit."
     );
     ensure!(
@@ -456,6 +570,7 @@ pub(super) fn observe(
         }
     }
     let mut files = Vec::new();
+    let mut unmatched_quants = Vec::new();
     for ((quant, _), blobs) in groups {
         if blobs.len() <= 128
             && let Some(mut parts) = blobs
@@ -467,30 +582,46 @@ pub(super) fn observe(
             let group = HubFile {
                 quant,
                 files: parts,
+                ambiguous_quant: false,
             };
             if group.checked_key().is_some() {
                 files.push(group);
+            } else if group.unmatched_split() {
+                unmatched_quants.push(group.quant);
             }
         }
     }
+    // The BTreeMap visits sets in precision order. Count sets before
+    // collapsing repeated precision labels, independent of reviewed files.
+    let unmatched_splits = (!unmatched_quants.is_empty()).then_some(unmatched_quants.len() as u16);
+    unmatched_quants.dedup();
     let duplicates = ambiguous(&files);
-    let files: Vec<_> = files
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, group)| (!duplicates.contains(&index)).then_some(group))
-        .collect();
-    let matched = matched
-        .into_iter()
-        .filter(|model| {
-            !files.iter().any(|f| {
-                f.files
+    // Count only reviewed paths that need a separate proof. Reviewing an
+    // ordinary file later must not invalidate a different file's alias.
+    matched.retain(|model| {
+        !files.iter().enumerate().any(|(i, f)| {
+            !duplicates.contains(&i)
+                && f.files
                     .iter()
                     .map(|p| &p.sha256)
                     .eq(model.files.iter().map(|p| &p.sha256))
-            })
         })
-        .map(confirmation)
+    });
+    let aliased =
+        matches!(&matched[..], [m] if m.revision == data.sha && identical_alias(m, &files));
+    let hidden = duplicates
+        .iter()
+        .map(|&i| files[i].quant.clone())
+        .collect::<HashSet<_>>();
+    let files: Vec<_> = files
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, mut group)| {
+            group.ambiguous_quant = hidden.contains(&group.quant);
+            (!duplicates.contains(&index)).then_some(group)
+        })
         .collect();
+    let matched = matched.into_iter().map(confirmation).collect();
 
     let result = HubFiles {
         repo: data.id,
@@ -500,9 +631,11 @@ pub(super) fn observe(
         architecture,
         license,
         files,
+        unmatched_splits,
+        unmatched_quants,
     };
     result.validate()?;
-    Ok((result, matched))
+    Ok((result, matched, aliased))
 }
 
 #[cfg(test)]

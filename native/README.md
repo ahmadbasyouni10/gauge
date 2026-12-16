@@ -70,13 +70,22 @@ Use [direct publisher checks](../docs/research/publishers.md) even when the inde
 
 ```sh
 gauge discover --online
+gauge discover --recent --online
+gauge discover --recent
 gauge discover --search "Qwen3.5 9B" --online
 gauge discover --files unsloth/Qwen3.5-0.8B-GGUF --online
 gauge discover --files unsloth/Qwen3.5-0.8B-GGUF --revision 6ab461498e2023f6e3c1baea90a8f0fe38ab64d0 --online
 gauge discover --release opencode --online
+gauge discover --release qwen-code --online
 ```
 
+`gauge discover` defaults to Hugging Face Trending. `--recent --online` asks Hugging Face for up to 48 GGUF repositories, newest first. Gauge keeps public text models with valid dates and full commit IDs. Each list has its own saved copy and `checkedAt` time in Unix milliseconds. In a recent row, `created` and `updated` are the repository’s creation and last change in UTC. The original model may be older.
+
 Match each row of `data.value.files` with its entry in `choices` by position. A row marked `indexed` or `additional` has an ID for `gauge recommend --model ID`. Only an exact reviewed repository and commit can supply `--revision`. Use `gauge discover --files OWNER/REPO` without that flag to read the separately saved latest listing. Checking a release cannot update an executable.
+
+`unmatchedSplits` counts sets with gaps in the numbered parts. `unmatchedQuants` gives the distinct precisions among those sets. A missing part can have another name. When the ordered paths, hashes and sizes of a reviewed set still match, it can appear in `files` even after the repository changes. [Qwen4 has a real example](../docs/research/listings.md). Never add the two counts or guess the size of a missing part.
+
+Some repositories publish several products. For Qwen Code, `cliWindow` is the maximum number of recent releases considered when selecting a stable command-line version. If the page has none, an older successful check keeps its own date.
 
 `gauge explore --level json` compares files for JSON extraction with Auto placement. In each row, `focused` holds a matching three-question result when available. `answer` holds the separate chat result. `taskRunIds` points to individual chat questions whose latest attempt differs from that result. Look up those IDs in `setup.last` or `taskRuns`. `gauge explore --refresh` checks the index on GitHub without submitting a measurement.
 

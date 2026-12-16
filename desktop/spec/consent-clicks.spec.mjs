@@ -112,12 +112,12 @@ for (const [route,job,label] of [
 
 const sample = JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
 
-for (const [from,to] of [['sizes','refresh'],['back','project'],['find','submit'],['find-terms','checkbox']]) {
+for (const [from,to] of [['sizes','refresh'],['sizes','latest'],['back','project'],['find','submit'],['find-terms','checkbox'],['switch','switch']]) {
   for (const gesture of ['double click','two separate clicks']) {
     test(`${from} cannot authorize a publisher ${to} under the pointer · ${gesture}`,async t=>{
       const {page,action,close} = await open(browser,{index:indexFixture()})
       t.after(close)
-      await page.setViewportSize({width:320,height:from==='sizes' ? 480 : 420})
+      await page.setViewportSize({width:320,height:to==='latest' ? 574 : from==='sizes' ? 480 : 420})
       await page.evaluate(sample=>{
         const bridge=window.__TAURI__.core
         const invoke=bridge.invoke
@@ -127,7 +127,7 @@ for (const [from,to] of [['sizes','refresh'],['back','project'],['find','submit'
           if (name!=='discover') return invoke(name,args)
           const {query,refreshId}=args
           if (refreshId) window.online.push(query)
-          if (query.kind==='trending') return sample.projects
+          if (query.kind==='trending' || query.kind==='recent') return sample.projects
           if (!refreshId) return null
           return [sample.files,sample.tiny,sample.other].find(r=>r.data.value.repo===query.repo)
         }
@@ -142,9 +142,13 @@ for (const [from,to] of [['sizes','refresh'],['back','project'],['find','submit'
         await page.locator('[data-index=model][data-id=q35-08]').click()
         trigger=dialog.locator('[data-index=sizes]')
         await trigger.scrollIntoViewIfNeeded()
-        target=dialog.locator('[data-publish=refresh]')
+        target=dialog.locator(`[data-publish=${to}]`)
         const {repo,revision}=sample.tiny.data.value
-        query={kind:'revision',repo,revision}
+        query=to==='latest' ? {kind:'files',repo} : {kind:'revision',repo,revision}
+      } else if (from==='switch') {
+        await find.press('Enter')
+        trigger=target=dialog.locator('[data-publish=switch]')
+        query={kind:'trending'}
       } else if (from==='back') {
         await find.click()
         const projects=dialog.locator('[data-publish=project]')
@@ -166,6 +170,7 @@ for (const [from,to] of [['sizes','refresh'],['back','project'],['find','submit'
         query={kind:'trending'}
       }
       const before=await online()
+      if (from==='switch') before.push({kind:'recent'})
       const at=from==='sizes' ? {position:{x:60,y:22}}
         : to==='checkbox' && gesture==='two separate clicks' ? {position:{x:9,y:24}} : {}
       assert.deepEqual(await gestureHits(trigger,gesture,at),[[from,1],[to,gesture==='double click'?2:1]])

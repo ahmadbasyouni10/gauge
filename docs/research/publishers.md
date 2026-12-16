@@ -55,7 +55,7 @@ At 03:43 UTC the installed package from `b079d72` opened [the public alternative
 | Question | Source | When the source is missing |
 | --- | --- | --- |
 | What should I try first? | The reviewed [catalog](../../native/data/models.json), machine readings and local test results | The bundled files and last good update work offline. No ratings or user count required. |
-| What else exists? | Public text-capable GGUF listings from Hugging Face. The finder can ask for a public name, a repository or up to 48 trending entries. | Previously opened repositories and the public trending list have individual dates. Gauge stores neither the search terms nor the search response. |
+| What else exists? | Public text-capable GGUF listings from Hugging Face. The finder can ask for a public name, a repository or up to 48 new or trending entries. | Previously opened repositories and the two public lists have individual dates. Gauge stores neither the search terms nor the search response. |
 | Which sizes can I try? | Verified model layout and files at an exact publisher commit | An unfamiliar layout stays listed. Check another size or inspect the original source. No guessed download. |
 | What is the current tool release? | [GitHub’s latest stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) for a known project | Show the last successful check if there was one. A project may have no stable releases. A tag does not install the tool or change the measured version. |
 | What gained interest in a week? | [Daily project readings](freshness.md) of public likes and stars | Use two dates exactly seven days apart or leave the comparison empty. A dormant feed keeps its actual dates. Hub trending is a different signal. |
@@ -65,6 +65,8 @@ A public search on this run returned 47 usable results for `Qwen3.5-9B-GGUF`. Th
 A file from the finder has to share a reviewed publisher, revision, original model, architecture and license. The automatic extension supports unambiguous single files with known precision and file layout. A publisher edit cannot install an engine. After verification, the personal file joins Explore with its own date. It stays out of the shared index and the default automatic choices. A revoked layout removes the offer, while test history stays readable.
 
 ## Repeat the check
+
+The [later upstream and offline check](listings.md) adds the results after handling more precision labels and a duplicate file. Its separate measurements leave the earlier run above intact.
 
 See the [command examples](../../native/README.md#explore-files-and-compare-other-machines) or follow [the code in the offline guide](../../Inside-Will-It-Cook.html#explore/6). The live contract test sends metadata requests for the reviewed revisions to Hugging Face. It checks for each reviewed file, tries adding one alternative at a time, reads the result again offline and confirms that Auto still sees only the original set. It stops at the first error and refuses more than 32 distinct revisions.
 

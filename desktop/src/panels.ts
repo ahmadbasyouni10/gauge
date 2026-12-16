@@ -93,7 +93,7 @@ export function details(h: Home) {
     <h3>Where it comes from</h3>
     <p>${transfer ? 'Testing downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
     ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license],
-      h.publisherCheckedAt ? ['Publisher checked',time(h.publisherCheckedAt)] : ['Catalog checked', time(h.catalogDate)]])}
+      h.publisherCheckedAt ? ['Publisher checked',time(h.publisherCheckedAt)] : ['File index dated', time(h.catalogDate)]])}
     <details><summary>File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
 }
 

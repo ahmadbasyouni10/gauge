@@ -1,8 +1,8 @@
-use super::{Cache, HubFiles};
+use super::{Cache, Data, HubFiles, Record};
 use crate::{
-    catalog::{Catalog, Variant},
+    catalog::{Catalog, Part, Variant},
     history::History,
-    index::hub::HubFile,
+    index::hub::{self, HubFile},
 };
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -24,6 +24,68 @@ pub(super) fn same(file: &HubFile, model: &Variant) -> bool {
         })
 }
 
+// Preserve the exact path for downloading. Only the precision label can
+// vary in case, and only the last separator can switch between '-' and '.'.
+fn stem<'a>(part: &'a Part, quant: &str) -> Option<&'a str> {
+    if part.source != part.name || crate::model::file_type(quant).is_none() {
+        return None;
+    }
+    let (stem, label) = part.source.strip_suffix(".gguf")?.rsplit_once(['-', '.'])?;
+    label.eq_ignore_ascii_case(quant).then_some(stem)
+}
+
+// Rebuild a working copy at both display and selection time. The raw
+// observation stays unchanged for future comparisons of the same revision.
+pub(super) fn with_anchor(record: &Record, catalog: &Catalog) -> Option<HubFiles> {
+    let (true, Data::Files(list), [proof]) = (record.aliased, &record.data, &record.confirmed[..])
+    else {
+        return None;
+    };
+    let model = catalog.models.iter().find(|m| {
+        m.repo == list.repo
+            && m.revision == list.revision
+            && m.files.len() == 1
+            && stem(&m.files[0], &m.quant).is_some()
+            && hub::confirmation(m) == *proof
+    })?;
+    if list.files.iter().any(|f| f.quant == model.quant) {
+        return None;
+    }
+    let mut list = list.clone();
+    list.files.push(HubFile {
+        quant: model.quant.clone(),
+        files: model.files.clone(),
+        ambiguous_quant: false,
+    });
+    list.validate().ok()?;
+    Some(list)
+}
+
+fn same_layout(a: &Variant, b: &Variant) -> bool {
+    a.source == b.source
+        && a.architecture == b.architecture
+        && a.layers == b.layers
+        && a.kv_bytes == b.kv_bytes
+        && a.experts == b.experts
+        && a.license == b.license
+        && a.family == b.family
+}
+
+pub(super) fn same_choice(a: &Variant, b: &Variant) -> bool {
+    let ([x], [y]) = (&a.files[..], &b.files[..]) else {
+        return false;
+    };
+    a.id == b.id
+        && a.repo == b.repo
+        && a.revision == b.revision
+        && a.quant == b.quant
+        && same_layout(a, b)
+        && x.name == y.name
+        && x.source == y.source
+        && x.bytes == y.bytes
+        && x.sha256 == y.sha256
+}
+
 // Only the precision and its bytes may change. A new project, layout or
 // revision can be browsed without granting it the reviewed file's settings.
 fn additional(list: &HubFiles, file: &HubFile, base: &Variant) -> Option<Variant> {
@@ -33,20 +95,12 @@ fn additional(list: &HubFiles, file: &HubFile, base: &Variant) -> Option<Variant
     let [part] = &file.files[..] else {
         return None;
     };
-    let stem = pin
-        .source
-        .strip_suffix(".gguf")?
-        .strip_suffix(&base.quant)?
-        .strip_suffix('-')?;
     if list.repo != base.repo
         || list.revision != base.revision
         || list.source.as_ref()? != &base.source
         || list.architecture.as_ref()? != &base.architecture
         || list.license.as_ref()? != &base.license
-        || pin.name != pin.source
-        || part.name != part.source
-        || part.source != format!("{stem}-{}.gguf", file.quant)
-        || crate::model::file_type(&file.quant).is_none()
+        || stem(pin, &base.quant)? != stem(part, &file.quant)?
     {
         return None;
     }
@@ -67,16 +121,10 @@ pub(super) fn anchor<'a>(list: &HubFiles, catalog: &'a Catalog) -> Option<&'a Va
     // A partial listing can omit one of the reviewed precisions. Never let
     // catalog order decide which conflicting layout another file inherits.
     let first = matches.next()?;
+    let name = stem(&first.files[0], &first.quant)?;
     let mut anchor = list.files.iter().any(|f| same(f, first)).then_some(first);
     for m in matches {
-        if m.source != first.source
-            || m.architecture != first.architecture
-            || m.layers != first.layers
-            || m.kv_bytes != first.kv_bytes
-            || m.experts != first.experts
-            || m.license != first.license
-            || m.family != first.family
-        {
+        if !same_layout(m, first) || stem(&m.files[0], &m.quant)? != name {
             return None;
         }
         if anchor.is_none() && list.files.iter().any(|f| same(f, m)) {
@@ -102,7 +150,7 @@ pub(super) fn candidates<'a>(
         .map(|p| &p.sha256)
         .collect::<HashSet<_>>();
     list.files.iter().map(move |f| {
-        if counts[&f.quant] != 1 {
+        if f.ambiguous_quant || counts[&f.quant] != 1 {
             return None;
         }
         let m = additional(list, f, anchor?)?;
@@ -162,13 +210,13 @@ pub(in crate::index) fn include(
         catalog.get(id).is_err(),
         "The file ID is ambiguous. Choose the file again."
     );
-    let cache = Cache::read(db)?;
+    let listings = Cache::read(db)?.files(catalog);
     let (checked, candidate) = {
         // The same artifact can appear in a pinned response, the latest
         // listing and the user's verified copy. Accept exact agreement only.
-        let mut matching = cache
-            .files()
-            .flat_map(|(at, files)| candidates(files, catalog).flatten().map(move |m| (at, m)))
+        let mut matching = listings
+            .iter()
+            .flat_map(|(at, files)| candidates(files, catalog).flatten().map(move |m| (*at, m)))
             .chain(super::verified(db, catalog)?)
             .filter(|(_, m)| m.id == id);
         let (mut checked, first) = matching.next().context(
@@ -176,12 +224,7 @@ pub(in crate::index) fn include(
         )?;
         for (when, other) in matching {
             ensure!(
-                first.identity() == other.identity()
-                    && first.quant == other.quant
-                    && first.repo == other.repo
-                    && first.revision == other.revision
-                    && first.files[0].source == other.files[0].source
-                    && first.bytes() == other.bytes(),
+                same_choice(&first, &other),
                 "Conflicting listings for this file. Choose another precision."
             );
             checked = checked.max(when);

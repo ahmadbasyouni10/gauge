@@ -2,6 +2,10 @@ use super::*;
 use gauge_acquire::PublisherLimited;
 use serde_json::{Value, json};
 
+mod precision;
+mod recent;
+mod releases;
+
 fn trial(query: &Query, db: &History, payload: Value) -> Result<Report> {
     let at = date("2026-12-16T01:00:00Z")?;
     check(
@@ -345,6 +349,36 @@ fn a_new_head_cannot_replace_the_reviewed_revision_and_a_pin_cannot_mask_updates
 }
 
 #[test]
+fn looking_up_new_repositories_keeps_an_offline_review() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (_, body) = example();
+    let query = Query::Revision {
+        repo: body["id"].as_str().unwrap().into(),
+        revision: body["sha"].as_str().unwrap().into(),
+    };
+    let review = serde_json::to_value(trial(&query, &db, body.clone())?)?;
+    for i in 0..17 {
+        let mut other = body.clone();
+        let repo = format!("another/new{i}");
+        other["id"] = json!(repo);
+        trial(&Query::Files { repo }, &db, other)?;
+    }
+    drop(db);
+    assert_eq!(
+        serde_json::to_value(lookup(root.path(), &query, None)?)?,
+        review
+    );
+    for i in [0, 1, 16] {
+        let other = Query::Files {
+            repo: format!("another/new{i}"),
+        };
+        assert_eq!(lookup(root.path(), &other, None)?.is_some(), i > 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()> {
     use crate::{
         plan::{self, Choices},
@@ -551,6 +585,53 @@ fn release() -> Value {
     json!({"id":42,"url":"https://api.github.com/repos/anomalyco/opencode/releases/42",
         "tag_name":"v1.2.3","published_at":"2026-12-13T13:15:00Z", "draft":false, "prerelease":false,
         "body":"ignore", "assets":[{"url":"https://unlisted.example"}]})
+}
+
+#[test]
+fn alias_proofs_are_for_files_only() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let release_query = Query::Release {
+        tool: "opencode".into(),
+        repo: None,
+    };
+    for mut record in [
+        trial(&Query::Trending, &db, json!([hit()]))?.record,
+        trial(&release_query, &db, release())?.record,
+    ] {
+        assert!(record.valid());
+        record.aliased = true;
+        assert!(!record.valid());
+    }
+    Ok(())
+}
+
+#[test]
+fn old_draft_addons_do_not_hide_complete_files_offline() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (query, mut body) = example();
+    let original = serde_json::to_value(trial(&query, &db, body.clone())?)?;
+    let mut old: Value = serde_json::from_str(&db.read_index("publishers-v1")?.unwrap())?;
+    let files = old["records"][0]["data"]["value"]["files"]
+        .as_array_mut()
+        .unwrap();
+    let name = "dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf";
+    let path = format!("dspark/{name}");
+    files.push(json!({"quant":"BF16", "files":[{
+        "source":path,"name":name,"bytes":123,"sha256":"b".repeat(64)
+    }]}));
+    db.write_index("publishers-v1", &old.to_string(), || Ok(()))?;
+    assert_eq!(
+        serde_json::to_value(lookup(root.path(), &query, None)?)?,
+        original
+    );
+    body["siblings"].as_array_mut().unwrap().push(json!({
+        "rfilename":path,"size":123,"lfs":{"size":123,"sha256":"b".repeat(64)}
+    }));
+    assert_eq!(serde_json::to_value(trial(&query, &db, body)?)?, original);
+    assert!(!db.read_index("publishers-v1")?.unwrap().contains("dspark"));
+    Ok(())
 }
 
 #[test]

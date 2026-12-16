@@ -72,6 +72,25 @@ async function visit(t, options={}) {
       const kind=query.kind
       const result=structuredClone(kind==='files'||kind==='revision'?Object.values(sample).find(r=>r.data.kind==='files'&&r.data.value.repo.toLowerCase()===query.repo.toLowerCase())
         :kind==='release'?sample.release:sample.projects)
+      if (kind==='release' && query.tool==='qwen-code') {
+        result.cliWindow=12
+        result.link='https://github.com/QwenLM/qwen-code/releases'
+        result.checkedAt=1797398167959
+        result.data.value={repo:'QwenLM/qwen-code',tag:'v0.30.3',published:'2026-12-15T19:20:46Z',number:483759281}
+      }
+      if (kind==='recent') {
+        if (refreshId) result.checkedAt=Date.now()
+        result.data.value=result.data.value.slice(0,1)
+        result.data.value[0].created='2025-12-21T10:15:00Z'
+      }
+      if (kind==='files' && options.split && query.repo===sample.split.data.value.repo) {
+        const {model}=window.index.rows.find(r=>r.setup.model.id==='q4-35').setup
+        Object.assign(result.data.value,{
+          unmatchedSplits:2,unmatchedQuants:['IQ3_XXS','Q3_K'],
+          files:[{quant:model.quant,files:structuredClone(model.files)}],
+        })
+        result.choices=[{kind:'indexed',id:model.id}]
+      }
       if(options.midnight && kind==='release') {
         result.checkedAt=Date.parse('2026-12-16T03:30:00Z')
         result.data.value.published='2026-12-16T01:50:00Z'
@@ -88,7 +107,7 @@ async function visit(t, options={}) {
       if(options.changedSource && kind==='files') result.data.value.files[0].files[0].source='new-name.gguf'
       if(!refreshId){
         if (options.old && result) result.checkedAt=sample.files.checkedAt
-        if(options.slowRead) return new Promise(r=>window.finishRead=()=>r(result))
+        if(options.slowRead || kind===options.delayedKind) return new Promise(r=>window.finishRead=()=>r(result))
         return options.saved?result:null
       }
       if(window.scenario.delay) return new Promise((resolve,reject)=>{
@@ -276,7 +295,7 @@ test('group exact copies ahead of reviewed files before sorting other options by
   const text=await rows.allInnerTexts()
   assert.equal(await dialog.locator('.publisher-title').innerText(),project)
   assert.match(text[0],/Q8_0\s+On disk/)
-  assert.match(text[1],/Q4_K_M\s+Reviewed/)
+  assert.match(text[1],/Q4_K_M\s+Reviewed · Check fit/)
   assert.match(text[2],/Q4_K_S\s+Check fit/)
   assert.match(text[3],/UD-Q4_K_XL\s+Listed only/)
   await capture('publisher-on-disk')
@@ -396,7 +415,7 @@ test('local typing stays private and a new precision needs a fresh quote before 
   await capture('publisher-offer')
   await page.locator('[data-action=setup]').click()
   await dialog.getByText('Publisher checked').waitFor()
-  assert.equal(await dialog.getByText('Catalog checked').count(),0)
+  assert.equal(await dialog.getByText('File index dated').count(),0)
   assert.match(await dialog.innerText(),/Q4_K_S · 0\.47\sGiB/)
   assert.match(await dialog.innerText(),/Graphics memory\s*1\.3\sGiB/)
   assert.match(await dialog.innerText(),/Additional disk space\s*549\sMiB/)
@@ -493,6 +512,45 @@ test('a failed online refresh keeps a local reply that arrived later',async t=>{
   assert.match(await dialog.innerText(),/Last checked/)
 })
 
+test('cancel releases the search immediately, independently of a slow saved copy',async t=>{
+  const {page,dialog,find,input,online}=await visit(t,{saved:true,delayedKind:'recent',delay:true})
+  await page.locator('[data-index=view][data-id=new]').press('Enter')
+  await find.filter({visible:true}).press('Enter')
+  await dialog.getByText('Looking for a saved copy…').waitFor()
+  const submit=dialog.locator('button[type=submit]')
+  await submit.press('Enter')
+  await page.waitForFunction(()=>window.abort)
+  await dialog.locator('[data-publish=cancel]').press('Enter')
+  await dialog.getByText('Check cancelled.').waitFor()
+  assert(await submit.evaluate(el=>el===document.activeElement))
+  assert(await input.isEnabled())
+  await input.fill('kept draft')
+  await page.evaluate(()=>window.finishRead())
+  await dialog.getByText('New on Hugging Face').waitFor()
+  assert.equal(await input.inputValue(),'kept draft')
+  assert.match(await dialog.innerText(),/Check cancelled/)
+  assert.deepEqual(await online(),[{kind:'recent'}])
+})
+
+test('a late fallback cannot overwrite a successful retry after a cancelled request',async t=>{
+  const {page,dialog,find,online}=await visit(t,{delayedKind:'recent',delay:true,old:true})
+  await page.locator('[data-index=view][data-id=new]').press('Enter')
+  await find.filter({visible:true}).press('Enter')
+  const submit=dialog.locator('button[type=submit]')
+  await submit.press('Enter')
+  await page.waitForFunction(()=>window.abort)
+  await dialog.locator('[data-publish=cancel]').press('Enter')
+  await dialog.getByText('Check cancelled.').waitFor()
+  await page.evaluate(()=>window.scenario.delay=false)
+  await submit.press('Enter')
+  await dialog.getByText(/^Checked ·/).waitFor()
+  const fresh=await dialog.locator('.publisher-date').innerText()
+  await page.evaluate(async()=>{window.finishRead();await new Promise(requestAnimationFrame)})
+  assert.equal(await dialog.locator('.publisher-date').innerText(),fresh)
+  assert.equal(await dialog.locator('[data-outcome]').innerText(),'1 repository.')
+  assert.deepEqual(await online(),[{kind:'recent'},{kind:'recent'}])
+})
+
 test('a tool release has its own date and no path to installation',async t=>{
   const {page,capture,dialog,calls,online}=await visit(t)
   await page.locator('[data-index=section][data-id=harness]').click()
@@ -526,6 +584,26 @@ test('a tool release has its own date and no path to installation',async t=>{
   await dialog.getByText('Back',{exact:true}).click()
   assert(await release.evaluate(el=>el===document.activeElement))
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})
+
+test('a repository with many products identifies the command-line version and the search limit',async t=>{
+  const {page,capture,dialog,online}=await visit(t)
+  await page.setViewportSize({width:320,height:690})
+  await page.getByRole('combobox',{name:'Explore by'}).selectOption('harness')
+  await page.locator('[data-index=tool][data-id=qwen-code]').press('Enter')
+  await dialog.locator('[data-index=release]').press('Enter')
+  assert.deepEqual(await online(),[])
+  await dialog.locator('[data-publish=refresh]').press('Enter')
+  await dialog.getByText('v0.30.3').waitFor()
+  assert.deepEqual(await online(),[{kind:'release',tool:'qwen-code',repo:'QwenLM/qwen-code'}])
+  assert.match(await dialog.innerText(),/Stable command-line release[\s\S]*up to 12 recent releases/)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-command-320-fixture')
+  await page.evaluate(()=>window.scenario.fail='No stable release found.')
+  await dialog.locator('[data-publish=refresh]').press('Enter')
+  await dialog.getByText('No stable release found.').waitFor()
+  assert.match(await dialog.innerText(),/Last known command-line release/)
+  assert.doesNotMatch(await dialog.innerText(),/Latest release/)
 })
 
 test('a file outside the index stays listed and the source opens only on request',async t=>{
@@ -710,4 +788,180 @@ test('daily refresh fails closed when attempts cannot be saved',async t=>{
   await dialog.getByRole('button',{name:'Show trending models'}).click()
   await dialog.locator('.publisher-list').waitFor()
   assert.deepEqual(await online(),[{kind:'trending'}])
+})
+
+test('Enter on the daily checkbox never submits a local search, and clearing it returns to New',async t=>{
+  const {page,dialog,input,online}=await visit(t,{saved:true,old:true})
+  await page.evaluate(()=>localStorage.setItem('hubRecentDaily','yes'))
+  await page.locator('[data-index=view][data-id=new]').press('Enter')
+  await page.getByRole('searchbox').fill('private unsent')
+  await page.locator('[data-index=find-terms]').press('Enter')
+  assert.equal(await input.inputValue(),'private unsent')
+  const daily=dialog.getByRole('checkbox',{name:'Refresh new listings daily on open'})
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  assert(await daily.evaluate(el=>el===document.activeElement && el.checked && !el.form))
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Space')
+  assert(!(await daily.isChecked()))
+  assert.deepEqual(await online(),[])
+  await input.fill('')
+  await input.press('Enter')
+  await dialog.getByText('New on Hugging Face').waitFor()
+  assert.deepEqual(await online(),[{kind:'recent'}])
+})
+
+test('correcting an old clock unblocks an opted-in check once and keeps its failure visible',async t=>{
+  const {page,dialog,find,online}=await visit(t,{fail:'Offline. Try again later.'})
+  await page.evaluate(()=>{
+    localStorage.setItem('hubRecentDaily','yes')
+    localStorage.setItem('hubRecentAttempt',String(Date.now()+365*86400000))
+  })
+  await page.locator('[data-index=view][data-id=new]').press('Enter')
+  await find.filter({visible:true}).press('Enter')
+  await dialog.getByText('Offline. Try again later.').waitFor()
+  await dialog.getByRole('checkbox').press('Space')
+  await dialog.getByRole('checkbox').press('Space')
+  assert.match(await dialog.innerText(),/Offline\. Try again/)
+  await page.keyboard.press('Escape')
+  await find.filter({visible:true}).press('Enter')
+  await dialog.getByRole('checkbox').waitFor()
+  assert.deepEqual(await online(),[{kind:'recent'}])
+})
+
+test('New opens its own dated list without sending a query or spending consent for trending',async t=>{
+  const {page,dialog,find,input,online,capture,calls}=await visit(t,{saved:true,old:true,light:true})
+  await page.setViewportSize({width:320,height:640})
+  await page.evaluate(()=>localStorage.setItem('hubDaily','yes'))
+  await page.locator('[data-index=view][data-id=new]').press('Enter')
+  await find.filter({visible:true}).press('Enter')
+  await dialog.getByRole('heading',{name:'New on Hugging Face'}).waitFor()
+  const list=dialog.locator('.publisher-list')
+  assert.equal(await list.locator('button').count(),1)
+  assert.match(await list.innerText(),/21 Dec 2025 · 05:15\sGMT-5/)
+  assert.doesNotMatch(await list.innerText(),/2 Mar/)
+  assert.deepEqual((await calls()).map(c=>c.args.query),[{kind:'recent'}])
+  const daily=dialog.getByRole('checkbox')
+  assert(!(await daily.isChecked()))
+  await daily.check()
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hubRecentDaily')),'yes')
+  await page.keyboard.press('Escape')
+  await find.filter({visible:true}).press('Enter')
+  await dialog.getByText(/^Checked ·/).waitFor()
+  assert.deepEqual(await online(),[{kind:'recent'}])
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hubAttempt')),null)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-recent-320-fixture')
+  await input.fill('unsent')
+  assert(await dialog.locator('[data-publish=switch]').isHidden())
+  await input.fill('')
+  await dialog.locator('[data-publish=switch]').press('Enter')
+  await dialog.getByRole('heading',{name:'Trending on Hugging Face'}).waitFor()
+  assert.equal(await list.locator('button').count(),4)
+  assert.match(await list.innerText(),/ISTA-DASLab.*Reviewed version available/)
+  await page.evaluate(()=>window.scenario.fail='Could not reach Hugging Face.')
+  await dialog.locator('[data-publish=switch]').press('Enter')
+  await dialog.getByText(/Showing the last successful check/).waitFor()
+  assert.equal(await list.locator('button').count(),1)
+  assert.match(await list.innerText(),/21 Dec 2025/)
+  assert.deepEqual(await online(),[{kind:'recent'},{kind:'trending'},{kind:'recent'}])
+  await capture('publisher-recent-offline-fixture')
+})
+
+test('a review can check the latest matching file and return without an online loop',async t=>{
+  const {page,dialog,online,capture}=await visit(t,{saved:true,headChanged:true})
+  await page.locator('[data-index=model][data-id=q35-08]').click()
+  const sizes=dialog.locator('[data-index=sizes]')
+  await sizes.press('Enter')
+  await dialog.locator('.publisher-files').waitFor()
+  assert.deepEqual(await online(),[])
+  const latest=dialog.locator('[data-publish=latest]')
+  await capture('publisher-sizes-fixture')
+  await latest.press('Enter')
+  await dialog.getByText(/The file for Q4_K_M still matches/).waitFor()
+  assert.equal(await dialog.locator('[data-publish=pinned]').count(),0)
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),1)
+  await capture('publisher-latest-fixture')
+  await dialog.getByRole('button',{name:'Back to review'}).press('Enter')
+  assert(await latest.evaluate(el=>el===document.activeElement))
+  await dialog.locator('[data-publish=back]').press('Enter')
+  assert(await sizes.evaluate(el=>el===document.activeElement))
+  assert.deepEqual(await online(),[{kind:'files',repo:tiny}])
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})
+
+test('a reviewed split still needs both exact parts when the live revision is different',async t=>{
+  const {page,dialog,find,input,online,capture}=await visit(t,{split:true})
+  await page.setViewportSize({width:320,height:690})
+  await find.click()
+  await input.fill(sample.split.data.value.repo)
+  await input.press('Enter')
+  await dialog.getByText(/Both files for IQ3_XXS still match/).waitFor()
+  await dialog.getByText('Split files · 2 sets').press('Enter')
+  assert.match(await dialog.innerText(),/Gauge confirmed a complete set for IQ3_XXS\.[\s\S]*No verified pairing for Q3_K\./)
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),1)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-shared-fixture')
+  const pin=dialog.locator('[data-publish=pinned]')
+  await pin.press('Enter')
+  await dialog.getByText(/Reviewed version/).waitFor()
+  assert.equal(await dialog.locator('[data-publish=latest]').count(),0)
+  await dialog.locator('[data-publish=back]').press('Enter')
+  assert(await pin.evaluate(el=>el===document.activeElement))
+  assert.deepEqual(await online(),[{kind:'files',repo:sample.split.data.value.repo}])
+})
+
+test('a changed second path cannot inherit a review from the first file',async()=>{
+  const data=indexFixture()
+  const {model}=data.rows.find(r=>r.setup.model.id==='q4-35').setup
+  for (const change of [{source:'renamed.gguf'},{sha256:'9'.repeat(64)},{bytes:1}]) {
+    const report=structuredClone(sample.split)
+    const parts=structuredClone(model.files)
+    Object.assign(parts[1],change)
+    report.data.value.files=[{quant:model.quant,files:parts}]
+    report.choices=[{kind:'indexed',id:model.id}]
+    const html=results(report,data,{kind:'files',repo:model.repo})
+    assert.match(html,/No exact match/)
+    assert.doesNotMatch(html,/still match|Check fit on Home/)
+  }
+})
+
+for (const when of ['before','after']) {
+  test(`a saved review that arrives ${when} Back belongs to its original page`,async t=>{
+    const {page,dialog,calls,online}=await visit(t,{saved:true,delayedKind:'revision',headChanged:true})
+    await page.locator('[data-index=model][data-id=q35-08]').click()
+    await dialog.locator('[data-index=sizes]').press('Enter')
+    await page.waitForFunction(()=>window.finishRead)
+    const latest=dialog.getByRole('button',{name:'Check latest files'})
+    await latest.press('Enter')
+    await dialog.getByText(/Latest publisher files/).waitFor()
+    const finish=()=>page.evaluate(async()=>{window.finishRead();await new Promise(requestAnimationFrame)})
+    if (when==='before') await finish()
+    assert.match(await dialog.innerText(),/Latest publisher files/)
+    assert.equal(await dialog.locator('[data-publish=choose]').count(),1)
+    await dialog.getByRole('button',{name:'Back to review'}).press('Enter')
+    if (when==='after') await finish()
+    await dialog.locator('.publisher-files').waitFor()
+    assert.match(await dialog.innerText(),/Reviewed version/)
+    assert.equal(await dialog.locator('[data-publish=choose]').count(),3)
+    assert(await latest.evaluate(el=>el===document.activeElement))
+    assert.deepEqual(await online(),[{kind:'files',repo:tiny}])
+    assert.equal((await calls()).filter(c=>c.args?.query?.kind==='revision').length,1)
+  })
+}
+
+test('returning from a typed repo restores the pending new listings without submitting the text again',async t=>{
+  const {page,dialog,input,find,online}=await visit(t,{saved:true,delayedKind:'recent'})
+  await page.locator('[data-index=view][data-id=new]').press('Enter')
+  await find.filter({visible:true}).press('Enter')
+  await page.waitForFunction(()=>window.finishRead)
+  await input.fill(tiny)
+  await input.press('Enter')
+  await dialog.locator('.publisher-files').waitFor()
+  await dialog.locator('[data-publish=back]').press('Enter')
+  await page.evaluate(()=>window.finishRead())
+  await dialog.getByText('New on Hugging Face').waitFor()
+  assert.equal(await input.inputValue(),tiny)
+  assert(await input.evaluate(el=>el===document.activeElement))
+  assert.deepEqual(await online(),[{kind:'files',repo:tiny}])
 })

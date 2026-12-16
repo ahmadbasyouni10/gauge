@@ -267,7 +267,7 @@ export function toolSheet(data: Index, tool: Tool) {
     <h3>${tool.kind === 'benchmark' ? 'What it tests' : 'Local setup'}</h3>
     <p>${esc(tool.local)}</p><p>${esc(tool.caveat)}</p><p>${desc}</p>
     ${facts}
-    ${tool.repo ? `<button class="link" data-index="release" data-id="${esc(tool.id)}">Latest release on GitHub ${icon('next')}</button>` : ''}
+    ${tool.repo ? `<button class="link" data-index="release" data-id="${esc(tool.id)}">GitHub releases ${icon('next')}</button>` : ''}
     <h3>Sources</h3>
     <p>Reviewed ${day(data.directory.asOf)}.</p>${sources(tool.links)}`)
 }

@@ -31,11 +31,33 @@ pub(crate) use retained::{for_comparison, remember, verified};
 #[derive(Deserialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Query {
+    #[serde(deserialize_with = "no_arguments")]
     Trending,
-    Search { text: String },
-    Files { repo: String },
-    Revision { repo: String, revision: String },
-    Release { tool: String, repo: Option<String> },
+    #[serde(deserialize_with = "no_arguments")]
+    Recent,
+    Search {
+        text: String,
+    },
+    Files {
+        repo: String,
+    },
+    Revision {
+        repo: String,
+        revision: String,
+    },
+    Release {
+        tool: String,
+        repo: Option<String>,
+    },
+}
+
+// Serde ignores extra fields on internally tagged unit variants by default.
+// Neither public feed takes a search term, path or repository.
+fn no_arguments<'de, D: serde::Deserializer<'de>>(input: D) -> Result<(), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+    Empty::deserialize(input).map(|_| ())
 }
 
 impl Query {
@@ -55,7 +77,7 @@ impl Query {
             }
         };
         let target = match self {
-            Self::Trending => "",
+            Self::Trending | Self::Recent => "",
             Self::Search { text } => {
                 ensure!(
                     display_text(text, 80) && text.chars().count() >= 2,
@@ -104,6 +126,7 @@ impl Query {
     fn listing<'a>(&'a self, target: &'a str) -> Listing<'a> {
         match self {
             Self::Trending => Listing::HubTrending,
+            Self::Recent => Listing::HubRecent,
             Self::Search { .. } => Listing::HubSearch(target),
             Self::Files { .. } => Listing::HubFiles(target),
             Self::Revision { revision, .. } => Listing::HubRevision(target, revision),
@@ -120,17 +143,23 @@ impl Query {
     ) -> Result<Record> {
         let until = now + Duration::minutes(10);
         let mut confirmed = Vec::new();
+        let mut aliased = false;
         let data = match self {
-            Self::Trending | Self::Search { .. } => {
-                let hits = projects::projects(body, until)?;
+            Self::Trending | Self::Recent | Self::Search { .. } => {
+                let recent = matches!(self, Self::Recent);
+                let hits = projects::projects(body, until, recent)?;
                 ensure!(
-                    !matches!(self, Self::Trending) || !hits.is_empty(),
+                    matches!(self, Self::Search { .. }) || !hits.is_empty(),
                     "No public text models could be verified on this list."
+                );
+                ensure!(
+                    !recent || projects::creation_order(&hits),
+                    "Hugging Face did not return repositories in creation order."
                 );
                 Data::Projects(hits)
             }
             Self::Files { .. } | Self::Revision { .. } => {
-                let (listing, extra) = hub::observe(target, body, &catalog.models)?;
+                let (listing, extra, identical) = hub::observe(target, body, &catalog.models)?;
                 if let Self::Revision { revision, .. } = self {
                     ensure!(
                         listing.revision == *revision,
@@ -138,12 +167,14 @@ impl Query {
                     );
                 }
                 confirmed = extra;
+                aliased = identical;
                 Data::Files(listing)
             }
             Self::Release { .. } => Data::Release(projects::release(target, body, until)?),
         };
         let result = Record {
             confirmed,
+            aliased,
             pinned: matches!(self, Self::Revision { .. }),
             data,
             checked_at: (now.unix_timestamp_nanos() / 1_000_000) as i64,
@@ -174,6 +205,10 @@ enum Data {
 struct Record {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     confirmed: Vec<String>,
+    // Older confirmations prove the reviewed paths, but not why the
+    // corresponding group was excluded. Keep those display-only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    aliased: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
     checked_at: i64,
@@ -181,6 +216,27 @@ struct Record {
 }
 
 impl Record {
+    // Older parsers could keep a draft model alongside the actual weights.
+    // Keep the other rows and the check time when reopening such a listing.
+    fn usable(&mut self) -> bool {
+        match &mut self.data {
+            Data::Projects(items) => items.retain(|p| !hub::sidecar_repo(&p.repo)),
+            Data::Files(list) => {
+                if hub::sidecar_repo(&list.repo) {
+                    list.files.clear();
+                    list.unmatched_splits = None;
+                    list.unmatched_quants.clear();
+                    self.confirmed.clear();
+                    self.aliased = false;
+                } else {
+                    list.files.retain(|f| !hub::draft_parts(&f.files));
+                }
+            }
+            Data::Release(_) => {}
+        }
+        self.valid()
+    }
+
     fn valid(&self) -> bool {
         let Ok(when) = OffsetDateTime::from_unix_timestamp(self.checked_at / 1000) else {
             return false;
@@ -189,23 +245,28 @@ impl Record {
             return false;
         }
         let until = when + Duration::minutes(10) + Duration::SECOND;
+        let no_file_flags = !self.pinned && !self.aliased && self.confirmed.is_empty();
         match &self.data {
-            Data::Projects(s) => s.len() <= 48 && s.iter().all(|p| p.valid(until)),
+            Data::Projects(s) => no_file_flags && s.len() <= 48 && s.iter().all(|p| p.valid(until)),
             Data::Files(list) => {
                 list.validate().is_ok()
                     && date(&list.updated).is_ok_and(|d| d <= until)
+                    && (!self.aliased || self.confirmed.len() == 1)
                     && list.files.len() + self.confirmed.len() <= 128
                     && self.confirmed.iter().all(|id| {
                         id.len() < 128 * 65 && id.split('.').all(|h| crate::catalog::digest(h, 64))
                     })
             }
-            Data::Release(r) => r.valid(until),
+            Data::Release(r) => no_file_flags && r.valid(until),
         }
     }
 
     fn matches(&self, query: &Query, target: &str) -> bool {
         match (&self.data, query) {
-            (Data::Projects(_), Query::Trending) => true,
+            (Data::Projects(v), Query::Trending) => {
+                !v.is_empty() && v.iter().all(|p| p.created.is_none())
+            }
+            (Data::Projects(v), Query::Recent) => projects::creation_order(v),
             (Data::Files(v), Query::Files { .. }) => !self.pinned && v.repo == target,
             (Data::Files(v), Query::Revision { revision, .. }) => {
                 self.pinned && v.repo == target && &v.revision == revision
@@ -236,14 +297,14 @@ impl Record {
                     catalog
                         .models
                         .iter()
-                        .any(|m| m.repo == prior.repo && hub::confirmation(m) == *proof)
+                        .find(|m| m.repo == prior.repo && hub::confirmation(m) == *proof)
+                        .is_none_or(|m| {
+                            self.confirmed.contains(proof)
+                                && (!old.aliased || self.aliased || m.revision != prior.revision)
+                        })
                 };
                 ensure!(
-                    serde_json::to_value(&new.files)? == serde_json::to_value(&prior.files)?
-                        && old
-                            .confirmed
-                            .iter()
-                            .all(|v| !retained(v) || self.confirmed.contains(v)),
+                    new.preserves_files(prior) && old.confirmed.iter().all(retained),
                     "The file list changed at the same revision. Check the publisher’s page."
                 );
                 for (old, current) in [
@@ -258,8 +319,19 @@ impl Record {
                 }
             }
         }
-        // GitHub can designate a different release as latest even when it
-        // was published earlier. Keep its actual publication time.
+        // GitHub can designate an older release as latest. For Qwen Code
+        // we instead compare publication dates on a bounded page, where a
+        // stale response must not replace a newer CLI observation.
+        if let (Data::Release(new), Data::Release(prior)) = (&self.data, &old.data)
+            && Listing::GitHubRelease(&new.repo)
+                .qwen_code_window()
+                .is_some()
+        {
+            ensure!(
+                date(&new.published)? >= date(&prior.published)?,
+                "GitHub returned an older Qwen Code CLI release."
+            );
+        }
         Ok(())
     }
 }
@@ -273,24 +345,32 @@ pub struct Report {
     choices: Vec<choices::Choice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     link: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cli_window: Option<usize>,
 }
 
 impl Report {
     fn build(mut record: Record, catalog: &Catalog) -> Self {
+        if let Some(list) = choices::with_anchor(&record, catalog) {
+            record.data = Data::Files(list);
+            record.confirmed.clear();
+        }
+        record.aliased = false;
         let choices = match &mut record.data {
             Data::Files(v) => {
                 let mut choices = choices::list(v, catalog);
                 // Only show the reviewed pairing. Never let an alias teach
                 // Gauge a new filename convention or an alternative layout.
                 for proof in std::mem::take(&mut record.confirmed) {
-                    if let Some(m) = catalog
-                        .models
-                        .iter()
-                        .find(|m| m.repo == v.repo && hub::confirmation(m) == proof)
-                    {
+                    if let Some(m) = catalog.models.iter().find(|m| {
+                        m.repo == v.repo
+                            && !hub::draft_parts(&m.files)
+                            && hub::confirmation(m) == proof
+                    }) {
                         v.files.push(hub::HubFile {
                             quant: m.quant.clone(),
                             files: m.files.clone(),
+                            ambiguous_quant: false,
                         });
                         choices.push(choices::Choice::Indexed { id: m.id.clone() });
                     }
@@ -300,10 +380,15 @@ impl Report {
             _ => Vec::new(),
         };
         let link = link(&record.data);
+        let cli_window = match &record.data {
+            Data::Release(row) => Listing::GitHubRelease(&row.repo).qwen_code_window(),
+            _ => None,
+        };
         Self {
             record,
             choices,
             link,
+            cli_window,
         }
     }
 }
@@ -347,14 +432,10 @@ fn check(
         return Ok(Report::build(record, &reviewed.catalog));
     }
     cache.check_update(db, &record, &reviewed.catalog)?;
-    if let Some(previous) = cache.take(query, target) {
+    if let Some(previous) = cache.saved(db, query, target)? {
         record.follows(&previous, &reviewed.catalog)?;
     }
-    cache.insert(record);
-    cache.save(db, cancel)?;
-    let saved = cache
-        .take(query, target)
-        .context("Couldn’t read the new listing.")?;
+    let saved = cache.replace(db, query, target, record, cancel)?;
     Ok(Report::build(saved, &reviewed.catalog))
 }
 
@@ -374,7 +455,7 @@ pub fn lookup(root: &Path, query: &Query, online: Option<&AtomicBool>) -> Result
     let reviewed = current(&db)?.reviewed;
     let target = query.target(&reviewed)?;
     Ok(Cache::read(&db)?
-        .take(query, target)
+        .saved(&db, query, target)?
         .map(|r| Report::build(r, &reviewed.catalog)))
 }
 

@@ -210,8 +210,8 @@ function empty(data: Index, f: Filters) {
   if (f.view === 'new') {
     const {from,reviewed} = releaseWindow(data)
     return reviewed < from
-      ? lookFurther('No reviews in this period','Search beyond the index for newer files.')
-      : none('No recent releases','No indexed model has a confirmed release date in this period.')
+      ? lookFurther('No reviews in this period','Check new listings on Hugging Face.')
+      : lookFurther('No recent releases','No indexed model has a confirmed release date in this period.')
   }
   if (f.job === 'code') return none('No match for repairs',
     'Open the coding comparison to check failures, driver changes and memory limits.',button('Compare coding tools','comparison'))

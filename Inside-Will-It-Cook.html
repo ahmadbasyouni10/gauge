@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/u3M2E4hjx49KrKH6wt+QqK0y5avyl0dAqaUsf27bvY='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bqe0ksT6GAYe+1/h0I2rLv5aUyvoezVBwdGgvJHHt0o='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -672,7 +672,7 @@ const book = {
             "text": "On a narrow screen the next download can appear under the pointer after a click on Check alternatives. Ignore the second half of a double click, even if the browser replaced the button and reset the click count. Keyboard and Stop still work immediately.",
             "snippet": {
               "file": "desktop/src/activation.ts",
-              "line": 20,
+              "line": 21,
               "code": "    const {clientX:x, clientY:y, timeStamp:at} = event\n    const previous = last\n    const button = event.target instanceof Element ? event.target.closest\u003cHTMLButtonElement|HTMLInputElement>(startsWork) : null\n    // A validation error can replace a form. A fresh click on that same form\n    // or index refresh is a retry. A model or link can change under a pointer.\n    const retry = button?.form?.id || (button?.dataset.index === 'update' ? 'update' : undefined)\n    const repeated = previous && at-previous.at \u003c= 500 && Math.hypot(x-previous.x,y-previous.y) \u003c= 8\n    if (button && (event.detail > 1 || (repeated && !(retry && previous.retry === retry)))) {\n      event.preventDefault()\n      event.stopImmediatePropagation()\n      return\n    }\n    last = {x,y,at,retry}\n  }, true)"
             }
           },
@@ -910,7 +910,7 @@ const book = {
             "text": "On a narrow screen the next download can appear under the pointer after a click on Check alternatives. Ignore the second half of a double click, even if the browser replaced the button and reset the click count. Keyboard and Stop still work immediately.",
             "snippet": {
               "file": "desktop/src/activation.ts",
-              "line": 20,
+              "line": 21,
               "code": "    const {clientX:x, clientY:y, timeStamp:at} = event\n    const previous = last\n    const button = event.target instanceof Element ? event.target.closest\u003cHTMLButtonElement|HTMLInputElement>(startsWork) : null\n    // A validation error can replace a form. A fresh click on that same form\n    // or index refresh is a retry. A model or link can change under a pointer.\n    const retry = button?.form?.id || (button?.dataset.index === 'update' ? 'update' : undefined)\n    const repeated = previous && at-previous.at \u003c= 500 && Math.hypot(x-previous.x,y-previous.y) \u003c= 8\n    if (button && (event.detail > 1 || (repeated && !(retry && previous.retry === retry)))) {\n      event.preventDefault()\n      event.stopImmediatePropagation()\n      return\n    }\n    last = {x,y,at,retry}\n  }, true)"
             }
           },
@@ -2048,7 +2048,7 @@ const book = {
       "why": "The desktop remembers your choices. To match them on the command line, use --priority balanced, speed, quality or quiet. Add --reserve to leave more room for other apps. Keep those flags on both the recommendation and the test.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 396,
+        "line": 403,
         "code": "        Command::Recommend(selection) => {\n            let root = gauge_local::library::app_dir()?;\n            let opts = selection.into_choices();\n            let home = gauge_local::plan::recommend(&root, &opts, false)?;\n            let mut report = serde_json::to_value(&home)?;\n            if home.setup.blocked.is_none() && !home.machine.busy {\n                report[\"quote\"] = Value::String(quote(&home)?);\n            }\n            Ok(report)"
       },
       "note": "The command reads the profile and machine without starting the model. For a damaged engine folder, use --model with the chosen ID and --repair-engine on both commands to review a separate copy. The original stays on disk."
@@ -2060,7 +2060,7 @@ const book = {
       "why": "The CLI can print progress separately from its JSON result. Sharing the worker keeps the lock, file checks and database rules consistent.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 580,
+        "line": 587,
         "code": "    let offer = Offer::from_home(&home, job);\n    offer.check(&home)?;\n    check_consent(&home, accept)?;\n    let controller = Controller::default();\n    controller.start("
       },
       "note": "Run gauge recommend with the same options first. Review the transfer and pass its quote to --accept. A different file, publisher revision, configuration or cost requires a new decision."
@@ -2085,7 +2085,7 @@ const book = {
       "what": "Start with a checkout and a Rust toolchain. This help change needs no GPU or model. Explain that a recommendation does not download weights.",
       "snippet": {
         "file": "native/src/main.rs",
-        "line": 89,
+        "line": 93,
         "code": "    /// Choose a model from available memory, installed weights and local evidence.\n    Recommend(Selection),"
       },
       "edit": "Replace the documentation line above Recommend with this line.",
@@ -2365,19 +2365,27 @@ const book = {
         "label": "Where new releases come from",
         "sections": [
           {
-            "text": "The app can ask publishers directly, even if nobody submits a test or updates the project. Search sends the words you submit. The optional daily check on opening the finder requests only the public trending list.",
+            "text": "The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.",
             "snippet": {
               "file": "desktop/src/publisher.ts",
-              "line": 201,
-              "code": "    const due = page.query.kind==='trending' && !this.input && preference('hubDaily')==='yes' &&\n      Date.now()-Math.max(Number(preference('hubAttempt'))||0,saved?.checkedAt??0)>=days\n    if (online || (due && savePreference('hubAttempt', String(Date.now())))) await this.fetch(page)"
+              "line": 254,
+              "code": "    const due = page.query.kind===this.feed && !this.input && preference(daily)==='yes' &&\n      dueToday(preference(attempt),saved?.checkedAt)\n    if (due && savePreference(attempt, String(Date.now()))) await this.fetch(page)"
+            }
+          },
+          {
+            "text": "Try gauge discover --recent --online. Then disconnect and repeat without --online. Both responses show the same last successful check. Gauge verifies the creation order before saving the list. A new repository might package an old model. New in the reviewed index uses the original release date.",
+            "snippet": {
+              "file": "native/src/index/publisher/projects.rs",
+              "line": 44,
+              "code": "pub(super) fn creation_order(items: &[Project]) -> bool {\n    let mut previous = None;\n    let mut seen = HashSet::new();\n    for item in items {\n        let Some(created) = item.created.as_deref().and_then(timestamp) else {\n            return false;\n        };\n        if previous.is_some_and(|t| created > t) || !seen.insert(item.repo.to_ascii_lowercase()) {\n            return false;\n        }\n        previous = Some(created);\n    }\n    !items.is_empty()\n}"
             }
           },
           {
             "text": "The latest repository and one reviewed commit have different addresses. A commit is a particular version of a repository. A publisher might have changed only the README since the review.",
             "snippet": {
               "file": "native/acquire/src/publisher.rs",
-              "line": 113,
-              "code": "            Self::HubFiles(repo) => Ok((\n                Origin::HuggingFace,\n                format!(\"https://huggingface.co/api/models/{repo}?blobs=true\"),\n            )),\n            Self::HubRevision(repo, commit) => Ok((\n                Origin::HuggingFace,\n                format!(\"https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true\"),\n            )),\n            Self::GitHubRelease(repo) => Ok((\n                Origin::GitHub,\n                format!(\"https://api.github.com/repos/{repo}/releases/latest\"),"
+              "line": 129,
+              "code": "            Self::HubFiles(repo) => Ok((\n                Origin::HuggingFace,\n                format!(\"https://huggingface.co/api/models/{repo}?blobs=true\"),\n            )),\n            Self::HubRevision(repo, commit) => Ok((\n                Origin::HuggingFace,\n                format!(\"https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true\"),\n            )),\n            Self::GitHubRelease(repo) => {\n                let url = format!(\"https://api.github.com/repos/{repo}/releases\");\n                let url = match self.qwen_code_window() {"
             }
           }
         ]
@@ -2490,8 +2498,8 @@ const book = {
       "what": "Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.",
       "snippet": {
         "file": "desktop/src/publisher.ts",
-        "line": 238,
-        "code": "      const report = await api.discover(page.query,id)\n      if (!active()) return\n      if (!report) throw new Error('No publisher response.')\n      this.show(page,report,true)\n      const d = report.data\n      const detail = d.kind==='files' ? `${d.value.files.length} file sets.` : d.kind==='projects' ?\n        `${d.value.length} repositories.` : 'Release checked.'\n      this.note(req.cancelled ? 'The response arrived before cancellation.' : '')\n      this.dialog.querySelector\u003cHTMLElement>('[data-outcome]')!.textContent = detail"
+        "line": 292,
+        "code": "      const report = await api.discover(page.query,id)\n      if (!active()) return\n      if (!report) throw new Error('No publisher response.')\n      this.show(page,report,true)\n      const d = report.data\n      const detail = d.kind==='files' ? `${d.value.files.length} file ${d.value.files.length===1?'set':'sets'}.` : d.kind==='projects' ?\n        `${d.value.length} ${d.value.length===1?'repository':'repositories'}.` : 'Release checked.'\n      this.note(req.cancelled ? 'The response arrived before cancellation.' : '')\n      this.dialog.querySelector\u003cHTMLElement>('[data-outcome]')!.textContent = detail"
       },
       "note": "This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. Neither action installs anything.",
       "why": "A reviewed index can fall behind. Live lookup lets you see what exists without waiting for other people to run Gauge.",
@@ -2502,15 +2510,31 @@ const book = {
             "text": "Opening a saved list needs no connection. A search query and its results are never saved. A repository you open and its validated file list can be saved.",
             "snippet": {
               "file": "native/src/index/publisher.rs",
-              "line": 346,
-              "code": "    if matches!(query, Query::Search { .. }) {\n        return Ok(Report::build(record, &reviewed.catalog));\n    }\n    cache.check_update(db, &record, &reviewed.catalog)?;\n    if let Some(previous) = cache.take(query, target) {\n        record.follows(&previous, &reviewed.catalog)?;\n    }\n    cache.insert(record);\n    cache.save(db, cancel)?;"
+              "line": 431,
+              "code": "    if matches!(query, Query::Search { .. }) {\n        return Ok(Report::build(record, &reviewed.catalog));\n    }\n    cache.check_update(db, &record, &reviewed.catalog)?;\n    if let Some(previous) = cache.saved(db, query, target)? {\n        record.follows(&previous, &reviewed.catalog)?;\n    }\n    let saved = cache.replace(db, query, target, record, cancel)?;\n    Ok(Report::build(saved, &reviewed.catalog))"
+            }
+          },
+          {
+            "text": "The publisher cache reserves separate spaces for up to 32 review listings and 16 latest listings. They share a two MiB limit with tool releases and Trending. The first files dropped under pressure are the oldest unpinned listings. Verified files and their test history live separately.",
+            "snippet": {
+              "file": "native/src/index/publisher/cache.rs",
+              "line": 116,
+              "code": "    fn insert(&mut self, item: Record) {\n        let max = match item.data {\n            Data::Files(_) if item.pinned => 32,\n            Data::Files(_) => 16,\n            Data::Release(_) => 64,\n            Data::Projects(_) => 1,\n        };"
+            }
+          },
+          {
+            "text": "A GitHub repository can publish more than one product. Qwen Code releases a command-line client, a desktop app and a software development kit. Gauge checks one page of releases and compares the publication dates of stable command-line versions.",
+            "snippet": {
+              "file": "native/src/index/publisher/projects.rs",
+              "line": 215,
+              "code": "    let window = Listing::GitHubRelease(expected).qwen_code_window();\n    let rows = if let Some(limit) = window {\n        let page: Vec\u003cPublished> =\n            serde_json::from_str(body).context(\"Couldn’t read the Qwen Code releases.\")?;\n        ensure!(page.len() \u003c= limit, \"GitHub returned too many releases.\");\n        page\n    } else {\n        vec![serde_json::from_str(body).context(\"Couldn’t read this GitHub release.\")?]\n    };\n    let mut seen = HashSet::new();\n    let mut best = None;\n    for d in rows {"
             }
           },
           {
             "text": "Older revisions and contradictory metadata cannot replace good results. A refusal from a provider gives Gauge a time to try again. The waiting period survives a restart.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 106,
+              "line": 162,
               "code": "        let seconds = until.saturating_sub(now().unix_timestamp());\n        if (1..=86_400).contains(&seconds) {\n            let limit = PublisherLimited {\n                retry_seconds: seconds as u32,\n            };\n            bail!(limit.message(name));\n        }\n        let result = get();\n        if let Err(error) = &result\n            && let Some(limit) = error.downcast_ref::\u003cPublisherLimited>()\n            && !cancel.load(Ordering::Acquire)\n        {\n            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);\n            self.save(db, cancel)?;\n        }\n        result"
             }
           }
@@ -2523,8 +2547,8 @@ const book = {
       "what": "One repository can contain dozens of sizes, image adapters and incomplete files. A file can even appear under two names. Each complete set needs the correct names, byte counts and SHA-256 fingerprints.",
       "snippet": {
         "file": "native/src/index/hub.rs",
-        "line": 363,
-        "code": "fn confirmed\u003c'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec\u003c&'a Variant> {\n    let mut names = HashMap::new();\n    for blob in blobs {\n        names\n            .entry(blob.rfilename.as_str())\n            .and_modify(|v| *v = None)\n            .or_insert(Some(blob));\n    }\n    models\n        .iter()\n        .filter(|m| {\n            m.repo == repo\n                && m.files.iter().all(\n                    |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),\n                )\n        })\n        .collect()"
+        "line": 445,
+        "code": "fn confirmed\u003c'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec\u003c&'a Variant> {\n    let mut names = HashMap::new();\n    for blob in blobs {\n        names\n            .entry(blob.rfilename.as_str())\n            .and_modify(|v| *v = None)\n            .or_insert(Some(blob));\n    }\n    models\n        .iter()\n        .filter(|m| {\n            m.repo == repo\n                && !draft_parts(&m.files)\n                && m.files.iter().all(\n                    |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),\n                )\n        })"
       },
       "note": "The reviewed Qwen4 file uses a separately named lookup table. Gauge can match that exact pair. It cannot guess which table goes with an unfamiliar file.",
       "why": "The repository’s total size can refer to a different precision. Using it to quote a smaller download would overstate the cost.",
@@ -2535,12 +2559,12 @@ const book = {
             "text": "On 16 December 2026 two Qwen3.5 9B Q8_0 files both showed 8.9 GiB. Their sizes differed by 832 bytes and their hashes differed too. Gauge can point to another publisher’s reviewed copy. A test stays with the exact file.",
             "snippet": {
               "file": "desktop/src/publisher-view.ts",
-              "line": 84,
+              "line": 103,
               "code": "  const alternatives = data.rows.filter(({publisherCheckedAt,setup:{model}})=>\n    !publisherCheckedAt && model.repo!==listing.repo && model.source===listing.source &&\n    model.architecture===listing.architecture && model.license===listing.license && model.quant===item.quant)\n  if (alternatives.length!==1) return short\n  const {model} = alternatives[0]!.setup\n  const same = item.files.length===model.files.length && item.files.every((p,i)=>\n    p.sha256===model.files[i]!.sha256 && p.bytes===model.files[i]!.bytes)\n  const publisher = esc(model.repo.split('/')[0])\n  return `${short}\u003cp>${publisher} lists the same original model and precision. ${same\n    ? 'The file fingerprints match.' : 'The files differ. Test results apply only to the copy tested.'}\u003c/p>"
             }
           },
           {
-            "text": "The Qwen4 table is called ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf at the source. The loader needs numbered parts. The two names in File identifiers describe the very same bytes.",
+            "text": "The Qwen4 table is called ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf at the source. The loader needs numbered parts. The two names in File identifiers describe the same bytes. On 16 December the publisher had eight sets with gaps in the numbering. Gauge could confirm both parts of one, IQ3_XXS.",
             "snippet": {
               "file": "desktop/src/panels.ts",
               "line": 21,
@@ -2548,18 +2572,26 @@ const book = {
             }
           },
           {
+            "text": "A publisher can write BF16 as bf16 or use a dot before Q4_K_M. Compare only that final label without regard to case. Keep the rest of the filename exact. A different name might belong to a different model.",
+            "snippet": {
+              "file": "native/src/index/publisher/choices.rs",
+              "line": 29,
+              "code": "fn stem\u003c'a>(part: &'a Part, quant: &str) -> Option\u003c&'a str> {\n    if part.source != part.name || crate::model::file_type(quant).is_none() {\n        return None;\n    }\n    let (stem, label) = part.source.strip_suffix(\".gguf\")?.rsplit_once(['-', '.'])?;\n    label.eq_ignore_ascii_case(quant).then_some(stem)\n}"
+            }
+          },
+          {
             "text": "The latest files and a reviewed commit are separate requests. If they refer to the same commit, Gauge rejects a change to the files. It also checks a verified copy even when the old listing has left the cache.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 52,
-              "code": "    pub fn check_update(&self, db: &History, item: &Record, catalog: &Catalog) -> Result\u003c()> {\n        let Data::Files(new) = &item.data else {\n            return Ok(());\n        };\n        for old in &self.records {\n            if item.pinned != old.pinned\n                && let Data::Files(prior) = &old.data\n                && prior.repo == new.repo\n                && prior.revision == new.revision\n            {\n                item.follows(old, catalog)?;\n            }\n        }\n        for (_, model) in verified(db, catalog)? {\n            if model.repo == new.repo && model.revision == new.revision {\n                ensure!(\n                    new.files.iter().any(|file| choices::same(file, &model)),\n                    \"This listing conflicts with a file you verified at the same revision. The saved copy is unchanged.\"\n                );\n            }\n        }\n        Ok(())"
+              "line": 88,
+              "code": "    pub fn check_update(&self, db: &History, item: &Record, catalog: &Catalog) -> Result\u003c()> {\n        let Data::Files(new) = &item.data else {\n            return Ok(());\n        };\n        for old in &self.records {\n            if item.pinned != old.pinned\n                && let Data::Files(prior) = &old.data\n                && prior.repo == new.repo\n                && prior.revision == new.revision\n            {\n                item.follows(old, catalog)?;\n            }\n        }\n        let restored = choices::with_anchor(item, catalog);\n        let new = restored.as_ref().unwrap_or(new);\n        for (_, model) in verified(db, catalog)? {\n            if model.repo == new.repo && model.revision == new.revision {\n                ensure!(\n                    choices::candidates(new, catalog)\n                        .flatten()\n                        .any(|m| choices::same_choice(&m, &model)),\n                    \"This listing conflicts with a file you verified at the same revision. The saved copy is unchanged.\""
             }
           },
           {
             "text": "A file can move without changing its contents. The proof for an unusual split includes each path, length and digest in order. A later edit cannot put a new path on an old reading.",
             "snippet": {
               "file": "native/src/index/hub.rs",
-              "line": 384,
+              "line": 467,
               "code": "pub(super) fn confirmation(model: &Variant) -> String {\n    let mut hash = Sha256::new();\n    hash.update((model.quant.len() as u64).to_be_bytes());\n    hash.update(&model.quant);\n    for part in &model.files {\n        hash.update((part.source.len() as u64).to_be_bytes());\n        hash.update(&part.source);\n        hash.update(part.bytes.to_be_bytes());\n        hash.update(&part.sha256);\n    }\n    format!(\"{:x}\", hash.finalize())\n}"
             }
           }
@@ -2572,8 +2604,8 @@ const book = {
       "what": "Choose Q4_K_S. Gauge can estimate another precision if it can verify the same publisher, revision, original model, architecture and license. The fit estimate is separate from the test.",
       "snippet": {
         "file": "native/src/index/publisher/choices.rs",
-        "line": 41,
-        "code": "    if list.repo != base.repo\n        || list.revision != base.revision\n        || list.source.as_ref()? != &base.source\n        || list.architecture.as_ref()? != &base.architecture\n        || list.license.as_ref()? != &base.license\n        || pin.name != pin.source\n        || part.name != part.source\n        || part.source != format!(\"{stem}-{}.gguf\", file.quant)\n        || crate::model::file_type(&file.quant).is_none()\n    {\n        return None;\n    }"
+        "line": 98,
+        "code": "    if list.repo != base.repo\n        || list.revision != base.revision\n        || list.source.as_ref()? != &base.source\n        || list.architecture.as_ref()? != &base.architecture\n        || list.license.as_ref()? != &base.license\n        || stem(pin, &base.quant)? != stem(part, &file.quant)?\n    {\n        return None;\n    }\n    Some(Variant {\n        id: format!(\"hub-{}\", part.sha256.get(..24)?),\n        updated: list.updated.clone(),"
       },
       "note": "This selection changes one quote. On 16 December 2026 the installed Ubuntu app tested that Q4_K_S file on a processor. It wrote 72.3 tokens/s and passed one of three Quick checks. Auto kept its existing list.",
       "why": "A compatible name does not prove the bytes match. The app checks the actual file again before the engine can load it.",
