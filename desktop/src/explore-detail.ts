@@ -322,10 +322,10 @@ export function indexSheet(data: Index) {
     <p>Up to 4 MiB per check. No model download. Gauge sends no test results or machine details.</p>
     ${dailyControl('index')}
     <div data-index-additions></div>
+    <button class="link recent-listings" data-index="recent">New listings on Hugging Face ${icon('next')}</button>
     <div data-index-dates>${indexDates(data)}</div>
     <details data-index-revision ${cache.revision?'':'hidden'}><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision ?? '')}</p></details>
-    <h3>Check a publisher directly</h3>
-    <p>Use Find on Hugging Face under Models or check GitHub in a tool’s details. A new release can appear there before the review.</p>
+    <p>A file or tool can appear before its review. Check GitHub releases in a tool’s details.</p>
     <h3>What counts</h3>
     <p>Each file choice counts once, even if it takes several downloads. The line under a memory estimate shows the share of free memory it would use after leaving room for other apps.</p>
     <p>A speed test counts as measured. For you also requires evidence on the selected task. A coding study compares a separate set of settings.</p>

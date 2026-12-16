@@ -6,7 +6,7 @@ import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, testName, tests, testTitle } from './prediction.js'
 import { age, answerFor, appStatus, day, days, eligible, hasFocused, importedSpeed, list, localQuery, measurement, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
-  observedPeriod, sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
+  observedPeriod, olderIndex, sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -341,7 +341,7 @@ export function entries(data: Index, f: Filters) {
 
 export function indexDate(data: Index, f: Filters) {
   const date = f.section==='rigs' ? data.rigs.asOf : f.section==='models' ? data.catalogDate : data.directory.asOf
-  const stamp = age(date)<0 ? 'Future index' : age(date)>30*days ? 'Older index' : 'Index'
+  const stamp = age(date)<0 ? 'Future index' : olderIndex(date) ? 'Older index' : 'Index'
   return `${stamp} · ${day(date)}`
 }
 

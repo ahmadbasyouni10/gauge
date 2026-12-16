@@ -259,3 +259,9 @@ A failed test with a later or identical timestamp can keep a passing result out 
 ## Reading a report while the computer changes
 
 A report can add evidence about the same file. It cannot replace a price, interrupt the sensor reading, grant a pass, change a selection or steal focus from someone reading another test. Keep the reason for a withdrawn action and its retry together when the user was on that action. Use the existing text, rail, hairline and ink roles in system high contrast. Look for missing marks in actual pixels. In a list of otherwise identical tests, add precision to the conflicting dates. Keep local test identifiers out of public images and shared reports.
+
+## An older list on a new installation
+
+If the list behind a recommendation is over 30 days old, keep its review date with the choice. Reuse the 14 px source text and a single 44 px link after the Home actions. A new listing describes when someone posted a file. A new listing does not establish when a model was trained or whether the file will work. Give it a direct route to the existing Hugging Face sheet without silently checking a source, changing preferences or accepting a file.
+
+Keep the Test history cursor and its page together if a report arrives while someone reads a row. Reuse the status line and link style. At any zoom level, a keyboard change to a layer split must leave both the control and its selected value visible. If they are already in view, leave them still.

@@ -38,6 +38,7 @@
 .catalog-search:focus-within, .catalog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .catalog-search .icon { height: 16px; width: 16px }
 .find-model { margin-left: auto }
+.recent-listings { margin-top: 8px; text-align: left }
 .catalog-body:has(.catalog-empty :is([data-index="find"],[data-index="find-terms"])) .find-model { display: none }
 .publisher-title, .publisher h3, .publisher-item { overflow-wrap: anywhere }
 .publisher-title { color: var(--ink); font-size: 16px }

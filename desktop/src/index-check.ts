@@ -181,6 +181,7 @@ export class IndexCheck {
     const choices = this.sheet.querySelector<HTMLElement>('[data-index-additions]')!
     if (update) choices.innerHTML = indexAdditions(this.added)
     choices.inert = busy
+    this.sheet.querySelector<HTMLButtonElement>('[data-index="recent"]')!.disabled = busy
     const note = this.sheet.querySelector<HTMLElement>('.refresh-note')!
     if (!busy && this.added.length) note.setAttribute('aria-describedby','added-label')
     else note.removeAttribute('aria-describedby')

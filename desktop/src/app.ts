@@ -1346,6 +1346,7 @@ document.addEventListener('click', async event => {
   switch (action) {
     case 'publisher':
     case 'files':
+    case 'new-listings':
     case 'explore':
     case 'harnesses': {
       const tools = action === 'harnesses'
@@ -1364,7 +1365,10 @@ document.addEventListener('click', async event => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
         void refresh(undefined,expected)
-      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,disk:button.hasAttribute('data-on-disk')})
+      },()=>void openCoding(),{
+        section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,
+        disk:button.hasAttribute('data-on-disk'),newListings:action==='new-listings'
+      })
       break
     }
     case 'coding': {

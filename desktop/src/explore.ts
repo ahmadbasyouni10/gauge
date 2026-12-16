@@ -38,10 +38,11 @@ export class Explorer {
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
-    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean, review?:string, disk?: boolean} = {}) {
+    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean, review?:string, disk?: boolean, newListings?: boolean} = {}) {
     this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
+    if (initial.newListings) this.filters.view = 'new'
     if (initial.disk) this.disk = 'ready'
     const signal = this.lifetime.signal
     this.index = new IndexCheck(root,sheet,signal,(data,focus)=>{
@@ -123,7 +124,7 @@ export class Explorer {
       this.pending = undefined
       if (!isChat(choices.level)) this.filters.job = choices.level
       else if (!data.coding || this.filters.job !== 'code') this.filters.job = 'chat'
-      if (first && !this.allFiles && this.filters.section === 'models') {
+      if (first && !this.allFiles && this.filters.section === 'models' && this.filters.view!=='new') {
         // A skipped task in an earlier chat explains why the personal list
         // is empty. A new user without that history needs files to try.
         const relevant = data.rows.some(r=>eligible(data,r,this.filters.job,false) ||
@@ -134,12 +135,14 @@ export class Explorer {
       // A folder check can finish in the middle of editing a search.
       if (search) this.root.querySelector<HTMLInputElement>('input[type="search"]:focus')
         ?.setSelectionRange(search.selectionStart,search.selectionEnd,search.selectionDirection ?? undefined)
-      if (review && !this.sheet.open && document.activeElement === this.root) {
-        // The previous listing changed. Restore its public name for review.
-        // Only submitting this form can authorize a new publisher request.
-        this.root.querySelector<HTMLButtonElement>('[data-index="find"]')?.focus()
-        this.publisher.find(data,review)
-      } else if (first && !review && !this.disk) this.index.daily(data)
+      if (first && !review && !this.disk) this.index.daily(data)
+      const listings = first && this.filters.view==='new'
+      if ((review || listings) && !this.sheet.open && document.activeElement === this.root) {
+        // The empty New list has its own Find button. Escape must return
+        // there, even if a later review has changed the underlying list.
+        this.target('[data-index="find"]')?.focus()
+        this.publisher.find(data,review,listings ? 'recent' : 'trending')
+      }
     } catch (error) {
       if (ticket!==this.serial) return
       const detail = error instanceof Error ? error.message : String(error)
@@ -425,6 +428,14 @@ export class Explorer {
         return
       }
       case 'counts': case 'about': this.index.open(data); return
+      case 'recent': {
+        const current = this.index.accept() ?? data
+        this.publisher.find(current,'','recent',false,()=>{
+          this.index.open(current)
+          this.sheet.querySelector<HTMLButtonElement>('[data-index="recent"]')?.focus()
+        })
+        return
+      }
       case 'update': this.index.start(data); return
       case 'cancel': void this.index.cancel(); return
       case 'comparison':
