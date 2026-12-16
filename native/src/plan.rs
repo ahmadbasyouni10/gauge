@@ -804,8 +804,11 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
     let reserve_gpu = if c.reserve { 2 * GIB } else { 768 * MIB };
     let gpu_overhead = 768 * MIB;
     let max = v.layers + 1;
+    // b13171 assigns the input, output and blocks before choosing backend
+    // buffers. Use the file spans on either dedicated backend, even when
+    // previewing from zero layers. Actual allocations remain loader readings.
     let layout = adapter
-        .filter(|g| !machine.unified && g.backend == "cuda")
+        .filter(|g| !machine.unified && matches!(g.backend.as_str(), "cuda" | "vulkan"))
         .and_then(|_| layout::reviewed(v));
     let weight_bytes = |layers| {
         layout.map_or_else(

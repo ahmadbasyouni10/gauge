@@ -161,10 +161,14 @@ fn amd_is_eligible_with_usable_memory_but_no_thermometer() {
     assert!(s.gpu_needed + s.reserve_gpu <= 7 * GIB);
     let larger = model("q35-9");
     let recurrent = 24 * 2_195_456;
-    let boundary = larger.bytes() + larger.kv_bytes * 4096 + recurrent + 1536 * MIB;
+    // The reviewed Q4 file keeps its header and input table in system memory.
+    let weights = larger.bytes() - 10_968_288 - 572_129_280;
+    let boundary = weights + larger.kv_bytes * 4096 + recurrent + 1536 * MIB;
     m.gpus[0].free = Some(boundary);
     let full = auto(&m, "q35-9");
     assert_eq!(full.layers, larger.layers + 1);
+    assert_eq!(full.gpu_needed + full.reserve_gpu, boundary);
+    assert_eq!(full.ram_needed, 10_968_288 + 572_129_280 + 384 * MIB);
     assert_eq!(full.blocked, None);
     m.gpus[0].free = Some(boundary - 1);
     assert_eq!(
@@ -1996,30 +2000,39 @@ fn a_more_recent_partial_split_does_not_hide_the_matching_chat_or_speed() {
 }
 
 #[test]
-fn reviewed_cuda_layers_keep_the_lookup_table_on_the_host() {
+fn reviewed_layers_keep_the_lookup_table_on_the_host() {
     let mut m = desktop();
     let file = model("q4-35");
     let view = |host: &Machine, model: &Variant, layers| {
         placement(host, model, &Choices::default(), layers)
     };
-    let last = view(&m, &file, Some(file.layers + 1));
-    assert!(last.layout.is_some());
-    assert!(last.ram_needed >= file.files[1].bytes);
-    assert!(last.gpu_needed < file.files[0].bytes);
-    let automatic = view(&m, &file, None);
-    assert!(automatic.layers > 0 && automatic.layers <= file.layers);
-    assert!(automatic.gpu_needed + automatic.reserve_gpu <= 10 * GIB);
-    let over = view(&m, &file, Some(automatic.layers + 1));
-    assert_eq!(over.blocked.as_deref(), Some("gpu"));
-    assert_eq!(
-        automatic.ram_needed + automatic.gpu_needed,
-        over.ram_needed + over.gpu_needed
-    );
     let mut different = file.clone();
     different.files[0].sha256 = "a".repeat(64);
-    assert!(view(&m, &different, None).layout.is_none());
-    m.gpus[0].backend = "vulkan".into();
-    assert!(view(&m, &file, None).layout.is_none());
+    for backend in ["cuda", "vulkan"] {
+        m.gpus[0].backend = backend.into();
+        let last = view(&m, &file, Some(file.layers + 1));
+        let wire = serde_json::to_value(&last).unwrap();
+        let note = &wire["layout"];
+        assert!(note["asOf"].is_string());
+        assert_eq!(note["hostBytes"], 1_017_118_720_u64);
+        assert_eq!(note["mappedBytes"], 21_760_487_424_u64);
+        assert_eq!(wire["backend"], backend);
+        assert_eq!(wire["cpuExperts"], 0);
+        assert!(last.ram_needed >= file.files[1].bytes);
+        assert!(last.gpu_needed < file.files[0].bytes);
+        let automatic = view(&m, &file, None);
+        assert!(automatic.layers > 0 && automatic.layers <= file.layers);
+        assert!(automatic.gpu_needed + automatic.reserve_gpu <= 10 * GIB);
+        assert_eq!(automatic.blocked.as_deref(), Some("memory"));
+        let over = view(&m, &file, Some(automatic.layers + 1));
+        assert_eq!(over.blocked.as_deref(), Some("gpu"));
+        assert!(over.ram_needed + over.reserve_ram > m.ram_available.unwrap());
+        assert_eq!(
+            automatic.ram_needed + automatic.gpu_needed,
+            over.ram_needed + over.gpu_needed
+        );
+        assert!(view(&m, &different, None).layout.is_none());
+    }
 }
 
 #[test]
