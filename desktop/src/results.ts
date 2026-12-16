@@ -109,7 +109,7 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0): strin
         ${previousFailure && chatMiss ? chatFailure(previousFailure,true) : previousFailure && missedLevel
           ? `<button class="link" data-action="record" data-id="${esc(previousFailure.id)}">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}</button>` : ''}
         ${tools ? '<p class="note">No tools ran. The built-in chat only returns text.</p>' : ''}
-        <p class="note">Saved ${time(r.at)}. The model is unloaded.</p>
+        <p class="note">Measured ${time(r.at)}. The model is unloaded.</p>
         ${localCopyBytes && !tools ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}

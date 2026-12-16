@@ -375,12 +375,13 @@ export function wrongEngine(h: Home): string {
 
 export function interrupted(h: Home, error: string): string {
   const saved = localReview(h)
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)}</p>
+  const duration = estimate(h.setup,h.choices.level,h.machine,checkedRun(h)).short
+  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${testName(h.choices.level)}</p>
     <h1>Download stopped</h1>
     <p class="reason" role="alert">${esc(error)}</p>
-    <p class="note">Up to ${allowance(h.setup.modelBytes + h.setup.runtimeBytes)} to download. Gauge will check the file before testing.</p>
+    <p class="note">Up to ${allowance(h.setup.modelBytes + h.setup.runtimeBytes)} to download. ${esc(duration)} after download. Gauge checks the file before testing.</p>
     <div class="actions">
-      <button class="primary" data-action="test">Retry download</button>
+      <button class="primary" data-action="test">Retry download &amp; test</button>
       <button class="link" data-action="home">Back to Home</button>
     </div>
     ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files">Check for models on disk</button>'}</section>`

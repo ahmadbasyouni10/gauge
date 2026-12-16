@@ -92,9 +92,9 @@ export function graphicsDetail(issue: string | null | undefined) {
   switch (issue) {
     case 'libvulkan.so.1': return 'Missing libvulkan.so.1. On Ubuntu, check the libvulkan1 package and the driver for your card.'
     case 'libcuda.so.1': return 'Missing libcuda.so.1. Check the NVIDIA driver. In WSL, check the Windows driver and Linux library paths.'
-    case 'vcRuntime': return 'The graphics engine requires the Microsoft Visual C++ v14 runtime. The included processor engine works without it.'
-    case 'vulkanDriver': return 'The graphics engine needs a Vulkan driver. Check for a driver update from the graphics card maker.'
-    case 'cudaDriver': return 'The graphics engine needs the NVIDIA driver. Check for a driver update from NVIDIA.'
+    case 'vcRuntime': return 'The graphics engine requires the Microsoft Visual C++ v14 runtime.'
+    case 'vulkanDriver': return 'Gauge couldn’t find vulkan-1.dll. Check for a driver update from the graphics card maker.'
+    case 'cudaDriver': return 'Gauge couldn’t find nvcuda.dll. Check for a driver update from NVIDIA.'
     default: return ''
   }
 }
@@ -114,8 +114,8 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
       : 'Install the Microsoft Visual C++ v14 Redistributable for this PC, then check again. No files have been downloaded.'
     case 'libvulkan.so.1': return 'Gauge couldn’t find the Vulkan library for your graphics card. Your processor may be slower.'
     case 'libcuda.so.1': return 'Gauge couldn’t find the NVIDIA driver library. Your processor may be slower.'
-    case 'vulkanDriver': return 'The Vulkan driver is missing. You can update the graphics driver or check your processor. Replies may be slower.'
-    case 'cudaDriver': return 'The NVIDIA driver is missing. You can update it or check your processor. Replies may be slower.'
+    case 'vulkanDriver': return 'Gauge couldn’t find the Vulkan driver library. Check the graphics driver or try your processor. Replies may be slower.'
+    case 'cudaDriver': return 'Gauge couldn’t find the NVIDIA driver library. Check the graphics driver or try your processor. Replies may be slower.'
     case 'apps': return 'Open apps changed. Check again to see which tests still match this computer.'
     case 'modelCopy': return 'Gauge can’t use the model files in its download folder. Choose a folder with another copy. Gauge will check it before use.'
     case 'runtimeCopy': return 'Gauge can’t use the folder for its local engine. Check the cost of a separate copy. The original stays in place.'

@@ -241,10 +241,14 @@ impl Offer {
                 (_, "modelCopy") => bail!(crate::library::ModelMismatch),
                 (_, "runtimeCopy") => bail!(RuntimeConflict),
                 ("cuda", "cudaDriver") => {
-                    bail!(GraphicsUnavailable("The NVIDIA driver is missing."))
+                    bail!(GraphicsUnavailable(
+                        "Gauge couldn’t find nvcuda.dll. Check the NVIDIA driver."
+                    ))
                 }
                 ("vulkan", "vulkanDriver") => {
-                    bail!(GraphicsUnavailable("The Vulkan driver is missing."))
+                    bail!(GraphicsUnavailable(
+                        "Gauge couldn’t find vulkan-1.dll. Check the graphics driver."
+                    ))
                 }
                 ("cuda", "libcuda.so.1") => bail!(GraphicsUnavailable(
                     "Missing libcuda.so.1. Check the NVIDIA driver on the host computer."
