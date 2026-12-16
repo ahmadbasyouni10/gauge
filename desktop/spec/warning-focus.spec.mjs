@@ -174,16 +174,19 @@ test('scrolling to the full loading warning retires the cue without changing the
   await checkFocus(page,'test')
 })
 
-test('a warning already on Home clears without moving the action at the top scroll limit',async t=>{
-  const {page,action} = await home(t,480,540,{free:7})
-  const before = await action('test').boundingBox()
-  assert.equal(await page.evaluate(()=>scrollY),0)
-  assert(await page.locator('#offer-load').isVisible())
-  await advance(page,10)
-  assert(await page.locator('#offer-load').isHidden())
-  assert.deepEqual(await action('test').boundingBox(),before)
-  await checkFocus(page,'test')
-})
+for (const width of [480,820]) {
+  test('a startup warning clears without moving the action or header at '+width+' px',async t=>{
+    const {page,action} = await home(t,width,540,{free:7})
+    const before = await action('test').boundingBox()
+    assert.equal(await page.evaluate(()=>scrollY),0)
+    assert(await page.locator('#offer-load').isVisible())
+    await advance(page,10)
+    assert(await page.locator('#offer-load').isHidden())
+    assert.equal(await page.evaluate(()=>scrollY),0)
+    assert.deepEqual(await action('test').boundingBox(),before)
+    await checkFocus(page,'test')
+  })
+}
 
 test('clearing the warning after a resize preserves the heading that came back into view',async t=>{
   const {page,action} = await home(t,320,270,{installed:true})

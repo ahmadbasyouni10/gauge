@@ -617,8 +617,9 @@ function updateLoadWarning(note: HTMLElement, warning: string, h: Home, machine:
   const shift = () => target.getBoundingClientRect().top - before
   const delta = shift()
   if (!delta) return
-  // Keep an idle title still using the available space, never by scrolling.
-  if (active) window.scrollBy(0,delta)
+  // At the top, use the column's own spare space so the header stays put.
+  // A reader who has scrolled away still owns the current viewport.
+  if (active && (window.scrollY || !decision.contains(active))) window.scrollBy(0,delta)
 
   // A short page can have no scroll range. A centered grid item moves by
   // half its margin until the spare space runs out. Keep the frame intact.
