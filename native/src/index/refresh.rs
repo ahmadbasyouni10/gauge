@@ -119,8 +119,13 @@ impl Stored {
 }
 
 impl History {
+    pub(super) fn catalog_with_bindings(&self) -> Result<(Catalog, Bindings)> {
+        let stored = Stored::load(self)?;
+        Ok((stored.reviewed.catalog, stored.bindings))
+    }
+
     pub fn catalog(&self) -> Result<Catalog> {
-        Ok(Stored::load(self)?.reviewed.catalog)
+        Ok(self.catalog_with_bindings()?.0)
     }
 
     pub fn selected_catalog(&self, selected: Option<&str>) -> Result<Catalog> {
@@ -128,8 +133,8 @@ impl History {
     }
 
     pub(crate) fn selection(&self, selected: Option<&str>) -> Result<(Catalog, Option<i64>)> {
-        let mut catalog = self.catalog()?;
-        let checked = super::publisher::include(self, &mut catalog, selected)?;
+        let (mut catalog, bindings) = self.catalog_with_bindings()?;
+        let checked = super::publisher::include(self, &mut catalog, &bindings, selected)?;
         Ok((catalog, checked))
     }
 }
@@ -247,4 +252,4 @@ pub(super) fn space_for_update(bytes: Option<u64>) -> Result<()> {
 
 #[cfg(test)]
 #[path = "refresh_tests.rs"]
-mod tests;
+pub(super) mod tests;

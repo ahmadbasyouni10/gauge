@@ -1,6 +1,6 @@
 use super::{Cache, Data, HubFiles, Record};
 use crate::{
-    catalog::{Catalog, Part, Variant},
+    catalog::{Bindings, Catalog, Part, Variant},
     history::History,
     index::hub::{self, HubFile},
 };
@@ -201,9 +201,18 @@ pub(super) fn list(files: &HubFiles, catalog: &Catalog) -> Vec<Choice> {
         .collect()
 }
 
+pub(super) fn check_additional(bindings: &Bindings, model: &Variant) -> Result<()> {
+    ensure!(
+        !bindings.has_reviewed_part(&model.files),
+        "The review for this file changed. Choose a file in Explore again."
+    );
+    Ok(())
+}
+
 pub(in crate::index) fn include(
     db: &History,
     catalog: &mut Catalog,
+    bindings: &Bindings,
     selected: Option<&str>,
 ) -> Result<Option<i64>> {
     let Some(id) = selected.filter(|id| id.starts_with("hub-")) else {
@@ -239,6 +248,7 @@ pub(in crate::index) fn include(
         }
         (checked, first)
     };
+    check_additional(bindings, &candidate)?;
     catalog.models.push(candidate);
     catalog.validate()?;
     Ok(Some(checked))

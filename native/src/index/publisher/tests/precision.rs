@@ -34,6 +34,67 @@ fn aliased() -> Result<(Query, Value)> {
 }
 
 #[test]
+fn a_retired_precision_cannot_return_as_a_personal_file() -> Result<()> {
+    use crate::index::refresh::tests::publish_catalog;
+
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (pin, mut body) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: body["id"].as_str().unwrap().into(),
+    };
+    let sibling = "hub-bbbbbbbbbbbbbbbbbbbbbbbb";
+    body["siblings"].as_array_mut().unwrap().push(json!({
+        "rfilename":OTHER.replace("Q4_K_S","Q5_K_S"), "size":1010,
+        "lfs":{"size":1010,"sha256":"b".repeat(64)}
+    }));
+    let initial = json!(trial(&head, &db, body.clone())?);
+    trial(&pin, &db, body.clone())?;
+    let original = db.catalog()?;
+    let personal = db.selected_catalog(Some(EXTRA))?.get(EXTRA)?.clone();
+    let stop = AtomicBool::default();
+    remember(&db, &personal, &stop)?;
+    let neighbor = db.selected_catalog(Some(sibling))?;
+    remember(&db, neighbor.get(sibling)?, &stop)?;
+    let proof = db.read_index(retained::KEY)?.unwrap();
+    let mut reviewed = original.clone();
+    let mut entry = personal.clone();
+    entry.id = "new-review".into();
+    reviewed.models.push(entry);
+    publish_catalog(&db, 1, &reviewed)?;
+    let indexed = json!({"kind":"indexed", "id":"new-review"});
+    let saved = |query| -> Result<Value> { Ok(json!(lookup(root.path(), query, None)?)) };
+    assert_eq!(saved(&head)?["choices"][1], indexed);
+    assert!(db.selected_catalog(Some(EXTRA)).is_err());
+
+    // The original anchor still describes both personal precisions.
+    publish_catalog(&db, 2, &original)?;
+    drop(db);
+    let db = History::open(root.path())?;
+    for query in [&head, &pin] {
+        let response = saved(query)?;
+        assert_eq!(response["checkedAt"], initial["checkedAt"]);
+        assert_eq!(response["choices"][1], json!({"kind":"listed"}));
+        assert_eq!(response["choices"][2], initial["choices"][2]);
+        assert_eq!(json!(trial(query, &db, body.clone())?), response);
+    }
+    assert!(db.selected_catalog(Some(EXTRA)).is_err());
+    assert!(remember(&db, &personal, &stop).is_err());
+    assert!(db.selected_catalog(Some(sibling))?.get(sibling).is_ok());
+    let additions = verified(&db, &db.catalog()?)?;
+    assert_eq!(additions.len(), 1);
+    assert_eq!(additions[0].1.id, sibling);
+    assert_eq!(db.read_index(retained::KEY)?, Some(proof));
+
+    publish_catalog(&db, 3, &reviewed)?;
+    assert_eq!(saved(&head)?["choices"][1], indexed);
+    let restored = db.selected_catalog(Some("new-review"))?;
+    assert_eq!(restored.get("new-review")?.identity(), personal.identity());
+    assert!(db.selected_catalog(Some(EXTRA)).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_complete_response_repairs_a_partial_pin_without_refreshing_the_other_scope() -> Result<()> {
     let (pin, full) = listing("q25-05", OTHER)?;
     let head = Query::Files {

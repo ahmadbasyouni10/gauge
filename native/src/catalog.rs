@@ -192,6 +192,12 @@ impl Catalog {
 pub(crate) struct Bindings(HashMap<String, String>);
 
 impl Bindings {
+    // Every reviewed part keeps its full digest here even if a later
+    // review removes its ID. Only reviews seen by this profile are known.
+    pub(crate) fn has_reviewed_part(&self, files: &[Part]) -> bool {
+        files.iter().any(|part| self.0.contains_key(&part.sha256))
+    }
+
     fn pin(&mut self, key: String, value: String) -> Result<()> {
         ensure!(
             self.0.get(&key).is_none_or(|old| old == &value),

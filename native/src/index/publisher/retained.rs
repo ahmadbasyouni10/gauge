@@ -106,7 +106,12 @@ pub(super) fn withdrawn(db: &History) -> Result<HashSet<String>> {
 /// Re-derive every choice from the current reviewed layout. Revoking support
 /// for that layout also retires the offer, but leaves the measurement readable.
 pub(crate) fn verified(db: &History, catalog: &Catalog) -> Result<Vec<(i64, Variant)>> {
-    Ok(proofs(db, catalog)?.models)
+    let mut models = proofs(db, catalog)?.models;
+    if !models.is_empty() {
+        let (_, bindings) = db.catalog_with_bindings()?;
+        models.retain(|(_, m)| !bindings.has_reviewed_part(&m.files));
+    }
+    Ok(models)
 }
 
 pub(super) fn proofs(db: &History, catalog: &Catalog) -> Result<Proofs> {
@@ -159,7 +164,8 @@ pub(crate) fn for_comparison(db: &History, catalog: &mut Catalog) -> Result<Hash
 /// Called under the session lease after both the bytes and the GGUF layout
 /// passed verification. No inferred setting or path is stored.
 pub(crate) fn remember(db: &History, model: &Variant, cancel: &AtomicBool) -> Result<()> {
-    let catalog = db.catalog()?;
+    let (catalog, bindings) = db.catalog_with_bindings()?;
+    choices::check_additional(&bindings, model)?;
     let proof = proofs(db, &catalog)?;
     ensure!(
         !proof.withdrawn.contains(&model.id),
