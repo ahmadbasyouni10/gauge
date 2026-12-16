@@ -281,7 +281,7 @@ export function indexDates(data: Index) {
     cache.checkedAt?['Last successful check',publisherTime(cache.checkedAt)]:['Index source','Bundled copy']])
 }
 
-export function indexSheet(data: Index, note = '') {
+export function indexSheet(data: Index) {
   const {cache} = data
   sheet('About this index',`<p>Gauge checks GitHub for the reviewed list of models and tools, activity counts and test reports. Your saved copy works offline.</p>
     <div class="actions index-actions">
@@ -290,7 +290,7 @@ export function indexSheet(data: Index, note = '') {
     </div>
     <p>Up to 4 MiB per check. No model download. Gauge sends no test results or machine details.</p>
     ${dailyControl('index')}
-    <p role="status" tabindex="-1" class="refresh-note">${esc(note)}</p>
+    <p role="status" tabindex="-1" class="refresh-note"></p>
     <div data-index-dates>${indexDates(data)}</div>
     <details data-index-revision ${cache.revision?'':'hidden'}><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision ?? '')}</p></details>
     <h3>Check a publisher directly</h3>

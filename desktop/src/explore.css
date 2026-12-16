@@ -138,7 +138,9 @@
 .source-links button { justify-content: space-between; text-align: left; color: var(--accent) }
 .source-links .link:hover { text-decoration: underline }
 .obstacle, .source-error { color: var(--fault) }
-.refresh-note { color: var(--accent) }
+.refresh-note { min-height: 3em }
+.index-actions:has([data-index="cancel"]:not([hidden])) ~ .refresh-note { color: var(--accent) }
+.refresh-note[data-failed] { color: var(--fault) }
 .source-error:empty, .refresh-note:empty { display: none }
 .options { border-top: 1px solid var(--line); margin-top: 12px }
 .options button {

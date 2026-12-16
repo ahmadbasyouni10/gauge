@@ -27,6 +27,7 @@ export class IndexCheck {
   private ready?: Index
   private note = ''
   private label = ''
+  private failed = false
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, signal: AbortSignal,
     private apply: (data: Index)=>void) {
@@ -46,6 +47,7 @@ export class IndexCheck {
     if (this.current) return
     const req: Request = {automatic,cancelled:false}
     this.current = req
+    this.failed = false
     this.note = checking
     if (!automatic) this.progress(true)
     this.status('Checking GitHub…')
@@ -84,10 +86,12 @@ export class IndexCheck {
   }
 
   private finish(note: string, next?: Index) {
+    const stopped = this.current?.cancelled
     this.current = undefined
+    this.failed = !next && !stopped
     this.note = note
     if (next) this.ready = next
-    this.status(next ? 'GitHub checked' : 'Check interrupted')
+    this.status(next ? 'GitHub checked' : stopped ? 'Check cancelled' : 'GitHub check failed')
     if (!this.inSheet()) return
     if (next) {
       this.sheet.querySelector<HTMLElement>('[data-index-dates]')!.innerHTML = indexDates(next)
@@ -99,8 +103,8 @@ export class IndexCheck {
   }
 
   open(data: Index) {
-    indexSheet(this.ready ?? data,this.note)
-    if (this.current) this.progress(true)
+    indexSheet(this.ready ?? data)
+    this.progress(!!this.current)
   }
 
   dismiss() {
@@ -142,7 +146,10 @@ export class IndexCheck {
   private feedback(text:string) {
     this.note = text
     const el = this.sheet.querySelector<HTMLElement>('.refresh-note')
-    if (el) el.textContent = text
+    if (el) {
+      el.toggleAttribute('data-failed',this.failed)
+      el.textContent = text
+    }
   }
 
   async cancel() {
