@@ -260,7 +260,7 @@ export function recommendation(h: Home, repeat?:string): string {
     : tested && faster && !otherFailure && !warning ?
       `It wrote faster than ${faster.name}. Both passed all ${tests[level].count} checks.${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : !chat && tested ? `It passed all 3 checks for this task.${otherFailure ? ' It failed the separate chat test.' : ''}${level==='tools' ? ' Local chat can’t run tools.' : ''}`
-    : measuredChat || fit + (next && !missedElsewhere ? ' ' + nextReason : ''))
+    : measuredChat || (next && !missedElsewhere ? `${nextReason} ${reason(h,true)}` : fit))
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
     canSwitch ? ['processor','Check processor instead'] :

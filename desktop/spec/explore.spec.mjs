@@ -158,7 +158,8 @@ test('a Deep failure leads to the quoted Deep retest, through a new Home quote o
   assert.match(await page.locator('.catalog-empty').innerText(),/fit, pass your Quick chat test and clear any earlier failures/)
   await capture('explore-personal-failed-fixture')
   await button('all').click()
-  assert.match(await button('model','q35-9').innerText(),/1 missed/)
+  assert.match(await page.locator('.catalog-summary').innerText(),/1 measured here/)
+  assert.match(await button('model','q35-9').innerText(),/1 of 6 missed/)
   await button('model','q35-9').click()
   const text = await dialog.innerText()
   assert(text.includes('Find two records') && text.indexOf('Find two records')<text.indexOf('Review a Deep retest'))
@@ -229,7 +230,7 @@ test('a new missed question leaves both lists and stays visible beside the older
   assert.match(await dialog.innerText(),/Extract JSON failed\.[\s\S]*Find two records[\s\S]*Review test on Home\s+JSON extraction · 3 questions/)
   await page.keyboard.press('Escape')
   await page.getByLabel('Task').selectOption('chat')
-  assert.match(await row.innerText(),/80 tokens\/s\s+1 missed · 5 Aug 2025/)
+  assert.match(await row.innerText(),/80 tokens\/s\s+1 of 6 missed · 5 Aug 2025/)
   await row.press('Enter')
   const text = await dialog.innerText()
   assert.match(text,/Extract JSON failed\.\s+Quick · 22 Aug 2025 · 13:30 · 59 tokens\/s\s+The reply was not valid JSON\./)
@@ -516,6 +517,7 @@ test('an early stop offers the missing task directly and returns to the selected
   deep.checks[0].passed = deep.checks[1].passed = false
   deep.verdict.passed = 1
   const {page,button,dialog,action,capture,calls} = await visit(t,data)
+  assert.match(await button('model','q35-9').innerText(),/2 of 3 missed · 3 skipped/)
   const task = page.getByLabel('Task')
   await button('view','personal').press('Enter')
   await task.selectOption('recall')

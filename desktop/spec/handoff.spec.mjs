@@ -58,11 +58,22 @@ test('files with the same title name the local precision on the review link',asy
   await capture('local-precision-fixture')
 })
 
+test('a processor alternative names the missed trial before estimating the next file',async t=>{
+  const {data} = alternatives()
+  data.machine.gpus = []
+  Object.assign(data.setup,{layers:0,backend:'cpu',gpu:null,gpuNeeded:0})
+  const {page,close} = await open(browser,{data})
+  t.after(close)
+  assert.match(await page.locator('.reason').innerText(),
+    /^Qwen3.5 9B missed 2 checks\. Another model should run on your processor using about [\d.]+\sGiB of system memory\.$/)
+  assert.match(await page.locator('.kicker').innerText(),/Next to test for chat/i)
+})
+
 test('a new download shows the installed alternative, its misses and a single step to review it',async t=>{
   const {page,action,capture,installed,failed} = await review(t)
   const local = action('record')
   assert.match(await local.innerText(),/Qwen3.5 9B · Q4_K_M[\s\S]*Already downloaded · Deep chat test/)
-  assert.match(await page.locator('.reason').innerText(),/It should fit.*Qwen3.5 9B missed 2 checks\./s)
+  assert.match(await page.locator('.reason').innerText(),/^Qwen3.5 9B missed 2 checks\. Another model should fit on your/)
   assert.match(await page.locator('.kicker').innerText(),/Q4_K_M/)
   assert.equal(await action('local-review').innerText(),'Review Qwen3.5 9B on disk')
   assert.match(await local.innerText(),/1 passed, 2 failed, 3 skipped.*Follow instructions.*Extract JSON/)

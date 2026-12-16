@@ -85,6 +85,9 @@ function reason(row: Entry, data: Index, filters: Filters, gain: number): [readi
   const answer = trialFor(row,level)
   if (answer?.checkLevel && answer.verdict) {
     const missed = answer.checks.filter(c=>!c.passed).length
+    const attempted = answer.checks.length
+    const skipped = answer.verdict.expected - attempted
+    const misses = `${missed} of ${attempted} missed` + (skipped > 0 ? ` · ${skipped} skipped` : '')
     const single = task && isChat(answer.checkLevel) && answer.checks.find(c=>c.name === task)
     const writing = separateWriting(row,answer)
     if (writing || recheckSpeed(row,answer)) {
@@ -92,20 +95,21 @@ function reason(row: Entry, data: Index, filters: Filters, gain: number): [readi
       // separately when another test supplies the rate or a retest is due.
       const checks = single ? (single.passed ? 'Chat check passed' : 'Chat check missed') :
         task ? totals(answer) : tests[answer.checkLevel].title + ' · ' +
-          (missed ? `${missed} missed` : `${answer.checks.length} passed`)
+          (missed ? misses : `${attempted} passed`)
       if (!writing) return ['Recheck speed', checks, time(answer.at,true)]
       return [`${rate(writing.decode)} tokens/s`, checks, time(answer.at,true),
         setup.timing === 'tooSlow' ? 'Too slow' : undefined, time(writing.at,true)]
     }
     const detail = single ? (single.passed ? 'Passed this check' : 'Missed this check') :
       answer.verdict.reason === 'verySlow' ? 'Too slow' : task ? totals(answer) :
-      missed ? `${missed} missed` : grades[answer.verdict.grade]
+      missed ? misses : grades[answer.verdict.grade]
     const scope = single ? 'One chat question' : isChat(answer.checkLevel) ? tests[answer.checkLevel].title+' chat' : undefined
     return [`${rate(answer.decode)} tokens/s`, detail, time(answer.at,true), scope]
   }
   const sample = setup.last
   if (sample) {
-    const source = sample.checkLevel ? testTitle(sample.checkLevel) : 'Speed only'
+    const source = sample.checkLevel ? testTitle(sample.checkLevel) :
+      sample.method==='llama-bench' ? 'Speed only · Imported' : 'Speed only'
     return [`${rate(sample.decode)} tokens/s`, source, time(sample.at,true)]
   }
   const download = setup.modelBytes + setup.runtimeBytes
@@ -315,7 +319,9 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const task = models && (f.view==='personal' || f.view==='top')
   const study = task && f.job==='code' ? data.coding?.report.study : null
   const noRepairs = study && !list(data,{...f,search:''}).length
-  const measured = data.rows.filter(r=>r.setup.last||r.answer||r.focused).length
+  const measured = data.rows.filter(r=>r.setup.last||r.answer||r.focused||r.taskRuns?.length)
+  const imported = measured.filter(r=>r.setup.last?.method==='llama-bench' && !r.answer && !r.focused && !r.taskRuns?.length).length
+  const samples = `${number(measured.length)} measured` + (imported ? ` (${number(imported)} imported)` : ' here')
   const added = data.rows.filter(r=>r.publisherCheckedAt).length
   const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')
   const fits = data.rows.filter(r=>!r.setup.blocked).length
@@ -356,7 +362,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       ${scope ? `<p class="catalog-why">${scope}</p>` : ''}
       ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
         ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
-        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${fits} estimated fits · ${measured} measured</span>
+        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${fits} estimated fits · ${samples}</span>
         ${scope ? budgetNote(data) : ''}
         <label>Conversation length <span class="select-control"><select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
           `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select>${icon('down')}</span></label></div>`:''}

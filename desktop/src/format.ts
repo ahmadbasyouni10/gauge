@@ -163,19 +163,21 @@ export function blocked(home: Pick<Home,'setup'|'machine'>): string | null {
   }
 }
 
-export function reason(home: Home): string {
+export function reason(home: Home, identify = false): string {
   const { setup: s, machine: m } = home
   const gpu = findGpu(m, s)
-  if (s.graphicsIssue) return `It should fit in about ${size(s.ramNeeded)} of system memory. Gauge can’t use the graphics card here, so replies may be slower.`
-  if (s.bundledCpu) return `It should fit in about ${size(s.ramNeeded)} of system memory. The processor test uses the engine included in the app.`
-  if (m.unified) return `It should fit in shared memory, leaving about ${size((m.ramAvailable ?? 0) - s.ramNeeded)} for your other apps.`
+  const name = identify ? s.model.title : 'It'
+  const usage = `${name} should fit in about ${size(s.ramNeeded)} of system memory.`
+  if (s.graphicsIssue) return `${usage} Gauge can’t use the graphics card here, so replies may be slower.`
+  if (s.bundledCpu) return `${usage} The processor test uses the engine included in the app.`
+  if (m.unified) return `${name} should fit in shared memory, leaving about ${size((m.ramAvailable ?? 0) - s.ramNeeded)} for your other apps.`
   if (!gpu || !s.layers) {
-    const usage = `It should fit in about ${size(s.ramNeeded)} of system memory.`
+    if (!m.gpus.length && identify) return `${name} should run on your processor using about ${size(s.ramNeeded)} of system memory.`
     return m.gpus.length ? `${usage} Replies may be slower on your processor.` :
       `${usage} Your processor can do the work without a graphics card.`
   }
-  if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of the model. Replies may be slower when your processor shares the work.`
-  return `It should fit on your ${device(gpu.name)} with about ${size((gpu.free ?? 0) - s.gpuNeeded)} of graphics memory left after loading.`
+  if (s.layers <= s.model.layers) return `Your ${device(gpu.name)} can hold part of ${identify ? name : 'the model'}. Replies may be slower when your processor shares the work.`
+  return `${name} should fit on your ${device(gpu.name)} with about ${size((gpu.free ?? 0) - s.gpuNeeded)} of graphics memory left after loading.`
 }
 
 export function transfer(s: Setup): string {
