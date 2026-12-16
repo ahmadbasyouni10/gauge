@@ -218,3 +218,11 @@ Next, improve the [memory refusal](research/hub-too-large.png). A repeated check
 - Removed the impossible retry, an overstatement of physical capacity, an icon crossing the header and the trip to the bottom of a 24-file list to find the math.
 
 Next, keep discovery useful through a missed daily check. Separate an earlier week of observations from a current week and explain which upstream sources are still reachable.
+
+## Stay current without submissions · 16 December 2026 UTC
+
+- The [installed app](research/freshness.md#an-installed-check-and-a-disconnected-restart) checked GitHub at 07:05 UTC and retrieved [41 public results](research/daily-hub.png) directly from Hugging Face. After disconnecting both sources and restarting, the last good check and all 41 results were still available. Both [Qwen4 files](research/daily-saved.png) matched the reviewed pair. Home [priced that pair](research/daily-quote.png) again without transferring anything. A separate offline first run on Ubuntu took 995 ms to show a recommendation.
+- The collector checked 20 pinned files and reached 108 official links. The first observation can support a weekly comparison on 22 December at the earliest. A missed day can leave a previous full week. The [guide](../Inside-Will-It-Cook.html#explore/3) follows a public update to the screen.
+- Removed an accidental daily opt-in, rows moving during a check, incomplete uploads marked as seen, obsolete API requests and an ambiguous split mapping. Design review caught two dates moving after a failed retry and an unclear interruption label. The revised [successful](research/daily-github.png) and [offline](research/daily-offline.png) readings share a baseline.
+
+Next, investigate the two parameter counts for Qwen3 0.6B. A publisher can report an extra copy of the table used to read and write tokens. Check whether the original settings can account for every parameter before offering a memory estimate.

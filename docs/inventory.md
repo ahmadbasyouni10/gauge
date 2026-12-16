@@ -12,9 +12,11 @@ Open **Explore → Models** and choose a task and conversation length. **All fil
 
 **Recheck speed** keeps the passing answers visible when a previous slow sample no longer applies, for example after a driver update. It cannot supply a rank. A slow sample under the current conditions still rules out the setup. A missed answer still needs a test that covers it.
 
-**New** uses the original release date within the last 90 UTC dates, up to the review time. **Hot** needs two activity readings seven days apart. The app labels a week ending before yesterday as historical. Open the index date to check for updates. The [daily source review](research/freshness.md) runs separately.
+**New** uses the original release date within the last 90 UTC dates, up to the review time. **Hot** needs two counts for the same source exactly seven UTC days apart. A missing week of likes can leave an earlier dated comparison in place while stars have a more recent one. A flat or falling count is still a comparison.
 
-**Find on Hugging Face** [asks the publisher directly](research/publishers.md). Start with a model name, an exact repository or the public trending list. An optional daily check runs when you open the finder. It never searches for your local terms by itself. A file needs a known layout before Gauge can estimate memory on Home.
+Open the index date to check GitHub for updates. You can also opt into a check when you open Explore, at most once in 24 hours. Gauge keeps the current list still until you change views or open the index details. The [daily source review](research/freshness.md) runs separately.
+
+**Find on Hugging Face** [asks the publisher directly](research/publishers.md). Start with a model name, an exact repository or the public lists. **New listings** and **Trending models** each have a daily check you can turn on. Each check runs when you open its list. Saved results stay in place while Gauge checks the source. If the rows change, **Show updates** opens the new list without another request. It never searches for your local terms by itself. A file needs a known layout before Gauge can estimate memory on Home.
 
 On some unreviewed text models, [Estimate memory](research/memory.md) gives a processor-only comparison using the current context and a second check of the original settings. The result keeps the file size, expected RAM and date together. A model that exceeds a computer’s total reported memory on Home can lead to another, smaller reviewed option. It gets a fresh cost check before any transfer.
 

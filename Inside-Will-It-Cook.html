@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u/D0/SS6xU9ZwYWiEE+URcbVb8JV5qgMgWdY0jK+o/U='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-c4whIsiJRO/D0mG7uR/RJK0OAT6mZsGF6EPPa6Ab4hk='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -700,7 +700,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 80,
+        "line": 94,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    adapter: quotedAdapter(h),\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n    ramNeeded: h.setup.ramNeeded, gpuNeeded: h.setup.gpuNeeded, loadingRam: h.setup.loadingRam,\n    reserveRam: h.setup.reserveRam, reserveGpu: h.setup.reserveGpu,\n    diskNeeded: h.setup.diskNeeded,\n    alternateEngine: h.setup.alternateEngine ?? false,\n  }}),"
       },
       "note": "A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation."
@@ -812,11 +812,11 @@ const book = {
             }
           },
           {
-            "text": "Import while Explore is open and the old search should immediately see the new measurement. The local index read keeps your filters, cancels any stale view of the old history and does not request a catalog update.",
+            "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 61,
-              "code": "  historyChanged(history: Run[]) {\n    this.history = history\n    // Supersede even an unfinished task or context change with a local read.\n    const choices = this.pending ?? this.data?.choices\n    if (choices) void this.load('read',choices)"
+              "line": 75,
+              "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
           {
@@ -934,7 +934,7 @@ const book = {
       "reject": "Taking an arbitrary shell command from the interface would let it launch a different executable or spend more bytes than shown.",
       "snippet": {
         "file": "desktop/src/bridge.ts",
-        "line": 80,
+        "line": 94,
         "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    adapter: quotedAdapter(h),\n    modelBytes: h.setup.modelBytes, runtimeBytes: h.setup.runtimeBytes, job,\n    ramNeeded: h.setup.ramNeeded, gpuNeeded: h.setup.gpuNeeded, loadingRam: h.setup.loadingRam,\n    reserveRam: h.setup.reserveRam, reserveGpu: h.setup.reserveGpu,\n    diskNeeded: h.setup.diskNeeded,\n    alternateEngine: h.setup.alternateEngine ?? false,\n  }}),"
       },
       "note": "A test times writing and checks answers. Chat keeps a conversation open. X-ray records a separate, untimed calculation."
@@ -1717,11 +1717,11 @@ const book = {
             }
           },
           {
-            "text": "Import while Explore is open and the old search should immediately see the new measurement. The local index read keeps your filters, cancels any stale view of the old history and does not request a catalog update.",
+            "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 61,
-              "code": "  historyChanged(history: Run[]) {\n    this.history = history\n    // Supersede even an unfinished task or context change with a local read.\n    const choices = this.pending ?? this.data?.choices\n    if (choices) void this.load('read',choices)"
+              "line": 75,
+              "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
           {
@@ -2143,7 +2143,7 @@ const book = {
       "what": "An entry missing part of its SHA-256 could never be verified. Reject it while loading the catalog.",
       "snippet": {
         "file": "native/src/catalog.rs",
-        "line": 257,
+        "line": 311,
         "code": "        c.models.pop();\n        c.models[0].files[0].name = \"../model.gguf\".into();\n        assert!(Catalog::parse(&serde_json::to_string(&c).unwrap()).is_err());"
       },
       "edit": "Insert this independent case after pop. Clone the valid catalog so the existing unsafe-path test still exercises only its own condition.",
@@ -2368,14 +2368,14 @@ const book = {
   "explore": [
     {
       "id": "library",
-      "title": "Open Explore without a transfer",
+      "title": "Start with files Gauge knows how to test",
       "what": "Explore starts with reviewed files it can compare immediately. It clears a hand-picked layer count so every file gets its own automatic fit check. Find on Hugging Face looks beyond that list.",
       "snippet": {
         "file": "native/src/plan/explore.rs",
         "line": 159,
         "code": "    choices.layers = None;\n    choices.selected = None;\n    choices.repair_engine = false;\n    choices.validate_context()?;\n    crate::library::recover(root, None);\n    let db = History::open(root)?;\n    let source = match refresh {\n        Some(cancel) => index::refresh(root, cancel)?,\n        None => index::current(&db)?,\n    };\n    let mut catalog = source.reviewed.catalog.clone();\n    let mut additions = index::publisher::for_comparison(&db, &mut catalog)?;\n    let library = Library::scan(root, &db.links()?, &catalog);\n    let machine = gauge_sensors::preflight(root);"
       },
-      "note": "The CLI path is gauge explore. The desktop sends the same request through the browse command.",
+      "note": "The CLI path is gauge explore. The desktop uses the browse command. The first read is local. You can turn on a daily GitHub check under the index date.",
       "why": "One reading keeps the comparison still. Measuring a file requires permission later, on Home.",
       "deeper": {
         "label": "Where new releases come from",
@@ -2384,8 +2384,8 @@ const book = {
             "text": "The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.",
             "snippet": {
               "file": "desktop/src/publisher.ts",
-              "line": 261,
-              "code": "    const due = page.query.kind===this.feed && !this.input && preference(daily)==='yes' &&\n      dueToday(preference(attempt),saved?.checkedAt)\n    if (due && savePreference(attempt, String(Date.now()))) await this.fetch(page)"
+              "line": 304,
+              "code": "    if (optedIn && !this.input && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {\n      await this.fetch(page)\n    }"
             }
           },
           {
@@ -2429,7 +2429,7 @@ const book = {
       "what": "For you checks fit and the job you chose. A single chat question gives a clue until this file has a separate test for that job. All three answers must then pass. If the driver changed, measure speed again before ranking it.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 190,
+        "line": 208,
         "code": "export function success(row: Entry, job: string, level: Level) {\n  const {check,level:task} = purpose(job)\n  if (!isChat(level) && level !== task) return false\n  const a = trialFor(row,task ?? level)\n  if (!a?.checkLevel || !a.verdict || a.verdict.grade === 'ungraded') return false\n  if (a.environment?.status === 'device') return false\n  if (row.setup.timing === 'tooSlow') return false\n  if (check && isChat(a.checkLevel)) return a.checks.some(c => c.name === check && c.passed)\n  // Correct answers survive a slow sample. Its original verdict stays on\n  // that test, even if another matching writing sample clears the limit.\n  if (row.ruledOut || (a.verdict.grade === 'cooked' && a.verdict.reason !== 'verySlow') ||\n      a.verdict.passed !== a.verdict.expected || a.checks.length !== a.verdict.expected || a.checks.some(c=>!c.passed)) return false"
       },
       "note": "As soon as a focused test exists for this job, Top drops the single-question clues. It compares writing speed for passing trials with the same app categories open. Coding uses separate evidence.",
@@ -2449,7 +2449,7 @@ const book = {
             "text": "For that earlier clue the desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
-              "line": 145,
+              "line": 163,
               "code": "export function answerFor(row: Entry, check?: string): Run | null {\n  if (!check) return row.answer?.checkLevel && isChat(row.answer.checkLevel) ? row.answer : null\n  const id = row.taskRunIds?.[check]\n  const trial = id === undefined ? row.answer :\n    row.setup.last?.id === id ? row.setup.last : row.taskRuns?.find(r => r.id === id)\n  return trial?.checkLevel && isChat(trial.checkLevel) && trial.verdict && trial.verdict.grade !== 'ungraded' &&\n    trial.checks.some(c => c.name === check) ? trial : null\n}"
             }
           },
@@ -2457,7 +2457,7 @@ const book = {
             "text": "This branch selects the full test for a job whenever the file has one. An unrelated or later chat result cannot replace it.",
             "snippet": {
               "file": "desktop/src/explore-data.ts",
-              "line": 156,
+              "line": 174,
               "code": "export function trialFor(row: Entry, level: Level): Run | null {\n  if (isChat(level)) return answerFor(row)\n  return row.focused?.checkLevel === level ? row.focused : answerFor(row,purpose(level).check)\n}"
             }
           }
@@ -2471,14 +2471,51 @@ const book = {
     {
       "id": "files",
       "title": "Ask GitHub for one revision",
-      "what": "Check for updates fetches the reviewed index. A commit identifier pins the three core files and the optional Rigs file during the check.",
+      "what": "Under the index date, Check for updates reads GitHub. A commit identifier pins the three core files and the optional Rigs file during the check.",
       "snippet": {
         "file": "native/src/index/refresh.rs",
-        "line": 165,
+        "line": 168,
         "code": "    let rev = head.object.sha;\n    ensure!(\n        head.reference == \"refs/heads/main\" && head.object.kind == \"commit\" && digest(&rev, 40),\n        \"Unexpected catalog revision.\"\n    );\n    let read = |name: &str, limit| fetch(&format!(\"{RAW}/{rev}/native/data/{name}.json\"), limit);\n    let reviewed = if old.cache.revision.as_deref() == Some(&rev) {\n        old.reviewed\n    } else {\n        let candidate = Reviewed {\n            catalog: serde_json::from_str(&read(\"models\", 2048 * KIB)?)\n                .context(\"Unrecognized model index.\")?,\n            families: serde_json::from_str(&read(\"families\", 512 * KIB)?)\n                .context(\"Unrecognized model sources.\")?,\n            directory: serde_json::from_str(&read(\"directory\", 512 * KIB)?)\n                .context(\"Unrecognized tools index.\")?,"
       },
       "note": "The index can describe support. It cannot replace the executable, start the worker or approve a download.",
-      "why": "If a maintainer edits the catalog during the request, following a moving branch could mix a new model with old documentation."
+      "why": "If a maintainer edits the catalog during the request, following a moving branch could mix a new model with old documentation.",
+      "deeper": {
+        "label": "Why an update does not move the row you are reading",
+        "sections": [
+          {
+            "text": "The reviewed list and two Hugging Face lists each have their own switch. A daily check runs when you open that view. If Gauge cannot save the attempt, it leaves the network alone. A manual check still works.",
+            "snippet": {
+              "file": "desktop/src/daily.ts",
+              "line": 48,
+              "code": "export function beginDaily(source: Source, checkedAt?: number|null, dialog?: HTMLDialogElement) {\n  if (!enabled(source)) return false\n  const now = Date.now()\n  const valid = (at:number) => Number.isSafeInteger(at) && at\u003c=now+600_000 ? at : 0\n  const attempted = valid(Number(preference(sources[source].attempt)))\n  if (now-Math.max(attempted,valid(checkedAt??0))\u003cdays) return false\n  const recorded = markAttempt(source)\n  notify(source,recorded ? '' : 'Daily checks paused. Gauge couldn’t save the check time. You can still check manually.',dialog)\n  return recorded\n}"
+            }
+          },
+          {
+            "text": "Suppose the publisher moves a model up one row while you are reaching for a different one. The existing rows keep their original order until you choose Show updates. The new list is already here. Applying it costs no extra request.",
+            "snippet": {
+              "file": "desktop/src/publisher.ts",
+              "line": 240,
+              "code": "  private compareList(page: Page, report: Publication) {\n    const old = page.report?.data\n    const next = report.data\n    if (old?.kind!=='projects' || !old.value.length || next.kind!=='projects') return false\n    const same = old.value.length===next.value.length && old.value.every((item,i)=>{\n      const row = next.value[i]!\n      return item.repo===row.repo && item.revision===row.revision &&\n        item.updated===row.updated && item.created===row.created\n    })\n    page.updates = same ? undefined : report\n    if (same) {\n      page.report = report"
+            }
+          },
+          {
+            "text": "The reply waits for a change of view or opening and closing the index details. This keeps the result underneath a mouse pointer still while you read it. A file sent to Home must still match its fingerprint.",
+            "snippet": {
+              "file": "desktop/src/index-check.ts",
+              "line": 105,
+              "code": "  open(data: Index) {\n    indexSheet(this.ready ?? data)\n    this.progress(!!this.current)\n  }\n\n  dismiss() {\n    if (!this.sheet.querySelector('.refresh-note')) return\n    this.release()\n    const next = this.take()\n    if (next) this.apply(next)"
+            }
+          },
+          {
+            "text": "A separate GitHub job samples public activity and checks the files. It runs independently of the app. If a provider asks for a pause, the reader and publisher share that limit. A skipped page remains a gap.",
+            "snippet": {
+              "file": "tools/catalog/refresh.mjs",
+              "line": 22,
+              "code": "  const session = { send, pause, token, limited: new Set(), quota: {} }\n  const { own } = transport({ ...session, publish: write, deadline: 10 * 60_000 })\n  const previous = await readBranch(own)\n  const start = now()\n  const report = await collect(data, transport({ ...session, reserve: 25 }), { state: previous.state, start })\n  const asOf = now()"
+            }
+          }
+        ]
+      }
     },
     {
       "id": "archive",
@@ -2486,7 +2523,7 @@ const book = {
       "what": "The app checks the model files and their notes together. Popularity observations arrive separately. A missing activity update leaves the earlier data available.",
       "snippet": {
         "file": "native/src/index/refresh.rs",
-        "line": 207,
+        "line": 210,
         "code": "    let reports = crate::rigs::update(db, &reviewed.catalog, &rev, read)?;\n    let next = Stored {\n        bindings,\n        cache: Cache {\n            revision: Some(rev),\n            checked_at: Some((OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64),\n            activity_current: activity.is_some(),\n        },\n        reviewed,\n        activity: activity.or(previous),\n    };\n    let payload = serde_json::to_string(&next)?;\n    check()?;\n    if let Some(reports) = reports {\n        db.write_indexes(&[(CACHE, &payload), (crate::rigs::CACHE, &reports)], check)?;\n    } else {\n        db.write_index(CACHE, &payload, check)?;"
       },
       "note": "The update checks cancellation before saving. A later Cancel cannot undo a completed write.",
@@ -2502,11 +2539,32 @@ const book = {
       "what": "Hot looks up a second saved date exactly seven days earlier. It compares increases in likes for a model or stars for a project.",
       "snippet": {
         "file": "native/src/index/activity.rs",
-        "line": 133,
-        "code": "        let start = parse_day(&latest.day)? - Duration::days(7);\n        let Some(first) = self\n            .days\n            .iter()\n            .find(|r| parse_day(&r.day).ok() == Some(start))\n        else {\n            return Ok(out);\n        };\n        out.since = Some(first.day.clone());\n        out.likes = changes(&first.likes, &latest.likes);\n        out.stars = changes(&first.stars, &latest.stars);"
+        "line": 170,
+        "code": "        let start = parse_day(&latest.day)? - Duration::days(7);\n        if let Some(first) = self.on_day(start) {\n            out.since = Some(first.day.clone());\n            out.likes = changes(&first.likes, &latest.likes);\n            out.stars = changes(&first.stars, &latest.stars);\n        }\n        if out.likes.is_empty() {\n            out.earlier_likes = self.earlier_week(|day| &day.likes)?;\n        }\n        if out.stars.is_empty() {\n            out.earlier_stars = self.earlier_week(|day| &day.stars)?;"
       },
-      "note": "With a missing date there is no ranking. A week ending before yesterday is historical. New checks the last 90 UTC dates against the original release date and the end of the review period.",
-      "why": "Seven observations could span weeks. A popularity trend also says nothing about speed on this computer."
+      "note": "If the latest week has no comparable likes, Gauge can show a clearly dated earlier week. Stars have their own dates. A flat or falling count is a comparison and takes priority over an older gain.",
+      "why": "Seven observations could span weeks. A popularity trend also says nothing about speed on this computer.",
+      "deeper": {
+        "label": "What happens if a day goes missing?",
+        "sections": [
+          {
+            "text": "The reader looks for the newest pair of dates exactly seven days apart with at least one matching source. It never fills in a row with data from a different week.",
+            "snippet": {
+              "file": "native/src/index/activity.rs",
+              "line": 141,
+              "code": "        for last in self.days.iter().rev().skip(1) {\n            let Some(first) = self.on_day(parse_day(&last.day)? - Duration::days(7)) else {\n                continue;\n            };\n            let changes = changes(counts(first), counts(last));\n            if !changes.is_empty() {\n                return Ok(Some(EarlierWeek {\n                    since: first.day.clone(),\n                    through: last.day.clone(),\n                    changes,\n                }));\n            }"
+            }
+          },
+          {
+            "text": "New looks at the last 90 UTC dates. It checks both the release and the review date. At midnight the heading and rows change together without an extra request.",
+            "snippet": {
+              "file": "desktop/src/explore-data.ts",
+              "line": 112,
+              "code": "export function releaseWindow(index: Index, now = Date.now()) {\n  const reviewed = Date.parse(index.families.asOf)\n  const today = utcDay(now)\n  return {from:today-89*days, through:Math.min(now,reviewed), reviewed, today}\n}"
+            }
+          }
+        ]
+      }
     },
     {
       "id": "screen",
@@ -2514,7 +2572,7 @@ const book = {
       "what": "Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.",
       "snippet": {
         "file": "desktop/src/publisher.ts",
-        "line": 309,
+        "line": 359,
         "code": "      const report = await api.discover(page.query,id,memory)\n      if (!active()) return\n      if (!report) throw new Error('No publisher response.')\n      if (memory) {\n        const result = memoryRequest(page.query,report)\n        if (!report.memory || result?.checkedAt!==memory.checkedAt || result.revision!==memory.revision || result.source!==memory.source) {\n          throw 'The file listing changed. Check the latest files again.'\n        }\n      }"
       },
       "note": "This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. If a listing offers Estimate memory, checking the original model takes up to 128 KiB more. None of these steps installs anything.",
@@ -2526,16 +2584,16 @@ const book = {
             "text": "Opening a saved list needs no connection. A search query and its results are never saved. A repository you open and its validated file list can be saved.",
             "snippet": {
               "file": "native/src/index/publisher.rs",
-              "line": 443,
-              "code": "    if matches!(query, Query::Search { .. }) {\n        return Ok(Report::build(record, &reviewed.catalog));\n    }\n    cache.check_update(db, &record, &reviewed.catalog)?;\n    if let Some(previous) = cache.saved(db, query, target)? {\n        record.follows(&previous, &reviewed.catalog)?;\n        if let (Data::Files(old), Data::Files(new)) = (&previous.data, &record.data)\n            && old.revision == new.revision\n        {"
+              "line": 531,
+              "code": "    if matches!(query, Query::Search { .. }) {\n        return Ok(Report::build(record, &reviewed.catalog));\n    }\n    if let Some(previous) = cache.saved(db, query, target)? {\n        record.follows(&previous, &reviewed.catalog)?;\n        if let (Data::Files(old), Data::Files(new)) = (&previous.data, &record.data)\n            && old.revision == new.revision\n        {\n            // The file list was rechecked. The original config was not."
             }
           },
           {
             "text": "The publisher cache reserves separate spaces for up to 32 review listings and 16 latest listings. They share a two MiB limit with tool releases and Trending. The first files dropped under pressure are the oldest unpinned listings. Verified files and their test history live separately.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 126,
-              "code": "    fn insert(&mut self, item: Record) {\n        let max = match item.data {\n            Data::Files(_) if item.pinned => 32,\n            Data::Files(_) => 16,\n            Data::Release(_) => 64,\n            Data::Projects(_) => 1,\n        };"
+              "line": 140,
+              "code": "    fn insert(&mut self, item: Record) {\n        let max = match item.data {\n            Data::Files(_) if item.pinned => PINS,\n            Data::Files(_) => HEADS,\n            Data::Release(_) => RELEASES,\n            Data::Projects(_) => 1,\n        };"
             }
           },
           {
@@ -2547,11 +2605,19 @@ const book = {
             }
           },
           {
+            "text": "A publisher might leave a file out of a partial reply. More complete data at the same commit may add it later, even if it sorts first. Every old file still needs the same ordered parts and hashes. If two files now claim one precision, Gauge can withdraw that choice.",
+            "snippet": {
+              "file": "native/src/index/hub.rs",
+              "line": 448,
+              "code": "    pub(super) fn preserves_groups(&self, prior: &Self) -> bool {\n        let ambiguous = self.ambiguous_quants();\n        prior.files.iter().all(|old| {\n            (!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))\n                && self.contains_group(old)\n        })\n    }\n\n    pub(super) fn contains_group(&self, old: &HubFile) -> bool {\n        self.files.iter().any(|new| {\n            new.quant == old.quant\n                && same_tail(&new.files, &old.files)\n                && new\n                    .files\n                    .iter()\n                    .zip(&old.files)\n                    .all(|(a, b)| a.source == b.source && a.name == b.name)"
+            }
+          },
+          {
             "text": "Older revisions and contradictory metadata cannot replace good results. A refusal from a provider gives Gauge a time to try again. The waiting period survives a restart.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 172,
-              "code": "        let seconds = until.saturating_sub(now().unix_timestamp());\n        if (1..=86_400).contains(&seconds) {\n            let limit = PublisherLimited {\n                retry_seconds: seconds as u32,\n            };\n            bail!(limit.message(name));\n        }\n        let result = get();\n        if let Err(error) = &result\n            && let Some(limit) = error.downcast_ref::\u003cPublisherLimited>()\n            && !cancel.load(Ordering::Acquire)\n        {\n            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);\n            write(db, KEY, &self.payload(BUDGET)?, cancel)?;\n        }\n        result"
+              "line": 198,
+              "code": "        let seconds = until.saturating_sub(now().unix_timestamp());\n        if (1..=86_400).contains(&seconds) {\n            let limit = PublisherLimited {\n                retry_seconds: seconds as u32,\n            };\n            bail!(limit.message(name));\n        }\n        let result = get();\n        if let Err(error) = &result\n            && let Some(limit) = error.downcast_ref::\u003cPublisherLimited>()\n            && !cancel.load(Ordering::Acquire)\n        {\n            *until = now().unix_timestamp() + i64::from(limit.retry_seconds);\n            write(db, KEY, &self.payload(BUDGET)?, cancel, None)?;\n        }\n        result"
             }
           }
         ]
@@ -2563,7 +2629,7 @@ const book = {
       "what": "One repository can contain dozens of sizes, image adapters and incomplete files. A file can even appear under two names. Each complete set needs the correct names, byte counts and SHA-256 fingerprints.",
       "snippet": {
         "file": "native/src/index/hub.rs",
-        "line": 495,
+        "line": 547,
         "code": "fn confirmed\u003c'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec\u003c&'a Variant> {\n    let mut names = HashMap::new();\n    for blob in blobs {\n        names\n            .entry(blob.rfilename.as_str())\n            .and_modify(|v| *v = None)\n            .or_insert(Some(blob));\n    }\n    models\n        .iter()\n        .filter(|m| {\n            m.repo == repo\n                && !draft_parts(&m.files)\n                && m.files.iter().all(\n                    |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),\n                )\n        })"
       },
       "note": "The reviewed Qwen4 file uses a separately named lookup table. Gauge can match that exact pair. It cannot guess which table goes with an unfamiliar file.",
@@ -2591,7 +2657,7 @@ const book = {
             "text": "At 4,096 tokens the 1.5B Qwen2.5 conversation cache takes 112 MiB. Add 512 MiB for engine workspace and the 986,048,768-byte Q4_K_M file. The result is about 1.53 GiB, plus room for other apps. This estimates processor memory. It can’t prove the actual file layout, speed or quality.",
             "snippet": {
               "file": "desktop/src/publisher-view.ts",
-              "line": 198,
+              "line": 203,
               "code": "  const positions = Math.ceil(context/256)*256\n  const cache = positions*m.cacheBytesPerToken\n  const reserve = data.rows[0]?.setup.reserveRam\n  const {ramTotal,ramAvailable,unavailable,at,unified} = data.machine\n  const budget = !unavailable && ramAvailable != null && ramAvailable>=0 && ramTotal>0 && ramAvailable\u003c=ramTotal &&\n    reserve!=null && reserve>0 && data.rows.every(r=>r.setup.reserveRam===reserve) ? Math.max(0,ramAvailable-reserve) : null\n  const required = (file: FileSet) => bytes(file)+cache+m.workspaceBytes\n  const fit = budget==null ? null : listing.files.filter(f=>required(f)\u003c=budget).length\n  const heading = fit==null ? 'Estimated memory use' : fit===0 ? 'No files fit this memory budget' :\n    fit===1 && listing.files.length===1 ? 'This file may fit in memory' :"
             }
           },
@@ -2599,7 +2665,7 @@ const book = {
             "text": "On 16 December 2026 two Qwen3.5 9B Q8_0 files both showed 8.9 GiB. Their sizes differed by 832 bytes and their hashes differed too. Gauge can point to another publisher’s reviewed copy. A test stays with the exact file.",
             "snippet": {
               "file": "desktop/src/publisher-view.ts",
-              "line": 107,
+              "line": 112,
               "code": "  const alternatives = data.rows.filter(({publisherCheckedAt,setup:{model}})=>\n    !publisherCheckedAt && model.repo!==listing.repo && model.source===listing.source &&\n    model.architecture===listing.architecture && model.license===listing.license && model.quant===item.quant)\n  if (alternatives.length!==1) return short\n  const {model} = alternatives[0]!.setup\n  const same = item.files.length===model.files.length && item.files.every((p,i)=>\n    p.sha256===model.files[i]!.sha256 && p.bytes===model.files[i]!.bytes)\n  const publisher = esc(model.repo.split('/')[0])\n  return `${short}\u003cp>${publisher} lists the same original model and precision. ${same\n    ? 'The file fingerprints match.' : 'The files differ. Test results apply only to the copy tested.'}\u003c/p>"
             }
           },
@@ -2607,7 +2673,7 @@ const book = {
             "text": "The Qwen4 table is called ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf at the source. The loader needs numbered parts. The two names in File identifiers describe the same bytes. On 16 December the publisher had eight sets with gaps in the numbering. Gauge could confirm both parts of one, IQ3_XXS.",
             "snippet": {
               "file": "desktop/src/panels.ts",
-              "line": 21,
+              "line": 22,
               "code": "export function fileIdentifiers(files: Variant['files'], reviewed = true) {\n  return files.map(f=>`\u003cp class=\"hash\">${reviewed && f.name!==f.source\n    ? `Publisher · ${esc(f.source)}\u003cbr>Loader · ${esc(f.name)}`\n    : esc(f.source)}\u003cbr>${number(f.bytes)} bytes\u003cbr>${esc(f.sha256)}\u003c/p>`).join('')\n}"
             }
           },
@@ -2623,15 +2689,15 @@ const book = {
             "text": "The latest files and a reviewed commit are separate requests. If they refer to the same commit, Gauge rejects a change to the files. It also checks a verified copy even when the old listing has left the cache.",
             "snippet": {
               "file": "native/src/index/publisher/cache.rs",
-              "line": 98,
-              "code": "    pub fn check_update(&self, db: &History, item: &Record, catalog: &Catalog) -> Result\u003c()> {\n        let Data::Files(new) = &item.data else {\n            return Ok(());\n        };\n        for old in &self.records {\n            if item.pinned != old.pinned\n                && let Data::Files(prior) = &old.data\n                && prior.repo == new.repo\n                && prior.revision == new.revision\n            {\n                item.follows(old, catalog)?;\n            }\n        }\n        let restored = choices::with_anchor(item, catalog);\n        let new = restored.as_ref().unwrap_or(new);\n        for (_, model) in verified(db, catalog)? {\n            if model.repo == new.repo && model.revision == new.revision {\n                ensure!(\n                    choices::candidates(new, catalog)\n                        .flatten()\n                        .any(|m| choices::same_choice(&m, &model)),\n                    \"This listing conflicts with a file you verified at the same revision. The saved copy is unchanged.\""
+              "line": 116,
+              "code": "    pub fn check_update(\n        &mut self,\n        db: &History,\n        item: &Record,\n        catalog: &Catalog,\n    ) -> Result\u003cOption\u003cString>> {\n        let Data::Files(new) = &item.data else {\n            return Ok(None);\n        };\n        for slot in &mut self.records {\n            let Saved::Current(old) = slot else { continue };\n            if item.pinned != old.pinned\n                && let Data::Files(prior) = &old.data\n                && prior.repo == new.repo\n                && prior.revision == new.revision\n            {\n                item.follows(old, catalog)?;\n                old.withdraw_ambiguous(new);\n            }\n        }\n        let restored = choices::with_anchor(item, catalog);\n        retained::check_update(db, restored.as_ref().unwrap_or(new), catalog)"
             }
           },
           {
             "text": "A file can move without changing its contents. The proof for an unusual split includes each path, length and digest in order. A later edit cannot put a new path on an old reading.",
             "snippet": {
               "file": "native/src/index/hub.rs",
-              "line": 517,
+              "line": 569,
               "code": "pub(super) fn confirmation(model: &Variant) -> String {\n    let mut hash = Sha256::new();\n    hash.update((model.quant.len() as u64).to_be_bytes());\n    hash.update(&model.quant);\n    for part in &model.files {\n        hash.update((part.source.len() as u64).to_be_bytes());\n        hash.update(&part.source);\n        hash.update(part.bytes.to_be_bytes());\n        hash.update(&part.sha256);\n    }\n    format!(\"{:x}\", hash.finalize())\n}"
             }
           }
@@ -2645,7 +2711,7 @@ const book = {
       "snippet": {
         "file": "native/src/index/publisher/choices.rs",
         "line": 98,
-        "code": "    if list.repo != base.repo\n        || list.revision != base.revision\n        || list.source.as_ref()? != &base.source\n        || list.architecture.as_ref()? != &base.architecture\n        || list.license.as_ref()? != &base.license\n        || stem(pin, &base.quant)? != stem(part, &file.quant)?\n    {\n        return None;\n    }\n    Some(Variant {\n        id: format!(\"hub-{}\", part.sha256.get(..24)?),\n        updated: list.updated.clone(),"
+        "code": "    if list.repo != base.repo\n        || list.revision != base.revision\n        || list.source.as_ref()? != &base.source\n        || list.architecture.as_ref()? != &base.architecture\n        || list.license.as_ref()? != &base.license\n        || stem(pin, &base.quant)? != stem(part, &file.quant)?\n    {\n        return None;\n    }\n    Some(Variant {\n        id: id(part),\n        updated: list.updated.clone(),"
       },
       "note": "This selection changes one quote. On 16 December 2026 the installed Ubuntu app tested that Q4_K_S file on a processor. It wrote 72.3 tokens/s and passed one of three Quick checks. Auto kept its existing list.",
       "why": "A compatible name does not prove the bytes match. The app checks the actual file again before the engine can load it.",
@@ -2672,8 +2738,8 @@ const book = {
             "text": "Looking at a long list of other models can push the old listing out of the browsing cache. A verified choice keeps its exact evidence separately and checks it against the reviewed layout on every return.",
             "snippet": {
               "file": "native/src/index/publisher/retained.rs",
-              "line": 25,
-              "code": "pub(crate) fn verified(db: &History, catalog: &Catalog) -> Result\u003cVec\u003c(i64, Variant)>> {\n    let mut models = Vec::new();\n    for item in read(db)? {\n        if let Data::Files(files) = item.data {\n            for m in choices::candidates(&files, catalog).flatten() {\n                models.push((item.checked_at, m));\n            }\n        }\n    }\n    Ok(models)\n}\n"
+              "line": 95,
+              "code": "pub(crate) fn verified(db: &History, catalog: &Catalog) -> Result\u003cVec\u003c(i64, Variant)>> {\n    Ok(proofs(db, catalog)?.models)\n}\n\npub(super) fn proofs(db: &History, catalog: &Catalog) -> Result\u003cProofs> {\n    let records = read(db)?;\n    let mut proof = Proofs {\n        withdrawn: withdrawn_ids(&records),\n        models: Vec::new(),\n    };\n    for item in records.into_iter().filter_map(Saved::into_record) {\n        if let Data::Files(files) = item.data {"
             }
           }
         ]
@@ -2685,7 +2751,7 @@ const book = {
       "what": "A file choice takes the current job back to Home. Within Chat, a missed Deep question prompts a Deep retest. The model is still unloaded.",
       "snippet": {
         "file": "desktop/src/explore-data.ts",
-        "line": 206,
+        "line": 224,
         "code": "export function reviewLevel(data: Index, row: Entry): Level {\n  const level = data.choices.level\n  if (!isChat(level)) return level\n  const prior = answerFor(row)\n  if (prior?.checkLevel && prior.verdict?.grade === 'cooked' &&\n      (prior.verdict.reason === 'failed' || row.setup.timing === 'tooSlow') &&\n      tests[prior.checkLevel].count > tests[level].count) return prior.checkLevel\n  return level"
       },
       "note": "Review the new estimate before accepting the test. A changed fingerprint withdraws the action.",
@@ -2938,7 +3004,7 @@ const book = {
             "text": "The repeat uses the earlier test ID. The app sends it only for that offer. Changing the settings asks for an ordinary quote.",
             "snippet": {
               "file": "desktop/src/bridge.ts",
-              "line": 80,
+              "line": 94,
               "code": "  start: (h: Home, job: Job) => call\u003cvoid>('start', { offer: {\n    ...(job==='test' && h.repeatOf ? { repeatOf:h.repeatOf } : {}),\n    choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,\n    identity: h.setup.model.files.map(file => file.sha256).join('.'),\n    sources: h.setup.model.files.map(file =>\n      `https://huggingface.co/${h.setup.model.repo}/resolve/${h.setup.model.revision}/${file.source}`),\n    localCopyBytes: h.setup.localCopyBytes ?? 0,\n    gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,\n    adapter: quotedAdapter(h),"
             }
           },
@@ -3313,7 +3379,7 @@ const book = {
       "what": "Run X-ray appears in Setup details for an installed model and a compatible runtime when the computer is available. The standalone Windows CPU server has no library for inspecting operations.",
       "snippet": {
         "file": "desktop/src/panels.ts",
-        "line": 86,
+        "line": 87,
         "code": "    ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `\u003ch3>Inside a forward pass\u003c/h3>\n      \u003cp>Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.\u003c/p>\n      \u003cbutton class=\"link\" data-action=\"xray\">Run X-ray ${icon('next')}\u003c/button>` : ''}"
       },
       "note": "Replay reads saved measurements. X-ray runs a separate calculation that needs memory again.",

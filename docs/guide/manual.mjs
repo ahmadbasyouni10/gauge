@@ -189,8 +189,8 @@ export function manual(excerpt, example) {
             snippet: excerpt('desktop/src/history.ts', 'back(id?: string)', 'scrollIntoView')
           },
           {
-            text: 'Import while Explore is open and the old search should immediately see the new measurement. The local index read keeps your filters, cancels any stale view of the old history and does not request a catalog update.',
-            snippet: excerpt('desktop/src/explore.ts', 'historyChanged(history:', '    if (choices) void this.load')
+            text: 'Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.',
+            snippet: excerpt('desktop/src/explore.ts', 'historyChanged(history:', 'else void this.load(choices)')
           },
           {
             text: 'A fresh result can already carry the recording. An older result requests just its trace. A missing recording leaves the original speed intact.',
