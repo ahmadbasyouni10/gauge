@@ -45,7 +45,7 @@ export interface Index {
   catalogDate: string
   families: { asOf: string, families: Family[] }
   directory: { asOf: string, tools: Tool[] }
-  trends: { captures: number, through: string | null, since: string | null,
+  trends: { captures: number, first?: string | null, through: string | null, since: string | null,
     likes: Record<string, Change>, stars: Record<string, Change>,
     earlierLikes?: Week, earlierStars?: Week }
   rows: Entry[]

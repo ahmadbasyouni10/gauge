@@ -44,6 +44,8 @@ pub struct EarlierWeek {
 #[serde(rename_all = "camelCase")]
 pub struct Trends {
     pub captures: usize,
+    /// Oldest retained observation. Counts may have gaps or cover only one provider.
+    pub first: Option<String>,
     pub through: Option<String>,
     pub since: Option<String>,
     pub likes: BTreeMap<String, Change>,
@@ -161,6 +163,7 @@ impl Activity {
         );
         let mut out = Trends {
             captures: self.days.len(),
+            first: self.days.first().map(|entry| entry.day.clone()),
             ..Default::default()
         };
         let Some(latest) = self.days.last() else {
@@ -210,13 +213,29 @@ mod tests {
     }
 
     #[test]
+    fn the_first_observation_is_not_inferred_from_the_capture_count() -> Result<()> {
+        let mut activity = stream(5);
+        activity.days.drain(1..4);
+        let trends = read(&activity)?;
+        assert_eq!(trends["captures"], 2);
+        assert_eq!(trends["first"], "2024-02-23");
+        assert_eq!(trends["through"], "2024-02-27");
+        assert!(trends["since"].is_null());
+        assert_eq!(trends["likes"], json!({}));
+        assert_eq!(trends["stars"], json!({}));
+        activity.days.remove(0);
+        assert_eq!(read(&activity)?["first"], "2024-02-27");
+        Ok(())
+    }
+
+    #[test]
     fn missing_likes_on_day_nine_keep_the_latest_stars() -> Result<()> {
         let mut activity = stream(9);
         activity.days[8].likes.clear();
         assert_eq!(
             read(&activity)?,
             json!({
-                "captures": 9, "since": "2024-02-24", "through": "2024-03-02",
+                "captures": 9, "first": "2024-02-23", "since": "2024-02-24", "through": "2024-03-02",
                 "likes": {}, "stars": {"B/tool": {"from": 12, "to": 19}},
                 "earlierLikes": {"since": "2024-02-23", "through": "2024-03-01",
                     "changes": {"A/model": {"from": 1, "to": 8}}}
