@@ -48,19 +48,40 @@ for (const [width,height] of [[240,270],[320,460],[1220,820]]) {
       }
       const button = action(setup?'models':'replace-copy')
       const status = page.locator(setup?'dialog .folder-status':'main .folder-status')
+      const help = page.getByText(/Gauge will check it before use\./)
       // Tabbing puts the picker against the bottom of some windows.
       for(let i=0;i<8 && !await button.evaluate(el=>el===document.activeElement);i++) await page.keyboard.press('Tab')
       assert(await button.evaluate(el=>el===document.activeElement))
+      const initial = await button.boundingBox()
+      if (!setup) assert(await help.isVisible())
       const picker = await chooseFolder(page,button,status)
+      if (!setup) assert(await help.isHidden())
       await picker.release({added:0})
       await status.filter({hasText:setup?'No matching model':'No complete copy'}).waitFor()
       await folderInView(button,status)
+      if (!setup) {
+        assert(await help.isHidden())
+        assert.deepEqual(await button.boundingBox(),initial)
+        const result = await status.boundingBox()
+        const gap = initial.y-result.y-result.height
+        assert(gap>=12 && gap<=24, 'The result belongs immediately above the retry')
+      }
       await capture('folder-'+(setup?'setup':'replacement')+'-miss-'+width)
       const again = await chooseFolder(page,button,status)
       await again.fail('The folder check was interrupted.')
       await status.filter({hasText:'interrupted'}).waitFor()
       await folderInView(button,status)
       if (setup) await page.keyboard.press('Escape')
+      else {
+        assert(await help.isHidden())
+        assert.deepEqual(await button.boundingBox(),initial)
+        const cancelled = await chooseFolder(page,button,status)
+        await cancelled.release(null)
+        await help.waitFor()
+        assert(await status.isHidden())
+        await folderInView(button,help)
+        assert.deepEqual(await button.boundingBox(),initial)
+      }
     }
     assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),1)
   })

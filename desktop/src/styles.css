@@ -264,6 +264,12 @@ summary { padding-block: 12px }
 .folder-status:not(:empty) { color: var(--accent) }
 .actions + .folder-status:not(:empty) { margin-top: 12px }
 .folder-status:empty { display: none }
+/* Swap the instructions for the scan result without lifting the retry button. */
+#copy-guidance { display: grid; align-items: end }
+#copy-guidance p { grid-area: 1 / 1; overflow-wrap: anywhere }
+#copy-guidance .folder-status:not(:empty) + .note { visibility: hidden }
+#copy-guidance .folder-status { scroll-margin-bottom: 64px }
+#copy-guidance + .actions { margin-top: 16px }
 .history button { display: grid; grid-template-columns: minmax(0,1fr) auto 20px; width: 100%; row-gap: 0; align-items: center; text-align: left; border-radius: 0; overflow-wrap: anywhere }
 .history button > small { grid-column: 1/3 }
 .history .icon { grid-column: 3; grid-row: 1/3 }

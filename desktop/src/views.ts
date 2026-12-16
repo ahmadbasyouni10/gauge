@@ -452,12 +452,14 @@ export function wrongCopy(h: Home): string {
   return `<section class="focus"><p class="kicker">${esc(title)} · ${esc(quant)}</p>
     <h1>Couldn’t verify this copy</h1>
     <p class="reason" role="alert">Gauge couldn’t match this file to the publisher’s record. It left the file untouched.</p>
-    <p class="note">Choose a folder with another copy of this model. Gauge will check it before use.</p>
-    <div class="actions">
-      <button class="primary" data-action="replace-copy">Choose another folder</button>
-      <button class="link" data-action="home">Back to Home</button>
+    <div id="copy-guidance">
+      <p role="status" class="folder-status note"></p>
+      <p class="note">The folder needs another copy of the model, including every part. Gauge will check it before use.</p>
     </div>
-    <p role="status" class="folder-status"></p></section>`
+    <div class="actions">
+      <button class="primary" data-action="replace-copy" aria-describedby="copy-guidance">Choose another folder</button>
+      <button class="link" data-action="home">Back to Home</button>
+    </div></section>`
 }
 
 export function graphicsFailure(h: Home, reason: string | null): string {
