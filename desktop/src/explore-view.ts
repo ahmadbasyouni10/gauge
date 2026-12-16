@@ -209,6 +209,11 @@ function empty(data: Index, f: Filters) {
       `<div class="actions"><button class="primary" data-index="counts" aria-haspopup="dialog">Check index on GitHub</button>${showAll}</div>`)
     const hint = models && !(week && olderWeek(through)) ? ' Check what’s trending now.' : ''
     if (!through) return missing('No weekly comparison yet','Gauge has no saved counts yet.'+hint)
+    if (!week && data.trends.captures===1 && age(through)<8*days) {
+      const next = day(Date.parse(through)+7*days)
+      return missing('One day of counts',
+        `The first counts are from ${day(through)} UTC. The first possible comparison is ${next} UTC.`+hint)
+    }
     if (!week && !data.trends.since) return missing('Missing the earlier reading',
       `Gauge has counts for ${day(through)} UTC. It needs a reading from exactly seven days earlier.`+hint)
     const ids = models ? data.rows.map(r=>r.setup.model.source) :
