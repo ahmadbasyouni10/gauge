@@ -320,3 +320,11 @@ A result imported from llama-bench can tell us how quickly a file wrote text. It
 A review issue and a Git branch are separate writes. Either can lose a reply. Store enough public data in the issue to [recover the comparison](research/freshness.md#when-a-review-arrives-before-its-history) without relying on a user to rediscover the file, another service or a new database.
 
 **Removed** the replacement of Home after an import, a duplicate detail claim for another task, three similar gallery examples and the assumption that an empty issue list acknowledged a review. A compact status on the test action appears only when the full loading warning would be clipped.
+
+## An old recommendation on a new computer
+
+A network request on first launch would disclose the installation and fail for some people behind a proxy. Keep a reviewed offline choice. Once the list passes 30 days, put the date and a route to recently published files next to the choice. The useful distinction is which file was reviewed and when the source was last checked. A successful refresh of yesterday’s data leaves those two clocks intact.
+
+An import can finish behind a test someone is reading. Remember its outcome with that page. Updating results stays a deliberate action. In Explore, count the exact file once whether it has a writing sample, several client measurements or both. A tie, driver change or storage limit has its own explanation.
+
+**Removed** the generic repair dead end, a redundant search prompt, a duplicate refresh after a late reply and the assumption that a visible retry makes the warning above it visible. The installer keeps one checked shortcut number across a recovery backup. It never guesses ownership from a link name.
