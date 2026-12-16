@@ -561,6 +561,35 @@ function withdrawOffer(h: Home, message: string) {
   }, {once:true})
 }
 
+function updateLoadWarning(note: HTMLElement, warning: string) {
+  // Read the current target after the poll. A Tab, a scroll away or an open
+  // sheet takes precedence over the control the reader was on at the start.
+  const focus = root.querySelector<HTMLElement>(':focus-visible')
+  const hover = root.querySelector<HTMLElement>('button:hover, select:hover, .check:hover')
+  const target = sheet.open ? null : inView(focus) ? focus : inView(hover) ? hover : null
+  const before = target?.getBoundingClientRect().top
+  const decision = note.parentElement!
+  decision.style.marginBlock = ''
+  note.hidden = !warning
+  note.textContent = warning
+  if (!target || before === undefined) return
+  const shift = () => target.getBoundingClientRect().top - before
+  const delta = shift()
+  if (!delta) return
+  window.scrollBy(0,delta)
+
+  // A short page can have no scroll range. A centered grid item moves by
+  // half its margin until the spare space runs out. Keep the frame intact.
+  const left = shift()
+  if (Math.abs(left) < 1 || !decision.contains(target)) return
+  const frame = decision.parentElement!
+  const start = frame.getBoundingClientRect().top + parseFloat(getComputedStyle(frame).paddingTop)
+  const spare = Math.max(0,decision.getBoundingClientRect().top - start)
+  const offset = Math.min(Math.abs(left),spare)
+  if (left > 0) decision.style.marginBlockEnd = 2*offset+'px'
+  else decision.style.marginBlockStart = offset-left+'px'
+}
+
 async function sampleHome(snapshot: Home) {
   const reading = await api.sample().catch(() => null)
   if (home !== snapshot || !homeVisible() || !panel) return
@@ -586,14 +615,7 @@ async function sampleHome(snapshot: Home) {
     const note = root.querySelector<HTMLElement>('#offer-load')
     const warning = loadWarning(snapshot,machine) ?? ''
     if (note && note.textContent !== warning) {
-      // A wrapped warning can push the next action past either edge. Respect a
-      // reader who has scrolled away or moved into the sheet during the poll.
-      const focus = sheet.open ? null : root.querySelector<HTMLElement>(':focus-visible')
-      const before = inView(focus) ? focus.getBoundingClientRect() : null
-      note.hidden = !warning
-      note.textContent = warning
-      if (focus && before && before.top !== focus.getBoundingClientRect().top)
-        focus.scrollIntoView({block:'nearest'})
+      updateLoadWarning(note,warning)
       announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
     }
   }

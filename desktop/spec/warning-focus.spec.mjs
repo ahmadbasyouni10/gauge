@@ -6,17 +6,20 @@ import { placement } from './catalog-fixture.mjs'
 
 const GiB = 1024 ** 3
 
-async function home(t, width, height = 270) {
+async function home(t, width, height = 270, {installed=false,pointer=false,free=10}={}) {
   const data = fixture()
-  const modelBytes = data.setup.model.files[0].bytes
-  Object.assign(data.setup, placement(data.setup.model.id), {
-    installed:false, last:null, modelBytes, diskNeeded:data.setup.diskNeeded+modelBytes,
-  })
-  data.history = []
+  data.machine.ramAvailable = free*GiB
+  Object.assign(data.setup, placement(data.setup.model.id))
+  if (!installed) {
+    const modelBytes = data.setup.model.files[0].bytes
+    Object.assign(data.setup,{installed:false, last:null, modelBytes, diskNeeded:data.setup.diskNeeded+modelBytes})
+    data.history = []
+  }
   const app = await open(browser,{data,manualClock:true})
   t.after(app.close)
   const {page} = app
   await page.setViewportSize({width,height})
+  if (pointer) return app
   const download = page.locator('[data-action=test]:focus-visible')
   for (let i = 0; i < 12 && !await download.count(); i++) await page.keyboard.press('Tab')
   await checkFocus(page,'test')
@@ -42,19 +45,23 @@ async function advance(page, free) {
 
 // The minimum 480 × 540 window has 240 × 270 CSS pixels at 200% zoom.
 for (const width of [240,320]) {
-  test('loading warnings keep the focused download visible at '+width+' px',async t=>{
+  test('loading warnings keep the focused download still at '+width+' px',async t=>{
     const {page,action} = await home(t,width)
     const warning = page.locator('#offer-load')
+    const button = action('test')
+    const initial = await button.boundingBox()
     await advance(page,7)
     assert.match(await warning.innerText(),/less than the .*reserve/)
     await checkFocus(page,'test')
+    assert.deepEqual(await button.boundingBox(),initial)
     // A change in wording alone shouldn't snap a reader back to the page's
     // default scroll padding. Leave the focus ring just inside the top edge.
-    const position = await action('test').evaluate(el=>{
+    const position = await button.evaluate(el=>{
       el.scrollIntoView({block:'start'})
       scrollBy(0,3)
       return scrollY
     })
+    const moved = await button.boundingBox()
     await advance(page,4)
     assert.match(await warning.innerText(),/more than is free/)
     await checkFocus(page,'test')
@@ -62,10 +69,43 @@ for (const width of [240,320]) {
     await advance(page,10)
     assert(await warning.isHidden())
     await checkFocus(page,'test')
+    assert.deepEqual(await button.boundingBox(),moved)
     const calls = await page.evaluate(()=>window.commands.map(c=>c.name))
     assert.deepEqual(calls.filter(c=>c==='home'||c==='start'),['home'])
   })
 }
+
+for (const installed of [true,false]) {
+  test('a stationary pointer can still click the '+(installed?'test':'download')+' after each reading',async t=>{
+    const {page,action} = await home(t,240,270,{installed,pointer:true})
+    const button = action('test')
+    for (const [width,height] of [[240,270],[1220,820]]) {
+      await page.setViewportSize({width,height})
+      await button.scrollIntoViewIfNeeded()
+      const box = await button.boundingBox()
+      const pt = {x:box.x+box.width/2,y:box.y+box.height/2}
+      await page.mouse.move(pt.x,pt.y)
+      assert(!await button.evaluate(el=>el.matches(':focus-visible')))
+      for (const free of [7,4,10]) {
+        await advance(page,free)
+        assert.equal(await page.locator('#offer-load').isVisible(),free<10)
+        assert.deepEqual(await button.boundingBox(),box)
+        assert(await button.evaluate((el,p)=>el.matches(':hover') && document.elementFromPoint(p.x,p.y)===el,pt))
+      }
+    }
+  })
+}
+
+test('a warning already on Home clears without moving the action at the top scroll limit',async t=>{
+  const {page,action} = await home(t,480,540,{free:7})
+  const before = await action('test').boundingBox()
+  assert.equal(await page.evaluate(()=>scrollY),0)
+  assert(await page.locator('#offer-load').isVisible())
+  await advance(page,10)
+  assert(await page.locator('#offer-load').isHidden())
+  assert.deepEqual(await action('test').boundingBox(),before)
+  await checkFocus(page,'test')
+})
 
 test('a late reading respects scrolling away from the focused action',async t=>{
   const {page} = await home(t,240)
@@ -87,18 +127,20 @@ test('a delayed warning follows the next Tab to Setup details',async t=>{
   await page.keyboard.press('Tab')
   await action('setup').evaluate(el=>el.scrollIntoView({block:'end'}))
   await checkFocus(page,'setup')
+  const before = await action('setup').boundingBox()
   await poll.release()
   await page.locator('#offer-load').waitFor()
   await checkFocus(page,'setup')
+  assert.deepEqual(await action('setup').boundingBox(),before)
 })
 
 test('a warning leaves a visible action and the open setup sheet in place',async t=>{
-  const {page} = await home(t,320,540)
+  const {page,action} = await home(t,320,540)
   const position = () => page.evaluate(()=>[scrollY,document.querySelector('dialog').scrollTop,document.activeElement.id])
-  const before = await position()
+  const before = await action('test').boundingBox()
   await advance(page,7)
   await checkFocus(page,'test')
-  assert.deepEqual(await position(),before)
+  assert.deepEqual(await action('test').boundingBox(),before)
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await page.locator('dialog #setup-estimate').focus()
