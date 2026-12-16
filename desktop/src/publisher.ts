@@ -38,7 +38,7 @@ export class Publisher {
   private feed: Feed = 'trending'
 
   constructor(private dialog: HTMLDialogElement, signal: AbortSignal, private choose: Choose,
-    private releaseIndex: ()=>void) {
+    private releaseIndex: (unbound:boolean)=>Index|undefined) {
     dialog.addEventListener('click',event => this.click(event),{signal})
     const reveal = (item: Element|null) => {
       if (!dialog.open || !item?.matches('.publisher-item[open],.memory-method[open]')) return
@@ -341,7 +341,10 @@ export class Publisher {
     if (!page.report && page.local) void this.restore(page)
     if (focused || memory) this.dialog.querySelector<HTMLElement>('[data-publish="cancel"]')?.focus({preventScroll:true})
     try {
-      this.releaseIndex()
+      // A daily review can finish while Find is open. A new public lookup
+      // must see the same reviewed rows that the native reader now uses.
+      const updated = this.releaseIndex(!page.parent && page.query.kind!=='revision' && page.query.kind!=='release')
+      if (updated) page.data = updated
       const pending = api.pendingRefresh()
       if (pending) await pending
       if (!active() || req.cancelled) {

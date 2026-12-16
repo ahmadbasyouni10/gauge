@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bbo+SfSiP9sgOfUAHO4j0cKMb58O9+wWRAM14930Opo='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5NTwMVuFBKk9hOxyAUSN6wjxaX03hcBcwq5srPDHQ90='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -815,7 +815,7 @@ const book = {
             "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 75,
+              "line": 85,
               "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
@@ -1720,7 +1720,7 @@ const book = {
             "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 75,
+              "line": 85,
               "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
@@ -2499,11 +2499,27 @@ const book = {
             }
           },
           {
-            "text": "The reply waits for a change of view or opening and closing the index details. This keeps the result underneath a mouse pointer still while you read it. A file sent to Home must still match its fingerprint.",
+            "text": "The new rows wait until you change views or close the index details. Find on Hugging Face can use the new review immediately. This keeps the row under a mouse pointer still. A file sent to Home must still match its fingerprint.",
             "snippet": {
               "file": "desktop/src/index-check.ts",
-              "line": 105,
-              "code": "  open(data: Index) {\n    indexSheet(this.ready ?? data)\n    this.progress(!!this.current)\n  }\n\n  dismiss() {\n    if (!this.sheet.querySelector('.refresh-note')) return\n    this.release()\n    const next = this.take()\n    if (next) this.apply(next)"
+              "line": 120,
+              "code": "  open(data: Index) {\n    indexSheet(this.ready ?? data)\n    this.progress(!!this.current,true)\n  }\n\n  dismiss() {\n    if (!this.sheet.querySelector('.refresh-note')) return\n    this.release()\n    this.accept()\n  }\n\n  accept(focus = '[data-index=\"about\"]') {\n    const next = this.take()\n    if (next) this.apply(next,focus)"
+            }
+          },
+          {
+            "text": "A new review can arrive years after the original release. On 16 December we added Qwen’s 0.6B and 1.7B Q8_0 files for Qwen3, released in April 2025. A successful check compares the precision and ordered file fingerprints. A rename or a personal download cannot inflate that count.",
+            "snippet": {
+              "file": "desktop/src/index-check.ts",
+              "line": 16,
+              "code": "export function additions(previous: Index, next: Index) {\n  const reviewed = (row: Entry) => row.publisherCheckedAt==null\n  const key = (row: Entry) => {\n    const {identity,quant} = fileKey(row.setup.model)\n    return quant+':'+identity\n  }\n  const prior = new Set(previous.rows.filter(reviewed).map(key))\n  return next.rows.filter(r=>reviewed(r) && !prior.has(key(r))).map(r=>r.setup.model)"
+            }
+          },
+          {
+            "text": "Try Qwen/Qwen3-0.6B-GGUF. This file is now in the review. If you saw the file before, the original time on the saved Hugging Face listing stays put. The current catalog supplies the action. A review tells you which bytes can be tested. It cannot tell you how fast your computer can run them.",
+            "snippet": {
+              "file": "native/src/index/publisher/choices.rs",
+              "line": 177,
+              "code": "pub(super) fn list(files: &HubFiles, catalog: &Catalog) -> Vec\u003cChoice> {\n    let by_first_hash = catalog\n        .models\n        .iter()\n        .filter(|m| m.repo == files.repo)\n        .map(|m| (&m.files[0].sha256, m))\n        .collect::\u003cHashMap\u003c_, _>>();\n    files\n        .files\n        .iter()\n        .zip(candidates(files, catalog))\n        .map(|(file, candidate)| {\n            if let Some(model) = by_first_hash.get(&file.files[0].sha256)\n                && same(file, model)\n            {\n                return Choice::Indexed {\n                    id: model.id.clone(),\n                };\n            }\n            match candidate {"
             }
           },
           {
@@ -2572,7 +2588,7 @@ const book = {
       "what": "Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.",
       "snippet": {
         "file": "desktop/src/publisher.ts",
-        "line": 359,
+        "line": 362,
         "code": "      const report = await api.discover(page.query,id,memory)\n      if (!active()) return\n      if (!report) throw new Error('No publisher response.')\n      if (memory) {\n        const result = memoryRequest(page.query,report)\n        if (!report.memory || result?.checkedAt!==memory.checkedAt || result.revision!==memory.revision || result.source!==memory.source) {\n          throw 'The file listing changed. Check the latest files again.'\n        }\n      }"
       },
       "note": "This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. If a listing offers Estimate memory, checking the original model takes up to 128 KiB more. None of these steps installs anything.",
@@ -2646,7 +2662,7 @@ const book = {
             }
           },
           {
-            "text": "Try Qwen/Qwen3-0.6B-GGUF. Its original model shares a table between reading and predicting tokens. The two published parameter counts differ by exactly 151,936 token slots × 1,024 values each. Gauge checks the full model and the size of that shared table. One extra parameter would rule out this estimate.",
+            "text": "Try unsloth/Qwen3-0.6B-GGUF. Its original model shares a table between reading and predicting tokens. The two published parameter counts differ by exactly 151,936 token slots × 1,024 values each. Gauge checks the full model and the size of that shared table. One extra parameter would rule out this estimate.",
             "snippet": {
               "file": "native/src/index/publisher/shape.rs",
               "line": 128,
@@ -4883,7 +4899,7 @@ const book = {
     ]
   },
   "catalogFile": "native/data/models.json",
-  "asOf": "2026-12-15T09:58:13.574Z",
+  "asOf": "2026-12-16T07:50:24Z",
   "variants": [
     {
       "title": "Qwen3.5 9B",

@@ -139,6 +139,9 @@
 .source-links .link:hover { text-decoration: underline }
 .obstacle, .source-error { color: var(--fault) }
 .refresh-note { min-height: 3em }
+.refresh-note:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+[data-index-additions]:not(:empty) { margin-block: 16px 24px }
+.index-actions ~ p + .check { margin-top: 8px }
 .index-actions:has([data-index="cancel"]:not([hidden])) ~ .refresh-note { color: var(--accent) }
 .refresh-note[data-failed] { color: var(--fault) }
 .source-error:empty, .refresh-note:empty { display: none }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { check, github, hub, pageURL, Problem, scanBudget, vllmHost } from './network.mjs'
+import { check, github, hub, pageRequests, pageURL, Problem, scanBudget, skippedForBudget, vllmHost } from './network.mjs'
 
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value)
 export const count = (n) => Number.isSafeInteger(n) && n >= 0
@@ -123,7 +123,7 @@ function plan({ models, families, tools }, day) {
   const retries = 1 + ([...docs.keys()].some(isVllm) ? 1 : 0)
   const reserved = pins.size + weights.size + sources.size + toolsByRepo.size * 2 +
     1 + candidateLimit + retries
-  const slots = Math.floor((scanBudget - reserved) / 3)
+  const slots = Math.floor((scanBudget - reserved) / pageRequests)
   check(slots >= listings.size, 'Required catalog checks exceed the request budget')
   const links = [...listings, ...rotate([...docs], slots - listings.size, day)]
   const pages = new Map()
@@ -132,8 +132,8 @@ function plan({ models, families, tools }, day) {
     const queue = isVllm(url) ? vllmPages : pages
     queue.set(url, label)
   }
-  const maxRequests = reserved + (pages.size + vllmPages.size) * 3
-  return { pins, pages, vllmPages, maxRequests, linkCount: links.length, skipped: links.slice(slots),
+  const maxRequests = reserved + (pages.size + vllmPages.size) * pageRequests
+  return { pins, pages, vllmPages, maxRequests, linkCount: links.length, overflow: links.slice(slots),
     weights, sources, indexed: [...new Set([...weights, ...sources])], toolsByRepo, publishers }
 }
 
@@ -252,7 +252,8 @@ async function verifyCandidate({ id, sha }, request) {
 }
 
 // Each queue is serial. Independent hosts can proceed during a slow request.
-export async function collect(data, { request, page }, { state, start = new Date().toISOString() } = {}) {
+export async function collect(data, network, { state, start = new Date().toISOString() } = {}) {
+  const { request, page, pageSkipReason = () => skippedForBudget } = network
   const day = Math.floor(Date.parse(start) / 86_400_000)
   check(Number.isSafeInteger(day) && day >= 0, 'Invalid scan date')
   const work = plan(data, day)
@@ -265,13 +266,9 @@ export async function collect(data, { request, page }, { state, start = new Date
     weights: work.weights.size, revisions: work.pins.size,
     files: Array.from(work.pins.values()).reduce((n, group) => n + group.files.length, 0),
     verified: 0, sources: work.sources.size, tools: work.toolsByRepo.size, links: work.linkCount,
-    skippedLinks: work.skipped.length, maxRequests: work.maxRequests,
+    skippedLinks: 0, maxRequests: work.maxRequests,
   }
-  for (const [url, label] of work.skipped) {
-    // Keep the previous date and any open change even when today's check must wait.
-    watches['page/' + digest(url)] = { label, value: null }
-    issues.push(label + ' — skipped for the ' + scanBudget + '-request limit')
-  }
+
   async function probe(label, read, key) {
     if (key) watches[key] = { label, value: null }
     try {
@@ -343,8 +340,20 @@ export async function collect(data, { request, page }, { state, start = new Date
     }
   }
 
-  async function links(entries) {
+  async function links(entries, overflow = false) {
     for (const [url, label] of entries) {
+      const key = 'page/' + digest(url)
+      if (overflow) {
+        const reason = pageSkipReason(url)
+        if (reason) {
+          // Keep the previous date and any open change when today's check must wait.
+          watches[key] = { label, value: null }
+          issues.push(label + ' — ' + reason)
+          stats.skippedLinks++
+          continue
+        }
+        stats.maxRequests = scanBudget
+      }
       await probe(label, async () => {
         const headers = await page(url)
         const modified = headers.get('last-modified')
@@ -354,12 +363,14 @@ export async function collect(data, { request, page }, { state, start = new Date
         check(date.getUTCFullYear() >= 0 && date.getUTCFullYear() <= 9999 &&
           date.toUTCString() === modified, 'Invalid Last-Modified date')
         return date.toISOString()
-      }, 'page/' + digest(url))
+      }, key)
     }
   }
 
   // Only one worker visits vLLM. The other can check unrelated sites during a wait.
   const entries = work.pages.entries()
   await Promise.all([models(), tools(), links(entries), links(work.vllmPages).then(() => links(entries))])
+  // Only spend unused capacity now. Recheck the balance after each extra page.
+  await links(work.overflow, true)
   return { likes, stars, stats, candidates, watches, indexed: work.indexed, issues: issues.sort() }
 }

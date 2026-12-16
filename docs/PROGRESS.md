@@ -234,3 +234,11 @@ Next, investigate the two parameter counts for Qwen3 0.6B. A publisher can repor
 - Removed stale offers after switching app versions, including an already verified file. A replay of the 19 bundled setups caught an auxiliary table that used to count as a new complete model. The reviewed pair still verifies. Design review also caught a misleading one-byte disk shortage hidden by rounding. The [guide](../Inside-Will-It-Cook.html#explore/7) follows the checks.
 
 Next, reduce the distance between a public listing and a reviewed option. Verify that a person with the previous installation can receive the reviewed data through GitHub without changing the app. Keep the hardware tests and the results of other computers separate.
+
+## From a public listing to Home · 16 December 2026 UTC
+
+- The [07:52 UTC check](research/freshness.md) verified 22 file pins and reached 118 pages. The index covers 15 original models and 21 choices. The two new Q8_0 choices have directory evidence and memory estimates. They have no measurements.
+- [Offline package upgrade](research/reviewing.md#restart-with-a-newer-bundled-index) on Ubuntu under WSL. Both saved file listings became selectable, the personal file stayed installed and the earlier failed test remained readable. I kept two prior packages for a live index-only comparison.
+- Design review rejected the success message. About this index now names the exact additions and opens the same detail view. I checked the 320 px retry, keyboard focus, a longer update, and a lookup begun on either side of a daily check. Removed duplicate work, an outdated listing, an assumption about the number of reviewed files and unnecessary skips when a source responds directly. [Walk through the handoff](../Inside-Will-It-Cook.html#explore/3).
+
+Next, verify the published revision with the older installation. Keep the discovery bot’s candidate tied to the precise version it observed, even if the publisher changes the default branch before someone reviews it.

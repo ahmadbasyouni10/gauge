@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import {fixture,open} from './browser.mjs'
 import {browser} from './suite.mjs'
-import {indexFixture,placement} from './catalog-fixture.mjs'
+import {catalog,indexFixture,placement} from './catalog-fixture.mjs'
 import {queryFor,results} from '../dist/publisher-view.js'
 
 // A small selection of public file metadata recorded with gauge discover.
@@ -316,7 +316,7 @@ test('an index ID alone cannot transfer the on-disk label to a changed path',asy
 test('a verified personal precision is on disk in both lists without joining the reviewed index',async t=>{
   const {page,dialog,find,input,online}=await visit(t,{added:true,saved:true})
   const row=page.locator(`[data-index=model][data-id="${id}"]`)
-  assert.match(await page.locator('.catalog-summary').innerText(),/19 indexed \+ 1 added here/)
+  assert.match(await page.locator('.catalog-summary').innerText(),new RegExp(`^${catalog.models.length} indexed \\+ 1 added here`))
   assert.match(await row.innerText(),/Q4_K_S[\s\S]*On disk/)
   await row.click()
   assert.match(await dialog.innerText(),/Publisher checked/)

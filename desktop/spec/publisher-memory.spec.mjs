@@ -16,8 +16,13 @@ const {repo,revision,source} = sample.data.value
 const query = {kind:'files',repo}
 const gib = 1024**3
 
-async function visit(t,{width=1220,free=2*gib,fail=false,saved=false,report=sample,disk}={}) {
+async function visit(t,{width=1220,free=2*gib,fail=false,saved=false,report=sample,disk,beforeReview=false}={}) {
   const index = indexFixture()
+  if (beforeReview) {
+    const {repo,source} = report.data.value
+    index.rows = index.rows.filter(r=>r.setup.model.repo!==repo)
+    index.families.families = index.families.families.filter(f=>f.source!==source)
+  }
   const {machine} = index
   machine.ramAvailable = free==null ? null : free+index.rows[0].setup.reserveRam
   machine.at = report.checkedAt-5000
@@ -116,7 +121,7 @@ test('Reopening an offline estimate with no sensor cannot claim a fit',async t=>
 
 test('A tied model links the table count to the exact original settings, only after a successful check',async t=>{
   const report = evidence.tied
-  const {dialog,page,check,estimate,capture}=await visit(t,{report})
+  const {dialog,page,check,estimate,capture}=await visit(t,{report,beforeReview:true})
   const opened=()=>page.evaluate(()=>window.calls.filter(c=>c.name==='open_source').map(c=>c.args.url))
   const link = dialog.getByRole('button',{name:/Original settings on Hugging Face/})
   assert.equal(await link.count(),0)
@@ -149,6 +154,27 @@ test('A tied model links the table count to the exact original settings, only af
   await page.setViewportSize({width:320,height:640})
   await link.focus()
   assert.equal(await dialog.evaluate(el=>el.scrollWidth>el.clientWidth),false)
+})
+
+test('A review makes the same saved listing selectable offline without inventing a test',async t=>{
+  const id = 'q3-06-q8_0'
+  const report = {...evidence.tied,choices:[{kind:'indexed',id}]}
+  const {dialog,page,reads,estimate,capture} = await visit(t,{report,saved:true})
+  await dialog.getByText(/Couldn’t reach Hugging Face/).waitFor()
+  const item = dialog.locator('.publisher-item')
+  assert.match(await item.innerText(),/Reviewed · Check fit/)
+  assert.doesNotMatch(await item.innerText(),/On disk|Within budget|tokens\/s|passed/i)
+  assert.equal(await estimate.count(),0)
+  await item.locator('summary').first().press('Enter')
+  await capture('publisher-review-arrived')
+  await item.locator('[data-publish=choose]').press('Enter')
+  const decision = page.locator('.decision')
+  await decision.waitFor()
+  assert.match(await decision.innerText(),/Qwen3 0\.6B/)
+  assert.match(await decision.innerText(),/0\.60\sGiB download/)
+  assert.deepEqual(await reads(),[{query:{kind:'files',repo:report.data.value.repo},refreshId:'1'}])
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.selected),id)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
 test('An adapter tag explains the empty list without claiming that every file is an adapter',async t=>{
