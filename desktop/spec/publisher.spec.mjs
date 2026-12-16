@@ -271,6 +271,31 @@ test('a delayed cache read cannot replace a fresh result even for the same query
   assert.equal(await dialog.locator('.publisher-date').innerText(),checked)
 })
 
+test('a short window keeps pending, cancellation and failure feedback in view',async t=>{
+  const {page,dialog,input,find}=await visit(t,{delay:true})
+  await page.setViewportSize({width:320,height:320})
+  await find.click()
+  await input.fill('Public repo')
+  await input.press('Enter')
+  const inside = el=>{
+    const {top,bottom}=el.getBoundingClientRect()
+    return top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom && bottom<=innerHeight
+  }
+  const cancel=dialog.getByRole('button',{name:'Cancel'})
+  await page.waitForFunction(()=>!!window.finish)
+  assert(await cancel.evaluate(inside))
+  assert(await cancel.evaluate(el=>el===document.activeElement))
+  await cancel.press('Enter')
+  const status=dialog.locator('.publisher-status p')
+  await status.filter({hasText:/Check cancelled/}).waitFor()
+  assert(await status.evaluate(inside))
+  await page.evaluate(()=>Object.assign(window.scenario,{delay:false,fail:'Could not reach Hugging Face. Check your connection or proxy.'}))
+  await input.press('Enter')
+  await status.filter({hasText:/Could not reach/}).waitFor()
+  assert(await status.evaluate(inside))
+  assert(await page.locator(':focus').evaluate(inside))
+})
+
 test('closing while the reservation is pending never starts the check',async t=>{
   const {page,dialog,find,online}=await visit(t,{holdReservation:true})
   await find.click()

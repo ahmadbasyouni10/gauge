@@ -144,7 +144,7 @@ export class Publisher {
     const title = known && known.length<=22 ? known : query.kind==='release'?'GitHub release':'Hugging Face'
     sheet(title,`<section class="publisher">
       ${back}<div class="publisher-head">${head}</div>
-      <div class="publisher-status"><p role="status"></p><button class="link" data-publish="cancel" hidden>Cancel</button></div>
+      <div class="publisher-status"><p role="status" tabindex="-1"></p><button class="link" data-publish="cancel" hidden>Cancel</button></div>
       <div class="sr" role="status" data-outcome></div>
       <div class="publisher-results"></div>
     </section>`)
@@ -157,7 +157,9 @@ export class Publisher {
 
   private note(text: string) {
     const message = this.dialog.querySelector<HTMLElement>('.publisher-status p')
-    if (message) message.textContent = text
+    if (!message) return
+    message.textContent = text
+    if (text) message.parentElement?.scrollIntoView({block:'nearest'})
   }
 
   private show(page: Page, report?: Publication, live = false) {
@@ -244,7 +246,13 @@ export class Publisher {
         const focus = document.activeElement===document.body || document.activeElement?.matches('[data-publish="cancel"]')
         this.request = undefined
         this.busy(false)
-        if (focus) restore?.focus({preventScroll:true})
+        if (focus) {
+          const note = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
+          const edge = this.dialog.querySelector('.sheet-head')!.getBoundingClientRect().bottom
+          if (note.textContent && restore && restore.getBoundingClientRect().top < edge) {
+            note.focus({preventScroll:true})
+          } else restore?.focus()
+        }
       }
     }
   }
