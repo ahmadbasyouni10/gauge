@@ -1,7 +1,9 @@
 import { api } from './bridge.js'
 import { beginDaily, changeDaily, markAttempt } from './daily.js'
-import { olderWeek, type Index } from './explore-data.js'
-import { indexDates, indexSheet } from './explore-detail.js'
+import { olderWeek, type Entry, type Index } from './explore-data.js'
+import { indexAdditions, indexDates, indexSheet } from './explore-detail.js'
+import { fileKey } from './matching.js'
+import { number } from './format.js'
 
 interface Request {
   automatic: boolean
@@ -10,6 +12,16 @@ interface Request {
 }
 
 const checking = 'Checking the published index on GitHub…'
+
+export function additions(previous: Index, next: Index) {
+  const reviewed = (row: Entry) => row.publisherCheckedAt==null
+  const key = (row: Entry) => {
+    const {identity,quant} = fileKey(row.setup.model)
+    return quant+':'+identity
+  }
+  const prior = new Set(previous.rows.filter(reviewed).map(key))
+  return next.rows.filter(r=>reviewed(r) && !prior.has(key(r))).map(r=>r.setup.model)
+}
 
 function receipt(next: Index, cancelled: boolean) {
   const result = cancelled ? 'The index was saved before the stop reached it.' :
@@ -25,12 +37,13 @@ function receipt(next: Index, cancelled: boolean) {
 export class IndexCheck {
   private current?: Request
   private ready?: Index
+  private added: ReturnType<typeof additions> = []
   private note = ''
   private label = ''
   private failed = false
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, signal: AbortSignal,
-    private apply: (data: Index)=>void) {
+    private apply: (data: Index, focus: string)=>void) {
     sheet.addEventListener('input', e=>{
       const field = e.target
       if (!(field instanceof HTMLInputElement) || field.dataset.daily!=='index') return
@@ -75,6 +88,7 @@ export class IndexCheck {
       const next = await api.browse(data.choices,id)
       if (!active()) return
       if (next.choices.level!==data.choices.level) throw 'The index returned a different test. Try again.'
+      this.added = additions(this.ready ?? data,next)
       this.finish(receipt(next,req.cancelled),next)
     } catch (error) {
       if (active()) this.finish(`${error} You can still browse your local copy.`)
@@ -91,7 +105,8 @@ export class IndexCheck {
     this.failed = !next && !stopped
     this.note = note
     if (next) this.ready = next
-    this.status(next ? 'GitHub checked' : stopped ? 'Check cancelled' : 'GitHub check failed')
+    const saved = this.added.length ? number(this.added.length)+' added to index' : 'GitHub checked'
+    this.status(next ? saved : stopped ? 'Check cancelled' : 'GitHub check failed')
     if (!this.inSheet()) return
     if (next) {
       this.sheet.querySelector<HTMLElement>('[data-index-dates]')!.innerHTML = indexDates(next)
@@ -99,19 +114,31 @@ export class IndexCheck {
       revision.hidden = !next.cache.revision
       revision.querySelector('.hash')!.textContent = next.cache.revision ?? ''
     }
-    this.progress(false)
+    this.progress(false,!!next)
   }
 
   open(data: Index) {
     indexSheet(this.ready ?? data)
-    this.progress(!!this.current)
+    this.progress(!!this.current,true)
   }
 
   dismiss() {
     if (!this.sheet.querySelector('.refresh-note')) return
     this.release()
+    this.accept()
+  }
+
+  accept(focus = '[data-index="about"]') {
     const next = this.take()
-    if (next) this.apply(next)
+    if (next) this.apply(next,focus)
+    return next
+  }
+
+  reset() {
+    this.release()
+    this.take()
+    this.added = []
+    this.note = ''
   }
 
   take() {
@@ -131,16 +158,22 @@ export class IndexCheck {
     if (status) status.textContent = this.label
   }
 
-  private progress(busy: boolean) {
+  private progress(busy: boolean, update = false) {
     const button = this.sheet.querySelector<HTMLButtonElement>('[data-index="update"]')!
     const cancel = this.sheet.querySelector<HTMLButtonElement>('[data-index="cancel"]')!
     const focus = document.activeElement
     this.feedback(this.note)
+    const choices = this.sheet.querySelector<HTMLElement>('[data-index-additions]')!
+    if (update) choices.innerHTML = indexAdditions(this.added)
+    choices.inert = busy
+    const note = this.sheet.querySelector<HTMLElement>('.refresh-note')!
+    if (!busy && this.added.length) note.setAttribute('aria-describedby','added-label')
+    else note.removeAttribute('aria-describedby')
     cancel.hidden = !busy
     cancel.disabled = !!this.current?.cancelled
     button.disabled = busy
     if (busy && focus===button) cancel.focus()
-    if (!busy && focus===cancel) this.sheet.querySelector<HTMLElement>('.refresh-note')?.focus({preventScroll:true})
+    if (!busy && focus===cancel) note.focus({preventScroll:true})
   }
 
   private feedback(text:string) {

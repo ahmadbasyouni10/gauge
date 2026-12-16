@@ -27,7 +27,8 @@ export class Explorer {
   private readingStudy = false
   private readonly allFiles: boolean
   private publisher: Publisher
-  private returnToFiles?: ()=>void
+  private restoreFocus?: string
+  private back?: {origin:'files'|'index', open:()=>void}
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
@@ -36,9 +37,10 @@ export class Explorer {
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
     const signal = this.lifetime.signal
-    this.index = new IndexCheck(root,sheet,signal,data=>{
+    this.index = new IndexCheck(root,sheet,signal,(data,focus)=>{
       this.data = data
-      this.render('[data-index="about"]')
+      if (sheet.open) this.restoreFocus = focus
+      this.render(focus)
     })
     this.publisher = new Publisher(sheet,signal,(selected,expected)=>{
       const data = this.data
@@ -46,7 +48,10 @@ export class Explorer {
       const row = data.rows.find(row=>row.setup.model.id===selected)
       const level = row ? reviewLevel(data,row) : data.choices.level
       this.choose({...data.choices,selected,level,layers:null},expected)
-    },()=>this.index.release())
+    },unbound=>{
+      this.index.release()
+      if (unbound) return this.index.accept('[data-index="find"]') ?? this.data
+    })
     document.addEventListener('click',e => this.click(e),{signal})
     document.addEventListener('visibilitychange',this.checkDay,{signal})
     window.addEventListener('pageshow',this.checkDay,{signal})
@@ -55,13 +60,18 @@ export class Explorer {
     root.addEventListener('change',e => this.change(e),{signal})
     sheet.addEventListener('close', () => {
       if (!sheet.open) {
-        this.returnToFiles = undefined
+        const restore = this.restoreFocus
+        this.restoreFocus = undefined
+        this.back = undefined
         if (this.afterSheet) {
           const focus = sheet.querySelector('.refresh-note') ? '[data-index="about"]' : undefined
           void this.load(this.afterSheet,focus)
           return
         }
         this.index.dismiss()
+        if (restore && document.activeElement===document.body) {
+          this.root.querySelector<HTMLElement>(restore)?.focus({preventScroll:true})
+        }
         this.checkDay()
       }
     },{signal})
@@ -91,8 +101,7 @@ export class Explorer {
 
   private async load(choices: Choices, focus?: string) {
     this.afterSheet = undefined
-    this.index.release()
-    this.index.take()
+    this.index.reset()
     const ticket = ++this.serial
     const first = !this.data
     this.pending = choices
@@ -190,19 +199,35 @@ export class Explorer {
     if (!data) return
     const f = this.filters
     switch (index) {
-      case 'find': case 'find-terms':
-        this.publisher.find(data,index==='find-terms' ? f.search : '',f.view==='new' ? 'recent' : 'trending')
+      case 'find': case 'find-terms': {
+        const current = this.index.accept(`[data-index="${index}"]`) ?? data
+        this.publisher.find(current,index==='find-terms' ? f.search : '',f.view==='new' ? 'recent' : 'trending')
         return
+      }
       case 'listing': {
-        const back = this.returnToFiles
-        this.returnToFiles = undefined
-        back?.()
+        const back = this.back
+        this.back = undefined
+        back?.open()
+        return
+      }
+      case 'addition': {
+        const current = this.index.accept() ?? data
+        const row = current.rows.find(r=>!r.publisherCheckedAt && r.setup.model.id===id)
+        if (!id || !row) return
+        this.back = {origin:'index',open:()=>{
+          this.index.open(current)
+          const trigger = this.sheet.querySelector<HTMLElement>(`[data-index="addition"][data-id="${CSS.escape(id)}"]`)
+          const group = trigger?.closest('details')
+          if (group) group.open = true
+          trigger?.focus()
+        }}
+        fileSheet(current,row,'index')
         return
       }
       case 'sizes': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row) this.publisher.files(data,row.setup.model.repo,()=>{
-          fileSheet(data,row,!!this.returnToFiles)
+          fileSheet(data,row,this.back?.origin)
           this.sheet.querySelector<HTMLElement>('[data-index="sizes"]')?.focus()
         },row.setup.model.revision)
         return
@@ -247,9 +272,9 @@ export class Explorer {
       case 'model': case 'from-publisher': case 'choose': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row && index!=='choose') {
-          if (index==='from-publisher') this.returnToFiles = this.publisher.keepListing(button.dataset.row)
-          if (this.root.contains(button)) this.returnToFiles = undefined
-          fileSheet(data,row,!!this.returnToFiles)
+          const open = index==='from-publisher' && this.publisher.keepListing(button.dataset.row)
+          this.back = open ? {origin:'files',open} : undefined
+          fileSheet(data,row,this.back?.origin)
         }
         if (row && index==='choose' && !data.machine.busy) {
           const {blocked} = row.setup

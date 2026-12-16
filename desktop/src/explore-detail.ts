@@ -3,7 +3,7 @@ import { checkList, grades, summary, totals } from './results.js'
 import { changes, estimate, isChat, memoryObservation, question, sampleWarning, testName, tests } from './prediction.js'
 import { fileIdentifiers, rows, sheet } from './panels.js'
 import { answerComparison, answerFor, appStatus, day, memoryBudget, olderWeek, pairs, publisherTime, purpose, recheckSpeed, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
-import type { Run } from './types.js'
+import type { Run, Variant } from './types.js'
 import { icon } from './icons.js'
 import { dailyControl } from './daily.js'
 
@@ -146,7 +146,7 @@ function fitFinding({machine}: Index, {setup:s}: Entry, {pools,host}: Budget) {
 
   // Windows can release cached file pages. A high loading estimate
   // warrants a warning even when the model fits while running.
-  const loading = `Loading may use ${memorySize(s.loadingRam)} of RAM`
+  const loading = `Loading may temporarily use ${memorySize(s.loadingRam)} of system memory`
   if (s.loadingRam<=host.room) return `It should fit. ${loading}, within the space left after the reserve for other apps.`
   if (machine.ramAvailable!=null && s.loadingRam<=machine.ramAvailable)
     return `It should fit while running. After reserving space for other apps, ${memorySize(host.room)} is available. ${loading} and dip into that reserve. Windows can release cached file pages.`
@@ -177,7 +177,7 @@ function fit(data: Index, row: Entry, budget: Budget) {
       Memory checked <time class="file-measure">${time(machine.at)}</time></p>`
 }
 
-export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
+export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
   const s = row.setup
   const m = s.model
   const family = data.families.families.find(f => f.source === m.source)!
@@ -221,7 +221,7 @@ export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
   const heading = !chat && s.last?.checkLevel && !isChat(s.last.checkLevel) ? tests[s.last.checkLevel].title :
     depth ? depth+' chat' : 'Chat'
   const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
-  const back = fromPublisher ? `<button class="link study-back" data-index="listing">${icon('next')} Back to files</button>
+  const back = origin ? `<button class="link study-back" data-index="listing">${icon('next')} Back to ${origin}</button>
     <p class="publisher-title">GGUF from ${esc(m.repo)}</p>` : ''
   sheet(m.title, `${back}${writing}${result}${check ? recheck+lead : lead+recheck}
     ${warnFirst ? memory : ''}
@@ -240,9 +240,10 @@ export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
     <p>${esc(family.tools)}</p><p>${esc(family.caveat)}</p>
     <p>Gauge tests text with llama.cpp. Its tool check requests a lookup without executing it.</p>
     <h3>Who made this?</h3>
-    ${rows([['Original',m.source],['GGUF files',m.repo],
+    ${rows([['Original',m.source],...(family.released ? [['Released',day(family.released)] as [string,string]] : []),
+      ['GGUF files',m.repo],['GGUF repository updated',publisherTime(m.updated)],
       row.publisherCheckedAt ? ['Publisher checked',publisherTime(row.publisherCheckedAt)] : ['File index',day(data.catalogDate)],
-      ['License',family.license], ...(family.released ? [['Released',day(family.released)] as [string,string]] : [])])}
+      ['License',family.license]])}
     <p>${esc(family.terms)}</p>
     <details><summary>File names and SHA-256</summary>${fileIdentifiers(m.files)}</details>
     <h3>Publisher and evidence</h3>
@@ -281,6 +282,16 @@ export function indexDates(data: Index) {
     cache.checkedAt?['Last successful check',publisherTime(cache.checkedAt)]:['Index source','Bundled copy']])
 }
 
+export function indexAdditions(models: Variant[]) {
+  if (!models.length) return ''
+  const label = 'Last update added '+(models.length===1 ? '1 file' : number(models.length)+' files')
+  const choices = `<div class="options">${models.map(m=>
+    `<button data-index="addition" data-id="${esc(m.id)}"><span>${esc(m.title)} · ${esc(m.quant)}</span>${icon('next')}</button>`
+  ).join('')}</div>`
+  return models.length>3 ? `<details><summary id="added-label">${label}</summary>${choices}</details>` :
+    `<h3 id="added-label">${label}</h3>${choices}`
+}
+
 export function indexSheet(data: Index) {
   const {cache} = data
   sheet('About this index',`<p>Gauge checks GitHub for the reviewed list of models and tools, activity counts and test reports. Your saved copy works offline.</p>
@@ -291,6 +302,7 @@ export function indexSheet(data: Index) {
     <p>Up to 4 MiB per check. No model download. Gauge sends no test results or machine details.</p>
     ${dailyControl('index')}
     <p role="status" tabindex="-1" class="refresh-note"></p>
+    <div data-index-additions></div>
     <div data-index-dates>${indexDates(data)}</div>
     <details data-index-revision ${cache.revision?'':'hidden'}><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision ?? '')}</p></details>
     <h3>Check a publisher directly</h3>

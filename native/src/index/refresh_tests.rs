@@ -419,6 +419,56 @@ fn partial_corrupt_relabelled_older_or_interrupted_updates_leave_the_prior_copy_
 }
 
 #[test]
+fn a_saved_listing_gains_and_loses_a_review_without_a_new_hub_request() -> Result<()> {
+    use crate::index::publisher::{Query, lookup};
+    let (dir, db) = profile();
+    let mut models = db.catalog()?;
+    let mut entry = models.get("q25-05")?.clone();
+    entry.id = "new-review".into();
+    entry.repo = "example/Conversion-GGUF".into();
+    entry.files[0].name = "Conversion-Q4_K_M.gguf".into();
+    entry.files[0].source = entry.files[0].name.clone();
+    entry.files[0].sha256 = "a".repeat(64);
+    let query = Query::Files {
+        repo: entry.repo.clone(),
+    };
+    let list = json!({
+        "repo":entry.repo, "source":entry.source, "architecture":entry.architecture,
+        "revision":entry.revision, "license":entry.license, "updated":entry.updated,
+        "files":[{"quant":entry.quant,"files":entry.files}]
+    });
+    let seen = json!({"checkedAt":1797405348169_i64,"data":{"kind":"files","value":list}});
+    let saved = json!({"records":[seen],"hub_after":0,"github_after":0}).to_string();
+    db.write_index("publishers-v1", &saved, || Ok(()))?;
+    let check = |choice: Value| -> Result<()> {
+        let reply = serde_json::to_value(lookup(dir.path(), &query, None)?.unwrap())?;
+        assert_eq!(reply["checkedAt"], seen["checkedAt"]);
+        assert_eq!(reply["choices"], json!([choice]));
+        assert_eq!(db.read_index("publishers-v1")?.as_ref(), Some(&saved));
+        Ok(())
+    };
+    let stop = AtomicBool::default();
+    let publish = |version, catalog: &Catalog| {
+        update(&db, &stop, |url, _| {
+            if url == MAIN {
+                return Ok(head(version));
+            }
+            if url.ends_with("models.json") {
+                return Ok(serde_json::to_string(catalog)?);
+            }
+            file(url)
+        })
+    };
+    check(json!({"kind":"listed"}))?;
+    models.models.push(entry);
+    publish(1, &models)?;
+    check(json!({"kind":"indexed","id":"new-review"}))?;
+    models.models.pop();
+    publish(2, &models)?;
+    check(json!({"kind":"listed"}))
+}
+
+#[test]
 fn a_valid_new_file_is_selectable_offline_and_an_invalid_snapshot_reverts_to_embedded_data() {
     let (dir, db) = profile();
     let original = db.catalog().unwrap();
