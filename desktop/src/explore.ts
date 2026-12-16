@@ -22,6 +22,7 @@ export class Explorer {
   private lifetime = new AbortController()
   private day = 0
   private midnight?: number
+  private searchTimer?: number
   private serial = 0
   private readonly index: IndexCheck
   private readingStudy = false
@@ -92,6 +93,7 @@ export class Explorer {
   dispose() {
     ++this.serial
     clearTimeout(this.midnight)
+    clearTimeout(this.searchTimer)
     this.lifetime.abort()
     this.index.release()
   }
@@ -102,6 +104,7 @@ export class Explorer {
     const ticket = ++this.serial
     const first = !this.data
     this.pending = choices
+    const top = focus ? window.scrollY : undefined
     this.root.innerHTML = '<p class="waiting" role="status">Checking which files fit…</p>'
     try {
       const data = await api.browse(choices)
@@ -118,13 +121,13 @@ export class Explorer {
           (!isChat(choices.level) && (skipped(r,choices.level) || trialFor(r,choices.level)?.verdict)))
         if (relevant) this.filters.view = 'personal'
       }
-      this.render(focus)
+      this.render(focus,top)
       if (first) this.index.daily(data)
     } catch (error) {
       if (ticket!==this.serial) return
       this.root.innerHTML = `<section class="focus"><h1 class="stage">Couldn’t read the index</h1>
         <p class="reason">${esc(error)}</p><button class="secondary" data-index="retry">Try again</button></section>`
-      if (!this.sheet.open && !document.activeElement?.closest('header')) {
+      if (!this.sheet.open && !document.activeElement?.closest('header,.skip')) {
         this.root.querySelector<HTMLElement>('[data-index="retry"]')?.focus()
       }
     }
@@ -143,7 +146,7 @@ export class Explorer {
     this.scheduleMidnight()
   }
 
-  private render(focus?: string) {
+  private render(focus?: string, top?: number) {
     this.data = this.index.take() ?? this.data
     if (!this.data) return
     if (this.filters.job==='code' && !this.data.coding) this.filters.job = 'chat'
@@ -151,9 +154,14 @@ export class Explorer {
     this.root.innerHTML = catalogView(this.data,this.filters,this.history,this.readingStudy)
     this.index.paint()
     this.scheduleMidnight()
-    if (this.sheet.open || document.activeElement?.closest('header')) return
-    if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true})
-    else this.root.focus({preventScroll:true})
+    if (this.sheet.open || document.activeElement?.closest('header,.skip')) return
+    if (!focus) return this.root.focus({preventScroll:true})
+    // The short loading message can collapse a scrolled list. Keep a visible
+    // control in place and bring it back into view if the layout changed.
+    if (top !== undefined) window.scrollTo(0,top)
+    const target = this.root.querySelector<HTMLElement>(focus)
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'nearest'})
   }
 
   private change(event: Event) {
@@ -180,6 +188,16 @@ export class Explorer {
   private search(event: Event) {
     if (!this.data || !(event.target instanceof HTMLInputElement) || event.target.type!=='search') return
     this.filters.search = event.target.value
+    // Announce just the final count, never each row or the typed query.
+    clearTimeout(this.searchTimer)
+    const field = event.target
+    const status = this.root.querySelector<HTMLElement>('[data-search-status]')!
+    this.searchTimer = window.setTimeout(()=>{
+      if (document.activeElement !== field) return status.replaceChildren()
+      const count = this.root.querySelectorAll('.catalog-results .catalog-row').length
+      const text = count ? `${count} ${count===1?'match':'matches'} in this list.` : 'No matches in this list.'
+      if (status.textContent !== text) status.textContent = text
+    },250)
     if (this.day!==Math.floor(Date.now()/days)) {
       this.checkDay()
       if (this.filters.view==='hot' || this.filters.view==='new') return

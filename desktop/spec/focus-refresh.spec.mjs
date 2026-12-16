@@ -102,3 +102,75 @@ test('forced colors distinguish the selected setting from keyboard focus',async 
   await check('[data-mode=live]','[data-mode=preview]')
   await capture('inspect-forced-colors-fixture')
 })
+
+test('Explore keeps the conversation length visible through a delayed refresh',async t=>{
+  const {page,action,close} = await open(browser,{index:indexFixture()})
+  t.after(close)
+  await action('explore').press('Enter')
+  const length = page.getByRole('combobox',{name:'Conversation length'})
+  for (const [width,height] of [[320,410],[1220,720]]) {
+    await page.setViewportSize({width,height})
+    await length.focus()
+    if (width===1220) await page.evaluate(()=>scrollTo(0,120))
+    const top = await page.evaluate(()=>scrollY)
+    const pending = await holdNextReply(page,'browse')
+    await page.keyboard.press('ArrowDown')
+    await pending.wait()
+    await page.getByText('Checking which files fit…').waitFor()
+    await pending.release()
+    await length.waitFor()
+    assert(await focused(page,'[data-filter=context]'))
+    const box = await length.boundingBox()
+    assert(box.y>=0 && box.y+box.height<=height)
+    assert.equal(await page.evaluate(()=>scrollY),top)
+  }
+})
+
+test('an Explore reply leaves the skip link or header in control',async t=>{
+  const {page,action,close} = await open(browser,{index:indexFixture()})
+  t.after(close)
+  await action('explore').press('Enter')
+  const length = page.getByRole('combobox',{name:'Conversation length'})
+  for (const target of ['.skip','header [data-action=home]']) {
+    const pending = await holdNextReply(page,'browse')
+    await length.press('ArrowDown')
+    await pending.wait()
+    for (let i=0;i<4 && !await focused(page,target);i++) await page.keyboard.press('Tab')
+    assert(await focused(page,target))
+    await pending.release()
+    await length.waitFor()
+    assert(await focused(page,target))
+  }
+})
+
+test('local search announces the settled count once without leaving the field',async t=>{
+  const {page,action,close} = await open(browser,{...laptop(),manualClock:true})
+  t.after(close)
+  await action('explore').press('Enter')
+  const search = page.getByRole('searchbox',{name:'Search models'})
+  await search.focus()
+  await page.evaluate(()=>{
+    window.counts = []
+    const head = document.querySelector('.catalog-head')
+    new MutationObserver(()=>{
+      const text = head.querySelector('[role=status]')?.textContent
+      if (text) window.counts.push(text)
+    }).observe(head,{childList:true,subtree:true})
+  })
+  await page.keyboard.type('Qwen3.5')
+  await page.clock.runFor(500)
+  await page.keyboard.type('z')
+  await page.clock.runFor(500)
+  await page.keyboard.type('zz')
+  await page.clock.runFor(4200)
+  assert.deepEqual(await page.evaluate(()=>window.counts),['1 match in this list.','No matches in this list.'])
+  assert(await focused(page,'input[type=search]'))
+  await search.press('Escape')
+  await page.clock.runFor(500)
+  assert.equal(await page.locator('.catalog-head [role=status]').textContent(),'2 matches in this list.')
+  await page.keyboard.type('zzz')
+  await page.keyboard.press('Tab')
+  await page.clock.runFor(500)
+  assert.equal(await page.locator('.catalog-head [role=status]').textContent(),'')
+  assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>['browse','start'].includes(c.name)).map(c=>c.name)),['browse'])
+})

@@ -310,6 +310,7 @@ export function advanceDay(root: HTMLElement, data: Index, f: Filters) {
   if (list.isEqualNode(next)) return
   const focus = list.querySelector<HTMLElement>(':focus')
   list.replaceWith(next)
+  root.querySelector('[data-search-status]')?.replaceChildren()
   if (focus) {
     const match = [...next.querySelectorAll<HTMLElement>('[data-index]')].find(el=>
       el.dataset.index===focus.dataset.index && el.dataset.id===focus.dataset.id)
@@ -358,6 +359,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   return `${filters}
         ${models ? findModels('link find-model') : ''}
         <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?'Search index':'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
+        <span class="sr" role="status" data-search-status></span>
       </div>
       <div class="catalog-controls">
         <div class="catalog-tabs" role="group" aria-label="Show">
