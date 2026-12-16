@@ -38,6 +38,9 @@ pub struct HubFiles {
 pub struct HubFile {
     pub quant: String,
     pub files: Vec<Part>,
+    // An excluded alias used the same precision as this otherwise valid set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) ambiguous_quant: bool,
 }
 
 // Read only fields with a defined use. In particular, gguf.totalFileSize may
@@ -357,6 +360,25 @@ fn ambiguous(files: &[HubFile]) -> HashSet<usize> {
 }
 
 impl HubFiles {
+    // Older observations have no split counts or hidden alias information.
+    // Allow a refresh to add that evidence, never to erase it at the same pin.
+    pub(super) fn preserves_files(&self, prior: &Self) -> bool {
+        (prior.unmatched_splits.is_none()
+            || (self.unmatched_splits == prior.unmatched_splits
+                && self.unmatched_quants == prior.unmatched_quants))
+            && self.files.len() == prior.files.len()
+            && self.files.iter().zip(&prior.files).all(|(new, old)| {
+                new.quant == old.quant
+                    && (!old.ambiguous_quant || new.ambiguous_quant)
+                    && same_tail(&new.files, &old.files)
+                    && new
+                        .files
+                        .iter()
+                        .zip(&old.files)
+                        .all(|(a, b)| a.source == b.source && a.name == b.name)
+            })
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
             valid_repo(&self.repo) && digest(&self.revision, 40) && self.updated.len() <= 35,
@@ -546,6 +568,7 @@ pub(super) fn observe(
             let group = HubFile {
                 quant,
                 files: parts,
+                ambiguous_quant: false,
             };
             if group.checked_key().is_some() {
                 files.push(group);
@@ -559,25 +582,32 @@ pub(super) fn observe(
     let unmatched_splits = (!unmatched_quants.is_empty()).then_some(unmatched_quants.len() as u16);
     unmatched_quants.dedup();
     let duplicates = ambiguous(&files);
-    let aliased =
-        matches!(&matched[..], [m] if m.revision == data.sha && identical_alias(m, &files));
-    let files: Vec<_> = files
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, group)| (!duplicates.contains(&index)).then_some(group))
-        .collect();
-    let matched = matched
-        .into_iter()
-        .filter(|model| {
-            !files.iter().any(|f| {
-                f.files
+    // Count only reviewed paths that need a separate proof. Reviewing an
+    // ordinary file later must not invalidate a different file's alias.
+    matched.retain(|model| {
+        !files.iter().enumerate().any(|(i, f)| {
+            !duplicates.contains(&i)
+                && f.files
                     .iter()
                     .map(|p| &p.sha256)
                     .eq(model.files.iter().map(|p| &p.sha256))
-            })
         })
-        .map(confirmation)
+    });
+    let aliased =
+        matches!(&matched[..], [m] if m.revision == data.sha && identical_alias(m, &files));
+    let hidden = duplicates
+        .iter()
+        .map(|&i| files[i].quant.clone())
+        .collect::<HashSet<_>>();
+    let files: Vec<_> = files
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, mut group)| {
+            group.ambiguous_quant = hidden.contains(&group.quant);
+            (!duplicates.contains(&index)).then_some(group)
+        })
         .collect();
+    let matched = matched.into_iter().map(confirmation).collect();
 
     let result = HubFiles {
         repo: data.id,

@@ -224,13 +224,9 @@ impl Record {
             return false;
         }
         let until = when + Duration::minutes(10) + Duration::SECOND;
+        let no_file_flags = !self.pinned && !self.aliased && self.confirmed.is_empty();
         match &self.data {
-            Data::Projects(s) => {
-                !self.pinned
-                    && self.confirmed.is_empty()
-                    && s.len() <= 48
-                    && s.iter().all(|p| p.valid(until))
-            }
+            Data::Projects(s) => no_file_flags && s.len() <= 48 && s.iter().all(|p| p.valid(until)),
             Data::Files(list) => {
                 list.validate().is_ok()
                     && date(&list.updated).is_ok_and(|d| d <= until)
@@ -240,7 +236,7 @@ impl Record {
                         id.len() < 128 * 65 && id.split('.').all(|h| crate::catalog::digest(h, 64))
                     })
             }
-            Data::Release(r) => r.valid(until),
+            Data::Release(r) => no_file_flags && r.valid(until),
         }
     }
 
@@ -280,12 +276,14 @@ impl Record {
                     catalog
                         .models
                         .iter()
-                        .any(|m| m.repo == prior.repo && hub::confirmation(m) == *proof)
+                        .find(|m| m.repo == prior.repo && hub::confirmation(m) == *proof)
+                        .is_none_or(|m| {
+                            self.confirmed.contains(proof)
+                                && (!old.aliased || self.aliased || m.revision != prior.revision)
+                        })
                 };
                 ensure!(
-                    serde_json::to_value(&new.files)? == serde_json::to_value(&prior.files)?
-                        && old.confirmed.iter().all(|v| !retained(v)
-                            || (self.confirmed.contains(v) && (!old.aliased || self.aliased))),
+                    new.preserves_files(prior) && old.confirmed.iter().all(retained),
                     "The file list changed at the same revision. Check the publisher’s page."
                 );
                 for (old, current) in [
@@ -338,6 +336,7 @@ impl Report {
                         v.files.push(hub::HubFile {
                             quant: m.quant.clone(),
                             files: m.files.clone(),
+                            ambiguous_quant: false,
                         });
                         choices.push(choices::Choice::Indexed { id: m.id.clone() });
                     }

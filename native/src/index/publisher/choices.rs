@@ -55,6 +55,7 @@ pub(super) fn with_anchor(record: &Record, catalog: &Catalog) -> Option<HubFiles
     list.files.push(HubFile {
         quant: model.quant.clone(),
         files: model.files.clone(),
+        ambiguous_quant: false,
     });
     list.validate().ok()?;
     Some(list)
@@ -149,7 +150,7 @@ pub(super) fn candidates<'a>(
         .map(|p| &p.sha256)
         .collect::<HashSet<_>>();
     list.files.iter().map(move |f| {
-        if counts[&f.quant] != 1 {
+        if f.ambiguous_quant || counts[&f.quant] != 1 {
             return None;
         }
         let m = additional(list, f, anchor?)?;

@@ -121,9 +121,21 @@ impl Cache {
             Data::Projects(_) => 1,
         };
         let mut count = 0;
-        self.records.retain(|saved| {
+        self.records.retain_mut(|saved| {
             if std::mem::discriminant(&saved.data) != std::mem::discriminant(&item.data) {
                 return true;
+            }
+            // check_update established equal, ordered files. An older reader
+            // may have missed the duplicate label on the other view of this
+            // commit. Withdraw that offer without refreshing its check time.
+            if item.pinned != saved.pinned
+                && let (Data::Files(old), Data::Files(new)) = (&mut saved.data, &item.data)
+                && old.repo == new.repo
+                && old.revision == new.revision
+            {
+                for (prior, file) in old.files.iter_mut().zip(&new.files) {
+                    prior.ambiguous_quant |= file.ambiguous_quant;
+                }
             }
             count += 1;
             count < max

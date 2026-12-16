@@ -557,6 +557,25 @@ fn release() -> Value {
 }
 
 #[test]
+fn alias_proofs_are_for_files_only() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let release_query = Query::Release {
+        tool: "opencode".into(),
+        repo: None,
+    };
+    for mut record in [
+        trial(&Query::Trending, &db, json!([hit()]))?.record,
+        trial(&release_query, &db, release())?.record,
+    ] {
+        assert!(record.valid());
+        record.aliased = true;
+        assert!(!record.valid());
+    }
+    Ok(())
+}
+
+#[test]
 fn release_belongs_to_the_listed_project_and_authorizes_no_assets() -> Result<()> {
     let root = tempfile::tempdir()?;
     let db = History::open(root.path())?;

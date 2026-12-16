@@ -267,3 +267,162 @@ fn older_confirmations_require_a_fresh_alias_check() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn reviewing_another_file_does_not_change_the_observed_alias() -> Result<()> {
+    let (query, body) = aliased()?;
+    let mut catalog = Catalog::bundled()?;
+    let repo = body["id"].as_str().unwrap();
+    let now = date("2026-12-16T01:00:00Z")?;
+    let read = |catalog: &Catalog| query.parse(repo, &body.to_string(), now, catalog);
+    let old = read(&catalog)?;
+    assert!(old.aliased);
+    let Data::Files(files) = &old.data else {
+        unreachable!()
+    };
+    let mut next = catalog.get("q25-05")?.clone();
+    next.files = files.files[0].files.clone();
+    next.quant = files.files[0].quant.clone();
+    next.id = "q25-05-q4ks".into();
+    catalog.models.push(next);
+    catalog.validate()?;
+    let fresh = read(&catalog)?;
+    fresh.follows(&old, &catalog)?;
+    assert!(fresh.aliased);
+    let report = Report::build(fresh, &catalog);
+    assert_eq!(report.choices.len(), 2);
+    assert!(
+        report
+            .choices
+            .iter()
+            .all(|c| matches!(c, choices::Choice::Indexed { .. }))
+    );
+
+    // A different reviewed commit can confirm the same bytes but can no
+    // longer supply a layout at the prior revision.
+    catalog.models.retain(|m| m.id != "q25-05-q4ks");
+    catalog
+        .models
+        .iter_mut()
+        .find(|m| m.id == "q25-05")
+        .unwrap()
+        .revision = "e".repeat(40);
+    let moved = read(&catalog)?;
+    moved.follows(&old, &catalog)?;
+    assert!(!moved.aliased);
+    assert!(matches!(
+        Report::build(moved, &catalog).choices[0],
+        choices::Choice::Listed
+    ));
+    Ok(())
+}
+
+#[test]
+fn excluded_alias_does_not_make_a_second_spelling_unique() -> Result<()> {
+    for id in ["q25-05", "q35-9"] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let catalog = db.catalog()?;
+        let model = catalog.get(id)?;
+        let name = model.files[0].source.replace("-Q4_K_M", "-Q4_K_S");
+        let (pin, mut body) = listing(id, &name)?;
+        let mut alias = body["siblings"][0].clone();
+        alias["rfilename"] = json!(name.replace("-Q4_K_S", ".q4_k_s"));
+        let parts = body["siblings"].as_array_mut().unwrap();
+        parts.push(alias);
+        if id == "q35-9" {
+            let p = &catalog.get("q35-9-q5_k_m")?.files[0];
+            parts.push(json!({
+                "rfilename":p.source, "size":p.bytes, "lfs":{"size":p.bytes, "sha256":p.sha256}
+            }));
+        }
+        let first = serde_json::to_value(trial(&pin, &db, body)?)?;
+        assert_eq!(first["choices"][0]["kind"], "listed");
+        assert_eq!(
+            first["data"]["value"]["files"][0]["files"][0]["source"],
+            name
+        );
+        assert_eq!(
+            serde_json::to_value(lookup(root.path(), &pin, None)?)?,
+            first
+        );
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newly_detected_collision_retires_both_legacy_offers() -> Result<()> {
+    let (pin, mut body) = aliased()?;
+    let head = Query::Files {
+        repo: body["id"].as_str().unwrap().into(),
+    };
+    let clean = body.clone();
+    body["siblings"][2]["rfilename"] = json!(OTHER.replace("-Q4_K_S", ".Q4_K_S"));
+    for (refresh, other) in [(&head, &pin), (&pin, &head)] {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let checked = trial(other, &db, body.clone())?.record.checked_at;
+        trial(refresh, &db, body.clone())?;
+        let mut prior: Value = serde_json::from_str(&db.read_index("publishers-v1")?.unwrap())?;
+        for record in prior["records"].as_array_mut().unwrap() {
+            let file = &mut record["data"]["value"]["files"][0];
+            assert_eq!(
+                file.as_object_mut().unwrap().remove("ambiguousQuant"),
+                Some(json!(true))
+            );
+        }
+        db.write_index("publishers-v1", &prior.to_string(), || Ok(()))?;
+        let later = date("2026-12-16T02:00:00Z")?;
+        check(
+            &db,
+            refresh,
+            &AtomicBool::default(),
+            || later,
+            |_| Ok(body.to_string()),
+        )?;
+        let cached = lookup(root.path(), other, None)?.unwrap();
+        assert_eq!(cached.record.checked_at, checked);
+        assert!(matches!(cached.choices[0], choices::Choice::Listed));
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        let changed = check(
+            &db,
+            other,
+            &AtomicBool::default(),
+            || later,
+            |_| Ok(clean.to_string()),
+        );
+        assert!(changed.is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_pin_can_gain_a_split_summary_but_cannot_lose_or_relabel_it() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (pin, mut body) = aliased()?;
+    let head = Query::Files {
+        repo: body["id"].as_str().unwrap().into(),
+    };
+    let without = body.clone();
+    trial(&pin, &db, without.clone())?;
+    body["siblings"].as_array_mut().unwrap().push(json!({
+        "rfilename":"Other-Q3_K_S-00001-of-00002.gguf", "size":250,
+        "lfs":{"size":250,"sha256":"f".repeat(64)}
+    }));
+    let saved = serde_json::to_value(trial(&pin, &db, body.clone())?)?;
+    assert_eq!(saved["data"]["value"]["unmatchedSplits"], 1);
+    body["siblings"][3]["rfilename"] = json!("Other-Q5_K_S-00001-of-00002.gguf");
+    for query in [&pin, &head] {
+        assert!(trial(query, &db, without.clone()).is_err());
+        assert!(trial(query, &db, body.clone()).is_err());
+    }
+    assert_eq!(
+        serde_json::to_value(lookup(root.path(), &pin, None)?)?,
+        saved
+    );
+    body["sha"] = json!("b".repeat(40));
+    trial(&head, &db, body)?;
+    Ok(())
+}
