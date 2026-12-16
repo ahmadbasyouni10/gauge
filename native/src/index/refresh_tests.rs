@@ -63,6 +63,22 @@ fn profile() -> (tempfile::TempDir, History) {
     (dir, db)
 }
 
+pub(in crate::index) fn publish_catalog(
+    db: &History,
+    version: u32,
+    catalog: &Catalog,
+) -> Result<Snapshot> {
+    update(db, &AtomicBool::default(), |url, _| {
+        if url == MAIN {
+            return Ok(head(version));
+        }
+        if url.ends_with("models.json") {
+            return Ok(serde_json::to_string(catalog)?);
+        }
+        file(url)
+    })
+}
+
 #[test]
 fn a_limited_optional_feed_stops_fetches_including_separate_release_checks() -> Result<()> {
     use gauge_acquire::PublisherLimited;
@@ -447,24 +463,12 @@ fn a_saved_listing_gains_and_loses_a_review_without_a_new_hub_request() -> Resul
         assert_eq!(db.read_index("publishers-v1")?.as_ref(), Some(&saved));
         Ok(())
     };
-    let stop = AtomicBool::default();
-    let publish = |version, catalog: &Catalog| {
-        update(&db, &stop, |url, _| {
-            if url == MAIN {
-                return Ok(head(version));
-            }
-            if url.ends_with("models.json") {
-                return Ok(serde_json::to_string(catalog)?);
-            }
-            file(url)
-        })
-    };
     check(json!({"kind":"listed"}))?;
     models.models.push(entry);
-    publish(1, &models)?;
+    publish_catalog(&db, 1, &models)?;
     check(json!({"kind":"indexed","id":"new-review"}))?;
     models.models.pop();
-    publish(2, &models)?;
+    publish_catalog(&db, 2, &models)?;
     check(json!({"kind":"listed"}))
 }
 

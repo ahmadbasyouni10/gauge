@@ -39,7 +39,7 @@ export async function refresh(data, {
   log('Counts ' + Object.keys(likes).length + ' like totals and ' + Object.keys(stars).length +
     ' star totals observed by ' + asOf)
   log('History ' + (activity?.days.length ?? 0) + ' UTC days, ' + bytes + ' bytes')
-  for (const id of candidates) log('Candidate ' + id)
+  for (const id of candidates) log('Candidate ' + id + ' at ' + report.candidateRevisions[id])
   for (const reason of issues) log('Check failed — ' + reason)
   try {
     const issue = await findIssue(own)

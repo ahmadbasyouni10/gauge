@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use time::Duration;
 
+mod review;
 mod tied;
 
 const REPO: &str = "fixture/Qwen2.5-1.5B-Instruct-GGUF";

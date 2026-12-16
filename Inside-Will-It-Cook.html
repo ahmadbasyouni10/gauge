@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5NTwMVuFBKk9hOxyAUSN6wjxaX03hcBcwq5srPDHQ90='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RKPBTcNtFHVy6rCQ5JR3DYxcNFop5AJQO/L5ejeH2Ys='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -2143,7 +2143,7 @@ const book = {
       "what": "An entry missing part of its SHA-256 could never be verified. Reject it while loading the catalog.",
       "snippet": {
         "file": "native/src/catalog.rs",
-        "line": 311,
+        "line": 317,
         "code": "        c.models.pop();\n        c.models[0].files[0].name = \"../model.gguf\".into();\n        assert!(Catalog::parse(&serde_json::to_string(&c).unwrap()).is_err());"
       },
       "edit": "Insert this independent case after pop. Clone the valid catalog so the existing unsafe-path test still exercises only its own condition.",
@@ -2403,6 +2403,14 @@ const book = {
               "line": 137,
               "code": "            Self::HubFiles(repo) => Ok((\n                hub,\n                format!(\"https://huggingface.co/api/models/{repo}?blobs=true\"),\n            )),\n            Self::HubRevision(repo, commit) => Ok((\n                hub,\n                format!(\"https://huggingface.co/api/models/{repo}/revision/{commit}?blobs=true\"),\n            )),\n            Self::HubBase(repo) => Ok((\n                Metadata::HubBase,\n                format!("
             }
+          },
+          {
+            "text": "The project checks new repositories even when nobody runs the desktop. A maintainer can inspect the exact revision from the issue. The review example checks one precision, its own file length and the original settings. Only a person can check what the license allows and decide whether the evidence merits a review.",
+            "snippet": {
+              "file": "native/src/index/publisher/estimate/review.rs",
+              "line": 26,
+              "code": "    let request = Listing::HubRevision(repo, revision);\n    request.validate()?;\n    ensure!(\n        crate::model::file_type(quant).is_some(),\n        \"Unsupported GGUF precision.\"\n    );\n    let query = Query::Revision {\n        repo: repo.into(),\n        revision: revision.into(),\n    };\n    let catalog = Catalog::bundled()?;\n    let record = query.parse(repo, &get(request)?, now, &catalog)?;\n    let Data::Files(list) = record.data else {"
+            }
           }
         ]
       },
@@ -2474,7 +2482,7 @@ const book = {
       "what": "Under the index date, Check for updates reads GitHub. A commit identifier pins the three core files and the optional Rigs file during the check.",
       "snippet": {
         "file": "native/src/index/refresh.rs",
-        "line": 168,
+        "line": 173,
         "code": "    let rev = head.object.sha;\n    ensure!(\n        head.reference == \"refs/heads/main\" && head.object.kind == \"commit\" && digest(&rev, 40),\n        \"Unexpected catalog revision.\"\n    );\n    let read = |name: &str, limit| fetch(&format!(\"{RAW}/{rev}/native/data/{name}.json\"), limit);\n    let reviewed = if old.cache.revision.as_deref() == Some(&rev) {\n        old.reviewed\n    } else {\n        let candidate = Reviewed {\n            catalog: serde_json::from_str(&read(\"models\", 2048 * KIB)?)\n                .context(\"Unrecognized model index.\")?,\n            families: serde_json::from_str(&read(\"families\", 512 * KIB)?)\n                .context(\"Unrecognized model sources.\")?,\n            directory: serde_json::from_str(&read(\"directory\", 512 * KIB)?)\n                .context(\"Unrecognized tools index.\")?,"
       },
       "note": "The index can describe support. It cannot replace the executable, start the worker or approve a download.",
@@ -2539,7 +2547,7 @@ const book = {
       "what": "The app checks the model files and their notes together. Popularity observations arrive separately. A missing activity update leaves the earlier data available.",
       "snippet": {
         "file": "native/src/index/refresh.rs",
-        "line": 210,
+        "line": 215,
         "code": "    let reports = crate::rigs::update(db, &reviewed.catalog, &rev, read)?;\n    let next = Stored {\n        bindings,\n        cache: Cache {\n            revision: Some(rev),\n            checked_at: Some((OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64),\n            activity_current: activity.is_some(),\n        },\n        reviewed,\n        activity: activity.or(previous),\n    };\n    let payload = serde_json::to_string(&next)?;\n    check()?;\n    if let Some(reports) = reports {\n        db.write_indexes(&[(CACHE, &payload), (crate::rigs::CACHE, &reports)], check)?;\n    } else {\n        db.write_index(CACHE, &payload, check)?;"
       },
       "note": "The update checks cancellation before saving. A later Cancel cannot undo a completed write.",
@@ -2600,7 +2608,7 @@ const book = {
             "text": "Opening a saved list needs no connection. A search query and its results are never saved. A repository you open and its validated file list can be saved.",
             "snippet": {
               "file": "native/src/index/publisher.rs",
-              "line": 581,
+              "line": 583,
               "code": "    if matches!(query, Query::Search { .. }) {\n        return Ok(Report::build(record, &reviewed.catalog));\n    }\n    if let Some(previous) = cache.saved(db, query, target)? {\n        record.follows(&previous, &reviewed.catalog)?;\n        if let (Data::Files(old), Data::Files(new)) = (&previous.data, &record.data)\n            && old.revision == new.revision\n        {\n            // The file list was rechecked. The original config was not."
             }
           },
@@ -2626,6 +2634,14 @@ const book = {
               "file": "native/src/index/hub.rs",
               "line": 483,
               "code": "    pub(super) fn preserves_groups(&self, prior: &Self) -> bool {\n        if prior.license_name.is_some() && self.license_name != prior.license_name {\n            return false;\n        }\n        let ambiguous = self.ambiguous_quants();\n        prior\n            .conflicts\n            .iter()\n            .all(|id| self.conflicts.binary_search(id).is_ok())\n            && prior.files.iter().all(|old| {\n                self.hides_group(old)\n                    || ((!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))\n                        && self.contains_group(old))\n            })\n    }\n\n    pub(super) fn hides_group(&self, old: &HubFile) -> bool {"
+            }
+          },
+          {
+            "text": "Suppose a review removes a file but the publisher still offers it next to a supported one. This profile remembers the fingerprint. The same bytes can’t come back as an extra precision. The original result stays readable. A new installation cannot remember reviews it never saw.",
+            "snippet": {
+              "file": "native/src/index/publisher.rs",
+              "line": 475,
+              "code": "            let withdrawn = retained::withdrawn(db)?;\n            let (_, bindings) = db.catalog_with_bindings()?;\n            for (choice, file) in report.choices.iter_mut().zip(&list.files) {\n                if let choices::Choice::Additional { id } = choice\n                    && (withdrawn.contains(id) || bindings.has_reviewed_part(&file.files))\n                {\n                    *choice = choices::Choice::Listed;\n                }\n            }\n        }"
             }
           },
           {
@@ -2657,15 +2673,15 @@ const book = {
             "text": "Try bartowski/Qwen2.5-1.5B-Instruct-GGUF. Estimate memory compares the parameter count in the GGUF listing with the original weights. A match lets Gauge read config.json at the original model’s exact commit. The one exception below also needs that configuration.",
             "snippet": {
               "file": "native/src/index/publisher/estimate.rs",
-              "line": 231,
-              "code": "    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;\n    ensure!(\n        original.id == *source\n            && original.model_id.as_ref().is_none_or(|id| id == source)\n            && digest(&original.sha, 40)\n            && !original.private\n            && !original.disabled\n            && !original.gated\n            && original.pipeline_tag == \"text-generation\",\n        UNSUPPORTED\n    );\n    let tied_embedding_parameters = original\n        .safetensors\n        .tied_embedding(&arch, size.parameters)?;\n    let config = request(Listing::HubConfig(source, &original.sha))?;\n    let bytes = shape::cache_bytes("
+              "line": 290,
+              "code": "    let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;\n    ensure!(\n        original.id == source\n            && original.model_id.as_deref().is_none_or(|id| id == source)\n            && digest(&original.sha, 40)\n            && !original.private\n            && !original.disabled\n            && !original.gated\n            && original.pipeline_tag == \"text-generation\",\n        UNSUPPORTED\n    );\n    let tied_embedding_parameters = original.safetensors.tied_embedding(arch, size.parameters)?;\n    let config = request(Listing::HubConfig(source, &original.sha))?;\n    let (layers, bytes) = shape::cache_layout("
             }
           },
           {
             "text": "Try unsloth/Qwen3-0.6B-GGUF. Its original model shares a table between reading and predicting tokens. The two published parameter counts differ by exactly 151,936 token slots × 1,024 values each. Gauge checks the full model and the size of that shared table. One extra parameter would rule out this estimate.",
             "snippet": {
               "file": "native/src/index/publisher/shape.rs",
-              "line": 128,
+              "line": 129,
               "code": "    if let Some(extra) = extra_parameters\n        && !(architecture == \"qwen3\"\n            && c.attention_bias == Some(false)\n            && c.tie_word_embeddings\n            && c.vocab_size.get() > 1\n            && u128::from(extra) == embeddings)\n    {\n        return None;\n    }"
             }
           },
@@ -2673,7 +2689,7 @@ const book = {
             "text": "Open How this was estimated. Original settings on Hugging Face points to the exact configuration Gauge used. Following a moving branch like main could explain a different number next week.",
             "snippet": {
               "file": "native/src/index/publisher.rs",
-              "line": 535,
+              "line": 537,
               "code": "    fn settings_link(&self) -> Option\u003cString> {\n        let Data::Files(files) = &self.data else {\n            return None;\n        };\n        let source = files.source.as_deref()?;\n        let revision = self.memory.as_ref()?.revision();\n        let url = format!(\"https://huggingface.co/{source}/blob/{revision}/config.json\");\n        super::source_link(&url).then_some(url)\n    }"
             }
           },
@@ -2681,7 +2697,7 @@ const book = {
             "text": "For a dense Qwen2 model, two 16-bit vectors per KV head need 4 bytes per position in that head. Multiply by 28 layers, 2 KV heads per layer and 128 values per head. That is 28,672 bytes per token. The published Qwen3 4B Instruct 2507 head width is 128 even though dividing hidden width by head count gives 80.",
             "snippet": {
               "file": "native/src/index/publisher/shape.rs",
-              "line": 107,
+              "line": 108,
               "code": "    let d = c.head_dim.map_or(h / heads, |w| u128::from(w.get()));\n    if !d.is_multiple_of(2) {\n        return None;\n    }\n    let q = heads * d;\n    let k = kv_heads * d;\n    let extra = match (architecture, c.architectures[0].as_str()) {\n        // Qwen2 biases Q, K and V. Qwen3 normalizes Q and K per head and\n        // can project to a wider space than the hidden state.\n        (\"qwen2\", \"Qwen2ForCausalLM\") if q == h && c.attention_bias.is_none() => q + 2 * k,\n        (\"qwen3\", \"Qwen3ForCausalLM\") if c.head_dim.is_some() => 2 * d,\n        (\"llama\", \"LlamaForCausalLM\") if q == h => 0,\n        _ => return None,\n    };\n"
             }
           },
@@ -2787,7 +2803,7 @@ const book = {
             "snippet": {
               "file": "native/src/index/publisher/retained.rs",
               "line": 108,
-              "code": "pub(crate) fn verified(db: &History, catalog: &Catalog) -> Result\u003cVec\u003c(i64, Variant)>> {\n    Ok(proofs(db, catalog)?.models)\n}\n\npub(super) fn proofs(db: &History, catalog: &Catalog) -> Result\u003cProofs> {\n    let records = read(db)?;\n    let mut proof = Proofs {\n        withdrawn: withdrawn_ids(&records),\n        models: Vec::new(),\n    };\n    for item in records.into_iter().filter_map(Saved::into_record) {\n        if let Data::Files(files) = item.data {"
+              "code": "pub(crate) fn verified(db: &History, catalog: &Catalog) -> Result\u003cVec\u003c(i64, Variant)>> {\n    let mut models = proofs(db, catalog)?.models;\n    if !models.is_empty() {\n        let (_, bindings) = db.catalog_with_bindings()?;\n        models.retain(|(_, m)| !bindings.has_reviewed_part(&m.files));\n    }\n    Ok(models)\n}\n\npub(super) fn proofs(db: &History, catalog: &Catalog) -> Result\u003cProofs> {\n    let records = read(db)?;\n    let mut proof = Proofs {"
             }
           }
         ]

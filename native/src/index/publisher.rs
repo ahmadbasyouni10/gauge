@@ -23,7 +23,7 @@ mod cache;
 mod choices;
 pub(super) use choices::include;
 mod estimate;
-pub use estimate::{MemoryRequest, estimate};
+pub use estimate::{MemoryRequest, estimate, review_candidate};
 mod projects;
 mod retained;
 mod shape;
@@ -464,17 +464,19 @@ pub struct Report {
 impl Report {
     fn available(db: &History, record: Record, catalog: &Catalog) -> Result<Self> {
         let mut report = Self::build(record, catalog);
-        if report
-            .choices
-            .iter()
-            .any(|c| matches!(c, choices::Choice::Additional { .. }))
+        if let Data::Files(list) = &report.record.data
+            && report
+                .choices
+                .iter()
+                .any(|c| matches!(c, choices::Choice::Additional { .. }))
         {
-            // A second repository can contain the same bytes. Its listing
-            // must not advertise an ID that selection has already withdrawn.
+            // Another publisher or a surviving sibling can still list
+            // retired bytes. Only a new review can offer those bytes again.
             let withdrawn = retained::withdrawn(db)?;
-            for choice in &mut report.choices {
+            let (_, bindings) = db.catalog_with_bindings()?;
+            for (choice, file) in report.choices.iter_mut().zip(&list.files) {
                 if let choices::Choice::Additional { id } = choice
-                    && withdrawn.contains(id)
+                    && (withdrawn.contains(id) || bindings.has_reviewed_part(&file.files))
                 {
                     *choice = choices::Choice::Listed;
                 }

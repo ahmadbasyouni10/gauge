@@ -1,9 +1,10 @@
 import { check } from './network.mjs'
-import { comparableRelease, count, popularity, repo, sha, tag } from './signals.mjs'
+import { comparableRelease, count, dailyCandidates, popularity, repo, sha, tag, treeURL } from './signals.mjs'
 
 export const activityLimit = 768 * 1024
 export const stateLimit = 256 * 1024
 const candidateHistory = 100
+const keyed = ids => new Map(ids?.map(id => [id.toLowerCase(), id]))
 export const wire = (data) => JSON.stringify(data) + '\n'
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const exact = (value, keys) => record(value) &&
@@ -66,13 +67,23 @@ function observation([key, value]) {
 }
 
 export function validateState(data) {
-  check(exact(data, ['schema', 'last', 'changes', 'seen', 'pending']) && data.schema === 1 &&
+  const fields = ['schema', 'last', 'changes', 'seen', 'pending']
+  check((exact(data, fields) || exact(data, [...fields, 'pendingRevisions'])) && data.schema === 1 &&
     record(data.last) && record(data.changes) &&
     Object.entries(data.last).every(observation) && Object.entries(data.changes).every(observation) &&
     Object.keys(data.changes).every(key => Object.hasOwn(data.last, key)) &&
     Array.isArray(data.seen) && data.seen.length <= candidateHistory && data.seen.every(repo) &&
     Array.isArray(data.pending) && data.pending.length <= candidateHistory && data.pending.every(repo) &&
     Buffer.byteLength(wire(data)) <= stateLimit, 'Invalid source history')
+  // Older queues recorded repository names alone. Never fill gaps with today's head.
+  if (Object.hasOwn(data, 'pendingRevisions')) {
+    check(record(data.pendingRevisions) && keyed(data.pending).size === data.pending.length,
+      'Invalid candidate history')
+    for (const [id, revision] of Object.entries(data.pendingRevisions)) {
+      check(data.pending.includes(id), 'Revision without a pending repository')
+      treeURL(id, revision)
+    }
+  }
 }
 
 export const marker = '<!-- gauge-catalog-watch-v1 -->'
@@ -95,15 +106,24 @@ export function review(previous, report, open) {
       changed.push(label + ' changed from ' + baseline + ' to ' + last[key])
     }
   }
-  const keyed = ids => new Map(ids?.map(id => [id.toLowerCase(), id]))
   const seen = keyed(previous?.seen)
   const pending = keyed(open ? previous?.pending : [])
   const indexed = keyed(report.indexed)
   for (const key of indexed.keys()) pending.delete(key)
+  const revisions = {}
+  for (const id of pending.values()) {
+    const revision = previous.pendingRevisions?.[id]
+    if (revision) revisions[id] = revision
+  }
+  check(Array.isArray(report.candidates) && report.candidates.length <= dailyCandidates &&
+    report.candidates.every(repo) && keyed(report.candidates).size === report.candidates.length &&
+    (!Object.hasOwn(report, 'candidateRevisions') || exact(report.candidateRevisions, report.candidates)),
+    'Invalid discovery candidates')
   const overflow = []
   for (const id of report.candidates) {
     const key = id.toLowerCase()
     if (indexed.has(key) || seen.has(key) || pending.has(key)) continue
+    if (report.candidateRevisions) revisions[id] = report.candidateRevisions[id]
     // Do not evict an unacknowledged review or mark an unsaved candidate as seen.
     if (pending.size === candidateHistory) {
       overflow.push(id)
@@ -114,17 +134,24 @@ export function review(previous, report, open) {
   }
   const state = { schema: 1, last, changes, seen: [...seen.values()].slice(-candidateHistory),
     pending: [...pending.values()] }
+  const pins = state.pending.filter(id => Object.hasOwn(revisions, id))
+  if (pins.length) state.pendingRevisions = Object.fromEntries(pins.map(id => [id, revisions[id]]))
   validateState(state)
 
-  function section(title, items) {
+  function candidate(id) {
+    if (!Object.hasOwn(revisions, id)) return code(id) + ' · Revision not recorded'
+    const revision = revisions[id]
+    return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')'
+  }
+  function section(title, items, format = code) {
     if (!items.length) return ''
-    return '\n\n## ' + title + '\n\n' + items.map(item => '- ' + code(item)).join('\n')
+    return '\n\n## ' + title + '\n\n' + items.map(item => '- ' + format(item)).join('\n')
   }
   const details = section('Sources that need a check', report.issues) + section('Changes since review', changed)
   // Today's log lists every failure and change, but only today's candidates.
   // Leave room for the whole pending queue before shortening the logged details.
-  const queue = section('New GGUF repositories for review', state.pending) +
-    section('GGUF review queue full. These candidates could not be saved', overflow)
+  const queue = section('New GGUF repositories for review', state.pending, candidate) +
+    section('GGUF review queue full. These candidates could not be saved', overflow, candidate)
   const active = Boolean(details || queue)
   const intro = active
     ? ['The daily check leaves the reviewed index and runtime pins untouched.',
