@@ -471,9 +471,12 @@ function homeVisible() {
 function withdrawPass(h: Home, message: string) {
   detailOffer = h
   sheet.querySelector('#setup-reason')!.textContent = message
+  // After the first withdrawal this note describes Check again. A game
+  // can still supersede the earlier warning while that button has focus.
+  const note = sheet.querySelector('#xray-note')
+  if (note) note.textContent = message
   const button = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
   if (button) {
-    sheet.querySelector('#xray-note')!.textContent = message
     button.dataset.action = 'refresh'
     button.setAttribute('aria-describedby','xray-note')
     button.textContent = 'Check again'
@@ -500,9 +503,10 @@ async function sampleHome(snapshot: Home) {
     // Withdraw the exact offer. A recovered reading cannot authorize a new one.
     const fallback = root.querySelector('.decision')?.contains(document.activeElement) ? '.decision .primary' : ''
     const focus = focusAfterOffer(fallback)
+    const origin = panel.origin
     home = {...snapshot, machine, setup:{...snapshot.setup, blocked:changed}}
     show('home', recommendation(home), false, true)
-    panel = instrumentPanel(snapshot.machine)
+    panel = instrumentPanel(origin)
     const message = root.querySelector('.reason')!.textContent
     if (sheet.open) withdrawPass(home,message)
     else announce.textContent = message

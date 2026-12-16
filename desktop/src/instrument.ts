@@ -28,6 +28,8 @@ export function instrumentPanel(origin: Machine) {
   let hasReading = false
   let latest = origin
   return {
+    // Only a fresh quote can change the selected device.
+    origin,
     get latest() { return latest },
     readings(m: Machine, s: Setup) {
       latest = m

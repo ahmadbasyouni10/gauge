@@ -100,6 +100,66 @@ test('Setup details withdraws X-ray without closing or stealing focus when a gam
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
+test('a game supersedes an app change at the focused X-ray replacement',async t=>{
+  const data=fixture()
+  data.machine.appsKnown=true
+  const {page,action,close,capture}=await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:375,height:550})
+  await action('setup').press('Enter')
+  const sheet=page.getByRole('dialog')
+  await action('xray').focus()
+  await action('xray').evaluate(el=>window.passButton=el)
+  const note=sheet.locator('#xray-note')
+  const check=sheet.getByRole('button',{name:'Check again'})
+  for (const [app,reason] of [['editor',/Open apps changed/],['game',/game or heavy graphics/]]) {
+    await page.evaluate(app=>{
+      const m=window.data.machine
+      m.at+=2000
+      Object.assign(m,{apps:['browser',app],busy:app==='game'})
+    },app)
+    await page.clock.fastForward(2100)
+    await capture('setup-change-'+app)
+    assert.match(await sheet.locator('#setup-reason').innerText(),reason)
+    assert.equal(await note.innerText(),await sheet.locator('#setup-reason').innerText())
+    assert.equal(await check.getAttribute('aria-describedby'),'xray-note')
+    assert(await check.evaluate(el=>{
+      const box=el.getBoundingClientRect()
+      return el===window.passButton && el===document.activeElement &&
+        box.top>document.querySelector('.sheet-head').getBoundingClientRect().bottom && box.bottom<innerHeight
+    }))
+    assert.equal(await action('xray').count(),0)
+  }
+  await page.keyboard.press('Escape')
+  await page.locator('[data-action="setup"]:focus').waitFor()
+  assert.equal(await action('test').count(),0)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
+test('a second withdrawal keeps the original graphics identity until recheck',async t=>{
+  const {page,action,close,capture}=await open(browser,{data:fixture(),manualClock:true})
+  t.after(close)
+  await page.evaluate(()=>Object.assign(window.data.machine.gpus[0],{index:6,temperature:71}))
+  for (const busy of [false,true,false]) {
+    await page.evaluate(busy=>{
+      const m=window.data.machine
+      m.at+=2000
+      Object.assign(m,{busy,apps:busy?['browser','game']:['browser']})
+    },busy)
+    await page.clock.fastForward(2100)
+    if (busy) await capture('swapped-device-game')
+    assert.equal(await action('test').count(),0)
+    assert.equal(await page.locator('#degrees').innerText(),'Unavailable')
+    assert.equal(await page.locator('#in-use').innerText(),'Reading unavailable')
+    assert.equal(await page.locator('#liquid').getAttribute('visibility'),'hidden')
+  }
+  await action('refresh').press('Enter')
+  await action('test').waitFor()
+  assert.equal(await page.locator('#degrees').innerText(),'71 °C')
+  assert.match(await page.locator('#in-use').innerText(),/GiB used/)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+})
+
 test('Setup details keeps a missing reading blocked until an explicit check',async t=>{
   const {page,action,close}=await open(browser,{data:fixture(),manualClock:true})
   t.after(close)
