@@ -48,6 +48,10 @@ The [current-user check](../../packaging/windows/test-shortcut.ps1) requires an 
 
 The [hosted image](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md) has developer tools installed. GitHub runs it [as administrator with UAC disabled](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges). A clean Windows check still needs a standard user on a fresh x64 system without Git, Node or PowerShell 7. Run the full installer normally, leave **Open Gauge** selected, time the first usable recommendation and complete that test without entering a number. Record any Windows trust prompt. Keep protection enabled. Windows 11 usually includes [WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution). A missing-runtime installation and a manual assistive technology check are separate trials.
 
+### The ordinary shortcut
+
+The [restricted helper](../../packaging/windows/test-first-open.ps1) runs in Windows PowerShell 5.1 with a restricted token on the hosted machine. It rejects an administrator role. It uses the installed Start menu shortcut without arguments, a system-only PATH, a new data folder and an empty WebView2 profile. Only the test process opts into `GAUGE_RECORD_FIRST_OFFER=shortcut`. A user launching the same shortcut normally writes no timing file. The renderer must reach an enabled test action in under 60 seconds, the window must close normally on request and the installed CLI must read an empty history. A forced stop fails the check. This is separate from the automated test mode and the trial that downloads a real file.
+
 ## First real trial on Windows
 
 The Windows x64 installer now carries its own [static CPU engine](../../packaging/windows/build-cpu.ps1) for missing VC++ libraries. The workflow compiles the pinned b13171 source first and embeds the resulting SHA-256 in the app and CLI. Both have to accept the installed server and refuse a changed or incomplete copy. The launch driver explicitly selects that engine for trials. It does not remove any system library.

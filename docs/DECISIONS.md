@@ -166,3 +166,11 @@ Keep a historical writing sample visible even when other files occupy the last 5
 Never drop the end of a pasted question or retry it silently. The window checks the same trimmed Unicode code points as Rust and warns before an idle chat closes. Each message and shutdown request belongs to one worker. If the worker returned the matching reply, losing the first delivery acknowledgement cannot block the next question. Check the final state before offering another launch.
 
 **Removed** the textarea length cutoff, a second copy of the missed questions on Home, a zero-depth label that obscured speed-only evidence, unresponsive controls while rechecking a local file, and Stop during an irreversible save. A settings-storage error no longer takes down Home. The [offline screen review](review/README.md) belongs beside the project, outside the app.
+
+## Check the engine before transferring the model · 16 December
+
+An RTX 3060 [reported temperature and memory](research/driver.md) while the engine could not find it. Check the required loader library before selecting a device. If the selected graphics engine is available, ask it to list devices before transferring any part of a model. Repeat the memory and storage checks after that short process exits. An engine check cannot measure writing speed or tell us whether the answers will be correct.
+
+When Auto can see the failure in advance, compare files on the processor. When a person has already agreed to a particular GPU, stop and offer to check the same file again on the processor. Keep their task and precision. Obtain a new decision before committing any bytes. A different file, download failure or game needs its own recovery.
+
+**Removed** an extra Windows CPU engine download when the verified bundled engine suffices, the GPU slider on an unusable card, repeated grades and task names, and wording that called an ungraded code suggestion complete. The simulated fan and wattage now say where they came from. Stop says what text it clears. A missing layer count no longer accuses the loader of using a different count.

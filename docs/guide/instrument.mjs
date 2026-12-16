@@ -40,7 +40,7 @@ export function instrumentPaths(excerpt) {
           },
           {
             text: 'Rust asks for matching local measurements for each layer count. The newest one supplies a measured speed. A different quantization, cache, device, runtime, context or set of app categories can disqualify a measurement.',
-            snippet: excerpt('native/src/plan/projection.rs','let mut s = placement(m, file', 'let measurement = runs.pop()')
+            snippet: excerpt('native/src/plan/projection.rs','let mut runs = Vec::new()', 'let measurement = runs.pop()')
           },
           {
             text: 'For an untested split, find one tested GPU split on either side using the same build. Interpolate seconds per token between them, then invert to recover tokens per second. No extrapolation or guess between CPU and GPU runtimes.',

@@ -66,8 +66,9 @@ still require a separate launch test.
 
 The [Windows x64 preview installer](../../packaging/windows/README.md)
 also includes a separate [static CPU server](../../packaging/windows/build-cpu.ps1).
-When the VC++ libraries are missing, the app can quote this engine without a
-runtime download. It checks the [compiled fingerprint and directory layout](../src/plan/bundled.rs)
+A fresh processor quote uses it without a runtime download. A compatible CPU
+archive already on disk can retain its existing identity if VC++ is available.
+Gauge checks the [compiled fingerprint and directory layout](../src/plan/bundled.rs)
 before use. This path supports inference. X-ray requires the shared libraries
 from the archive. The archive requirements in the table still apply to GPU use.
 

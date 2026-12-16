@@ -168,3 +168,12 @@ Next, fix the handoff when a test fails and when a person pastes a long note. Sh
 - A new reader followed [the offline guide](../Inside-Will-It-Cook.html#review/4) to the precise memory-error branch, made an isolated one-line change and opened the resulting screen in Edge. The reader had to infer the verification commands. Added the commands and a narrow browser check, and exposed the click handler and grade cutoffs in the walkthrough.
 
 Next, check engine compatibility before a model transfer, especially when a graphics driver or library is missing.
+
+## Check the engine first · 16 December 2026 UTC
+
+- In the [installed Ubuntu app](research/driver.md) the RTX 3060 reported 42 °C while the engine could not find it. Stopped before requesting the 5.3 GiB download. A second click priced the same Qwen3.5 9B on the processor. No weights moved. No test entered history.
+- With the driver library missing altogether, Auto found the installed 2B and CPU engine. The app wrote 35.06 and 31.97 tokens/s in two separate runs. It missed the same instruction both times. A working engine alone earns no passing grade.
+- The [walkthrough](../Inside-Will-It-Cook.html#test/0) follows the device check and the fresh cost check. Review also exposed an unconfirmed layer count reported as a mismatch and simulated fan readings attributed to the driver. Corrected both. Removed duplicated grades, an extra Windows engine download and a retry label that led home.
+- The installed Ubuntu package from `b24270f` opened offline with a fresh profile and reached its first offer in 742 ms on this WSL host. This was an isolated launch with software rendering. The [Windows checks](research/ci.md) now exercise the actual Start menu link separately. A retail PC without developer tools remains a [separate check](NEEDS-AHMAD.md#a-retail-windows-check).
+
+Next, let someone find files and tool updates directly from publishers even if the project stops receiving updates. Keep the last successful observation available offline and keep a new listing separate from a local test.

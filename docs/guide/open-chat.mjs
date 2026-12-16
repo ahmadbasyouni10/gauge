@@ -5,7 +5,7 @@ export function openChatPath(excerpt) {
   return [
     {
       id: 'runtime', title: 'Load the tested file again',
-      what: 'After a chat test passes and clears any earlier failures, choose “Use this model”. The same action on Home is called “Open chat”.',
+      what: 'After a chat test passes and clears any earlier failures, choose “Open chat” on the verdict or on Home.',
       snippet: excerpt(session, 'if offer.job == Job::Chat', 'let mut run = measure('),
       note: 'Follow the return inside the braces. Chat exits before the writing test, answer checks and database write.',
       why: 'The test releases the model so it won’t occupy memory while you read the result. Starting chat checks the setup and available memory again.',
