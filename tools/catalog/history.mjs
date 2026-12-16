@@ -1,6 +1,6 @@
 import { check } from './network.mjs'
-import { candidateHistory, comparableRelease, count, dailyCandidates, popularity, repo, sha, tag,
-  treeURL, trendingLimit } from './signals.mjs'
+import { candidateHistory, cliWatch, comparableRelease, dailyCandidates, popularity, publication,
+  releaseID, repo, sha, treeURL, trendingLimit } from './signals.mjs'
 
 export const activityLimit = 768 * 1024
 export const stateLimit = 256 * 1024
@@ -58,23 +58,27 @@ function observation([key, value]) {
   const id = key.slice(type.length + 1)
   if (type === 'page') return /^[a-f0-9]{64}$/.test(id) && instant(value)
   if (!repo(id)) return false
-  if (type === 'release') {
-    if (value === 'No stable release') return true
-    const parts = typeof value === 'string' && /^(.+) \(([1-9]\d{0,15})\)$/.exec(value)
-    return parts && tag(parts[1]) && count(Number(parts[2]))
-  }
+  if (type === 'release') return value === 'No stable release' || releaseID(value) !== undefined
   return (type === 'weights' || type === 'family') && sha(value)
 }
 
 export function validateState(data) {
   const fields = ['schema', 'last', 'changes', 'seen', 'pending']
-  check((exact(data, fields) || exact(data, [...fields, 'pendingRevisions'])) && data.schema === 1 &&
+  for (const key of ['pendingRevisions', 'releaseDates']) {
+    if (record(data) && Object.hasOwn(data, key)) fields.push(key)
+  }
+  check(exact(data, fields) && data.schema === 1 &&
     record(data.last) && record(data.changes) &&
     Object.entries(data.last).every(observation) && Object.entries(data.changes).every(observation) &&
     Object.keys(data.changes).every(key => Object.hasOwn(data.last, key)) &&
     Array.isArray(data.seen) && data.seen.length <= candidateHistory && data.seen.every(repo) &&
     Array.isArray(data.pending) && data.pending.length <= candidateHistory && data.pending.every(repo) &&
     Buffer.byteLength(wire(data)) <= stateLimit, 'Invalid source history')
+  // Older runs retained only the tag and ID. Never infer a date from either.
+  if (Object.hasOwn(data, 'releaseDates')) {
+    check(record(data.releaseDates) && Object.entries(data.releaseDates).every(([key, at]) =>
+      cliWatch(key) && comparableRelease(key, data.last[key]) && publication(at)), 'Invalid CLI publication date')
+  }
   // Older queues recorded repository names alone. Never fill gaps with today's head.
   if (Object.hasOwn(data, 'pendingRevisions')) {
     check(record(data.pendingRevisions) && keyed(data.pending).size === data.pending.length,
@@ -92,14 +96,17 @@ const code = (s) => '`' + s + '`'
 export function review(previous, report, open) {
   if (previous) validateState(previous)
   const last = {}
+  const releaseDates = {}
   const changes = {}
   const changed = []
   for (const key of Object.keys(report.watches).sort()) {
-    const { value, label } = report.watches[key]
+    const { value, label, published } = report.watches[key]
     const before = comparableRelease(key, previous?.last[key])
     // An outage cannot wipe the last good comparison, or acknowledge a pending change.
     if (!(value ?? before)) continue
     last[key] = value ?? before
+    const at = value ? published : previous?.releaseDates?.[key]
+    if (at) releaseDates[key] = at
     const baseline = (open && comparableRelease(key, previous?.changes[key])) || before
     if (baseline && baseline !== last[key]) {
       changes[key] = baseline
@@ -140,6 +147,7 @@ export function review(previous, report, open) {
   }
   const state = { schema: 1, last, changes, seen: [...seen.values()].slice(-candidateHistory),
     pending: [...pending.values()] }
+  if (Object.keys(releaseDates).length) state.releaseDates = releaseDates
   const pins = state.pending.filter(id => Object.hasOwn(revisions, id))
   if (pins.length) state.pendingRevisions = Object.fromEntries(pins.map(id => [id, revisions[id]]))
   validateState(state)

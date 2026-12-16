@@ -172,6 +172,13 @@ fn cli_tag(tag: &str) -> bool {
 }
 
 impl Release {
+    // A validated CLI timestamp is UTC to whole seconds. Match the release
+    // page's ID tie-break on both a fresh check and an offline cache read.
+    pub(super) fn cli_order(&self) -> Option<(&str, u64)> {
+        Listing::GitHubRelease(&self.repo).qwen_code_window()?;
+        Some((&self.published, self.number))
+    }
+
     fn in_scope(&self) -> bool {
         Listing::GitHubRelease(&self.repo)
             .qwen_code_window()

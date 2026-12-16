@@ -17,11 +17,20 @@ const validList = (list, limit) => Array.isArray(list) && list.length && list.le
 const cliWindow = 12
 const qwenCode = id => id.toLowerCase() === 'qwenlm/qwen-code'
 const cliTag = s => matches(s, /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/)
+export const cliWatch = key => key.startsWith('release/') && qwenCode(key.slice(8))
+export const publication = at => matches(at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) &&
+  at >= '2000-01-01T00:00:00Z' && Date.parse(at) <= Date.now() + 600_000 &&
+  new Date(at).toISOString() === at.slice(0, -1) + '.000Z'
+
+export function releaseID(value) {
+  const parts = typeof value === 'string' && /^(.+) \(([1-9]\d{0,15})\)$/.exec(value)
+  return parts && tag(parts[1]) && count(Number(parts[2])) ? Number(parts[2]) : undefined
+}
 
 // Older state files can contain a valid repository tag from a different
 // product. Read those files, but never compare an SDK release with the CLI.
 export function comparableRelease(key, value) {
-  if (value && key.startsWith('release/') && qwenCode(key.slice(8)) && !cliTag(value.split(' ')[0]))
+  if (value && cliWatch(key) && !cliTag(value.split(' ')[0]))
     return undefined
   return value
 }
@@ -34,7 +43,7 @@ async function releaseOf(id, request) {
     rows = cli ? await request(url + '?per_page=' + cliWindow) : [await request(url + '/latest')]
   } catch (error) {
     // A missing list page cannot establish that a project has no releases.
-    if (!cli && error.status === 404) return 'No stable release'
+    if (!cli && error.status === 404) return null
     throw error
   }
   check(validList(rows, cli ? cliWindow : 1), 'Missing or oversized release list')
@@ -47,15 +56,13 @@ async function releaseOf(id, request) {
     seen.add(row.id)
     if (row.draft) continue
     const at = row.published_at
-    check(tag(row.tag_name) && matches(at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) &&
-      at >= '2000-01-01T00:00:00Z' && Date.parse(at) <= Date.now() + 600_000 &&
-      new Date(at).toISOString() === at.slice(0, -1) + '.000Z', 'Invalid release metadata')
+    check(tag(row.tag_name) && publication(at), 'Invalid release metadata')
     if (row.prerelease || (cli && !cliTag(row.tag_name))) continue
     if (!latest || at > latest.published_at || (at === latest.published_at && row.id > latest.id))
       latest = row
   }
   check(latest, cli ? 'No stable Qwen Code CLI release on the recent page' : 'Invalid release metadata')
-  return latest.tag_name + ' (' + latest.id + ')'
+  return latest
 }
 
 const candidateLimit = 5
@@ -394,8 +401,22 @@ export async function collect(data, network, { state, start = new Date().toISOSt
         else issues.push('Tool ' + id + ' — missing or invalid star count')
         return true
       })
-      await probe((qwenCode(id) ? 'CLI release ' : 'Release ') + id,
-        () => ok ? releaseOf(id, request) : null, 'release/' + id)
+      const key = 'release/' + id
+      await probe((qwenCode(id) ? 'CLI release ' : 'Release ') + id, async () => {
+        if (!ok) return null
+        const latest = await releaseOf(id, request)
+        if (!latest) return 'No stable release'
+        // Only the bounded CLI page is ordered by publication. GitHub can
+        // deliberately designate an older tag on the ordinary /latest route.
+        if (qwenCode(id)) {
+          const previous = state?.releaseDates?.[key]
+          check(!previous || latest.published_at > previous ||
+            (latest.published_at === previous && latest.id >= releaseID(state.last[key])),
+            'GitHub returned an older Qwen Code CLI release')
+          watches[key].published = latest.published_at
+        }
+        return latest.tag_name + ' (' + latest.id + ')'
+      }, key)
     }
   }
 

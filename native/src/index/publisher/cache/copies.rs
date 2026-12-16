@@ -3,7 +3,6 @@
 //! Select a whole observation before allowing a link, estimate or selection.
 use super::{Data, Record, Saved, Withdrawals};
 use crate::index::date;
-use gauge_acquire::Listing;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Hash, PartialEq, Eq)]
@@ -25,10 +24,7 @@ fn key(record: &Record) -> Key<'_> {
 
 fn preserves(candidate: &Record, old: &Record) -> bool {
     if let (Data::Release(new), Data::Release(prior)) = (&candidate.data, &old.data)
-        && Listing::GitHubRelease(&new.repo)
-            .qwen_code_window()
-            .is_some()
-        && let (Ok(a), Ok(b)) = (date(&new.published), date(&prior.published))
+        && let (Some(a), Some(b)) = (new.cli_order(), prior.cli_order())
         && a != b
     {
         // A shorter page can hide the latest CLI behind newer SDK releases.
