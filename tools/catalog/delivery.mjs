@@ -2,17 +2,48 @@ import { createHash } from 'node:crypto'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { check, Problem } from './network.mjs'
 import { sha } from './signals.mjs'
-import { candidateLine, marker, pendingTitle, stateLimit, validateState, wire } from './history.mjs'
+import { candidateLine, fitBody, marker, pendingTitle, stateLimit, validateState, wire } from './history.mjs'
 
 const digest = text => createHash('sha256').update(text).digest('hex')
-const header = /^<!-- gauge-delivery:v1 ([a-f0-9]{40}) ([a-f0-9]{64}) ([A-Za-z0-9+/]+=*) -->$/
+const header = /^<!-- gauge-delivery:v1 ([a-f0-9]{40}) ([a-f0-9]{64}) ([A-Za-z0-9+/.=]+) -->$/
 const queueStart = '\n\n## ' + pendingTitle + '\n\n'
+const sections = ['last', 'changes', 'seen', 'pending', 'pendingRevisions', 'releaseDates']
 export const pendingReview = state => Boolean(state?.pending.length || Object.keys(state?.changes ?? {}).length)
 export const normalizedBody = issue => issue.body.replaceAll('\r\n', '\n')
 
 // Publish the review before marking anything as seen. A dropped reply or
 // failed Git write then leaves a recoverable checkpoint in the issue itself.
-// The exact parent blob is the dictionary, so unchanged data costs little.
+// Use one dictionary per section. A single 32 KiB window can discard the
+// release comparisons when a full queue follows them in the saved JSON.
+function checkpoint(previous, state) {
+  return sections.map(key => {
+    if (!Object.hasOwn(state, key)) return ''
+    const dictionary = Buffer.from(wire(previous[key] ?? null))
+    return deflateRawSync(wire(state[key]), { dictionary }).toString('base64')
+  }).join('.')
+}
+
+function readCheckpoint(previous, data) {
+  const fields = data.split('.')
+  check(fields.length === sections.length, 'Unexpected catalog checkpoint sections')
+  const state = { schema: 1 }
+  let remaining = stateLimit
+  try {
+    for (const [index, value] of fields.entries()) {
+      if (!value) continue
+      const key = sections[index]
+      const dictionary = Buffer.from(wire(previous[key] ?? null))
+      const bytes = inflateRawSync(Buffer.from(value, 'base64'), { dictionary, maxOutputLength: remaining })
+      remaining -= bytes.length
+      state[key] = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    }
+  } catch {
+    throw new Problem('Invalid catalog review checkpoint')
+  }
+  validateState(state)
+  return state
+}
+
 function tagged(body, base, data) {
   const hash = digest([base, data, body].join('\n'))
   return marker + '\n<!-- gauge-delivery:v1 ' + base + ' ' + hash + ' ' + data + ' -->' + body.slice(marker.length)
@@ -36,10 +67,9 @@ export function message(previous, issue, notice) {
   }
   const base = previous.files?.['state.json'].sha
   if (!base) return body
-  const data = deflateRawSync(wire(state), { dictionary: Buffer.from(wire(previous.state)) })
-  const text = tagged(body, base, data.toString('base64'))
-  check(text.length <= 65_536, 'Catalog review exceeds the issue size limit')
-  return text
+  const data = checkpoint(previous.state, state)
+  const overhead = tagged(marker, base, data).length - marker.length
+  return tagged(fitBody(body, 65_536 - overhead), base, data)
 }
 
 export function delivered(previous, issue, notice, saveReceipt) {
@@ -57,17 +87,7 @@ export function delivered(previous, issue, notice, saveReceipt) {
 // Only the exact public queue can be recovered. Never turn the overflow
 // list or a more recent, unverified head hint into a pin.
 function resume(previous, { body, data }) {
-  let state
-  try {
-    const bytes = inflateRawSync(Buffer.from(data, 'base64'), {
-      dictionary: Buffer.from(wire(previous)), maxOutputLength: stateLimit,
-    })
-    state = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-  } catch {
-    throw new Problem('Invalid catalog review checkpoint')
-  }
-  validateState(state)
-  check(!state.delivery, 'Unexpected receipt in catalog review')
+  const state = readCheckpoint(previous, data)
   const section = body.split(queueStart)
   check(section.length <= 2, 'Ambiguous review queue')
   const rows = section.length === 1 ? [] : section[1].split('\n\n## ', 1)[0].split('\n')

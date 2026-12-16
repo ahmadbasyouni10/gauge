@@ -1542,6 +1542,43 @@ test('one stale list after the first delivery cannot create a duplicate review',
   assert.deepEqual(retry.notice.state.pending, [candidateId, 'pack/next'])
 })
 
+test('a new page date alone cannot overwrite the base of an unconfirmed first delivery', async () => {
+  const db = fixture()
+  db.override = url => url === doc && response(200)
+  await db.run()
+  listing(db, a)
+  await assert.rejects(db.run({ now: () => later, send: lostWrite(db) }), /HTTP 503/)
+  const parent = db.head
+  listing(db)
+  db.calls.length = 0
+  db.override = url => url.startsWith(own + 'issues?') && !url.includes('direction=asc') && ok([])
+  await assert.rejects(db.run({ now: third }), /appeared during this check/)
+  assert.deepEqual(db.writes(), [])
+  assert.equal(db.head, parent)
+  db.override = undefined
+  const resumed = await db.run({ now: third })
+  assert.deepEqual(resumed.notice.state.pendingRevisions, { [candidateId]: a })
+  assert.equal(db.issues.length, 1)
+})
+
+test('a full review stays recoverable through a broad outage and hundreds of changed page dates', () => {
+  const ids = Array.from({ length: 100 }, (_, i) => 'owner/' + hash('name' + i) + hash('file' + i))
+  const keys = Array.from({ length: 220 }, (_, i) => 'page/' + createHash('sha256').update('url' + i).digest('hex'))
+  const last = Object.fromEntries(keys.map(k => [k, later]))
+  const changes = Object.fromEntries(keys.map(k => [k, now]))
+  const pendingRevisions = Object.fromEntries(ids.map(id => [id, hash(id)]))
+  const state = { schema: 1, seen: ids, pending: ids, last, changes, pendingRevisions }
+  const watches = Object.fromEntries(keys.map((key, i) =>
+    [key, { value: null, label: 'Official page ' + i }]))
+  const issues = keys.map((_, i) => 'Official project page ' + i + ' — HTTP 503')
+  const notice = review(state, { watches, indexed: [], candidates: [], issues }, true)
+  const previous = { state, files: { 'state.json': { sha: a } } }
+  const body = message(previous, null, notice)
+  assert(body.length <= 65_536)
+  assert.equal(body.match(/https:\/\/huggingface\.co\/owner\//g).length, ids.length)
+  assert.deepEqual(reconcile(previous, { state: 'open', body }).state, state)
+})
+
 test('documentation rotates into spare requests even when every guaranteed slot belongs to a listing', async () => {
   const db = fixture()
   const models = Array.from({ length: 88 }, (_, i) => {

@@ -97,12 +97,30 @@ export function validateState(data) {
 
 export const marker = '<!-- gauge-catalog-watch-v1 -->'
 export const pendingTitle = 'New GGUF repositories for review'
+const overflowTitle = 'GGUF review queue full. These candidates could not be saved'
 const code = (s) => '`' + s + '`'
 
 export function candidateLine(id, revision, head) {
   if (!revision) return code(id) + ' · Revision not recorded'
   const hint = head ? ' · Hub also lists ' + code(head) + ' (files not checked)' : ''
   return code(id) + ' [' + code(revision) + '](' + treeURL(id, revision) + ')' + hint
+}
+
+// Always retain the complete named queue and overflow. Only source details
+// repeated in the run log may be shortened to leave room for the receipt.
+export function fitBody(body, limit) {
+  if (body.length <= limit) return body
+  const more = '\n\nSee the full list in the workflow log.'
+  const start = [pendingTitle, overflowTitle].reduce((at, title) => {
+    const pos = body.indexOf('\n\n## ' + title + '\n\n')
+    return pos === -1 ? at : Math.min(pos, at)
+  }, body.length)
+  const rest = body.slice(start)
+  const details = body.slice(0, start)
+  const end = details.lastIndexOf('\n', limit - rest.length - more.length)
+  check(end > marker.length && end + more.length + rest.length <= limit,
+    'Catalog review exceeds the issue size limit')
+  return details.slice(0, end).trimEnd() + more + rest
 }
 
 export function review(previous, report, open) {
@@ -179,16 +197,12 @@ export function review(previous, report, open) {
   // Today's log lists every failure and change, but only today's candidates.
   // Leave room for the whole pending queue before shortening the logged details.
   const queue = section(pendingTitle, state.pending, candidate) +
-    section('GGUF review queue full. These candidates could not be saved', overflow, candidate)
+    section(overflowTitle, overflow, candidate)
   const active = Boolean(details || queue)
   const intro = active
     ? ['The daily check leaves the reviewed index and runtime pins untouched.',
       'Please review the changes below and close this issue to acknowledge them. Use comments for notes.']
     : ['The current checks passed. No outstanding changes remain.']
-  let body = [marker, ...intro].join('\n') + details
-  if (body.length + queue.length > 60_000) {
-    const more = '\n\nSee the full list in the workflow log.'
-    body = body.slice(0, body.lastIndexOf('\n', 60_000 - queue.length - more.length)) + more
-  }
-  return { state, active, body: body + queue, changed }
+  const body = fitBody([marker, ...intro].join('\n') + details + queue, 60_000)
+  return { state, active, body, changed }
 }

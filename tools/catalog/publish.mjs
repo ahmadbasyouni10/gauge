@@ -135,9 +135,10 @@ async function checkHeads(own, parent, source) {
 export async function publish(own, previous, issue, activity, notice, source, quota = {}) {
   if (activity) validateActivity(activity)
   validateState(notice.state)
-  if (!issue && notice.active && (pendingReview(notice.state) || (quota.github ?? Infinity) >= 9)) {
-    // A response to the very first POST could have been lost. Recheck
-    // using a second list order before creating the only review issue.
+  const changesBase = previous.state && wire(previous.state) !== wire(notice.state)
+  if (!issue && (changesBase || (notice.active && (quota.github ?? Infinity) >= 9))) {
+    // The first POST may have succeeded without a reply. Before creating
+    // another issue or changing its recovery base, check a second list order.
     check(!await findIssue(own, previous, '&direction=asc'), 'A catalog review appeared during this check')
   }
   await checkHeads(own, previous.parent, source)
