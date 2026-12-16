@@ -1,0 +1,257 @@
+use super::*;
+use crate::index::publisher::{self, date, shape::tests::qwen2};
+use gauge_acquire::PublisherLimited;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use time::Duration;
+
+const REPO: &str = "fixture/Qwen2.5-1.5B-Instruct-GGUF";
+const SOURCE: &str = "Qwen/Qwen2.5-1.5B-Instruct";
+const BASE: &str = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306";
+const PARAMETERS: u64 = 1_543_714_304;
+
+fn at(seconds: i64) -> OffsetDateTime {
+    date("2026-12-16T01:00:00Z").unwrap() + Duration::seconds(seconds)
+}
+
+fn query() -> Query {
+    Query::Files { repo: REPO.into() }
+}
+
+fn list(db: &History, seconds: i64, revision: &str) -> Result<Report> {
+    let body = json!({
+        "id": REPO, "sha": revision.repeat(40), "lastModified": "2026-12-15T00:00:00Z",
+        "private": false, "gated": false, "disabled": false, "pipeline_tag": "text-generation",
+        "tags": ["gguf"], "cardData": {"base_model": SOURCE},
+        "gguf": {"architecture": "qwen2", "context_length": 32768, "total": PARAMETERS},
+        "siblings": [{"rfilename": "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+            "size": 1_000_000_000, "lfs": {"size": 1_000_000_000, "sha256": "a".repeat(64)}}]
+    });
+    publisher::check(
+        db,
+        &query(),
+        &AtomicBool::default(),
+        || at(seconds),
+        |item| {
+            assert!(matches!(item, Listing::HubFiles(REPO)));
+            Ok(body.to_string())
+        },
+    )
+}
+
+fn base() -> Value {
+    json!({
+        "id": SOURCE, "sha": BASE, "private": false, "disabled": false, "gated": false,
+        "pipeline_tag": "text-generation", "safetensors": {"total": PARAMETERS}
+    })
+}
+
+fn respond(item: Listing<'_>) -> Result<String> {
+    match item {
+        Listing::HubBase(SOURCE) => Ok(base().to_string()),
+        Listing::HubConfig(SOURCE, BASE) => Ok(qwen2().to_string()),
+        _ => panic!("unexpected publisher request"),
+    }
+}
+
+struct Fixture {
+    db: History,
+    root: TempDir,
+    request: MemoryRequest,
+}
+
+impl Fixture {
+    fn open() -> Result<Self> {
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        let request = list(&db, 0, "b")?.memory_request()?;
+        Ok(Self { db, root, request })
+    }
+
+    fn run(&self, seconds: i64, get: impl FnMut(Listing<'_>) -> Result<String>) -> Result<Report> {
+        check(
+            &self.db,
+            &query(),
+            &self.request,
+            &AtomicBool::default(),
+            || at(seconds),
+            get,
+        )
+    }
+
+    fn saved(&self) -> Result<Value> {
+        let report = publisher::lookup(self.root.path(), &query(), None)?.unwrap();
+        let id = "hub-aaaaaaaaaaaaaaaaaaaaaaaa";
+        assert!(self.db.selected_catalog(Some(id)).is_err());
+        assert_eq!(json!(report.choices), json!([{"kind": "listed"}]));
+        Ok(serde_json::to_value(report)?)
+    }
+}
+
+#[test]
+fn only_a_matching_listing_keeps_the_separately_dated_estimate() -> Result<()> {
+    let f = Fixture::open()?;
+    let mut expected = f.saved()?;
+    assert!(expected.get("memory").is_none());
+    let report = f.run(10, respond)?;
+    expected["memory"] = json!({
+        "checkedAt": f.request.checked_at + 10_000, "baseRevision": BASE,
+        "cacheBytesPerToken": 28_672, "workspaceBytes": PROCESSOR_WORKSPACE
+    });
+    assert_eq!(json!(report), expected);
+    let earlier = f.run(9, respond).unwrap_err();
+    assert!(earlier.to_string().contains("clock"));
+    assert_eq!(f.saved()?, expected);
+
+    let same = list(&f.db, 20, "b")?;
+    expected["checkedAt"] = json!(f.request.checked_at + 20_000);
+    assert_eq!(json!(same), expected);
+    assert_eq!(f.saved()?, expected);
+    let stale = f.run(21, |_| panic!("the displayed listing expired"));
+    assert_eq!(stale.unwrap_err().to_string(), CHANGED);
+
+    let next = list(&f.db, 30, "c")?;
+    assert!(next.record.memory.is_none());
+    assert_eq!(f.saved()?, json!(next));
+    Ok(())
+}
+
+#[test]
+fn a_changed_layout_requires_a_new_original_revision() -> Result<()> {
+    let f = Fixture::open()?;
+    let first = json!(f.run(1, respond)?);
+    // A synthetic layout with exactly the same parameter count but a smaller KV cache.
+    let mut altered = qwen2();
+    altered["num_hidden_layers"] = json!(25);
+    altered["vocab_size"] = json!(243_338);
+    let retry = |revision: &str| {
+        let mut metadata = base();
+        metadata["sha"] = json!(revision);
+        f.run(2, |item| match item {
+            Listing::HubBase(SOURCE) => Ok(metadata.to_string()),
+            Listing::HubConfig(SOURCE, sha) if sha == revision => Ok(altered.to_string()),
+            _ => panic!("expected the exact original revision"),
+        })
+    };
+    let conflict = retry(BASE).unwrap_err();
+    assert!(conflict.to_string().contains("same revision"));
+    assert_eq!(f.saved()?, first);
+    let changed = json!(retry(&"c".repeat(40))?);
+    assert_eq!(changed["memory"]["cacheBytesPerToken"], 25_600);
+    assert_eq!(f.saved()?, changed);
+    Ok(())
+}
+
+#[test]
+fn an_invalid_saved_estimate_does_not_hide_or_duplicate_the_listing() -> Result<()> {
+    let f = Fixture::open()?;
+    let listing = f.saved()?;
+    f.run(1, respond)?;
+    f.run(2, respond)?;
+    let cache: Value = serde_json::from_str(&f.db.read_index("publishers-v1")?.unwrap())?;
+    assert_eq!(cache["records"].as_array().unwrap().len(), 1);
+    for (key, value) in [
+        ("baseRevision", json!("main")),
+        ("checkedAt", json!(0)),
+        ("cacheBytesPerToken", json!(28_673)),
+        ("workspaceBytes", json!(0)),
+    ] {
+        let mut damaged = cache.clone();
+        damaged["records"][0]["memory"][key] = value;
+        f.db.write_index("publishers-v1", &damaged.to_string(), || Ok(()))?;
+        assert_eq!(f.saved()?, listing, "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn changed_source_or_revision_cannot_redirect_the_request() -> Result<()> {
+    let mut f = Fixture::open()?;
+    for (source, revision) in [("other/project", "b"), (SOURCE, "c")] {
+        f.request.source = source.into();
+        f.request.revision = revision.repeat(40);
+        let result = f.run(1, |_| panic!("unconfirmed request"));
+        assert_eq!(result.unwrap_err().to_string(), CHANGED);
+    }
+    Ok(())
+}
+
+#[test]
+fn reject_inconsistent_original_before_requesting_config() -> Result<()> {
+    let f = Fixture::open()?;
+    let before = f.saved()?;
+    for (key, value) in [
+        ("id", json!("other/project")),
+        ("sha", json!("main")),
+        ("private", json!(true)),
+        ("disabled", json!(true)),
+        ("gated", json!(true)),
+        ("pipeline_tag", json!("image-text-to-text")),
+        ("safetensors", json!({"total": PARAMETERS - 1})),
+        ("safetensors", json!([PARAMETERS])),
+    ] {
+        let mut bad = base();
+        bad[key] = value;
+        let result = f.run(1, |item| {
+            assert!(
+                matches!(item, Listing::HubBase(SOURCE)),
+                "followed {key} = {}",
+                bad[key]
+            );
+            Ok(bad.to_string())
+        });
+        assert_eq!(result.unwrap_err().to_string(), UNSUPPORTED, "{key}");
+    }
+    assert_eq!(f.saved()?, before);
+    Ok(())
+}
+
+#[test]
+fn a_quota_delay_on_config_preserves_the_last_success_and_blocks_retries() -> Result<()> {
+    let f = Fixture::open()?;
+    let saved = json!(f.run(1, respond)?);
+    let result = f.run(2, |item| match item {
+        Listing::HubConfig(SOURCE, BASE) => Err(PublisherLimited { retry_seconds: 60 }.into()),
+        _ => respond(item),
+    });
+    let limit = result.unwrap_err().downcast::<PublisherLimited>()?;
+    assert_eq!(limit.retry_seconds, 60);
+    assert_eq!(f.saved()?, saved);
+    let retry = f.run(61, |_| panic!("still rate limited"));
+    assert!(retry.unwrap_err().to_string().contains("1 second"));
+    let fresh = f.run(62, respond)?;
+    assert_eq!(f.saved()?, json!(fresh));
+    Ok(())
+}
+
+#[test]
+fn cancellation_at_either_hop_and_failed_config_leave_the_listing_untouched() -> Result<()> {
+    let f = Fixture::open()?;
+    let before = f.saved()?;
+    for stop_after in 0..=2 {
+        let stop = AtomicBool::new(stop_after == 0);
+        let mut count = 0;
+        let result = check(
+            &f.db,
+            &query(),
+            &f.request,
+            &stop,
+            || at(1),
+            |item| {
+                count += 1;
+                stop.store(count == stop_after, Ordering::Release);
+                respond(item)
+            },
+        );
+        assert_eq!(count, stop_after);
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
+        assert_eq!(f.saved()?, before);
+    }
+    let bad = f.run(1, |item| match item {
+        Listing::HubConfig(SOURCE, BASE) => Ok("{}".into()),
+        _ => respond(item),
+    });
+    assert_eq!(bad.unwrap_err().to_string(), UNSUPPORTED);
+    assert_eq!(f.saved()?, before);
+    Ok(())
+}

@@ -129,4 +129,4 @@ pub(super) fn cache_bytes(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

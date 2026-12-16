@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 // Public config.json dimensions checked 2026-12-16 UTC. Keep the totals
 // independent of the parser so a missed norm or bias breaks these checks.
 // Qwen/Qwen2.5-1.5B-Instruct @ 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
-fn qwen2() -> Value {
+pub(in crate::index::publisher) fn qwen2() -> Value {
     json!({
         "architectures": ["Qwen2ForCausalLM"], "model_type": "qwen2",
         "hidden_size": 1536, "intermediate_size": 8960, "num_hidden_layers": 28,

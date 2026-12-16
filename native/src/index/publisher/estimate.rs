@@ -183,3 +183,6 @@ fn check(
     let record = cache.replace(db, query, target, record, cancel)?;
     Ok(Report::build(record, &reviewed.catalog))
 }
+
+#[cfg(test)]
+mod tests;
