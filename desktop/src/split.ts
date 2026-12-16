@@ -21,25 +21,35 @@ export function memory(h: Home, split?: Point, m = h.machine) {
   return {ram, gpu, sensor}
 }
 
-export function capacity(v: Reading) {
-  const {used, free, total, add = 0, reserve = 0} = v
-  if (total === null || !total || used === null || used < 0 || used > total) return
-  const reported = free != null && free >= 0 && free <= total ? free : null
-  const residual = reported === null ? 0 : total - used - reported
-  const left = reported === null ? null : reported - add
-  const accounted = Math.max(0, residual)
-  const allowed = Math.max(0, total - used - accounted)
-  const kept = Math.min(allowed, reserve)
-  const room = reported === null ? null : allowed - reserve
-  const usable = room === null ? null : Math.max(0, used + room)
-  const deficit = room === null ? null : Math.max(0,add-room)
+// Some drivers report free bytes independently of usage. That is enough to
+// check a split, but not to draw a level or infer how much is already in use.
+export function memoryBudget({total, used, free, add, reserve = 0}: Reading) {
+  if (!total || free == null || free < 0 || free > total) return
+  const allowed = used != null && used >= 0 && used <= total ? Math.min(free,total-used) : free
+  const room = allowed - reserve
+  const left = room - (add ?? 0)
+  const bytes = Math.abs(left)
+  const margin = bytes > 0 && bytes < 1024 ? bytes + (bytes === 1 ? ' byte' : ' bytes') : memorySize(bytes)
   return {
-    amount: inGiB(used+add), total: memorySize(total), usable,
-    detail: left === null || room === null ? 'Free space unknown' : deficit ? `${memorySize(deficit)} over budget` :
-      v.add === undefined ? `${memorySize(left)} free` : `${memorySize(room-add)} spare`,
+    free, allowed, room, deficit: Math.max(0,-left), reserveShortfall: Math.max(0,-room),
+    detail: add === undefined ? memorySize(free)+' free' : margin + (left < 0 ? ' over budget' : ' spare'),
+  }
+}
+
+export function capacity(v: Reading) {
+  const {used, total, add = 0, reserve = 0} = v
+  if (!total || used === null || used < 0 || used > total) return
+  const budget = memoryBudget(v)
+  const residual = budget ? total - used - budget.free : 0
+  const allowed = budget?.allowed ?? total - used
+  const kept = Math.min(allowed, reserve)
+  return {
+    amount: inGiB(used+add), total: memorySize(total),
+    usable: budget ? Math.max(0,used+budget.room) : null,
+    detail: budget?.detail ?? 'Free space unknown',
     fraction: used/total, addition: Math.min(allowed-kept,add)/total, reserve: kept/total,
-    gap: accounted/total, residual, deficit,
-    reserveShortfall: room === null ? null : reserve - kept,
+    gap: Math.max(0,residual)/total, residual, deficit: budget?.deficit ?? null,
+    reserveShortfall: budget?.reserveShortfall ?? null,
   }
 }
 
