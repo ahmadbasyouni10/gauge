@@ -5,7 +5,7 @@ import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, testName, tests, testTitle } from './prediction.js'
-import { age, appStatus, day, days, eligible, hasFocused, list, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
+import { age, appStatus, day, days, eligible, hasFocused, list, localQuery, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
   sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
@@ -214,6 +214,8 @@ function empty(data: Index, f: Filters) {
       }
     }
     if (f.section !== 'models') return none('No matching '+sections[f.section].toLowerCase(),'Try part of the name or repository.',clear)
+    if (localQuery(f.search)) return none('No matching files in Gauge',
+      'Try the model name. This search checks the index and leaves your folders alone.',clear)
     return none('No matching files in Gauge','Try a shorter name or a file type like Q4_K_M. Your search stays here until you send it.',
       `<div class="actions">
         <button class="secondary" data-index="find-terms" aria-haspopup="dialog">Review Hugging Face search</button>

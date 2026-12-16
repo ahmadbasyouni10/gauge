@@ -290,6 +290,28 @@ export function eligible(index: Index, row: Entry, job: string, top: boolean) {
   return !row.setup.blocked
 }
 
+// A pasted filename identifies a possible match in the index. Only the native
+// file check can say whether we have those bytes. Never open a supplied path.
+function fileTerm(search: string) {
+  const text = search.trim().toLowerCase().replace(/^(["'])(.*)\1$/, '$2')
+  const path = text.includes('\\') || /^(?:[a-z]:\/|file:|[~.]?\/|\.\.\/)/.test(text)
+  return {path, name:path ? text.split(/[\\/]/).at(-1) ?? '' : text}
+}
+
+export function localQuery(search: string) {
+  const {name,path} = fileTerm(search)
+  return path || name.endsWith('.gguf') || /^[a-f0-9]{64}$/.test(name)
+}
+
+function matchesName(model: Setup['model'], search: string, name: string) {
+  if (contains([model.title,model.source,model.repo,model.quant,model.architecture],search)) return true
+  // Only match full part names or their stems. Searching Q8_0 must not label
+  // an IQ3 model as Q8 just because its companion table uses that precision.
+  return !!name && model.files.some(part => part.sha256 === name ||
+    [part.name,part.source,part.source.split('/').at(-1)!].some(file =>
+      file.toLowerCase() === name || file.toLowerCase() === name+'.gguf'))
+}
+
 export function list(index: Index, filters: Filters) {
   const {view,job,search} = filters
   const gains = view==='hot' ? weekFor(index.trends,'likes')?.changes : undefined
@@ -299,9 +321,10 @@ export function list(index: Index, filters: Filters) {
   const rowDate = (r: Entry) => Date.parse(releases.get(source(r)) || '')
   const increase = (r: Entry) => trend(gains?.[source(r)])
   const {from,through} = releaseWindow(index)
+  const {name} = fileTerm(search)
   const rows = index.rows.filter(r => {
     const m = r.setup.model
-    if (!contains([m.title,m.source,m.repo,m.quant,m.architecture],search)) return false
+    if (!matchesName(m,search,name)) return false
     switch (view) {
       case 'all': return true
       case 'new': return rowDate(r) >= from && rowDate(r) <= through
