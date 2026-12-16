@@ -64,6 +64,24 @@ export class TestHistory {
     return this.read([null],imported)
   }
 
+  afterImport(button: HTMLButtonElement, scroll: number, feedback: string) {
+    if (!this.dialog.open || !this.dialog.contains(button)) return
+    // Inserting results can displace the test being read onto another page.
+    // Keep this page and its cursor together until the reader asks for the new one.
+    const list = this.dialog.querySelector('.history')
+    if (list && (this.dialog.scrollTop !== scroll || this.dialog.querySelector('.sheet-body :focus:not([data-action="results"])'))) {
+      const top = list.getBoundingClientRect().top
+      const status = this.dialog.querySelector<HTMLElement>('.folder-status')!
+      status.textContent = feedback
+      if (!this.dialog.querySelector('[data-action="history"]')) {
+        status.insertAdjacentHTML('afterend',`<button class="link" data-action="history">Show updated tests ${icon('next')}</button>`)
+      }
+      this.dialog.scrollTop += list.getBoundingClientRect().top - top
+      return button
+    }
+    return this.open(feedback)
+  }
+
   move(direction: 'older' | 'newer') {
     const current = this.position
     if (!current) return
@@ -72,7 +90,9 @@ export class TestHistory {
   }
 
   private async read(path: (string|null)[], imported = '') {
+    const keepClose = imported && this.dialog.querySelector('[data-action="close"]:focus')
     sheet(title, `<p data-reading-history role="status">${imported ? esc(imported)+' ' : ''}Reading saved tests…</p>`)
+    if (keepClose) this.dialog.querySelector<HTMLElement>('[data-action="close"]')!.focus()
     const pending = this.dialog.querySelector('[data-reading-history]')!
     const page = await api.history(path.at(-1)!).catch(()=>null)
     if (!this.dialog.open || !pending.isConnected) return

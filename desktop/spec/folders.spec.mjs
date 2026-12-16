@@ -511,6 +511,81 @@ test('a cancelled folder scan restores the existing test, chat and X-ray without
   assert(!calls.some(c=>c.name==='start'))
 })
 
+test('an import with no new data leaves the keyboard on the same retry',async t=>{
+  const data = {...fixture(),history:[],reviewable:{},measured:0}
+  const {page,action,close,capture} = await open(browser,{data})
+  t.after(close)
+  await page.setViewportSize({width:320,height:370})
+  await action('history').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const status = dialog.getByRole('status')
+  const button = action('results')
+  await button.focus()
+  for (const [reply,text] of [
+    [null,''],
+    [{added:0,duplicates:0,skipped:1},'1 incomplete or unknown report.'],
+    [{added:0,duplicates:0,skipped:0},'No Gauge reports found in this folder.'],
+    [false,'The folder could not be read.']
+  ]) {
+    const gate = await holdNextReply(page,'choose_folder')
+    await page.keyboard.press('Enter')
+    await gate.wait()
+    if (reply===false) await gate.fail(text)
+    else await gate.release(reply)
+    assert(await button.evaluate(el=>document.activeElement===el && !el.disabled))
+    assert.equal(await dialog.locator('.folder-status').textContent(),text)
+    if (text) await folderInView(button,status)
+    else assert(!await status.isVisible())
+  }
+  await capture('import-retry-keyboard')
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='choose_folder').length),4)
+})
+
+for (const where of ['close','record','scroll']) {
+  test(`an import cannot move a reader away from ${where} when a full page arrives`,async t=>{
+    const {page,action,close,capture} = await open(browser)
+    t.after(close)
+    await page.setViewportSize({width:640,height:360})
+    await action('history').press('Enter')
+    const dialog = page.getByRole('dialog')
+    const picker = await chooseFolder(page,action('results'),dialog.getByRole('status'))
+    const rows = dialog.locator('.history button')
+    if (where==='close') await dialog.getByRole('button',{name:'Close'}).focus()
+    if (where==='record') await rows.last().focus()
+    if (where==='scroll') await dialog.evaluate(el=>{el.scrollTop=el.scrollHeight})
+    const active = () => page.evaluate(()=>document.activeElement.dataset.id ?? document.activeElement.dataset.action)
+    const id = await active()
+    const reading = rows.last()
+    const top = (await reading.boundingBox()).y
+    await page.evaluate(()=>{
+      const [newest] = window.data.history
+      const additions = Array.from({length:40},(_,i)=>({...newest,id:'added-'+i,at:newest.at+40000-i*1000}))
+      window.data.history.unshift(...additions)
+    })
+    await picker.release({added:40,duplicates:0,skipped:0})
+    await dialog.getByRole('status').filter({hasText:'40 measurements added.'}).waitFor()
+    if (where==='close') {
+      assert.equal(await active(),'close')
+      await page.keyboard.press('Enter')
+      assert(!await dialog.isVisible())
+    } else {
+      assert(Math.abs((await reading.boundingBox()).y-top)<=1)
+      if (where==='record') {
+        assert.equal(await active(),id)
+        await capture('history-stays-on-record')
+        await page.keyboard.press('Enter')
+        assert.equal(await dialog.locator('.history').count(),0)
+        assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='choose_folder').length),1)
+      } else {
+        await dialog.getByRole('button',{name:'Show updated tests'}).press('Enter')
+        await rows.nth(39).waitFor()
+        assert.equal(await rows.first().getAttribute('data-id'),'added-0')
+      }
+    }
+    assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+  })
+}
+
 test('import keeps existing history visible and lists only the accepted reports', async t => {
   const data = fixture()
   const {page,action,capture,close} = await open(browser,{

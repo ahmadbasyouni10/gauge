@@ -1223,7 +1223,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
   // The scan result can add or remove lines above the file identifiers.
   const notify = (message: string) => {
-    const reader = status.parentElement?.querySelector('#setup-files:focus')
+    const reader = status.parentElement?.querySelector('#setup-files:focus, .history:focus-within')
     const top = reader?.getBoundingClientRect().top
     status.textContent = message
     if (reader && top!==undefined) sheet.scrollTop += reader.getBoundingClientRect().top - top
@@ -1258,7 +1258,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     const offer = home
     const reading = panel?.latest
     const quote = added ? api.review(choices,home).catch(()=>null) : undefined
-    const trigger = sheet.open && sheet.contains(button) ? await saved.open(feedback) : null
+    const trigger = await saved.afterImport(button,scroll,feedback)
     if (!quote) return
     const updated = await quote
     if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
@@ -1294,8 +1294,10 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       root.removeAttribute('aria-busy')
       syncReviewActions()
       for (const el of paused) el.disabled = false
-      if (sheet.open && sheet.contains(button) && sheet.scrollTop===scroll) restorePicker(button,status)
-      else if (!sheet.open && document.activeElement===document.body) restoreOfferFocus('[data-action="setup"]','')
+      if (!sheet.open && document.activeElement===document.body) restoreOfferFocus('[data-action="setup"]','')
+    }
+    if (turn===epoch && sheet.open && sheet.contains(button) && sheet.scrollTop===scroll) {
+      restorePicker(button,status)
     }
   }
 }
