@@ -181,9 +181,11 @@ export class Explorer {
     if (!result?.added) {
       const picker = this.root.querySelector('[data-index="folder"]')
       if (picker) {
+        const follow = document.activeElement===picker && inView(picker)
         picker.removeAttribute('aria-disabled')
         this.root.querySelector<HTMLElement>('#disk-result')!.textContent =
-          result===null ? previous : result ? 'No complete GGUF match in that folder.' : 'Couldn’t check that folder.'
+          result===null ? previous : result ? 'No complete GGUF match in that folder.' : 'Gauge couldn’t check for GGUF files. Choose a local folder.'
+        if (follow) picker.scrollIntoView({block:'nearest'})
       }
       return
     }

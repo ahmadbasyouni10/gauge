@@ -208,11 +208,11 @@ function pendingChoice(checkingFolder = false) {
   if (note && updated) note.textContent = 'Checking which files fit with this preference…'
 }
 
-type FolderUpdate = {button: HTMLButtonElement, feedback: string}
+type FolderUpdate = {button: HTMLButtonElement, feedback: string, scroll: number}
 
 // The new quote can insert an X-ray action or change the download explanation.
 // Keep the reader's control at the same height, using only the new sheet's data.
-function rememberSetup() {
+function rememberSetup(pickerScroll: number) {
   const previous = detailOffer?.setup
   const opened = [...sheet.querySelectorAll('details[open] summary[id]')].map(el=>el.id)
   const focus = sheet.querySelector<HTMLElement>(':focus:not(:disabled)')
@@ -229,7 +229,15 @@ function rememberSetup() {
       }
     }
     const target = selector && sheet.querySelector<HTMLElement>(selector)
-    if (!target || offset===undefined) return sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+    if (!target || offset===undefined) {
+      if (scroll!==pickerScroll) {
+        sheet.scrollTop = scroll
+        return
+      }
+      sheet.querySelector<HTMLElement>('[data-action="models"]')!.focus()
+      sheet.querySelector<HTMLElement>('.folder-status')!.scrollIntoView({block:'nearest'})
+      return
+    }
     target.focus({preventScroll:true})
     sheet.scrollTop = scroll
     sheet.scrollTop += target.getBoundingClientRect().top - offset
@@ -279,7 +287,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
       }
       return
     }
-    const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup()
+    const restoreSetup = folder && sheet.open && sheet.contains(folder.button) && rememberSetup(folder.scroll)
     if (restoreSetup) sheet.close()
     if ('issue' in h) return show('message',notice('Can’t repeat this test',h.message,'retry',true))
     if (expected && (!matchesFile(expected,h.setup.model) || (expected.id && expected.id !== h.setup.model.id))) return fileChanged()
@@ -1130,6 +1138,14 @@ function showDetails(h: Home) {
   details(h)
 }
 
+// A disabled picker can leave focus on the body. Follow its reply only if
+// the reader stayed with it, including when they scrolled without tabbing.
+function restorePicker(button: HTMLButtonElement, status: HTMLElement) {
+  if (document.activeElement!==document.body && document.activeElement!==button) return
+  button.focus({preventScroll:true})
+  if (status.textContent) status.scrollIntoView({block:'nearest'})
+}
+
 async function replaceCopy(button: HTMLButtonElement) {
   if (!home || (view!=='message' && view!=='home') || button.disabled || !root.contains(button)) return
   const turn = epoch
@@ -1138,6 +1154,7 @@ async function replaceCopy(button: HTMLButtonElement) {
   const status = root.querySelector<HTMLElement>('.folder-status')!
   button.disabled = true
   status.textContent = `Choose a folder with another copy of ${model.title} · ${model.quant}…`
+  const scroll = window.scrollY
   try {
     const result = await api.folder('models', home, expected.identity)
     if (turn!==epoch || !root.contains(button)) return
@@ -1164,7 +1181,7 @@ async function replaceCopy(button: HTMLButtonElement) {
     status.textContent = String(e)
   } finally {
     button.disabled = false
-    if (turn===epoch && root.contains(button) && document.activeElement===document.body) button.focus()
+    if (turn===epoch && !sheet.open && root.contains(button) && window.scrollY===scroll) restorePicker(button,status)
   }
 }
 
@@ -1218,6 +1235,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   }
   button.disabled = true
   status.textContent = source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…'
+  const scroll = sheet.scrollTop
   try {
     const response = await api.folder(source, home)
     if (!response) return notify('')
@@ -1227,7 +1245,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       if (!added) return notify('No matching model here. Choose the folder with all its files, including every part.')
       const found = `Found ${added} matching file set${added === 1 ? '' : 's'}.`
       notify('Checking the setup with this folder…')
-      return await refresh('[data-action="setup"]', undefined, {button,feedback:found})
+      return await refresh('[data-action="setup"]', undefined, {button,feedback:found,scroll})
     }
     const feedback = reportSummary(added,duplicates,skipped)
     if (!added && !duplicates) return notify(feedback)
@@ -1274,10 +1292,8 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       root.removeAttribute('aria-busy')
       syncReviewActions()
       for (const el of paused) el.disabled = false
-      if (document.activeElement === document.body) {
-        if (sheet.open && sheet.contains(button)) button.focus()
-        else if (!sheet.open) restoreOfferFocus('[data-action="setup"]','')
-      }
+      if (sheet.open && sheet.contains(button) && sheet.scrollTop===scroll) restorePicker(button,status)
+      else if (!sheet.open && document.activeElement===document.body) restoreOfferFocus('[data-action="setup"]','')
     }
   }
 }
