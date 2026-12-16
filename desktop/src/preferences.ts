@@ -14,8 +14,11 @@ export function preference(key: Key): string | null {
 
 export function savePreference(key: Key, value: string) {
   current.set(key, value)
-  try { localStorage.setItem(key, value) }
-  catch { /* Continue with the in-memory value. */ }
+  try {
+    if (key==='hubDaily' && value==='no') localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+    return true
+  } catch { return false }
 }
 
 export function savedLevel(): Level {

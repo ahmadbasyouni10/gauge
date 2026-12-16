@@ -1,7 +1,7 @@
 import { checkList, grades, totals } from './results.js'
 import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
-import { allowance, blocked, device, duration, esc, graphicsDetail, number, placementNote, rate, size, time, writing } from './format.js'
+import { allowance, blocked, device, duration, esc, fileSize, graphicsDetail, number, placementNote, rate, size, time, writing } from './format.js'
 import type { Home, Run } from './types.js'
 import { checkedRun, writingComparison } from './choice.js'
 
@@ -57,7 +57,7 @@ export function details(h: Home) {
     ${driver ? `<p>${driver}</p>` : ''}
     ${writingComparison(h)}
     ${rows([
-      ['Planned device', destination], ['Model file', model.quant + ' · ' + size(model.files.reduce((n, f) => n + f.bytes, 0))],
+      ['Planned device', destination], ['Model file', model.quant + ' · ' + fileSize(model.files.reduce((n, f) => n + f.bytes, 0))],
       ['Runtime', 'llama.cpp · ' + engine], ['Chat', 'Built into Gauge'],
       ['Conversation limit', number(s.context) + ' tokens'], ['Cache format', s.cache.toUpperCase()],
       ['Processor threads', String(s.threads)],
@@ -71,7 +71,7 @@ export function details(h: Home) {
       [h.machine.unified ? 'Shared memory' : 'System memory for processing', size(s.ramNeeded)],
       ...(s.loadingRam ? [['System memory with file cached', size(s.loadingRam)+' total']] as [string,string][] : []),
       ['Additional disk space', space], ['Maximum download', !s.runtimeId ? 'Unknown' : transfer ? allowance(transfer) : 'None'],
-      ...(s.localCopyBytes ? [['Temporary local copy',size(s.localCopyBytes)]] as [string,string][] : []),
+      ...(s.localCopyBytes ? [['Temporary local copy',fileSize(s.localCopyBytes)]] as [string,string][] : []),
     ])}
     ${s.resumableBytes && !s.blocked ? `<p>${size(s.resumableBytes)} of model data is already on disk. Gauge tries to resume. The server may still send the whole file.</p>` : ''}
     ${s.localCopyBytes ? '<p>The loader needs the parts together under different names. Gauge copies them from your cache for each session and clears the copy when it stops.</p>' : ''}
@@ -86,9 +86,10 @@ export function details(h: Home) {
     <p role="status" class="folder-status"></p>
     <h3>Where it comes from</h3>
     <p>${transfer ? 'Testing downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
-    ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license], ['Catalog checked', time(h.catalogDate)]])}
+    ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license],
+      h.publisherCheckedAt ? ['Publisher checked',time(h.publisherCheckedAt)] : ['Catalog checked', time(h.catalogDate)]])}
     <details><summary>File identifiers</summary><p class="hash">${model.files.map(f => esc(f.name) + '<br>' + esc(f.sha256)).join('<br>')}</p></details>
-    <p>${h.indexed} files indexed · ${h.fits} estimated fits · ${h.measured} with a speed test on this computer.</p>`)
+    <p>${h.indexed} files in the reviewed index · ${h.fits} estimated fits · ${h.measured} with a speed test on this computer.</p>`)
 }
 
 function scope(r: Run) {

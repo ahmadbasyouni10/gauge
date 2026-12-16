@@ -387,9 +387,10 @@ export function interrupted(h: Home, error: string): string {
     ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files">Check for models on disk</button>'}</section>`
 }
 
-export function notice(title: string, message: string, retry = false) {
+export function notice(title: string, message: string, retry = false, canReset = false) {
   return `<section class="focus"><h1>${esc(title)}</h1><p class="reason" role="alert">${esc(message)}</p>
-    <button class="primary" data-action="${retry ? 'refresh' : 'home'}">${retry ? 'Try again' : 'Back to Home'}</button></section>`
+    <div class="actions"><button class="primary" data-action="${retry ? 'refresh' : 'home'}">${retry ? 'Try again' : 'Back to Home'}</button>
+      ${canReset ? '<button class="link" data-action="reset">Return to automatic choice</button>' : ''}</div></section>`
 }
 
 export function chat(h: Home) {

@@ -1,4 +1,4 @@
-import { esc, findGpu, graphicsBlocked, memorySize, number, rate, size, time } from './format.js'
+import { esc, fileSize, findGpu, graphicsBlocked, memorySize, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { grades, totals } from './results.js'
 import { rigView } from './rigs.js'
@@ -91,8 +91,8 @@ function reason(row: Entry, data: Index, filters: Filters): [reading:string, not
     return [`${rate(sample.decode)} tokens/s`, source, time(sample.at,true)]
   }
   const download = setup.modelBytes + setup.runtimeBytes
-  if (download) return [size(download),setup.modelBytes ? 'Download' : 'Engine only']
-  if (setup.localCopyBytes) return [size(setup.localCopyBytes),'Temporary copy']
+  if (download) return [fileSize(download),setup.modelBytes ? 'Download' : 'Engine only']
+  if (setup.localCopyBytes) return [fileSize(setup.localCopyBytes),'Temporary copy']
   return ['On disk','']
 }
 

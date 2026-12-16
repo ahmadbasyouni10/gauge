@@ -25,11 +25,14 @@ async function visit(t, options={}) {
     window.scenario=options
     bridge.invoke=async (name,args)=>{
       if(name==='home' && args.choices.selected===sample.tiny.choices[1].id && !options.changed){
+        if(options.retired) throw 'Check this file on Hugging Face again. Its listing or reviewed revision changed.'
         const picked = window.index.rows.find(r=>r.setup.model.id==='q35-08').setup
         const setup = structuredClone(picked)
         setup.model={...setup.model,...sample.tiny.data.value.files[1],id:args.choices.selected}
         setup.modelBytes=setup.model.files[0].bytes
-        return structuredClone({...window.data,choices:args.choices,setup})
+        setup.runtimeBytes=0
+        setup.resumableBytes=0
+        return structuredClone({...window.data,choices:args.choices,setup,publisherCheckedAt:sample.tiny.checkedAt})
       }
       if (!['discover','reserve_refresh','cancel_refresh','open_source'].includes(name)) return original(name,args)
       window.publisher.push({name,args})
@@ -76,7 +79,8 @@ test('a pasted repository is an exact lookup and unrelated URLs never become sea
   assert.deepEqual(queryFor(''),{kind:'trending'})
   assert.deepEqual(queryFor('  Qwen3.5  '),{kind:'search',text:'Qwen3.5'})
   for(const value of [project,'https://huggingface.co/'+project+'/']) assert.deepEqual(queryFor(value),{kind:'files',repo:project})
-  for(const value of ['a','x'.repeat(81),'https://example.com/a/b','a/../b','query?token=abc','hf_'+'a'.repeat(24)]) {
+  for(const value of ['a','x'.repeat(81),'https://example.com/a/b','a/../b','query?token=abc','hf_'+'a'.repeat(24),
+    'user@example.org','C:\\models\\model.gguf','token=abcd','Bearer aaaa','%2Fuser']) {
     assert.equal(queryFor(value),null)
   }
 })
@@ -116,7 +120,14 @@ test('local typing stays private and a new precision needs a fresh quote before 
   await extra.locator('[data-publish=choose]').press('Enter')
   await page.locator('.decision').waitFor()
   assert.match(await page.locator('.decision').innerText(),/hugging face.*Q4_K_S/i)
+  assert.match(await page.locator('.decision').innerText(),/0\.47\sGiB download/)
   await capture('publisher-offer')
+  await page.locator('[data-action=setup]').click()
+  await dialog.getByText('Publisher checked').waitFor()
+  assert.equal(await dialog.getByText('Catalog checked').count(),0)
+  assert.match(await dialog.innerText(),/Q4_K_S · 0\.47\sGiB/)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({state:'hidden'})
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
   assert.equal(await page.getByRole('heading',{name:'Qwen3.5 0.8B'}).count(),1)
   assert.equal((await calls()).some(c=>c.name==='open_source'),false)
@@ -277,5 +288,38 @@ test('daily consent only refreshes the public list and never sends a local query
   await page.keyboard.press('Escape')
   await page.evaluate(()=>localStorage.removeItem('hubAttempt'))
   await find.click()
+  assert.deepEqual(await online(),[{kind:'trending'}])
+})
+
+test('when a publisher offer expires the person can still return to Auto',async t=>{
+  const {page,dialog,find,input,capture}=await visit(t,{retired:true})
+  await find.click()
+  await input.fill(tiny)
+  await input.press('Enter')
+  const item=dialog.locator('.publisher-item').filter({hasText:'Q4_K_S'})
+  await item.locator('summary').first().click()
+  await item.locator('[data-publish=choose]').click()
+  await page.getByText(/reviewed revision changed/).waitFor()
+  await capture('publisher-retired')
+  await page.getByRole('button',{name:'Return to automatic choice'}).click()
+  await page.locator('.decision').waitFor()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.selected),null)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})
+
+test('daily refresh fails closed when attempts cannot be saved',async t=>{
+  const {page,dialog,find,online}=await visit(t)
+  await page.evaluate(()=>{
+    localStorage.setItem('hubDaily','yes')
+    Storage.prototype.setItem=()=>{ throw new Error('quota') }
+  })
+  await find.click()
+  await dialog.getByRole('checkbox').waitFor()
+  assert(await dialog.getByRole('checkbox').isChecked())
+  await dialog.getByRole('checkbox').uncheck()
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hubDaily')),null)
+  assert.deepEqual(await online(),[])
+  await dialog.getByRole('button',{name:'Show trending models'}).click()
+  await dialog.locator('.publisher-list').waitFor()
   assert.deepEqual(await online(),[{kind:'trending'}])
 })

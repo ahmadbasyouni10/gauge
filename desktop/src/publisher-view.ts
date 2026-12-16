@@ -1,4 +1,4 @@
-import { esc, number, size, time } from './format.js'
+import { esc, fileSize, number, time } from './format.js'
 import { day, days, type Index } from './explore-data.js'
 import { sources } from './explore-detail.js'
 import { icon } from './icons.js'
@@ -25,10 +25,10 @@ const bytes = (file: FileSet) => file.files.reduce((sum,part)=>sum+part.bytes,0)
 export function queryFor(text: string): Lookup | null {
   const q = text.trim()
   if (!q) return {kind:'trending'}
-  if (/(?:hf_|gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{10}/i.test(q)) return null
+  if (/\b(?:hf_|gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{10}/i.test(q)) return null
   const path = /^(?:https:\/\/huggingface\.co\/)?([a-z0-9_][a-z0-9._-]*\/[a-z0-9_][a-z0-9._-]*)\/?$/i.exec(q)
   if (path) return {kind:'files',repo:path[1]!}
-  if (/[:/?#\\@]/.test(q) || [...q].length<2 || [...q].length>80) return null
+  if (/[:/?#\\@=%]/.test(q) || /\bbearer\s/i.test(q) || [...q].length<2 || [...q].length>80) return null
   return {kind:'search',text:q}
 }
 
@@ -61,7 +61,7 @@ function list(projects: Project[], query: Lookup, data: Index) {
     }).join('')}</div>`
 }
 
-function fileItem(item: FileSet, index: number, choice: Choice, data: Index) {
+function fileItem(item: FileSet, index: number, choice: Choice, data: Index, allListed:boolean, sameLabel:boolean) {
   const reviewed = choice.kind === 'indexed' && data.rows.find(r=>r.setup.model.id === choice.id)
   const label = reviewed ? reviewed.setup.installed ? 'On disk' : 'In Gauge'
     : choice.kind==='additional' ? 'Check fit' : 'Listed only'
@@ -72,15 +72,11 @@ function fileItem(item: FileSet, index: number, choice: Choice, data: Index) {
   const choose = choice.kind==='additional' || reviewed
   const parts = item.files.map(f=>`<p class="hash">${esc(f.source)}<br>${number(f.bytes)} bytes<br>${esc(f.sha256)}</p>`).join('')
   return `<details class="publisher-item" name="precision">
-    <summary><span>${esc(item.quant)}<small>${label}</small></span><span>${fileSize(bytes(item))}</span>${icon('next')}</summary>
-    <p>${note}</p>
+    <summary><span>${esc(item.quant)}<small>${sameLabel?esc(item.files[0]!.source)+' · ':''}${label}</small></span><span>${fileSize(bytes(item))}</span>${icon('next')}</summary>
+    ${allListed?'':`<p>${note}</p>`}
     ${choose? `<button class="primary" data-publish="choose" data-row="${index}">Check fit on Home ${icon('next')}</button>`:''}
-    <details><summary>${item.files.length===1?'File and SHA-256':number(item.files.length)+' files and SHA-256'}</summary>${parts}</details>
+    ${allListed && item.files.length===1 ? parts : `<details><summary>${item.files.length===1?'File and SHA-256':number(item.files.length)+' files and SHA-256'}</summary>${parts}</details>`}
   </details>`
-}
-
-function fileSize(bytes: number) {
-  return bytes >= 1024 ** 3 || bytes < 1024 ** 3 / 10 ? size(bytes) : (bytes / 1024 ** 3).toFixed(2)+' GiB'
 }
 
 function files(listing: Listing, report: Publication, data: Index) {
@@ -91,12 +87,13 @@ function files(listing: Listing, report: Publication, data: Index) {
   const known = data.rows.find(r=>r.setup.model.repo===listing.repo)
   return `${!ordered.length ? `<p>No complete file sets could be confirmed from this listing. Some split files need a separate check.</p>
       ${known?`<button class="link" data-index="model" data-id="${esc(known.setup.model.id)}">See the version in Gauge ${icon('next')}</button>`:''}` :
-    `<h3>${number(ordered.length)} file ${ordered.length===1?'size':'sizes'}${count?' · '+count+' to check on Home':' · Listed only'}</h3>
+    `<h3>${number(ordered.length)} ${ordered.length===1?'version':'versions'}${count?' · '+count+' to check on Home':' · Listed only'}</h3>
       <p>${count?'Smaller files use less memory but can miss more answers.':'Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.'}</p>`}
     <details><summary>Publisher details</summary>
       ${rows([['Updated',day(listing.updated)],['Original',listing.source??'Unconfirmed'],
         ['License',listing.license??'Unconfirmed'],['Revision',listing.revision]])}</details>
-    <div class="publisher-files">${ordered.map(({file,index,choice})=>fileItem(file,index,choice,data)).join('')}</div>`
+    <div class="publisher-files">${ordered.map(({file,index,choice})=>fileItem(file,index,choice,data,count===0,
+      listing.files.some(other=>other!==file && other.quant===file.quant))).join('')}</div>`
 }
 
 export function checkedOn(report: Publication) {

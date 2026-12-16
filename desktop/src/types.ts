@@ -218,5 +218,6 @@ export interface Home {
   reviewable?: Record<string,string>
   measured: number
   catalogDate: string
+  publisherCheckedAt?: number
   history: Run[]
 }

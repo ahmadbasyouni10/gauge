@@ -47,7 +47,9 @@ export class Publisher {
       const input = event.target
       if (!(input instanceof HTMLInputElement) || !input.closest('.publisher-search')) return
       if (input.name==='daily') {
-        savePreference('hubDaily',input.checked?'yes':'no')
+        const saved = savePreference('hubDaily',input.checked?'yes':'no')
+        this.note(saved ? '' : input.checked ? 'Daily checks are on for this window only. Gauge couldn’t save this preference.'
+          : 'Checks are off here. Gauge couldn’t save this change. Check the setting next time you open Gauge.')
         return
       }
       this.input = input.value
@@ -148,7 +150,7 @@ export class Publisher {
     if (saved) this.show(page,saved)
     const due = page.query.kind==='trending' && !this.input && preference('hubDaily')==='yes' &&
       Date.now()-Math.max(Number(preference('hubAttempt'))||0,saved?.checkedAt??0)>=days
-    if (online || due) await this.fetch(page)
+    if (online || (due && savePreference('hubAttempt', String(Date.now())))) await this.fetch(page)
   }
 
   private busy(on:boolean) {

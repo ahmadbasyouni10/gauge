@@ -1,4 +1,4 @@
-import { blocked, duration, esc, graphicsBlocked, memorySize, number, placementNote, rate, size, time, transfer } from './format.js'
+import { blocked, duration, esc, fileSize, graphicsBlocked, memorySize, number, placementNote, rate, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
 import { changes, estimate, isChat, memoryObservation, question, testName, tests } from './prediction.js'
 import { rows, sheet } from './panels.js'
@@ -97,7 +97,7 @@ function alternatives(data: Index, row: Entry) {
       const summary = a?.checkLevel && a.verdict ? `${task?'One chat question · ':''}${tests[a.checkLevel].title} · ${result} · ${time(a.at,true)}`
         : check ? `No matching ${tests[level].title} result` : 'No matching answer checks'
       return `<button data-index="model" data-id="${esc(m.id)}" aria-pressed="${r===row}">
-        <span>${esc(m.quant)} · ${size(bytes(r))}${writing}<small>${esc(summary)}</small></span>
+        <span>${esc(m.quant)} · ${fileSize(bytes(r))}${writing}<small>${esc(summary)}</small></span>
         ${icon(r===row?'check':'next')}</button>`
     }).join('')}</div>`
 }

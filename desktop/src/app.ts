@@ -99,9 +99,9 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
 
 function fail(error: unknown, retry = false) {
   if (smokeTrial) void api.rendered(false, true, 'test')
-  const title = retry ? 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
+  const title = retry ? choices.selected ? 'Could not check this file' : 'Could not check this computer' : active === 'xray' ? 'X-ray stopped'
     : active === 'chat' ? 'Chat couldn’t start' : 'Test stopped'
-  show('message', notice(title, String(error), retry))
+  show('message', notice(title, String(error), retry, retry && !!choices.selected))
 }
 
 function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
