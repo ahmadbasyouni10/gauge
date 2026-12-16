@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { fixture, holdNextReply, open } from './browser.mjs'
@@ -270,4 +271,47 @@ test('an interrupted model folder check offers a retry for the same file', async
   const args = {source:'models',replacing:data.setup.model.files.map(f=>f.sha256).join('.')}
   assert.deepEqual(calls.filter(c=>c.name==='choose_folder').map(c=>c.args),[args,args])
   assert.equal(calls.some(c=>c.name==='start'),false)
+})
+
+test('replacing a rejected copy keeps the chosen processor or layer count for that file', async t=>{
+  for (const layers of [0,12]) {
+    const data = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url)))
+    const {page,action,capture,close} = await open(browser,{data})
+    t.after(close)
+    await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+    const slider = page.locator('#layers')
+    await slider.press('Home')
+    for (let i=0;i<layers;i++) await slider.press('ArrowRight')
+    // Return the recorded placement only when Home asks for it. Auto uses 33 layers.
+    await page.evaluate(layers=>{
+      const bridge = window.__TAURI__.core
+      const invoke = bridge.invoke
+      bridge.invoke = async (name,args)=>{
+        const reply = await invoke(name,args)
+        if (name==='home' && args.choices.layers===layers) {
+          const point = reply.projection.points[layers]
+          const last = reply.history.find(run=>run.id===point.measurement)
+          Object.assign(reply.setup,point,{layers,last,backend:last.backend,
+            gpu:layers ? last.gpu : null,runtimeId:last.build})
+        }
+        return reply
+      }
+    },layers)
+    await page.locator('#apply').press('Enter')
+    await action('test').press('Enter')
+    await action('cancel').waitFor()
+    await page.evaluate(()=>{window.stage={stage:'failed',interruption:'modelCopy'}})
+    const picker = await chooseFolder(page,action('replace-copy'),page.locator('main .folder-status'))
+    await picker.release({added:1})
+    await action('test').waitFor()
+    const calls = await page.evaluate(()=>window.commands)
+    const starts = calls.filter(c=>c.name==='start')
+    assert.equal(starts.length,1)
+    const {offer} = starts[0].args
+    assert.equal(offer.layers,layers)
+    assert.equal(calls.find(c=>c.name==='choose_folder').args.replacing,offer.identity)
+    assert.deepEqual(calls.filter(c=>c.name==='home').at(-1).args.choices,offer.choices)
+    assert.match(await page.locator('.decision .reason').innerText(),layers ? /part of the model/ : /your processor/)
+    await capture('replacement-layers-'+layers+'-fixture')
+  }
 })
