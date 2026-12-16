@@ -171,7 +171,7 @@ impl Query {
                 }
                 confirmed = extra;
                 aliased = identical;
-                Data::Files(listing)
+                Data::Files(Box::new(listing))
             }
             Self::Release { .. } => Data::Release(projects::release(target, body, until)?),
         };
@@ -200,7 +200,7 @@ impl Query {
 )]
 enum Data {
     Projects(Vec<Project>),
-    Files(HubFiles),
+    Files(Box<HubFiles>),
     Release(Release),
 }
 
@@ -258,14 +258,36 @@ impl Saved {
     }
 }
 
+#[derive(Default)]
+struct Withdrawals {
+    groups: std::collections::HashSet<String>,
+    split: bool,
+}
+
+impl Withdrawals {
+    fn observe(&mut self, list: &HubFiles) {
+        let ambiguous = list.ambiguous_quants();
+        self.split |= list.conflicting_splits.is_some();
+        self.groups.extend(list.conflicts.iter().cloned());
+        for file in &list.files {
+            if ambiguous.contains(file.quant.as_str()) {
+                self.groups
+                    .insert(hub::group_fingerprint(&file.quant, &file.files));
+            }
+        }
+    }
+}
+
 impl Record {
     // Never copy fresh files or a new check time into a separate observation.
     // A newly ambiguous precision must still stop being offered everywhere.
-    fn withdraw_ambiguous(&mut self, new: &HubFiles) -> bool {
+    fn withdraw(&mut self, blocked: &Withdrawals) -> bool {
+        if !blocked.split && blocked.groups.is_empty() {
+            return false;
+        }
         let Data::Files(old) = &mut self.data else {
             return false;
         };
-        let ambiguous = new.ambiguous_quants();
         let already_ambiguous: std::collections::HashSet<_> = old
             .ambiguous_quants()
             .into_iter()
@@ -274,12 +296,16 @@ impl Record {
         let mut changed = false;
         for file in &mut old.files {
             if !already_ambiguous.contains(&file.quant)
-                && ambiguous.contains(file.quant.as_str())
-                && new.contains_group(file)
+                && blocked
+                    .groups
+                    .contains(&hub::group_fingerprint(&file.quant, &file.files))
             {
                 file.ambiguous_quant = true;
                 changed = true;
             }
+        }
+        if blocked.split && old.dimensions.is_some() {
+            changed = true;
         }
         if changed {
             // The original-model estimate requires one unambiguous series.
@@ -300,6 +326,8 @@ impl Record {
             Data::Files(list) => {
                 if hub::sidecar_repo(&list.repo) {
                     list.files.clear();
+                    list.conflicts.clear();
+                    list.conflicting_splits = None;
                     list.unmatched_splits = None;
                     list.unmatched_quants.clear();
                     self.confirmed.clear();
@@ -329,6 +357,8 @@ impl Record {
             Data::Projects(s) => no_file_flags && s.len() <= 48 && s.iter().all(|p| p.valid(until)),
             Data::Files(list) => {
                 list.validate().is_ok()
+                    && (list.excluded.is_none() || self.confirmed.is_empty())
+                    && !list.files.iter().any(|f| list.hides_group(f))
                     && date(&list.updated).is_ok_and(|d| d <= until)
                     && (!self.aliased || self.confirmed.len() == 1)
                     && list.files.len() + self.confirmed.len() <= 128
@@ -368,6 +398,7 @@ impl Record {
             ensure!(
                 !new.files.is_empty()
                     || !self.confirmed.is_empty()
+                    || (new.revision == prior.revision && !new.conflicts.is_empty())
                     || (prior.files.is_empty() && old.confirmed.is_empty()),
                 "The publisher no longer lists any complete files Gauge recognizes."
             );
@@ -425,6 +456,8 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     link: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    settings_link: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cli_window: Option<usize>,
 }
 
@@ -451,13 +484,16 @@ impl Report {
     }
 
     fn build(mut record: Record, catalog: &Catalog) -> Self {
+        record.memory = record.memory.map(estimate::Memory::for_report);
         if let Some(list) = choices::with_anchor(&record, catalog) {
-            record.data = Data::Files(list);
+            record.data = Data::Files(Box::new(list));
             record.confirmed.clear();
         }
         record.aliased = false;
         let choices = match &mut record.data {
             Data::Files(v) => {
+                // Conflict fingerprints are cache evidence, not publisher files.
+                v.conflicts.clear();
                 let mut choices = choices::list(v, catalog);
                 // Only show the reviewed pairing. Never let an alias teach
                 // Gauge a new filename convention or an alternative layout.
@@ -480,6 +516,7 @@ impl Report {
             _ => Vec::new(),
         };
         let link = link(&record.data);
+        let settings_link = record.settings_link();
         let cli_window = match &record.data {
             Data::Release(row) => Listing::GitHubRelease(&row.repo).qwen_code_window(),
             _ => None,
@@ -488,8 +525,21 @@ impl Report {
             record,
             choices,
             link,
+            settings_link,
             cli_window,
         }
+    }
+}
+
+impl Record {
+    fn settings_link(&self) -> Option<String> {
+        let Data::Files(files) = &self.data else {
+            return None;
+        };
+        let source = files.source.as_deref()?;
+        let revision = self.memory.as_ref()?.revision();
+        let url = format!("https://huggingface.co/{source}/blob/{revision}/config.json");
+        super::source_link(&url).then_some(url)
     }
 }
 

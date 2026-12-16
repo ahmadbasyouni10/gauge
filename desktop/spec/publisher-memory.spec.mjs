@@ -9,15 +9,19 @@ import { memoryRequest, results } from '../dist/publisher-view.js'
 // Four file sets and original settings from the 16 Dec 2026 metadata check.
 // The memory readings, clock, changed revisions and failures are fixtures.
 const sample = JSON.parse(readFileSync(new URL('publisher-memory.json',import.meta.url)))
+// The Linux CLI returned these public listings at 07:15 UTC on 16 December.
+// Keep two of the ten complete sets for the split-file layout checks.
+const evidence = JSON.parse(readFileSync(new URL('publisher-evidence.json',import.meta.url)))
 const {repo,revision,source} = sample.data.value
 const query = {kind:'files',repo}
 const gib = 1024**3
 
-async function visit(t,{width=1220,free=2*gib,fail=false,saved=false}={}) {
+async function visit(t,{width=1220,free=2*gib,fail=false,saved=false,report=sample,disk}={}) {
   const index = indexFixture()
   const {machine} = index
   machine.ramAvailable = free==null ? null : free+index.rows[0].setup.reserveRam
-  machine.at = sample.checkedAt-5000
+  machine.at = report.checkedAt-5000
+  if (disk!=null) machine.diskAvailable=disk
   const app = await open(browser,{index})
   t.after(app.close)
   const {page,action} = app
@@ -28,8 +32,9 @@ async function visit(t,{width=1220,free=2*gib,fail=false,saved=false}={}) {
     let count = 0
     window.calls = []
     bridge.invoke = async (name,args) => {
-      if (!['discover','reserve_refresh','cancel_refresh'].includes(name)) return original(name,args)
+      if (!['discover','reserve_refresh','cancel_refresh','open_source'].includes(name)) return original(name,args)
       window.calls.push({name,args})
+      if (name==='open_source') throw 'Browser unavailable.'
       if (name==='reserve_refresh') return String(++count)
       if (name==='cancel_refresh') return
       if (args.query.kind!=='files') return null
@@ -37,16 +42,16 @@ async function visit(t,{width=1220,free=2*gib,fail=false,saved=false}={}) {
       if (!args.refreshId) return null
       if (saved) throw 'Couldn’t reach Hugging Face.'
       if (args.memory && fail) throw 'The settings couldn’t be confirmed.'
-      return args.memory ? sample : {...sample,memory:undefined}
+      return args.memory ? sample : {...sample,memory:undefined,settingsLink:undefined}
     }
-  },{sample,saved,fail})
+  },{sample:report,saved,fail})
   await action('explore').click()
   await page.locator('[data-index=find]').click()
   const dialog = page.getByRole('dialog')
   const input = dialog.getByRole('searchbox')
-  await input.fill(repo)
+  await input.fill(report.data.value.repo)
   await input.press('Enter')
-  await dialog.locator('.publisher-item').first().waitFor()
+  await dialog.locator(report.data.value.files.length ? '.publisher-item' : '.publisher-results [data-index=source]').first().waitFor()
   const estimate = dialog.locator('[data-publish=estimate]')
   const reads = ()=>page.evaluate(()=>window.calls.filter(c=>c.name==='discover' && c.args.refreshId).map(c=>c.args))
   const check = dialog.locator('.memory-heading')
@@ -56,6 +61,7 @@ async function visit(t,{width=1220,free=2*gib,fail=false,saved=false}={}) {
 test('Only the original settings get a second request and a separate timestamp',async t=>{
   const {page,dialog,estimate,check,reads,capture}=await visit(t)
   assert.deepEqual(await reads(),[{query,refreshId:'1'}])
+  assert.match(await dialog.innerText(),/Gauge can’t test these files yet\./)
   assert.match(await dialog.innerText(),/Qwen\/Qwen2.5-1.5B-Instruct.*128 KiB/)
   await capture('publisher-memory-consent')
   const top = await dialog.locator('.publisher-item').first().boundingBox()
@@ -106,6 +112,87 @@ test('Reopening an offline estimate with no sensor cannot claim a fit',async t=>
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320)
   assert.equal(await dialog.evaluate(el=>el.scrollWidth>el.clientWidth),false)
   await capture('publisher-memory-details-320')
+})
+
+test('A tied model links the table count to the exact original settings, only after a successful check',async t=>{
+  const report = evidence.tied
+  const {dialog,page,check,estimate,capture}=await visit(t,{report})
+  const opened=()=>page.evaluate(()=>window.calls.filter(c=>c.name==='open_source').map(c=>c.args.url))
+  const link = dialog.getByRole('button',{name:/Original settings on Hugging Face/})
+  assert.equal(await link.count(),0)
+  assert.match(await dialog.innerText(),/Gauge can’t test this file yet\./)
+  await estimate.press('Enter')
+  await check.waitFor()
+  assert.equal(await check.innerText(),'This file may fit in memory')
+  assert.match(await dialog.innerText(),/Gauge can’t test this file yet\./)
+  assert.match(await dialog.innerText(),/1\.5\sGiB RAM · Within budget/)
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),0)
+  const method=dialog.locator('.memory-method')
+  await method.locator('summary').press('Enter')
+  assert.deepEqual((await method.locator('dt').allInnerTexts()).slice(0,3),
+    ['Original parameters','GGUF parameters','Shared table'])
+  assert.deepEqual((await method.locator('dd').allInnerTexts()).slice(0,3),
+    ['751,632,384','596,049,920','155,582,464'])
+  assert.match(await method.innerText(),/114,688 bytes/)
+  assert.deepEqual(await opened(),[])
+  await method.getByText('Shared table',{exact:true}).scrollIntoViewIfNeeded()
+  await capture('publisher-tied-settings')
+  await link.press('Enter')
+  const notices=dialog.locator('.source-error')
+  assert.equal(await notices.count(),2)
+  await method.getByText(/Browser unavailable/).waitFor()
+  assert.equal(await notices.last().textContent(),'')
+  await dialog.getByRole('button',{name:/Files at this revision/}).press('Enter')
+  assert.deepEqual(await opened(),[report.settingsLink,report.link])
+  assert.match(await notices.last().innerText(),/Browser unavailable/)
+  assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
+  await page.setViewportSize({width:320,height:640})
+  await link.focus()
+  assert.equal(await dialog.evaluate(el=>el.scrollWidth>el.clientWidth),false)
+})
+
+test('An adapter tag explains the empty list without claiming that every file is an adapter',async t=>{
+  const {dialog,capture}=await visit(t,{report:evidence.adapter,width:320})
+  assert.equal(await dialog.locator('.publisher-results h3').first().innerText(),'An adapter needs a base model')
+  assert.match(await dialog.innerText(),/tagged for adapters/)
+  assert.doesNotMatch(await dialog.innerText(),/No complete file sets/)
+  assert.equal(await dialog.locator('[data-publish=choose],[data-publish=estimate]').count(),0)
+  await capture('publisher-adapter-320')
+  const component=structuredClone(evidence.adapter)
+  component.data.value.excluded='component'
+  assert.match(results(component,indexFixture(),query),/add-ons/)
+})
+
+test('A large file and a custom license show the limits of an unfamiliar listing',async t=>{
+  const {dialog,estimate,capture}=await visit(t,{report:evidence.parts})
+  assert.equal(await dialog.locator('.publisher-results h3').first().innerText(),'Smallest copy exceeds system memory')
+  assert.match(await dialog.innerText(),/61\.8\sGiB.*system memory.*in memory/s)
+  assert.equal(await estimate.count(),0)
+  await dialog.getByText('Publisher details').press('Enter')
+  await dialog.getByText(/3 split sets with conflicting parts/).press('Enter')
+  assert.match(await dialog.innerText(),/qwen-community-1\.0/)
+  assert.match(await dialog.innerText(),/overlap across different sequences/)
+  assert.equal(await dialog.locator('[data-publish=choose]').count(),0)
+  await capture('publisher-conflicting-parts')
+})
+
+test('The smallest listed download is compared to disk in bytes, even if rounded sizes match',async t=>{
+  const report=evidence.parts
+  const bytes=report.data.value.files[0].files.reduce((n,f)=>n+f.bytes,0)
+  const {dialog,capture}=await visit(t,{report,width:320,disk:bytes-1})
+  assert.deepEqual(await dialog.locator('.publisher-results h3').allInnerTexts(),['Short by 1 byte on disk','2 versions · Listed only'])
+  assert.match(await dialog.innerText(),/match only after rounding/)
+  assert.equal(await dialog.evaluate(el=>el.scrollWidth>el.clientWidth),false)
+  await capture('publisher-limit-320')
+  const index=indexFixture()
+  const show=()=>results(report,index,query)
+  for (const diskAvailable of [bytes,bytes+1,null]) {
+    Object.assign(index.machine,{diskAvailable,unified:true})
+    assert.doesNotMatch(show(),/short by/i)
+    assert.match(show(),/of shared memory in total/)
+  }
+  Object.assign(index.machine,{diskAvailable:0,unavailable:true})
+  assert.doesNotMatch(show(),/short by|memory in total|more disk space/i)
 })
 
 test('An unconfirmed estimate leaves the original files available',async t=>{

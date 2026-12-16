@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use time::Duration;
 
+mod tied;
+
 const REPO: &str = "fixture/Qwen2.5-1.5B-Instruct-GGUF";
 const SOURCE: &str = "Qwen/Qwen2.5-1.5B-Instruct";
 const BASE: &str = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306";
@@ -31,13 +33,17 @@ fn listing(revision: &str) -> Value {
 
 fn list(db: &History, seconds: i64, revision: &str) -> Result<Report> {
     let body = listing(revision);
+    fetch(db, &query(), seconds, &body)
+}
+
+fn fetch(db: &History, query: &Query, seconds: i64, body: &Value) -> Result<Report> {
     publisher::check(
         db,
-        &query(),
+        query,
         &AtomicBool::default(),
         || at(seconds),
         |item| {
-            assert!(matches!(item, Listing::HubFiles(REPO)));
+            assert!(matches!(item, Listing::HubFiles(repo) if body["id"] == repo));
             Ok(body.to_string())
         },
     )
@@ -61,21 +67,34 @@ fn respond(item: Listing<'_>) -> Result<String> {
 struct Fixture {
     db: History,
     root: TempDir,
+    query: Query,
     request: MemoryRequest,
 }
 
 impl Fixture {
     fn open() -> Result<Self> {
+        Self::with_files(&listing("b"))
+    }
+
+    fn with_files(body: &Value) -> Result<Self> {
         let root = tempfile::tempdir()?;
         let db = History::open(root.path())?;
-        let request = list(&db, 0, "b")?.memory_request()?;
-        Ok(Self { db, root, request })
+        let query = Query::Files {
+            repo: body["id"].as_str().unwrap().into(),
+        };
+        let request = fetch(&db, &query, 0, body)?.memory_request()?;
+        Ok(Self {
+            db,
+            root,
+            query,
+            request,
+        })
     }
 
     fn run(&self, seconds: i64, get: impl FnMut(Listing<'_>) -> Result<String>) -> Result<Report> {
         check(
             &self.db,
-            &query(),
+            &self.query,
             &self.request,
             &AtomicBool::default(),
             || at(seconds),
@@ -84,7 +103,7 @@ impl Fixture {
     }
 
     fn saved(&self) -> Result<Value> {
-        let report = publisher::lookup(self.root.path(), &query(), None)?.unwrap();
+        let report = publisher::lookup(self.root.path(), &self.query, None)?.unwrap();
         let id = "hub-aaaaaaaaaaaaaaaaaaaaaaaa";
         assert!(self.db.selected_catalog(Some(id)).is_err());
         assert_eq!(json!(report.choices), json!([{"kind": "listed"}]));
@@ -93,11 +112,69 @@ impl Fixture {
 }
 
 #[test]
+fn an_older_app_cannot_restore_a_withdrawn_estimate_or_its_settings_link() -> Result<()> {
+    let f = Fixture::open()?;
+    let estimate = f.run(10, respond)?;
+    let url = estimate.settings_link.unwrap();
+    let key = "publishers-v1";
+    let mut data: Value = serde_json::from_str(&f.db.read_index(key)?.unwrap())?;
+    let priced = data["records"][0].clone();
+    let mut conflict = priced.clone();
+    conflict.as_object_mut().unwrap().remove("memory");
+    conflict["checkedAt"] = json!(f.request.checked_at - 1000);
+    let files = conflict["data"]["value"].as_object_mut().unwrap();
+    files.remove("dimensions");
+    files.insert("conflictingSplits".into(), json!(2));
+    for copies in [json!([priced, conflict]), json!([conflict, priced, priced])] {
+        data["records"] = copies;
+        f.db.write_index(key, &data.to_string(), || Ok(()))?;
+        for attempt in 0..2 {
+            let read = f.saved()?;
+            assert_eq!(read["data"]["value"]["conflictingSplits"], 2);
+            assert_eq!(read["checkedAt"], conflict["checkedAt"]);
+            assert!(read.get("settingsLink").is_none() && read.get("memory").is_none());
+            assert!(!publisher::contains_link(&f.db, &url)?);
+            assert!(
+                f.run(20, |_| panic!("no settings request from an older estimate"))
+                    .is_err()
+            );
+            if attempt == 0 {
+                cache_another_listing(&f.db)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cache_another_listing(db: &History) -> Result<()> {
+    let mut other = listing("f");
+    other["id"] = json!("fixture/Other-GGUF");
+    let query = Query::Files {
+        repo: "fixture/Other-GGUF".into(),
+    };
+    fetch(db, &query, 15, &other)?;
+    Ok(())
+}
+
+#[test]
 fn only_a_matching_listing_keeps_the_separately_dated_estimate() -> Result<()> {
     let f = Fixture::open()?;
     let mut expected = f.saved()?;
     assert!(expected.get("memory").is_none());
+    let settings = format!("https://huggingface.co/{SOURCE}/blob/{BASE}/config.json");
+    assert!(expected.get("settingsLink").is_none());
+    assert!(!publisher::contains_link(&f.db, &settings)?);
     let report = f.run(10, respond)?;
+    expected["settingsLink"] = json!(settings);
+    assert!(publisher::contains_link(&f.db, &settings)?);
+    for other in [
+        settings.replace("/blob/", "/resolve/"),
+        settings.replace(SOURCE, REPO),
+        settings.replace(BASE, "main"),
+        settings.replace("config.json", "tokenizer.json"),
+    ] {
+        assert!(!publisher::contains_link(&f.db, &other)?);
+    }
     expected["memory"] = json!({
         "checkedAt": f.request.checked_at + 10_000, "baseRevision": BASE,
         "cacheBytesPerToken": 28_672, "workspaceBytes": PROCESSOR_WORKSPACE
@@ -116,6 +193,7 @@ fn only_a_matching_listing_keeps_the_separately_dated_estimate() -> Result<()> {
 
     let next = list(&f.db, 30, "c")?;
     assert!(next.record.memory.is_none());
+    assert!(!publisher::contains_link(&f.db, &settings)?);
     assert_eq!(f.saved()?, json!(next));
     Ok(())
 }
@@ -151,6 +229,54 @@ fn another_complete_file_can_keep_an_unchanged_original_estimate() -> Result<()>
         json!(publisher::lookup(f.root.path(), &query(), None)?),
         repaired
     );
+    Ok(())
+}
+
+#[test]
+fn a_new_alias_can_retire_the_last_file_but_not_change_its_evidence() -> Result<()> {
+    let f = Fixture::open()?;
+    let initial = json!(f.run(1, respond)?);
+    let key = "publishers-v1";
+    let old: Value = serde_json::from_str(&f.db.read_index(key)?.unwrap())?;
+    let settings = initial["settingsLink"].as_str().unwrap();
+    let mut reply = listing("b");
+    let mut alias = reply["siblings"][0].clone();
+    alias["rfilename"] = json!("Qwen2.5-1.5B-Instruct-Q2_0.gguf");
+    reply["siblings"].as_array_mut().unwrap().push(alias);
+    for (key, value) in [("context_length", 8192), ("total", PARAMETERS + 1)] {
+        let mut changed = reply.clone();
+        changed["gguf"][key] = json!(value);
+        assert!(fetch(&f.db, &f.query, 2, &changed).is_err());
+        assert_eq!(f.saved()?, initial);
+    }
+    let refreshed = fetch(&f.db, &f.query, 3, &reply)?;
+    assert!(refreshed.choices.is_empty());
+    assert!(refreshed.memory_request().is_err());
+    assert!(refreshed.record.memory.is_none());
+    assert!(!publisher::contains_link(&f.db, settings)?);
+    assert!(list(&f.db, 4, "b").is_err());
+    assert_eq!(
+        json!(publisher::lookup(f.root.path(), &f.query, None)?),
+        json!(refreshed)
+    );
+    // An old reader can check the same revision again without noticing
+    // the second name. Its later date must not revive the calculation.
+    let mut saved: Value = serde_json::from_str(&f.db.read_index(key)?.unwrap())?;
+    let mut stale = old["records"][0].clone();
+    stale["checkedAt"] = json!(refreshed.record.checked_at + 1);
+    saved["records"].as_array_mut().unwrap().insert(0, stale);
+    f.db.write_index(key, &saved.to_string(), || Ok(()))?;
+    let restored = publisher::lookup(f.root.path(), &f.query, None)?.unwrap();
+    assert!(restored.choices.is_empty());
+    assert!(
+        f.db.selected_catalog(Some("hub-aaaaaaaaaaaaaaaaaaaaaaaa"))
+            .is_err()
+    );
+    assert_eq!(json!(restored), json!(refreshed));
+    assert!(!publisher::contains_link(&f.db, settings)?);
+    // Another commit can remove an alias. A memory check is separate.
+    assert!(list(&f.db, 5, "c")?.memory_request().is_ok());
+    assert!(!publisher::contains_link(&f.db, settings)?);
     Ok(())
 }
 
@@ -220,12 +346,14 @@ fn reject_inconsistent_original_before_requesting_config() -> Result<()> {
     let before = f.saved()?;
     for (key, value) in [
         ("id", json!("other/project")),
+        ("modelId", json!("other/project")),
         ("sha", json!("main")),
         ("private", json!(true)),
         ("disabled", json!(true)),
         ("gated", json!(true)),
         ("pipeline_tag", json!("image-text-to-text")),
         ("safetensors", json!({"total": PARAMETERS - 1})),
+        ("safetensors", json!({"total": PARAMETERS + 151_936 * 1536})),
         ("safetensors", json!([PARAMETERS])),
     ] {
         let mut bad = base();

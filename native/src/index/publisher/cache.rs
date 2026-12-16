@@ -1,10 +1,12 @@
-use super::{Catalog, Data, Query, Record, Saved, choices, retained};
+use super::{Catalog, Data, Query, Record, Saved, Withdrawals, choices, retained};
 use crate::history::History;
 use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::PublisherLimited;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use time::OffsetDateTime;
+
+mod copies;
 
 const KEY: &str = "publishers-v1";
 // The two public feeds have independent dates and one provider rate limit.
@@ -23,22 +25,37 @@ pub(super) struct Cache {
     records: Vec<Saved>,
     hub_after: i64,
     github_after: i64,
+    // A read never writes. Carry any retired proofs into the next atomic save.
+    #[serde(skip)]
+    retired: Option<String>,
 }
 
 impl Cache {
     pub fn contains_link(&self, url: &str) -> bool {
-        self.records
-            .iter()
-            .filter_map(Saved::record)
-            .any(|r| super::link(&r.data).as_deref() == Some(url))
+        self.records.iter().filter_map(Saved::record).any(|r| {
+            super::link(&r.data).as_deref() == Some(url)
+                || r.settings_link().as_deref() == Some(url)
+        })
     }
 
     pub fn read(db: &History) -> Result<Self> {
+        Self::restore(db, &mut retained::stored(db)?)
+    }
+
+    pub(super) fn restore(db: &History, proofs: &mut [Saved]) -> Result<Self> {
         let Some(text) = db.read_index(KEY)? else {
             return Ok(Self::default());
         };
         let mut cache = serde_json::from_str::<Self>(&text).unwrap_or_default();
-        cache.records.retain_mut(|r| r.keep(Record::usable));
+        cache.records.retain_mut(|row| {
+            row.keep(|r| {
+                r.usable()
+                    && (!matches!(r.data, Data::Projects(_)) || r.matches(&Query::Trending, ""))
+            })
+        });
+        if copies::reconcile(&mut cache.records, proofs) {
+            cache.retired = Some(serde_json::to_string(proofs)?);
+        }
         cache.trim_opaque();
         Ok(cache)
     }
@@ -50,7 +67,7 @@ impl Cache {
             .filter_map(|r| {
                 let restored = choices::with_anchor(&r, catalog);
                 match r.data {
-                    Data::Files(v) => Some((r.checked_at, restored.unwrap_or(v))),
+                    Data::Files(v) => Some((r.checked_at, restored.unwrap_or(*v))),
                     _ => None,
                 }
             })
@@ -105,7 +122,7 @@ impl Cache {
             KEY,
             &self.payload(BUDGET - 40)?,
             cancel,
-            verified.as_deref(),
+            verified.as_deref().or(self.retired.as_deref()),
         )?;
         self.take(query, target)
             .context("Couldn’t read the new listing.")
@@ -122,6 +139,8 @@ impl Cache {
         let Data::Files(new) = &item.data else {
             return Ok(None);
         };
+        let mut blocked = Withdrawals::default();
+        blocked.observe(new);
         for slot in &mut self.records {
             let Saved::Current(old) = slot else { continue };
             if item.pinned != old.pinned
@@ -130,11 +149,11 @@ impl Cache {
                 && prior.revision == new.revision
             {
                 item.follows(old, catalog)?;
-                old.withdraw_ambiguous(new);
+                old.withdraw(&blocked);
             }
         }
         let restored = choices::with_anchor(item, catalog);
-        retained::check_update(db, restored.as_ref().unwrap_or(new), catalog)
+        retained::check_update(db, restored.as_ref().unwrap_or(new), catalog, &blocked)
     }
 
     fn insert(&mut self, item: Record) {
@@ -208,7 +227,13 @@ impl Cache {
             && !cancel.load(Ordering::Acquire)
         {
             *until = now().unix_timestamp() + i64::from(limit.retry_seconds);
-            write(db, KEY, &self.payload(BUDGET)?, cancel, None)?;
+            write(
+                db,
+                KEY,
+                &self.payload(BUDGET)?,
+                cancel,
+                self.retired.as_deref(),
+            )?;
         }
         result
     }
@@ -303,19 +328,23 @@ mod tests {
             let data = if checked_at == 1 {
                 Data::Projects(vec![])
             } else {
-                Data::Files(HubFiles {
+                Data::Files(Box::new(HubFiles {
                     repo: format!("group/item{checked_at}"),
                     revision: "b".repeat(40),
                     updated: "2026-12-14T03:21:06Z".into(),
                     source: None,
                     license: None,
+                    license_name: None,
+                    excluded: None,
                     architecture: None,
                     dimensions: None,
                     ambiguous_dimensions: None,
+                    conflicts: vec![],
                     files: vec![],
+                    conflicting_splits: None,
                     unmatched_splits: None,
                     unmatched_quants: vec![],
-                })
+                }))
             };
             cache.insert(Record {
                 memory: None,

@@ -25,18 +25,41 @@ pub struct HubFiles {
     pub architecture: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimensions: Option<Dimensions>,
-    // Compare the publisher's original values when a newly discovered alias
-    // alone blocks an estimate. Never expose or save these as usable settings.
+    // Compare the original values when new conflicts block an estimate.
+    // Never expose or save these as usable settings.
     #[serde(skip)]
     pub(super) ambiguous_dimensions: Option<Dimensions>,
+    // Fingerprints of groups hidden by local-name or content collisions.
+    // A later reader can learn of an alias at an unchanged revision. Keep
+    // enough to retire a former offer, never to reconstruct a file from it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) conflicts: Vec<String>,
     pub license: Option<String>,
+    // A publisher's name for a custom license is display metadata. Keep
+    // the Hub's "other" marker separate from reviewed license identifiers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excluded: Option<Exclusion>,
     pub files: Vec<HubFile>,
+    // Fully numbered sets excluded by conflicting local names or hashes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflicting_splits: Option<u16>,
     // Count numbered sets whose filenames alone cannot identify all parts.
     // A separate reviewed pairing can still cover one of these sets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unmatched_splits: Option<u16>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unmatched_quants: Vec<String>,
+}
+
+// A repository-wide reason for skipping discovery. A tagged repository
+// may also contain base weights, so this is not a claim about every file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Exclusion {
+    Adapter,
+    Component,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,6 +97,8 @@ struct Response {
 struct Card {
     base_model: Option<Labels>,
     license: Option<Labels>,
+    #[serde(default)]
+    license_name: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -106,10 +131,13 @@ impl Dimensions {
     // The Hub publishes one GGUF summary per repository. Don't apply it
     // to mixed stems, unusual splits or files outside the original series.
     fn covers(self, list: &HubFiles) -> bool {
-        self.matches_series(list) && !list.files.iter().any(|f| f.ambiguous_quant)
+        !list.files.is_empty()
+            && list.unmatched_splits.is_none()
+            && !list.ambiguous_series()
+            && self.matches_visible_files(list)
     }
 
-    fn matches_series(self, list: &HubFiles) -> bool {
+    fn matches_visible_files(self, list: &HubFiles) -> bool {
         let Some((_, name)) = list.source.as_deref().and_then(|s| s.split_once('/')) else {
             return false;
         };
@@ -118,8 +146,6 @@ impl Dimensions {
             Some("qwen2" | "qwen3" | "llama")
         ) && (1..=1_000_000_000_000).contains(&self.parameters)
             && (256..=16_777_216).contains(&self.context_limit)
-            && !list.files.is_empty()
-            && list.unmatched_splits.is_none()
             && list.files.iter().all(|group| {
                 let [part] = group.files.as_slice() else {
                     return false;
@@ -163,6 +189,10 @@ fn license(s: &str) -> bool {
         && s.as_bytes()[0].is_ascii_alphanumeric()
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-_+".contains(&b))
+}
+
+fn custom_license(id: Option<&str>, name: &str) -> bool {
+    id == Some("other") && license(name) && !name.eq_ignore_ascii_case("other")
 }
 
 fn architecture(s: &str) -> bool {
@@ -241,13 +271,16 @@ fn auxiliary(path: &str) -> bool {
 }
 
 fn known(s: &str) -> bool {
+    // Published GGUF labels only. model::file_type separately limits
+    // which precisions can inherit a reviewed single-file layout.
     const FORMATS: &[&str] = &[
-        "F16", "F32", "F64", "BF16", "MXFP4", "MXFP6", "NVFP4", "TQ1_0", "TQ2_0", "IQ1_S", "IQ1_M",
+        "F16", "F32", "F64", "BF16", "F8_E4M3", "TQ1_0", "TQ2_0", "PTQ1_0", "IQ1_S", "IQ1_M",
         "IQ2_XXS", "IQ2_XS", "IQ2_S", "IQ2_M", "IQ3_XXS", "IQ3_XS", "IQ3_S", "IQ3_M", "IQ4_NL",
-        "IQ4_XS", "Q1_0", "Q4_0", "Q4_1", "Q4_0_4_4", "Q4_0_4_8", "Q4_0_8_8", "Q5_0", "Q5_1",
-        "Q8_0", "Q8_1",
+        "IQ4_XS", "Q1_0", "Q2_0", "Q4_0", "Q4_1", "Q4_0_4_4", "Q4_0_4_8", "Q4_0_8_8", "Q5_0",
+        "Q5_1", "Q8_0", "Q8_1",
     ];
     FORMATS.contains(&s)
+        || matches!(s, "MXFP4" | "MXFP4_MOE" | "MXFP6" | "NVFP4")
         || matches!(
             s.split_once('_'),
             Some((
@@ -304,7 +337,8 @@ fn group_key(source: &str) -> Option<(String, &str)> {
             if depth == 0 {
                 let token = plain.split(['.', '-', '_']).next()?;
                 if known(token)
-                    || ["Q", "IQ", "TQ"].iter().any(|p| {
+                    || token == "F8"
+                    || ["Q", "IQ", "TQ", "PTQ"].iter().any(|p| {
                         token
                             .strip_prefix(p)
                             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
@@ -445,12 +479,29 @@ impl HubFiles {
     // A partial API response or an older reader can miss a complete set.
     // New groups may sort before the old ones. Each previously observed
     // group still needs its own exact paths, lengths and ordered hashes.
+    // A custom license name may be newly visible, but cannot change.
     pub(super) fn preserves_groups(&self, prior: &Self) -> bool {
+        if prior.license_name.is_some() && self.license_name != prior.license_name {
+            return false;
+        }
         let ambiguous = self.ambiguous_quants();
-        prior.files.iter().all(|old| {
-            (!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))
-                && self.contains_group(old)
-        })
+        prior
+            .conflicts
+            .iter()
+            .all(|id| self.conflicts.binary_search(id).is_ok())
+            && prior.files.iter().all(|old| {
+                self.hides_group(old)
+                    || ((!old.ambiguous_quant || ambiguous.contains(old.quant.as_str()))
+                        && self.contains_group(old))
+            })
+    }
+
+    pub(super) fn hides_group(&self, old: &HubFile) -> bool {
+        !self.conflicts.is_empty()
+            && self
+                .conflicts
+                .binary_search(&group_fingerprint(&old.quant, &old.files))
+                .is_ok()
     }
 
     pub(super) fn contains_group(&self, old: &HubFile) -> bool {
@@ -465,6 +516,10 @@ impl HubFiles {
         })
     }
 
+    fn ambiguous_series(&self) -> bool {
+        self.conflicting_splits.is_some() || self.files.iter().any(|f| f.ambiguous_quant)
+    }
+
     fn preserves_dimensions(&self, prior: &Self) -> bool {
         let Some(old) = prior.dimensions else {
             return true;
@@ -474,6 +529,11 @@ impl HubFiles {
         }
         if self.ambiguous_dimensions != Some(old) {
             return false;
+        }
+        if (self.conflicting_splits.is_some() && prior.conflicting_splits.is_none())
+            || prior.files.iter().any(|f| self.hides_group(f))
+        {
+            return true;
         }
         let previously_ambiguous = prior.ambiguous_quants();
         self.files.iter().any(|f| {
@@ -487,6 +547,9 @@ impl HubFiles {
     // Allow a refresh to add that evidence, never to erase it at the same pin.
     pub(super) fn preserves_files(&self, prior: &Self) -> bool {
         self.preserves_dimensions(prior)
+            && (prior.excluded.is_none() || self.excluded == prior.excluded)
+            && (prior.conflicting_splits.is_none()
+                || self.conflicting_splits == prior.conflicting_splits)
             && (prior.unmatched_splits.is_none()
                 || (self.unmatched_splits == prior.unmatched_splits
                     && self.unmatched_quants == prior.unmatched_quants))
@@ -505,14 +568,23 @@ impl HubFiles {
                 .is_none_or(|id| valid_repo(id) && !id.eq_ignore_ascii_case(&self.repo))
                 && self.architecture.as_deref().is_none_or(architecture)
                 && self.license.as_deref().is_none_or(license)
+                && self
+                    .license_name
+                    .as_deref()
+                    .is_none_or(|name| custom_license(self.license.as_deref(), name))
                 && self.dimensions.is_none_or(|d| d.covers(self)),
             "Invalid model metadata."
         );
         let mut keys = HashSet::new();
         let part_count = self.files.iter().map(|g| g.files.len()).sum::<usize>();
+        let sidecar = sidecar_repo(&self.repo);
+        let empty = self.files.is_empty()
+            && self.unmatched_splits.is_none()
+            && self.conflicting_splits.is_none()
+            && self.conflicts.is_empty();
         ensure!(
-            ((self.files.is_empty() && self.unmatched_splits.is_none())
-                || !sidecar_repo(&self.repo))
+            (empty || (self.excluded.is_none() && !sidecar))
+                && (self.excluded != Some(Exclusion::Component) || sidecar)
                 && self.files.len() <= MAX_GROUPS
                 && self
                     .files
@@ -522,12 +594,25 @@ impl HubFiles {
                 && ambiguous(&self.files).is_empty(),
             "Invalid or ambiguous model files."
         );
+        // Each hidden group needs at least one part, each conflicting split
+        // two. An older record may have a split count without fingerprints.
+        let splits = usize::from(self.conflicting_splits.unwrap_or_default());
+        let minimum_siblings = part_count
+            + usize::from(self.unmatched_splits.unwrap_or_default())
+            + splits
+            + splits.max(self.conflicts.len());
+        ensure!(
+            self.conflicting_splits != Some(0)
+                && minimum_siblings <= MAX_SIBLINGS
+                && self.conflicts.windows(2).all(|w| w[0] < w[1])
+                && self.conflicts.iter().all(|id| digest(id, 64)),
+            "Invalid split file counts."
+        );
         ensure!(
             match self.unmatched_splits {
                 None => self.unmatched_quants.is_empty(),
                 Some(n) => {
                     (1..=usize::from(n)).contains(&self.unmatched_quants.len())
-                        && part_count + usize::from(n) <= MAX_SIBLINGS
                         && self.unmatched_quants.windows(2).all(|w| w[0] < w[1])
                         && self
                             .unmatched_quants
@@ -567,10 +652,14 @@ fn confirmed<'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec<&'a V
 // A file can move without changing its digest. A prior observation covers
 // only the ordered publisher paths and lengths seen at that time.
 pub(super) fn confirmation(model: &Variant) -> String {
+    group_fingerprint(&model.quant, &model.files)
+}
+
+pub(super) fn group_fingerprint(quant: &str, parts: &[Part]) -> String {
     let mut hash = Sha256::new();
-    hash.update((model.quant.len() as u64).to_be_bytes());
-    hash.update(&model.quant);
-    for part in &model.files {
+    hash.update((quant.len() as u64).to_be_bytes());
+    hash.update(quant);
+    for part in parts {
         hash.update((part.source.len() as u64).to_be_bytes());
         hash.update(&part.source);
         hash.update(part.bytes.to_be_bytes());
@@ -653,6 +742,11 @@ pub(super) fn observe(
     let source = agreed(card.base_model, &data.tags, "base_model:")
         .filter(|s| valid_repo(s) && !s.eq_ignore_ascii_case(repo));
     let license = agreed(card.license, &data.tags, "license:").filter(|s| license(s));
+    let license_name = card
+        .license_name
+        .as_str()
+        .filter(|name| custom_license(license.as_deref(), name))
+        .map(str::to_owned);
     let dimensions = data.gguf.as_ref().and_then(|g| {
         Some(Dimensions {
             parameters: g.total.as_u64()?,
@@ -665,12 +759,18 @@ pub(super) fn observe(
         .filter(|s| architecture(s));
 
     let mut groups = BTreeMap::<_, Vec<Blob>>::new();
-    let adapter = data.tags.iter().any(|tag| {
+    let excluded = if data.tags.iter().any(|tag| {
         matches!(tag.as_str(), "adapter" | "lora" | "peft")
             || tag.starts_with("base_model:adapter:")
-    });
+    }) {
+        Some(Exclusion::Adapter)
+    } else if sidecar_repo(repo) {
+        Some(Exclusion::Component)
+    } else {
+        None
+    };
     let mut matched = vec![];
-    if !adapter && !sidecar_repo(repo) {
+    if excluded.is_none() {
         matched = confirmed(models, repo, &data.siblings);
         for blob in data.siblings {
             if let Some((quant, stem)) = group_key(&blob.rfilename) {
@@ -708,6 +808,10 @@ pub(super) fn observe(
     let unmatched_splits = (!unmatched_quants.is_empty()).then_some(unmatched_quants.len() as u16);
     unmatched_quants.dedup();
     let duplicates = ambiguous(&files);
+    let conflicting_splits = duplicates
+        .iter()
+        .filter(|&&i| files[i].files.len() > 1)
+        .count() as u16;
     // Count only reviewed paths that need a separate proof. Reviewing an
     // ordinary file later must not invalidate a different file's alias.
     matched.retain(|model| {
@@ -725,6 +829,11 @@ pub(super) fn observe(
         .iter()
         .map(|&i| files[i].quant.clone())
         .collect::<HashSet<_>>();
+    let mut conflicts = duplicates
+        .iter()
+        .map(|&i| group_fingerprint(&files[i].quant, &files[i].files))
+        .collect::<Vec<_>>();
+    conflicts.sort_unstable();
     let files: Vec<_> = files
         .into_iter()
         .enumerate()
@@ -743,23 +852,31 @@ pub(super) fn observe(
         architecture,
         dimensions: None,
         ambiguous_dimensions: None,
+        conflicts,
         license,
+        license_name,
+        excluded,
         files,
+        conflicting_splits: (conflicting_splits > 0).then_some(conflicting_splits),
         unmatched_splits,
         unmatched_quants,
     };
     // Excluded aliases don't disqualify unrelated, unambiguous files.
-    if matched.is_empty()
-        // Some converters list only the conversational tag. The original
-        // must independently identify itself as a text generator.
-        && data.pipeline_tag.as_deref() != Some("image-text-to-text")
-        && !data.tags.iter().any(|s| matches!(s.as_str(), "image-text-to-text" | "any-to-any"))
-        && let Some(size) = dimensions.filter(|d| d.matches_series(&result))
+    // Some converters list only the conversational tag. The original
+    // must independently identify itself as a text generator.
+    if data.pipeline_tag.as_deref() != Some("image-text-to-text")
+        && !data
+            .tags
+            .iter()
+            .any(|s| matches!(s.as_str(), "image-text-to-text" | "any-to-any"))
+        && let Some(size) = dimensions
     {
-        if result.files.iter().any(|f| f.ambiguous_quant) {
-            result.ambiguous_dimensions = Some(size);
-        } else {
+        if matched.is_empty() && size.covers(&result) {
             result.dimensions = Some(size);
+        } else if !result.conflicts.is_empty() && size.matches_visible_files(&result) {
+            // All previously visible files may now have aliases. Another
+            // incomplete split must not revive an estimate for those bytes.
+            result.ambiguous_dimensions = Some(size);
         }
     }
     result.validate()?;

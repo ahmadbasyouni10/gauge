@@ -143,6 +143,132 @@ fn newly_visible_duplicates_withdraw_only_their_own_precision_across_scopes() ->
 }
 
 #[test]
+fn switching_versions_cannot_restore_an_alias_via_a_pin_or_verified_file() -> Result<()> {
+    let (pin, earlier) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: earlier["id"].as_str().unwrap().into(),
+    };
+    let mut full = earlier.clone();
+    let mut alias = full["siblings"][1].clone();
+    alias["rfilename"] = json!(OTHER.replace("Q4_K_S", "Q2_0"));
+    full["siblings"].as_array_mut().unwrap().push(alias);
+    let key = "publishers-v1";
+    for (fresh, stale) in [(&pin, &head), (&head, &pin)] {
+        // A newer app sees the alias. A previous release cannot parse this
+        // row and saves its own observation, then opens the original file.
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        trial(fresh, &db, full.clone())?;
+        let saved: Value = serde_json::from_str(&db.read_index(key)?.unwrap())?;
+        let mut opaque = saved["records"][0].clone();
+        opaque["future"] = json!(true);
+        let mut records = saved.clone();
+        records["records"][0] = opaque;
+        db.write_index(key, &records.to_string(), || Ok(()))?;
+        trial(stale, &db, earlier.clone())?;
+        let catalog = db.selected_catalog(Some(EXTRA))?;
+        remember(&db, catalog.get(EXTRA)?, &AtomicBool::default())?;
+        assert_eq!(verified(&db, &db.catalog()?)?.len(), 1);
+        let mut records: Value = serde_json::from_str(&db.read_index(key)?.unwrap())?;
+        records["records"][1] = saved["records"][0].clone();
+        db.write_index(key, &records.to_string(), || Ok(()))?;
+        let raw = db.read_index(retained::KEY)?;
+        let report = lookup(root.path(), stale, None)?.unwrap();
+        assert!(matches!(report.choices[1], choices::Choice::Listed));
+        assert!(verified(&db, &db.catalog()?)?.is_empty());
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        assert_eq!(db.read_index(retained::KEY)?, raw);
+        // A read is side-effect free. The next successful save must retire
+        // the proof atomically, even if the browsing records later expire.
+        trial(&Query::Trending, &db, json!([hit()]))?;
+        assert_ne!(db.read_index(retained::KEY)?, raw);
+        db.write_index(key, &serde_json::to_string(&Cache::default())?, || Ok(()))?;
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        assert!(trial(stale, &db, earlier.clone()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newly_recognized_alias_retires_the_exact_previous_offer() -> Result<()> {
+    // The previous Hub reader skipped Q2_0. With both names recognized,
+    // neither spelling of these bytes may remain an additional precision.
+    let (pin, mut earlier) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: earlier["id"].as_str().unwrap().into(),
+    };
+    let mut separate = earlier["siblings"][1].clone();
+    separate["rfilename"] = json!(OTHER.replace("Q4_K_S", "Q5_K_S"));
+    separate["lfs"]["sha256"] = json!("b".repeat(64));
+    earlier["siblings"].as_array_mut().unwrap().push(separate);
+    let mut full = earlier.clone();
+    let mut alias = full["siblings"][1].clone();
+    alias["rfilename"] = json!(OTHER.replace("Q4_K_S", "Q2_0"));
+    full["siblings"].as_array_mut().unwrap().push(alias);
+    for (refresh, other) in [(&pin, &head), (&head, &pin)] {
+        for verified_before in [false, true] {
+            let root = tempfile::tempdir()?;
+            let db = History::open(root.path())?;
+            let original = trial(refresh, &db, earlier.clone())?;
+            let chosen = db.selected_catalog(Some(EXTRA))?;
+            if verified_before {
+                trial(other, &db, earlier.clone())?;
+                remember(&db, chosen.get(EXTRA)?, &AtomicBool::default())?;
+            }
+            for change in ["path", "size", "hash"] {
+                let mut changed = full.clone();
+                for i in [1, 3] {
+                    let file = &mut changed["siblings"][i];
+                    match change {
+                        "path" => {
+                            file["rfilename"] =
+                                json!(file["rfilename"].as_str().unwrap().replace("-Q", ".Q"));
+                        }
+                        "size" => {
+                            file["size"] = json!(1100);
+                            file["lfs"]["size"] = json!(1100);
+                        }
+                        _ => file["lfs"]["sha256"] = json!("c".repeat(64)),
+                    }
+                }
+                assert!(trial(refresh, &db, changed).is_err(), "{change}");
+                assert_eq!(json!(lookup(root.path(), refresh, None)?), json!(original));
+                db.selected_catalog(Some(EXTRA))?;
+            }
+            let current = json!(trial(refresh, &db, full.clone())?);
+            assert_eq!(current["choices"].as_array().unwrap().len(), 2);
+            assert!(current["data"]["value"].get("conflicts").is_none());
+            assert!(db.selected_catalog(Some(EXTRA)).is_err());
+            db.selected_catalog(Some("hub-bbbbbbbbbbbbbbbbbbbbbbbb"))?;
+            drop(db);
+            let db = History::open(root.path())?;
+            assert_eq!(json!(lookup(root.path(), refresh, None)?), current);
+            if verified_before {
+                let prior = lookup(root.path(), other, None)?.unwrap();
+                assert!(matches!(prior.choices[1], choices::Choice::Listed));
+                assert!(verified(&db, &db.catalog()?)?.is_empty());
+                db.write_index(
+                    "publishers-v1",
+                    &serde_json::to_string(&Cache::default())?,
+                    || Ok(()),
+                )?;
+            }
+            // Even without the other scope, a later partial response must
+            // never silently turn the same alias back into an offer.
+            for query in [refresh, other] {
+                assert!(trial(query, &db, earlier.clone()).is_err());
+                assert!(db.selected_catalog(Some(EXTRA)).is_err());
+                assert_eq!(
+                    json!(trial(query, &db, full.clone())?)["choices"],
+                    current["choices"]
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_verified_legacy_alias_is_withdrawn_atomically_and_stays_retired_after_eviction() -> Result<()>
 {
     let (pin, mut body) = aliased()?;
@@ -348,6 +474,11 @@ fn different_stems_paths_unsupported_types_and_duplicate_precisions_stay_listed(
         "subdir/Phi-4-mini-instruct.BF16.gguf",
         "Phi-4-mini-instruct.BF16-00001-of-00001.gguf",
         "Phi-4-mini-instruct.IQ3_M.gguf",
+        "Phi-4-mini-instruct.Q2_0.gguf",
+        "Phi-4-mini-instruct.ud-q2_0.gguf",
+        "Phi-4-mini-instruct.F8_E4M3.gguf",
+        "Phi-4-mini-instruct.MXFP4_MOE.gguf",
+        "Phi-4-mini-instruct.PTQ1_0.gguf",
         "Phi-4-mini-instruct.UD-Q4_K_S.gguf",
         "Phi-4-mini-instruct.BF16.gguf",
     ] {
@@ -377,6 +508,125 @@ fn different_stems_paths_unsupported_types_and_duplicate_precisions_stay_listed(
         );
         assert!(db.selected_catalog(Some(EXTRA)).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn other_is_not_a_license_match_for_an_additional_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (query, mut body) = listing("q25-05", OTHER)?;
+    body["cardData"]["license"] = json!("other");
+    body["cardData"]["license_name"] = json!("apache-2.0");
+    let report = trial(&query, &db, body)?;
+    let Data::Files(mut files) = report.record.data else {
+        unreachable!()
+    };
+    let mut catalog = Catalog::bundled()?;
+    assert!(
+        choices::candidates(&files, &catalog)
+            .flatten()
+            .next()
+            .is_none()
+    );
+    for m in &mut catalog.models {
+        if m.repo == files.repo {
+            m.license = "other".into();
+        }
+    }
+    assert!(choices::anchor(&files, &catalog).is_some());
+    for name in [Some("custom-1.0"), None] {
+        files.license_name = name.map(str::to_owned);
+        assert!(
+            choices::candidates(&files, &catalog)
+                .flatten()
+                .next()
+                .is_none()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_adapter_tag_explains_a_mixed_listing_without_confirming_a_reviewed_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (query, mut body) = listing("q25-05", OTHER)?;
+    body["tags"].as_array_mut().unwrap().push(json!("lora"));
+    body["siblings"].as_array_mut().unwrap().push(json!({
+        "rfilename":"Name-LoRA-F16.gguf", "size":1500,
+        "lfs":{"size":1500,"sha256":"b".repeat(64)}
+    }));
+    let mut report = trial(&query, &db, body.clone())?;
+    assert!(report.choices.is_empty() && report.memory_request().is_err());
+    assert_eq!(json!(report)["data"]["value"]["excluded"], "adapter");
+    assert_eq!(json!(lookup(dir.path(), &query, None)?), json!(report));
+    body["tags"].as_array_mut().unwrap().pop();
+    assert!(trial(&query, &db, body).is_err());
+    assert!(db.selected_catalog(Some(EXTRA)).is_err());
+    report
+        .record
+        .confirmed
+        .push(hub::confirmation(db.catalog()?.get("q25-05")?));
+    assert!(!report.record.valid());
+    Ok(())
+}
+
+#[test]
+fn an_old_listing_can_gain_but_never_lose_named_license_and_split_evidence() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let full: Value = serde_json::from_str(include_str!("../../hub/tests/flash-next.json"))?;
+    let query = Query::Files {
+        repo: full["id"].as_str().unwrap().into(),
+    };
+    let mut partial = full.clone();
+    partial["siblings"].as_array_mut().unwrap().retain(|row| {
+        let dir = row["rfilename"]
+            .as_str()
+            .unwrap()
+            .split('/')
+            .next()
+            .unwrap();
+        !matches!(dir, "UD-Q5_K_XL" | "UD-Q6_K_XL" | "Q8_0")
+    });
+    let mut earlier = partial.clone();
+    earlier["siblings"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| !row["rfilename"].as_str().unwrap().starts_with("UD-Q2_0/"));
+    earlier["cardData"]
+        .as_object_mut()
+        .unwrap()
+        .remove("license_name");
+    let old = trial(&query, &db, earlier)?;
+    assert_eq!(old.choices.len(), 9);
+    let new = trial(&query, &db, full.clone())?;
+    assert_eq!(new.choices.len(), 10);
+    assert!(
+        new.choices
+            .iter()
+            .all(|c| matches!(c, choices::Choice::Listed))
+    );
+    assert!(new.memory_request().is_err());
+    let saved = json!(new);
+    assert_eq!(saved["data"]["value"]["conflictingSplits"], 3);
+    assert_eq!(saved["data"]["value"]["licenseName"], "qwen-community-1.0");
+    for name in [Value::Null, json!("other-terms")] {
+        let mut changed = full.clone();
+        changed["cardData"]["license_name"] = name;
+        assert!(trial(&query, &db, changed).is_err());
+    }
+    assert!(trial(&query, &db, partial).is_err());
+    let mut fewer = full;
+    fewer["siblings"].as_array_mut().unwrap().retain(|row| {
+        !row["rfilename"]
+            .as_str()
+            .unwrap()
+            .starts_with("UD-Q6_K_XL/")
+    });
+    assert!(trial(&query, &db, fewer).is_err());
+    assert_eq!(json!(lookup(dir.path(), &query, None)?), saved);
     Ok(())
 }
 

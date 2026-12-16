@@ -51,7 +51,7 @@ pub(super) fn with_anchor(record: &Record, catalog: &Catalog) -> Option<HubFiles
     if list.files.iter().any(|f| f.quant == model.quant) {
         return None;
     }
-    let mut list = list.clone();
+    let mut list = list.as_ref().clone();
     list.files.push(HubFile {
         quant: model.quant.clone(),
         files: model.files.clone(),
@@ -99,6 +99,8 @@ fn additional(list: &HubFiles, file: &HubFile, base: &Variant) -> Option<Variant
         || list.revision != base.revision
         || list.source.as_ref()? != &base.source
         || list.architecture.as_ref()? != &base.architecture
+        // The shared "other" marker cannot identify a custom license.
+        || base.license.eq_ignore_ascii_case("other")
         || list.license.as_ref()? != &base.license
         || stem(pin, &base.quant)? != stem(part, &file.quant)?
     {

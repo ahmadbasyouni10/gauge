@@ -267,8 +267,11 @@ export class Explorer {
       }
       case 'source': {
         const url = button.dataset.url
-        const hint = this.sheet.querySelector<HTMLElement>('.source-error')
-        if (url && hint) void api.openSource(url).catch(e=>{ hint.textContent = `${e} ${url}` })
+        const hint = button.closest('.source-links')?.nextElementSibling
+        if (url && hint?.matches('.source-error')) {
+          hint.textContent = ''
+          void api.openSource(url).catch(e=>{ hint.textContent = `${e} ${url}` })
+        }
         return
       }
       case 'counts': case 'about': this.index.open(data); return

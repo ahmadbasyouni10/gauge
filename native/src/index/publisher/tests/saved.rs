@@ -12,6 +12,91 @@ fn write(db: &History, name: &str, value: &Value) -> Result<()> {
 }
 
 #[test]
+fn a_different_feed_cannot_displace_a_saved_trending_page() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let page = trial(&Query::Trending, &db, json!([hit()]))?;
+    let mut saved = read(&db, CACHE)?;
+    let original = saved["records"][0].clone();
+    let mut other = original.clone();
+    other["checkedAt"] = json!(page.record.checked_at + 1);
+    other["data"]["value"][0]["created"] = json!("2026-12-12T00:00:00Z");
+    let mut empty = other.clone();
+    empty["data"]["value"] = json!([]);
+    saved["records"] = json!([other, empty, original]);
+    write(&db, CACHE, &saved)?;
+    assert_eq!(
+        json!(lookup(root.path(), &Query::Trending, None)?),
+        json!(page)
+    );
+    assert!(lookup(root.path(), &Query::Recent, None)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_duplicate_head_never_lends_its_date_to_another_revision_or_hides_a_pin() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (head, body) = example();
+    let pin = Query::Revision {
+        repo: body["id"].as_str().unwrap().into(),
+        revision: body["sha"].as_str().unwrap().into(),
+    };
+    let pinned = trial(&pin, &db, body.clone())?;
+    let earlier = trial(&head, &db, body)?;
+    let mut saved = read(&db, CACHE)?;
+    let old = saved["records"][0].clone();
+    let fixed = saved["records"][1].clone();
+    let mut newer = old.clone();
+    newer["data"]["value"]["revision"] = json!("c".repeat(40));
+    newer["checkedAt"] = json!(earlier.record.checked_at + 1);
+    let mut unknown = newer.clone();
+    unknown["future"] = json!(3);
+    for copies in [
+        json!([old, unknown, fixed, newer]),
+        json!([newer, old, old, unknown, fixed]),
+    ] {
+        saved["records"] = copies;
+        write(&db, CACHE, &saved)?;
+        let actual = lookup(root.path(), &head, None)?.unwrap();
+        assert_eq!(actual.record.checked_at, earlier.record.checked_at + 1);
+        assert_ne!(actual.link, earlier.link);
+        assert_eq!(json!(lookup(root.path(), &pin, None)?), json!(pinned));
+        trial(&Query::Trending, &db, json!([hit()]))?;
+        let rows = read(&db, CACHE)?;
+        let rows = rows["records"].as_array().unwrap();
+        assert_eq!(rows.len(), 4);
+        assert!(rows.contains(&fixed) && rows.contains(&unknown) && rows.contains(&newer));
+    }
+    Ok(())
+}
+
+#[test]
+fn incompatible_duplicates_cannot_supply_links_or_downloads_in_either_order() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (head, body) = example();
+    let listing = trial(&head, &db, body.clone())?;
+    let url = listing.link.unwrap();
+    assert!(db.selected_catalog(Some(EXTRA)).is_ok());
+    let mut saved = read(&db, CACHE)?;
+    let known = saved["records"][0].clone();
+    let mut changed = known.clone();
+    changed["data"]["value"]["files"][1]["files"][0]["sha256"] = json!("e".repeat(64));
+    for copies in [json!([known, changed]), json!([changed, known, known])] {
+        saved["records"] = copies;
+        write(&db, CACHE, &saved)?;
+        assert!(lookup(root.path(), &head, None)?.is_none());
+        assert!(!contains_link(&db, &url)?);
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        trial(&head, &db, body.clone())?;
+        assert!(db.selected_catalog(Some(EXTRA)).is_ok());
+        assert_eq!(read(&db, CACHE)?["records"], json!([known]));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_newer_listing_is_inert_but_survives_an_unrelated_refresh() -> Result<()> {
     let root = tempfile::tempdir()?;
     let db = History::open(root.path())?;

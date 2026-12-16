@@ -19,7 +19,7 @@ pub(in crate::index::publisher) fn qwen2() -> Value {
 }
 
 fn estimate(config: &Value) -> Option<u64> {
-    cache_bytes(&config.to_string(), "qwen2", 1_543_714_304, 32_768)
+    cache_bytes(&config.to_string(), "qwen2", 1_543_714_304, 32_768, None)
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn qwen2_counts_qkv_bias_and_requires_the_exact_gguf_summary() {
         ("qwen2", 1_543_714_303, 32_768),
         ("qwen2", 1_543_714_304 - 28 * 2048, 32_768),
     ] {
-        assert_eq!(cache_bytes(&c.to_string(), arch, count, limit), None);
+        assert_eq!(cache_bytes(&c.to_string(), arch, count, limit, None), None);
     }
 }
 
@@ -49,7 +49,7 @@ fn qwen3_uses_published_width_even_when_hidden_per_head_is_smaller() {
         "use_cache": true, "vocab_size": 151936, "tie_word_embeddings": true,
         "rope_scaling": null, "rope_theta": 5000000
     });
-    let check = |c: &Value| cache_bytes(&c.to_string(), "qwen3", 4_022_468_096, 262_144);
+    let check = |c: &Value| cache_bytes(&c.to_string(), "qwen3", 4_022_468_096, 262_144, None);
     assert_eq!(check(&c), Some(147_456));
     c["head_dim"] = json!(80);
     assert_eq!(check(&c), None);
@@ -69,7 +69,7 @@ fn llama_counts_both_embeddings_when_untied() {
         "rope_scaling": null, "use_cache": true, "vocab_size": 32000,
         "tie_word_embeddings": false
     });
-    let check = |c: &Value| cache_bytes(&c.to_string(), "llama", 1_100_048_384, 2048);
+    let check = |c: &Value| cache_bytes(&c.to_string(), "llama", 1_100_048_384, 2048, None);
     assert_eq!(check(&c), Some(22_528));
     c["tie_word_embeddings"] = json!(true);
     assert_eq!(check(&c), None);
@@ -154,7 +154,10 @@ fn required_evidence_cannot_be_missing_duplicated_or_malformed() {
         format!("{c}[]"),
         format!("{c}{}", " ".repeat(65536)),
     ] {
-        assert_eq!(cache_bytes(&bad, "qwen2", 1_543_714_304, 32_768), None);
+        assert_eq!(
+            cache_bytes(&bad, "qwen2", 1_543_714_304, 32_768, None),
+            None
+        );
     }
 }
 
@@ -176,7 +179,7 @@ fn matched_synthetic_totals_still_require_valid_groups_and_catalog_limits() {
             "vocab_size": 32000, "tie_word_embeddings": false
         });
         assert_eq!(
-            cache_bytes(&c.to_string(), "llama", parameters, 4096),
+            cache_bytes(&c.to_string(), "llama", parameters, 4096, None),
             bytes
         );
     }
@@ -193,5 +196,8 @@ fn extreme_projections_do_not_wrap_the_parameter_count() {
     });
     // The actual total is 55,338,358,706,508,530,969,063. Reject its low 64 bits.
     let wrapped = 16_573_229_453_585_672_679;
-    assert_eq!(cache_bytes(&c.to_string(), "qwen3", wrapped, 4096), None);
+    assert_eq!(
+        cache_bytes(&c.to_string(), "qwen3", wrapped, 4096, None),
+        None
+    );
 }

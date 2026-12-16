@@ -5,6 +5,7 @@ use crate::{catalog::digest, history::History, plan::PROCESSOR_WORKSPACE};
 use anyhow::{Context, Result, ensure};
 use gauge_acquire::{Listing, publisher_data};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -29,15 +30,67 @@ pub(super) struct Memory {
     checked_at: i64,
     cache_bytes_per_token: u64,
     workspace_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tied_embedding_parameters: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tied_listing: Option<String>,
+}
+
+// This is only a preflight. A shared vocabulary needs at least two tokens
+// and cannot account for all of a model's parameters.
+fn possible_embedding(arch: &str, parameters: u64, extra: u64) -> bool {
+    arch == "qwen3" && (2..parameters).contains(&extra)
 }
 
 impl Memory {
+    pub(super) fn revision(&self) -> &str {
+        &self.base_revision
+    }
+
+    // Detect a damaged or misplaced exception on disk. A listing can regain
+    // missing files at the same revision and keep the original check date.
+    fn binding(&self, record: &Record) -> Result<Option<String>> {
+        let Some(extra) = self.tied_embedding_parameters else {
+            return Ok(None);
+        };
+        let Data::Files(files) = &record.data else {
+            anyhow::bail!(UNSUPPORTED)
+        };
+        let size = files.dimensions.context(UNSUPPORTED)?;
+        let arch = files.architecture.as_deref().context(UNSUPPORTED)?;
+        ensure!(
+            possible_embedding(arch, size.parameters, extra),
+            UNSUPPORTED
+        );
+        let value = serde_json::to_vec(&(
+            &files.repo,
+            &files.revision,
+            &files.source,
+            arch,
+            size.parameters,
+            size.context_limit,
+            &self.base_revision,
+            self.checked_at,
+            self.cache_bytes_per_token,
+            extra,
+        ))?;
+        Ok(Some(format!("{:x}", Sha256::digest(value))))
+    }
+
+    pub(super) fn for_report(mut self) -> Self {
+        self.tied_listing = None;
+        self
+    }
+
     pub(super) fn valid(&self, record: &Record) -> bool {
         record.memory_request().is_some()
             && digest(&self.base_revision, 40)
             && (4..=8_388_608).contains(&self.cache_bytes_per_token)
             && self.cache_bytes_per_token.is_multiple_of(4)
             && self.workspace_bytes == PROCESSOR_WORKSPACE
+            && self
+                .binding(record)
+                .is_ok_and(|key| key == self.tied_listing)
             && OffsetDateTime::from_unix_timestamp(self.checked_at / 1000)
                 .is_ok_and(|at| (2000..=9998).contains(&at.year()))
     }
@@ -69,6 +122,8 @@ impl Report {
 #[derive(Deserialize)]
 struct Original {
     id: String,
+    #[serde(rename = "modelId")]
+    model_id: Option<String>,
     sha: String,
     private: bool,
     disabled: bool,
@@ -80,9 +135,41 @@ struct Original {
 #[derive(Deserialize)]
 struct Weights {
     total: u64,
+    #[serde(default, deserialize_with = "shape::present")]
+    parameters: Option<FloatCounts>,
     // Require a named total. Without flatten, Serde also accepts [total].
     #[serde(flatten)]
     _rest: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
+}
+
+// The Hub can also break down the total by dtype. For the exception require
+// any supplied counts to agree, without losing duplicate keys to a map.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "UPPERCASE")]
+struct FloatCounts {
+    bf16: u64,
+    f16: u64,
+    f32: u64,
+    #[serde(flatten)]
+    other: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
+}
+
+impl Weights {
+    fn tied_embedding(&self, arch: &str, parameters: u64) -> Result<Option<u64>> {
+        let extra = self.total.checked_sub(parameters).context(UNSUPPORTED)?;
+        if extra == 0 {
+            return Ok(None);
+        }
+        ensure!(possible_embedding(arch, parameters, extra), UNSUPPORTED);
+        if let Some(counts) = &self.parameters {
+            let sum = u128::from(counts.bf16) + u128::from(counts.f16) + u128::from(counts.f32);
+            ensure!(
+                counts.other.is_empty() && sum == u128::from(self.total),
+                UNSUPPORTED
+            );
+        }
+        Ok(Some(extra))
+    }
 }
 
 pub fn estimate(
@@ -144,17 +231,26 @@ fn check(
     let original: Original = serde_json::from_str(&metadata).ok().context(UNSUPPORTED)?;
     ensure!(
         original.id == *source
+            && original.model_id.as_ref().is_none_or(|id| id == source)
             && digest(&original.sha, 40)
             && !original.private
             && !original.disabled
             && !original.gated
-            && original.pipeline_tag == "text-generation"
-            && original.safetensors.total == size.parameters,
+            && original.pipeline_tag == "text-generation",
         UNSUPPORTED
     );
+    let tied_embedding_parameters = original
+        .safetensors
+        .tied_embedding(&arch, size.parameters)?;
     let config = request(Listing::HubConfig(source, &original.sha))?;
-    let bytes = shape::cache_bytes(&config, &arch, size.parameters, size.context_limit)
-        .context(UNSUPPORTED)?;
+    let bytes = shape::cache_bytes(
+        &config,
+        &arch,
+        size.parameters,
+        size.context_limit,
+        tied_embedding_parameters,
+    )
+    .context(UNSUPPORTED)?;
     let checked_at = (now().unix_timestamp_nanos() / 1_000_000) as i64;
     let mut record = cache.take(query, target).context(CHANGED)?;
     ensure!(
@@ -169,15 +265,21 @@ fn check(
         record
             .memory
             .as_ref()
-            .is_none_or(|m| m.base_revision != original.sha || m.cache_bytes_per_token == bytes),
+            .is_none_or(|m| m.revision() != original.sha
+                || (m.cache_bytes_per_token == bytes
+                    && m.tied_embedding_parameters == tied_embedding_parameters)),
         "The original model changed at the same revision. The saved estimate is unchanged."
     );
-    record.memory = Some(Memory {
+    let mut memory = Memory {
         base_revision: original.sha,
         cache_bytes_per_token: bytes,
         workspace_bytes: PROCESSOR_WORKSPACE,
+        tied_embedding_parameters,
+        tied_listing: None,
         checked_at,
-    });
+    };
+    memory.tied_listing = memory.binding(&record)?;
+    record.memory = Some(memory);
     ensure!(record.valid(), UNSUPPORTED);
     active()?;
     let record = cache.replace(db, query, target, record, cancel, None)?;
