@@ -355,6 +355,48 @@ async function returnBeforeQuote(t) {
   return {...ui,quote}
 }
 
+for (const openRecord of [false,true]) {
+  test(`an imported speed survives ${openRecord?'opening its record':'a live reading'} before Home replies`,async t=>{
+    const {page,action,dialog,quote,run} = await returnBeforeQuote(t)
+    const stamp = await page.evaluate(()=>{
+      window.data.machine.at += 2000
+      return new Date(window.data.machine.at).toISOString()
+    })
+    await page.clock.runFor(2100)
+    const sample = await page.locator('#sample').elementHandle()
+    assert.equal(await sample.getAttribute('datetime'),stamp)
+    if (openRecord) {
+      await action('history').press('Enter')
+      await dialog.locator('.history button').press('Enter')
+      await action('review').focus()
+    } else await page.locator('#task').focus()
+    const target = await page.locator(':focus').elementHandle()
+    await quote.release()
+    const evidence = page.locator('main .evidence')
+    assert.match(await evidence.innerText({timeout:2000}),/Imported speed test.*[\s\S]*52\.4 tokens\/s/)
+    assert.equal(await evidence.getAttribute('data-id'),run.id)
+    assert(await target.evaluate(el=>document.activeElement===el))
+    assert(await sample.evaluate(el=>el.isConnected))
+    assert.equal(await sample.getAttribute('datetime'),stamp)
+    if (openRecord) {
+      importedDetails(await dialog.innerText())
+      await page.keyboard.press('Escape')
+    }
+    await evidence.press('Enter')
+    importedDetails(await dialog.innerText())
+    assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+  })
+}
+
+test('a different shard in an import reply cannot supply evidence for the selected file',async t=>{
+  const {page,quote} = await returnBeforeQuote(t)
+  const changed = await page.evaluate(()=>window.data)
+  changed.setup.last.identity += '.'+'a'.repeat(64)
+  await quote.release(changed)
+  assert.equal(await page.locator('main .evidence').count(),0)
+  assert.match(await page.locator('.unmeasured').innerText(),/checks 3 answers/)
+})
+
 test('an older import cannot restore a test withdrawn by a later disk reading',async t=>{
   const {page,action,quote,capture} = await returnBeforeQuote(t)
   await page.evaluate(()=>window.data.machine.diskAvailable=0)

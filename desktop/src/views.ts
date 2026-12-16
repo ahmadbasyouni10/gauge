@@ -56,7 +56,7 @@ function purpose(h: Home) {
   </div>`
 }
 
-function evidence(h: Home, next: boolean, describedRun?: string): string {
+export function evidence(h: Home, next: boolean, describedRun?: string): string {
   const proof = checkedRun(h)
   const latest = h.setup.last
   const r = proof ?? latest
@@ -337,8 +337,8 @@ export function recommendation(h: Home, repeat?:string): string {
     <div>
       ${purpose(h)}
       ${different ? priorAnswers(different,split) : ''}
-      ${!showSample || (local && !s.last) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
-        failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}
+      <div id="file-sample">${!showSample || (local && !s.last) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
+        failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}</div>
       ${local ? existingCopy(local) : ''}
       ${offerAlternatives ? chatLink : ''}
       ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}

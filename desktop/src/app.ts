@@ -2,6 +2,7 @@ import { attempts, coding, method } from './coding.js'
 import { ticket } from './ticket.js'
 import { editor, reconnect } from './edit.js'
 import { Explorer } from './explore.js'
+import { importedSpeed } from './explore-data.js'
 import { Xray, xrayView } from './xray.js'
 import { api } from './bridge.js'
 import type { Job, Status } from './bridge.js'
@@ -22,7 +23,7 @@ import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, graphicsFailure, header, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, evidence, graphicsFailure, header, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -1168,6 +1169,26 @@ function reportSummary(added: number, duplicates: number, skipped: number) {
   return lines.length ? `${lines.join(' · ')}.` : 'No Gauge reports found in this folder.'
 }
 
+// Keep the live offer and its controls. An import only adds a speed sample
+// for the same ordered files. It can never replace a local measurement.
+function importedSample(h: Home, updated: Home) {
+  const {model, last, checkRunId, timing} = h.setup
+  if (!matchesFile(fileKey(model),updated.setup.model)) return
+  const run = updated.setup.last
+  if (!run || !importedSpeed(run) || !matchesFile(run,model) || checkRunId || timing || h.otherSetupId ||
+      (last && (!importedSpeed(last) || last.id === run.id))) return
+  const sample = root.querySelector<HTMLElement>('#file-sample')
+  if (!sample) return
+  const focused = sample.contains(document.activeElement)
+  h.setup.last = run
+  h.history = updated.history
+  h.reviewable = updated.reviewable
+  h.measured = updated.measured
+  h.imported = updated.imported
+  sample.innerHTML = evidence(h,false)
+  if (focused) sample.querySelector('button')?.focus({preventScroll:true})
+}
+
 async function selectFolder(source: 'models' | 'results', button: HTMLButtonElement) {
   if (!sheet.open || !sheet.contains(button) || button.disabled) return
   const turn = epoch
@@ -1225,19 +1246,12 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     // An imported speed sample can update history, never replace an
     // explicitly reviewed comparison with an ordinary recommendation.
     if (view === 'home' && !home.repeatOf) {
-      // The reader may have opened a different sheet, or a newer sensor
-      // reading may have withdrawn the offer while history was loading.
-      if (home !== offer || panel?.latest !== reading) return
-      if (sheet.open && (!trigger || !sheet.contains(trigger))) return
-      if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
-      const focus = root.contains(document.activeElement) && focusAfterOffer('')
-      acceptQuote(updated)
-      panel?.dispose()
-      root.innerHTML = recommendation(home)
-      watchLoadWarning(home)
-      panel = instrumentPanel(home.machine)
-      panel.readings(home.machine, home.setup)
-      if (focus) restoreOfferFocus(focus,'')
+      if (home !== offer) return
+      if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) {
+        if (panel?.latest === reading && (!sheet.open || (trigger && sheet.contains(trigger)))) fileChanged()
+        return
+      }
+      importedSample(home,updated)
     } else {
       home.history = updated.history
       home.reviewable = updated.reviewable
