@@ -119,6 +119,7 @@ export class Part {
       bar.style.width = 100*fraction + '%'
       if (index === 2) bar.style.right = (c ? 100*c.gap : 0) + '%'
     })
+    return !!c || !!free
   }
 
   clearDevice() {
@@ -154,15 +155,16 @@ export class Signal {
     if (this.samples.length && sample.ms <= this.samples.at(-1)!.ms) this.interrupt()
     this.samples.push(sample)
     this.samples = this.samples.filter(r => r.ms > sample.ms-60000).slice(-64)
-    this.plot(this.samples)
+    return this.plot(this.samples)
   }
 
   plot(rows: Telemetry[]) {
     const last = rows.at(-1)
     this.element.hidden = !last
-    if (!last) return
-    this.element.dataset.empty = String(!last.thermalSlowdown &&
-      [last.utilization,last.watts,last.fan,last.temperature].every(x=>x == null))
+    if (!last) return false
+    const measured = last.thermalSlowdown === true ||
+      [last.utilization,last.watts,last.fan,last.temperature].some(x=>x != null)
+    this.element.dataset.empty = String(!measured)
     const write = (id: string, x: number | null, unit: string) => {
       const el = this.element.querySelector<HTMLElement>('#'+id)!
       el.textContent = x === null ? 'Unavailable' : number(x) + unit
@@ -189,6 +191,7 @@ export class Signal {
     this.element.querySelector('path')!.setAttribute('d', path)
     this.element.querySelector('svg')!.setAttribute('aria-label',
       rows.length > 1 ? `GPU use over the last ${number(span/1000)} seconds` : 'Current GPU utilization')
+    return measured
   }
 }
 

@@ -4,9 +4,9 @@ import { fixture, holdNextReply, open } from './browser.mjs'
 import { browser } from './suite.mjs'
 
 // A timed-out probe has an attempt time but no readings or adapter identity.
-async function unavailable(t) {
+async function unavailable(t, timeout = true) {
   const data = fixture()
-  Object.assign(data.machine,{unavailable:true,cpu:'',threads:0,gpus:[],ramTotal:0,
+  Object.assign(data.machine,{unavailable:timeout,cpu:timeout?'':'Fixture CPU',threads:timeout?0:8,gpus:[],ramTotal:0,
     ramAvailable:null,diskAvailable:null,appsKnown:false,apps:[]})
   const point = {gpuNeeded:0,reserveGpu:0,ramNeeded:6*2**30,reserveRam:2**29,blocked:'memoryUnknown'}
   Object.assign(data.setup,point,{gpu:null,backend:'cpu',layers:0,threads:1,last:null})
@@ -195,6 +195,32 @@ test('Home distinguishes the first failed check from a paused reading',async t=>
   assert.equal(await stamp.getAttribute('datetime'),last)
   assert.match(await page.locator('#in-use').textContent(),/^6\.0 of 16\.0/)
   assert.equal(await action('test').count(),0)
+})
+
+test('a successful probe with no sensor values cannot supply a last reading',async t=>{
+  const {page,poll,capture} = await unavailable(t,false)
+  assert.match(await page.locator('#sample').textContent(),/Checked at/)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('[data-mode=live]').press('Enter')
+  await page.locator('.inspector[data-live=true]').waitFor()
+  const source=page.locator('#reading-source')
+  const status=page.locator('#monitor-status')
+  const stamp=page.locator('#basis time')
+  assert.equal(await source.textContent(),'No readings')
+  assert.equal(await page.locator('#system .amount').textContent(),'Usage unknown')
+  assert.equal(await stamp.count(),1,'show when the check ran')
+  await capture('live-without-sensors')
+  await poll(false)
+  assert.match(await status.textContent(),/Waiting to retry/)
+  await poll(true)
+  assert.equal(await source.textContent(),'Measured')
+  assert.match(await page.locator('#system .amount').textContent(),/^6\.0/)
+  await page.evaluate(()=>Object.assign(window.data.machine,{ramAvailable:null}))
+  await page.clock.fastForward(2001)
+  assert.equal(await source.textContent(),'No readings')
+  assert.match(await page.locator('#system .explain').textContent(),/16\.0\sGiB total/)
+  await poll(false)
+  assert.match(await status.textContent(),/Waiting to retry/)
 })
 
 test('Live waits for its first reading before it can pause on a sample',async t=>{

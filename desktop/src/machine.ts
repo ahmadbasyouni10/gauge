@@ -100,8 +100,8 @@ export function machineView(h: Home, live: boolean, profile = '') {
   const {machine: m} = h
   const {model:f,context} = h.setup
   const gpu = displayGpu(h)
-  const source = profile ? 'Simulation only' : m.unavailable ? 'Memory check' : live ? 'Measured' : 'Estimated placement'
-  const basis = profile ? 'No tests or downloads' : live ? '' : (m.unavailable ? 'Failed at ' : 'From readings at ')+stamp(m.at)
+  const source = profile ? 'Simulation only' : live || m.unavailable ? 'Memory check' : 'Estimated placement'
+  const basis = profile ? 'No tests or downloads' : live ? '' : (m.unavailable ? 'Failed at ' : 'Checked at ')+stamp(m.at)
   return `<section class="inspector" data-live="${live}" data-simulated="${!!profile}">
     <div class="toolbar">
       <div><button class="link" data-action="home">${icon('back')}Home</button>
@@ -151,17 +151,16 @@ export class Inspector {
   private readonly controller = new AbortController()
   private request = 0
   private current: number
-  private hasReading: boolean
+  private hasReading = false
 
   constructor(private host: HTMLElement, private h: Home, readonly live: boolean,
               swap: Switch, apply: (n: number | null) => void, tuning?: Tuning, readonly profile = '') {
     this.current = h.setup.layers
-    this.hasReading = !h.machine.unavailable
     const options = {signal:this.controller.signal}
     const video = host.querySelector<HTMLElement>('#video')
     if (video) this.gpu = new Part(video, tuning)
     this.ram = new Part(host.querySelector<HTMLElement>('#system')!, tuning)
-    if (!this.hasReading) {
+    if (h.machine.unavailable) {
       this.ram.read({total:null,used:null})
       if (!live) host.querySelector('#system .explain')!.textContent = 'Switch to Live to try again.'
     }
@@ -263,8 +262,8 @@ export class Inspector {
     const warning = splitWarning(h,p.blocked,pools,!!this.range)
     const impulse = drag && max ? (n-this.current)/max : 0
     if (this.range) this.current = n
-    if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)
-    this.ram.read({...ram, sensor:null}, -impulse)
+    const video = gpu && this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)
+    this.hasReading = this.ram.read({...ram, sensor:null}, -impulse) || !!video
     if (this.range) {
       const description = layerNames(n,max)
       this.range.setAttribute('aria-valuetext',description)
@@ -311,30 +310,35 @@ export class Inspector {
   sample(machine: Machine) {
     if (!this.live) return
     if (machine.unavailable) return this.stale()
-    if (!this.hasReading) {
-      this.hasReading = true
-      if (!this.profile) this.host.querySelector('#reading-source')!.textContent = 'Measured'
-      if (machine.cpu) this.host.querySelector('#system figcaption strong')!.textContent = device(machine.cpu)
-    }
+    if (!this.hasReading && machine.cpu) this.host.querySelector('#system figcaption strong')!.textContent = device(machine.cpu)
     this.gpu?.meter.pause(false)
     this.ram.meter.pause(false)
     const {gpu,ram,sensor} = memory(this.h,undefined,machine)
-    this.ram.read(ram)
-    if (gpu) this.gpu?.read(gpu)
-    else this.gpu?.clearDevice()
-    if (sensor) this.signal?.sample({...sensor, ms:machine.at,
+    // A probe can succeed with only a CPU name and installed capacity.
+    // Only values shown in the instruments can support a paused reading.
+    const system = this.ram.read(ram)
+    const video = gpu && this.gpu?.read(gpu)
+    if (!gpu) this.gpu?.clearDevice()
+    const driver = sensor && this.signal?.sample({...sensor, ms:machine.at,
       thermalSlowdown: sensor.hwThermalSlowdown || sensor.swThermalSlowdown})
-    else {
+    if (!sensor) {
       this.signal?.interrupt()
       this.signal?.plot([])
     }
-    if (!this.profile) this.host.querySelector('#basis')!.innerHTML = stamp(machine.at)
+    this.hasReading = system || !!video || !!driver
+    if (!this.profile) {
+      const source = this.host.querySelector('#reading-source')!
+      const label = this.hasReading ? 'Measured' : 'No readings'
+      if (source.textContent !== label) source.textContent = label
+      this.host.querySelector('#basis')!.innerHTML = stamp(machine.at)
+    }
     if (!this.status.dataset.checking) this.status.textContent = ''
   }
 
   stale() {
     this.signal?.interrupt()
-    const note = this.hasReading ? 'Readings paused. Showing the last sample.' : 'Waiting for the first reading…'
+    const note = this.hasReading ? 'Readings paused. Showing the last sample.'
+      : this.host.querySelector('#basis time') ? 'Waiting to retry…' : 'Waiting for the first reading…'
     if (!this.status.dataset.checking && this.status.textContent !== note) this.status.textContent = note
     this.gpu?.meter.pause(true)
     this.ram.meter.pause(true)
