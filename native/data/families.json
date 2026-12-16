@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "asOf": "2026-12-16T13:17:11Z",
+  "asOf": "2026-12-16T13:26:03Z",
   "families": [
     {
       "source": "Qwen/Qwen2.5-0.5B-Instruct",
@@ -137,7 +137,7 @@
       "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
       "purpose": "Try Record lookup to see whether Qwen can find two codes in a list and follow a change of location. Gauge asks for direct answers.",
       "tools": "Qwen uses the qwen3_coder parser in vLLM and SGLang to read tool requests. The client still has to run the tool.",
-      "caveat": "Qwen lists a 262,144-token context. Gauge goes up to 32,768. Passing a short lookup here tells you little about a whole codebase.",
+      "caveat": "Qwen lists a 262,144-token context. Gauge goes up to 32,768. Record lookup checks three lists. A pass tells you little about a whole codebase.",
       "links": [
         {
           "title": "Qwen model card and published scores",
