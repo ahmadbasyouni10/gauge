@@ -61,7 +61,8 @@ export function findForm(text: string, feed: Feed) {
   </div>`
 }
 
-export function queryLabel(text: string, feed:Feed) {
+export function queryLabel(text: string, feed:Feed, refresh=false) {
+  if (!text.trim() && refresh) return feed==='recent' ? 'Refresh new listings' : 'Refresh trending'
   if (!text.trim()) return feed==='recent' ? 'Show new listings' : 'Show trending models'
   return queryFor(text)?.kind === 'files' ? 'Check files' : 'Search Hugging Face'
 }
@@ -70,7 +71,11 @@ function list(projects: Project[], query: Lookup, data: Index) {
   const recent = query.kind==='recent'
   const title = query.kind === 'search' ? `Results for “${esc(query.text)}”` :
     recent ? 'New on Hugging Face' : 'Trending on Hugging Face'
-  if (!projects.length) return `<h3>${title}</h3><p>No public text models found. Try a shorter name or an exact repository.</p>`
+  if (!projects.length) {
+    const hint = query.kind==='search' ? 'No public text models found. Try a shorter name or an exact repository.' :
+      `No public text models in ${recent?'these new listings':'this trending list'}. Try a model name or publisher/repository.`
+    return `<h3>${title}</h3><p>${hint}</p>`
+  }
   const reviewed = data.rows.filter(r=>!r.publisherCheckedAt).map(r=>r.setup.model)
   const dates = recent ? 'Dates show when each listing was created. The original model can be older.'
     : 'Choose one to check files. Dates show when the publisher last updated the repository.'
@@ -82,7 +87,7 @@ function list(projects: Project[], query: Lookup, data: Index) {
       const label = known.some(m=>m.revision===revision) ? ' ·&nbsp;In&nbsp;Gauge' : known.length ? ' · Reviewed version available' : ''
       const stamp = recent ? created : updated
       return `<button data-publish="project" data-row="${index}">
-        <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${stamp ? publisherTime(stamp,!recent) : 'Date missing'}${label}</small></span>
+        <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${stamp ? `<time class="file-measure">${publisherTime(stamp,!recent)}</time>` : 'Date missing'}${label}</small></span>
         <span class="sr">Check files</span>${icon('next')}</button>`
     }).join('')}</div>`
 }
@@ -258,9 +263,9 @@ function files(listing: Listing, report: Publication, data: Index, fromReview:bo
     ${memory ? publisher : ''}`
 }
 
-export function checkedOn(report: Publication, live = false) {
+export function checkedOn(report: Publication, live = false, earlier = false) {
   const age = Date.now()-report.checkedAt
-  const when = age < -600_000 ? 'Check system clock' :
+  const when = age < -600_000 ? 'Check system clock' : earlier ? 'Earlier check' :
     !live && report.data.kind==='release' ? 'Last successful check' : age > days || !live ? 'Last checked' : 'Checked'
   return `${when} · ${publisherTime(report.checkedAt)}`
 }
@@ -274,6 +279,6 @@ export function results(report: Publication, data: Index, query: Lookup, live = 
     : `<h3>${esc(d.value.tag)}</h3><p>${release}<br>Published <time class="file-measure">${publisherTime(d.value.published)}</time></p>
       ${report.cliWindow ? `<p>Gauge checks up to ${number(report.cliWindow)} recent releases. Desktop and SDK versions are separate.</p>` : ''}
       <p>Checking releases leaves installed tools unchanged.</p>`
-  return `${d.kind==='projects'?`<p class="publisher-date">${checkedOn(report, live)}</p>`:''}${body}
+  return `${d.kind==='projects'?`<p class="publisher-date" data-list-date>${checkedOn(report, live)}</p>`:''}${body}
     ${report.link ? sources([{title:d.kind==='files'?'Files at this revision':'Releases on GitHub',url:report.link}]):''}`
 }
