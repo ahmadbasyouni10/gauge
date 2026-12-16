@@ -737,6 +737,7 @@ function endChat(error: string | null, game: boolean) {
   if (last?.hasAttribute('data-pending')) last.remove()
   else if (last?.hasAttribute('aria-hidden')) {
     last.removeAttribute('aria-hidden')
+    offerSelection(log, last)
     const note = document.createElement('p')
     note.className = 'note'
     note.textContent = 'The reply was interrupted.'
@@ -796,6 +797,18 @@ function messageLine(speaker: string) {
   return line
 }
 
+// Keep a single action outside the live log. Select the rendered reply in
+// place, without storing another copy or including a delivery or limit note.
+function offerSelection(log: HTMLElement, line: Element) {
+  if (!line.textContent?.trim()) return
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'link select-reply'
+  button.textContent = 'Select latest reply'
+  button.addEventListener('click', () => window.getSelection()?.selectAllChildren(line))
+  log.after(button)
+}
+
 function reply(value: string, done: boolean, truncated = false, kind: 'answer' | 'notice' = 'answer') {
   const log = root.querySelector<HTMLElement>('#messages')!
   const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 60
@@ -805,8 +818,10 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     if (kind === 'notice') {
       line.className = 'delivery'
       line.textContent = value
-    } else if (value) answer(line, value)
-    else line.textContent = 'The model returned no text.'
+    } else if (value) {
+      answer(line, value)
+      offerSelection(log, line)
+    } else line.textContent = 'The model returned no text.'
     log.lastElementChild!.replaceWith(line)
   } else {
     const partial = log.lastElementChild!
@@ -825,6 +840,7 @@ function reply(value: string, done: boolean, truncated = false, kind: 'answer' |
     const field = root.querySelector('textarea')!
     delete field.form!.dataset.delivery
     checkDraft(field)
+    keepDraftVisible(field)
   }
 }
 
@@ -895,6 +911,7 @@ root.addEventListener('submit', async event => {
   form.dataset.delivery = 'sending'
   const log = root.querySelector<HTMLElement>('#messages')!
   log.querySelector('.waiting')?.remove()
+  root.querySelector('.select-reply')?.remove()
   const user = messageLine('You')
   user.className = 'mine'
   user.textContent = message
@@ -917,6 +934,11 @@ root.addEventListener('submit', async event => {
 })
 
 root.addEventListener('keydown', e => {
+  if (e.target instanceof Element && e.target.matches('#messages, .select-reply') &&
+      (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
+    e.preventDefault()
+    root.querySelector<HTMLButtonElement>('.select-reply')?.click()
+  }
   if (view === 'chat' && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' &&
       !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !e.target.hasAttribute('data-composing')) {
     e.preventDefault()
