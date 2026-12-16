@@ -57,6 +57,14 @@ fn base() -> Value {
     })
 }
 
+// Exactly the same parameter count as qwen2(), but a smaller KV cache.
+fn altered_layout() -> Value {
+    let mut altered = qwen2();
+    altered["num_hidden_layers"] = json!(25);
+    altered["vocab_size"] = json!(243_338);
+    altered
+}
+
 fn respond(item: Listing<'_>) -> Result<String> {
     match item {
         Listing::HubBase(SOURCE) => Ok(base().to_string()),
@@ -101,6 +109,12 @@ impl Fixture {
             || at(seconds),
             get,
         )
+    }
+
+    fn clock_correction(&self) -> Result<(i64, i64)> {
+        let corrected = (date(&self.db.catalog()?.as_of)? + Duration::DAY - at(0)).whole_seconds();
+        let fast = corrected + Duration::days(365).whole_seconds();
+        Ok((fast, corrected))
     }
 
     fn saved(&self) -> Result<Value> {
@@ -154,6 +168,63 @@ fn cache_another_listing(db: &History) -> Result<()> {
         repo: "fixture/Other-GGUF".into(),
     };
     fetch(db, &query, 15, &other)?;
+    Ok(())
+}
+
+#[test]
+fn corrected_clock_recovers_settings_and_files_independently() -> Result<()> {
+    for files_first in [false, true] {
+        let mut f = Fixture::open()?;
+        let (fast, corrected) = f.clock_correction()?;
+        f.request = list(&f.db, fast, "b")?.memory_request()?;
+        let original = json!(f.run(fast + 1, respond)?);
+        drop(f.db);
+        f.db = History::open(f.root.path())?;
+
+        if files_first {
+            let files = list(&f.db, corrected, "b")?;
+            assert_eq!(json!(files)["memory"], original["memory"]);
+            let stale = f.run(corrected, |_| panic!("stale selection"));
+            assert_eq!(stale.unwrap_err().to_string(), CHANGED);
+            f.request = files.memory_request()?;
+        }
+        let saved = f.saved()?;
+        let conflict = f.run(corrected + 1, |item| match item {
+            Listing::HubConfig(SOURCE, BASE) => Ok(altered_layout().to_string()),
+            _ => respond(item),
+        });
+        assert!(conflict.unwrap_err().to_string().contains("same revision"));
+        assert_eq!(f.saved()?, saved);
+        let fresh = json!(f.run(corrected + 1, respond)?);
+        assert_eq!(fresh["checkedAt"], saved["checkedAt"]);
+        assert_eq!(fresh["memory"]["checkedAt"], millis(at(corrected + 1)));
+        assert_eq!(fresh["settingsLink"], original["settingsLink"]);
+        assert_eq!(f.saved()?, fresh);
+        if !files_first {
+            let files = list(&f.db, corrected + 2, "b")?;
+            assert_eq!(json!(files)["memory"], fresh["memory"]);
+            assert_eq!(f.saved()?, json!(files));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn corrected_clock_still_checks_the_publishers_file_date() -> Result<()> {
+    use time::format_description::well_known::Rfc3339;
+
+    let mut f = Fixture::open()?;
+    let (fast, corrected) = f.clock_correction()?;
+    let mut body = listing("c");
+    body["lastModified"] = json!(at(corrected + 601).format(&Rfc3339)?);
+    f.request = fetch(&f.db, &f.query, fast, &body)?.memory_request()?;
+    let saved = json!(f.run(fast, respond)?);
+    let error = f.run(corrected, respond).unwrap_err();
+    assert!(error.to_string().contains("clock"));
+    assert_eq!(f.saved()?, saved);
+    let fresh = json!(f.run(corrected + 1, respond)?);
+    assert_eq!(fresh["memory"]["checkedAt"], millis(at(corrected + 1)));
+    assert_eq!(f.saved()?, fresh);
     Ok(())
 }
 
@@ -285,10 +356,7 @@ fn a_new_alias_can_retire_the_last_file_but_not_change_its_evidence() -> Result<
 fn a_changed_layout_requires_a_new_original_revision() -> Result<()> {
     let f = Fixture::open()?;
     let first = json!(f.run(1, respond)?);
-    // A synthetic layout with exactly the same parameter count but a smaller KV cache.
-    let mut altered = qwen2();
-    altered["num_hidden_layers"] = json!(25);
-    altered["vocab_size"] = json!(243_338);
+    let altered = altered_layout();
     let retry = |revision: &str| {
         let mut metadata = base();
         metadata["sha"] = json!(revision);

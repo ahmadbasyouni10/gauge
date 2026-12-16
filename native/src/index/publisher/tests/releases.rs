@@ -18,6 +18,27 @@ fn published(id: u64, tag: &str, day: u8) -> Value {
 }
 
 #[test]
+fn corrected_clock_cannot_hide_a_newer_cli_release() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let corrected = date(&db.catalog()?.as_of)? + Duration::DAY;
+    let fast = corrected + Duration::days(365);
+    let page = |id, day| json!([published(id, "v0.20.0", day)]);
+    let saved = trial_at(&cli(), &db, page(4, 14), fast)?;
+    drop(db);
+    let db = History::open(dir.path())?;
+    for old in [page(5, 13), page(3, 14)] {
+        let error = trial_at(&cli(), &db, old, corrected).unwrap_err();
+        assert!(error.to_string().contains("older Qwen Code"));
+        assert_eq!(json!(lookup(dir.path(), &cli(), None)?), json!(saved));
+    }
+    let latest = trial_at(&cli(), &db, page(5, 15), corrected)?;
+    assert_eq!(json!(latest)["data"]["value"]["number"], 5);
+    assert_eq!(json!(lookup(dir.path(), &cli(), None)?), json!(latest));
+    Ok(())
+}
+
+#[test]
 fn a_mixed_release_page_selects_the_latest_cli_publication_only() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;

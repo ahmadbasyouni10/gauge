@@ -31,6 +31,24 @@ use cache::Cache;
 use projects::{Project, Release};
 pub(crate) use retained::{for_comparison, remember, verified};
 
+const CLOCK_SKEW: Duration = Duration::minutes(10);
+
+fn millis(at: OffsetDateTime) -> i64 {
+    (at.unix_timestamp_nanos() / 1_000_000) as i64
+}
+
+// A fast PC can leave a successful check far in the future. Reject small
+// backward steps and clocks still behind the review on disk. This exception
+// applies only to the local check time, never to publisher dates.
+fn check_clock(previous: i64, checked_at: i64, catalog: &Catalog) -> Result<()> {
+    let until = checked_at + CLOCK_SKEW.whole_milliseconds() as i64;
+    ensure!(
+        previous <= checked_at || (previous > until && millis(date(&catalog.as_of)?) <= until),
+        "The last check is in the future. Check this computer’s clock."
+    );
+    Ok(())
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Query {
@@ -144,7 +162,7 @@ impl Query {
         now: OffsetDateTime,
         catalog: &Catalog,
     ) -> Result<Record> {
-        let until = now + Duration::minutes(10);
+        let until = now.saturating_add(CLOCK_SKEW);
         let mut confirmed = Vec::new();
         let mut aliased = false;
         let data = match self {
@@ -181,7 +199,7 @@ impl Query {
             aliased,
             pinned: matches!(self, Self::Revision { .. }),
             data,
-            checked_at: (now.unix_timestamp_nanos() / 1_000_000) as i64,
+            checked_at: millis(now),
         };
         ensure!(
             result.valid(),
@@ -351,7 +369,7 @@ impl Record {
         if !(2000..=9998).contains(&when.year()) {
             return false;
         }
-        let until = when + Duration::minutes(10) + Duration::SECOND;
+        let until = when + CLOCK_SKEW + Duration::SECOND;
         let no_file_flags = !self.pinned && !self.aliased && self.confirmed.is_empty();
         match &self.data {
             Data::Projects(s) => no_file_flags && s.len() <= 48 && s.iter().all(|p| p.valid(until)),
@@ -386,10 +404,7 @@ impl Record {
     }
 
     fn follows(&self, old: &Self, catalog: &Catalog) -> Result<()> {
-        ensure!(
-            self.checked_at >= old.checked_at,
-            "The last check is in the future. Check this computer’s clock."
-        );
+        check_clock(old.checked_at, self.checked_at, catalog)?;
         if let (Data::Files(new), Data::Files(prior)) = (&self.data, &old.data) {
             ensure!(
                 date(&new.updated)? >= date(&prior.updated)?,

@@ -2,13 +2,17 @@ use super::*;
 use gauge_acquire::PublisherLimited;
 use serde_json::{Value, json};
 
+mod clock;
 mod precision;
 mod recent;
 mod releases;
 mod saved;
 
 fn trial(query: &Query, db: &History, payload: Value) -> Result<Report> {
-    let at = date("2026-12-16T01:00:00Z")?;
+    trial_at(query, db, payload, date("2026-12-16T01:00:00Z")?)
+}
+
+fn trial_at(query: &Query, db: &History, payload: Value, at: OffsetDateTime) -> Result<Report> {
     check(
         db,
         query,

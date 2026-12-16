@@ -1,6 +1,9 @@
 //! A processor estimate can inform a decision without authorizing a file.
 //! Hold the displayed listing fixed and check only its stated original.
-use super::{Cache, Data, Query, Record, Report, current, shape, space_for_update};
+use super::{
+    CLOCK_SKEW, Cache, Data, Query, Record, Report, check_clock, current, date, millis, shape,
+    space_for_update,
+};
 use crate::index::hub::Dimensions;
 use crate::{catalog::digest, history::History, plan::PROCESSOR_WORKSPACE};
 use anyhow::{Context, Result, ensure};
@@ -213,6 +216,7 @@ fn check(
     };
     let size = files.dimensions.context(UNSUPPORTED)?;
     let arch = files.architecture.clone().context(UNSUPPORTED)?;
+    let updated = date(&files.updated)?;
     // A rate limit can commit the cache while either request is in flight.
     // Never remove the file listing or its earlier estimate before success.
     let active = || -> Result<()> {
@@ -230,25 +234,23 @@ fn check(
         active()?;
         body
     })?;
-    let checked_at = (now().unix_timestamp_nanos() / 1_000_000) as i64;
+    let checked = now();
+    let checked_at = millis(checked);
     let mut record = cache.take(query, target).context(CHANGED)?;
     ensure!(
-        checked_at >= record.checked_at
-            && record
-                .memory
-                .as_ref()
-                .is_none_or(|m| m.checked_at <= checked_at),
-        "The last check is in the future. Check this computer’s clock."
+        updated <= checked.saturating_add(CLOCK_SKEW),
+        "The file listing is dated in the future. Check this computer’s clock."
     );
-    ensure!(
-        record
-            .memory
-            .as_ref()
-            .is_none_or(|m| m.revision() != revision
-                || (m.cache_bytes_per_token == bytes
-                    && m.tied_embedding_parameters == tied_embedding_parameters)),
-        "The original model changed at the same revision. The saved estimate is unchanged."
-    );
+    check_clock(record.checked_at, checked_at, &reviewed.catalog)?;
+    if let Some(prior) = &record.memory {
+        check_clock(prior.checked_at, checked_at, &reviewed.catalog)?;
+        ensure!(
+            prior.revision() != revision
+                || (prior.cache_bytes_per_token == bytes
+                    && prior.tied_embedding_parameters == tied_embedding_parameters),
+            "The original model changed at the same revision. The saved estimate is unchanged."
+        );
+    }
     let mut memory = Memory {
         base_revision: revision,
         cache_bytes_per_token: bytes,
