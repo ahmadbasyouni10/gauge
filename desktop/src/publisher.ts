@@ -213,15 +213,23 @@ export class Publisher {
 
   private findAction(page: Page) {
     const query = queryFor(this.input,this.feed)
+    const message = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
+    const hint = message.querySelector<HTMLElement>('[data-daily-reminder]')
+    if (hint) {
+      if (query?.kind!==this.feed) hint.hidden = true
+      else if (hint.hidden) {
+        hint.remove()
+        dailyReminder(this.feed,page.report?.checkedAt,message)
+      }
+    }
     const listed = !!query && sameList(page.query,query) && !!page.report
     this.dialog.querySelector('button[type="submit"]')!.textContent = listed && page.updates
       ? 'Show updated list' : queryLabel(this.input,this.feed,listed)
     if (!page.updates || !page.report) return
-    const message = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
-    const hint = listed ? 'Showing the previous Hugging Face list.' : page.query.kind==='search'
+    const description = listed ? 'Showing the previous Hugging Face list.' : page.query.kind==='search'
       ? 'Return to the previous search to see its update.' : 'Clear the search to return to this update.'
-    if (message.firstChild?.textContent===hint) return
-    message.textContent = hint
+    if (message.firstChild?.textContent===description) return
+    message.textContent = description
     if (listed) {
       const stamp = document.createElement('time')
       stamp.textContent = checkedOn(page.updates,true)

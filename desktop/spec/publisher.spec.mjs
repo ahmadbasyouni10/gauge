@@ -1181,6 +1181,15 @@ for (const saved of [false,true]) test(`an incomplete publisher check explains t
   assert.deepEqual(await online(),[])
   assert(await dialog.evaluate(el=>el.scrollWidth===el.clientWidth))
   await capture(saved?'daily-saved-reopen-fixture':'daily-empty-reopen-fixture')
+  const search = dialog.getByRole('searchbox')
+  for (const [text,label] of [['private note','Search Hugging Face'],[tiny,'Check files']]) {
+    await search.fill(text)
+    assert(await hint.isHidden())
+    assert.equal(await dialog.locator('button[type=submit]').innerText(),label)
+    await search.fill('')
+    assert(await hint.isVisible())
+  }
+  assert.deepEqual(await online(),[])
   if (saved) {
     await dialog.getByRole('checkbox').press('Space')
     assert.equal(await hint.count(),0)
