@@ -922,3 +922,65 @@ test('a failed retry reports the latest outcome without discarding the preceding
   await dialog.locator('[data-index-revision] summary').press('Enter')
   assert.equal(await page.locator('[data-index-revision] .hash').innerText(),'c'.repeat(40))
 })
+
+for (const [feed,width,height,result] of [
+  ['recent',390,844,'changed'], ['trending',390,844,'same'],
+  ['recent',320,640,'redirect'], ['trending',1220,820,'timeout'],
+]) {
+  test(`a queued ${feed} check keeps the same repository under a stationary pointer · ${width} · ${result}`,async t=>{
+    const {page,dialog,button,calls,enter,active,finish,capture} = await setup(t,{daily:true})
+    await page.setViewportSize({width,height})
+    await page.evaluate(feed=>localStorage.setItem(feed==='recent'?'hubRecentDaily':'hubDaily','yes'),feed)
+    await enter()
+    await active()
+    await page.locator(`[data-index=view][data-id=${feed==='recent'?'new':'hot'}]`).press('Enter')
+    const savedList = await holdNextReply(page,'discover')
+    await button('find').filter({visible:true}).press('Enter')
+    await savedList.wait()
+    const value = Array.from({length:9},(_,i)=>({
+      repo:'Fixture/Model-'+(i+1),revision:'a'.repeat(40),created:'2026-11-20T00:00:00Z',updated:'2026-12-10T00:00:00Z',
+    }))
+    const data = {kind:'projects',value}
+    await savedList.release({checkedAt:now-2*day,data})
+    const second = dialog.locator('[data-publish=project]').nth(1)
+    await second.focus()
+    await second.scrollIntoViewIfNeeded()
+    const original = await second.elementHandle()
+    const box = await second.locator('strong').boundingBox()
+    const results = dialog.locator('.publisher-results')
+    const top = (await results.boundingBox()).y
+    const point = [Math.round(box.x+box.width/2),Math.round(box.y+box.height/2)]
+    await page.mouse.move(...point)
+    const check = async()=>{
+      assert.equal((await results.boundingBox()).y,top)
+      assert.deepEqual(await second.locator('strong').boundingBox(),box)
+      assert(await original.evaluate((el,[x,y])=>el===document.activeElement && el.contains(document.elementFromPoint(x,y)),point))
+    }
+    await check()
+    const reply = await holdNextReply(page,'discover')
+    await finish()
+    await reply.wait()
+    await check()
+    const status = dialog.locator('.publisher-status [role=status]')
+    assert.match(await status.innerText(),/Checking Hugging Face/)
+    if (result==='redirect') await reply.fail('Hugging Face redirected this request. Check the repository spelling and capitalization, or search by model name.')
+    else if (result==='timeout') await reply.fail('Hugging Face timed out. Check your connection or proxy.')
+    else {
+      if (result==='changed') value.reverse()
+      await reply.release({checkedAt:now,data})
+    }
+    await dialog.locator('[data-publish=cancel]').waitFor({state:'hidden'})
+    await check()
+    const outcome = result==='changed' ? /Showing the previous/ : result==='same' ? /No changes/ : /Showing the last successful check/
+    assert.match(await status.innerText(),outcome)
+    assert(await dialog.locator('.publisher-status').evaluate(el=>el.scrollHeight<=el.clientHeight))
+    await capture('publisher-queued-'+result)
+    await page.mouse.click(...point)
+    await dialog.locator('.publisher-title').filter({hasText:'Fixture/Model-2'}).waitFor()
+    await dialog.locator('[data-publish=back]').press('Enter')
+    assert(await second.evaluate(el=>el===document.activeElement))
+    assert.deepEqual((await calls('discover')).filter(c=>c.refreshId).map(c=>c.query),[
+      {kind:feed},{kind:'files',repo:'Fixture/Model-2'},
+    ])
+  })
+}

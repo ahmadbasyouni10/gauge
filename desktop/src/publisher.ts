@@ -323,7 +323,13 @@ export class Publisher {
     // A queued check must not lock the search box or spend today's attempt
     // if the person starts a search or leaves before its turn.
     const pending = optedIn && this.waitForIndex(true)
-    if (pending) await pending
+    if (pending) {
+      // Give the saved rows their final position before the next check can
+      // add Cancel or a result. The other check may finish after a click.
+      const status = this.dialog.querySelector<HTMLElement>('.publisher-status p:empty')
+      if (status && saved?.data.kind==='projects' && saved.data.value.length) status.textContent = 'Showing the saved Hugging Face list.'
+      await pending
+    }
     if (optedIn && !this.input && current() && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {
       await this.fetch(page)
     }
