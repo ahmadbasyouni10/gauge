@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { review } from '../tools/catalog/history.mjs'
-import { hub, scanBudget, transport } from '../tools/catalog/network.mjs'
+import { github, hub, scanBudget, transport } from '../tools/catalog/network.mjs'
 import { collect } from '../tools/catalog/signals.mjs'
 
 const sha = 'a'.repeat(40)
@@ -25,6 +25,36 @@ const first = '2026-04-19T10:00:00.000Z'
 const second = '2026-04-20T10:00:00.000Z'
 const meta = id => ({ id, sha, private: false, disabled: false, gated: false, likes: 20,
   downloads: 100, tags: ['gguf'], pipeline_tag: 'text-generation' })
+
+test('a partial page cannot present an older CLI release as the latest version', async () => {
+  const repo = 'QwenLM/qwen-code'
+  const link = github + repo + '/releases'
+  const previous = { schema: 1, last: { ['release/' + repo]: 'v1.0.2 (2)' }, changes: {}, seen: [], pending: [] }
+  const catalog = { ...data, tools: [{ id: 'cli', repo, links: [{ url: guide }] }] }
+  for (const reply of [{ status: 206 }, { headers: { 'Content-Range': 'items 1-1/2' } }, { status: 202 }]) {
+    const { request } = transport({ send: async url => {
+      assert.equal(url, link + '?per_page=12')
+      return Response.json([{ id: 1, url: link + '/1', tag_name: 'v1.0.1',
+        draft: false, prerelease: false, published_at: first.replace('.000Z', 'Z') }], reply)
+    } })
+    const report = await collect(catalog, {
+      page: async () => new Headers(),
+      request: async url => {
+        if (url === github + repo)
+          return { full_name: repo, archived: false, private: false, disabled: false, stargazers_count: 53 }
+        if (url.startsWith(link)) return request(url)
+        if (url.startsWith(hub + '?')) return [meta(model.repo)]
+        return { ...meta(url.slice(hub.length + 1).split('?')[0].split('/revision/')[0]),
+          siblings: [{ rfilename: file.source, size: file.bytes, lfs: { size: file.bytes, sha256: file.sha256 } }] }
+      },
+    }, { start: second, state: previous })
+    assert.deepEqual(report.stars, { [repo]: 53 })
+    assert.deepEqual(report.issues, ['CLI release ' + repo + ' — Incomplete response'])
+    const result = review(previous, report, false)
+    assert.equal(result.state.last['release/' + repo], 'v1.0.2 (2)')
+    assert.deepEqual(result.changed, [])
+  }
+})
 
 // 146 documentation links, one distinct pin listing, four model calls and six discovery calls.
 // With both retries and two redirects per link, all but one page fit in 450 requests.

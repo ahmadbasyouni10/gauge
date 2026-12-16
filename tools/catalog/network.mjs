@@ -200,9 +200,14 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       }
       if (page && status >= 300 && status < 400) return response
       if (!response.ok) throw new Problem(blocked ? 'Rate limited' : 'HTTP ' + status, status)
+      if (page) return response
+      // A slice can be valid JSON and still omit the most recent release.
+      if (response.headers.has('content-range') || (status !== 200 && !(method === 'POST' && status === 201))) {
+        await response.body?.cancel()
+        throw new Problem('Incomplete response', status)
+      }
       // A page of mixed GitHub releases has the same 1 MiB cap as the app.
       const limit = api && url.includes('/releases?') ? 1024 * 1024 : maxBytes
-      if (page) return response
       const text = await readText(response, limit)
       try { return JSON.parse(text) } catch { throw new Problem('Invalid JSON response') }
     } catch (error) {
