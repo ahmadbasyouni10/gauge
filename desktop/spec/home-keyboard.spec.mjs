@@ -77,6 +77,40 @@ test('a later choice announces its own file and retest. Chat retains the earlier
   assert.ok(await page.evaluate(()=>document.activeElement.id==='task' && !window.commands.some(c=>c.name==='start')))
 })
 
+test('during a preference check only usable controls take focus, even after a theme change',async t=>{
+  const {page,action,close,capture} = await open(browser,{manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:320,height:330})
+  await page.emulateMedia({forcedColors:'active'})
+  const pending = await holdNextReply(page,'home')
+  await page.locator('[data-value="speed"]').press('Enter')
+  await pending.wait()
+  const history = page.locator('header [data-action="history"]')
+  for (const selector of [history,action('open-apps'),action('setup'),action('levels'),page.getByRole('button',{name:'Inspect memory'})]) {
+    assert(await selector.isDisabled(),await selector.textContent())
+  }
+  assert.equal(await page.locator('.lens').evaluate(el=>getComputedStyle(el).cursor),'default')
+  assert.equal((await accessible(page,'button','Test history')).disabled,true)
+  assert.equal((await accessible(page,'button','Compare open apps')).disabled,true)
+  await page.keyboard.press('Tab')
+  assert.equal((await accessible(page,'button','Quality')).focused,true)
+  await action('theme').press('Enter')
+  assert(await history.isDisabled())
+  await page.keyboard.press('Shift+Tab')
+  assert.equal((await accessible(page,'button','Explore')).focused,true)
+  await capture('pending-preference-keyboard')
+  await pending.release()
+  assert.equal((await accessible(page,'button','Explore')).focused,true)
+  await page.keyboard.press('Tab')
+  assert.equal((await accessible(page,'button','Test history')).focused,true)
+  await page.keyboard.press('Enter')
+  await page.locator('.history').waitFor()
+  await page.keyboard.press('Escape')
+  await action('open-apps').press('Enter')
+  await page.locator('dialog #app-check').waitFor()
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
 test('reserving memory announces the actual shortage with the next action',async t=>{
   const {page,action,close} = await open(browser,{manualClock:true})
   t.after(close)
@@ -109,6 +143,37 @@ test('a missing reading withdraws the action without losing the focused preferen
   assert.match(await page.locator('.instrument').ariaSnapshot(),/Reading unavailable[\s\S]*Temperature[\s\S]*Unavailable/)
   await page.keyboard.press('Tab')
   assert.equal((await accessible(page,'button','Quiet')).focused,true)
+})
+
+test('the full focus ring returns to Home when a live change replaced the dialog trigger',async t=>{
+  const data = fixture()
+  const run = checked()
+  data.history = [run]
+  Object.assign(data.setup,{last:run,checkRunId:run.id})
+  const {page,action,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  const session = await page.context().newCDPSession(page)
+  await session.send('Emulation.setDeviceMetricsOverride',{width:640,height:360,deviceScaleFactor:2,mobile:false})
+  await page.clock.runFor(700)
+  await tabTo(page,'[data-action=setup]')
+  await page.keyboard.press('Enter')
+  await tabTo(page,'[data-action=xray]')
+  await page.evaluate(()=>{window.data.machine.gpus[0].free=1})
+  await page.clock.runFor(2100)
+  await page.getByRole('dialog').evaluate(el=>{
+    window.closedSheet = new Promise(resolve=>el.addEventListener('close',()=>resolve(),{once:true}))
+  })
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>window.closedSheet)
+  for (const name of ['setup','refresh']) {
+    await page.clock.runFor(100)
+    const bounds = await action(name).evaluate(el=>{
+      const {top,bottom}=el.getBoundingClientRect()
+      return {active:el===document.activeElement,top,bottom,height:innerHeight}
+    })
+    assert(bounds.active && bounds.top>=4 && bounds.bottom+4<=bounds.height,JSON.stringify(bounds))
+    await page.keyboard.press('Shift+Tab')
+  }
 })
 
 test('sending by button returns to the draft before the reply and respects a later move to Stop',async t=>{

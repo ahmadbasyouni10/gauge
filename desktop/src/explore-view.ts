@@ -342,7 +342,18 @@ export function advanceDay(root: HTMLElement, data: Index, f: Filters) {
   }
 }
 
-export function catalogView(data: Index, f: Filters, history: Run[], readingStudy: boolean) {
+export const folderPrompt = 'Choose a folder with GGUF files…'
+
+function diskResult(data: Index, checking: boolean) {
+  const count = data.rows.filter(row=>row.setup.installed).length
+  if (count) return `<p class="catalog-why" id="disk-result">${number(count)} ${count===1?'match':'matches'} on disk across all files.</p>`
+  return `<div class="catalog-why disk-check">
+    <span role="status" id="disk-result">${checking?folderPrompt:'No matches in the folders Gauge checked.'}</span>
+    <button class="link" data-index="folder" aria-describedby="disk-result" ${checking?'aria-disabled="true"':''}>Choose model folder ${icon('next')}</button>
+  </div>`
+}
+
+export function catalogList(data: Index, f: Filters, disk?: 'ready'|'checking') {
   const models = f.section === 'models'
   const task = models && (f.view==='personal' || f.view==='top')
   const study = task && f.job==='code' ? data.coding?.report.study : null
@@ -353,11 +364,31 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const added = data.rows.filter(r=>r.publisherCheckedAt).length
   const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')
   const fits = data.rows.filter(r=>!r.setup.blocked).length
-  const label = models ? 'Search files' : 'Search '+sections[f.section].toLowerCase()
   const select = `<span class="select-control"><select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || (task && data.coding)).map(([key,v])=>
       `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>${icon('down')}</span>`
   const modes = models ? views : { all:'All '+sections[f.section].toLowerCase(), hot:'Hot' }
+  const local = disk && models && f.view==='all'
+  const scope = local ? diskResult(data,disk==='checking') : explanation(data,f)
+  return `<div class="catalog-controls">
+        <div class="catalog-tabs" role="group" aria-label="${sections[f.section]} view">
+          ${Object.entries(modes).map(([k,v])=>`<button data-index="view" data-id="${k}" aria-pressed="${k===f.view}">${v}</button>`).join('')}
+        </div>
+        ${models ? select : ''}
+      </div>
+      ${local || !scope ? scope : `<p class="catalog-why">${scope}</p>`}
+      ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
+        ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
+        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${number(fits)} may fit · ${samples}</span>
+        ${scope ? budgetNote(data) : ''}
+        <label>Conversation length <span class="select-control"><select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
+          `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select>${icon('down')}</span></label></div>`:''}
+      <div class="catalog-results">${entries(data,f)}</div>`
+}
+
+export function catalogView(data: Index, f: Filters, history: Run[], readingStudy: boolean, disk?: 'ready'|'checking') {
+  const models = f.section === 'models'
+  const label = models ? 'Search files' : 'Search '+sections[f.section].toLowerCase()
   const heading = `<section class="catalog">
     <div class="catalog-menu">
       <h1>Explore</h1>
@@ -378,25 +409,11 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>${icon('down')}</span>`
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`
-  const scope = explanation(data,f)
   return `${filters}
         ${models ? findModels('link find-model') : ''}
         <label class="catalog-search">${icon('search')}<input type="search" aria-label="${label}" placeholder="${models?label:'Search'}" value="${esc(f.search)}" autocomplete="off" spellcheck="false"></label>
         <span class="sr" role="status" data-search-status></span>
       </div>
-      <div class="catalog-controls">
-        <div class="catalog-tabs" role="group" aria-label="${sections[f.section]} view">
-          ${Object.entries(modes).map(([k,v])=>`<button data-index="view" data-id="${k}" aria-pressed="${k===f.view}">${v}</button>`).join('')}
-        </div>
-        ${models ? select : ''}
-      </div>
-      ${scope ? `<p class="catalog-why">${scope}</p>` : ''}
-      ${study ? `<div class="catalog-summary"><span>Measured here · ${time(study.at,true)} · ${number(study.context)} tokens</span>
-        ${noRepairs?'':`<button class="link" data-index="comparison">All attempts ${icon('next')}</button>`}</div>` :
-        models ? `<div class="catalog-summary${f.view==='new'||f.view==='hot'?' dated':''}"><span>${count} · ${number(fits)} may fit · ${samples}</span>
-        ${scope ? budgetNote(data) : ''}
-        <label>Conversation length <span class="select-control"><select data-filter="context">${[2048,4096,8192,16384,32768].map(n=>
-          `<option value="${n}" ${n===data.choices.context?'selected':''}>${number(n)} tokens</option>`).join('')}</select>${icon('down')}</span></label></div>`:''}
-      <div class="catalog-results">${entries(data,f)}</div>
+      <div class="catalog-list">${catalogList(data,f,disk)}</div>
     </div></section>`
 }

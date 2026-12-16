@@ -153,10 +153,11 @@ function capacityReason({setup, machine}: Home) {
 
 function unavailable(h: Home): string {
   switch (h.setup.blocked) {
-    case 'disk': return 'Low disk space'
-    case 'diskUnknown': return 'Free disk space unknown'
-    case 'memory': return h.machine.unified ? 'Not enough shared memory' : 'Not enough system memory'
-    case 'memoryUnknown': return 'Free memory unknown'
+    case 'disk': return 'Disk space was low'
+    case 'diskUnknown': return 'Free disk space was unknown'
+    case 'gpu': return 'Graphics memory was low'
+    case 'memory': return h.machine.unified ? 'Shared memory was low' : 'System memory was low'
+    case 'memoryUnknown': return 'Free memory was unknown'
     case 'apps': return 'Open apps changed'
     case 'placement': return 'Hardware changed'
     case 'sensor': return 'Hardware reading lost'
@@ -217,7 +218,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const answerDetail = answer + chatMiss + (s.localCopyBytes && level !== 'tools' ? ` ${fileCost}.` : '')
   const describe = (detail: 'test' | 'answers' | 'reason') => {
     const loads = detail === 'test' || (detail === 'answers' && level !== 'tools')
-    const caution = missedElsewhere && detail === 'test' ? ' offer-reason' : ''
+    const caution = detail === 'test' && (missedElsewhere || tooSlow || checkSpeed) ? ' offer-reason' : ''
     return `aria-describedby="offer-file offer-precision offer-${detail}${caution}${loads && watchLoading ? ' offer-load' : ''}"`
   }
   const depth = `<button data-action="levels" aria-haspopup="dialog" class="link">${tests[level].title} ${tested ? `· ${tests[level].count} checks` : 'test'} ${icon('down')}</button>`
@@ -236,6 +237,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const title = s.blocked === 'busy' || h.machine.busy ? 'Computer busy'
     : modelConflict ? 'Check model files'
     : engineConflict ? 'Check local engine'
+    : s.blocked === 'gpuUnknown' ? 'Graphics check failed'
     : canSwitch ? 'Can’t test on this GPU'
     : error ? unavailable(h)
     : repair ? 'Review engine repair'
@@ -270,11 +272,12 @@ export function recommendation(h: Home, repeat?:string): string {
     : failedHere ? summary(failedHere)
     : s.failedChecks ? 'This setup failed an answer check. Review the result before relying on it.'
     : checkSpeed ? 'It passed the checks but wrote under 3 tokens/s. Test again to see how it runs with your current settings.'
-    : tooSlow && s.last ? `It wrote ${rate(s.last.decode)} tokens/s. A 500-token reply would take about ${writing(s.last)} after startup. Try a smaller file.`
+    : tooSlow && s.last ? `It wrote ${rate(s.last.decode)} tokens/s. A 500-token reply would take about ${writing(s.last)} after startup.`
     : tested && faster && !otherFailure && !warning ?
       `It wrote faster than ${faster.name}. Both passed all ${tests[level].count} checks.${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : !chat && tested ? `It passed all 3 checks for this task.${otherFailure ? ' It failed the separate chat test.' : ''}${level==='tools' ? ' Local chat can’t run tools.' : ''}`
     : measuredChat || (next && !missedElsewhere ? `${nextReason} ${reason(h,true)}` : fit))
+  const testAction = download ? downloadAction : proof?.checkLevel === level ? 'Test again' : 'Test this model'
   const main = modelConflict ? ['replace-copy','Choose another folder'] :
     engineConflict ? ['repair-engine','Review repair'] :
     canSwitch ? ['processor','Check processor instead'] :
@@ -282,14 +285,14 @@ export function recommendation(h: Home, repeat?:string): string {
     error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
     offerAlternatives ? ['reset','Check alternatives'] :
     tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
-    ['test',download ? downloadAction : failedHere?.checkLevel === level ? 'Test again' : 'Test this model']
+    ['test',testAction]
   const retest = deeper && !repeat
     ? `<button class="link" data-action="retest" data-value="${deeper}" aria-describedby="offer-file offer-precision">Review ${tests[deeper].title} retest</button>`
     : ''
   const chatLink = !tested && canChat && level !== 'tools'
     ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''
   const secondary = !error && retest ? retest : exhausted || offerAlternatives ?
-    `<button class="link" data-action="test" ${describe('test')}>${download ? downloadAction : failedHere && failedHere.checkLevel!==level ? 'Test this model' : 'Test again'}</button>` : chatLink
+    `<button class="link" data-action="test" ${describe('test')}>${testAction}</button>` : chatLink
   return `<section class="hero">
     <article class="decision">
       <p class="kicker">${labels}</p>
@@ -334,22 +337,29 @@ function stageName(job: Status, xray: boolean, copy: boolean) {
   return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing the local engine',
     device: 'Checking the engine',
-    file: 'Downloading the model', verify: copy && job.fraction !== null ? 'Copying and checking files' : 'Checking the model file', load: 'Loading the model',
+    file: 'Downloading the model', verify: copy && job.fraction != null ? 'Copying and checking files' : 'Checking the model file', load: 'Loading the model',
     prompt: 'Reading the prompt', generate: 'Measuring writing speed', check: 'Checking answers', saving: 'Saving the result',
     complete: 'Test saved', ready: 'Ready to chat', reply: 'Writing a reply', cancelled: 'Stopped',
     failed: 'Test stopped', stopping: 'Releasing memory',
   })[job.stage]
 }
 
+export function jobStep(h: Home, job: Status, kind: Job) {
+  return {
+    title: stageName(job,kind === 'xray',!!h.setup.localCopyBytes),
+    detail: progress(h,job,kind),
+    cancellable: job.stage !== 'saving' && job.stage !== 'stopping',
+  }
+}
+
 export function working(h: Home, job: Status, kind: Job): string {
-  const xray = kind === 'xray'
-  const label = xray ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
-  const stage = stageName(job,xray,!!h.setup.localCopyBytes)
-  const note = waitReason(job.stage,h.setup.layers)
-  return `<section class="focus"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p><h1 class="stage">${stage}</h1>
-    <progress aria-label="${stage}" max="1" ${job.fraction === null ? '' : `value="${job.fraction}"`}></progress>
-    <p class="reason">${job.fraction === null ? note : progress(h,job)}</p>
-    ${job.stage === 'saving' || job.stage === 'stopping' ? '' : '<button class="secondary" data-action="cancel">Cancel</button>'}</section>`
+  const label = kind === 'xray' ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
+  const {title,detail,cancellable} = jobStep(h,job,kind)
+  return `<section class="focus working"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p>
+    <h1 id="job-stage" class="stage">${title}</h1>
+    <progress aria-labelledby="job-stage" aria-describedby="job-detail" max="1" ${job.fraction == null ? '' : `value="${job.fraction}"`}></progress>
+    <p id="job-detail" class="reason">${detail}</p>
+    ${cancellable ? '<button class="secondary" data-action="cancel">Cancel</button>' : ''}</section>`
 }
 
 function waitReason(stage: Status['stage'], layers?: number): string {
@@ -368,8 +378,16 @@ function waitReason(stage: Status['stage'], layers?: number): string {
   }
 }
 
-export function progress(h: Home, job: Status): string {
-  const fraction = job.fraction ?? 0
+export function progress(h: Home, job: Status, kind: Job = 'test'): string {
+  const {fraction} = job
+  if (fraction == null) {
+    if (job.stage === 'load') {
+      if (kind === 'chat') return 'Chat opens when the model is ready.'
+      if (kind === 'xray') return 'Gauge traces a short prompt and the next token.'
+      return 'The writing test starts when the model is ready.'
+    }
+    return waitReason(job.stage,h.setup.layers)
+  }
   if (job.stage === 'check') {
     const count = tests[h.choices.level].count
     return `${Math.round(fraction * count)} of ${count} answers checked`
@@ -454,7 +472,7 @@ export function interrupted(h: Home, error: string): string {
       <button class="primary" data-action="test">Retry download &amp; test</button>
       <button class="link" data-action="home">Back to Home</button>
     </div>
-    ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files">Check for models on disk</button>'}</section>`
+    ${saved ? reviewLink(saved,h.setup.model.title) : '<button class="link" data-action="files" data-on-disk>Check for models on disk</button>'}</section>`
 }
 
 const recovery = {

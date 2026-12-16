@@ -142,7 +142,7 @@ function fileItem({file:item,index,choice,known}: FileRow, allListed:boolean, sa
   const caution = failures.length>1 ? ' · Missed checks' : missed ? ' · '+number(missed)+' missed' : ''
   const note = choice.kind === 'additional'
     ? 'Gauge knows the layout of this version. Home will estimate the memory it needs before you decide whether to test it.'
-    : known ? 'The file fingerprints match the reviewed copy. Check the current memory estimate on Home.'
+    : known ? 'The file fingerprints match the reviewed copy.'
     : 'Gauge doesn’t have a verified layout for this file. Its size alone can’t tell you if it fits.'
   const choose = choice.kind==='additional' || known
   const parts = fileIdentifiers(known?.setup.model.files ?? item.files, !!known)

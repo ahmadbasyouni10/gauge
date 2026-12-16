@@ -4,7 +4,7 @@ import { esc } from './format.js'
 import { icon } from './icons.js'
 import type { FileKey } from './matching.js'
 import { sheet } from './panels.js'
-import { beginDaily, changeDaily, enabled, markAttempt } from './daily.js'
+import { beginDaily, changeDaily, dailyReminder, enabled, markAttempt } from './daily.js'
 import { checkedOn, findForm, memoryRequest, queryFor, queryLabel, results, reviewLabel, type Feed, type Lookup, type MemoryRequest, type Publication } from './publisher-view.js'
 
 type Choose = (id:string, key:FileKey)=>void
@@ -213,15 +213,23 @@ export class Publisher {
 
   private findAction(page: Page) {
     const query = queryFor(this.input,this.feed)
+    const message = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
+    const hint = message.querySelector<HTMLElement>('[data-daily-reminder]')
+    if (hint) {
+      if (query?.kind!==this.feed) hint.hidden = true
+      else if (hint.hidden) {
+        hint.remove()
+        dailyReminder(this.feed,page.report?.checkedAt,message)
+      }
+    }
     const listed = !!query && sameList(page.query,query) && !!page.report
     this.dialog.querySelector('button[type="submit"]')!.textContent = listed && page.updates
       ? 'Show updated list' : queryLabel(this.input,this.feed,listed)
     if (!page.updates || !page.report) return
-    const message = this.dialog.querySelector<HTMLElement>('.publisher-status p')!
-    const hint = listed ? 'Showing the previous Hugging Face list.' : page.query.kind==='search'
+    const description = listed ? 'Showing the previous Hugging Face list.' : page.query.kind==='search'
       ? 'Return to the previous search to see its update.' : 'Clear the search to return to this update.'
-    if (message.firstChild?.textContent===hint) return
-    message.textContent = hint
+    if (message.firstChild?.textContent===description) return
+    message.textContent = description
     if (listed) {
       const stamp = document.createElement('time')
       stamp.textContent = checkedOn(page.updates,true)
@@ -269,6 +277,9 @@ export class Publisher {
     page.report = report
     page.live = live
     if (report?.data.kind==='files') {
+      // Even a saved publisher response is classified against today's
+      // reviewed files. Keep the original repository and revision pinned.
+      page.data = this.currentIndex() ?? page.data
       const {repo,revision}=report.data.value
       this.dialog.querySelector<HTMLElement>('.publisher-title')!.textContent=repo
       this.dialog.querySelector<HTMLElement>('#heading')!.textContent=this.fileTitle(page.data,repo,revision)
@@ -315,11 +326,18 @@ export class Publisher {
     if (!current()) return
     if (page.localError) this.note(page.localError)
     else if (this.dialog.querySelector('.publisher-status p')?.textContent===reading) this.note('')
+    if (optedIn && !this.input) dailyReminder(this.feed,saved?.checkedAt,this.dialog.querySelector<HTMLElement>('.publisher-status p')!)
     if (saved) this.show(page,saved)
     // A queued check must not lock the search box or spend today's attempt
     // if the person starts a search or leaves before its turn.
     const pending = optedIn && this.waitForIndex(true)
-    if (pending) await pending
+    if (pending) {
+      // Give the saved rows their final position before the next check can
+      // add Cancel or a result. The other check may finish after a click.
+      const status = this.dialog.querySelector<HTMLElement>('.publisher-status p:empty')
+      if (status && saved?.data.kind==='projects' && saved.data.value.length) status.textContent = 'Showing the saved Hugging Face list.'
+      await pending
+    }
     if (optedIn && !this.input && current() && beginDaily(this.feed,saved?.checkedAt,this.dialog)) {
       await this.fetch(page)
     }
@@ -367,7 +385,7 @@ export class Publisher {
         if (active()) this.note('Cancelled before the request started.')
         return
       }
-      if (!page.parent && page.query.kind!=='revision' && page.query.kind!=='release') {
+      if (page.query.kind!=='release') {
         page.data = this.currentIndex() ?? page.data
       }
       if (!page.report) {

@@ -117,6 +117,7 @@ export function graphicsDetail(issue: string | null | undefined) {
 }
 
 function shortfall(gap: number) {
+  if (gap >= gib) return 'about ' + size(gap)
   return gap < 1024**2 ? number(gap) + (gap === 1 ? ' byte' : ' bytes') : 'about ' + number(gap/1024**2) + ' MiB'
 }
 
@@ -160,26 +161,26 @@ function setupIssue(home: Pick<Home,'setup'|'machine'>): string | null {
       const free = graphics ? gpu?.free : m.ramAvailable
       const estimate = `Allow about ${size(needed)} of ${pool} memory, including room for other apps.`
       if (total && total < needed) {
-        if (size(total) === size(needed)) return `${estimate} Even with all apps closed, this computer is ${shortfall(needed-total)} short. Try a smaller model.`
+        if (size(total) === size(needed)) return `${estimate} Total memory was ${shortfall(needed-total)} short at the last check. Closing apps wouldn’t help. Try a smaller model.`
         const capacity = free == null ? `Gauge could see only ${size(total)}` : `${size(free)} of ${size(total)} was free at the last check`
         return `${estimate} ${capacity}. Try a smaller model.`
       }
       if (free == null) return `${estimate} Check free memory and try again.`
-      if (free < needed && size(free) === size(needed)) {
-        return `${estimate} The last check was ${shortfall(needed-free)} short. Close other apps and check again.`
-      }
-      return `${estimate} ${size(free)} was free at the last check. Close other apps and check again.`
+      const reading = free < needed && size(free) === size(needed)
+        ? `The last check was ${shortfall(needed-free)} short.`
+        : `${size(free)} was free at the last check.`
+      return `${estimate} ${reading} Close other apps if needed, then check again.`
     }
-    case 'memoryUnknown': return 'Gauge can’t read free system memory. Check your system monitor and try again.'
+    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check your system monitor and try again.'
     case 'disk': {
       const missing = m.diskAvailable == null || m.diskAvailable >= s.diskNeeded ? '' :
-        ` Free at least ${allowance(s.diskNeeded-m.diskAvailable)} more and check again.`
+        ` The last check was ${shortfall(s.diskNeeded-m.diskAvailable)} short.`
       return `Allow ${allowance(s.diskNeeded)} of free disk space.${missing}`
     }
     case 'diskUnknown': return 'Gauge could not check free disk space. No download has started.'
     case 'gpuUnknown': return gpu
-      ? 'Gauge can’t confirm the graphics card is ready for this test. Replies may be slower on your processor.'
-      : 'The selected graphics card is unavailable. Your processor may be slower.'
+      ? 'The last check couldn’t confirm the graphics card was ready for this test. Replies may be slower on your processor.'
+      : 'The selected graphics card was unavailable at the last check. Your processor may be slower.'
     case 'busy':
     case null: return null
     default: return 'Gauge couldn’t confirm this setup will run. Check the memory and engine in Setup details.'

@@ -33,6 +33,7 @@ pub struct FileChoice {
     pub title: String,
     pub quant: String,
     pub bytes: u64,
+    pub identity: String,
 }
 
 impl Projection {
@@ -98,6 +99,7 @@ impl Projection {
                 title: v.title.clone(),
                 quant: v.quant.clone(),
                 bytes: v.bytes(),
+                identity: v.identity(),
             })
             .collect();
         files.sort_by_key(|f| f.bytes);

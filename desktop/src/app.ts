@@ -22,7 +22,7 @@ import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
 import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, graphicsFailure, header, interrupted, notice, progress, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { chat, disconnected, graphicsFailure, header, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
@@ -73,6 +73,14 @@ function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
   top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'ended' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
     view === 'home' && !!home?.coding, view)
+  if (view === 'home') syncReviewActions()
+}
+
+function syncReviewActions() {
+  const waiting = root.hasAttribute('aria-busy')
+  for (const el of top.querySelectorAll<HTMLButtonElement>('[data-action="history"],[data-action="coding"]')) {
+    el.disabled = waiting
+  }
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
@@ -95,9 +103,9 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   }
   view = page
   announce.textContent = ''
-  tools()
   root.innerHTML = content
   root.removeAttribute('aria-busy')
+  tools()
   if (focus) root.focus({preventScroll: true})
   if (!preserveScroll) window.scrollTo({top: 0})
 }
@@ -136,7 +144,8 @@ function announceOffer(h: Home) {
   const test = root.querySelector('#offer-test')?.textContent
   const reason = root.querySelector('#offer-reason')!.textContent
   const warning = root.querySelector('#offer-load')?.textContent
-  const detail = primary.dataset.action === 'test' ? test :
+  const caution = primary.matches('[aria-describedby~="offer-reason"]') ? ` ${reason}` : ''
+  const detail = primary.dataset.action === 'test' ? test + caution :
     primary.dataset.action === 'chat' || primary.dataset.action === 'harnesses'
       ? `${root.querySelector('#offer-answers')!.textContent} Retest. ${test}`
       : test ? `${reason} Retest. ${test}` : reason
@@ -188,7 +197,6 @@ function pendingChoice() {
 }
 
 type FolderUpdate = {button: HTMLButtonElement, feedback: string}
-let folderTurn = -1
 
 // The new quote can insert an X-ray action or change the download explanation.
 // Keep the reader's control at the same height, using only the new sheet's data.
@@ -218,8 +226,9 @@ function rememberSetup() {
 
 function pauseOffer() {
   root.setAttribute('aria-busy', 'true')
-  const buttons = [...root.querySelectorAll<HTMLButtonElement>('.decision button,.instrument button,.evidence,.unmeasured button')]
-    .filter(el=>!el.disabled)
+  // Explore makes its own request. Preferences can supersede this one.
+  if (view === 'home') syncReviewActions()
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('button:enabled:not([data-action="priority"])')]
   for (const button of buttons) button.disabled = true
   return buttons
 }
@@ -238,8 +247,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
   }
   pauseOffer()
   if (view === 'home') pendingChoice()
-  if (folder) folderTurn = turn
-  else if (sheet.open) sheet.close()
+  if (!folder && sheet.open) sheet.close()
   try {
     const h = repeat ? await repeatQuote(choices,repeat) : await api.home(choices)
     if (epoch !== turn) return
@@ -338,16 +346,17 @@ function motionPanel() {
     inspector?.tune(settings)
   }, async profile => {
     const current = inspector
-    if (!current || !home) return
+    const owner = tuner
+    if (!current || !home || !owner) return
     const turn = ++epoch
     try {
       const spec = {...home.choices, selected:home.setup.model.id, layers:null}
       const data = profile ? await api.simulate(profile,spec) : await api.home({...home.choices,selected:spec.selected})
-      if (turn !== epoch || !tuner || inspector !== current) return
+      if (turn !== epoch || owner !== tuner || inspector !== current) return
       if (!profile && !matchesFile(fileKey(home.setup.model),data.setup.model)) return fileChanged()
       inspect(data, profile === 'hot' || current.live, '', profile)
     } catch {
-      if (turn === epoch && tuner) {
+      if (turn === epoch && owner === tuner && current === inspector) {
         const picker = tuning.querySelector('select')!
         picker.value = current.profile
         const shown = picker.selectedOptions[0]?.text
@@ -358,10 +367,10 @@ function motionPanel() {
   }, () => {
     closePanel()
     if (inspector?.profile && home) void openInspector(home)
-    else root.querySelector<HTMLElement>('#layers, [data-mode][aria-pressed="true"]')?.focus({preventScroll:true})
+    else root.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.focus()
   })
-  tuning.querySelector('select')!.focus({preventScroll:true})
   tuning.scrollIntoView({block:'nearest'})
+  tuning.querySelector('select')!.focus()
 }
 
 document.addEventListener('keydown', event => {
@@ -389,7 +398,9 @@ async function openInspector(h: Home) {
 
 function inspect(h: Home, live = false, focus = '', profile = '') {
   ++epoch
-  show('machine', machineView(h, live, profile))
+  const control = document.activeElement
+  const tuningNow = control instanceof HTMLElement && tuning.contains(control)
+  show('machine', machineView(h, live, profile), !tuningNow, tuningNow)
   inspector = new Inspector(root,h,live,(next,mode,selector) => inspect(next,mode,selector,profile),n => {
     if (profile) return
     choices.selected = h.setup.model.id
@@ -397,8 +408,9 @@ function inspect(h: Home, live = false, focus = '', profile = '') {
     void refresh(undefined,fileKey(h.setup.model))
   },settings,profile)
   if (profile) tools()
-  if (tuner) motionPanel()
-  if (focus) root.querySelector<HTMLElement>(focus)?.focus({preventScroll: true})
+  tuner?.showProfile(profile)
+  if (tuningNow) control.scrollIntoView({block:'nearest'})
+  else if (focus) root.querySelector<HTMLElement>(focus)?.focus()
 }
 
 async function replay(run: Run, source: Home) {
@@ -592,6 +604,26 @@ async function sampleCurrentView() {
 }
 
 const initial: Status = {stage: 'preflight', fraction: null, output: '', run: null, error: null}
+let displayed: Pick<Status, 'stage' | 'fraction'> = initial
+
+function showProgress(h: Home, state: Status, job: Job) {
+  const {stage,fraction} = state
+  if (view === 'test' && displayed.stage === stage && displayed.fraction === fraction) return
+  displayed = {stage,fraction}
+  if (view !== 'test') return show('test',working(h,state,job))
+
+  // A pointer or Space key may still be down on Cancel when the next step arrives.
+  const {title,detail,cancellable} = jobStep(h,state,job)
+  const heading = root.querySelector('h1')!
+  if (heading.textContent !== title) heading.textContent = announce.textContent = title
+  const bar = root.querySelector('progress')!
+  if (fraction == null) bar.removeAttribute('value')
+  else bar.value = fraction
+  const reason = root.querySelector('.reason')!
+  if (reason.textContent !== detail) reason.textContent = detail
+  if (!cancellable) root.querySelector('[data-action="cancel"]')?.remove()
+}
+
 async function start(job: Job) {
   if (!home || view === 'test' || view === 'chat' || root.hasAttribute('aria-busy')) return
   if (home.setup.blocked || home.machine.busy) return
@@ -599,9 +631,8 @@ async function start(job: Job) {
   const turn = ++epoch
   active = job
   sessionId = undefined
-  displayed = initial.stage
   if (sheet.open) sheet.close()
-  show('test', working(home, initial, job))
+  showProgress(home,initial,job)
   try {
     launching = api.start(home, job)
     try { await launching } finally { launching = undefined }
@@ -722,26 +753,12 @@ async function poll(turn: number, job: Job, observed?: Status) {
           reply(state.output, false)
         }
         break
-      default: {
-        const focus = document.activeElement?.matches('[data-action="cancel"]')
+      default:
         if (view === 'chat' && state.interruption === 'game') {
           chatConnection(true,true)
           break
         }
-        if (view === 'chat') {
-          displayed = state.stage
-          show('test', working(home, state, job))
-        } else if (state.stage !== displayed ||
-            (state.fraction !== null) !== root.querySelector('progress')?.hasAttribute('value')) {
-          displayed = state.stage
-          root.innerHTML = working(home, state, job)
-          announce.textContent = root.querySelector('h1')?.textContent || ''
-          if (focus) root.querySelector<HTMLElement>('[data-action="cancel"]')?.focus()
-        } else if (state.fraction !== null) {
-          root.querySelector('progress')!.value = state.fraction
-          root.querySelector('.reason')!.textContent = progress(home,state)
-        }
-      }
+        showProgress(home,state,job)
     }
     window.setTimeout(() => void poll(turn, job), state.stage === 'reply' ? 70 : 240)
   } catch {
@@ -841,7 +858,6 @@ function endChat(error: string | null, game: boolean) {
   }, 600_000)
 }
 
-let displayed = ''
 function messageLine(speaker: string) {
   const line = document.createElement('p')
   line.setAttribute('role','group')
@@ -1066,7 +1082,6 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   // Keep the old price withdrawn until cancellation or a fresh quote.
   const paused = source === 'models' ? pauseOffer() : undefined
   if (paused) {
-    folderTurn = turn
     const xray = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
     if (xray) { xray.disabled = true; paused.push(xray) }
   }
@@ -1089,6 +1104,8 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     // The import is committed. Read its page independently of the recommendation,
     // including when another import has already saved these measurements.
     const read = added ? ++folderRead : folderRead
+    const offer = home
+    const reading = panel?.latest
     const quote = added ? api.home(choices).catch(()=>null) : undefined
     const trigger = sheet.open && sheet.contains(button) ? await saved.open(feedback) : null
     if (!quote) return
@@ -1107,6 +1124,10 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     // An imported speed sample can update history, never replace an
     // explicitly reviewed comparison with an ordinary recommendation.
     if (view === 'home' && !home.repeatOf) {
+      // The reader may have opened a different sheet, or a newer sensor
+      // reading may have withdrawn the offer while history was loading.
+      if (home !== offer || panel?.latest !== reading) return
+      if (sheet.open && (!trigger || !sheet.contains(trigger))) return
       if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
       const focus = root.contains(document.activeElement) && focusAfterOffer('')
       home = updated
@@ -1126,6 +1147,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     button.disabled = false
     if (paused && turn === epoch) {
       root.removeAttribute('aria-busy')
+      syncReviewActions()
       for (const el of paused) el.disabled = false
       if (document.activeElement === document.body) {
         if (sheet.open && sheet.contains(button)) button.focus()
@@ -1184,7 +1206,7 @@ document.addEventListener('click', async event => {
       const tools = action === 'harnesses'
       const files = action === 'files' || action === 'publisher'
       const review = action === 'publisher' ? selectedFile?.publisher : undefined
-      if (!home || (root.hasAttribute('aria-busy') && !(action === 'explore' && folderTurn === epoch))) return
+      if (!home || (root.hasAttribute('aria-busy') && action !== 'explore')) return
       if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
       if (files && choices.selected?.startsWith('hub-')) {
         selectedFile = undefined
@@ -1197,7 +1219,7 @@ document.addEventListener('click', async event => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
         void refresh(undefined,expected)
-      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review})
+      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,disk:button.hasAttribute('data-on-disk')})
       break
     }
     case 'coding': {
@@ -1363,8 +1385,7 @@ document.addEventListener('click', async event => {
       // An explicit stop clears private text before the worker acknowledges it,
       // even if automatic shutdown won the race on the other side of the bridge.
       if ((view === 'chat' || launching) && home) {
-        displayed = 'stopping'
-        show('test', working(home, {...initial, stage:'stopping'}, job))
+        showProgress(home,{...initial, stage:'stopping'},job)
       }
       try {
         await stopWorker(turn)

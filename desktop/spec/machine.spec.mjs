@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { readFileSync } from 'node:fs'
 import { holdNextReply, open } from './browser.mjs'
+import { catalog, placement } from './catalog-fixture.mjs'
 import { capacity, displayGpu, rateAt } from '../dist/split.js'
 import { frame } from '../dist/playback.js'
 import { estimate, memoryObservation, sampleWarning, loadWarning } from '../dist/prediction.js'
@@ -10,6 +11,12 @@ import { warmth } from '../dist/meter.js'
 
 const capture = () => {
   const h = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url),'utf8'))
+  // The original recording predates file identities in the preview picker.
+  for (const file of h.projection.files) {
+    const match = catalog.models.find(m=>m.id===file.id && m.quant===file.quant)
+    assert.equal(match.files.reduce((sum,p)=>sum+p.bytes,0),file.bytes)
+    file.identity = match.files.map(p=>p.sha256).join('.')
+  }
   // Rebuild the current summary from the original loader event.
   const r = h.setup.last
   h.history.find(t => t.id === r.id).reportedLayers = r.trace.placement.gpuLayers
@@ -31,7 +38,8 @@ test('preview keeps nearby file sizes distinct from each other and the memory es
   const data=capture()
   const {tiny}=JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
   for(const [i,item] of tiny.data.value.files.slice(0,2).entries())
-    data.projection.files.push({id:tiny.choices[i].id,title:'Qwen3.5 0.8B',quant:item.quant,bytes:item.files[0].bytes})
+    data.projection.files.push({id:tiny.choices[i].id,title:'Qwen3.5 0.8B',quant:item.quant,
+      bytes:item.files[0].bytes,identity:item.files[0].sha256})
   const {action,page,close}=await open(browser,{data})
   t.after(close)
   await action('machine').click()
@@ -278,6 +286,92 @@ for (const phase of ['open','switch','apply']) {
   })
 }
 
+for (const live of [true,false]) test(`a changed file can be checked again from ${live ? 'Live' : 'With model'}`,async t=>{
+  const data = capture()
+  const {page,capture:shot,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:320,height:506})
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const current = page.locator(live ? '[data-mode=live]' : '[data-mode=preview]')
+  const target = page.locator(live ? '[data-mode=preview]' : '[data-mode=live]')
+  if (live) await current.press('Enter')
+  await page.locator(`[data-live="${live}"]`).waitFor()
+  const status = page.locator('#monitor-status')
+  const changed = structuredClone(data)
+  changed.setup.model.files[0].sha256 = 'f'.repeat(64)
+  const warning = 'Catalog file changed. Check it again on Home.'
+  const first = await holdNextReply(page,'home')
+  await target.press('Enter')
+  await first.wait()
+  await first.release(changed)
+  await status.filter({hasText:warning}).waitFor()
+  if (live) {
+    const stamp = page.locator('#basis time')
+    const initial = await stamp.getAttribute('datetime')
+    await page.evaluate(()=>window.data.machine.at+=2000)
+    await page.clock.runFor(2100)
+    assert.notEqual(await stamp.getAttribute('datetime'),initial)
+    assert.equal(await status.textContent(),warning)
+    await page.evaluate(()=>window.data.machine.unavailable=true)
+    await page.clock.runFor(2100)
+    assert.match(await status.textContent(),/file changed.*Readings paused/)
+    await shot('live-file-changed-paused-fixture')
+    await page.evaluate(()=>window.data.machine.unavailable=false)
+    await page.clock.runFor(2100)
+    assert.equal(await status.textContent(),warning)
+  }
+  await shot(`file-changed-${live ? 'live' : 'preview'}-fixture`)
+  assert(await target.evaluate(el=>el===document.activeElement))
+  const retry = await holdNextReply(page,'home')
+  await page.keyboard.press('Enter')
+  await retry.wait()
+  await retry.fail('Unavailable')
+  assert.equal(await status.textContent(),warning)
+  if (!live) for (const selector of ['#layers','#auto','#apply']) assert(await page.locator(selector).isDisabled())
+  const wrong = structuredClone(data)
+  wrong.setup.model.id = 'q25-05'
+  for (const staleFirst of [true,false]) {
+    const stale = await holdNextReply(page,'home')
+    await target.press('Enter')
+    await stale.wait()
+    const latest = await holdNextReply(page,'home')
+    await current.press('Enter')
+    await latest.wait()
+    if (staleFirst) {
+      await stale.release()
+      assert.equal(await status.textContent(),'Checking memory…')
+    }
+    await latest.release(staleFirst ? changed : wrong)
+    if (!staleFirst) await stale.release()
+    assert.equal(await status.textContent(),warning)
+    assert.equal(await current.getAttribute('aria-pressed'),'true')
+  }
+  await target.press('Enter')
+  await page.locator(`[data-live="${!live}"]`).waitFor()
+  assert.equal(await status.textContent(),'')
+  const requests = await page.evaluate(()=>window.commands.filter(c=>c.name==='home').slice(1).map(c=>c.args.choices.selected))
+  assert(requests.every(id=>id===data.setup.model.id))
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('a failed preview check survives live samples until a successful retry',async t=>{
+  const {page,capture:shot,close} = await open(browser,{data:capture(),manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('[data-mode=live]').press('Enter')
+  await page.locator('[data-live=true]').waitFor()
+  const pending = await holdNextReply(page,'home')
+  await page.locator('[data-mode=preview]').press('Enter')
+  await pending.wait()
+  await pending.fail('Offline')
+  await page.clock.runFor(4100)
+  assert.match(await page.locator('#monitor-status').textContent(),/Couldn’t check this model.*Try again/)
+  await shot('live-preview-failure-fixture')
+  await page.keyboard.press('Enter')
+  await page.locator('#layers').waitFor()
+  assert.equal(await page.locator('#monitor-status').textContent(),'')
+})
+
 test('a failed file change restores the preview and its manual split', async t => {
   const data = capture()
   const {page,action,capture:shot,close} = await open(browser,{data})
@@ -377,6 +471,112 @@ test('manual placement stays explicit even when it happens to equal Auto',async(
   await page.locator('#auto').click()
   assert.equal(await apply(),null)
   await close()
+})
+
+test('switching previews rejects an equal-size replacement of the second part before any job',async t=>{
+  const data = capture()
+  const {page,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const picker = page.getByLabel('Preview a model')
+  await picker.waitFor()
+  const changed = structuredClone(data)
+  const model = structuredClone(catalog.models.find(m=>m.id==='q4-35'))
+  assert.equal(model.files.length,2)
+  model.files[1].sha256 = 'f'.repeat(64)
+  Object.assign(changed.setup,placement(model.id),{model})
+  const reply = await holdNextReply(page,'home')
+  await picker.selectOption(model.id)
+  await reply.wait()
+  assert(await page.locator('#apply').isDisabled())
+  await reply.release(changed)
+  await page.locator('#monitor-status').filter({hasText:'file changed'}).waitFor()
+  assert.equal(await picker.inputValue(),data.setup.model.id)
+  assert(await page.locator('#apply').isDisabled())
+  await page.locator('#apply').dispatchEvent('click')
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})
+
+test('only an explicit processor choice survives a new file, including a trip through Home',async t=>{
+  const data = capture()
+  const next = catalog.models.find(m=>m.id==='q35-4')
+  const adapter = {gpu:'AMD Radeon',backend:'vulkan'}
+  const points = JSON.parse(readFileSync(new URL('slider-placements.json',import.meta.url)))
+  Object.assign(data.machine,{platform:'linux',cpu:'Simulated processor'})
+  Object.assign(data.machine.gpus[0],{name:adapter.gpu,vendor:'amd',backend:adapter.backend,driver:null})
+  data.history = []
+  Object.assign(data.projection,adapter)
+  data.projection.points.forEach((point,n)=>Object.assign(point,points[n],{measurement:null}))
+  Object.assign(data.setup,adapter,placement(data.setup.model.id),{last:null,runtimeId:'fixture-vulkan'})
+  const {page,capture:shot,close} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  const inspect = () => page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  const picker = page.getByLabel('Preview a model')
+  const check = async layers=>{
+    const reply = await holdNextReply(page,'home')
+    await picker.selectOption(next.id)
+    await reply.wait()
+    const sent = await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices)
+    assert.deepEqual([sent.selected,sent.layers],[next.id,layers])
+    assert(await page.locator('#apply').isDisabled())
+    return reply
+  }
+  const unavailable = async layers=>{
+    const reply = await check(layers)
+    await reply.fail('Unavailable')
+  }
+  await inspect()
+  await slider.press('ArrowLeft')
+  await unavailable(null)
+  await page.locator('#auto').press('Enter')
+  await unavailable(null)
+  await slider.press('Home')
+  await unavailable(0)
+  assert.equal(await slider.inputValue(),'0')
+  const unexpected = structuredClone(data)
+  Object.assign(unexpected.setup,placement(next.id),{model:next})
+  const wrongDevice = await check(0)
+  await wrongDevice.release(unexpected)
+  assert.match(await page.locator('#monitor-status').textContent(),/Couldn’t confirm a processor-only setup/)
+  assert.equal(await picker.inputValue(),data.setup.model.id)
+  await page.evaluate(()=>{
+    const {setup,projection} = window.data
+    Object.assign(setup,projection.points[0],{backend:'cpu',layers:0,gpu:null,runtimeId:'fixture-cpu'})
+  })
+  await page.locator('#apply').press('Enter')
+  await page.locator('.decision').waitFor()
+  await inspect()
+  assert.equal(await slider.inputValue(),'0')
+  // The two fixture models have the same context buffers and different weights.
+  await page.evaluate(({model,full})=>{
+    const {setup,projection} = window.data
+    const size = m=>m.files.reduce((sum,f)=>sum+f.bytes,0)
+    projection.points[0].ramNeeded += size(model)-size(setup.model)
+    Object.assign(projection.points.at(-1),full)
+    Object.assign(setup,projection.points[0],{model,installed:false,modelBytes:size(model),loadingRam:full.loadingRam})
+  },{model:next,full:placement(next.id)})
+  const accepted = await check(0)
+  await accepted.release()
+  await page.locator('.picker span').filter({hasText:next.title}).waitFor()
+  assert.equal(await page.locator('output').innerText(),'Processor only')
+  await shot('processor-new-file-fixture')
+  await page.locator('#apply').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.match(await page.locator('.decision .kicker').innerText(),/on your processor/i)
+  const choices = await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices)
+  assert.deepEqual([choices.selected,choices.layers],[next.id,0])
+  await shot('processor-new-file-home-fixture')
+  await page.evaluate(()=>window.data.projection.auto=0)
+  await inspect()
+  await page.locator('#auto').press('Enter')
+  assert.equal(await slider.inputValue(),'0')
+  const automatic = await holdNextReply(page,'home')
+  await picker.selectOption(data.setup.model.id)
+  await automatic.wait()
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.layers),null)
+  await automatic.fail('Unavailable')
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
 
 for (const failure of ['driver','device']) test(`a lost ${failure} preserves the GPU choice until the processor is accepted`,async t=>{
@@ -509,8 +709,12 @@ test('a missing reading names the unknown pool without claiming a shortfall',asy
   await action('machine').click()
   await page.locator('#layers').press('Home')
   assert.equal(await sliderDescription(page),'Free system memory is unknown.')
+  assert.equal(await page.locator('#speed-note').innerText(),'Free system memory is unknown.')
+  assert.equal(await page.locator('#split-alert').textContent(),'Free system memory is unknown.')
   assert(await page.locator('#apply').isDisabled())
 })
+
+const refreshMemory = 'Close other apps, then switch to Live and back.'
 
 test('reserve labels distinguish a shortfall from a target down to one byte at 320 px', async t => {
   const h = capture(), GiB = 2**30
@@ -525,7 +729,13 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
   const reserve = id => page.locator('#'+id+' .breakdown > div').filter({hasText:'Reserve'}).locator('dd')
   const video = reserve('video')
   await slider.press('End')
-  assert.match(await sliderDescription(page),/^System memory 0\.4\sGiB over budget\. Graphics memory 6\.7\sGiB over budget\. Choose a smaller file\.$/)
+  await page.locator('#split-alert').evaluate(el=>{
+    window.spoken = []
+    new MutationObserver(()=>window.spoken.push(el.textContent)).observe(el,{childList:true})
+  })
+  await slider.press('ArrowLeft')
+  await slider.press('End')
+  assert.deepEqual(await page.evaluate(()=>window.spoken),[])
   assert.equal(await video.textContent(),'0.5\u00a0GiB short')
   assert.match(await video.getAttribute('title'),/268,435,456 of 805,306,368 bytes/)
   assert.match(await video.getAttribute('aria-label'),/Target 0\.8\sGiB\. Short by 0\.5\sGiB/)
@@ -543,15 +753,222 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
     const aligned = await page.locator('.breakdown dd:visible').evaluateAll(nodes =>
       nodes.every(el => el.getBoundingClientRect().right <= el.closest('figure').getBoundingClientRect().right+1))
     assert(aligned,'Reserve text exceeds the memory column at '+width+' px')
-    if (width === 320) await shot('reserve-short-320')
+    assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
+    assert.equal(await page.locator('#split-alert').textContent(),'System and graphics memory over budget. '+refreshMemory)
+    assert.equal((await sliderDescription(page)).replaceAll('\u00a0',' '),
+      'System memory 0.4 GiB over budget. Graphics memory 6.7 GiB over budget. '+refreshMemory)
+    assert(await page.locator('#apply').isDisabled())
+    if (width === 320 || width === 1220) await shot('reserve-short-'+width)
     const top = await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY)
     await slider.press('Home')
+    assert.equal(await page.locator('#split-alert').textContent(),'System memory over budget. '+refreshMemory)
     assert.equal(await video.textContent(),'0.0\u00a0GiB target')
     assert.equal(await video.getAttribute('aria-label'),null)
     assert.equal(await slider.evaluate(el=>el.getBoundingClientRect().top+scrollY),top)
     await slider.press('End')
     assert.equal(await video.textContent(),'0.5\u00a0GiB short')
   }
+})
+
+test('at the exact reserve a single short pool needs a new reading of the same file',async t=>{
+  const data = capture()
+  const {points} = data.projection
+  data.machine.ramAvailable = points[0].reserveRam
+  for (const p of points) p.blocked = 'memory'
+  const {page,close,capture:shot} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.locator('#layers')
+  await slider.press('End')
+  assert.equal((await sliderDescription(page)).replaceAll('\u00a0',' '),'System memory 0.4 GiB over budget. '+refreshMemory)
+  assert.equal(await page.locator('#split-alert').textContent(),'System memory over budget. '+refreshMemory)
+  await shot('reserve-equal-system')
+  const recheck = async () => {
+    await page.getByRole('button',{name:'Live',exact:true}).press('Enter')
+    await page.locator('[data-live=true]').waitFor()
+    await page.getByRole('button',{name:'With model'}).press('Enter')
+    await slider.waitFor()
+  }
+  // One byte of room is positive but the planner still found no usable file.
+  await page.evaluate(()=>{
+    window.data.machine.ramAvailable++
+    window.data.fits = 0
+  })
+  await recheck()
+  assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
+  // Now a smaller file can run on the processor, even with no GPU room.
+  await page.evaluate(()=>{
+    const {machine,projection} = window.data
+    machine.ramAvailable = 4*2**30
+    const card = machine.gpus[0]
+    card.used = card.total
+    card.free = 0
+    for (const point of projection.points) point.blocked = point.gpuNeeded ? 'gpu' : 'memory'
+    window.data.fits = 1
+  })
+  await recheck()
+  assert.equal(await page.locator('#speed-note').innerText(),'Choose a smaller file.')
+  await page.evaluate(()=>{
+    const {setup,projection} = window.data
+    projection.files = projection.files.filter(file=>file.id===setup.model.id)
+  })
+  await recheck()
+  assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
+  assert(await page.locator('#apply').isDisabled())
+  await page.evaluate(card=>{
+    const {machine,projection} = window.data
+    machine.gpus[0] = card
+    machine.ramAvailable += projection.points[0].ramNeeded
+    for (const point of projection.points) point.blocked = null
+  },data.machine.gpus[0])
+  await recheck()
+  assert(await page.locator('#apply').isEnabled())
+  assert.match(await sliderDescription(page),/^Move right/)
+  const commands = await page.evaluate(()=>window.commands.filter(c=>c.name==='home'||c.name==='start').slice(2))
+  assert.equal(commands.length,8)
+  assert(commands.every(c=>c.name==='home' && c.args.choices.selected===data.setup.model.id))
+})
+
+function sharedAtReserve() {
+  const data = capture(), GiB = 2**30
+  const point = {...data.projection.points[0],blocked:'memory',measurement:null,reserveRam:GiB}
+  Object.assign(data.machine,{unified:true,platform:'macos',arch:'aarch64',cpu:'Apple M3',
+    gpus:[],ramTotal:8*GiB,ramAvailable:GiB})
+  Object.assign(data.projection,{gpu:null,backend:null,auto:0,points:[point]})
+  Object.assign(data.setup,point,{layers:0,backend:'cpu',gpu:null,last:null})
+  return data
+}
+
+test('an eight GiB shared pool distinguishes a temporary shortage from an impossible file',async t=>{
+  const data = sharedAtReserve(), GiB = 2**30
+  const {page,close,capture:shot} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:320,height:640})
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const note = page.locator('#speed-note')
+  assert.equal(await note.innerText(),refreshMemory)
+  const quote = structuredClone(data)
+  const model = structuredClone(catalog.models.find(m=>m.id==='q35-9-q8_0'))
+  const sum = m=>m.files.reduce((bytes,f)=>bytes+f.bytes,0)
+  const ramNeeded = data.setup.ramNeeded + sum(model) - sum(data.setup.model)
+  Object.assign(quote.setup,{model,ramNeeded})
+  assert(ramNeeded>quote.machine.ramTotal)
+  const picker = page.getByLabel('Preview a model')
+  const change = async (next,needed)=>{
+    const reply = await holdNextReply(page,'home')
+    await picker.selectOption(next.setup.model.id)
+    await reply.wait()
+    next.setup.ramNeeded = next.projection.points[0].ramNeeded = needed
+    await reply.release(next)
+    await page.locator('#monitor-status[data-checking]').waitFor({state:'detached'})
+    assert.equal(await picker.inputValue(),next.setup.model.id)
+    assert(await page.locator('#apply').isDisabled())
+  }
+  await change(quote,ramNeeded)
+  const impossible = 'With the reserve, the estimate exceeds 8.0 GiB of shared memory. Free memory and try a smaller file.'
+  const plain = el=>el.textContent.replaceAll('\u00a0',' ')
+  assert.equal(await note.evaluate(plain),impossible)
+  assert.equal(await page.locator('#split-alert').evaluate(plain),'Shared memory over budget. '+impossible)
+  await shot('reserve-total-shared-320-fixture')
+  await page.setViewportSize({width:1220,height:820})
+  await shot('reserve-total-shared-fixture')
+  await change(data,7*GiB)
+  assert.equal(await note.innerText(),refreshMemory)
+  await change(quote,ramNeeded)
+  await change(data,7*GiB+1)
+  assert.equal(await note.evaluate(plain),impossible)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})
+
+test('a shared pool at the reserve keeps its sole shortfall and recovery visible without a slider',async t=>{
+  const data = sharedAtReserve()
+  const {page,close,capture:shot} = await open(browser,{data,simulated:data,manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:320,height:640})
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('.no-split').waitFor()
+  assert.equal(await page.locator('#layers,#video').count(),0)
+  assert.match(await page.locator('#system .available').innerText(),/5\.9\sGiB over budget/)
+  assert.equal(await page.locator('#speed-note').innerText(),refreshMemory)
+  assert.equal(await page.locator('#split-alert[role=status]').textContent(),'Shared memory over budget. '+refreshMemory)
+  assert(await page.locator('#apply').isDisabled())
+  await shot('reserve-shared-320')
+  await page.keyboard.press('Control+Shift+d')
+  await page.locator('#tuning select').selectOption('apple-8')
+  await page.locator('[data-simulated=true][data-live=false]').waitFor()
+  assert.equal(await page.locator('[data-mode=live]').innerText(),'Baseline')
+  assert.equal(await page.locator('#speed-note').innerText(),'No placement fits this simulation.')
+  assert.equal(await page.locator('#apply').count(),0)
+})
+
+async function tune(t) {
+  const data = capture()
+  const simulated = structuredClone(data)
+  Object.assign(simulated.machine.gpus[0],{temperature:92,thermalLimit:95,fan:86,watts:170,utilization:99})
+  simulated.setup.last = null
+  simulated.history = []
+  const ui = await open(browser,{data,simulated,manualClock:true})
+  t.after(ui.close)
+  const {page} = ui
+  await page.setViewportSize({width:320,height:506})
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.locator('[data-mode=live]').press('Enter')
+  await page.locator('[data-live=true]').waitFor()
+  await page.keyboard.press('Control+Shift+d')
+  const inView = async selector => {
+    const bounds = await page.locator(selector).evaluate(el=>{
+      const {top,bottom} = el.getBoundingClientRect()
+      return {focus:el===document.activeElement,top,bottom,height:innerHeight}
+    })
+    assert(bounds.focus && bounds.top>=4 && bounds.bottom+4<=bounds.height,selector+' '+JSON.stringify(bounds))
+  }
+  return {...ui,inView,picker:page.locator('#tuning select')}
+}
+
+test('motion controls leave the selected view and its focus ring visible',async t=>{
+  const {page,picker,inView,capture:shot} = await tune(t)
+  await inView('#tuning select')
+  await picker.selectOption('hot')
+  await page.locator('[data-simulated=true][data-live=true]').waitFor()
+  await inView('#tuning select')
+  const preview = '[data-mode=preview]'
+  await page.locator(preview).press('Enter')
+  await page.locator('[data-live=false]').waitFor()
+  await inView(preview)
+  await shot('motion-preview-focus')
+  await page.keyboard.press('Control+Shift+d')
+  await page.locator('[data-simulated=false]').waitFor()
+  await page.setViewportSize({width:320,height:240})
+  await page.keyboard.press('Control+Shift+d')
+  await inView('#tuning select')
+  await page.keyboard.press('Escape')
+  await inView('[data-mode][aria-pressed=true]')
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+test('motion controls discard a late profile after reopening, including a failed request',async t=>{
+  const {page,picker,inView} = await tune(t)
+  for (const fail of [false,true]) {
+    const pending = await holdNextReply(page,'simulate')
+    await picker.selectOption('hot')
+    await pending.wait()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+Shift+d')
+    if (fail) await pending.fail('A late failure')
+    else await pending.release()
+    assert.equal(await page.locator('.inspector').getAttribute('data-simulated'),'false')
+    assert.equal(await picker.inputValue(),'')
+    assert.doesNotMatch(await page.locator('#tuning').innerText(),/Couldn’t load/)
+    await inView('#tuning select')
+  }
+  const pending = await holdNextReply(page,'simulate')
+  await picker.selectOption('hot')
+  await pending.wait()
+  await page.keyboard.press('Tab')
+  await inView('#tune-mass')
+  await pending.release()
+  await page.locator('[data-simulated=true]').waitFor()
+  await inView('#tune-mass')
 })
 
 test('developer profiles never call sample, start or the regular planner',async()=>{

@@ -115,6 +115,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preview_choices_include_the_ordered_fingerprints_before_selecting_a_file() {
+        let catalog = Catalog::bundled().unwrap();
+        let home = simulate("cpu", &Choices::default()).unwrap();
+        assert_eq!(home.projection.files.len(), catalog.models.len());
+        for choice in home.projection.files {
+            let file = catalog.get(&choice.id).unwrap();
+            let hashes: Vec<_> = file.files.iter().map(|part| part.sha256.as_str()).collect();
+            assert_eq!(choice.identity, hashes.join("."));
+            assert_eq!(choice.quant, file.quant);
+            assert_eq!(choice.bytes, file.bytes());
+        }
+    }
+
+    #[test]
     fn fixtures_cannot_claim_measured_or_launchable_setups() {
         for name in [
             "apple-8",
@@ -166,6 +180,19 @@ mod tests {
                 .all(|p| p.blocked.as_deref() == Some("memory"))
         );
         assert!(large.projection.points.iter().all(|p| p.blocked.is_none()));
+        let wider = simulate(
+            "apple-8",
+            &Choices {
+                selected: Some("q35-9-q8_0".into()),
+                ..opts.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(wider.setup.model.id, "q35-9-q8_0");
+        assert!(wider.setup.model.bytes() > wider.machine.ram_total);
+        for p in &wider.projection.points {
+            assert!(p.ram_needed + p.reserve_ram > wider.machine.ram_total);
+        }
         let amd = simulate("amd", &opts).unwrap();
         let reserved = simulate(
             "amd",

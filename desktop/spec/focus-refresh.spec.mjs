@@ -13,7 +13,7 @@ function laptop() {
   index.rows = ['q25-05','q35-08'].map(id=>index.rows.find(r=>r.setup.model.id===id))
   for (const {setup} of index.rows) {
     const {id,title,quant,files:parts} = setup.model
-    files.push({id,title,quant,bytes:parts[0].bytes})
+    files.push({id,title,quant,bytes:parts[0].bytes,identity:parts[0].sha256})
     Object.assign(setup,{backend:'cpu',gpu:null,layers:0,gpuNeeded:0,reserveGpu:0,
       ramNeeded:2**30,runtimeId:'fixture-cpu',last:null})
   }
@@ -114,6 +114,26 @@ test('a refreshed inspector leaves Test history open and restores its trigger af
   assert(await focused(page,'dialog #heading'))
   await page.keyboard.press('Escape')
   await page.locator('header [data-action=history]:focus').waitFor()
+})
+
+test('Explore uses the newest preference even before its Home check finishes',async t=>{
+  const {page,action,close} = await open(browser,laptop())
+  t.after(close)
+  const pending = await holdNextReply(page,'home')
+  await page.locator('[data-value=quiet]').press('Enter')
+  await pending.wait()
+  await action('explore').press('Enter')
+  await page.locator('.catalog-row').first().waitFor()
+  const search = page.getByRole('searchbox')
+  await search.fill('Qwen')
+  await pending.fail('Late Home failure')
+  assert.equal(await search.inputValue(),'Qwen')
+  assert(await focused(page,'input[type=search]'))
+  const calls = await page.evaluate(()=>window.commands)
+  assert.equal(calls.find(c=>c.name==='browse').args.choices.priority,'quiet')
+  assert(!calls.some(c=>c.name==='start'))
+  await action('home').press('Enter')
+  await page.locator('[data-value=quiet][aria-pressed=true]').waitFor()
 })
 
 test('a paused sensor announces each outage once and leaves a pending check in place',async t=>{

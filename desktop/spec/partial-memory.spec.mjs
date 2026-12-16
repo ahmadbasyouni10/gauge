@@ -44,6 +44,20 @@ test('a missing usage counter leaves the drawing blank but the split still has a
   const data = partial(6*GiB)
   const {page,capture,close} = await open(browser,{data,manualClock:true})
   t.after(close)
+  // The recorded quote used Auto. Live requests the split left on the slider.
+  await page.evaluate(()=>{
+    const api = window.__TAURI__.core
+    const invoke = api.invoke
+    api.invoke = async (name,args)=>{
+      const reply = await invoke(name,args)
+      if (name==='home' && args.choices.layers!=null) {
+        const layers = args.choices.layers
+        Object.assign(reply.setup,reply.projection.points[layers],{layers})
+        if (layers===0) Object.assign(reply.setup,{backend:'cpu',gpu:null,runtimeId:'fixture-cpu'})
+      }
+      return reply
+    }
+  })
   await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
   const slider = page.locator('#layers')
   const video = page.locator('#video')
@@ -77,6 +91,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
     await capture('partial-cpu-'+width)
   }
   await page.locator('[data-mode=live]').press('Enter')
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.layers),0)
   assert(await video.locator('.breakdown').isHidden())
   assert.doesNotMatch(await video.innerText(),/spare|budget|combined/)
   for (const used of [5*GiB,null,4*GiB]) {
@@ -93,12 +108,14 @@ test('a missing usage counter leaves the drawing blank but the split still has a
   for (const delta of [-1,1]) {
     await page.evaluate(next=>Object.assign(window.data,next),partial(gpuNeeded+reserveGpu+delta))
     await page.locator('[data-mode=preview]').press('Enter')
+    assert.equal(await slider.inputValue(),delta<0?'0':await slider.getAttribute('max'))
     await slider.press('End')
     assert.equal(await video.locator('.available').innerText(),delta<0?'1 byte over budget':'1 byte spare')
     assert.equal(await page.locator('#split-deficit').textContent(),delta<0?'Graphics memory 1 byte over budget.':'')
     assert.equal(await page.locator('#apply').isDisabled(),delta<0)
     await capture(delta<0?'partial-byte-short':'partial-byte-spare')
     await page.locator('[data-mode=live]').press('Enter')
+    assert(await video.locator('.breakdown').isHidden())
   }
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })

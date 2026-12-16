@@ -285,3 +285,12 @@ Next, run the complete installer and review the updated screens with fresh opera
 - Removed overly broad precision matches, duplicate screenshots, the implied measurement when no sensor responded and a stale test action during an open-app comparison.
 
 Next, reproduce what happens when a folder import, a preference change and a live reading finish in different orders. Check every recovery path using just the keyboard.
+
+## Keep an open review current · 16 December 2026 UTC
+
+- [Start disconnected](research/freshness.md#a-first-launch-without-a-connection). In the installed Ubuntu package, the dates for GitHub and Trending survived a restart without a saved update. The same profile opened 21 model choices with no GPU, network, history or local model. The preview picker and CLI agreed on all ordered part hashes and sizes.
+- After a new review, **Sources & updates** links to the new tools as well as files. Typing another character searches the new list. A withdrawn file and a changed second part both stopped before a job. The [interactive guide](../Inside-Will-It-Cook.html#explore/0) follows the lookup.
+- The memory preview distinguishes a temporary shortfall from a machine too small for the model. Controlled tests covered the 8 GiB shared profile, a missing GPU counter, one byte on either side of the limit and an explicit processor selection. One test had returned a graphics quote after requesting the processor. The test bridge now responds to that request and checks both journeys through Live.
+- Removed duplicate file instructions and gallery views. Reserved the space for a status change during a daily check. At 390 px wide the second repository moved 44 px before this fix and held its position in nine replays after it. Cancel stayed under the pointer during a separate trial.
+
+Next, check the cost after a model folder scan outlasts a preference change. Review a different engine after a repair, and inspect the smallest window at double zoom.

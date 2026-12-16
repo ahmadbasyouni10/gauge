@@ -255,10 +255,12 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
     ${sources(familyLinks)}`,m.quant)
 }
 
-export function toolSheet(data: Index, tool: Tool) {
+const toolKind = {harness:'Harness',runtime:'Runtime',bundle:'Bundle',benchmark:'Benchmark'}
+
+export function toolSheet(data: Index, tool: Tool, fromIndex=false) {
   const c = data.coding
   const measured = c?.report.study.rows.filter(r=>r.client.id === tool.id)
-  const kind = {harness:'Harness',runtime:'Runtime',bundle:'Bundle',benchmark:'Benchmark'}[tool.kind]
+  const kind = toolKind[tool.kind]
   const label = status(data,tool)
   const facts = c && measured?.length ? `<h3>Code repairs on this computer</h3>
     <p>${time(c.report.study.at,true)} · ${esc(measured[0]!.client.version)} · Hidden checks included</p>
@@ -268,7 +270,8 @@ export function toolSheet(data: Index, tool: Tool) {
     label === 'Listed' ? 'Gauge won’t install or start it.' :
     tool.kind === 'runtime' ? 'Gauge checks this engine’s files before each launch.' :
     'A local study used this client. Running it again needs the isolated coding tools.'
-  sheet(tool.name, `<p class="kicker">${kind} · ${label}</p>
+  const back = fromIndex ? `<button class="link study-back" data-index="listing">${icon('next')} Back to index</button>` : ''
+  sheet(tool.name, `${back}<p class="kicker">${kind} · ${label}</p>
     <p>${esc(tool.summary)}</p>
     <h3>${tool.kind === 'benchmark' ? 'What it tests' : 'Local setup'}</h3>
     <p>${esc(tool.local)}</p><p>${esc(tool.caveat)}</p><p>${desc}</p>
@@ -286,14 +289,21 @@ export function indexDates(data: Index) {
     cache.checkedAt?['Last successful check',publisherTime(cache.checkedAt)]:['Index source','Bundled copy']])
 }
 
-export function indexAdditions(models: Variant[]) {
-  if (!models.length) return ''
-  const label = 'Last update added '+(models.length===1 ? '1 file' : number(models.length)+' files')
-  const choices = `<div class="options">${models.map(m=>
-    `<button data-index="addition" data-id="${esc(m.id)}"><span>${esc(m.title)} · ${esc(m.quant)}</span>${icon('next')}</button>`
-  ).join('')}</div>`
-  return models.length>3 ? `<details><summary id="added-label">${label}</summary>${choices}</details>` :
-    `<h3 id="added-label">${label}</h3>${choices}`
+export function indexAdditions(items: (Variant|Tool)[]) {
+  if (!items.length) return ''
+  const counts = new Map<string,number>()
+  const choices = items.map(item=>{
+    const file = 'files' in item
+    const kind = file ? 'file' : item.kind
+    counts.set(kind,(counts.get(kind) ?? 0)+1)
+    const title = file ? item.title+' · '+item.quant : item.name+' · '+toolKind[item.kind]
+    return `<button data-index="addition" data-entry="${file?'file':'tool'}" data-id="${esc(item.id)}"><span>${esc(title)}</span>${icon('next')}</button>`
+  })
+  const parts = [...counts].map(([kind,n])=>number(n)+' '+kind+(n===1?'':kind==='harness'?'es':'s'))
+  const label = 'Last update added '+new Intl.ListFormat('en').format(parts)
+  const list = `<div class="options">${choices.join('')}</div>`
+  return items.length>3 ? `<details><summary id="added-label">${label}</summary>${list}</details>` :
+    `<h3 id="added-label">${label}</h3>${list}`
 }
 
 export function indexSheet(data: Index) {

@@ -38,12 +38,16 @@ function control(key: keyof Tuning, current: number): string {
   </div>`
 }
 
+const status = (profile: string) => profile
+  ? 'Simulation only. Tests and downloads are disabled.'
+  : 'Adjust how the liquid reacts to a change in memory.'
+
 export function tuningPanel(current: Tuning, profile: string): string {
   const unknown = profile && !Object.hasOwn(profiles, profile)
   return `<div class="frame">
     <div class="tune-title">
       <h2>Motion controls</h2>
-      <p role="status"><span data-status>${profile ? 'Simulation only. Tests and downloads are disabled.' : 'Adjust how the liquid reacts to a change in memory.'}</span>
+      <p role="status"><span data-status>${status(profile)}</span>
         <span class="tune-reduced">Reduced motion is on.</span>
       </p>
       <button type="button" class="link" data-reset>Reset motion</button>
@@ -68,7 +72,7 @@ export function tuningPanel(current: Tuning, profile: string): string {
 export class Tuner {
   private readonly lifetime = new AbortController()
 
-  constructor(root: HTMLElement, tune: (settings: Tuning) => void, simulate: (name: string) => void, close: () => void) {
+  constructor(private root: HTMLElement, tune: (settings: Tuning) => void, simulate: (name: string) => void, close: () => void) {
     const options = {signal:this.lifetime.signal}
     const select = root.querySelector('select')!
     const controls = keys.map(key => {
@@ -99,6 +103,13 @@ export class Tuner {
         close()
       }
     }, options)
+  }
+
+  showProfile(profile: string) {
+    const select = this.root.querySelector('select')!
+    if (select.value !== profile) select.value = profile
+    const label = this.root.querySelector('[data-status]')!
+    if (label.textContent !== status(profile)) label.textContent = status(profile)
   }
 
   dispose() { this.lifetime.abort() }

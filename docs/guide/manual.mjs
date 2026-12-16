@@ -99,8 +99,8 @@ export function manual(excerpt) {
         label: 'From the button to the event handler',
         sections: [
           {
-            text: 'A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching successful test can put Open chat first. If every matching option failed or ran too slowly, Review tests takes you to the evidence. An occupied folder can lead to a repair.',
-            snippet: excerpt('desktop/src/views.ts', 'const main = modelConflict ?', "'Test this model']")
+            text: 'A missing model changes the action to Download & test. When only the engine is missing, the button names it. A matching pass can put Open chat first. A slow writing sample can call for Test again. If every matching option failed or ran too slowly, Review tests takes you to the evidence.',
+            snippet: excerpt('desktop/src/views.ts', 'const testAction = download ?', "['test',testAction]")
           },
           {
             text: 'The first item sets the action. The second sets the label. The button also points to the file, precision and cost for people using a screen reader.',
@@ -651,7 +651,7 @@ export function manual(excerpt) {
       what: 'Make the blocked state actionable without promising that a retry will fix a driver problem.',
       snippet: excerpt('desktop/src/format.ts', "case 'memoryUnknown':", 1),
       edit: 'Replace this message. Keep the condition. Run these commands from the repository root in PowerShell with Node 24, pnpm and Microsoft Edge. Run pnpm --dir desktop install --frozen-lockfile first on a new checkout.',
-      patch: "    case 'memoryUnknown': return 'Gauge can’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
+      patch: "    case 'memoryUnknown': return 'At the last check, Gauge couldn’t read free system memory. Check available RAM in your system monitor, then choose “Check again”.'",
       check: "pnpm --dir desktop run check\npnpm --dir desktop run build\n$env:GAUGE_BROWSER = 'msedge'\nnode --test --test-name-pattern='missing sensors' desktop/spec/home.spec.mjs",
       expect: 'The first command checks types. The build copies your change into the app. The browser check opens Home at 320 px with a missing reading. It checks the system monitor advice, the visible “Check again” button and the absence of a launch. To pin the new wording too, add /available RAM/ to the copy checks in that test. The inspector uses different text.'
     }

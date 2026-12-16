@@ -102,7 +102,7 @@ test('a GPU history pair on a CPU-only computer offers Auto without losing the a
   await tap('repeat-apps')
   const button=dialog.getByRole('button',{name:'Use Auto on Home'})
   await button.waitFor()
-  assert.match(await dialog.innerText(),/graphics card is unavailable/)
+  assert.match(await dialog.innerText(),/selected graphics card was unavailable at the last check/)
   const rect=await button.boundingBox()
   assert.ok(rect.y>0 && rect.y+rect.height<=580)
   await capture('app-gpu-gone')

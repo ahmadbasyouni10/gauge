@@ -1164,6 +1164,42 @@ test('Enter on the daily checkbox never submits a local search, and clearing it 
   assert.deepEqual(await online(),[{kind:'recent'}])
 })
 
+for (const saved of [false,true]) test(`an incomplete publisher check explains the waiting period ${saved?'beside the saved list':'on first use'}`,async t=>{
+  const {page,dialog,find,online,capture} = await visit(t,{saved})
+  const stamp = Date.parse('2026-12-28T10:00:00Z')
+  await page.clock.setFixedTime(new Date(stamp+3_600_000))
+  await page.evaluate(({saved,stamp})=>{
+    localStorage.setItem(saved?'hubDaily':'hubRecentDaily','yes')
+    localStorage.setItem(saved?'hubAttempt':'hubRecentAttempt',String(stamp))
+  },{saved,stamp})
+  await page.setViewportSize({width:320,height:560})
+  if (!saved) await page.locator('[data-index=view][data-id=new]').press('Enter')
+  await find.filter({visible:true}).press('Enter')
+  const hint = dialog.locator('[data-daily-reminder]')
+  assert.match(await hint.innerText(),/No update saved.*reopen this list.*29 Dec 2026/)
+  assert.equal(await dialog.locator('.publisher-list').count(),Number(saved))
+  assert.deepEqual(await online(),[])
+  assert(await dialog.evaluate(el=>el.scrollWidth===el.clientWidth))
+  await capture(saved?'daily-saved-reopen-fixture':'daily-empty-reopen-fixture')
+  const search = dialog.getByRole('searchbox')
+  for (const [text,label] of [['private note','Search Hugging Face'],[tiny,'Check files']]) {
+    await search.fill(text)
+    assert(await hint.isHidden())
+    assert.equal(await dialog.locator('button[type=submit]').innerText(),label)
+    await search.fill('')
+    assert(await hint.isVisible())
+  }
+  assert.deepEqual(await online(),[])
+  if (saved) {
+    await dialog.getByRole('checkbox').press('Space')
+    assert.equal(await hint.count(),0)
+  }
+  await dialog.locator('button[type=submit]').press('Enter')
+  await dialog.getByText(saved?'No changes to this Hugging Face list.':'New on Hugging Face',{exact:true}).waitFor()
+  assert.equal(await hint.count(),0)
+  assert.deepEqual(await online(),[{kind:saved?'trending':'recent'}])
+})
+
 test('correcting an old clock unblocks an opted-in check once and keeps its failure visible',async t=>{
   const {page,dialog,find,online}=await visit(t,{fail:'Offline. Try again later.'})
   await page.evaluate(()=>{
