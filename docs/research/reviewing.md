@@ -77,3 +77,18 @@ node docs/guide/build.mjs --check
 I installed the Ubuntu package at `37cec17` in an isolated WSL filesystem and launched it in a software-rendered display. A fresh profile showed its recommendation in 801 ms. I then copied a test profile from the earlier `51ccc48` installation and disconnected networking. The original 19 reviews and one personal file became 21 reviews and one personal file. The two saved listings kept their times, 07:51:33.144 and 07:51:33.348 UTC on 16 December 2026. Both acquired an indexed choice. Each processor quote returned the exact bytes above, no engine download and no earlier result.
 
 The single [Qwen3.5 0.8B Q4_K_S](publishers.md) already on disk kept its full SHA-256. Its Quick test, the failed answers and the link to run the same file again survived. The index said it came with the app and had no network check date. A package update alone cannot claim to have checked GitHub.
+
+## Same app, new choices
+
+On 16 December 2026 I kept the Ubuntu package at `51ccc48` installed in a private WSL2 environment. The only change came from the public index. [The original selection](https://github.com/ahmadbasyouni10/gauge/tree/52a70077f6001d23d01978cbd37b6d474ba16eea/native/data) had 19 reviewed file sets. Both Qwen listings were already saved from Hugging Face at 07:51 UTC. They were visible, with no action to test them.
+
+| Check | What the installation showed |
+| --- | --- |
+| 08:36 UTC · CLI | `gauge explore --refresh` accepted [the newer review](https://github.com/ahmadbasyouni10/gauge/tree/1e98c193ad9ebf3e99297b7e0e39b12e9b80a8af/native/data). A second `gauge explore` showed 21 reviews. Both listings now pointed at exact file IDs. Each original listing and its timestamp were unchanged. |
+| 08:37 UTC · desktop | From a separate copy of the original profile, [19 reviews](index-before.png) became [21](index-after.png) after **Explore → Index → Check for updates**. The personal file stayed separate. A [live check with Qwen](index-publisher.png) matched the 1.7B fingerprint and [Home](index-quote.png) quoted 1.7 GiB to download and 2.6 GiB of memory. |
+| 08:38 UTC · receipt | I repeated the update in `32c7cbc`, which has the newer interface and the earlier 19 reviews. The window [named both additions](index-changes.png). I opened [0.6B](index-detail.png), went back, pressed Enter on the same row and [checked Home](index-small.png). The estimate was 0.60 GiB to download and 1.5 GiB of memory. |
+| 08:39 UTC · disconnected restart | I restarted that installation with the 08:38 data and only a loopback interface. [GitHub was unavailable](index-retained.png). The index still had 21 choices and the same last successful time. [Hugging Face was also unavailable](index-disconnected.png). The saved 07:51 listing still matched the 08:38 review. |
+
+The two Windows-hosted WSL environments above used the CPU and software rendering. Memory figures describe those environments. Both Q8_0 files remained absent, without a speed or answer grade. The existing 508,104,960-byte Qwen3.5 0.8B file kept SHA-256 `5f7ccfa6e9df0d9ebbaff9ee095b18202bec1e0ac313ca688d2c57c9c80a6bc9`. The stored result was identical before and after the CLI refresh, including the 72.3 tokens/s sample, one of three checks passed and the link to the same file. No inference ran during these checks.
+
+The desktop SHA-256 was `008dd121ef5d025fe660ea189a73fd42206df864c0f9eaec7f48af3fb533b355` for the earlier interface and `938013a198e9c428a16ce0ac5bc1dd6db8826c105b7ea99a0fc3b91642305ae5` for the receipt. Both used the CLI with SHA-256 `25efe0c8797029bac894417c7582a40f91c1d3542cc949b35aff554d73b551e8`. Within each comparison the package was mounted read-only.
