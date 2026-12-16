@@ -72,3 +72,9 @@ The worker exited, the lock was free and the database contained one measurement.
 ### Open the same record on a later build
 
 At 09:07 UTC I opened a copy of that profile with `cdf4e09`. The app ran offline. In [Explore](miss-first.png) the result says **0 of 3 passed** above the writing speed. A [GitHub retry](check-offline.png) correctly failed. I reopened [the same test](miss-held.png) and checked the measurement time, processor, explanations and grade. One trial was still saved, the model was unloaded and the lock was free. No new inference ran.
+
+### Copy an answer and free memory
+
+At 10:16 UTC I used the installed 0.3.1 Ubuntu package from [22d2d5e](https://github.com/ahmadbasyouni10/gauge/tree/22d2d5edc99cf620b9748257c7a220e56714535a) under WSL2. The private display had its own clipboard. No GPU or external network was available to the process. I opened a copy of the profile with the same 09:00 result, chose the downloaded Qwen2.5 0.5B file and selected **Try in chat**.
+
+I asked for three words. [Select latest reply](copy-reply.png) by keyboard, then Ctrl+C, put only `Green River Stone` on the test clipboard. Ctrl+A inside the message log followed by Ctrl+C also copied just those 17 bytes. [Stop & free memory](after-stop.png) closed chat. The model server exited and released the lock. One saved test remained, identical to the original row. The three words were absent from a case-insensitive byte search of this SQLite database and its side files. A person who copies an answer still needs to manage their own clipboard.

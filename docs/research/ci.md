@@ -68,6 +68,10 @@ The [hosted image](https://github.com/actions/runner-images/blob/main/images/win
 
 The [restricted helper](../../packaging/windows/test-first-open.ps1) runs in Windows PowerShell 5.1 with a restricted token on the hosted machine. It rejects an administrator role. It uses the installed Start menu shortcut without arguments, a system-only PATH, a new data folder and an empty WebView2 profile. Only the test process opts into `GAUGE_RECORD_FIRST_OFFER=shortcut`. A user launching the same shortcut normally writes no timing file. The renderer must reach an enabled test action in under 60 seconds, the window must close normally on request and the installed CLI must read an empty history. A forced stop fails the check. This is separate from the automated test mode and the trial that downloads a real file.
 
+On 16 December 2026 [Windows x64](https://github.com/ahmadbasyouni10/gauge/actions/runs/49765287619/job/153310062616) reached the first enabled offer in **1.821 seconds** through that ordinary shortcut. The process closed cleanly with empty history. The separate automated launch reported 3.347 seconds to its offer. The Explore trial reported 1.498 seconds to its first offer. An additional Start menu trial with test arguments took 6.542 seconds. These timings exclude installation and model download.
+
+An earlier hosted trial exposed the Windows short name for a folder in the installation path. The [shortcut check](../../packaging/windows/test-first-open.ps1) now compares the resolved target. The successful run used an existing WebView2 installation and hosted development image. It leaves the retail first-use question open.
+
 ## First real trial on Windows
 
 The Windows x64 installer now carries its own [static CPU engine](../../packaging/windows/build-cpu.ps1) for missing VC++ libraries. The workflow compiles the pinned b13171 source first and embeds the resulting SHA-256 in the app and CLI. Both have to accept the installed server and refuse a changed or incomplete copy. The launch driver explicitly selects that engine for trials. It does not remove any system library.
