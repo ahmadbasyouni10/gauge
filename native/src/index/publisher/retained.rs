@@ -1,6 +1,6 @@
 //! A list has a short life. Keep proof of the file a person actually opened
 //! separately, so looking at other repositories cannot invalidate a test.
-use super::{Cache, Data, HubFiles, Record, Saved, choices};
+use super::{Cache, Data, HubFiles, Record, Saved, Withdrawals, choices};
 use crate::{
     catalog::{Catalog, Variant},
     history::History,
@@ -12,6 +12,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub(super) const KEY: &str = "hub-verified-v1";
 
 fn read(db: &History) -> Result<Vec<Saved>> {
+    let mut records = stored(db)?;
+    if !records.is_empty() {
+        Cache::restore(db, &mut records)?;
+    }
+    Ok(records)
+}
+
+pub(super) fn stored(db: &History) -> Result<Vec<Saved>> {
     let Some(text) = db.read_index(KEY)? else {
         return Ok(Vec::new());
     };
@@ -29,6 +37,7 @@ pub(super) fn check_update(
     db: &History,
     new: &HubFiles,
     catalog: &Catalog,
+    blocked: &Withdrawals,
 ) -> Result<Option<String>> {
     let mut records = read(db)?;
     let mut changed = false;
@@ -64,7 +73,7 @@ pub(super) fn check_update(
                 }),
             "This listing conflicts with a file you verified at the same revision. The saved copy is unchanged."
         );
-        changed |= record.withdraw_ambiguous(new);
+        changed |= record.withdraw(blocked);
     }
     if changed {
         return Ok(Some(serde_json::to_string(&records)?));

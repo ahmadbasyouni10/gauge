@@ -655,7 +655,7 @@ pub(super) fn confirmation(model: &Variant) -> String {
     group_fingerprint(&model.quant, &model.files)
 }
 
-fn group_fingerprint(quant: &str, parts: &[Part]) -> String {
+pub(super) fn group_fingerprint(quant: &str, parts: &[Part]) -> String {
     let mut hash = Sha256::new();
     hash.update((quant.len() as u64).to_be_bytes());
     hash.update(quant);

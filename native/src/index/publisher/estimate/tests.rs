@@ -236,6 +236,8 @@ fn another_complete_file_can_keep_an_unchanged_original_estimate() -> Result<()>
 fn a_new_alias_can_retire_the_last_file_but_not_change_its_evidence() -> Result<()> {
     let f = Fixture::open()?;
     let initial = json!(f.run(1, respond)?);
+    let key = "publishers-v1";
+    let old: Value = serde_json::from_str(&f.db.read_index(key)?.unwrap())?;
     let settings = initial["settingsLink"].as_str().unwrap();
     let mut reply = listing("b");
     let mut alias = reply["siblings"][0].clone();
@@ -257,6 +259,21 @@ fn a_new_alias_can_retire_the_last_file_but_not_change_its_evidence() -> Result<
         json!(publisher::lookup(f.root.path(), &f.query, None)?),
         json!(refreshed)
     );
+    // An old reader can check the same revision again without noticing
+    // the second name. Its later date must not revive the calculation.
+    let mut saved: Value = serde_json::from_str(&f.db.read_index(key)?.unwrap())?;
+    let mut stale = old["records"][0].clone();
+    stale["checkedAt"] = json!(refreshed.record.checked_at + 1);
+    saved["records"].as_array_mut().unwrap().insert(0, stale);
+    f.db.write_index(key, &saved.to_string(), || Ok(()))?;
+    let restored = publisher::lookup(f.root.path(), &f.query, None)?.unwrap();
+    assert!(restored.choices.is_empty());
+    assert!(
+        f.db.selected_catalog(Some("hub-aaaaaaaaaaaaaaaaaaaaaaaa"))
+            .is_err()
+    );
+    assert_eq!(json!(restored), json!(refreshed));
+    assert!(!publisher::contains_link(&f.db, settings)?);
     // Another commit can remove an alias. A memory check is separate.
     assert!(list(&f.db, 5, "c")?.memory_request().is_ok());
     assert!(!publisher::contains_link(&f.db, settings)?);

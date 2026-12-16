@@ -143,6 +143,53 @@ fn newly_visible_duplicates_withdraw_only_their_own_precision_across_scopes() ->
 }
 
 #[test]
+fn switching_versions_cannot_restore_an_alias_via_a_pin_or_verified_file() -> Result<()> {
+    let (pin, earlier) = listing("q25-05", OTHER)?;
+    let head = Query::Files {
+        repo: earlier["id"].as_str().unwrap().into(),
+    };
+    let mut full = earlier.clone();
+    let mut alias = full["siblings"][1].clone();
+    alias["rfilename"] = json!(OTHER.replace("Q4_K_S", "Q2_0"));
+    full["siblings"].as_array_mut().unwrap().push(alias);
+    let key = "publishers-v1";
+    for (fresh, stale) in [(&pin, &head), (&head, &pin)] {
+        // A newer app sees the alias. A previous release cannot parse this
+        // row and saves its own observation, then opens the original file.
+        let root = tempfile::tempdir()?;
+        let db = History::open(root.path())?;
+        trial(fresh, &db, full.clone())?;
+        let saved: Value = serde_json::from_str(&db.read_index(key)?.unwrap())?;
+        let mut opaque = saved["records"][0].clone();
+        opaque["future"] = json!(true);
+        let mut records = saved.clone();
+        records["records"][0] = opaque;
+        db.write_index(key, &records.to_string(), || Ok(()))?;
+        trial(stale, &db, earlier.clone())?;
+        let catalog = db.selected_catalog(Some(EXTRA))?;
+        remember(&db, catalog.get(EXTRA)?, &AtomicBool::default())?;
+        assert_eq!(verified(&db, &db.catalog()?)?.len(), 1);
+        let mut records: Value = serde_json::from_str(&db.read_index(key)?.unwrap())?;
+        records["records"][1] = saved["records"][0].clone();
+        db.write_index(key, &records.to_string(), || Ok(()))?;
+        let raw = db.read_index(retained::KEY)?;
+        let report = lookup(root.path(), stale, None)?.unwrap();
+        assert!(matches!(report.choices[1], choices::Choice::Listed));
+        assert!(verified(&db, &db.catalog()?)?.is_empty());
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        assert_eq!(db.read_index(retained::KEY)?, raw);
+        // A read is side-effect free. The next successful save must retire
+        // the proof atomically, even if the browsing records later expire.
+        trial(&Query::Trending, &db, json!([hit()]))?;
+        assert_ne!(db.read_index(retained::KEY)?, raw);
+        db.write_index(key, &serde_json::to_string(&Cache::default())?, || Ok(()))?;
+        assert!(db.selected_catalog(Some(EXTRA)).is_err());
+        assert!(trial(stale, &db, earlier.clone()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_newly_recognized_alias_retires_the_exact_previous_offer() -> Result<()> {
     // The previous Hub reader skipped Q2_0. With both names recognized,
     // neither spelling of these bytes may remain an additional precision.

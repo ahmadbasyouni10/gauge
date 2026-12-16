@@ -258,14 +258,36 @@ impl Saved {
     }
 }
 
+#[derive(Default)]
+struct Withdrawals {
+    groups: std::collections::HashSet<String>,
+    split: bool,
+}
+
+impl Withdrawals {
+    fn observe(&mut self, list: &HubFiles) {
+        let ambiguous = list.ambiguous_quants();
+        self.split |= list.conflicting_splits.is_some();
+        self.groups.extend(list.conflicts.iter().cloned());
+        for file in &list.files {
+            if ambiguous.contains(file.quant.as_str()) {
+                self.groups
+                    .insert(hub::group_fingerprint(&file.quant, &file.files));
+            }
+        }
+    }
+}
+
 impl Record {
     // Never copy fresh files or a new check time into a separate observation.
     // A newly ambiguous precision must still stop being offered everywhere.
-    fn withdraw_ambiguous(&mut self, new: &HubFiles) -> bool {
+    fn withdraw(&mut self, blocked: &Withdrawals) -> bool {
+        if !blocked.split && blocked.groups.is_empty() {
+            return false;
+        }
         let Data::Files(old) = &mut self.data else {
             return false;
         };
-        let ambiguous = new.ambiguous_quants();
         let already_ambiguous: std::collections::HashSet<_> = old
             .ambiguous_quants()
             .into_iter()
@@ -274,14 +296,15 @@ impl Record {
         let mut changed = false;
         for file in &mut old.files {
             if !already_ambiguous.contains(&file.quant)
-                && (new.hides_group(file)
-                    || (ambiguous.contains(file.quant.as_str()) && new.contains_group(file)))
+                && blocked
+                    .groups
+                    .contains(&hub::group_fingerprint(&file.quant, &file.files))
             {
                 file.ambiguous_quant = true;
                 changed = true;
             }
         }
-        if new.conflicting_splits.is_some() && old.dimensions.is_some() {
+        if blocked.split && old.dimensions.is_some() {
             changed = true;
         }
         if changed {

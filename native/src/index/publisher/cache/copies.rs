@@ -1,8 +1,8 @@
 //! An older reader keeps unknown entries opaque. After it saves another
 //! response to the same query, a newer reader can recognize both copies.
 //! Select a whole observation before allowing a link, estimate or selection.
-use super::{Data, Record, Saved};
-use crate::index::{date, hub::HubFiles};
+use super::{Data, Record, Saved, Withdrawals};
+use crate::index::date;
 use gauge_acquire::Listing;
 use std::collections::{HashMap, HashSet};
 
@@ -21,23 +21,6 @@ fn key(record: &Record) -> Key<'_> {
         Data::Files(f) if record.pinned => Key::Pin(&f.repo, &f.revision),
         Data::Files(f) => Key::Latest(&f.repo),
     }
-}
-
-// The extra dimension hints used to explain a withdrawal in a live query
-// never enter the saved file. A saved conflict can retire a prior estimate
-// without restoring those hints or making either row eligible for a new one.
-fn covers(candidate: &HubFiles, old: &HubFiles) -> bool {
-    if candidate.dimensions.is_none()
-        && old.dimensions.is_some()
-        && (candidate.conflicting_splits.is_some()
-            || candidate.unmatched_splits.is_some()
-            || candidate.files.iter().any(|f| f.ambiguous_quant))
-    {
-        let mut prior = old.clone();
-        prior.dimensions = None;
-        return candidate.preserves_files(&prior);
-    }
-    candidate.preserves_files(old)
 }
 
 fn preserves(candidate: &Record, old: &Record) -> bool {
@@ -66,7 +49,7 @@ fn preserves(candidate: &Record, old: &Record) -> bool {
             .confirmed
             .iter()
             .all(|p| candidate.confirmed.contains(p))
-        && covers(new, prior)
+        && new.preserves_files(prior)
 }
 
 fn choose(group: &[(usize, &Record)]) -> Option<usize> {
@@ -87,7 +70,37 @@ fn choose(group: &[(usize, &Record)]) -> Option<usize> {
         .then_some(best.0)
 }
 
-pub(super) fn reconcile(rows: &mut Vec<Saved>) {
+// Head, pin and verified bytes use separate dates. Even a row about to be
+// evicted can disqualify an old offer for that exact revision.
+fn withdraw(rows: &mut [Saved], proofs: &mut [Saved]) -> bool {
+    let key = |f: &crate::index::hub::HubFiles| (f.repo.clone(), f.revision.clone());
+    let mut blocked = HashMap::<_, Withdrawals>::new();
+    for r in rows.iter().filter_map(Saved::record) {
+        if let Data::Files(files) = &r.data {
+            blocked.entry(key(files)).or_default().observe(files);
+        }
+    }
+    let apply = |row: &mut Saved| {
+        if let Saved::Current(r) = row
+            && let Data::Files(list) = &r.data
+            && let Some(retired) = blocked.get(&key(list))
+        {
+            return r.withdraw(retired);
+        }
+        false
+    };
+    for row in rows {
+        apply(row);
+    }
+    let mut changed = false;
+    for proof in proofs {
+        changed |= apply(proof);
+    }
+    changed
+}
+
+pub(super) fn reconcile(rows: &mut Vec<Saved>, proofs: &mut [Saved]) -> bool {
+    let changed = withdraw(rows, proofs);
     let mut by_query = HashMap::<Key<'_>, Vec<(usize, &Record)>>::new();
     for (i, slot) in rows.iter().enumerate() {
         if let Some(r) = slot.record() {
@@ -113,4 +126,5 @@ pub(super) fn reconcile(rows: &mut Vec<Saved>) {
             keep
         });
     }
+    changed
 }
