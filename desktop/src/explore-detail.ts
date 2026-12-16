@@ -1,8 +1,8 @@
-import { blocked, duration, esc, fileSize, graphicsBlocked, memorySize, number, placementNote, rate, time, transfer } from './format.js'
+import { blocked, duration, esc, fileSize, gib, graphicsBlocked, memorySize, number, placementNote, rate, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
-import { changes, estimate, isChat, memoryObservation, question, testName, tests } from './prediction.js'
+import { changes, estimate, isChat, memoryObservation, question, sampleWarning, testName, tests } from './prediction.js'
 import { fileIdentifiers, rows, sheet } from './panels.js'
-import { answerComparison, answerFor, appStatus, day, olderWeek, pairs, purpose, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import { answerComparison, answerFor, appStatus, day, memoryBudget, olderWeek, pairs, publisherTime, purpose, recheckSpeed, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run } from './types.js'
 import { icon } from './icons.js'
 
@@ -40,14 +40,25 @@ const conditions = {
   driverChanged: 'The graphics driver has changed since this test.',
 }
 
-function observed(data: Index, row: Entry, answer: Run | null) {
+function testConditions(data: Index, row: Entry, r: Run, recheck = false) {
+  const different = changes(row.setup,r)
+  const status = appStatus(data,r)
+  if (!row.setup.runtimeId) return 'The current engine couldn’t be verified.'
+  if (different.length) return `Other settings · ${different.join(', ')}.`
+  if (recheck) {
+    const warning = sampleWarning(r)
+    if (warning) return warning
+    if (status==='match' || status==='unreported') return 'Gauge has no matching speed for this setup.'
+  }
+  return conditions[status]
+}
+
+function observed(data: Index, row: Entry, answer: Run | null, explained: Run | null) {
   const {setup} = row
   const r = answer ?? setup.last
   if (!r) return '<p>No local writing sample for this file.</p>'
-  const different = changes(setup,r)
-  const memory = !different.length && memoryObservation(r)
-  const notes = !setup.runtimeId ? 'The current engine couldn’t be verified.'
-    : different.length ? `Other settings · ${different.join(', ')}.` : conditions[appStatus(data,r)]
+  const memory = !changes(setup,r).length && memoryObservation(r)
+  const notes = explained?.id===r.id ? '' : testConditions(data,row,r)
   return `<p>Measured here on ${time(r.at)}. ${esc(notes)}</p>
     ${rows([['Writing',`${rate(r.decode)} tokens/s`],['First token',duration(r.firstMs)],
       ...(answer?.elapsedMs ? [['Whole test',duration(answer.elapsedMs)] as [string,string]] : [])])}
@@ -56,7 +67,7 @@ function observed(data: Index, row: Entry, answer: Run | null) {
       ${checkList(answer)}` : '<p>No answer verdict for these settings.</p>'}`
 }
 
-function chatQuestions(data: Index, row: Entry, check?: string) {
+function chatQuestions(data: Index, row: Entry, check?: string, explained?: Run | null) {
   // Failed checks have no row in For you or Top. Keep changed results
   // visible from All files, above the retest action, too.
   const names = check ? [check] : Object.keys(row.taskRunIds ?? {})
@@ -71,7 +82,7 @@ function chatQuestions(data: Index, row: Entry, check?: string) {
       a.at > chat.at && chat.checkLevel ? ` The earlier ${tests[chat.checkLevel].title} test fell short.` :
         ' The full chat test fell short.' : ''
     const source = a.id === row.answer?.id && !check ? '' :
-      `<br>${tests[a.checkLevel].title} · ${time(a.at)} · <span class="file-measure">${rate(a.decode)} tokens/s</span><br>${esc(result.detail)} ${conditions[appStatus(data,a)]}`
+      `<br>${tests[a.checkLevel].title} · ${time(a.at)} · <span class="file-measure">${rate(a.decode)} tokens/s</span><br>${esc(result.detail)} ${explained?.id===a.id ? '' : conditions[appStatus(data,a)]}`
     return `<p><b>${esc(question(name))} ${result.passed?'passed':'failed'}.</b>${note}${source}</p>`
   }).join('')
 }
@@ -121,18 +132,46 @@ function speedNote(data: Index, row: Entry, trial: Run | null) {
     <p>${source} · <time class="file-measure">${time(sample.at)}</time>. ${limit} ${driver}</p>`
 }
 
+const poolLabels = {GPU:'Graphics',RAM:'System',shared:'Shared'}
+
+function fit({machine}: Index, {setup:s}: Entry, {pools}: ReturnType<typeof memoryBudget>) {
+  const short = pools.some(p=>p.short)
+  const unknown = pools.some(p=>p.room===null)
+  const answer = short ? 'It won’t fit.' : unknown ? 'Gauge couldn’t confirm a fit.' :
+    s.blocked || machine.busy ? 'This setup is blocked.' :
+    s.graphicsIssue ? 'It should fit on your processor.' : s.loadingRam ? 'It should fit once loaded.' : 'It should fit.'
+  return `<h3>Will it fit?</h3>
+    <p>${answer} Available memory excludes the reserve for other apps.</p>
+    <table class="file-memory" aria-label="Estimated memory use">
+      <thead><tr><th scope="col">Memory</th><th scope="col">Needed</th><th scope="col">Available</th></tr></thead>
+      <tbody>${pools.map(({pool,need,room,short})=>{
+        const available = room===null ? 'Unknown' : memorySize(room)
+        const tight = room!==null && room-need<gib/10
+        const difference = short ? memorySize(short)+' short' :
+          tight ? room===need ? 'Exact fit' : memorySize(room-need)+' left' : ''
+        return `<tr><th scope="row">${poolLabels[pool]}</th><td>${esc(memorySize(need))}</td>
+          <td>${esc(available)}${difference?`<span>${esc(difference)}</span>`:''}</td></tr>`
+      }).join('')}</tbody>
+    </table>
+    <p>Auto · <span class="file-measure">${number(s.context)} tokens</span> · <span class="file-measure">llama.cpp · ${esc(s.backend.toUpperCase())}</span><br>
+      Memory checked <time class="file-measure">${time(machine.at)}</time></p>`
+}
+
 export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
   const s = row.setup
   const m = s.model
   const family = data.families.families.find(f => f.source === m.source)!
   const {machine} = data
-  const problem = blocked({machine,setup:s})
-  const needed: [string,string][] = []
-  if (s.gpuNeeded) needed.push(['Graphics memory',memorySize(s.gpuNeeded)])
-  needed.push([machine.unified ? 'Shared memory' : 'System memory',memorySize(s.ramNeeded)])
-  needed.push(['Engine','llama.cpp · '+s.backend.toUpperCase()])
+  const budget = memoryBudget(machine,s)
+  const {pool,short,tooSmall} = budget.mark
+  // A small shortfall can round the required and free amounts to the same number.
+  const problem = (s.blocked==='memory' || s.blocked==='gpu') && short && short<gib/10
+    ? `${poolLabels[pool]} memory is short by less than 0.1\u00a0GiB after the reserve. ${tooSmall?'Try a smaller model.':'Close other apps and check again.'}`
+    : blocked({machine,setup:s})
   const level = reviewLevel(data,row)
   const trial = trialFor(row,level)
+  const stale = recheckSpeed(row,trial) ? trial : null
+  const recheck = stale ? `<p>${esc(testConditions(data,row,stale,true))} Recheck writing speed.</p>` : ''
   const cost = estimate(s,level,machine,trial)
   const familyLinks = [...family.links, {title:'GGUF files at this revision', url:`https://huggingface.co/${m.repo}/tree/${m.revision}`}]
   const chat = answerFor(row)
@@ -142,7 +181,7 @@ export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
   const focused = !isChat(level) && row.focused?.checkLevel === level ? row.focused : undefined
   const test = tests[level]
   const depth = chat?.checkLevel ? tests[chat.checkLevel].title : ''
-  const single = check && answerFor(row,check) ? `<h3>One chat question</h3>${chatQuestions(data,row,check)}` : ''
+  const single = check && answerFor(row,check) ? `<h3>One chat question</h3>${chatQuestions(data,row,check,stale)}` : ''
   const result = focused?.verdict ?
     `${outcome(test.title,focused,writing ? s.last : null)}
       <p>${esc(focused.verdict.reason === 'failed' ? summary(focused) : totals(focused)+'.')}
@@ -162,18 +201,16 @@ export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
   const offer = check ? `${test.title} · ${test.count} questions<br>${esc(transfer(s))}` : `${esc(transfer(s))} · ${test.title}`
   const back = fromPublisher ? `<button class="link study-back" data-index="listing">${icon('next')} Back to files</button>
     <p class="publisher-title">GGUF from ${esc(m.repo)}</p>` : ''
-  sheet(m.title, `${back}${writing}${result}${lead}
+  sheet(m.title, `${back}${writing}${result}${check ? recheck+lead : lead+recheck}
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (processor||s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">${processor ? 'Check processor instead' : 'Review on Home'} ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
       <p>${offer} · <span class="file-measure">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
-    <h3>Will it fit?</h3>
-    <p>Estimates before the reserve for other apps. Auto · <span class="file-measure">${number(s.context)} tokens</span> · <span class="file-measure">${time(machine.at)}</span>.</p>
-    ${rows(needed)}
+    ${fit(data,row,budget)}
     ${s.layout?.mappedBytes ? `<p>${esc(placementNote(s))}</p>` : ''}
     ${s.loadingRam ? `<p>Windows may use about ${memorySize(s.loadingRam)} of system memory while loading, including the file.</p>` : ''}
-    ${focused ? `<h3>${test.title} on this computer</h3>${observed(data,row,focused)}${single}` : ''}
-    ${chat || !focused ? `<h3>${heading} on this computer</h3>${observed(data,row,chat)}` : ''}
+    ${focused ? `<h3>${test.title} on this computer</h3>${observed(data,row,focused,stale)}${single}` : ''}
+    ${chat || !focused ? `<h3>${heading} on this computer</h3>${observed(data,row,chat,stale)}` : ''}
     ${repairs(data,row)}
     ${alternatives(data,row)}
     <button class="link" data-index="sizes" data-id="${esc(m.id)}">Other sizes on Hugging Face ${icon('next')}</button>
@@ -182,7 +219,7 @@ export function fileSheet(data: Index, row: Entry, fromPublisher=false) {
     <p>Gauge tests text with llama.cpp. Its tool check requests a lookup without executing it.</p>
     <h3>Who made this?</h3>
     ${rows([['Original',m.source],['GGUF files',m.repo],
-      row.publisherCheckedAt ? ['Publisher checked',time(row.publisherCheckedAt)] : ['File index',day(data.catalogDate)],
+      row.publisherCheckedAt ? ['Publisher checked',publisherTime(row.publisherCheckedAt)] : ['File index',day(data.catalogDate)],
       ['License',family.license], ...(family.released ? [['Released',day(family.released)] as [string,string]] : [])])}
     <p>${esc(family.terms)}</p>
     <details><summary>File names and SHA-256</summary>${fileIdentifiers(m.files)}</details>

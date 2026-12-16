@@ -76,6 +76,11 @@ async function visit(t, options={}) {
         result.checkedAt=Date.parse('2026-12-16T03:30:00Z')
         result.data.value.published='2026-12-16T01:50:00Z'
       }
+      if(options.midnight && kind!=='release') {
+        result.checkedAt=Date.parse('2026-12-16T03:30:00Z')
+        const repo=kind==='files'?result.data.value:result.data.value[0]
+        repo.updated='2026-07-04T01:50:00Z'
+      }
       if(options.headChanged && kind==='files'){
         result.data.value.revision='c'.repeat(40)
         result.choices=result.choices.map(c=>c.kind==='additional'?{kind:'listed'}:c)
@@ -191,13 +196,34 @@ test('the real split file pairs its loader name with its publisher path in every
 })
 
 test('a publisher release near UTC midnight uses the same clock as the local check',async t=>{
-  const {page,dialog}=await visit(t,{midnight:true})
+  const {page,dialog,capture}=await visit(t,{midnight:true})
   await page.locator('[data-index=section][data-id=harness]').click()
   await page.locator('[data-index=tool][data-id=opencode]').click()
   await dialog.locator('[data-index=release]').click()
   await dialog.getByRole('button',{name:'Check GitHub'}).click()
   await dialog.getByText('v2.5.1').waitFor()
   assert.match(await dialog.innerText(),/15 Dec 2026 · 22:30.*Published 15 Dec 2026 · 20:50/s)
+  assert.match(await dialog.innerText(),/22:30\sGMT-5.*20:50\sGMT-5/s)
+  await page.setViewportSize({width:320,height:640})
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-release-zone-320')
+})
+
+test('Hugging Face updates and check times each use the local offset on that date',async t=>{
+  const {page,dialog,find,capture}=await visit(t,{midnight:true,saved:true})
+  await page.clock.setFixedTime(new Date('2026-12-16T03:45:00Z'))
+  await page.setViewportSize({width:320,height:700})
+  await find.press('Enter')
+  const item = dialog.locator('[data-publish=project]').first()
+  await item.waitFor()
+  assert.match(await dialog.locator('.publisher-date').innerText(),/15 Dec 2026 · 22:30\sGMT-5/)
+  assert.match(await item.innerText(),/3 Jul\sGMT-4/)
+  await capture('publisher-projects-zone-320')
+  await item.press('Enter')
+  await dialog.getByText('Publisher details').press('Enter')
+  assert.match(await dialog.innerText(),/15 Dec 2026 · 22:30\sGMT-5.*3 Jul 2026 · 21:50\sGMT-4/s)
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await capture('publisher-details-zone-320')
 })
 
 test('a reviewed file from another publisher stays separate, including a round trip by keyboard',async t=>{
@@ -275,6 +301,7 @@ test('a verified personal precision is on disk in both lists without joining the
   assert.match(await row.innerText(),/Q4_K_S[\s\S]*On disk/)
   await row.click()
   assert.match(await dialog.innerText(),/Publisher checked/)
+  assert.match(await dialog.innerText(),/Publisher checked\s+.*\d\d:\d\d\sGMT-5/)
   assert.doesNotMatch(await dialog.innerText(),/File index/)
   await page.keyboard.press('Escape')
   await find.click()
@@ -488,6 +515,11 @@ test('a tool release has its own date and no path to installation',async t=>{
   assert.match(await dialog.innerText(),/Last successful check[\s\S]*Last known release/)
   assert.doesNotMatch(await dialog.innerText(),/Latest release on GitHub/)
   assert.match(await dialog.innerText(),/9 Dec 2026/)
+  assert(await dialog.locator('.publisher-check').evaluate(check=>{
+    const date=check.querySelector('.publisher-date').getBoundingClientRect()
+    const refresh=check.querySelector('button').getBoundingClientRect()
+    return refresh.top>=date.bottom+8 || refresh.left>=date.right+8
+  }), 'Refresh focus must clear the dated check')
   await capture('publisher-github-unavailable')
   await dialog.getByText('Releases on GitHub').click()
   assert.deepEqual((await calls()).at(-1).args,{url:sample.release.link})

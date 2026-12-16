@@ -1,5 +1,5 @@
 import { esc, fileSize, memorySize, number, time } from './format.js'
-import { days, type Entry, type Index } from './explore-data.js'
+import { days, publisherTime, type Entry, type Index } from './explore-data.js'
 import { sources } from './explore-detail.js'
 import { icon } from './icons.js'
 import { fileIdentifiers, rows } from './panels.js'
@@ -59,7 +59,7 @@ function list(projects: Project[], query: Lookup, data: Index) {
     <div class="options publisher-list">${projects.map(({repo,revision,updated},index)=>{
       const [publisher,name] = repo.split('/')
       return `<button data-publish="project" data-row="${index}">
-        <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${time(updated,true)}${known.has(repo+'@'+revision)?' · In Gauge':''}</small></span>
+        <span><strong>${esc(name)}</strong><small>${esc(publisher)} · ${publisherTime(updated,true)}${known.has(repo+'@'+revision)?' · In Gauge':''}</small></span>
         <span class="sr">Check files</span>${icon('next')}</button>`
     }).join('')}</div>`
 }
@@ -137,7 +137,7 @@ function files(listing: Listing, report: Publication, data: Index) {
       ${known && known.setup.model.revision!==listing.revision ? `<p>The publisher is on a different revision. Other sizes may be available for the version in Gauge.</p>
         <button class="link" data-publish="pinned" data-id="${esc(known.setup.model.id)}">See reviewed version ${icon('next')}</button>` : ''}`}
     <details><summary>Publisher details</summary>
-      ${rows([['Updated',time(listing.updated)],['Original',listing.source??'Unconfirmed'],
+      ${rows([['Updated',publisherTime(listing.updated)],['Original',listing.source??'Unconfirmed'],
         ['License',listing.license??'Unconfirmed'],['Revision',listing.revision]])}</details>
     <div class="publisher-files">${ordered.map(row=>fileItem(row,count===0,
       listing.files.some(other=>other!==row.file && other.quant===row.file.quant),
@@ -148,14 +148,14 @@ export function checkedOn(report: Publication, live = false) {
   const age = Date.now()-report.checkedAt
   const when = age < -600_000 ? 'Check system clock' :
     !live && report.data.kind==='release' ? 'Last successful check' : age > days || !live ? 'Last checked' : 'Checked'
-  return `${when} · ${time(report.checkedAt)}`
+  return `${when} · ${publisherTime(report.checkedAt)}`
 }
 
 export function results(report: Publication, data: Index, query: Lookup, live = false) {
   const d = report.data
   const body = d.kind==='projects' ? list(d.value,query,data)
     : d.kind==='files' ? files(d.value,report,data)
-    : `<h3>${esc(d.value.tag)}</h3><p>${live?'Latest release on GitHub':'Last known release'} · Published ${time(d.value.published)}.</p>
+    : `<h3>${esc(d.value.tag)}</h3><p>${live?'Latest release on GitHub':'Last known release'} · Published <time class="file-measure">${publisherTime(d.value.published)}</time>.</p>
       <p>This check doesn’t install or change the version Gauge uses.</p>`
   return `${d.kind==='projects'?`<p class="publisher-date">${checkedOn(report, live)}</p>`:''}${body}
     ${report.link ? sources([{title:d.kind==='files'?'Files at this revision':'Releases on GitHub',url:report.link}]):''}`
