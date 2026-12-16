@@ -55,6 +55,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
     assert.equal(await video.locator('.chamber').getAttribute('visibility'),'hidden')
     assert(await video.locator('.allocation i').evaluateAll(bars=>bars.every(bar=>bar.style.width==='0%')))
     assert.match(await video.innerText(),/12\.0\sGiB total[\s\S]*6\.0\sGiB free[\s\S]*0\.4\sGiB over budget/)
+    assert.match(await page.locator('#split-deficit').textContent(),/^Graphics memory 0\.4\sGiB over budget\.$/)
     assert.deepEqual(await video.locator('.breakdown dd:visible').allTextContents(),
       ['Unknown','5.7\u00a0GiB','0.8\u00a0GiB target'])
     assert.equal(await need.getAttribute('title'),'6,089,639,936 bytes')
@@ -94,6 +95,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
     await page.locator('[data-mode=preview]').press('Enter')
     await slider.press('End')
     assert.equal(await video.locator('.available').innerText(),delta<0?'1 byte over budget':'1 byte spare')
+    assert.equal(await page.locator('#split-deficit').textContent(),delta<0?'Graphics memory 1 byte over budget.':'')
     assert.equal(await page.locator('#apply').isDisabled(),delta<0)
     await capture(delta<0?'partial-byte-short':'partial-byte-spare')
     await page.locator('[data-mode=live]').press('Enter')

@@ -15,6 +15,18 @@ const capture = () => {
   h.history.find(t => t.id === r.id).reportedLayers = r.trace.placement.gpuLayers
   return h
 }
+
+// The native range can report a plain number even with aria-valuetext set.
+async function sliderDescription(page) {
+  const session = await page.context().newCDPSession(page)
+  try {
+    const {nodes} = await session.send('Accessibility.getFullAXTree')
+    const slider = nodes.find(n=>!n.ignored && n.role.value==='slider' && n.name?.value==='Where the model runs')
+    assert.ok(slider)
+    return slider.description?.value
+  } finally { await session.detach() }
+}
+
 test('preview keeps nearby file sizes distinct from each other and the memory estimate',async t=>{
   const data=capture()
   const {tiny}=JSON.parse(readFileSync(new URL('publisher-files.json',import.meta.url)))
@@ -405,10 +417,12 @@ for (const failure of ['driver','device']) test(`a lost ${failure} preserves the
     assert.equal(await layers.inputValue(),'2')
     assert.equal(await page.locator('#speed').innerText(),'GPU blocked')
     assert.match(await page.locator('#speed-note').innerText(),/NVIDIA library missing.*Choose Auto/)
+    assert.equal(await sliderDescription(page),await page.locator('#speed-note').innerText())
     assert.match(await page.locator('#video .available').innerText(),/GiB free at check/)
     assert.equal(await page.locator('#apply').isEnabled(),false)
     await page.locator('#auto').press('Enter')
     assert.equal(await layers.inputValue(),'0')
+    assert.match(await sliderDescription(page),/^Move right/)
   } else {
     assert.equal(await layers.count(),0)
     assert.equal(await page.locator('#apply').innerText(),'Review processor')
@@ -436,11 +450,66 @@ test('an oversized split spills without becoming an offer or a launch',async()=>
   assert.match(await page.locator('#video .available').innerText(),/over budget/)
   assert.equal(await page.locator('#apply').isDisabled(),true)
   assert.equal(await page.locator('#speed').innerText(),'Over budget')
-  assert.match(await page.locator('#layers').getAttribute('aria-valuetext'),/outside the memory budget/)
+  assert.match(await sliderDescription(page),/^Graphics memory 4\.9\sGiB over budget\. Move toward the processor\.$/)
   const unsafe = await page.locator('.marks b').first().boundingBox()
   assert.ok(unsafe && unsafe.width > 0 && unsafe.height >= 8)
   await shot('preview-over')
   await close()
+})
+
+test('keyboard placement reads the current deficit and only announces advice when the problem changes',async t=>{
+  const h = capture()
+  const {points} = h.projection
+  const placements = JSON.parse(readFileSync(new URL('slider-placements.json',import.meta.url)))
+  const card = h.machine.gpus[0]
+  card.free = 6*2**30
+  card.used = card.total-card.free
+  h.machine.ramAvailable = placements[0].ramNeeded+points[0].reserveRam-1
+  for (const [n,p] of points.entries()) {
+    Object.assign(p,placements[n],{measurement:null})
+    p.blocked = p.gpuNeeded+p.reserveGpu>card.free ? 'gpu' :
+      p.ramNeeded+p.reserveRam>h.machine.ramAvailable ? 'memory' : null
+  }
+  const layers = h.projection.auto = points.findLastIndex(p=>!p.blocked)
+  Object.assign(h.setup,points[layers],{layers,last:null})
+  h.history = []
+  const {page,capture:shot,close} = await open(browser,{data:h})
+  t.after(close)
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const slider = page.getByRole('slider',{name:'Where the model runs'})
+  await page.locator('#split-alert[role=status]').evaluate(el=>{
+    window.spoken = []
+    new MutationObserver(()=>window.spoken.push(el.textContent)).observe(el,{childList:true})
+  })
+  await slider.press('ArrowRight')
+  assert.match(await sliderDescription(page),/^Graphics memory under 0\.1\sGiB over budget\. Move toward the processor\.$/)
+  await shot('split-first-crossing')
+  await slider.press('ArrowRight')
+  await slider.press('End')
+  assert.match(await sliderDescription(page),/^Graphics memory 0\.4\sGiB over budget\. Move toward the processor\.$/)
+  await slider.press('Home')
+  assert.equal(await sliderDescription(page),'System memory 1 byte over budget. Move toward the GPU.')
+  await shot('split-system-short')
+  await slider.press('ArrowRight')
+  assert.match(await sliderDescription(page),/^Move right/)
+  await slider.press('ArrowRight')
+  assert.deepEqual(await page.evaluate(()=>window.spoken),[
+    'Graphics memory over budget. Move toward the processor.', 'System memory over budget. Move toward the GPU.', 'Within budget.',
+  ])
+  assert(await page.locator('#apply').isEnabled())
+  assert(await slider.evaluate(el=>el===document.activeElement && !window.commands.some(c=>c.name==='start')))
+})
+
+test('a missing reading names the unknown pool without claiming a shortfall',async t=>{
+  const h = capture()
+  h.machine.ramAvailable = null
+  for (const p of h.projection.points) p.blocked = 'memoryUnknown'
+  const {page,action,close} = await open(browser,{data:h})
+  t.after(close)
+  await action('machine').click()
+  await page.locator('#layers').press('Home')
+  assert.equal(await sliderDescription(page),'Free system memory is unknown.')
+  assert(await page.locator('#apply').isDisabled())
 })
 
 test('reserve labels distinguish a shortfall from a target down to one byte at 320 px', async t => {
@@ -456,6 +525,7 @@ test('reserve labels distinguish a shortfall from a target down to one byte at 3
   const reserve = id => page.locator('#'+id+' .breakdown > div').filter({hasText:'Reserve'}).locator('dd')
   const video = reserve('video')
   await slider.press('End')
+  assert.match(await sliderDescription(page),/^System memory 0\.4\sGiB over budget\. Graphics memory 6\.7\sGiB over budget\. Choose a smaller file\.$/)
   assert.equal(await video.textContent(),'0.5\u00a0GiB short')
   assert.match(await video.getAttribute('title'),/268,435,456 of 805,306,368 bytes/)
   assert.match(await video.getAttribute('aria-label'),/Target 0\.8\sGiB\. Short by 0\.5\sGiB/)

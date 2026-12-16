@@ -5,7 +5,7 @@ import { device, esc, fileSize, placementNote, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
 import { memoryObservation } from './prediction.js'
-import { displayGpu, layerNames, memory, rateAt } from './split.js'
+import { displayGpu, layerNames, memory, memoryBudget, rateAt } from './split.js'
 import type { Home, Machine } from './types.js'
 import type { Tuning } from './fluid.js'
 
@@ -63,8 +63,37 @@ function slider(h: Home) {
       <input type="range" id="layers" min="0" max="${max}" step="1" value="${h.setup.layers}" aria-describedby="split-help">
     </div>
     <div class="ends"><span>Processor</span><output for="layers" aria-live="off"></output><span>GPU</span></div>
-    <p class="sr" id="split-help">Move right to put more layers on the GPU. Moving the slider does not run a test.</p>
+    <p hidden id="split-help">Move right to put more layers on the GPU. Moving the slider does not run a test.</p>
+    <p hidden id="split-deficit"></p>
+    <p class="sr" id="split-alert" role="status"></p>
   </div>`
+}
+
+function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typeof memory>, slider: boolean) {
+  if (!blocked) return
+  const fit = h.projection.points.some(point => !point.blocked)
+  if (blocked === h.setup.graphicsIssue || blocked === 'gpuUnknown') {
+    const cause = blocked === 'vcRuntime' ? 'Missing Windows runtime.'
+      : blocked === 'libcuda.so.1' ? 'NVIDIA library missing.'
+      : blocked === 'libvulkan.so.1' ? 'Vulkan library missing.'
+      : blocked === 'gpuUnknown' ? 'Graphics card unavailable.' : 'Driver unavailable.'
+    return {title:'GPU blocked', note:fit ? `${cause} Choose Auto for the processor.` : `${cause} Try a smaller model.`}
+  }
+  const system = memoryBudget(ram)
+  const graphics = gpu && memoryBudget(gpu)
+  if (blocked === 'memoryUnknown' || (blocked === 'gpu' ? !graphics : !system)) {
+    return {title:'Memory unknown', note:!system ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'}
+  }
+  // The planner returns one reason even when both pools are short.
+  const short = []
+  if (system?.deficit) short.push({pool:'System memory', detail:system.detail})
+  if (graphics?.deficit) short.push({pool:'Graphics memory', detail:graphics.detail})
+  const note = !slider ? 'Close apps or choose a smaller file.' : !fit || short.length > 1 ? 'Choose a smaller file.'
+    : blocked === 'gpu' ? 'Move toward the processor.' : 'Move toward the GPU.'
+  const deficit = short.map(({pool,detail}) => `${pool} ${detail.replace('<','under ')}.`).join(' ')
+  const pool = short.length > 1 ? 'System and graphics memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'Graphics memory' : 'System memory')
+  const issue = `${pool} over budget.`
+  return {title:'Over budget', note, deficit:deficit || issue, alert:`${issue} ${note}`}
 }
 
 export function machineView(h: Home, live: boolean, profile = '') {
@@ -229,36 +258,39 @@ export class Inspector {
     const p = h.projection.points[n]!
     if (p.contextMemory) showSplit(this.host, p.contextMemory)
     const max = h.projection.points.length-1
-    const graphics = p.blocked && p.blocked === h.setup.graphicsIssue
-    const {ram,gpu} = memory(h,p)
+    const pools = memory(h,p)
+    const {ram,gpu} = pools
+    const warning = splitWarning(h,p.blocked,pools,!!this.range)
     const impulse = drag && max ? (n-this.current)/max : 0
     if (this.range) this.current = n
     if (gpu) this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)
     this.ram.read({...ram, sensor:null}, -impulse)
     if (this.range) {
       const description = layerNames(n,max)
-      const issue = graphics ? ', graphics unavailable' : p.blocked === 'memoryUnknown' ? ', memory unknown' : p.blocked ? ', outside the memory budget' : ''
-      this.range.setAttribute('aria-valuetext',description + issue)
+      this.range.setAttribute('aria-valuetext',description)
+      // Edge can expose just the native number. Keep the current deficit and
+      // visible advice in the description, but speak the advice only on change.
+      const deficit = this.host.querySelector('#split-deficit')!
+      const amount = warning?.deficit ?? ''
+      if (deficit.textContent !== amount) deficit.textContent = amount
+      const help = warning ? 'split-deficit speed-note' : 'split-help'
+      if (this.range.getAttribute('aria-describedby') !== help) this.range.setAttribute('aria-describedby',help)
+      const alert = this.host.querySelector('#split-alert')!
+      const message = warning?.alert ?? warning?.note ?? (alert.textContent ? 'Within budget.' : '')
+      if (alert.textContent !== message) alert.textContent = message
       this.host.querySelector('output')!.textContent = description
       this.range.closest<HTMLElement>('.rail')!.style.setProperty('--ratio', String(n/max))
     }
     const speed = rateAt(h,n)
     const result = this.host.querySelector<HTMLElement>('#speed')!
-    result.textContent = graphics ? 'GPU blocked' : p.blocked ? (p.blocked === 'memoryUnknown' ? 'Memory unknown' : 'Over budget') :
-      speed ? `${rate(speed.speed)} tokens/s` : 'Speed unknown'
+    result.textContent = warning?.title ?? (speed ? `${rate(speed.speed)} tokens/s` : 'Speed unknown')
     result.dataset.fault = String(!!p.blocked)
     const note = this.host.querySelector<HTMLElement>('#speed-note')!
-    const fit = h.projection.points.some(point => !point.blocked)
-    const cause = h.setup.graphicsIssue === 'vcRuntime' ? 'Missing Windows runtime.'
-      : h.setup.graphicsIssue === 'libcuda.so.1' ? 'NVIDIA library missing.'
-      : h.setup.graphicsIssue === 'libvulkan.so.1' ? 'Vulkan library missing.' : 'Driver unavailable.'
-    note.textContent = graphics ? (fit ? `${cause} Choose Auto for the processor.` : `${cause} Try a smaller model.`)
-      : p.blocked === 'memoryUnknown' ? h.machine.ramAvailable == null ? 'Free system memory is unknown.' : 'Free graphics memory is unknown.'
-      : p.blocked ? !this.range ? 'Close apps or choose a smaller file.' : !fit ? 'Choose a smaller file.' : p.blocked === 'gpu'
-      ? 'Move toward the processor.' : 'Move toward the GPU.'
+    const advice = warning ? warning.note
       : speed ? `${speed.measured ? 'Measured' : 'Estimated'}${lostPlacement(h) ? ' on processor' : ''} · ${time(speed.when, true)}`
-        : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
-        : this.range ? 'Test this split to measure it.' : 'Test this setup to measure it.'
+      : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
+      : this.range ? 'Test this split to measure it.' : 'Test this setup to measure it.'
+    if (note.textContent !== advice) note.textContent = advice
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked
     const measured = p.measurement && h.history.find(r=>r.id === p.measurement)
