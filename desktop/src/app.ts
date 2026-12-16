@@ -1088,6 +1088,8 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     // The import is committed. Read its page independently of the recommendation,
     // including when another import has already saved these measurements.
     const read = added ? ++folderRead : folderRead
+    const offer = home
+    const reading = panel?.latest
     const quote = added ? api.home(choices).catch(()=>null) : undefined
     const trigger = sheet.open && sheet.contains(button) ? await saved.open(feedback) : null
     if (!quote) return
@@ -1106,6 +1108,10 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     // An imported speed sample can update history, never replace an
     // explicitly reviewed comparison with an ordinary recommendation.
     if (view === 'home' && !home.repeatOf) {
+      // The reader may have opened a different sheet, or a newer sensor
+      // reading may have withdrawn the offer while history was loading.
+      if (home !== offer || panel?.latest !== reading) return
+      if (sheet.open && (!trigger || !sheet.contains(trigger))) return
       if (selectedFile && !matchesFile(selectedFile,updated.setup.model)) return fileChanged()
       const focus = root.contains(document.activeElement) && focusAfterOffer('')
       home = updated

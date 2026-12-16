@@ -113,12 +113,12 @@ test('choosing a file from history wins over the unfinished Explore read',async 
   assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
 })
 
-async function restore(t) {
+async function restore(t,manualClock = false) {
   const data = fixture()
   const run = data.history.find(r=>r.method==='llama-bench' && r.identity===data.setup.last.identity)
   Object.assign(data,{history:[],reviewable:{},measured:0})
   data.setup.last = null
-  const ui = await open(browser,{data})
+  const ui = await open(browser,{data,manualClock})
   t.after(ui.close)
   const {page,action} = ui
   const dialog = page.getByRole('dialog')
@@ -235,3 +235,55 @@ test('a late recommendation after import leaves a dismissed sheet and keyboard f
   assert(!await dialog.isVisible())
   assert(await task.evaluate(el=>el===document.activeElement))
 })
+
+async function returnBeforeQuote(t) {
+  const ui = await restore(t,true)
+  const {page,dialog,pick} = ui
+  const quote = await holdNextReply(page,'home')
+  await pick.release({added:1,duplicates:0,skipped:0})
+  await quote.wait()
+  await dialog.locator('.history button').waitFor()
+  await page.keyboard.press('Escape')
+  return {...ui,quote}
+}
+
+test('an older import cannot restore a test withdrawn by a later disk reading',async t=>{
+  const {page,action,quote,capture} = await returnBeforeQuote(t)
+  await page.evaluate(()=>window.data.machine.diskAvailable=0)
+  await page.clock.runFor(2100)
+  const warning = page.locator('#offer-reason')
+  assert.match(await warning.innerText(),/disk space/)
+  await action('refresh').focus()
+  await quote.release()
+  assert.match(await warning.innerText(),/disk space/)
+  assert(await action('refresh').evaluate(el=>el===document.activeElement))
+  assert.equal(await action('test').count(),0)
+  await capture('import-newer-disk-warning')
+  await action('history').press('Enter')
+  await page.locator('dialog .history button').waitFor()
+  assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+})
+
+for (const next of ['X-ray','a game']) {
+  test(`an import finishing under Setup details leaves ${next} in control of the reviewed file`,async t=>{
+    const {page,action,quote,capture} = await returnBeforeQuote(t)
+    const original = await page.locator('#offer-file').innerText()
+    await action('setup').press('Enter')
+    await action('xray').focus()
+    const changed = await page.evaluate(()=>window.data)
+    if (next==='a game') changed.setup = indexFixture().rows.find(r=>r.setup.model.id==='q35-08').setup
+    await quote.release(changed)
+    assert.equal(await page.locator('#offer-file').innerText(),original)
+    assert(await action('xray').evaluate(el=>el===document.activeElement))
+    if (next==='a game') {
+      await page.evaluate(()=>window.data.machine.busy=true)
+      await page.clock.runFor(2100)
+      assert.equal(await action('xray').count(),0)
+      assert.match(await page.locator('#setup-reason').innerText(),/game/i)
+      await capture('import-setup-game')
+    }
+    await page.keyboard.press('Enter')
+    const jobs = await page.evaluate(()=>window.commands.filter(c=>c.name==='start').map(c=>c.args.offer.job))
+    assert.deepEqual(jobs,next==='X-ray' ? ['xray'] : [])
+  })
+}
