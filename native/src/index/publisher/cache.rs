@@ -50,6 +50,10 @@ impl Cache {
             .collect()
     }
 
+    pub fn get(&self, query: &Query, target: &str) -> Option<&Record> {
+        self.records.iter().find(|item| item.matches(query, target))
+    }
+
     pub fn take(&mut self, query: &Query, target: &str) -> Option<Record> {
         let index = self.records.iter().position(|v| v.matches(query, target))?;
         Some(self.records.remove(index))
@@ -233,12 +237,14 @@ mod tests {
                     source: None,
                     license: None,
                     architecture: None,
+                    dimensions: None,
                     files: vec![],
                     unmatched_splits: None,
                     unmatched_quants: vec![],
                 })
             };
             cache.insert(Record {
+                memory: None,
                 data,
                 checked_at,
                 pinned: checked_at == 2,

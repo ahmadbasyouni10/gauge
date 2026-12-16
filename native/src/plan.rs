@@ -38,6 +38,7 @@ mod tests;
 
 pub const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
+pub(crate) const PROCESSOR_WORKSPACE: u64 = 512 * MIB;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, clap::ValueEnum)]
 #[serde(rename_all = "camelCase")]
@@ -818,7 +819,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
             if machine.unified {
                 // Only the workspace differs when every layer shares one pool.
                 let base = reserve_ram + weights + cache.split(0).host();
-                let cpu = base + 512 * MIB;
+                let cpu = base + PROCESSOR_WORKSPACE;
                 let accelerated = base + gpu_overhead;
                 return if machine
                     .ram_available
@@ -844,7 +845,7 @@ pub fn placement(machine: &Machine, v: &Variant, c: &Choices, manual: Option<u32
     let context_memory = cache.split(if machine.unified { 0 } else { layers });
     let host = context_memory.host();
     let (gpu_needed, ram_needed) = if layers == 0 {
-        (0, weights + host + 512 * MIB)
+        (0, weights + host + PROCESSOR_WORKSPACE)
     } else if machine.unified {
         (0, weights + host + gpu_overhead)
     } else {

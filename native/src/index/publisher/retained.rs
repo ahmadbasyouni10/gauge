@@ -87,6 +87,7 @@ pub(crate) fn remember(db: &History, model: &Variant, cancel: &AtomicBool) -> Re
         .files
         .retain(|f| choices::same(f, anchor) || choices::same(f, model));
     let item = Record {
+        memory: None,
         confirmed: Vec::new(),
         aliased: false,
         pinned: true,
