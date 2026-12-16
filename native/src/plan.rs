@@ -189,6 +189,15 @@ pub struct Alternative {
     pub writing: String,
 }
 
+/// A file to request a fresh quote for. This carries no launch settings or costs.
+#[derive(Serialize, Debug)]
+pub struct Smaller {
+    pub id: String,
+    pub title: String,
+    pub quant: String,
+    pub identity: String,
+}
+
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Home {
@@ -198,6 +207,8 @@ pub struct Home {
     /// Two saved test IDs for the next file when writing speed decided a tie.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alternative: Option<Alternative>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smaller: Option<Smaller>,
     pub indexed: usize,
     pub fits: usize,
     /// Auto found fits, but every one failed an answer or was measured too slow.
@@ -552,6 +563,25 @@ fn candidates<'a, 'b>(
     })
 }
 
+/// Only a selected placement that exceeds installed RAM warrants a smaller
+/// file. A temporary shortage can clear without changing the selection.
+fn oversized(machine: &Machine, choices: &Choices, plans: &[Setup]) -> Option<(u64, String)> {
+    let id = choices.selected.as_deref()?;
+    if choices.repair_engine
+        || machine.busy
+        || machine.unavailable
+        || !machine.apps_known
+        || machine.ram_total == 0
+        || machine.ram_available? > machine.ram_total
+    {
+        return None;
+    }
+    let s = plans.iter().find(|s| s.model.id == id)?;
+    (s.blocked.as_deref() == Some("memory")
+        && s.ram_needed.checked_add(s.reserve_ram)? > machine.ram_total)
+        .then(|| (s.model.bytes(), s.model.identity()))
+}
+
 fn select(
     machine: Machine,
     cat: &Catalog,
@@ -581,26 +611,40 @@ fn select(
         .count();
     let mut measured = 0;
     let mut ruled_out_chat = 0;
-    let candidates =
-        candidates(&machine, cat, choices, plans, &evidence, &proofs).inspect(|candidate| {
-            if !indexed(&candidate.setup.model) {
-                return;
-            }
-            measured += usize::from(candidate.setup.last.is_some());
-            if candidate.setup.model.family == "chat" && candidate.ruled_out() {
-                ruled_out_chat += 1;
-            }
-        });
-    let mut eligible = candidates
-        .filter(|c| {
-            choices
-                .selected
-                .as_deref()
-                .map_or(c.setup.model.family == "chat", |selected| {
-                    selected == c.setup.model.id
-                })
-        })
-        .collect::<Vec<_>>();
+    let limit = oversized(&machine, choices, &plans);
+    let mut smaller: Option<evidence::Candidate> = None;
+    let mut eligible = Vec::new();
+    for c in candidates(&machine, cat, choices, plans, &evidence, &proofs) {
+        let s = &c.setup;
+        let model = &s.model;
+        let is_chat = model.family == "chat";
+        let reviewed = indexed(model);
+        if reviewed {
+            measured += usize::from(s.last.is_some());
+            ruled_out_chat += usize::from(is_chat && c.ruled_out());
+        }
+        if choices
+            .selected
+            .as_ref()
+            .map_or(is_chat, |id| id == &model.id)
+        {
+            eligible.push(c);
+        } else if let Some((bytes, identity)) = &limit
+            && is_chat
+            && reviewed
+            && s.blocked.is_none()
+            && !s.runtime_id.is_empty()
+            && !c.ruled_out()
+            && model.bytes() < *bytes
+            && model.identity() != *identity
+            && smaller
+                .as_ref()
+                .is_none_or(|other| c.compare(other, &choices.priority).is_gt())
+        {
+            // Reuse Auto's ranking and the same evidence without replacing the selection.
+            smaller = Some(c);
+        }
+    }
     eligible.sort_unstable_by(|a, b| a.compare(b, &choices.priority));
     let best = eligible
         .pop()
@@ -653,6 +697,15 @@ fn select(
     Ok(Home {
         coding: None,
         alternative,
+        smaller: smaller.map(|c| {
+            let model = c.setup.model;
+            Smaller {
+                identity: model.identity(),
+                id: model.id,
+                title: model.title,
+                quant: model.quant,
+            }
+        }),
         chat_failure_id,
         other_setup_id,
         local_review_id,
