@@ -250,3 +250,11 @@ Next, verify the published revision with the older installation. Keep the discov
 - Cut a second metadata path for estimates, stale personal offers, moving links for new candidates and confusing equal totals with inconsistent parameter breakdowns. No new desktop destination or runtime dependency. The [guide](../Inside-Will-It-Cook.html#explore/0) shows where the maintainer and discovery checks meet.
 
 Next, constrain a live installation check to the exact small CPU model, runtime and test. Check the rendered verdict as well as the stored run. Keep the live index upgrade independent of the package test.
+
+## Prove the installation and the update separately · 16 December 2026 UTC
+
+- [The same app](research/reviewing.md#same-app-new-choices) loaded 21 reviews from GitHub after starting with 19. I checked the older interface, the clickable additions and **Check fit on Home** from a new Hugging Face listing. After restarting with no network it kept the last successful time for each source, the model on disk and the earlier failed test. No new weights.
+- [First use](research/ci.md#a-local-run-without-the-network) in Ubuntu under WSL. The disconnected package with no runtime failed cleanly before writing a grade. With a verified engine and model already on disk, the ordinary app reached a real **Cooked** result. Its 83.9 tokens/s writing sample didn’t rescue three missed checks. **Check alternatives** suggested a different file and the old one remained available.
+- Removed the forced first choice and the Chat button shortcut in the installation test. A missed answer, stale session, hidden speed or swapped file can’t pass unnoticed. The [learning page](../Inside-Will-It-Cook.html#test/2) follows the request. The new hosted Windows path checks a restricted role at setup as well as launch. A clean consumer PC remains a separate check.
+
+Next, follow two upstream requests that finish out of order. Keep the order of the visible list stable while letting a newly opened publisher page use the current decision.

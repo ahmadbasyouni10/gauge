@@ -227,13 +227,19 @@ export function manual(excerpt, example) {
       id: 'guard', title: 'Hand the request to Rust',
       what: 'Tauri exposes a short list of native commands to the webview. The start command receives the offer as a Rust structure.',
       why: 'The application decides where its data lives. The message can name a catalog entry but cannot pick an arbitrary executable.',
-      snippet: excerpt(shell, 'fn start(app:', '.start(app.profile.clone()?, offer)'),
-      note: 'Only the desktop timing study skips the answer checks. DefaultTrial is an installer test with a download limit. A normal click uses neither mode.',
+      snippet: excerpt(shell, 'let offer = if app.smoke == Smoke::Measure', '.start(app.profile.clone()?, offer)'),
+      note: 'Read the else branch for an ordinary click. Measure is a separate timing study that skips the answer checks.',
       deeper: {
         label: 'Why Cancel still works',
         sections: [{
           text: 'The controller starts a worker thread and returns. The desktop can keep checking progress or request cancellation while the worker runs.',
           snippet: excerpt(session, 'let worker = progress.clone()', 'worker.finish(result)')
+        },{
+          text: 'How do we know the installed app reaches a decision? In a fresh profile, the small trial sees the normal recommendation, opens Explore and selects one fixed file. The harness requests CPU placement on the second quote. Only one trial may start. The optional Windows default trial accepts the original CPU choice within a separate download limit.',
+          snippet: excerpt(shell, 'let permitted = if app.smoke == Smoke::Trial', 'if !permitted')
+        },{
+          text: 'The test reads the visible verdict, speed and each pass or miss in the window. It follows the run ID back to the worker. A second check reads the actual SQLite record and the installed command line output. A model can fail a question and still prove the installer worked, provided the app tells the truth about the failure.',
+          snippet: excerpt('desktop/src/explore-smoke.ts','const rows = body.querySelectorAll','reason.textContent!.includes')
         }]
       }
     },
