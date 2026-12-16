@@ -14,6 +14,7 @@ fn main() {
         "send",
         "rendered",
         "choose_folder",
+        "history_page",
         "replay",
         "compare_apps",
         "preview_ticket",

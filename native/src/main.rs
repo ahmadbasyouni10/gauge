@@ -124,8 +124,15 @@ gauge discover --release opencode --online")]
     Import { path: PathBuf },
     /// Reuse an existing folder of local model files.
     Link { path: PathBuf },
-    /// List completed measurements in this profile.
-    History,
+    /// List up to 500 recent completed measurements in this profile.
+    History {
+        /// Start browsing all saved measurements, up to 40 at a time.
+        #[arg(long)]
+        page: bool,
+        /// Continue from the previous page's next value.
+        #[arg(long, value_name = "CURSOR")]
+        after: Option<String>,
+    },
     /// Read memory, check runtime availability and optionally inspect GGUF shards.
     Doctor {
         #[arg(long)]
@@ -441,10 +448,14 @@ fn execute(command: Command) -> Result<Value> {
             db.link(&std::path::absolute(path)?)?;
             Ok(json!({"linked":true}))
         }
-        Command::History => {
+        Command::History { page, after } => {
             let root = gauge_local::library::app_dir()?;
             let db = gauge_local::history::History::open(&root)?;
-            Ok(serde_json::to_value(db.list()?)?)
+            if page || after.is_some() {
+                Ok(serde_json::to_value(db.page(after.as_deref())?)?)
+            } else {
+                Ok(serde_json::to_value(db.list()?)?)
+            }
         }
         Command::Doctor {
             runtime_dir,
@@ -664,6 +675,11 @@ fn compact_budget(command: &Command) -> Option<usize> {
     match command {
         Command::Explore { .. } => Some(EXPLORE_LIMIT),
         Command::Discover { .. } => Some(4 * 1024 * 1024),
+        // The page bounds source summaries at 2 MB. Allow the envelope,
+        // recomputed verdicts and any memory readings restored from replays.
+        Command::History { page: true, .. } | Command::History { after: Some(_), .. } => {
+            Some(2 * report::LIMIT)
+        }
         // The graph has a separate worker limit. Allow a small provenance envelope.
         Command::Xray { .. } => Some(gauge_local::xray::MAX_BYTES + 4096),
         _ => None,
@@ -865,7 +881,8 @@ mod tests {
             "shape":[2048,6,1,1],"device":"CUDA0"});
         let nodes = vec![node; 6000];
         let data = json!({"prefill":{"nodes":nodes},"decode":{"nodes":nodes}});
-        assert!(encode(&data, compact_budget(&Command::History)).is_err());
+        let recent = Cli::try_parse_from(["gauge", "history"]).unwrap();
+        assert!(encode(&data, compact_budget(&recent.command)).is_err());
         let graph = Cli::try_parse_from(["gauge", "xray", "--model", "sample"]).unwrap();
         let bytes = encode(&data, compact_budget(&graph.command)).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), data);
@@ -876,7 +893,8 @@ mod tests {
         let cpu = gauge_local::plan::simulate("cpu", &Default::default()).unwrap();
         let row = json!({"setup": cpu.setup, "answer": null, "ruledOut": false});
         let data = json!({"rows": vec![row; 2400]});
-        assert!(encode(&data, compact_budget(&Command::History)).is_err());
+        let recent = Cli::try_parse_from(["gauge", "history"]).unwrap();
+        assert!(encode(&data, compact_budget(&recent.command)).is_err());
         let explore = Cli::try_parse_from(["gauge", "explore"]).unwrap();
         let budget = compact_budget(&explore.command);
         let bytes = encode(&data, budget).unwrap();

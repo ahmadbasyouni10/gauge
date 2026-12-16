@@ -48,11 +48,14 @@ If all answers pass but an earlier failure still matters, `test` can return that
 
 ```sh
 gauge history
+gauge history --page
+gauge history --after CURSOR
 gauge replay ID
 gauge xray --model q35-9 --output graph.json
 ```
 
 - `history` lists up to 500 recent completed measurements. Replace `ID` with a measurement ID whose `hasTrace` is true. `replay` returns its [recording](../docs/research/trace.md) without loading weights.
+- `history --page` starts at the newest test and reads up to 40 records or 2 MB of summaries per page. `runs` contains the readable tests. `skipped` counts damaged entries on this page. `reviewable` maps test IDs to model IDs that still match every file hash and the same precision. Pass `next` unchanged as `CURSOR` until it is `null`, even if a page has no readable runs. Start again with `--page` to include new tests or imports.
 - `gauge compare-apps ID` looks for a [matching local test](../docs/research/apps.md) with different app activity. Both runs need the same settings and `checkLevel`.
 - [X-ray](../docs/research/xray-view.md) starts a **new, untimed** run on installed files. It records graph operations while reading a prompt and generating a token. Keep the model, layers and context consistent when comparing graphs. This creates no speed result.
 - `gauge import FOLDER` reads supported legacy speed results into the profile. It reports added, skipped and duplicate rows. Unknown or incomplete model identities are skipped. The source files stay untouched. Coding reports have a separate importer.

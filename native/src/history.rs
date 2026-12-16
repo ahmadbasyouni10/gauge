@@ -281,6 +281,8 @@ pub(crate) struct Page {
 }
 
 mod index;
+mod page;
+pub use page::HistoryPage;
 pub mod studies;
 
 /// The same active folders, in two independent orders.
@@ -338,7 +340,10 @@ impl History {
             CREATE INDEX IF NOT EXISTS studies_newest ON studies(recorded_at DESC);",
         )?;
         db.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS answer_checks ON measurements(recorded_at DESC, id DESC)
+            "CREATE INDEX IF NOT EXISTS history_order ON measurements(recorded_at DESC, id DESC)
+             WHERE {sortable}=1;
+             CREATE INDEX IF NOT EXISTS broken_keys ON measurements({sortable}) WHERE {sortable}=0;
+             CREATE INDEX IF NOT EXISTS answer_checks ON measurements(recorded_at DESC, id DESC)
              WHERE {};
              CREATE INDEX IF NOT EXISTS file_baselines ON measurements({}, recorded_at DESC, id DESC)
              WHERE {};
@@ -347,7 +352,8 @@ impl History {
             has_checks(),
             baseline_fields(),
             baseline(),
-            interrupted_trace()
+            interrupted_trace(),
+            sortable = page::SORTABLE,
         ))?;
         Ok(Self(db))
     }
@@ -669,46 +675,60 @@ impl History {
             None => stmt.query([MAX_SUMMARY_BYTES as i64])?,
         };
         while let Some(row) = items.next()? {
-            if let Ok(data) = row.get_ref(0)?.as_str()
-                && let Ok(mut r) = serde_json::from_str::<Run>(data)
-                && r.valid()
-                && row.get_ref(1)?.as_str().is_ok_and(|id| id == r.id)
-                && row
-                    .get_ref(2)?
-                    .as_i64()
-                    .is_ok_and(|at| u64::try_from(at) == Ok(r.at))
-                && row.get_ref(3)?.as_str().is_ok_and(|id| id == r.identity)
+            if let Some(run) = self.decode_summary(row, remaining)?
+                && !keep_reading(run)
             {
-                r.trace = None;
-                r.has_trace = row.get(4)?;
-                let budget = if r.memory_change.is_none() {
-                    &mut remaining.missing
-                } else {
-                    &mut remaining.peaks
-                };
-                if !r.has_trace
-                    || row.get::<_, bool>(5)?
-                        && r.memory_change.as_ref().is_some_and(|m| !m.gaps_excluded)
-                {
-                    r.memory_change = None;
-                }
-                if r.has_trace && r.memory_change.is_none() && *budget > 0 {
-                    // Best effort, newest first. A damaged replay must never
-                    // hide the original measurement or rewrite an old row.
-                    *budget -= 1;
-                    if let Ok(Some(trace)) = self.trace(&r.id) {
-                        r.memory_change = Some(trace.memory_change());
-                        r.reported_layers = r.reported_layers.or_else(|| trace.reported_layers());
-                    }
-                }
-                r.memory_change = r.memory_change.and_then(MemoryChange::measured);
-                r.grade();
-                if !keep_reading(r) {
-                    break;
-                }
+                break;
             }
         }
         Ok(())
+    }
+
+    fn decode_summary(
+        &self,
+        row: &rusqlite::Row<'_>,
+        remaining: &mut ReplayBudget,
+    ) -> Result<Option<Run>> {
+        let Ok(data) = row.get_ref(0)?.as_str() else {
+            return Ok(None);
+        };
+        let Ok(mut r) = serde_json::from_str::<Run>(data) else {
+            return Ok(None);
+        };
+        if !r.valid()
+            || row.get_ref(1)?.as_str().ok() != Some(r.id.as_str())
+            || !row
+                .get_ref(2)?
+                .as_i64()
+                .is_ok_and(|at| u64::try_from(at) == Ok(r.at))
+            || row.get_ref(3)?.as_str().ok() != Some(r.identity.as_str())
+        {
+            return Ok(None);
+        }
+        r.trace = None;
+        r.has_trace = row.get(4)?;
+        let budget = if r.memory_change.is_none() {
+            &mut remaining.missing
+        } else {
+            &mut remaining.peaks
+        };
+        if !r.has_trace
+            || row.get::<_, bool>(5)? && r.memory_change.as_ref().is_some_and(|m| !m.gaps_excluded)
+        {
+            r.memory_change = None;
+        }
+        if r.has_trace && r.memory_change.is_none() && *budget > 0 {
+            // Best effort, newest first. A damaged replay must never
+            // hide the original measurement or rewrite an old row.
+            *budget -= 1;
+            if let Ok(Some(trace)) = self.trace(&r.id) {
+                r.memory_change = Some(trace.memory_change());
+                r.reported_layers = r.reported_layers.or_else(|| trace.reported_layers());
+            }
+        }
+        r.memory_change = r.memory_change.and_then(MemoryChange::measured);
+        r.grade();
+        Ok(Some(r))
     }
 
     pub fn import(&mut self, folder: &Path, cat: &Catalog) -> Result<Imported> {
@@ -1046,7 +1066,7 @@ mod tests {
         Ok(())
     }
 
-    fn recorded() -> Run {
+    pub(super) fn recorded() -> Run {
         let mut data: Value =
             serde_json::from_str(include_str!("../../desktop/spec/recorded-splits.json")).unwrap();
         serde_json::from_value(data["setup"]["last"].take()).unwrap()
@@ -1413,6 +1433,9 @@ mod tests {
         db.store(&run).unwrap();
         let rows = db.list().unwrap();
         assert_eq!(rows.len(), LEGACY_REPLAY_LIMIT + 2);
+        let page = db.page(None).unwrap();
+        assert!(page.next.is_none() && page.skipped == 0);
+        assert_eq!(json!(page.runs), json!(rows));
         assert!(rows[0].memory_change.is_none());
         for old in &rows[1..=LEGACY_REPLAY_LIMIT] {
             assert_eq!(
