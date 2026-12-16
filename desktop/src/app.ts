@@ -87,6 +87,7 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   const headerFocus = view === 'loading' && top.contains(document.activeElement) && focusAfterOffer('')
   const skipping = document.activeElement?.matches('.skip')
   window.clearTimeout(clearConversation)
+  loadVisibility.disconnect()
   explorer?.dispose()
   explorer = undefined
   panel?.dispose()
@@ -141,6 +142,7 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   // A repeat can come from an older history page, outside the Home response.
   selectedFile = h.choices.selected ? {...fileKey(h.setup.model),repeat} : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
+  watchLoadWarning(h)
   panel = instrumentPanel(h.machine)
   panel.readings(h.machine, h.setup)
 }
@@ -561,6 +563,26 @@ function withdrawOffer(h: Home, message: string) {
   }, {once:true})
 }
 
+// At high zoom the whole warning can be above an offer still on screen.
+// Observe both edges so scrolling back to the full explanation retires the
+// short visual cue. The action's accessible description always uses the full text.
+const loadVisibility = new IntersectionObserver(entries=>{
+  for (const entry of entries) entry.target.classList.toggle('clipped',entry.intersectionRatio < 1)
+},{threshold:1})
+
+function watchLoadWarning(h: Home, machine = h.machine) {
+  loadVisibility.disconnect()
+  const note = root.querySelector('#offer-load:not([hidden])')
+  const cue = root.querySelector('.load-cue')
+  const button = root.querySelector<HTMLElement>('.decision .primary')
+  if (!note || !cue || !button || machine.ramAvailable == null || !h.setup.loadingRam) return
+  const reserve = machine.ramAvailable >= h.setup.loadingRam
+  cue.textContent = reserve ? 'Loading may use your reserve' : 'Low RAM while loading'
+  button.dataset.load = reserve ? 'May use reserve' : 'Low RAM at load'
+  loadVisibility.observe(note)
+  loadVisibility.observe(cue)
+}
+
 function updateLoadWarning(note: HTMLElement, warning: string) {
   // Read the current target after the poll. A Tab, a scroll away or an open
   // sheet takes precedence over the control the reader was on at the start.
@@ -616,6 +638,7 @@ async function sampleHome(snapshot: Home) {
     const warning = loadWarning(snapshot,machine) ?? ''
     if (note && note.textContent !== warning) {
       updateLoadWarning(note,warning)
+      watchLoadWarning(snapshot,machine)
       announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
     }
   }
@@ -1187,6 +1210,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       acceptQuote(updated)
       panel?.dispose()
       root.innerHTML = recommendation(home)
+      watchLoadWarning(home)
       panel = instrumentPanel(home.machine)
       panel.readings(home.machine, home.setup)
       if (focus) restoreOfferFocus(focus,'')

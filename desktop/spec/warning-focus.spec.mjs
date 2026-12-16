@@ -79,6 +79,7 @@ for (const installed of [true,false]) {
   test('a stationary pointer can still click the '+(installed?'test':'download')+' after each reading',async t=>{
     const {page,action} = await home(t,240,270,{installed,pointer:true})
     const button = action('test')
+    const cue = page.locator('.load-cue')
     for (const [width,height] of [[240,270],[1220,820]]) {
       await page.setViewportSize({width,height})
       await button.scrollIntoViewIfNeeded()
@@ -89,12 +90,43 @@ for (const installed of [true,false]) {
       for (const free of [7,4,10]) {
         await advance(page,free)
         assert.equal(await page.locator('#offer-load').isVisible(),free<10)
+        if (width===240 && free<10) {
+          await cue.waitFor()
+          assert.equal(await cue.innerText(),free===7?'Loading may use your reserve':'Low RAM while loading')
+          const line = await cue.boundingBox()
+          assert(line.y >= box.y+box.height && line.y+line.height <= height)
+          assert.equal(await cue.getAttribute('aria-hidden'),'true')
+        } else await cue.waitFor({state:'hidden'})
         assert.deepEqual(await button.boundingBox(),box)
         assert(await button.evaluate((el,p)=>el.matches(':hover') && document.elementFromPoint(p.x,p.y)===el,pt))
       }
     }
   })
 }
+
+test('scrolling to the full loading warning retires the cue without changing the accessible action',async t=>{
+  const {page,action} = await home(t,240)
+  const button = action('test')
+  const cue = page.locator('.load-cue')
+  await advance(page,7)
+  await button.evaluate(el=>el.scrollIntoView({block:'center'}))
+  await cue.waitFor()
+  // Both the start of the explanation and the bottom of the actions can be clipped.
+  await button.evaluate(el=>scrollBy(0,el.getBoundingClientRect().top-156))
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.decision .primary'),'::before').content.includes('May use reserve'))
+  await checkFocus(page,'test')
+  assert(await cue.isHidden())
+  const box = await button.boundingBox()
+  await advance(page,4)
+  assert.match(await button.evaluate(el=>getComputedStyle(el,'::before').content),/Low RAM/)
+  assert.deepEqual(await button.boundingBox(),box)
+  assert(await page.getByRole('button',{name:'Download & test',exact:true}).count())
+  assert.match(await button.getAttribute('aria-describedby'),/offer-load/)
+  await page.locator('#offer-load').evaluate(el=>el.scrollIntoView({block:'start'}))
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.decision .primary'),'::before').content==='none')
+  assert(await cue.isHidden())
+  await checkFocus(page,'test')
+})
 
 test('a warning already on Home clears without moving the action at the top scroll limit',async t=>{
   const {page,action} = await home(t,480,540,{free:7})

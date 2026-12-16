@@ -327,6 +327,7 @@ export function recommendation(h: Home, repeat?:string): string {
         </div>
         ${local ? reviewLink(local,s.model.title) : ''}
         ${tested ? cost : ''}
+        ${watchLoading ? '<span class="load-cue" aria-hidden="true"></span>' : ''}
         ${modelConflict ? '<p class="folder-status" role="status"></p>' : ''}
       </div>
     </article>
