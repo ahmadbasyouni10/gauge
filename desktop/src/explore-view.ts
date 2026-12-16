@@ -6,7 +6,7 @@ import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, testName, tests, testTitle } from './prediction.js'
 import { age, appStatus, day, days, eligible, hasFocused, list, localQuery, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
-  sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
+  observedPeriod, sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -17,13 +17,19 @@ const about = {
 const findModels = (className: string, arrow = true) =>
   `<button class="${className}" data-index="find" aria-haspopup="dialog">Find on Hugging Face${arrow ? icon('next') : ''}</button>`
 
+function sources(data:Index, f:Filters) {
+  return f.section==='models' ? data.rows.map(r=>r.setup.model.source) :
+    toolList(data,{...f,view:'all'}).map(t=>t.repo)
+}
+
 function why(data: Index, f: Filters): string | [string,string] {
   if (f.section === 'rigs') return ''
   const models = f.section === 'models'
   if (f.view === 'hot') {
     const week = weekFor(data.trends,models?'likes':'stars')
     const what = models ? 'Hugging Face likes' : 'GitHub stars'
-    if (!week) return `Hot compares ${what} seven days apart.`
+    if (!week || !sources(data,f).some(id=>id && Object.hasOwn(week.changes,id)))
+      return `Hot compares ${what} seven days apart.`
     const {through,since} = week
     const latest = data.trends.through
     if (latest && through!==latest) return [
@@ -224,8 +230,8 @@ function empty(data: Index, f: Filters) {
       </div>`)
   }
   if (f.view === 'hot') {
-    const {through,captures} = data.trends
-    if (through && age(through)<0) return none('Check your clock',`The latest reading is dated ${day(through)} UTC, in the future.`)
+    const {through:latest} = data.trends
+    if (latest && age(latest)<0) return none('Check your clock',`The latest reading is dated ${day(latest)} UTC, in the future.`)
     const models = f.section==='models'
     const metric = models ? 'likes' : 'stars'
     const unit = models ? 'like' : 'star'
@@ -235,9 +241,8 @@ function empty(data: Index, f: Filters) {
     const {checkedAt} = data.cache
     const now = Date.now()
     const checked = checkedAt!=null && checkedAt<=now && now-checkedAt<days
-    // Missing days make a count of observations unreliable for dating the
-    // first week. A single observation always supplies its own start date.
-    const first = captures===1 ? through : data.trends.first
+    const ids = sources(data,f)
+    const {first,through} = observedPeriod(data.trends,metric,ids)
     const firstWeek = first && through && first<=through && age(first,now)<7*days
     const missing = (title:string, message:string) => {
       if (checked) {
@@ -253,23 +258,23 @@ function empty(data: Index, f: Filters) {
     if (!through) return missing(`No weekly ${unit} counts yet`,checked ? 'Gauge has no saved counts to compare.' :
       models ? 'Gauge tracks public Hugging Face likes in its GitHub index. No test needed.' :
       'GitHub stars are public. No test needed.')
-    if (!week && !data.trends.since) {
+    const paired = week && ids.some(id=>id && Object.hasOwn(week.changes,id))
+    if (!paired && (!data.trends.since || firstWeek || through!==latest)) {
+      const single = first===through
       if (firstWeek) {
-        const start = captures===1 ? 'One day of counts' : 'First counts'
+        const start = single ? 'One day of counts' : 'First counts'
         const next = day(Date.parse(first)+7*days)
         return missing(`${start} · ${day(first)} UTC`,`The first possible comparison is ${next} UTC.`)
       }
       // A successful index check can retain old counts if the activity
       // request failed. Describe only the dates Gauge actually has.
-      const title = captures===1 ? 'One day of counts' : 'Missing the earlier reading'
+      const title = single ? 'One day of counts' : 'Missing the earlier reading'
       return missing(title,checked ?
-        `After checking GitHub, Gauge has counts ${captures===1 ? 'only for' : 'through'} ${day(through)} UTC.` :
+        `After checking GitHub, Gauge has counts ${single ? 'only for' : 'through'} ${day(through)} UTC.` :
         `Gauge has counts for ${day(through)} UTC but none from a week earlier.`)
     }
-    const ids = models ? data.rows.map(r=>r.setup.model.source) :
-      toolList(data,{...f,view:'all'}).map(t=>t.repo)
-    if (!week || !ids.some(id=>id && Object.hasOwn(week.changes,id))) {
-      const when = week ? 'on both dates' : `on ${day(through)} UTC and seven days earlier`
+    if (!paired) {
+      const when = `on ${day(week?.through ?? through)} UTC and seven days earlier`
       return missing(`No paired ${unit} counts`,`No entry here has ${metric} recorded ${when}.`)
     }
     return missing(`No gain in ${metric}`,'Gauge compared counts seven days apart.')

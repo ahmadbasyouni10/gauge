@@ -105,6 +105,8 @@ test('flat readings beat earlier increases and a repository in another section p
   await page.locator('[data-index="section"][data-id="runtime"]').press('Enter')
   await view('hot')
   assert.match(await empty(),/No paired star counts/)
+  assert.match(await why(),/Hot compares GitHub stars seven days apart/)
+  assert.doesNotMatch(await why(),/Gains in GitHub stars/)
   assert.doesNotMatch(await empty(),/No gain in (likes|stars)|No recorded gains/)
   await capture('missing-tool-week-fixture')
   await page.locator('[data-index="counts"]').press('Enter')
@@ -289,6 +291,31 @@ test('the first GitHub check can show a shared week without any local tests',asy
   assert.match(await why(),/GitHub stars.*8 Jun 2027 to 15 Jun 2027 UTC/)
   assert.equal(await page.locator('.reading').innerText(),'+1 star')
   assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>c.name==='browse').map(c=>c.args.refreshId)),[null,'weekly'])
+})
+
+test('a day of likes, a missing tool and a day of stars each keep their own dates',async t=>{
+  const index = indexFixture()
+  const first='2026-12-15', through='2026-12-16'
+  const day = date => ({first:date,through:date})
+  Object.assign(index.trends,{captures:2,first,through,observed:{
+    likes:{[source(index,'q35-9')]:day(through),'old/repo':day(first)},
+    stars:{'ggml-org/llama.cpp':day(first),'old/repo':day(through)}
+  }})
+  const {page,view,empty,capture,offline} = await visit(t,index,through+'T12:00:00Z')
+  await page.setViewportSize({width:320,height:640})
+  await view('hot')
+  assert.match(await empty(),/One day of counts · 16 Dec 2026 UTC.*23 Dec 2026 UTC/s)
+  await capture('hot-partial-likes-320-fixture')
+  const section = page.getByRole('combobox',{name:'Explore section'})
+  await section.selectOption('runtime')
+  await view('hot')
+  assert.match(await empty(),/One day of counts · 15 Dec 2026 UTC.*22 Dec 2026 UTC/s)
+  await capture('hot-partial-stars-320-fixture')
+  await section.selectOption('harness')
+  await view('hot')
+  assert.match(await empty(),/No weekly star counts yet/)
+  assert.doesNotMatch(await empty(),/Dec 2026/)
+  await offline()
 })
 
 for (const through of ['2026-12-16','2026-12-20']) {

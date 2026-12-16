@@ -38,6 +38,7 @@ export interface Entry {
 }
 interface Change { from: number, to: number }
 interface Week { since: string, through: string, changes: Record<string,Change> }
+interface Observed { first: string, through: string }
 export interface Index {
   machine: Machine
   choices: Choices
@@ -46,6 +47,7 @@ export interface Index {
   families: { asOf: string, families: Family[] }
   directory: { asOf: string, tools: Tool[] }
   trends: { captures: number, first?: string | null, through: string | null, since: string | null,
+    observed?: Record<'likes'|'stars', Record<string,Observed>>,
     likes: Record<string, Change>, stars: Record<string, Change>,
     earlierLikes?: Week, earlierStars?: Week }
   rows: Entry[]
@@ -130,6 +132,22 @@ export function olderWeek(through: string | null) {
 function utcDate(value: string | null): value is string {
   return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && age(value)>=0 &&
     new Date(value).toISOString().slice(0,10)===value
+}
+
+// A day with just one provider, or just one tool, says nothing about the
+// first or last counts available for another section.
+export function observedPeriod(trends: Index['trends'], metric: 'likes'|'stars', ids: (string|null)[]) {
+  const periods = trends.observed?.[metric]
+  if (!periods) return {first:trends.captures===1 ? trends.through : trends.first, through:trends.through}
+  let first: string | null = null
+  let through: string | null = null
+  for (const id of ids) {
+    const period = id && Object.hasOwn(periods,id) && periods[id]
+    if (!period) continue
+    if (!first || period.first<first) first = period.first
+    if (!through || period.through>through) through = period.through
+  }
+  return {first,through}
 }
 
 // The two providers can be missing on different days. Use one window per
