@@ -56,15 +56,112 @@ fn public_listing_uses_each_lfs_file_and_groups_in_shard_order() {
 
 #[test]
 fn no_automatic_join_to_either_of_qwen4s_two_tables() {
-    let result = read(&response(&[
+    let mut listing = response(&[
         "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
         "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf",
         "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
         "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
         "mmproj-Qwen4-35B-A3B-BF16.gguf",
-    ]));
-    assert!(result.files.is_empty());
-    assert!(result.validate().is_ok());
+    ]);
+    let catalog = crate::catalog::Catalog::bundled().unwrap();
+    let model = catalog.get("q4-35").unwrap();
+    listing["id"] = json!(model.repo);
+    listing["modelId"] = json!(model.repo);
+    for (position, p) in [0, 2].into_iter().zip(&model.files) {
+        listing["siblings"][position] = json!({
+            "rfilename":p.source, "size":p.bytes, "lfs":{"size":p.bytes,"sha256":p.sha256}
+        });
+    }
+    let body = listing.to_string();
+    let summary = parse(&model.repo, &body).unwrap();
+    assert!(summary.files.is_empty());
+    assert_eq!(summary.unmatched_splits, Some(2));
+    assert_eq!(summary.unmatched_quants, ["IQ3_XXS", "Q4_K_S"]);
+    let (reviewed, matches, ..) = observe(&model.repo, &body, &catalog.models).unwrap();
+    assert_eq!(matches, [confirmation(model)]);
+    assert_eq!(serde_json::to_value(reviewed).unwrap(), json!(summary));
+}
+
+#[test]
+fn split_summary_counts_sets_once_and_lists_unique_precisions() {
+    let mut input = response(&[
+        "a/One-Q4_K_M-00003-of-00004.gguf",
+        "b/One-Q4_K_M-00001-of-00004.gguf",
+        "a/One-Q4_K_M-00001-of-00004.gguf",
+        "Two-UD_Q3_K_XL-00001-of-00002.gguf",
+        "Three-IQ3_S.gguf",
+    ]);
+    let listing = read(&input);
+    assert_eq!(listing.files.len(), 1);
+    let saved = json!(listing);
+    assert_eq!(saved["unmatchedSplits"], 3);
+    assert_eq!(saved["unmatchedQuants"], json!(["Q4_K_M", "UD-Q3_K_XL"]));
+    input["siblings"].as_array_mut().unwrap().reverse();
+    assert_eq!(saved, json!(read(&input)));
+    serde_json::from_value::<HubFiles>(saved.clone())
+        .unwrap()
+        .validate()
+        .unwrap();
+
+    for (key, bad) in [
+        ("unmatchedSplits", json!(0)),
+        ("unmatchedSplits", json!(1)),
+        ("unmatchedSplits", json!(4096)), // one complete file already present
+        ("unmatchedSplits", json!(4097)),
+        ("unmatchedSplits", Value::Null),
+        ("unmatchedQuants", json!([])),
+        ("unmatchedQuants", json!(["Q4_K_M", "Q4_K_M"])),
+        ("unmatchedQuants", json!(["Q8_0", "Q4_K_M"])),
+        ("unmatchedQuants", json!(["<script>"])),
+        ("unmatchedQuants", json!(["UD-unknown"])),
+    ] {
+        let mut tampered = saved.clone();
+        tampered[key] = bad;
+        assert!(
+            serde_json::from_value::<HubFiles>(tampered)
+                .unwrap()
+                .validate()
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn split_summary_is_bounded_by_the_listing_size() {
+    let mut input = response(&[]);
+    input["siblings"] = Value::Array(
+        (1..=4096)
+            .map(|i| blob(&format!("M{i}-Q4_0-00001-of-00002.gguf"), i))
+            .collect(),
+    );
+    let mut listing = read(&input);
+    assert_eq!(listing.unmatched_splits, Some(4096));
+    assert_eq!(listing.unmatched_quants, ["Q4_0"]);
+    listing.unmatched_splits = Some(4097);
+    assert!(listing.validate().is_err());
+}
+
+#[test]
+fn invalid_or_ambiguous_parts_do_not_imply_missing_files() {
+    let first = "Model-Q4_0-00001-of-00004.gguf";
+    for other in [
+        blob(first, 2),
+        blob("Model-Q4_0-00002-of-00003.gguf", 2),
+        blob("Model-Q4_0-00005-of-00004.gguf", 2),
+        blob("Model-Q4_0-00002-of-00004.gguf", 1),
+        blob("Model-Q4_0.gguf", 2),
+        json!({"rfilename":"Model-Q4_0-00002-of-00004.gguf","size":127}),
+    ] {
+        let mut listing = response(&[first]);
+        listing["siblings"].as_array_mut().unwrap().push(other);
+        assert!(read(&listing).unmatched_splits.is_none());
+    }
+    let mut listing = response(&[first]);
+    listing["siblings"][0]["lfs"]["sha256"] = json!("bad");
+    assert!(read(&listing).unmatched_splits.is_none());
+    let mut listing = response(&[first]);
+    listing["tags"] = json!(["adapter"]);
+    assert!(read(&listing).unmatched_splits.is_none());
 }
 
 #[test]
@@ -206,6 +303,8 @@ fn saved_results_require_the_original_safe_order_and_valid_fields() {
         "a/M-Q8_0-00002-of-00002.gguf",
     ]));
     let saved = serde_json::to_value(&original).unwrap();
+    assert!(saved.get("unmatchedSplits").is_none());
+    assert!(saved.get("unmatchedQuants").is_none());
     serde_json::from_value::<HubFiles>(saved.clone())
         .unwrap()
         .validate()
@@ -321,6 +420,8 @@ fn one_precision_can_describe_several_independent_sets() {
     input["siblings"][9]["lfs"] = Value::Null;
     let parsed = read(&input);
     assert!(parsed.files.iter().all(|group| group.quant == "Q6_K"));
+    assert_eq!(parsed.unmatched_splits, Some(1));
+    assert_eq!(parsed.unmatched_quants, ["Q6_K"]);
     let sets = parsed
         .files
         .iter()
