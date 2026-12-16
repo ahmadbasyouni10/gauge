@@ -97,8 +97,7 @@
 .publisher-item > summary .icon { width: 16px; height: 16px; color: var(--muted) }
 .publisher-item[open] > summary .icon { transform: rotate(90deg) }
 .publisher-item :is(.primary,.secondary) { margin-top: 16px; max-width: 100%; overflow-wrap: anywhere }
-.publisher-files .publisher-item > p { margin: 0 }
-.publisher-files .publisher-item > p + p { margin-top: 8px }
+.publisher-files .publisher-item > p { margin: 8px 0 0 }
 .catalog-controls { margin-top: 24px; border-bottom: 1px solid var(--line) }
 .catalog-tabs { display: flex; gap: 0 20px; flex-wrap: wrap; align-self: end }
 .catalog-tabs button {

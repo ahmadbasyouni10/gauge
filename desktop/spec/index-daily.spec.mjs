@@ -358,7 +358,15 @@ test('a newly reviewed size can be chosen from saved, pinned and latest listings
   assert.equal(await pub('choose').count(),3)
   const row = dialog.locator('.publisher-item').filter({hasText:'Q8_0'})
   await row.locator(':scope > summary').press('Enter')
-  await capture('daily-review-sizes-fixture')
+  for (const compact of [false,true]) {
+    if (compact) await page.setViewportSize({width:320,height:560})
+    assert(await row.evaluate(el=>{
+      const title = el.querySelector('summary')
+      return title===document.activeElement &&
+        el.querySelector('p').getBoundingClientRect().top - title.getBoundingClientRect().bottom >= 8
+    }))
+    await capture(compact?'daily-review-sizes-320-fixture':'daily-review-sizes-fixture')
+  }
   await row.locator('[data-publish="choose"]').press('Enter')
   await page.locator('.decision').waitFor()
   assert.equal((await calls('home')).at(-1).choices.selected,'q35-4-q8_0')
