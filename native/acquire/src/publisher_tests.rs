@@ -16,8 +16,8 @@ fn search_stays_in_one_parameter_and_omits_templates() -> Result<()> {
         trending,
         "https://huggingface.co/api/models?filter=gguf&sort=trendingScore&direction=-1&limit=48&expand[]=sha&expand[]=createdAt&expand[]=private&expand[]=gated&expand[]=pipeline_tag&expand[]=disabled&expand[]=lastModified&expand[]=tags"
     );
-    let (origin, recent) = Listing::HubRecent.endpoint()?;
-    assert!(matches!(origin, Origin::HuggingFace));
+    let (request, recent) = Listing::HubRecent.endpoint()?;
+    assert!(matches!(request, Metadata::Publisher(Origin::HuggingFace)));
     assert_eq!(recent, trending.replace("trendingScore", "createdAt"));
     let _: ureq::http::Uri = recent.parse()?;
     let (_, search) = Listing::HubSearch("  Qwen3.5 中文 +a&limit  ").endpoint()?;
@@ -70,6 +70,10 @@ fn paths_and_likely_credentials_cannot_enter_public_requests() -> Result<()> {
             Listing::HubFiles(&name),
             Listing::HubRevision(&owner, COMMIT),
             Listing::HubRevision(&name, COMMIT),
+            Listing::HubBase(&owner),
+            Listing::HubBase(&name),
+            Listing::HubConfig(&owner, COMMIT),
+            Listing::HubConfig(&name, COMMIT),
             Listing::GitHubRelease(&owner),
             Listing::GitHubRelease(&name),
         ] {
@@ -112,8 +116,8 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
         "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
     );
     for repo in ["QwenLM/qwen-code", "qwenlm/QWEN-CODE"] {
-        let (origin, page) = Listing::GitHubRelease(repo).endpoint()?;
-        assert!(matches!(origin, Origin::GitHub));
+        let (request, page) = Listing::GitHubRelease(repo).endpoint()?;
+        assert!(matches!(request, Metadata::Publisher(Origin::GitHub)));
         assert_eq!(
             page,
             format!("https://api.github.com/repos/{repo}/releases?per_page=12")
@@ -147,6 +151,8 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
         for listing in [
             Listing::HubFiles(id),
             Listing::HubRevision(id, COMMIT),
+            Listing::HubBase(id),
+            Listing::HubConfig(id, COMMIT),
             Listing::GitHubRelease(id),
         ] {
             assert!(listing.validate().is_err());
@@ -158,7 +164,12 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
     let cancel = AtomicBool::new(true);
     let err = repository_get(&client, &cancel, &files, 123).unwrap_err();
     assert_eq!(err.to_string(), "Invalid index source.");
-    for query in [Listing::HubTrending, Listing::HubRecent] {
+    for query in [
+        Listing::HubTrending,
+        Listing::HubRecent,
+        Listing::HubBase("owner/model"),
+        Listing::HubConfig("owner/model", COMMIT),
+    ] {
         assert_eq!(
             publisher_data(&cancel, query).unwrap_err().to_string(),
             "Cancelled."
@@ -174,8 +185,8 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
 fn revision_requires_a_full_lowercase_commit_before_connecting() -> Result<()> {
     let repo = "owner/Qwen3.5_2B-GGUF";
     let query = Listing::HubRevision(repo, COMMIT);
-    let (origin, url) = query.endpoint()?;
-    assert!(matches!(origin, Origin::HuggingFace));
+    let (request, url) = query.endpoint()?;
+    assert!(matches!(request, Metadata::Publisher(Origin::HuggingFace)));
     assert_eq!(
         url,
         format!("https://huggingface.co/api/models/{repo}/revision/{COMMIT}?blobs=true")
@@ -199,11 +210,35 @@ fn revision_requires_a_full_lowercase_commit_before_connecting() -> Result<()> {
         "abc?token=secret",
         "abc%2Fsecret",
     ] {
-        let query = Listing::HubRevision(repo, commit);
-        assert!(query.validate().is_err());
-        let err = query.endpoint().err().expect("unsafe commit");
-        assert_eq!(format!("{err:#}"), "Expected a full lowercase commit ID.");
+        for query in [
+            Listing::HubRevision(repo, commit),
+            Listing::HubConfig(repo, commit),
+        ] {
+            assert!(query.validate().is_err());
+            let err = query.endpoint().err().expect("unsafe commit");
+            assert_eq!(format!("{err:#}"), "Expected a full lowercase commit ID.");
+        }
     }
+    Ok(())
+}
+
+#[test]
+fn base_requests_only_the_selected_fields_and_fixed_config_path() -> Result<()> {
+    let repo = "Qwen/Qwen2.5-1.5B-Instruct";
+    let (base, url) = Listing::HubBase(repo).endpoint()?;
+    assert!(matches!(base, Metadata::HubBase));
+    assert_eq!(
+        url,
+        format!(
+            "https://huggingface.co/api/models/{repo}?expand[]=sha&expand[]=safetensors&expand[]=private&expand[]=disabled&expand[]=gated&expand[]=pipeline_tag"
+        )
+    );
+    let (config, url) = Listing::HubConfig(repo, COMMIT).endpoint()?;
+    assert!(matches!(config, Metadata::HubConfig(sha) if sha == COMMIT));
+    assert_eq!(
+        url,
+        format!("https://huggingface.co/{repo}/raw/{COMMIT}/config.json")
+    );
     Ok(())
 }
 
@@ -325,7 +360,9 @@ fn fixture_for(request: Metadata, response: &[u8]) -> Result<String> {
             if line.is_empty() {
                 break;
             }
-            assert!(!line.starts_with("authorization:") && !line.starts_with("cookie:"));
+            for field in ["authorization:", "proxy-authorization:", "cookie:"] {
+                assert!(!line.starts_with(field));
+            }
         }
         // The reader may close immediately on a rejected status or length.
         let _ = socket.write_all(response);
@@ -464,20 +501,124 @@ fn refuse_redirects_encoded_partial_and_malformed_bodies() -> Result<()> {
 
 #[test]
 fn streaming_limit_includes_exactly_one_mib() -> Result<()> {
-    let limit = 1024 * 1024;
+    check_streaming_limit(Listing::HubTrending, 1024 * 1024, "")
+}
+
+#[test]
+fn base_and_config_each_accept_at_most_64_kib() -> Result<()> {
+    check_streaming_limit(Listing::HubBase("owner/model"), 64 * 1024, "")?;
+    check_streaming_limit(
+        Listing::HubConfig("owner/model", COMMIT),
+        64 * 1024,
+        &format!("X-Repo-Commit: {COMMIT}\r\n"),
+    )
+}
+
+fn check_streaming_limit(query: Listing<'_>, limit: usize, headers: &str) -> Result<()> {
+    let read = |response: &str| fixture_for(query.endpoint()?.0, response.as_bytes());
     let fixed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Length: {limit}\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\n{headers}Content-Length: {limit}\r\n\r\n{}",
         "z".repeat(limit)
     );
-    assert_eq!(fixture(fixed.as_bytes())?.len(), limit);
+    assert_eq!(read(&fixed)?.len(), limit);
+    let oversized = format!(
+        "HTTP/1.1 200 OK\r\n{headers}Content-Length: {}\r\n\r\n",
+        limit + 1
+    );
+    assert_eq!(
+        read(&oversized).unwrap_err().to_string(),
+        "The metadata exceeds the size limit."
+    );
     let chunked = |n| {
         format!(
-            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{n:x}\r\n{}\r\n0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\n{headers}Transfer-Encoding: chunked\r\n\r\n{n:x}\r\n{}\r\n0\r\n\r\n",
             "z".repeat(n)
         )
     };
-    assert_eq!(fixture(chunked(limit).as_bytes())?.len(), limit);
-    assert!(fixture(chunked(limit + 1).as_bytes()).is_err());
+    assert_eq!(read(&chunked(limit))?.len(), limit);
+    assert!(read(&chunked(limit + 1)).is_err());
+    let unframed = format!(
+        "HTTP/1.1 200 OK\r\n{headers}Connection: close\r\n\r\n{}",
+        "z".repeat(limit + 1)
+    );
+    assert!(read(&unframed).is_err());
+    Ok(())
+}
+
+#[test]
+fn config_requires_one_exact_commit_header() -> Result<()> {
+    let read = |headers: &str| {
+        let response = format!("HTTP/1.1 200 OK\r\n{headers}Content-Length: 2\r\n\r\n{{}}");
+        fixture_for(
+            Listing::HubConfig("owner/model", COMMIT).endpoint()?.0,
+            response.as_bytes(),
+        )
+    };
+    let valid = format!("X-Repo-Commit: {COMMIT}\r\n");
+    assert_eq!(read(&valid)?, "{}");
+    for headers in [
+        "",
+        "X-Repo-Commit: secret\r\n",
+        &format!("X-Repo-Commit: {}\r\n", "f".repeat(40)),
+        &format!("X-Repo-Commit: {}\r\n", COMMIT.to_ascii_uppercase()),
+        &format!("X-Repo-Commit: {COMMIT}, {COMMIT}\r\n"),
+        &format!("{valid}x-repo-commit: {COMMIT}\r\n"),
+        &format!("{valid}X-Repo-Commit: secret\r\n"),
+    ] {
+        let err = read(headers).unwrap_err();
+        assert!(!format!("{err:#}").contains("secret"));
+    }
+    Ok(())
+}
+
+#[test]
+fn base_and_config_reject_redirects_and_preserve_quota_delays() -> Result<()> {
+    for query in [
+        Listing::HubBase("owner/model"),
+        Listing::HubConfig("owner/model", COMMIT),
+    ] {
+        let redirect = fixture_for(
+            query.endpoint()?.0,
+            b"HTTP/1.1 307 Redirect\r\nLocation: /other\r\n\r\n",
+        )
+        .unwrap_err();
+        assert!(redirect.to_string().contains("redirected"));
+        let limited = fixture_for(
+            query.endpoint()?.0,
+            b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 37\r\n\r\n",
+        )
+        .unwrap_err();
+        assert_eq!(limited.downcast::<PublisherLimited>()?.retry_seconds, 37);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requests public Qwen base metadata and pinned config.json from Hugging Face"]
+fn live_hub_base_and_config() -> Result<()> {
+    let repo = "Qwen/Qwen2.5-1.5B-Instruct";
+    let commit = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306";
+    let cancel = AtomicBool::new(false);
+    let base = publisher_data(&cancel, Listing::HubBase(repo))?;
+    eprintln!("{repo} base metadata received {} bytes", base.len());
+    assert!(base.len() <= 64 * 1024 && base.contains(repo));
+    for key in [
+        "\"sha\"",
+        "\"safetensors\"",
+        "\"private\"",
+        "\"disabled\"",
+        "\"gated\"",
+        "\"pipeline_tag\"",
+    ] {
+        assert!(base.contains(key), "Missing {key}");
+    }
+    let config = publisher_data(&cancel, Listing::HubConfig(repo, commit))?;
+    eprintln!(
+        "{repo} config.json at {commit} received {} bytes",
+        config.len()
+    );
+    assert!(config.len() <= 64 * 1024 && config.contains("\"model_type\""));
+    assert!(config.contains("\"qwen2\"") && config.contains("\"num_hidden_layers\""));
     Ok(())
 }
 
