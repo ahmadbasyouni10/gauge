@@ -576,6 +576,34 @@ fn alias_proofs_are_for_files_only() -> Result<()> {
 }
 
 #[test]
+fn old_draft_addons_do_not_hide_complete_files_offline() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let (query, mut body) = example();
+    let original = serde_json::to_value(trial(&query, &db, body.clone())?)?;
+    let mut old: Value = serde_json::from_str(&db.read_index("publishers-v1")?.unwrap())?;
+    let files = old["records"][0]["data"]["value"]["files"]
+        .as_array_mut()
+        .unwrap();
+    let name = "dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf";
+    let path = format!("dspark/{name}");
+    files.push(json!({"quant":"BF16", "files":[{
+        "source":path,"name":name,"bytes":123,"sha256":"b".repeat(64)
+    }]}));
+    db.write_index("publishers-v1", &old.to_string(), || Ok(()))?;
+    assert_eq!(
+        serde_json::to_value(lookup(root.path(), &query, None)?)?,
+        original
+    );
+    body["siblings"].as_array_mut().unwrap().push(json!({
+        "rfilename":path,"size":123,"lfs":{"size":123,"sha256":"b".repeat(64)}
+    }));
+    assert_eq!(serde_json::to_value(trial(&query, &db, body)?)?, original);
+    assert!(!db.read_index("publishers-v1")?.unwrap().contains("dspark"));
+    Ok(())
+}
+
+#[test]
 fn release_belongs_to_the_listed_project_and_authorizes_no_assets() -> Result<()> {
     let root = tempfile::tempdir()?;
     let db = History::open(root.path())?;

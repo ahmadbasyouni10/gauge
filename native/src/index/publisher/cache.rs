@@ -34,7 +34,7 @@ impl Cache {
             return Ok(Self::default());
         };
         let mut cache = serde_json::from_str::<Self>(&text).unwrap_or_default();
-        cache.records.retain(Record::valid);
+        cache.records.retain_mut(Record::usable);
         Ok(cache)
     }
 
@@ -61,7 +61,7 @@ impl Cache {
             return Ok(db
                 .read_index(RECENT)?
                 .and_then(|text| serde_json::from_str::<Record>(&text).ok())
-                .filter(|r| r.valid() && r.matches(query, target)));
+                .take_if(|r| r.usable() && r.matches(query, target)));
         }
         Ok(self.take(query, target))
     }

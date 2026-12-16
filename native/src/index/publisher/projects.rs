@@ -118,7 +118,7 @@ pub(super) fn projects(body: &str, until: OffsetDateTime, recent: bool) -> Resul
             continue;
         }
         parsed += 1;
-        if !supported {
+        if !supported || super::hub::sidecar_repo(&item.repo) {
             continue;
         }
         if let Some(prior) = results

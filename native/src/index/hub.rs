@@ -139,14 +139,31 @@ fn text_task(s: &str) -> bool {
     )
 }
 
+fn draft(s: &str) -> bool {
+    ["DSPARK", "DRAFT", "EAGLE", "DFLASH"].iter().any(|prefix| {
+        s.strip_prefix(prefix)
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+pub(super) fn draft_parts(parts: &[Part]) -> bool {
+    parts.iter().any(|p| {
+        p.source
+            .to_ascii_uppercase()
+            .split(['-', '_', '.', '/'])
+            .any(draft)
+    })
+}
+
 fn sidecar(s: &str) -> bool {
     matches!(
         s,
         "PROJECTOR" | "PROJECTORS" | "ADAPTER" | "ADAPTERS" | "LORA" | "LORAS"
     ) || s.starts_with("MMPROJ")
+        || draft(s)
 }
 
-fn sidecar_repo(repo: &str) -> bool {
+pub(super) fn sidecar_repo(repo: &str) -> bool {
     repo.split_once('/').is_some_and(|(_, name)| {
         name.to_ascii_uppercase()
             .split(['-', '_', '.'])
@@ -163,12 +180,8 @@ fn auxiliary(path: &str) -> bool {
             )
             || matches!(
                 s,
-                "DRAFT" | "CLIP" | "CONTROLNET" | "VAE" | "AUX" | "AUDIO" | "VOCODER"
+                "CLIP" | "CONTROLNET" | "VAE" | "AUX" | "AUDIO" | "VOCODER"
             )
-            || ["EAGLE", "DFLASH"].iter().any(|prefix| {
-                s.strip_prefix(prefix)
-                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
-            })
     })
 }
 
@@ -441,6 +454,7 @@ fn confirmed<'a>(models: &'a [Variant], repo: &str, blobs: &[Blob]) -> Vec<&'a V
         .iter()
         .filter(|m| {
             m.repo == repo
+                && !draft_parts(&m.files)
                 && m.files.iter().all(
                     |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),
                 )

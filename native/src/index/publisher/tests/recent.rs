@@ -7,6 +7,48 @@ fn new_repo() -> Value {
 }
 
 #[test]
+fn draft_only_repositories_stay_out_of_new_and_saved_project_lists() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = History::open(root.path())?;
+    let mut draft = new_repo();
+    draft["id"] = json!("studio/Name-DSpark2-GGUF");
+    let body = json!([draft, new_repo()]);
+    let search = Query::Search {
+        text: "Name".into(),
+    };
+    assert_eq!(
+        serde_json::to_value(trial(&search, &db, body.clone())?)?["data"]["value"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    for (query, key) in [
+        (Query::Recent, "hub-recent-v1"),
+        (Query::Trending, "publishers-v1"),
+    ] {
+        let saved = serde_json::to_value(trial(&query, &db, body.clone())?)?;
+        assert_eq!(saved["data"]["value"].as_array().unwrap().len(), 1);
+        let mut old: Value = serde_json::from_str(&db.read_index(key)?.unwrap())?;
+        let record = if matches!(query, Query::Recent) {
+            &mut old
+        } else {
+            &mut old["records"][0]
+        };
+        let projects = record["data"]["value"].as_array_mut().unwrap();
+        let mut extra = projects[0].clone();
+        extra["repo"] = json!("studio/Name-Draft3-GGUF");
+        projects.push(extra);
+        db.write_index(key, &old.to_string(), || Ok(()))?;
+        assert_eq!(
+            serde_json::to_value(lookup(root.path(), &query, None)?)?,
+            saved
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn overlapping_feeds_keep_their_own_dates_commits_and_offline_copies() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = History::open(dir.path())?;

@@ -233,6 +233,10 @@ fn unknowns_sidecars_and_unsafe_paths_do_not_hide_good_files() {
         "aux/Name-Q4_0",
         "clip-Q4_0",
         "imatrix-Q4_0",
+        "dspark-DeepSeek-V4.1-Flash-1214-Q8_0",
+        "dspark/dspark-DeepSeek-V4.1-Flash-1214-BF16",
+        "DSpark2/Name-Q4_K_M",
+        "Name.draft3.Q4_0",
         "eagle3-Q4_0",
         "dflash-Name-Q4_0",
         "dflash2/Name-Q4_0",
@@ -268,6 +272,29 @@ fn unknowns_sidecars_and_unsafe_paths_do_not_hide_good_files() {
         assert_eq!(parsed.files.len(), 1, "{bad}");
         assert_eq!(parsed.files[0].quant, "Q5_K_M");
     }
+}
+
+#[test]
+fn draft_repositories_do_not_turn_plain_files_into_models() {
+    for label in ["DSpark", "DSpark2", "Draft3", "EAGLE3", "dflash2"] {
+        let repo = format!("studio/Name-{label}-GGUF");
+        let mut value = response(&["Name-BF16.gguf", "Name-Q8_0-00001-of-00002.gguf"]);
+        let mut cached = read(&value);
+        cached.repo = repo.clone();
+        assert!(cached.validate().is_err());
+        value["id"] = json!(repo);
+        value["modelId"] = json!(repo);
+        let listing = parse(&repo, &value.to_string()).unwrap();
+        assert!(listing.files.is_empty(), "{repo}");
+        assert_eq!(listing.unmatched_splits, None);
+    }
+    assert!(!sidecar_repo("dspark/Name-GGUF"));
+    assert_eq!(
+        read(&response(&["Drafting-Q4_0.gguf", "EagleEye-BF16.gguf"]))
+            .files
+            .len(),
+        2
+    );
 }
 
 #[test]

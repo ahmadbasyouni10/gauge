@@ -216,6 +216,27 @@ struct Record {
 }
 
 impl Record {
+    // Older parsers could keep a draft model alongside the actual weights.
+    // Keep the other rows and the check time when reopening such a listing.
+    fn usable(&mut self) -> bool {
+        match &mut self.data {
+            Data::Projects(items) => items.retain(|p| !hub::sidecar_repo(&p.repo)),
+            Data::Files(list) => {
+                if hub::sidecar_repo(&list.repo) {
+                    list.files.clear();
+                    list.unmatched_splits = None;
+                    list.unmatched_quants.clear();
+                    self.confirmed.clear();
+                    self.aliased = false;
+                } else {
+                    list.files.retain(|f| !hub::draft_parts(&f.files));
+                }
+            }
+            Data::Release(_) => {}
+        }
+        self.valid()
+    }
+
     fn valid(&self) -> bool {
         let Ok(when) = OffsetDateTime::from_unix_timestamp(self.checked_at / 1000) else {
             return false;
@@ -328,11 +349,11 @@ impl Report {
                 // Only show the reviewed pairing. Never let an alias teach
                 // Gauge a new filename convention or an alternative layout.
                 for proof in std::mem::take(&mut record.confirmed) {
-                    if let Some(m) = catalog
-                        .models
-                        .iter()
-                        .find(|m| m.repo == v.repo && hub::confirmation(m) == proof)
-                    {
+                    if let Some(m) = catalog.models.iter().find(|m| {
+                        m.repo == v.repo
+                            && !hub::draft_parts(&m.files)
+                            && hub::confirmation(m) == proof
+                    }) {
                         v.files.push(hub::HubFile {
                             quant: m.quant.clone(),
                             files: m.files.clone(),
