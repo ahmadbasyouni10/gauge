@@ -315,3 +315,37 @@ test('replacing a rejected copy keeps the chosen processor or layer count for th
     await capture('replacement-layers-'+layers+'-fixture')
   }
 })
+
+test('a replacement waits for the open history sheet and yields to a different saved test',async t=>{
+  for (const review of [false,true]) {
+    const data = fixture()
+    const other = data.history[1]
+    data.reviewable = {[other.id]:'q4-35'}
+    const {page,action,capture,close} = await open(browser,{data,index:indexFixture()})
+    t.after(close)
+    await action('test').press('Enter')
+    await action('cancel').waitFor()
+    await page.evaluate(()=>{window.stage={stage:'failed',interruption:'modelCopy'}})
+    const picker = await chooseFolder(page,action('replace-copy'),page.locator('main .folder-status'))
+    await action('history').press('Enter')
+    const row = page.getByRole('dialog').locator('[data-id="'+other.id+'"]')
+    await row.focus()
+    await picker.release({added:1})
+    assert(await row.evaluate(el=>el===document.activeElement))
+    assert.equal(await page.locator('main .folder-status').innerText(),'Folder saved.')
+    assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').length),1)
+    if (review) {
+      await row.press('Enter')
+      await action('review').press('Enter')
+    } else {
+      await capture('replacement-reading-history-fixture')
+      await page.keyboard.press('Escape')
+    }
+    await page.locator('.decision').waitFor()
+    const calls = await page.evaluate(()=>window.commands)
+    assert.deepEqual(calls.filter(c=>c.name==='home').map(c=>c.args.choices.selected),
+      [null,review ? 'q4-35' : data.setup.model.id])
+    assert.equal(calls.filter(c=>c.name==='start').length,1)
+    if (!review) assert(await action('history').evaluate(el=>el===document.activeElement))
+  }
+})

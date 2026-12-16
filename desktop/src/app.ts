@@ -980,15 +980,22 @@ async function replaceCopy(button: HTMLButtonElement) {
       status.textContent = `No complete copy of ${model.title} · ${model.quant} found. Choose a folder with all the files.`
       return
     }
+    // The native scan can finish while someone is reading another test.
+    // Leave that sheet in place and let a new selection supersede this repair.
+    if (sheet.open) status.textContent = 'Folder saved.'
+    while (sheet.open && turn===epoch && root.contains(button)) {
+      await new Promise<void>(resolve=>sheet.addEventListener('close',()=>resolve(),{once:true}))
+    }
+    if (turn!==epoch || !root.contains(button)) return
     const repeat = selectedFile?.repeat
     if (choices.selected !== model.id && !choices.repairEngine && !repeat) choices.layers = null
     choices.selected = model.id
-    await refresh(undefined, {...expected,repeat})
+    await refresh(focusAfterOffer('') || undefined, {...expected,repeat})
   } catch (e) {
     status.textContent = String(e)
   } finally {
     button.disabled = false
-    if (turn===epoch && root.contains(button)) button.focus()
+    if (turn===epoch && root.contains(button) && document.activeElement===document.body) button.focus()
   }
 }
 
