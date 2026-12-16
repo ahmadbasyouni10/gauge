@@ -28,12 +28,20 @@ function Read-GaugePermission([string]$Mode) {
     return $request
 }
 
-function Assert-GaugeSmokeFolder([string]$Folder) {
+function Assert-GaugeSmokeFolder([string]$Folder, [switch]$CheckParent) {
     # Node's mkdtempSync appends six characters. The profile stays empty
     # through the privilege change, including hidden files.
     $pattern = '\AGauge ' + [char]0x03a9 + ' [A-Za-z0-9]{6}\z'
-    if ([IO.Path]::GetFileName($Folder) -cnotmatch $pattern -or
-        [IO.Path]::GetFullPath($Folder) -ne $Folder) { throw 'Expected the issued smoke profile.' }
+    if ([IO.Path]::GetFileName($Folder) -cnotmatch $pattern) { throw 'Expected the issued smoke directory name.' }
+    if ([IO.Path]::GetFullPath($Folder) -ne $Folder) { throw 'Expected the full smoke directory path.' }
+    if ($CheckParent) {
+        $roots = foreach ($base in $env:TEMP, $env:TMP) {
+            if ($base) { [IO.Path]::GetFullPath($base).TrimEnd('\') }
+        }
+        if ([IO.Path]::GetDirectoryName($Folder) -notin $roots) {
+            throw 'The smoke driver must use its own temporary directory.'
+        }
+    }
     $item = Get-Item -LiteralPath $Folder -Force
     if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
         [IO.Directory]::GetFileSystemEntries($Folder).Length) { throw 'Expected an empty smoke profile.' }
