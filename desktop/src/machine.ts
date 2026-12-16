@@ -1,7 +1,7 @@
 import { api } from './bridge.js'
 import { estimateTable, showSplit } from './buffers.js'
 import { fileKey, matchesFile } from './matching.js'
-import { device, esc, fileSize, placementNote, rate, time } from './format.js'
+import { device, esc, fileSize, memorySize, placementNote, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
 import { memoryObservation } from './prediction.js'
@@ -85,9 +85,19 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
   // Every placement needs system memory. A positive remainder alone doesn't
   // mean the planner found any usable file on this computer.
   let recheck = ''
-  if (!fit && system) {
+  if (!fit && system && ram.total) {
     const bytes = h.setup.model.files.reduce((sum,file)=>sum+file.bytes,0)
-    if (system.room <= 0 || h.fits === 0 || !files.some(file=>file.bytes < bytes)) {
+    const smaller = files.some(file=>file.bytes < bytes)
+    const total = ram.total
+    const overRam = points.every(p=>p.ramNeeded+p.reserveRam>total)
+    const exceedsCapacity = overRam || points.every(p=>p.ramNeeded+p.reserveRam>total ||
+      (gpu?.total && p.gpuNeeded+p.reserveGpu>gpu.total))
+    if (exceedsCapacity && !simulated) {
+      const limit = overRam ? `${memorySize(total)} of ${host.toLowerCase()}` : 'the installed memory at every split'
+      const next = !smaller ? 'Check other models in Explore.' :
+        system.room<=0 ? 'Free memory and try a smaller file.' : 'Try a smaller file.'
+      recheck = `With the reserve, the estimate exceeds ${limit}. ${next}`
+    } else if (system.room <= 0 || h.fits === 0 || !smaller) {
       recheck = simulated ? 'No placement fits this simulation.' : 'Close other apps, then switch to Live and back.'
     }
   }

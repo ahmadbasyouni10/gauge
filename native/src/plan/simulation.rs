@@ -180,6 +180,19 @@ mod tests {
                 .all(|p| p.blocked.as_deref() == Some("memory"))
         );
         assert!(large.projection.points.iter().all(|p| p.blocked.is_none()));
+        let wider = simulate(
+            "apple-8",
+            &Choices {
+                selected: Some("q35-9-q8_0".into()),
+                ..opts.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(wider.setup.model.id, "q35-9-q8_0");
+        assert!(wider.setup.model.bytes() > wider.machine.ram_total);
+        for p in &wider.projection.points {
+            assert!(p.ram_needed + p.reserve_ram > wider.machine.ram_total);
+        }
         let amd = simulate("amd", &opts).unwrap();
         let reserved = simulate(
             "amd",

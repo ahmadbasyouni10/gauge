@@ -829,13 +829,59 @@ test('at the exact reserve a single short pool needs a new reading of the same f
   assert(commands.every(c=>c.name==='home' && c.args.choices.selected===data.setup.model.id))
 })
 
-test('a shared pool at the reserve keeps its sole shortfall and recovery visible without a slider',async t=>{
+function sharedAtReserve() {
   const data = capture(), GiB = 2**30
   const point = {...data.projection.points[0],blocked:'memory',measurement:null,reserveRam:GiB}
   Object.assign(data.machine,{unified:true,platform:'macos',arch:'aarch64',cpu:'Apple M3',
     gpus:[],ramTotal:8*GiB,ramAvailable:GiB})
   Object.assign(data.projection,{gpu:null,backend:null,auto:0,points:[point]})
   Object.assign(data.setup,point,{layers:0,backend:'cpu',gpu:null,last:null})
+  return data
+}
+
+test('an eight GiB shared pool distinguishes a temporary shortage from an impossible file',async t=>{
+  const data = sharedAtReserve(), GiB = 2**30
+  const {page,close,capture:shot} = await open(browser,{data,manualClock:true})
+  t.after(close)
+  await page.setViewportSize({width:320,height:640})
+  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const note = page.locator('#speed-note')
+  assert.equal(await note.innerText(),refreshMemory)
+  const quote = structuredClone(data)
+  const model = structuredClone(catalog.models.find(m=>m.id==='q35-9-q8_0'))
+  const sum = m=>m.files.reduce((bytes,f)=>bytes+f.bytes,0)
+  const ramNeeded = data.setup.ramNeeded + sum(model) - sum(data.setup.model)
+  Object.assign(quote.setup,{model,ramNeeded})
+  assert(ramNeeded>quote.machine.ramTotal)
+  const picker = page.getByLabel('Preview a model')
+  const change = async (next,needed)=>{
+    const reply = await holdNextReply(page,'home')
+    await picker.selectOption(next.setup.model.id)
+    await reply.wait()
+    next.setup.ramNeeded = next.projection.points[0].ramNeeded = needed
+    await reply.release(next)
+    await page.locator('#monitor-status[data-checking]').waitFor({state:'detached'})
+    assert.equal(await picker.inputValue(),next.setup.model.id)
+    assert(await page.locator('#apply').isDisabled())
+  }
+  await change(quote,ramNeeded)
+  const impossible = 'With the reserve, the estimate exceeds 8.0 GiB of shared memory. Free memory and try a smaller file.'
+  const plain = el=>el.textContent.replaceAll('\u00a0',' ')
+  assert.equal(await note.evaluate(plain),impossible)
+  assert.equal(await page.locator('#split-alert').evaluate(plain),'Shared memory over budget. '+impossible)
+  await shot('reserve-total-shared-320-fixture')
+  await page.setViewportSize({width:1220,height:820})
+  await shot('reserve-total-shared-fixture')
+  await change(data,7*GiB)
+  assert.equal(await note.innerText(),refreshMemory)
+  await change(quote,ramNeeded)
+  await change(data,7*GiB+1)
+  assert.equal(await note.evaluate(plain),impossible)
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
+})
+
+test('a shared pool at the reserve keeps its sole shortfall and recovery visible without a slider',async t=>{
+  const data = sharedAtReserve()
   const {page,close,capture:shot} = await open(browser,{data,simulated:data,manualClock:true})
   t.after(close)
   await page.setViewportSize({width:320,height:640})
