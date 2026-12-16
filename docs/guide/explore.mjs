@@ -42,7 +42,7 @@ export function comparisonPath(excerpt) {
     },
     {
       id:'files', title:'Ask GitHub for one revision',
-      what:'Under Sources & updates, Check for updates reads GitHub. A commit identifier pins the three core files and the optional Rigs file during the check.',
+      what:'In Sources & updates, choose Check GitHub to fetch the reviewed list. A commit identifier pins the three core files and the optional Rigs file during the check.',
       snippet:excerpt(refresh,'let rev = head.object.sha;','.context("Unrecognized tools index.")?'),
       note:'The index can describe support. It cannot replace the executable, start the worker or approve a download.',
       why:'If a maintainer edits the catalog during the request, following a moving branch could mix a new model with old documentation.',

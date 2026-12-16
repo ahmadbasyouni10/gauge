@@ -47,4 +47,4 @@ node --test test/rigs-data.test.mjs test/windows-checks.test.mjs
 cargo test --locked --manifest-path native/Cargo.toml -p gauge-local --lib rigs::
 ```
 
-If a refresh fails, Gauge keeps the last valid collection. A corrupt cache falls back to the bundled copy. Retired file identities disappear from view. Try **Explore → Sources & updates → Check for updates**.
+If a refresh fails, Gauge keeps the last valid collection. A corrupt cache falls back to the bundled copy. Retired file identities disappear from view. Try **Explore → Sources & updates → Check GitHub**.

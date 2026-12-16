@@ -481,7 +481,7 @@ export function manual(excerpt) {
         {text: 'A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.', snippet: excerpt(plan, 'pub(crate) fn unresolved_failure(', 12)},
         {text: 'The synthetic retest uses a first output at 150 ms. The failed test misses just its last check.', snippet: excerpt('native/src/plan/tests.rs', 'trial.first_ms = Some(150)', 'trial.checks.last_mut()')},
         {text: 'The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.', snippet: excerpt('native/src/plan/tests.rs', 'let levels = [Level::Quick', 'let picked = winner(rows)')},
-        {text: 'For a shorter chat test, “More to check” leads to the earlier miss. A successful test for one job cannot settle an earlier chat failure. The result names both. A tie in time keeps the failure. Check the clock before repeating the test.', snippet: excerpt(results, 'const earlier = previousFailure', 'const retest =')},
+        {text: 'If a Quick pass leaves a Deep failure unresolved, “Deep needs a retest” leads to the earlier miss. A successful test for one job cannot settle an earlier chat failure. The result names both. A tie in time keeps the failure. Check the clock before repeating the test.', snippet: excerpt(results, 'const earlier = previousFailure', 'const retest =')},
         {text: 'This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.', snippet: excerpt(results, '? (clockConflict', 'See the earlier failure')}
       ]}
     },

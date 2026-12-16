@@ -35,7 +35,7 @@ async function checkSources(panel, exact = false) {
 
 async function checkRetests(page, check) {
   const result = page.locator('#result')
-  assert.match(await result.innerText(), /More to check/)
+  assert.match(await result.innerText(), /Deep needs a retest/)
   for (const failed of [0,1,2]) {
     await page.locator('#failed').selectOption({index:failed})
     for (const passed of [0,1,2]) {
@@ -45,7 +45,8 @@ async function checkRetests(page, check) {
         const value = await result.innerText()
         const resolved = when === 0 && passed >= failed
         assert(value.includes(resolved ? 'Failure cleared' : 'Failed a check'))
-        assert.equal(value.includes('More to check'),!resolved)
+        const expected = when === 0 ? ['Quick','Standard','Deep'][failed]+' needs a retest' : 'Check the test dates'
+        assert.equal(value.includes(expected),!resolved)
         assert.equal(value.includes('Check the computer clock'),when !== 0)
         if (when === 0 && passed < failed) assert.match(value,/never asked/)
         if (when === 2) assert.match(value,/clock went backward.*earlier timestamp/s)
@@ -395,7 +396,7 @@ async function inspect(width, height, thorough) {
             assert.match(await panel.innerText(),/MIN_RATE.*FAST_RATE.*FIRST_MS.*FirstUnknown/s)
           }
           if (flow==='test' && index===21) {
-            assert.match(await panel.innerText(),/at > failed.at && retested >= required.*More to check/s)
+            assert.match(await panel.innerText(),/at > failed.at && retested >= required.*needs a retest/s)
             assert.match(await panel.innerText(),/previousFailure\.at >= r\.at.*computer clock/s)
           }
           if (flow==='edit' && index===2) {

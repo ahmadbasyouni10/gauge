@@ -47,7 +47,7 @@ export function openChatPath(excerpt) {
       note: 'If the model stops halfway through a code block, the unfinished example still appears as code.',
       why: 'An example image tag should stay visible as code. Treating it as part of the page could make the browser request an image.',
       deeper: {label: 'How partial answers reach the screen', sections: [
-        {text: 'The same renderer draws each update. The window announces the finished reply once. A delivery notice has Gauge’s name on it.', snippet: excerpt(app, 'Announce the completed answer once', "else partial.textContent = 'Reading…'", -1)},
+        {text: 'The same renderer draws each update. The window announces the finished reply once. A delivery notice has Gauge’s name on it. An empty stream can mean the model is still loading or thinking. The waiting message makes no claim about which.', snippet: excerpt(app, 'Announce the completed answer once', "else partial.textContent = `Waiting for", -1)},
         {text: 'For inline formatting, the renderer chooses emphasis or code. It inserts the surrounding words as plain text.', snippet: excerpt(message, 'function inline(parent:', 'parent.appendChild(document.createTextNode(text.slice(end)))')}
       ]}
     },
