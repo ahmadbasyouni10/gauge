@@ -98,6 +98,7 @@ test('first visit stays offline, keeps speed history and distinguishes missing e
   await button('view','hot').click()
   assert.equal(await models.count(),0)
   await capture('explore-missing-snapshots-fixture')
+  await page.clock.setFixedTime(new Date(read('families').asOf))
   await button('view','new').click()
   const recent = new Set(read('families').families.filter(f=>{
     const diff = Date.parse(read('families').asOf)-Date.parse(f.released)
@@ -774,6 +775,7 @@ test('no confirmed releases or gains leaves both lists empty with access to all 
   index.trends = {captures:2,since:'2026-11-30',through:'2026-12-07',
     likes:{[source]:{from:10,to:10}},stars:{}}
   const {page,button,capture,calls} = await visit(t,index)
+  await page.clock.setFixedTime(new Date(index.families.asOf))
   for (const [view,reason] of [['new','No recent releases'],['hot','No recorded gains']]) {
     await button('view',view).click()
     assert.equal(await page.locator('.catalog-row').count(),0)

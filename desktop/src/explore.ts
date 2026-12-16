@@ -108,7 +108,7 @@ export class Explorer {
       if (!isChat(choices.level)) this.filters.job = choices.level
       else if (!data.coding || this.filters.job !== 'code') this.filters.job = 'chat'
       if (first && !this.allFiles && this.filters.section === 'models' &&
-          (!isChat(choices.level) || data.rows.some(r=>eligible(data,r,'chat',false)))) this.filters.view = 'personal'
+          data.rows.some(r=>eligible(data,r,this.filters.job,false))) this.filters.view = 'personal'
       if (request) {
         this.message = request.cancelled ? 'The index was saved before the stop reached it.' :
           data.cache.activityCurrent ? 'Index and activity checked. See the dates below.' :
@@ -202,12 +202,13 @@ export class Explorer {
     const f = this.filters
     switch (index) {
       case 'find': this.publisher.find(data); return
+      case 'find-terms': this.publisher.find(data,f.search); return
       case 'sizes': {
         const row = data.rows.find(r=>r.setup.model.id===id)
         if (row) this.publisher.files(data,row.setup.model.repo,()=>{
           fileSheet(data,row)
           this.sheet.querySelector<HTMLElement>('[data-index="sizes"]')?.focus()
-        })
+        },row.setup.model.revision)
         return
       }
       case 'release': {

@@ -1,6 +1,6 @@
 //! A Hub observation describes published files. It carries no download or runtime authority.
 use crate::{
-    catalog::{Part, digest, segment},
+    catalog::{Part, Variant, digest, segment},
     model,
 };
 use anyhow::{Context, Result, ensure};
@@ -240,6 +240,13 @@ fn group_key(source: &str) -> Option<(String, &str)> {
 }
 
 impl Blob {
+    fn matches(&self, part: &Part) -> bool {
+        self.size == Some(part.bytes)
+            && self.lfs.as_ref().is_some_and(|lfs| {
+                lfs.size == self.size && lfs.sha256.as_ref() == Some(&part.sha256)
+            })
+    }
+
     fn part(self) -> Option<Part> {
         let lfs = self.lfs?;
         let bytes = self.size?;
@@ -349,9 +356,39 @@ impl HubFiles {
     }
 }
 
-/// Read a public /api/models/{owner}/{name}?blobs=true response. An empty list
-/// records a valid snapshot with no unambiguous, complete GGUF file sets.
-pub fn parse(repo: &str, body: &str) -> Result<HubFiles> {
+// A publisher can reuse one blob under two precision labels, or give a
+// required second shard an unrelated name. These cannot form *new* choices.
+// Match the original reviewed paths, byte counts and hashes independently.
+fn confirmed(models: &[Variant], repo: &str, blobs: &[Blob]) -> Vec<String> {
+    let mut names = HashMap::new();
+    for blob in blobs {
+        names
+            .entry(blob.rfilename.as_str())
+            .and_modify(|v| *v = None)
+            .or_insert(Some(blob));
+    }
+    models
+        .iter()
+        .filter(|m| {
+            m.repo == repo
+                && m.files.iter().all(
+                    |p| matches!(names.get(p.source.as_str()),Some(Some(blob)) if blob.matches(p)),
+                )
+        })
+        .map(Variant::identity)
+        .collect()
+}
+
+#[cfg(test)]
+fn parse(repo: &str, body: &str) -> Result<HubFiles> {
+    Ok(observe(repo, body, &[])?.0)
+}
+
+pub(super) fn observe(
+    repo: &str,
+    body: &str,
+    models: &[Variant],
+) -> Result<(HubFiles, Vec<String>)> {
     ensure!(
         body.len() <= 2 * 1024 * 1024,
         "Model metadata exceeded the size limit."
@@ -391,7 +428,9 @@ pub fn parse(repo: &str, body: &str) -> Result<HubFiles> {
         matches!(tag.as_str(), "adapter" | "lora" | "peft")
             || tag.starts_with("base_model:adapter:")
     });
+    let mut matched = vec![];
     if !adapter && !sidecar_repo(repo) {
+        matched = confirmed(models, repo, &data.siblings);
         for blob in data.siblings {
             if let Some((quant, stem)) = group_key(&blob.rfilename) {
                 groups
@@ -420,11 +459,19 @@ pub fn parse(repo: &str, body: &str) -> Result<HubFiles> {
         }
     }
     let duplicates = ambiguous(&files);
-    let files = files
+    let files: Vec<_> = files
         .into_iter()
         .enumerate()
         .filter_map(|(index, group)| (!duplicates.contains(&index)).then_some(group))
         .collect();
+    matched.retain(|identity| {
+        !files.iter().any(|f| {
+            f.files
+                .iter()
+                .map(|p| p.sha256.as_str())
+                .eq(identity.split('.'))
+        })
+    });
 
     let result = HubFiles {
         repo: data.id,
@@ -436,7 +483,7 @@ pub fn parse(repo: &str, body: &str) -> Result<HubFiles> {
         files,
     };
     result.validate()?;
-    Ok(result)
+    Ok((result, matched))
 }
 
 #[cfg(test)]

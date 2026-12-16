@@ -76,6 +76,9 @@ gauge discover --release opencode --online")]
         /// Check model files at one public Hugging Face repository.
         #[arg(long, value_name = "PUBLISHER/REPO", conflicts_with = "release")]
         files: Option<String>,
+        /// Look up a specific commit from the reviewed file index.
+        #[arg(long, value_name = "SHA", requires = "files")]
+        revision: Option<String>,
         /// Look up the latest GitHub release for a reviewed tool ID.
         #[arg(long, value_name = "TOOL")]
         release: Option<String>,
@@ -361,6 +364,7 @@ fn execute(command: Command) -> Result<Value> {
         Command::Discover {
             search,
             files,
+            revision,
             release,
             online,
         } => {
@@ -368,7 +372,10 @@ fn execute(command: Command) -> Result<Value> {
             let query = if let Some(text) = search {
                 Query::Search { text }
             } else if let Some(repo) = files {
-                Query::Files { repo }
+                match revision {
+                    Some(revision) => Query::Revision { repo, revision },
+                    None => Query::Files { repo },
+                }
             } else if let Some(tool) = release {
                 Query::Release { tool, repo: None }
             } else {

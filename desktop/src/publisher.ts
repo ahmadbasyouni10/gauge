@@ -37,7 +37,7 @@ export class Publisher {
       if (!current || this.request) return
       const query = queryFor(this.input)
       if (!query) return this.note('Use a public model name up to 80 characters or publisher/repository. Leave it blank for trending.')
-      if (query.kind==='files') return this.files(current.data,query.repo,this.returnTo(current),true)
+      if (query.kind==='files') return this.files(current.data,query.repo,this.returnTo(current))
       const next = current.query.kind===query.kind && (query.kind!=='search' ||
         current.query.kind==='search' && current.query.text===query.text) ? current : {data:current.data,query}
       this.page = next
@@ -65,17 +65,23 @@ export class Publisher {
     if (req) void this.cancel(req)
   }
 
-  find(data: Index) {
-    this.input = ''
+  find(data: Index, initial = '') {
+    this.input = queryFor(initial) ? initial.trim() : ''
     const page: Page = {query:{kind:'trending'},data}
     this.open(page)
+    if (initial) {
+      this.dialog.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+      if (!this.input) this.note('Enter a short public name or publisher/repository. The text you typed stays in Gauge.')
+      return
+    }
     void this.read(page,false)
   }
 
-  files(data: Index, repo: string, back: ()=>void, online = false) {
-    const page: Page = {data,query:{kind:'files',repo},back}
+  files(data: Index, repo: string, back: ()=>void, revision?:string) {
+    const query:Lookup = revision ? {kind:'revision',repo,revision} : {kind:'files',repo}
+    const page: Page = {data,query,back}
     this.open(page)
-    void this.read(page,online)
+    void this.read(page,!revision)
   }
 
   release(data: Index, tool: string, back: ()=>void) {
@@ -97,13 +103,14 @@ export class Publisher {
   private open(page: Page) {
     this.leave()
     this.page = page
-    const {query,data} = page
+    const {query} = page
     const back = page.back ? `<button class="link study-back" data-publish="back">${icon('next')} Back</button>` : ''
     let head: string
-    if (query.kind==='release' || query.kind==='files') {
+    if (query.kind==='release' || query.kind==='files' || query.kind==='revision') {
       const github = query.kind==='release'
       const repo = query.repo
       head = `<p class="publisher-title">${esc(repo)}</p>
+        ${query.kind==='revision'?`<p>Reviewed version · ${esc(query.revision.slice(0,8))}</p>`:''}
         <p class="before-check">Check ${github?'GitHub for the latest published release':'Hugging Face for other file sizes'}. Up to 1 MiB. No ${github?'installation':'model download'}.</p>
         <div class="publisher-check"><span class="publisher-date"></span>
           <button class="primary" data-publish="refresh">${github?'Check GitHub':'Check files'}</button></div>`
@@ -114,8 +121,9 @@ export class Publisher {
       ${back}<div class="publisher-head">${head}</div>
       <div class="publisher-status"><p role="status"></p><button class="link" data-publish="cancel" hidden>Cancel</button></div>
       <div class="sr" role="status" data-outcome></div>
-      <div class="publisher-results">${page.report?results(page.report,data,query):''}</div>
+      <div class="publisher-results"></div>
     </section>`)
+    if (page.report) this.show(page,page.report)
   }
 
   private active(page:Page) {
@@ -242,7 +250,14 @@ export class Publisher {
     const index = Number(row)
     if (publish==='project' && d?.kind==='projects') {
       const hit = d.value[index]
-      if (hit) this.files(page.data,hit.repo,this.returnTo(page,index),true)
+      if (hit) this.files(page.data,hit.repo,this.returnTo(page,index))
+    }
+    if (publish==='pinned' && d?.kind==='files') {
+      const model=page.data.rows.find(r=>r.setup.model.id===button.dataset.id)?.setup.model
+      if (model?.repo===d.value.repo) this.files(page.data,model.repo,()=>{
+        this.open(page)
+        this.dialog.querySelector<HTMLElement>('[data-publish="pinned"]')?.focus()
+      },model.revision)
     }
     if (publish==='choose' && d?.kind==='files') {
       const choice = page.report?.choices?.[index]

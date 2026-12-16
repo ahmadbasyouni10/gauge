@@ -97,6 +97,130 @@ fn an_explicit_choice_can_only_extend_the_exact_reviewed_release() -> Result<()>
 }
 
 #[test]
+fn exact_reviewed_paths_resolve_aliases_and_shared_tables_without_guessing() -> Result<()> {
+    let catalog = Catalog::bundled()?;
+    for key in ["q25-05", "q4-35"] {
+        let m = catalog.get(key)?;
+        let query = Query::Revision {
+            repo: m.repo.clone(),
+            revision: m.revision.clone(),
+        };
+        let dir = tempfile::tempdir()?;
+        let db = History::open(dir.path())?;
+        let mut doc = hit();
+        doc["id"] = json!(m.repo);
+        doc["sha"] = json!(m.revision);
+        let mut parts = m
+            .files
+            .iter()
+            .map(|p| {
+                json!({
+                    "rfilename":p.source,"size":p.bytes,"lfs":{"size":p.bytes,"sha256":p.sha256}
+                })
+            })
+            .collect::<Vec<_>>();
+        if parts.len() == 1 {
+            let mut alias = parts[0].clone();
+            alias["rfilename"] = json!(m.files[0].source.replace("Q4_K_M", "Q4_K_L"));
+            parts.push(alias);
+        }
+        parts.reverse();
+        doc["siblings"] = json!(&parts);
+        let report = serde_json::to_value(trial(&query, &db, doc.clone())?)?;
+        assert_eq!(report["choices"], json!([{"kind":"indexed","id":key}]));
+        assert_eq!(report["data"]["value"]["files"][0]["files"], json!(m.files));
+        assert_eq!(
+            serde_json::to_value(lookup(dir.path(), &query, None)?)?,
+            report
+        );
+        for conflict in ["extra", "different", "removed"] {
+            let mut bad = doc.clone();
+            match conflict {
+                "extra" => bad["siblings"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(parts[1].clone()),
+                "different" => bad["siblings"][1]["lfs"]["sha256"] = json!("b".repeat(64)),
+                _ => {
+                    bad["siblings"].as_array_mut().unwrap().pop();
+                }
+            }
+            assert!(trial(&query, &db, bad.clone()).is_err());
+            let separate = tempfile::tempdir()?;
+            let value =
+                serde_json::to_value(trial(&query, &History::open(separate.path())?, bad)?)?;
+            if let Some(rows) = value["choices"].as_array() {
+                assert!(rows.iter().all(|row| row["kind"] == "listed"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_new_head_cannot_replace_the_reviewed_revision_and_a_pin_cannot_mask_updates() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = History::open(dir.path())?;
+    let (head, body) = example();
+    let revision = body["sha"].as_str().unwrap().to_owned();
+    let repo = body["id"].as_str().unwrap().to_owned();
+    let fixed = Query::Revision {
+        repo: repo.clone(),
+        revision: revision.clone(),
+    };
+    let id = "hub-aaaaaaaaaaaaaaaaaaaaaaaa";
+    trial(&head, &db, body.clone())?;
+    assert!(lookup(dir.path(), &fixed, None)?.is_none());
+    let pinned = check(
+        &db,
+        &fixed,
+        &AtomicBool::default(),
+        || date("2026-12-16T01:05:00Z").unwrap(),
+        |listing| {
+            let Listing::HubRevision(owner, commit) = listing else {
+                panic!("expected revision")
+            };
+            assert_eq!((owner, commit), (repo.as_str(), revision.as_str()));
+            Ok(body.to_string())
+        },
+    )?;
+    assert_eq!(db.selection(Some(id))?.1, Some(pinned.record.checked_at));
+    let mut after = body;
+    after["sha"] = json!("1".repeat(40));
+    after["lastModified"] = json!("2026-12-15T20:20:20Z");
+    assert!(trial(&fixed, &db, after.clone()).is_err());
+    let listing = trial(&head, &db, after)?;
+    assert_eq!(
+        serde_json::to_value(&listing)?["choices"][1]["kind"],
+        "listed"
+    );
+    assert_eq!(
+        serde_json::to_value(lookup(dir.path(), &head, None)?)?,
+        serde_json::to_value(listing)?
+    );
+    assert_eq!(
+        serde_json::to_value(lookup(dir.path(), &fixed, None)?)?,
+        serde_json::to_value(pinned)?
+    );
+    assert_eq!(db.selected_catalog(Some(id))?.get(id)?.revision, revision);
+    let unreviewed = Query::Revision {
+        repo,
+        revision: "1".repeat(40),
+    };
+    assert!(
+        check(
+            &db,
+            &unreviewed,
+            &AtomicBool::default(),
+            OffsetDateTime::now_utc,
+            |_| panic!("unknown pair")
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn only_verified_files_survive_a_new_revision_and_cache_eviction() -> Result<()> {
     use crate::{
         plan::{self, Choices},

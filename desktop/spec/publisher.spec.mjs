@@ -47,8 +47,12 @@ async function visit(t, options={}) {
       if(name==='open_source')return
       const {query,refreshId}=args
       const kind=query.kind
-      const result=structuredClone(kind==='files'?Object.values(sample).find(r=>r.data.kind==='files'&&r.data.value.repo===query.repo)
+      const result=structuredClone(kind==='files'||kind==='revision'?Object.values(sample).find(r=>r.data.kind==='files'&&r.data.value.repo===query.repo)
         :kind==='release'?sample.release:sample.projects)
+      if(options.headChanged && kind==='files'){
+        result.data.value.revision='c'.repeat(40)
+        result.choices=result.choices.map(c=>c.kind==='additional'?{kind:'listed'}:c)
+      }
       if(!refreshId){
         if (options.old && result) result.checkedAt=sample.files.checkedAt
         if(options.slowRead) return new Promise(r=>window.finishRead=()=>r(result))
@@ -261,6 +265,7 @@ test('a model page can look up other sizes offline and a changed file blocks the
   const opener = dialog.locator('[data-index=sizes]')
   await opener.click()
   await dialog.locator('.publisher-files').waitFor()
+  await dialog.getByText(/Reviewed version/).waitFor()
   assert.deepEqual(await online(),[])
   await dialog.locator('[data-publish=back]').click()
   assert(await opener.evaluate(el=>el===document.activeElement))
@@ -271,6 +276,27 @@ test('a model page can look up other sizes offline and a changed file blocks the
   await capture('publisher-changed')
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
   assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.selected),id)
+})
+
+test('a moving upstream revision never silently switches back to the reviewed one', async t=>{
+  const {page,dialog,find,input,capture,online}=await visit(t,{headChanged:true})
+  await find.click()
+  await input.fill(tiny)
+  await input.press('Enter')
+  const reviewed=dialog.locator('[data-publish=pinned]')
+  await reviewed.waitFor()
+  await capture('publisher-newer')
+  await reviewed.click()
+  await dialog.getByText(/Reviewed version/).waitFor()
+  assert.deepEqual(await online(),[{kind:'files',repo:tiny}])
+  await capture('publisher-check-pin')
+  await dialog.locator('[data-publish=refresh]').click()
+  await dialog.locator('.publisher-files').waitFor()
+  assert.deepEqual((await online()).at(-1),{kind:'revision',repo:tiny,revision:sample.tiny.data.value.revision})
+  await capture('publisher-pinned')
+  await dialog.locator('[data-publish=back]').press('Enter')
+  assert(await reviewed.evaluate(el=>el===document.activeElement))
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='start').length),0)
 })
 
 test('daily consent only refreshes the public list and never sends a local query', async t=>{

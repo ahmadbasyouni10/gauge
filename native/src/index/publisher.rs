@@ -34,6 +34,7 @@ pub enum Query {
     Trending,
     Search { text: String },
     Files { repo: String },
+    Revision { repo: String, revision: String },
     Release { tool: String, repo: Option<String> },
 }
 
@@ -55,6 +56,17 @@ impl Query {
                 );
                 project.as_str()
             }
+            Self::Revision { repo, revision } => {
+                ensure!(
+                    reviewed
+                        .catalog
+                        .models
+                        .iter()
+                        .any(|m| &m.repo == repo && &m.revision == revision),
+                    "This revision is no longer in the reviewed index. Reopen Explore to see the current file."
+                );
+                repo.as_str()
+            }
             Self::Release { tool, repo } => {
                 let current = reviewed
                     .directory
@@ -74,17 +86,25 @@ impl Query {
         Ok(target)
     }
 
-    fn listing<'a>(&self, target: &'a str) -> Listing<'a> {
+    fn listing<'a>(&'a self, target: &'a str) -> Listing<'a> {
         match self {
             Self::Trending => Listing::HubTrending,
             Self::Search { .. } => Listing::HubSearch(target),
             Self::Files { .. } => Listing::HubFiles(target),
+            Self::Revision { revision, .. } => Listing::HubRevision(target, revision),
             Self::Release { .. } => Listing::GitHubRelease(target),
         }
     }
 
-    fn parse(&self, target: &str, body: &str, now: OffsetDateTime) -> Result<Record> {
+    fn parse(
+        &self,
+        target: &str,
+        body: &str,
+        now: OffsetDateTime,
+        catalog: &Catalog,
+    ) -> Result<Record> {
         let until = now + Duration::minutes(10);
+        let mut confirmed = Vec::new();
         let data = match self {
             Self::Trending | Self::Search { .. } => {
                 let hits = projects::projects(body, until)?;
@@ -94,10 +114,22 @@ impl Query {
                 );
                 Data::Projects(hits)
             }
-            Self::Files { .. } => Data::Files(hub::parse(target, body)?),
+            Self::Files { .. } | Self::Revision { .. } => {
+                let (listing, extra) = hub::observe(target, body, &catalog.models)?;
+                if let Self::Revision { revision, .. } = self {
+                    ensure!(
+                        listing.revision == *revision,
+                        "Hugging Face returned a different revision."
+                    );
+                }
+                confirmed = extra;
+                Data::Files(listing)
+            }
             Self::Release { .. } => Data::Release(projects::release(target, body, until)?),
         };
         let result = Record {
+            confirmed,
+            pinned: matches!(self, Self::Revision { .. }),
             data,
             checked_at: (now.unix_timestamp_nanos() / 1_000_000) as i64,
         };
@@ -125,6 +157,10 @@ enum Data {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Record {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    confirmed: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pinned: bool,
     checked_at: i64,
     data: Data,
 }
@@ -141,7 +177,12 @@ impl Record {
         match &self.data {
             Data::Projects(s) => s.len() <= 48 && s.iter().all(|p| p.valid(until)),
             Data::Files(list) => {
-                list.validate().is_ok() && date(&list.updated).is_ok_and(|d| d <= until)
+                list.validate().is_ok()
+                    && date(&list.updated).is_ok_and(|d| d <= until)
+                    && list.files.len() + self.confirmed.len() <= 128
+                    && self.confirmed.iter().all(|id| {
+                        id.len() < 128 * 65 && id.split('.').all(|h| crate::catalog::digest(h, 64))
+                    })
             }
             Data::Release(r) => r.valid(until),
         }
@@ -150,7 +191,10 @@ impl Record {
     fn matches(&self, query: &Query, target: &str) -> bool {
         match (&self.data, query) {
             (Data::Projects(_), Query::Trending) => true,
-            (Data::Files(v), Query::Files { .. }) => v.repo == target,
+            (Data::Files(v), Query::Files { .. }) => !self.pinned && v.repo == target,
+            (Data::Files(v), Query::Revision { revision, .. }) => {
+                self.pinned && v.repo == target && &v.revision == revision
+            }
             (Data::Release(v), Query::Release { .. }) => v.repo == target,
             _ => false,
         }
@@ -167,12 +211,15 @@ impl Record {
                 "Hugging Face returned an older revision."
             );
             ensure!(
-                !new.files.is_empty() || prior.files.is_empty(),
+                !new.files.is_empty()
+                    || !self.confirmed.is_empty()
+                    || (prior.files.is_empty() && old.confirmed.is_empty()),
                 "The publisher no longer lists any complete files Gauge recognizes."
             );
             if new.revision == prior.revision {
                 ensure!(
-                    serde_json::to_value(&new.files)? == serde_json::to_value(&prior.files)?,
+                    serde_json::to_value(&new.files)? == serde_json::to_value(&prior.files)?
+                        && old.confirmed.iter().all(|v| self.confirmed.contains(v)),
                     "The file list changed at the same revision. Check the publisher’s page."
                 );
                 for (old, current) in [
@@ -205,9 +252,27 @@ pub struct Report {
 }
 
 impl Report {
-    fn build(record: Record, catalog: &Catalog) -> Self {
-        let choices = match &record.data {
-            Data::Files(v) => choices::list(v, catalog),
+    fn build(mut record: Record, catalog: &Catalog) -> Self {
+        let choices = match &mut record.data {
+            Data::Files(v) => {
+                let mut choices = choices::list(v, catalog);
+                // Only show the reviewed pairing. Never let an alias teach
+                // Gauge a new filename convention or an alternative layout.
+                for id in std::mem::take(&mut record.confirmed) {
+                    if let Some(m) = catalog
+                        .models
+                        .iter()
+                        .find(|m| m.repo == v.repo && m.identity() == id)
+                    {
+                        v.files.push(hub::HubFile {
+                            quant: m.quant.clone(),
+                            files: m.files.clone(),
+                        });
+                        choices.push(choices::Choice::Indexed { id: m.id.clone() });
+                    }
+                }
+                choices
+            }
             _ => Vec::new(),
         };
         let link = link(&record.data);
@@ -252,7 +317,7 @@ fn check(
     );
     ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
     let checked = now();
-    let record = query.parse(target, &result?, checked)?;
+    let record = query.parse(target, &result?, checked, &reviewed.catalog)?;
     ensure!(!cancel.load(Ordering::Acquire), "Check cancelled.");
     if matches!(query, Query::Search { .. }) {
         return Ok(Report::build(record, &reviewed.catalog));

@@ -146,28 +146,29 @@ pub(in crate::index) fn include(
     );
     let cache = Cache::read(db)?;
     let (checked, candidate) = {
+        // The same artifact can appear in a pinned response, the latest
+        // listing and the user's verified copy. Accept exact agreement only.
         let mut matching = cache
             .files()
             .flat_map(|(at, files)| candidates(files, catalog).flatten().map(move |m| (at, m)))
+            .chain(super::verified(db, catalog)?)
             .filter(|(_, m)| m.id == id);
-        let online = matching.next();
-        let retained = super::verified(db, catalog)?
-            .into_iter()
-            .find(|(_, m)| m.id == id);
-        if let (Some((_, new)), Some((_, old))) = (&online, &retained) {
-            ensure!(
-                new.identity() == old.identity() && new.quant == old.quant && new.repo == old.repo,
-                "The publisher ID conflicts with your verified file."
-            );
-        }
-        let item = online.or(retained).context(
+        let (mut checked, first) = matching.next().context(
             "Check this file on Hugging Face again. Its listing or reviewed revision changed.",
         )?;
-        ensure!(
-            matching.next().is_none(),
-            "Two listings match this file. Choose another precision."
-        );
-        item
+        for (when, other) in matching {
+            ensure!(
+                first.identity() == other.identity()
+                    && first.quant == other.quant
+                    && first.repo == other.repo
+                    && first.revision == other.revision
+                    && first.files[0].source == other.files[0].source
+                    && first.bytes() == other.bytes(),
+                "Conflicting listings for this file. Choose another precision."
+            );
+            checked = checked.max(when);
+        }
+        (checked, first)
     };
     catalog.models.push(candidate);
     catalog.validate()?;

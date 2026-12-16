@@ -6,7 +6,8 @@ import { rows } from './panels.js'
 import type { Variant } from './types.js'
 
 export type Lookup = {kind:'trending'} | {kind:'search', text:string} |
-  {kind:'files', repo:string} | {kind:'release', tool:string, repo:string}
+  {kind:'files', repo:string} | {kind:'revision', repo:string, revision:string} |
+  {kind:'release', tool:string, repo:string}
 
 type Project = {repo:string, revision:string, updated:string}
 type FileSet = Pick<Variant,'files'|'quant'>
@@ -88,7 +89,9 @@ function files(listing: Listing, report: Publication, data: Index) {
   return `${!ordered.length ? `<p>No complete file sets could be confirmed from this listing. Some split files need a separate check.</p>
       ${known?`<button class="link" data-index="model" data-id="${esc(known.setup.model.id)}">See the version in Gauge ${icon('next')}</button>`:''}` :
     `<h3>${number(ordered.length)} ${ordered.length===1?'version':'versions'}${count?' · '+count+' to check on Home':' · Listed only'}</h3>
-      <p>${count?'Smaller files use less memory but can miss more answers.':'Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.'}</p>`}
+      <p>${count?'Smaller files use less memory but can miss more answers.':'Gauge can’t verify the layout for these files. File size alone can’t tell you if they fit.'}</p>
+      ${known && known.setup.model.revision!==listing.revision ? `<p>The publisher is on a different revision. Other sizes may be available for the version in Gauge.</p>
+        <button class="link" data-publish="pinned" data-id="${esc(known.setup.model.id)}">Check the reviewed version ${icon('next')}</button>` : ''}`}
     <details><summary>Publisher details</summary>
       ${rows([['Updated',day(listing.updated)],['Original',listing.source??'Unconfirmed'],
         ['License',listing.license??'Unconfirmed'],['Revision',listing.revision]])}</details>
