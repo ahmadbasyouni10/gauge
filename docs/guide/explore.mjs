@@ -73,6 +73,7 @@ export function comparisonPath(excerpt) {
       note:'If the latest week has no comparable likes, Gauge can show a clearly dated earlier week. Stars have their own dates. A flat or falling count is a comparison and takes priority over an older gain.',
       why:'Seven observations could span weeks. A popularity trend also says nothing about speed on this computer.',
       deeper:{label:'What happens if a day goes missing?',sections:[
+        {text:'The first public observations were on 15 and 16 December 2026. That made 22 December the earliest possible week for a source seen on the 15th. If only stars came back on the first day, likes would have to wait. Each section uses the dates for its own entries.',snippet:excerpt('desktop/src/explore-data.ts','export function observedPeriod(', 'return {first,through}')},
         {text:'The reader looks for the newest pair of dates exactly seven days apart with at least one matching source. It never fills in a row with data from a different week.',snippet:excerpt('native/src/index/activity.rs','for last in self.days.iter().rev().skip(1)',12)},
         {text:'New looks at the last 90 UTC dates. It checks both the release and the review date. At midnight the heading and rows change together without an extra request.',snippet:excerpt(ranking,'export function releaseWindow(',5)}
       ]}
