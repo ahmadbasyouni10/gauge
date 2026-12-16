@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-15T09:58:13.574Z",
+  "asOf": "2026-12-16T07:50:24Z",
   "models": [
     {
       "id": "q25-05",
@@ -441,6 +441,52 @@
           "name": "Phi-4-mini-instruct-Q4_K_M.gguf",
           "bytes": 2491874272,
           "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+        }
+      ]
+    },
+    {
+      "id": "q3-06-q8_0",
+      "title": "Qwen3 0.6B",
+      "family": "chat",
+      "quant": "Q8_0",
+      "repo": "Qwen/Qwen3-0.6B-GGUF",
+      "source": "Qwen/Qwen3-0.6B",
+      "license": "apache-2.0",
+      "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+      "updated": "2025-05-09T07:15:43Z",
+      "layers": 28,
+      "kvBytes": 114688,
+      "architecture": "qwen3",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3-0.6B-Q8_0.gguf",
+          "name": "Qwen3-0.6B-Q8_0.gguf",
+          "bytes": 639446688,
+          "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+        }
+      ]
+    },
+    {
+      "id": "q3-17-q8_0",
+      "title": "Qwen3 1.7B",
+      "family": "chat",
+      "quant": "Q8_0",
+      "repo": "Qwen/Qwen3-1.7B-GGUF",
+      "source": "Qwen/Qwen3-1.7B",
+      "license": "apache-2.0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "updated": "2025-05-09T07:16:01Z",
+      "layers": 28,
+      "kvBytes": 114688,
+      "architecture": "qwen3",
+      "experts": 0,
+      "files": [
+        {
+          "source": "Qwen3-1.7B-Q8_0.gguf",
+          "name": "Qwen3-1.7B-Q8_0.gguf",
+          "bytes": 1834426016,
+          "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a"
         }
       ]
     }

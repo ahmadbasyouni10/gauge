@@ -73,6 +73,8 @@ The [shape check](../../native/src/index/publisher/shape.rs) still has to recons
 
 At 07:37 UTC on 16 December the Linux CLI checked these three conversions directly, then returned identical JSON for each with networking removed. All 49 sets were still listed only. The earlier [24-file Qwen2.5 check](#live-exercise-on-16-december-2026-utc) still agreed.
 
+The [subsequent review](reviewing.md) added Qwen’s own Q8_0 files for 0.6B and 1.7B. A saved listing can now open a fresh estimate on Home without a second settings request. To try **Estimate memory** on the same original model, find `unsloth/Qwen3-0.6B-GGUF` and open its calculation. Its file has a different size and SHA-256.
+
 | Listing | Complete sets | Q8_0 file bytes | Cache bytes per token |
 | --- | ---: | ---: | ---: |
 | [Qwen 0.6B](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/23749fefcc72300e3a2ad315e1317431b06b590a) | 1 | 639,446,688 | 114,688 |

@@ -1,20 +1,29 @@
 import {test} from 'node:test'
+import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {holdNextReply,open} from './browser.mjs'
 import {indexFixture} from './catalog-fixture.mjs'
 import {browser} from './suite.mjs'
+import {additions} from '../dist/index-check.js'
 
-const now = Date.parse('2026-12-16T06:00:00Z')
+const now = Date.parse('2026-12-16T08:00:00Z')
 const day = 86_400_000
 
-async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checkedAt=null}={}) {
+const q06 = 'q3-06-q8_0'
+const q17 = 'q3-17-q8_0'
+const saved = JSON.parse(readFileSync(new URL('publisher-evidence.json',import.meta.url))).tied
+
+async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checkedAt=null,review=[]}={}) {
   const index = indexFixture()
+  const rows = index.rows.filter(r=>review.includes(r.setup.model.id))
+  index.rows = index.rows.filter(r=>!review.includes(r.setup.model.id))
+  if (review.length) index.catalogDate = '2026-12-15T12:00:00Z'
   index.cache.checkedAt = checkedAt
   const ui = await open(browser,{index})
   t.after(ui.close)
   const {page,action} = ui
   await page.clock.setFixedTime(new Date(now))
-  await page.evaluate(({daily,hold,holdHub,refuse})=>{
+  await page.evaluate(({daily,hold,holdHub,refuse,rows,listing})=>{
     if (daily) localStorage.setItem('indexDaily','yes')
     if (holdHub) localStorage.setItem('hubDaily','yes')
     if (refuse) Storage.prototype.setItem=()=>{ throw Error('Full') }
@@ -35,6 +44,7 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
       }
       if (name==='discover') {
         window.commands.push({name,args})
+        if (args.query.kind==='files' && args.query.repo===listing.data.value.repo) return listing
         if (holdHub && args.refreshId) {
           window.activeRefresh = args.refreshId
           await new Promise(resolve=>{window.releaseHub=resolve})
@@ -50,6 +60,8 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
             window.activeRefresh = null
             if (error) return reject(error)
             const next = structuredClone(window.index)
+            if (rows.length) next.catalogDate = '2026-12-16T07:50:24Z'
+            next.rows.push(...rows.splice(0))
             if (change) next.rows.reverse()
             next.cache = {checkedAt:Date.now(),revision:'c'.repeat(40),activityCurrent:true}
             next.trends = {captures:1,through:'2026-12-15',since:null,likes:{},stars:{}}
@@ -60,7 +72,7 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
       }
       return run(name,args)
     }
-  },{daily,hold,holdHub,refuse})
+  },{daily,hold,holdHub,refuse,rows,listing:{...saved,choices:[{kind:'indexed',id:q06}]}})
   const button = key=>page.locator(`[data-index="${key}"]`)
   const calls = name=>page.evaluate(name=>window.commands.filter(c=>c.name===name).map(c=>c.args),name)
   const enter = async()=>{
@@ -93,6 +105,111 @@ async function setup(t,{daily=false,hold=false,holdHub=false,refuse=false,checke
     return home
   }
   return {...ui,button,calls,enter,leave,close,dialog,check,active,finish,pendingImport}
+}
+
+test('review additions compare the ordered files and precision, excluding personal copies',()=>{
+  const before = indexFixture()
+  const next = structuredClone(before)
+  const row = (data,id)=>data.rows.find(r=>r.setup.model.id===id)
+  row(before,q06).publisherCheckedAt = now
+  row(next,q17).publisherCheckedAt = now
+  const old = row(next,'q35-9').setup.model
+  old.id += '-renamed'
+  old.title += ' renamed'
+  row(next,'q4-35').setup.model.files.reverse()
+  row(next,'q25-05').setup.model.quant = 'Q8_0'
+  assert.deepEqual(additions(before,next).map(m=>m.id).sort(),['q25-05',q06,'q4-35'].sort())
+  assert.deepEqual(additions(next,next),[])
+})
+
+test('a review names new files, keeps them after an offline retry and opens an exact quote',async t=>{
+  const {page,button,enter,finish,active,dialog,capture,calls} = await setup(t,{review:[q06,q17]})
+  await enter()
+  await button('about').press('Enter')
+  const update = async error=>{
+    await button('update').press('Enter')
+    await active()
+    await finish(error)
+    await button('cancel').waitFor({state:'hidden'})
+  }
+  await update()
+  assert.deepEqual(await button('addition').allInnerTexts(),['Qwen3 0.6B · Q8_0','Qwen3 1.7B · Q8_0'])
+  assert.match(await dialog.innerText(),/Last update added 2 files/)
+  assert.equal(await dialog.locator('.refresh-note').getAttribute('aria-describedby'),'added-label')
+  assert.equal(await dialog.locator('#added-label').innerText(),'Last update added 2 files')
+  await capture('index-additions')
+  const first = button('addition').first()
+  const top = (await first.boundingBox()).y
+  await update('Offline.')
+  assert.match(await dialog.innerText(),/Offline\./)
+  assert.equal((await first.boundingBox()).y,top)
+  await first.press('Enter')
+  assert.match(await dialog.innerText(),/Released\s+29 Apr 2025.*GGUF repository updated\s+9 May 2025.*File index\s+16 Dec 2026/s)
+  await capture('index-addition-detail')
+  await dialog.getByRole('button',{name:'Back to index'}).press('Enter')
+  assert(await first.evaluate(el=>el===document.activeElement))
+  await page.setViewportSize({width:320,height:640})
+  await first.scrollIntoViewIfNeeded()
+  assert(await dialog.evaluate(el=>el.scrollWidth===el.clientWidth))
+  await capture('index-additions-320')
+  await button('addition').last().press('Enter')
+  await button('choose').press('Enter')
+  await page.locator('.decision').waitFor()
+  assert.equal((await calls('home')).at(-1).choices.selected,q17)
+  assert.deepEqual(await calls('start'),[])
+  assert.deepEqual(await calls('discover'),[])
+})
+
+test('a longer review restores its expanded group and a second check counts only further additions',async t=>{
+  const {page,button,enter,active,finish,dialog,close} = await setup(t,{daily:true,review:[q06,q17,'q35-4','q35-2']})
+  await page.setViewportSize({width:320,height:420})
+  await enter()
+  await active()
+  await finish()
+  await button('about').getByText('4 added to index').waitFor()
+  await button('about').press('Enter')
+  await dialog.getByText('Last update added 4 files').press('Enter')
+  const last = button('addition').last()
+  await last.press('Enter')
+  await button('listing').press('Enter')
+  assert(await last.evaluate(el=>el===document.activeElement && el.closest('details').open))
+  assert(await dialog.evaluate(el=>el.scrollWidth===el.clientWidth))
+  await button('update').press('Enter')
+  await active()
+  assert(await last.evaluate(el=>el.closest('[data-index-additions]').inert))
+  await finish(null,true)
+  await button('cancel').waitFor({state:'hidden'})
+  assert.equal(await button('addition').count(),0)
+  assert.equal(await dialog.locator('.refresh-note').getAttribute('aria-describedby'),null)
+  await close()
+  await page.waitForFunction(()=>document.activeElement?.dataset.index==='about')
+})
+
+for (const openFirst of [false,true]) {
+  test(`Find uses the pending review when opened ${openFirst?'before':'after'} daily completion`,async t=>{
+    const {page,button,enter,finish,active,dialog,calls} = await setup(t,{daily:true,review:[q06]})
+    await enter()
+    await active()
+    if (openFirst) await button('find').press('Enter')
+    await finish()
+    await button('about').getByText('1 added to index').waitFor()
+    assert.equal(await page.locator(`main [data-index="model"][data-id="${q06}"]`).count(),0)
+    if (!openFirst) await button('find').press('Enter')
+    // Re-enter from the previous search page, which started with the older review.
+    for (let attempt=0; attempt<2; attempt++) {
+      const box = dialog.getByRole('searchbox')
+      await box.fill(saved.data.value.repo)
+      await box.press('Enter')
+      const item = dialog.locator('.publisher-item')
+      await item.locator('summary').first().press('Enter')
+      assert.match(await item.innerText(),/Reviewed · Check fit/)
+      if (!attempt) await dialog.locator('[data-publish="back"]').press('Enter')
+    }
+    await dialog.locator('[data-publish="choose"]').press('Enter')
+    await page.locator('.decision').waitFor()
+    assert.equal((await calls('home')).at(-1).choices.selected,q06)
+    assert.deepEqual(await calls('start'),[])
+  })
 }
 
 for (const daily of [true,false]) {

@@ -18,6 +18,8 @@
   "smollm3-3": {"blocked":null,"contextMemory":{"deviceKv":301989888,"deviceState":0,"hostKv":0,"hostState":0},"gpuNeeded":3022602784,"layers":37,"loadingRam":2317959712,"ramNeeded":402653184},
   "ministral3-3": {"blocked":null,"contextMemory":{"deviceKv":436207616,"deviceState":0,"hostKv":0,"hostState":0},"gpuNeeded":3388011808,"layers":27,"loadingRam":2549151008,"ramNeeded":402653184},
   "phi4-mini": {"blocked":null,"contextMemory":{"deviceKv":536870912,"deviceState":0,"hostKv":0,"hostState":0},"gpuNeeded":3834051552,"layers":33,"loadingRam":2894527456,"ramNeeded":402653184},
+  "q3-06-q8_0": {"blocked":null,"contextMemory":{"deviceKv":469762048,"deviceState":0,"hostKv":0,"hostState":0},"gpuNeeded":1914515104,"layers":29,"loadingRam":1042099872,"ramNeeded":402653184},
+  "q3-17-q8_0": {"blocked":null,"contextMemory":{"deviceKv":469762048,"deviceState":0,"hostKv":0,"hostState":0},"gpuNeeded":3109494432,"layers":29,"loadingRam":2237079200,"ramNeeded":402653184},
   "hub-023713a5240bf58a84d2890a": {"blocked":null,"cacheProfileDate":"2026-12-16T03:59:53Z","contextMemory":{"deviceKv":134217728,"deviceState":52690944,"hostKv":0,"hostState":0},"gpuNeeded":6386312416,"layers":33,"loadingRam":5796750560,"ramNeeded":402653184},
   "hub-5f7ccfa6e9df0d9ebbaff9ee": {"blocked":null,"cacheProfileDate":"2026-12-16T03:59:53Z","contextMemory":{"deviceKv":50331648,"deviceState":20201472,"hostKv":0,"hostState":0},"gpuNeeded":1383944448,"layers":25,"loadingRam":910758144,"ramNeeded":402653184},
   "hub-0ad885ffd4bb022fc4f0d33a": {"blocked":null,"cacheProfileDate":"2026-12-16T03:59:53Z","contextMemory":{"deviceKv":50331648,"deviceState":20201472,"hostKv":0,"hostState":0},"gpuNeeded":1687683328,"layers":25,"loadingRam":1214497024,"ramNeeded":402653184}

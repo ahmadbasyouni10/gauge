@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "asOf": "2026-12-15T12:56:03.637Z",
+  "asOf": "2026-12-16T07:50:24Z",
   "families": [
     {
       "source": "Qwen/Qwen2.5-0.5B-Instruct",
@@ -414,6 +414,76 @@
         {
           "title": "Microsoft’s MIT license",
           "url": "https://huggingface.co/microsoft/Phi-4-mini-instruct/blob/cfbefacb99257ffa30c83adab238a50856ac3083/LICENSE"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen3-0.6B",
+      "released": "2025-04-29T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try a short translation with the smallest model in Qwen’s original Qwen3 release.",
+      "tools": "Qwen’s template asks for a function name and arguments in JSON. Gauge checks the request without running the function.",
+      "caveat": "Qwen lists a 32,768-token conversation. At that length, the conversation cache alone needs an estimated 3.5 GiB.",
+      "links": [
+        {
+          "title": "Qwen model card",
+          "url": "https://huggingface.co/Qwen/Qwen3-0.6B"
+        },
+        {
+          "title": "Qwen3 report and scores with thinking off",
+          "url": "https://arxiv.org/html/2505.09388v1#S4.T20"
+        },
+        {
+          "title": "Qwen3 release",
+          "url": "https://qwenlm.github.io/blog/qwen3/"
+        },
+        {
+          "title": "Qwen’s original settings",
+          "url": "https://huggingface.co/Qwen/Qwen3-0.6B/blob/c1899de289a04d12100db370d81485cdf75e47ca/config.json"
+        },
+        {
+          "title": "Discussion of the two context lengths",
+          "url": "https://huggingface.co/Qwen/Qwen3-0.6B/discussions/19"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        }
+      ]
+    },
+    {
+      "source": "Qwen/Qwen3-1.7B",
+      "released": "2025-04-29T00:00:00Z",
+      "license": "apache-2.0",
+      "terms": "Apache 2.0 allows commercial use and changes. When sharing copies, include the license, keep required notices and mark any files you changed.",
+      "purpose": "Try a follow-up question in another language. This file uses the same conversation cache per token as the 0.6B version.",
+      "tools": "Qwen’s template asks for a function name and arguments in JSON. Gauge checks the request without running the function.",
+      "caveat": "Qwen enables thinking by default. Gauge asks for a direct answer. Use the non-thinking results when reading Qwen’s report.",
+      "links": [
+        {
+          "title": "Qwen model card",
+          "url": "https://huggingface.co/Qwen/Qwen3-1.7B"
+        },
+        {
+          "title": "Qwen3 report and scores with thinking off",
+          "url": "https://arxiv.org/html/2505.09388v1#S4.T20"
+        },
+        {
+          "title": "Qwen3 release",
+          "url": "https://qwenlm.github.io/blog/qwen3/"
+        },
+        {
+          "title": "Qwen’s original settings",
+          "url": "https://huggingface.co/Qwen/Qwen3-1.7B/blob/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/config.json"
+        },
+        {
+          "title": "Discussion of empty thinking tags",
+          "url": "https://huggingface.co/Qwen/Qwen3-1.7B/discussions/11"
+        },
+        {
+          "title": "Apache 2.0 license",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0"
         }
       ]
     }
