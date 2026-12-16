@@ -75,7 +75,7 @@ function retryDelay(headers) {
   return Math.max(1000, target.getTime() - (date === null ? Date.now() : Date.parse(date)))
 }
 
-async function json(response, limit = maxBytes) {
+async function readText(response, limit = maxBytes) {
   if (!response.body || Number(response.headers.get('content-length')) > limit) {
     await response.body?.cancel()
     throw new Problem('Missing or oversized response')
@@ -88,10 +88,23 @@ async function json(response, limit = maxBytes) {
     chunks.push(chunk)
   }
   try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))
+    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
   } catch {
-    throw new Problem('Invalid JSON response')
+    throw new Problem('Invalid UTF-8 response')
   }
+}
+
+// GitHub can report a secondary limit in the message alone. Never echo the response.
+function githubRefusal(text) {
+  let message
+  try {
+    message = JSON.parse(text)?.message
+    if (message === 'Resource not accessible by integration') return 'permission'
+  } catch {
+    // A plain-text limit can stop the run, but cannot authorize a fallback write.
+    message = text
+  }
+  if (typeof message === 'string' && /\brate[ -]limit(?:s|ed|ing)?\b/i.test(message)) return 'limit'
 }
 
 const writePaths = {
@@ -100,10 +113,10 @@ const writePaths = {
 }
 
 export function transport({ token, publish = false, send = fetch, pause = delay,
-  timeout = 10_000, deadline = 5 * 60_000, budget = scanBudget, reserve = 0 } = {}) {
-  const limited = new Set()
+  timeout = 10_000, deadline = 5 * 60_000, budget = scanBudget, reserve = 0, limited = new Set() } = {}) {
   const stop = AbortSignal.timeout(deadline)
   const end = Date.now() + deadline
+  let reserved = false
   let retriedVllm = false
   let retriedTimeout = false
 
@@ -123,6 +136,7 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
     }
     const host = new URL(url).host
     check(!limited.has(host), host === vllmHost ? 'Rate limited (skipped)' : 'Rate limited')
+    check(!api || !reserved, 'GitHub requests reserved for publication')
     check(--budget >= 0 && !stop.aborted, 'Check budget exhausted')
     const signal = AbortSignal.any([stop, AbortSignal.timeout(timeout)])
     const headers = {
@@ -143,26 +157,29 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       })
       waitingForHeaders = false
       const { status } = response
-      const blocked = status === 429 || (status === 403 &&
-        (response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0'))
-      const remaining = response.headers.get('x-ratelimit-remaining')
-      // Keep authenticated capacity for the review issue and activity ref.
-      if (blocked || remaining === '0' ||
-        (api && token && remaining !== null && Number(remaining) < reserve)) limited.add(host)
-      if (publish && url.startsWith(own + 'issues') && !limited.has(host) &&
-        !response.headers.has('retry-after') && [403, 410, 500, 502, 503, 504].includes(status)) {
-        // A secondary limit can arrive as a 403 without any quota headers.
-        // If GitHub supplied a reason, only the Actions permission error qualifies.
-        if (status === 403 && response.body) {
-          const reason = await json(response)
-          check(reason?.message === 'Resource not accessible by integration', 'HTTP 403')
-        } else await response.body?.cancel()
+      const quota = response.headers.get('x-ratelimit-remaining')
+      const remaining = /^\d+$/.test(quota) ? Number(quota) : Infinity
+      const stopHost = status === 429 || remaining === 0 || response.headers.has('retry-after')
+      const blocked = stopHost && (status === 403 || status === 429)
+      // A requested delay or exhausted quota stops both clients, even on a successful last read.
+      // Only the scanner leaves a positive balance for the review issue and activity ref.
+      if (stopHost) limited.add(host)
+      else if (api && token && remaining < reserve) reserved = true
+
+      const review = publish && url.startsWith(own + 'issues') && !limited.has(host)
+      if (api && status === 403 && !limited.has(host) && response.body) {
+        const refusal = githubRefusal(await readText(response))
+        if (refusal === 'limit') {
+          limited.add(host)
+          throw new Problem('Rate limited', status)
+        }
+        if (!review || refusal !== 'permission') throw new Problem('HTTP 403', status)
+      } else if (page || !response.ok) await response.body?.cancel()
+      if (review && [403, 410, 500, 502, 503, 504].includes(status))
         throw new IssueUnavailable('Catalog review issue unavailable (HTTP ' + status + ')', status)
-      }
-      if (page || !response.ok) await response.body?.cancel()
       // One extra anonymous HEAD for this documentation host in the entire scan.
       // Never shorten a long Retry-After or carry the old attempt's timeout into the wait.
-      if (page && host === vllmHost && status === 429 && remaining !== '0' && !retriedVllm && budget > 0) {
+      if (page && host === vllmHost && status === 429 && remaining !== 0 && !retriedVllm && budget > 0) {
         const wait = retryDelay(response.headers)
         if (wait <= maxRetryWait && Date.now() + wait < end) {
           retriedVllm = true
@@ -184,7 +201,9 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
       if (!response.ok) throw new Problem(blocked ? 'Rate limited' : 'HTTP ' + status, status)
       // A page of mixed GitHub releases has the same 1 MiB cap as the app.
       const limit = api && url.includes('/releases?') ? 1024 * 1024 : maxBytes
-      return page ? response : await json(response, limit)
+      if (page) return response
+      const text = await readText(response, limit)
+      try { return JSON.parse(text) } catch { throw new Problem('Invalid JSON response') }
     } catch (error) {
       if (error instanceof Problem) throw error
       // Share one timeout retry across both link workers. vLLM has its own 429 policy.

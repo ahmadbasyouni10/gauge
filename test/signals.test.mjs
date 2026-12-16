@@ -498,12 +498,12 @@ test('invalid Qwen pages retain the last CLI observation without loosening ordin
   }
 })
 
-test('rate limits stop calls to that host, keep old days intact and recover without fake zeroes', async () => {
+test('a Hub limit stops only that host, keeps old days intact and recovers without fake zeroes', async () => {
   const db = fixture()
   const initial = await db.run()
   db.override = url => {
     if (url.startsWith(hub)) return response(429)
-    if (url.startsWith(github + tool)) return response(403, { 'x-ratelimit-remaining': '0' })
+    if (url.startsWith(github + tool)) return response(503)
   }
   db.calls.length = 0
   const failed = await db.run({ now: () => later })
@@ -518,6 +518,71 @@ test('rate limits stop calls to that host, keep old days intact and recover with
   assert.equal(result.activity.days.length, 2)
   assert.equal(db.issues.length, 1)
   assert.equal(db.issues[0].state, 'closed')
+})
+
+test('a GitHub limit stops the entire refresh from contacting its API again until the next run', async () => {
+  const db = fixture()
+  const initial = await db.run()
+  const head = db.head
+  const privateText = 'private-value\n::warning::' + environment.GITHUB_TOKEN
+  for (const options of [{ mode: '--dry', env: {} }, { mode: '--dry' }, { mode: '--publish' }]) {
+    for (const limited of [
+      response(429, { 'retry-after': '60' }),
+      response(403, { 'x-ratelimit-remaining': '0' }),
+      response(403, { 'retry-after': '30', 'x-ratelimit-remaining': '99' }),
+      response(503, { 'retry-after': 'Tue, 15 Dec 2026 11:00:22 GMT' }),
+      new Response('You have exceeded a secondary rate limit. ' + privateText, { status: 403 }),
+      Response.json({ message: 'You have exceeded a secondary rate limit. ' + privateText }, { status: 403 }),
+      Response.json({ message: 'API rate limit exceeded for ' + privateText }, { status: 403 }),
+      Response.json({ message: 'You have exceeded a secondary rate limit.' },
+        { status: 403, headers: { 'x-ratelimit-remaining': '24' } }),
+      Response.json(db.tool, { headers: { 'x-ratelimit-remaining': '0' } }),
+    ]) {
+      db.calls.length = 0
+      db.log.length = 0
+      db.override = url => url === github + tool && limited
+      await assert.rejects(db.run({ ...options, now: () => later }), { message: 'Rate limited' })
+      const api = db.calls.filter(c => c.url.startsWith(github))
+      assert.equal(api.at(-1).url, github + tool)
+      assert.equal(api.filter(c => c.url === github + tool).length, 1)
+      assert.ok(db.calls.some(c => c.url.startsWith(hub + '?')))
+      assert.deepEqual(db.writes(), [])
+      assert.equal(db.head, head)
+      assert.deepEqual(db.issues, [])
+      assert.doesNotMatch(db.log.join(), /private-value|::warning::|test-only-token/)
+    }
+  }
+  db.override = undefined
+  const recovered = await db.run({ now: () => later })
+  assert.deepEqual(recovered.activity.days, [...initial.activity.days,
+    { day: later.slice(0, 10), likes: { [family]: 0 }, stars: { [tool]: 123 } }])
+})
+
+test('a final history read that uses the last GitHub request also stops the scan', async () => {
+  const db = fixture()
+  const refURL = own + 'git/ref/heads/gauge-activity'
+  db.override = url => url === refURL && response(404, { 'x-ratelimit-remaining': '0' })
+  await assert.rejects(db.run(), /Rate limited/)
+  assert.deepEqual(db.calls.filter(c => c.url.startsWith(github)).map(c => c.url), [refURL])
+  assert.deepEqual(db.writes(), [])
+})
+
+test('a denied tool and a low positive scan allowance both leave GitHub publication available', async () => {
+  for (const [reply, reason] of [
+    [Response.json({ message: 'Resource not accessible by integration' }, { status: 403 }), /HTTP 403/],
+    [Response.json({ message: 'Repository access denied. private-value' }, { status: 403 }), /HTTP 403/],
+    [Response.json(fixture().tool, { headers: { 'x-ratelimit-remaining': '24' } }), /reserv/i],
+  ]) {
+    const db = fixture()
+    db.override = url => url === github + tool && reply
+    const { report, notice } = await db.run()
+    assert.equal(report.issues.length, 1)
+    assert.match(notice.body, reason)
+    assert.doesNotMatch(db.log.join() + notice.body, /private-value/)
+    assert.equal(db.calls.some(c => c.url.endsWith('/releases/latest')), false)
+    assert.equal(db.issues.length, 1)
+    assert.ok(db.head)
+  }
 })
 
 test('midnight, legacy failures and malformed counts generate a review without an empty branch', async () => {
@@ -751,6 +816,7 @@ test('issue fallback requires an explicit outage, a valid sample and the unchang
     () => response(401), () => response(404), () => response(422), () => response(429),
     () => response(403, { 'x-ratelimit-remaining': '0' }), () => response(403, { 'retry-after': '30' }),
     () => Response.json({ message: 'You have exceeded a secondary rate limit.' }, { status: 403 }),
+    () => new Response('Resource not accessible by integration', { status: 403 }),
     () => response(503, { 'retry-after': '30' }), () => ok({}), () => { throw new Error('offline') },
   ]) {
     db.calls.length = 0
@@ -800,15 +866,16 @@ test('a changed official page date prompts review and redirect chains cannot esc
 
 test('the scan leaves request capacity for publication and stops at a hard budget', async () => {
   const calls = []
-  const net = transport({ token: 'fixture', reserve: 25, budget: 2, send: async url => {
+  const net = transport({ token: 'fixture', reserve: 25, budget: 3, send: async url => {
     calls.push(url)
-    return Response.json({}, { headers: { 'x-ratelimit-remaining': '24' } })
+    return Response.json({}, { headers: { 'x-ratelimit-remaining': calls.length === 1 ? '25' : '24' } })
   } })
   await net.request(github + tool)
-  await assert.rejects(net.request(github + tool), /Rate limited/)
+  await net.request(github + tool + '/releases/latest')
+  await assert.rejects(net.request(github + tool), /reserved for publication/)
   await net.request(hub + '/' + family)
   await assert.rejects(net.request(hub + '/' + family), /budget exhausted/)
-  assert.deepEqual(calls, [github + tool, hub + '/' + family])
+  assert.deepEqual(calls, [github + tool, github + tool + '/releases/latest', hub + '/' + family])
 })
 
 test('the activity file remains bounded even when every individual map is valid', () => {
