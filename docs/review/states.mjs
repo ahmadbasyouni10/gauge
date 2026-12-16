@@ -24,7 +24,7 @@ export const screens = [
     source: 'The current Home offer and the preferences stored on this device.',
     freshness: 'A selection requests a fresh offer. Only the latest reply can replace the decision.',
     states: {
-      first: { shot: 'job-default', note: 'Chat is selected on entry.' },
+      first: { shared: 'home', note: 'Home starts with Chat selected.' },
       loading: { shot: 'job-quote-pending-fixture', note: 'Changing the job disables the old test while Gauge recalculates.' },
       empty: { shot: 'job-json-small', note: 'With no test history, JSON extraction still has a time estimate.' },
       partial: { shot: 'choice-unchecked', note: 'Arithmetic remains unchecked alongside an earlier chat failure.' },

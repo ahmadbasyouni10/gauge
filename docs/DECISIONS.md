@@ -292,3 +292,13 @@ Use the reviewed [tensor spans](research/layout.md#one-slider-step-on-vulkan) fo
 A source can contradict itself. [Keep the saved list](research/freshness.md#with-no-community-submissions) and surface the conflict. For a CLI release, publication order matters more than sorting the tag as a number. A new release can deliberately restore an older version. The daily check can flag a revision long before a person visits Explore. A changed revision by itself cannot replace a review.
 
 **Removed** the equal-slice estimate on reviewed Vulkan files, an implied hardware reading when all sensors were missing, automatic jumps away from a chat reader on interruption, ambiguous partial matches across precisions and duplicate gallery captures. No public search from the on-disk text field.
+
+## Let the next choice use the new index
+
+GitHub can add or retire files while someone is reading a Hugging Face result. Update the choices when they ask for sizes, type the next search character or follow an addition. Check the exact file again on selection and include the hashes of all parts in the memory preview. If a review goes away, give a way back to Explore. A retired choice must never lead to a transfer.
+
+Leave saved results still while an optional check is running. A small status line used to move the next repository down 44 px in a narrow window. The same principle applies to Cancel. Across six scripted jobs the top and bottom of the button held still through 992 sampled frames. Those tests used controlled replies in Edge. They measure placement and activation, not inference speed.
+
+One-byte differences matter at the memory limit. When an allocation exceeds the installed capacity even on an empty computer, say how much it would take and offer a smaller model. Freeing other apps can help only with a temporary shortage. Keep the processor-only choice across files and clear a layer count that belongs to a different model.
+
+**Removed** the extra update row above saved results, an instruction repeated at every precision, duplicate review pictures, and the reminder for a different daily list while a person is typing a search.

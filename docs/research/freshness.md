@@ -108,6 +108,12 @@ The Debian package from `46fef17` ran on Ubuntu under WSL with a private profile
 
 Neither run downloaded model weights or opened a model worker. The shared GitHub job, a live desktop request and a saved reading are three different things. These screenshots show actual installed data. Tests with deliberate interruptions and different weeks use controlled responses.
 
+### A first launch without a connection
+
+At 11:58 UTC on 16 December 2026, a new Ubuntu profile on the installed Debian build from `6e14ecd` had no network, GPU device, model files or history. Explore listed the 21 bundled choices and estimated that 19 might fit. The CLI's recommended preview set matched every Explore entry by file ID, part order, byte size and SHA-256. That included both parts of Qwen4.
+
+With daily checks enabled, the first manual GitHub check failed. [After a restart](first-index-retry.png) the source still said **Bundled copy**, the activity row said **No readings** and the next automatic check was due after 11:58 UTC on 17 December. A failed Trending request had its [own retry time](first-hub-retry.png) one minute later. Pasting a repository hid that message while the field described the new request. Clearing the text restored it. Nothing was submitted. The app exited with no tests, downloads or history in this profile.
+
 ## With no community submissions
 
 There are three separate checks here. None needs another person to install Gauge.
