@@ -1,7 +1,7 @@
 import { api } from './bridge.js'
 import { attempts } from './coding.js'
 import { catalogView, entries } from './explore-view.js'
-import { eligible, matches, purpose, purposes, reviewLevel, type Browse, type Filters, type Index, type Section } from './explore-data.js'
+import { eligible, matches, olderWeek, purpose, purposes, reviewLevel, skipped, trialFor, type Browse, type Filters, type Index, type Section } from './explore-data.js'
 import { fileSheet, indexSheet, toolSheet } from './explore-detail.js'
 import { esc, graphicsBlocked } from './format.js'
 import { isChat } from './prediction.js'
@@ -35,7 +35,11 @@ export class Explorer {
     this.allFiles = !!initial.allFiles
     const signal = this.lifetime.signal
     this.publisher = new Publisher(sheet,signal,(selected,expected)=>{
-      if (this.data) this.choose({...this.data.choices,selected,layers:null},expected)
+      const data = this.data
+      if (!data) return
+      const row = data.rows.find(row=>row.setup.model.id===selected)
+      const level = row ? reviewLevel(data,row) : data.choices.level
+      this.choose({...data.choices,selected,level,layers:null},expected)
     })
     document.addEventListener('click',e => this.click(e),{signal})
     root.addEventListener('input', e => this.search(e),{signal})
@@ -107,12 +111,18 @@ export class Explorer {
       this.data = data
       if (!isChat(choices.level)) this.filters.job = choices.level
       else if (!data.coding || this.filters.job !== 'code') this.filters.job = 'chat'
-      if (first && !this.allFiles && this.filters.section === 'models' &&
-          data.rows.some(r=>eligible(data,r,this.filters.job,false))) this.filters.view = 'personal'
+      if (first && !this.allFiles && this.filters.section === 'models') {
+        // A skipped task in an earlier chat explains why the personal list
+        // is empty. A new user without that history needs files to try.
+        const relevant = data.rows.some(r=>eligible(data,r,this.filters.job,false) ||
+          (!isChat(choices.level) && (skipped(r,choices.level) || trialFor(r,choices.level)?.verdict)))
+        if (relevant) this.filters.view = 'personal'
+      }
       if (request) {
         this.message = request.cancelled ? 'The index was saved before the stop reached it.' :
+          olderWeek(data.trends.through) ? 'Index checked. Only past activity is available.' :
           data.cache.activityCurrent ? 'Index and activity checked. See the dates below.' :
-          'Index checked. No new activity snapshot was available.'
+          'Index checked. No new activity readings were available.'
         if (this.sheet.open && this.sheet.querySelector('.refresh-note')) indexSheet(data,this.message)
       }
       this.render(focus)

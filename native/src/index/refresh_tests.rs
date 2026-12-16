@@ -2,6 +2,36 @@ use super::*;
 use serde_json::{Value, json};
 use std::cell::Cell;
 
+// Compare the sample with the day it was captured, even on future CI runs.
+fn update(
+    db: &History,
+    cancel: &AtomicBool,
+    get: impl Fn(&str, u64) -> Result<String>,
+) -> Result<Snapshot> {
+    Ok(store_update(db, cancel, get)?.snapshot(super::super::date("2026-12-15T23:30:00Z")?))
+}
+
+#[test]
+fn a_new_check_cannot_make_a_dormant_feed_current() -> Result<()> {
+    let (_dir, db) = profile();
+    let token = AtomicBool::new(false);
+    for (when, fresh) in [
+        ("2026-12-15T23:59:59Z", true),
+        ("2026-12-16T23:59:59Z", true),
+        ("2026-12-17T00:00:00Z", false),
+        ("2027-06-01T11:25:00Z", false),
+    ] {
+        let checked = store_update(&db, &token, |url, _| file(url))?;
+        let now = super::super::date(when)?;
+        for state in [checked.snapshot(now), Stored::load(&db)?.snapshot(now)] {
+            assert_eq!(state.cache.activity_current, fresh);
+            assert_eq!(state.trends.through.as_deref(), Some("2026-12-15"));
+            assert_eq!(state.trends.likes["A/one"].to, 7);
+        }
+    }
+    Ok(())
+}
+
 fn head(n: u32) -> String {
     json!({"ref":"refs/heads/main","object":{"type":"commit","sha":format!("{n:040x}")}})
         .to_string()

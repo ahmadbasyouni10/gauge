@@ -2,7 +2,7 @@ import { blocked, duration, esc, fileSize, graphicsBlocked, memorySize, number, 
 import { checkList, grades, summary, totals } from './results.js'
 import { changes, estimate, isChat, memoryObservation, question, testName, tests } from './prediction.js'
 import { rows, sheet } from './panels.js'
-import { answerComparison, answerFor, appStatus, day, pairs, purpose, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
+import { answerComparison, answerFor, appStatus, day, olderWeek, pairs, purpose, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run } from './types.js'
 import { icon } from './icons.js'
 
@@ -219,7 +219,7 @@ export function indexSheet(data: Index, note = '') {
     <p>Fetch up to 4 MiB of catalog data from GitHub. No model downloads. Gauge sends no test results or machine details.</p>
     <p role="status" class="refresh-note">${esc(note)}</p>
     ${rows([['Model files',day(data.catalogDate)],['Model notes',day(data.families.asOf)],['Tools',day(data.directory.asOf)],
-      ['Activity through',data.trends.through ? day(data.trends.through) : 'No snapshots'],
+      ['Activity through',data.trends.through ? day(data.trends.through) + (olderWeek(data.trends.through) ? ' · Historical' : '') : 'No readings'],
       ['Rig reports',data.rigs ? day(data.rigs.asOf) + (data.rigs.revision !== cache.revision ? ' · Earlier copy' : '') : 'Unavailable'],
       ['Last update check',cache.checkedAt?time(cache.checkedAt):'Bundled copy']])}
     ${cache.revision?`<details><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision)}</p></details>`:''}
