@@ -6,11 +6,26 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
-const example = readFileSync(new URL('rtx3060.json', import.meta.url), 'utf8')
+const example = JSON.parse(readFileSync(new URL('rtx3060.json', import.meta.url), 'utf8'))
+// Preserve the original measurements, but use the same current Auto quote
+// for this file on both Home and Explore. Rust checks every placement.
+const placements = JSON.parse(readFileSync(new URL('catalog-placements.json', import.meta.url)))
+export function placement(id) {
+  if (!Object.hasOwn(placements,id)) throw new Error(`Refresh catalog placements for ${id}`)
+  return structuredClone(placements[id])
+}
+const catalog = JSON.parse(readFileSync(new URL('../../native/data/models.json', import.meta.url)))
+const {model} = example.setup
+const current = catalog.models.find(file=>file.id===model.id)
+assert.deepEqual(current.files.map(f=>f.sha256),model.files.map(f=>f.sha256))
+Object.assign(example.setup,placement(model.id),{model:current})
+example.catalogDate = catalog.asOf
+example.indexed = catalog.models.length
+example.fits = catalog.models.filter(file=>!placements[file.id].blocked).length
 const types = {'.html':'text/html', '.css':'text/css', '.js':'text/javascript',
   '.woff2':'font/woff2', '.svg':'image/svg+xml', '.json':'application/json'}
 
-export const fixture = () => JSON.parse(example)
+export const fixture = () => structuredClone(example)
 // Synthetic outcomes exercise display and navigation only. Native tests
 // decide grades. None of these fixtures are bundled in the app.
 export function checked(grade = 'cooking', level = 'quick') {

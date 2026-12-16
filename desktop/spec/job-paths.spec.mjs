@@ -47,7 +47,7 @@ test('keyboard route from a focused job through Explore and Rigs keeps the chose
   assert(await report.evaluate(el=>el===document.activeElement))
   await page.keyboard.press('Enter')
   await dialog.getByRole('button',{name:'Check fit here'}).press('Enter')
-  await dialog.getByRole('button',{name:'Choose on Home'}).press('Enter')
+  await dialog.getByRole('button',{name:'Check fit on Home'}).press('Enter')
   await picker.waitFor()
   const {choices} = (await calls('home')).at(-1)
   assert.equal(choices.selected,data.setup.model.id)

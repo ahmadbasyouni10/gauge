@@ -1147,7 +1147,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     const {added, duplicates, skipped} = response
     if (source === 'models') {
       if (turn !== epoch || view !== 'home') return
-      if (!added) return notify('No complete file matches. Choose the folder that contains the GGUF files.')
+      if (!added) return notify('No matching model here. Choose the folder with all its files, including every part.')
       const found = `Found ${added} matching file set${added === 1 ? '' : 's'}.`
       notify('Checking the setup with this folder…')
       return await refresh('[data-action="setup"]', undefined, {button,feedback:found})

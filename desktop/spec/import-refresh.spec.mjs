@@ -11,7 +11,7 @@ function importedDetails(text) {
   assert.match(text,/Writing\s+52\.4 tokens\/s/)
   assert.match(text,/Processor\s+AMD Ryzen 7 7700X3D 8-Core Processor/)
   assert.match(text,/Graphics\s+NVIDIA GeForce RTX 3060/)
-  assert.match(text,/runtime, test method, cache format, unknown conversation limit/)
+  assert.match(text,/The runtime, test method and cache format differed\. The test didn’t record a conversation limit\./)
   assert.doesNotMatch(text,/Measured here|Chat on this computer|Cooking|Simmering|Cooked/i)
 }
 
@@ -66,6 +66,7 @@ test('import refreshes the exact 9B in the current Explore search without a down
   assert.equal(await search.inputValue(),'9B Q4_K_M')
   const row = page.locator('main [data-index="model"][data-id="q35-9"]')
   assert.match(await row.innerText(),/52\.4 tokens\/s[\s\S]*Speed only · Imported/)
+  const estimate = (await row.innerText()).match(/([\d.]+)\sGiB GPU/)[1]
   assert.equal((await row.innerText()).match(/Imported/g).length,1)
   await row.press('Enter')
   importedDetails(await dialog.innerText())
@@ -75,6 +76,9 @@ test('import refreshes the exact 9B in the current Explore search without a down
   const calls = await page.evaluate(()=>window.commands)
   assert.deepEqual(calls.filter(c=>c.name==='browse').map(c=>c.args.refreshId),[null,null])
   assert(!calls.some(c=>['reserve_refresh','start','open_source'].includes(c.name)))
+  await action('home').press('Enter')
+  const reason = await page.locator('.decision .reason').innerText()
+  assert.equal(reason.match(/([\d.]+)\sGiB of graphics memory/)[1],estimate)
 })
 
 test('an imported speed never claims a local test on the same hardware',async t=>{
@@ -107,7 +111,7 @@ test('an imported speed never claims a local test on the same hardware',async t=
   const evidence = page.locator('main .evidence')
   const note = await evidence.innerText()
   assert.match(note,/Imported speed test · RTX 3060\s+14 Dec 2026 · 21:57\s+52\.4 tokens\/s/)
-  assert.match(note,/Different settings\. No answers checked\./)
+  assert.match(note,/Different test\. No answers checked\./)
   assert.doesNotMatch(note,/Measured here|Cooking|Simmering|Cooked/)
   await capture('import-9b-home-320')
   await evidence.press('Enter')

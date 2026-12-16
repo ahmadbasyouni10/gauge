@@ -1,6 +1,6 @@
 import { blocked, duration, esc, fileSize, gib, graphicsBlocked, memorySize, number, placementNote, rate, time, transfer } from './format.js'
 import { checkList, grades, summary, totals } from './results.js'
-import { changes, estimate, isChat, memoryObservation, question, sampleWarning, testName, tests } from './prediction.js'
+import { changes, estimate, importedSettings, isChat, memoryObservation, question, sampleWarning, testName, tests } from './prediction.js'
 import { fileIdentifiers, importedTest, measuredDevices, rows, sheet } from './panels.js'
 import { answerComparison, answerFor, appStatus, day, importedSpeed, memoryBudget, olderWeek, pairs, publisherTime, purpose, recheckSpeed, reviewLevel, separateWriting, skipped, status, tooSlow, trialFor, type Entry, type Index, type Link, type Tool } from './explore-data.js'
 import type { Run, Variant } from './types.js'
@@ -45,6 +45,7 @@ function testConditions(data: Index, row: Entry, r: Run, recheck = false) {
   const different = changes(row.setup,r,data.machine)
   const status = appStatus(data,r)
   if (!row.setup.runtimeId) return 'The current engine couldn’t be verified.'
+  if (importedSpeed(r)) return importedSettings(different)
   if (different.length) return `Other settings · ${different.join(', ')}.`
   if (recheck) {
     const warning = sampleWarning(r)
@@ -222,7 +223,7 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
     : check ? '' : writing && chat ? `<p>${esc(summary(chat))} <time>${time(chat.at)}</time></p>`
     : `<p>${esc(family.purpose)}</p>`
   const caution = tooSlow(row,trial) || (check ? focused : chat)?.verdict?.reason === 'failed'
-  const action = check ? 'Review test on Home' : caution ? `Review a ${test.title} retest` : 'Choose on Home'
+  const action = check ? 'Review test on Home' : caution ? `Review a ${test.title} retest` : 'Check fit on Home'
   const processor = graphicsBlocked(s.blocked)
   const memory = fit(data,row,budget)
   const warnFirst = !problem && s.loadingRam!=null && machine.ramAvailable!=null && s.loadingRam>machine.ramAvailable

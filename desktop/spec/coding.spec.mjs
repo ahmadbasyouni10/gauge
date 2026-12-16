@@ -58,7 +58,7 @@ test('mixed repairs keep the observed counts beside advice for a new case', asyn
   rows[3] = row('large',rows[3].client,'++++-+++++',36)
   const {page,capture} = await comparison(t,home)
   assert.match(await page.locator('.trade').innerText(),
-    /4 of 5 repairs solved twice.*Check the proposed fix against a case the tool hasn’t seen.*Cooked for unattended work.*9 of 10 attempts passed/s)
+    /4 of 5 repairs solved twice.*Try a case the coding tool hasn’t seen before you keep a fix.*Cooked for unattended work.*9 of 10 attempts passed/s)
   await capture('coding-fixture-mixed')
 })
 
@@ -69,7 +69,7 @@ test('a perfect study still asks the reader to check the proposed change', async
   home.coding.advice.grades[3] = 'cooking'
   const {page,capture} = await comparison(t,home)
   const finding = await page.locator('.trade').innerText()
-  assert.match(finding,/5 of 5 repairs solved twice.*Check the proposed change in your own project.*Cooking for unattended work.*10 of 10 attempts passed/s)
+  assert.match(finding,/5 of 5 repairs solved twice.*These were small JavaScript repairs\. Run your project’s tests before keeping a change.*Cooking for unattended work.*10 of 10 attempts passed/s)
   assert.doesNotMatch(finding,/Every repair passed every time/)
   await capture('coding-fixture-perfect')
 })

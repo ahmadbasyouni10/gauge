@@ -1,5 +1,5 @@
 import { checkList, grades, totals } from './results.js'
-import { changes, chatLevels, estimate, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
+import { changes, chatLevels, estimate, importedSettings, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, expertRequest, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
 import type { Home, Run, Variant } from './types.js'
@@ -101,11 +101,11 @@ export function details(h: Home) {
       <p id="xray-note">Run a short prompt, then one more token. X-ray captures the operations without timing or saving them. This uses the model’s memory again.</p>
       <button class="link" data-action="xray">Run X-ray ${icon('next')}</button>` : ''}
     <h3>Already have model files?</h3>
-    <p>Gauge looks in your most recently chosen folder first. It checks each matching GGUF file before running it.</p>
+    <p>Gauge checks common Ollama, LM Studio and Hugging Face folders. Choose the folder with your GGUF files to check it first.</p>
     <button class="link" data-action="models">Choose model folder ${icon('next')}</button>
     <p role="status" class="folder-status"></p>
     <h3>Where it comes from</h3>
-    <p>${transfer ? 'Testing downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
+    <p>${transfer ? 'When you start the test, Gauge downloads ' + [s.modelBytes && 'model files from Hugging Face', s.runtimeBytes && 'llama.cpp from GitHub'].filter(Boolean).join(' and ') + '. ' : ''}Each file is checked against a pinned SHA-256 hash. Chat stays on this computer.</p>
     ${rows([['Original model', model.source], ['File publisher', model.repo], ['License', model.license],
       h.publisherCheckedAt ? ['Publisher checked',publisherTime(h.publisherCheckedAt)] : ['File index dated',publisherTime(h.catalogDate)]])}
     <details><summary id="setup-files">File identifiers</summary>${fileIdentifiers(model.files)}</details>`)
@@ -164,7 +164,7 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
       <h3>Measured setup</h3>
       <button class="link" data-action="ticket" data-id="${esc(r.id)}">Kitchen ticket ${icon('next')}</button>
     </div>
-    ${compare.length ? `<p>Different from the setup on Home — ${esc(compare.join(', '))}.</p>` : ''}
+    ${compare.length ? `<p>${imported ? esc(importedSettings(compare)) : 'Different from the setup on Home — '+esc(compare.join(', '))+'.'}</p>` : ''}
     ${rows([
       ...measuredDevices(r),
       ['Runtime', r.backend + ' · ' + r.build],

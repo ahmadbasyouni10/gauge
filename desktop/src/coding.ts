@@ -45,13 +45,13 @@ function noPick(c: Comparison): [string, string] {
 }
 
 function reason(best: Pairing, tasks: Repair[]): string {
-  if (best.solved === best.attempts) return 'Check the proposed change in your own project before keeping it.'
+  if (best.solved === best.attempts) return 'These were small JavaScript repairs. Run your project’s tests before keeping a change.'
   const missed = tasks.filter(t => !best.outcomes.some(o => o.taskId === t.id && o.solved))
   if (missed.length > 0 && missed.length <= 2) {
     const names = new Intl.ListFormat('en').format(missed.map(t => phrases[t.id] ?? t.title))
     return `It missed ${names} every time. Review each change.`
   }
-  return 'Check the proposed fix against a case the tool hasn’t seen.'
+  return 'Try a case the coding tool hasn’t seen before you keep a fix.'
 }
 
 function linkToRuns(row: Pairing, index: number, tasks: Repair[], selected: boolean): string {
