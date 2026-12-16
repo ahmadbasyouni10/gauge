@@ -41,6 +41,14 @@ The second part is a [lookup table](https://huggingface.co/ISTA-DASLab/Qwen4-35B
 
 The opposite error is counting an optional tool as a model. The [DeepSeek publisher](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/blob/d84dcdef7b153330554f89c54070152486b12b8f/dspark/README.md) identifies two DSpark draft modules. Gauge excluded both from the listing on 16 December. Of the five complete sets it could identify, the smallest was UD-IQ1_S with five parts and 232,979,612,925 bytes.
 
+### A change during the test
+
+On 16 December 2026 at 10:06 UTC, a dry run flagged a [new revision of the Qwen4 files](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/38e9fe264223145a2c0b52e77d569da0a1161e9f), published at 10:00:54 UTC. The repository had grown from 19 paths at the reviewed revision to 28. Four new first parts, four allocation notes and a chart accounted for the difference. The two IQ3_XXS paths still had the exact lengths and hashes above.
+
+At 10:10 UTC the [installed build](https://github.com/ahmadbasyouni10/gauge/tree/4fc3ab6f22292e137cc620734c34a8907bd1fc20) ran both commands above in a new profile under Ubuntu in WSL2. The reviewed listing had four unmatched sets and the new one had eight. Both mapped IQ3_XXS to `q4-35`. A separate process saw the new listing without going online. No download of model weights or new test result.
+
+I restarted with a copy of that database and only loopback networking. A fresh online check reported a connection error. Without `--online`, the JSON still matched the live response byte for byte, including its original check time. The SHA-256 of both responses was `caefb3a593a1c49babf4f673c10c30bd64ea4bcea6a8e7e9f2560f45e2c5d157`. Neither a new upload nor a lost connection turned the eight other sets into supported files.
+
 ## Can the full list survive offline?
 
 The [earlier run](publishers.md) could make estimates for 119 of 243 file sets across 13 reviewed revisions. At 05:21 UTC the same revisions yielded 130. Seven additional choices came from verifying two names for the same Qwen2.5 file. A dot before the precision or lowercase letters accounted for four more across Granite, Phi and Qwen Coder. Gauge keeps the path exactly as the publisher wrote it.
