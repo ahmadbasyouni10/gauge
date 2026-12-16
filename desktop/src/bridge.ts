@@ -8,6 +8,7 @@ import type { Source, Ticket } from './ticket.js'
 import type { measureDisplay } from './display.js'
 import type { Choices, Home, Machine, Run, Trace } from './types.js'
 import { findGpu } from './format.js'
+import { fileKey } from './matching.js'
 
 type Args = Record<string, unknown> | Uint8Array
 
@@ -87,8 +88,13 @@ export const api = {
     diskNeeded: h.setup.diskNeeded,
     alternateEngine: h.setup.alternateEngine ?? false,
   }}),
-  folder: (source: 'models' | 'results', replacing?: string) =>
-    call<null | {added: number, duplicates: number, skipped: number}>('choose_folder', { source, replacing:replacing ?? null }),
+  folder: (source: 'models' | 'results', home?: Home, replacing?: string) => {
+    const model = home?.setup.model
+    const selected = source === 'models' && model?.id.startsWith('hub-') && home?.choices.selected === model.id
+      ? {id:model.id, identity:fileKey(model).identity} : undefined
+    return call<null | {added: number, duplicates: number, skipped: number}>('choose_folder',
+      {source, replacing:replacing ?? null, ...(selected && {selected})})
+  },
   status: () => call<Status>('status'),
   stop: (sessionId: string) => call<void>('stop', { sessionId }),
   send: (sessionId: string, text: string, replyId: number) => call<void>('send', { sessionId, text, replyId }),

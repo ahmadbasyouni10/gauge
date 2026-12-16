@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
 import { fixture, holdNextReply, open } from './browser.mjs'
+import { indexFixture } from './catalog-fixture.mjs'
 
 async function chooseFolder(page, button, status) {
   const picker = await holdNextReply(page,'choose_folder')
@@ -12,6 +13,94 @@ async function chooseFolder(page, button, status) {
   assert.equal(await status.innerText(),'Choose a folder…')
   return picker
 }
+
+async function publisherChoice(t, blocked = null) {
+  const index = indexFixture()
+  const ui = await open(browser,{index})
+  t.after(ui.close)
+  const {page,action} = ui
+  const setup = structuredClone(index.rows.find(row=>row.setup.model.id==='q35-08').setup)
+  const identity = 'a'.repeat(64)
+  const id = 'hub-' + identity.slice(0,24)
+  const name = 'Qwen3.5-0.8B-Q4_K_S.gguf'
+  setup.blocked = blocked
+  setup.modelBytes = 508104960
+  Object.assign(setup.model,{id,quant:'Q4_K_S',files:[{name,source:name,bytes:setup.modelBytes,sha256:identity}]})
+  // A cached extra precision is offered only in the publisher sheet, outside the index.
+  await page.evaluate(setup=>{
+    const bridge = window.__TAURI__.core
+    const invoke = bridge.invoke
+    const {repo,revision,updated,source,license,architecture,files,quant,id} = setup.model
+    bridge.invoke = async (name,args)=>{
+      if (name==='discover' && args.query.repo===repo && args.refreshId===null) {
+        return {checkedAt:Date.now(),choices:[{kind:'additional',id}],
+          data:{kind:'files',value:{repo,revision,updated,source,license,architecture,files:[{files,quant}]}}}
+      }
+      if (name==='home' && args.choices.selected===id) window.data.setup = setup
+      return invoke(name,args)
+    }
+  },setup)
+  await action('explore').press('Enter')
+  await page.locator('[data-index="model"][data-id="q35-08"]').press('Enter')
+  await page.locator('[data-index="sizes"]').press('Enter')
+  await page.locator('.publisher-item > summary').press('Enter')
+  await page.locator('[data-publish="choose"]').press('Enter')
+  await page.locator('.decision').waitFor()
+  return {...ui,selected:{id,identity}}
+}
+
+test('a publisher precision can use an existing file without changing result imports', async t=>{
+  const {page,action,selected} = await publisherChoice(t)
+  assert.match(await action('test').innerText(),/Download/)
+  await action('setup').press('Enter')
+  const status = page.getByRole('dialog').getByRole('status')
+  const picker = await chooseFolder(page,action('models'),status)
+  await page.evaluate(()=>Object.assign(window.data.setup,{installed:true,modelBytes:0,diskNeeded:0}))
+  await picker.release({added:1})
+  await status.filter({hasText:'Found 1 matching file set'}).waitFor()
+  await page.keyboard.press('Escape')
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded/)
+  await action('history').press('Enter')
+  const reports = await chooseFolder(page,action('results'),status)
+  await reports.release(null)
+  const calls = await page.evaluate(()=>window.commands)
+  assert.deepEqual(calls.filter(c=>c.name==='choose_folder').map(c=>c.args),[
+    {source:'models',replacing:null,selected}, {source:'results',replacing:null},
+  ])
+  assert.equal(calls.filter(c=>c.name==='home').at(-1).args.choices.selected,selected.id)
+  assert.equal(calls.some(c=>c.name==='start'),false)
+})
+
+test('repair keeps the publisher identity and withdraws a changed quote with the same short ID', async t=>{
+  const {page,action,selected} = await publisherChoice(t,'modelCopy')
+  const picker = await chooseFolder(page,action('replace-copy'),page.locator('main .folder-status'))
+  await page.evaluate(()=>{
+    const setup = window.data.setup
+    setup.blocked = null
+    setup.model.files[0].sha256 = 'a'.repeat(63)+'b'
+  })
+  await picker.release({added:1})
+  await page.getByRole('heading',{name:'File changed'}).waitFor()
+  const calls = await page.evaluate(()=>window.commands)
+  assert.deepEqual(calls.find(c=>c.name==='choose_folder').args,
+    {source:'models',replacing:selected.identity,selected})
+  assert.equal(calls.filter(c=>c.name==='home').at(-1).args.choices.selected,selected.id)
+  assert.equal(await action('test').count(),0)
+  assert.equal(calls.some(c=>c.name==='start'),false)
+})
+
+test('choosing a reviewed file in Explore keeps the regular folder scan', async t=>{
+  const {page,action,close} = await open(browser,{index:indexFixture()})
+  t.after(close)
+  await action('explore').press('Enter')
+  await page.locator('[data-index="model"][data-id="q35-08"]').press('Enter')
+  await page.locator('[data-index="choose"]').press('Enter')
+  await action('setup').press('Enter')
+  const picker = await chooseFolder(page,action('models'),page.getByRole('dialog').getByRole('status'))
+  assert.deepEqual(await page.evaluate(()=>window.commands.find(c=>c.name==='choose_folder').args),
+    {source:'models',replacing:null})
+  await picker.release(null)
+})
 
 test('import keeps existing history visible and lists only the accepted reports', async t => {
   const data = fixture()
