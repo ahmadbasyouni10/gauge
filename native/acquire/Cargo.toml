@@ -12,6 +12,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 sha2 = "0.10"
 tar = { version = "0.4.47", default-features = false }
 tempfile = "3.27"
+time = { version = "0.3", features = ["parsing", "macros"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
 

@@ -14,16 +14,65 @@ fn search_stays_in_one_parameter_and_omits_templates() -> Result<()> {
         trending,
         "https://huggingface.co/api/models?filter=gguf&sort=trendingScore&direction=-1&limit=48&expand[]=sha&expand[]=createdAt&expand[]=private&expand[]=gated&expand[]=pipeline_tag&expand[]=disabled&expand[]=lastModified&expand[]=tags"
     );
-    let (_, search) = Listing::HubSearch("  Qwen3.5 中文 +/a&limit=99#%  ").endpoint()?;
+    let (_, search) = Listing::HubSearch("  Qwen3.5 中文 +a&limit  ").endpoint()?;
     assert_eq!(
         search,
-        format!("{trending}&search=Qwen3.5%20%E4%B8%AD%E6%96%87%20%2B%2Fa%26limit%3D99%23%25")
+        format!("{trending}&search=Qwen3.5%20%E4%B8%AD%E6%96%87%20%2Ba%26limit")
     );
     let _: ureq::http::Uri = search.parse()?;
     for text in ["", "   ", " a ", "a\nb", "汉", "ab\u{0}", &"a".repeat(81)] {
         assert!(Listing::HubSearch(text).endpoint().is_err());
     }
     Listing::HubSearch(&"🌏".repeat(80)).endpoint()?;
+    Ok(())
+}
+
+#[test]
+fn paths_and_likely_credentials_cannot_enter_public_requests() -> Result<()> {
+    for text in [
+        "  Qwen3.5 中文 +/a&limit=99#%  ",
+        "C:secret",
+        r"folder\secret",
+        "user@host",
+        "group/model",
+        "query?secret",
+        "file#secret",
+        "folder%2Fsecret",
+        "token=secret",
+        "Bearer secret",
+        "hf_\u{200b}secret12345",
+        "password secret",
+    ] {
+        let listing = Listing::HubSearch(text);
+        assert!(listing.validate().is_err());
+        let err = listing.endpoint().err().expect("private search");
+        assert!(!format!("{err:#}").contains("secret"));
+    }
+    for token in [
+        "hF_secret12345",
+        "gHp_secret12345",
+        "ghs_secret12345",
+        "github_pat_secret12345_abc",
+        "sk-proj-secret12345",
+        "sk-secret1234567890ab",
+    ] {
+        let owner = format!("{token}/public");
+        let name = format!("public/{token}");
+        for listing in [
+            Listing::HubSearch(&format!("test +{token}")),
+            Listing::HubFiles(&owner),
+            Listing::HubFiles(&name),
+            Listing::GitHubRelease(&owner),
+            Listing::GitHubRelease(&name),
+        ] {
+            assert!(listing.validate().is_err());
+            let err = listing.endpoint().err().expect("credential in metadata");
+            assert!(!format!("{err:#}").contains("secret"));
+        }
+    }
+    Listing::HubSearch("Mask-Classification & Qwen3.5").validate()?;
+    Listing::HubFiles("Sk-model/Public_GGUF").validate()?;
+    Listing::HubFiles("Sk-model-lab/Sk-translation-2B").validate()?;
     Ok(())
 }
 
@@ -71,6 +120,9 @@ fn repository_ids_cannot_supply_an_origin_or_change_the_path() -> Result<()> {
             .to_string(),
         "Cancelled."
     );
+    let error =
+        crate::repository_data::<()>(&cancel, |_| panic!("cancelled before update")).unwrap_err();
+    assert_eq!(error.to_string(), "Cancelled.");
     Ok(())
 }
 
@@ -130,8 +182,48 @@ fn github_denial_needs_evidence_of_primary_or_secondary_throttling() -> Result<(
     Ok(())
 }
 
+#[test]
+fn absolute_retry_hints_use_the_server_clock_and_reject_malformed_dates() -> Result<()> {
+    let mut headers = HeaderMap::new();
+    headers.insert("date", "Sun, 06 Nov 1994 08:49:00 GMT".parse()?);
+    let delay = |provider, status, headers: &HeaderMap| {
+        cooldown(provider, status, headers, 784_111_700).map(|limit| limit.retry_seconds)
+    };
+    for date in [
+        "Sun, 06 Nov 1994 08:49:37 GMT",
+        "Sunday, 06-Nov-94 08:49:37 GMT",
+        "Sun Nov  6 08:49:37 1994",
+    ] {
+        headers.insert("retry-after", date.parse()?);
+        assert_eq!(delay(Origin::HuggingFace, 429, &headers), Some(37));
+        assert_eq!(delay(Origin::GitHub, 403, &headers), Some(37));
+    }
+    for invalid in [
+        "Sun, 06 Nov 1994 08:49:37 UTC",
+        "Sun, 06 Nov 1994 08:49:37 GMT +1",
+        "Mon, 06 Nov 1994 08:49:37 GMT",
+        "Sun, 31 Nov 1994 08:49:37 GMT",
+        "Sun, 06 Nov 1994 08:48:00 GMT",
+    ] {
+        headers.insert("retry-after", invalid.parse()?);
+        assert_eq!(delay(Origin::GitHub, 403, &headers), None);
+        assert_eq!(delay(Origin::HuggingFace, 429, &headers), Some(300));
+    }
+    headers.insert("retry-after", "Sun, 06 Nov 1994 08:49:37 GMT".parse()?);
+    headers.insert("x-ratelimit-remaining", "0".parse()?);
+    headers.insert("x-ratelimit-reset", "784111810".parse()?);
+    assert_eq!(delay(Origin::GitHub, 403, &headers), Some(70));
+    headers.remove("date");
+    assert_eq!(delay(Origin::HuggingFace, 429, &headers), Some(77));
+    Ok(())
+}
+
 // Exercise the real HTTP parser and streaming limit without external requests.
 fn fixture(response: &[u8]) -> Result<String> {
+    fixture_for(Metadata::Publisher(Origin::HuggingFace), response)
+}
+
+fn fixture_for(request: Metadata, response: &[u8]) -> Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}/", listener.local_addr()?);
     let client = Agent::config_builder()
@@ -142,8 +234,7 @@ fn fixture(response: &[u8]) -> Result<String> {
         .build()
         .new_agent();
     thread::scope(|scope| {
-        let reader =
-            scope.spawn(|| read_metadata(&client, &url, Metadata::Publisher(Origin::HuggingFace)));
+        let reader = scope.spawn(|| read_metadata(&client, &url, request));
         let (mut socket, _) = listener.accept()?;
         socket.set_read_timeout(Some(Duration::from_secs(2)))?;
         let mut lines = BufReader::new(&socket).lines();
@@ -160,6 +251,105 @@ fn fixture(response: &[u8]) -> Result<String> {
         drop(socket);
         reader.join().unwrap()
     })
+}
+
+#[test]
+fn index_and_release_report_the_same_typed_quota_and_access_errors() {
+    for request in [Metadata::Index(128), Metadata::Publisher(Origin::GitHub)] {
+        let err = fixture_for(
+            request,
+            b"HTTP/1.1 403 Forbidden\r\nDate: Sun, 06 Nov 1994 08:49:00 GMT\r\n\
+              Retry-After: Sun, 06 Nov 1994 08:49:37 GMT\r\n\r\n",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<PublisherLimited>()
+                .unwrap()
+                .retry_seconds,
+            37
+        );
+        assert_eq!(
+            err.to_string(),
+            "GitHub limited requests. Try again in 37 seconds."
+        );
+    }
+    let index = |response| fixture_for(Metadata::Index(128), response).unwrap_err();
+    let err = index(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 75\r\n\r\n");
+    assert_eq!(
+        err.downcast_ref::<PublisherLimited>()
+            .unwrap()
+            .retry_seconds,
+        75
+    );
+    assert_eq!(
+        err.to_string(),
+        "GitHub limited requests. Try again in 2 minutes."
+    );
+    let err = index(b"HTTP/1.1 403 Forbidden\r\nX-RateLimit-Reset: 123\r\n\r\nsecret");
+    assert!(!err.is::<PublisherLimited>());
+    assert_eq!(err.to_string(), "GitHub denied access to this request.");
+    let err = index(b"HTTP/1.1 404 Not Found\r\n\r\n");
+    assert_eq!(err.to_string(), "The published index is unavailable.");
+    for (delay, text) in [(1, "1 second."), (59, "59 seconds."), (60, "1 minute.")] {
+        let err = fixture(
+            format!("HTTP/1.1 429 Too Many Requests\r\nRetry-After: {delay}\r\n\r\n").as_bytes(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("Hugging Face limited requests. Try again in {text}")
+        );
+    }
+}
+
+#[test]
+fn metadata_deadlines_cover_stalled_headers_and_body_without_cancellation() -> Result<()> {
+    use std::{io::Read, sync::mpsc};
+    let short = Duration::from_millis(250);
+    let long = Duration::from_secs(5);
+    let body = b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n[".as_slice();
+    for (global, read, response) in [
+        (short, long, b"".as_slice()),
+        (short, long, body),
+        (long, short, body),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/secret", listener.local_addr()?);
+        let client = Agent::config_builder()
+            .proxy(None)
+            .timeout_global(Some(global))
+            .timeout_per_read(Some(read))
+            .build()
+            .new_agent();
+        thread::scope(|scope| -> Result<()> {
+            let (tx, rx) = mpsc::channel();
+            let worker = scope.spawn(move || {
+                let _ = tx.send(read_metadata(
+                    &client,
+                    &url,
+                    Metadata::Publisher(Origin::HuggingFace),
+                ));
+            });
+            let (mut socket, _) = listener.accept()?;
+            socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+            let mut method = [0; 4];
+            socket.read_exact(&mut method)?;
+            assert_eq!(&method, b"GET ");
+            socket.write_all(response)?;
+            // Neither a cancellation flag nor an EOF can end this read.
+            let result = rx.recv_timeout(Duration::from_secs(2));
+            drop(socket);
+            worker.join().unwrap();
+            let err = result?.unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "Hugging Face timed out. Check your connection or proxy."
+            );
+            assert!(!format!("{err:#}").contains("secret"));
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 #[test]
