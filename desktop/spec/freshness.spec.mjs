@@ -37,9 +37,11 @@ async function nearbyActions(page) {
   const empty = page.locator('.catalog-empty')
   const find = empty.getByRole('button',{name:'Find on Hugging Face'})
   const all = empty.getByRole('button',{name:'Browse all files'})
+  const primary = empty.locator('.primary')
+  assert.equal(await primary.count(),1)
   assert.equal(await page.getByRole('button',{name:'Find on Hugging Face'}).count(),1)
   assert.equal(await find.getAttribute('aria-haspopup'),'dialog')
-  for (const control of [find,all]) assert(await control.evaluate(el=>{
+  for (const control of [find,all,primary]) assert(await control.evaluate(el=>{
     const r = el.getBoundingClientRect()
     return r.height>=44 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight
   }))
@@ -231,8 +233,125 @@ test('the last complete week becomes historical at the second UTC midnight',asyn
   assert.deepEqual(await ids(),['q35-4'])
 })
 
-test('a missing weekly comparison points to trending without sending search terms',async t=>{
+test('the first GitHub check can show a shared week without any local tests',async t=>{
   const index = indexFixture()
+  for (const row of index.rows) row.setup.last = null
+  const {page,view,empty,ids,why,capture,offline} = await visit(t,index)
+  await page.setViewportSize({width:320,height:640})
+  await view('hot')
+  const section = page.getByRole('combobox',{name:'Explore section'})
+  const check = page.locator('.catalog-empty .primary[data-index="counts"]')
+  assert.match(await page.locator('.catalog-summary').innerText(),/0 measured here/)
+  assert.match(await empty(),/No weekly like counts yet.*public.*No test needed/s)
+  assert.equal(await check.innerText(),'Check counts on GitHub')
+  await nearbyActions(page)
+  await capture('hot-first-look-fixture')
+  await section.selectOption('runtime')
+  await view('hot')
+  assert.match(await empty(),/No weekly star counts yet.*public.*No test needed/s)
+  assert.equal(await check.getAttribute('aria-haspopup'),'dialog')
+  await check.press('Enter')
+  const dialog = page.getByRole('dialog')
+  assert.match(await dialog.innerText(),/4 MiB.*No model download/s)
+  assert(!await dialog.getByRole('checkbox').isChecked())
+  await page.keyboard.press('Escape')
+  assert(await check.evaluate(el=>document.activeElement===el))
+  await section.selectOption('models')
+  await view('hot')
+  await check.press('Enter')
+  await offline()
+  await page.evaluate(source=>{
+    const api = window.__TAURI__.core
+    const invoke = api.invoke
+    api.invoke = async (name,args)=>{
+      if (name==='reserve_refresh') return 'weekly'
+      const data = await invoke(name,args)
+      if (name==='browse' && args.refreshId==='weekly') {
+        data.cache = {checkedAt:Date.now(),revision:'c'.repeat(40),activityCurrent:true}
+        data.rigs.revision = data.cache.revision
+        data.trends = {captures:2,first:'2027-06-08',since:'2027-06-08',through:'2027-06-15',
+          likes:{[source]:{from:4,to:9}},stars:{'ggml-org/llama.cpp':{from:8,to:9}}}
+      }
+      return data
+    }
+  },source(index,'q35-9'))
+  await dialog.getByRole('button',{name:'Check GitHub',exact:true}).press('Enter')
+  await dialog.getByText('Index and activity checked.').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.catalog-row').waitFor()
+  assert.deepEqual(await ids(),['q35-9'])
+  assert.match(await why(),/Hugging Face likes.*8 Jun 2027 to 15 Jun 2027 UTC/)
+  assert.match(await page.locator('.reading').innerText(),/\+5/)
+  await capture('hot-first-week-fixture')
+  await section.selectOption('runtime')
+  await view('hot')
+  assert.deepEqual(await ids(),['llama-cpp'])
+  assert.match(await why(),/GitHub stars.*8 Jun 2027 to 15 Jun 2027 UTC/)
+  assert.equal(await page.locator('.reading').innerText(),'+1 star')
+  assert.deepEqual(await page.evaluate(()=>window.commands.filter(c=>c.name==='browse').map(c=>c.args.refreshId)),[null,'weekly'])
+})
+
+for (const through of ['2026-12-16','2026-12-20']) {
+  test(`two days of counts through ${through} use their first observation even with gaps`,async t=>{
+    const index = indexFixture()
+    const now = through+'T12:00:00Z'
+    index.cache.checkedAt = Date.parse(now)
+    Object.assign(index.trends,{captures:2,first:'2026-12-15',through})
+    const {page,view,empty,ids,why,capture,offline} = await visit(t,index,now)
+    await view('hot')
+    const primary = page.locator('.catalog-empty .primary')
+    for (const width of [640,320]) {
+      await page.setViewportSize({width,height:640})
+      await nearbyActions(page)
+    }
+    assert.deepEqual(await ids(),[])
+    assert.match(await empty(),/First counts · 15 Dec 2026 UTC.*first possible comparison is 22 Dec 2026 UTC.*trending on Hugging Face now/s)
+    assert.equal(await primary.getAttribute('data-index'),'find')
+    await capture('hot-two-days-'+through+'-fixture')
+    await page.getByRole('combobox',{name:'Explore section'}).selectOption('runtime')
+    await view('hot')
+    assert.match(await why(),/GitHub stars seven days apart/)
+    assert.match(await empty(),/15 Dec 2026 UTC.*first possible comparison is 22 Dec 2026 UTC/s)
+    assert.doesNotMatch(await empty(),/Hugging Face/)
+    assert.equal(await primary.getAttribute('data-index'),'all')
+    await page.clock.setFixedTime(new Date('2026-12-21T12:00:01Z'))
+    await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+    assert.match(await empty(),/first possible comparison is 22 Dec 2026 UTC/)
+    assert.equal(await primary.innerText(),'Check counts on GitHub')
+    await page.clock.setFixedTime(new Date('2026-12-22T00:00:00Z'))
+    await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+    assert.doesNotMatch(await empty(),/22 Dec|first possible/)
+    assert.match(await empty(),/none from a week earlier/)
+    assert.match(await primary.innerText(),/Check GitHub for a newer week/)
+    await offline()
+  })
+}
+
+test('checking an old single day offers current alternatives without asking for backfill',async t=>{
+  const index = indexFixture()
+  Object.assign(index.trends,{captures:1,through:'2026-12-15'})
+  index.cache.checkedAt = Date.parse(june)
+  const {page,view,empty,ids,capture,offline} = await visit(t,index)
+  await page.setViewportSize({width:320,height:640})
+  await view('hot')
+  assert.deepEqual(await ids(),[])
+  await nearbyActions(page)
+  assert.match(await empty(),/15 Dec 2026 UTC but none from a week earlier.*trending on Hugging Face now/s)
+  assert.doesNotMatch(await empty(),/22 Dec|needs readings|first possible/)
+  await capture('hot-dormant-checked-fixture')
+  await page.getByRole('combobox',{name:'Explore section'}).selectOption('runtime')
+  await view('hot')
+  assert.match(await empty(),/15 Dec 2026 UTC but none from a week earlier/)
+  assert.doesNotMatch(await empty(),/Hugging Face|first possible/)
+  await page.clock.setFixedTime(new Date('2027-06-17T00:05:00Z'))
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+  assert.match(await empty(),/Check GitHub for a newer week/)
+  await offline()
+})
+
+test('a missing weekly comparison after a check points to trending without sending search terms',async t=>{
+  const index = indexFixture()
+  index.cache.checkedAt = Date.parse(june)
   const {page,view,empty,capture,offline} = await visit(t,index)
   await view('hot')
   await page.setViewportSize({width:320,height:640})

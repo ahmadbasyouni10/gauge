@@ -14,8 +14,8 @@ const about = {
   runtime: 'A runtime loads the model and writes the reply. Gauge uses llama.cpp for its tests.',
   benchmark: 'See which questions each benchmark asks. Published scores don’t grade your file.',
 }
-const findModels = (className: string) =>
-  `<button class="${className}" data-index="find" aria-haspopup="dialog">Find on Hugging Face ${icon('next')}</button>`
+const findModels = (className: string, arrow = true) =>
+  `<button class="${className}" data-index="find" aria-haspopup="dialog">Find on Hugging Face${arrow ? icon('next') : ''}</button>`
 
 function why(data: Index, f: Filters): string | [string,string] {
   if (f.section === 'rigs') return ''
@@ -193,8 +193,9 @@ function toolRow(tool: Tool, data: Index, f: Filters, gain: number) {
 }
 
 function empty(data: Index, f: Filters) {
-  const button = (label: string, action: string) => `<button class="secondary" data-index="${action}">${label}</button>`
-  const showAll = button(f.section === 'models' ? 'Browse all files' : 'See the full list','all')
+  const button = (label: string, action: string, style = 'secondary') => `<button class="${style}" data-index="${action}">${label}</button>`
+  const allLabel = f.section === 'models' ? 'Browse all files' : 'See the full list'
+  const showAll = button(allLabel,'all')
   const none = (title: string, message: string, actions = showAll) =>
     `<div class="catalog-empty"><h2>${esc(title)}</h2>${message ? `<p>${esc(message)}</p>` : ''}${actions}</div>`
   const lookFurther = (title: string, message: string) =>
@@ -223,30 +224,50 @@ function empty(data: Index, f: Filters) {
       </div>`)
   }
   if (f.view === 'hot') {
-    const {through} = data.trends
+    const {through,captures} = data.trends
     if (through && age(through)<0) return none('Check your clock',`The latest reading is dated ${day(through)} UTC, in the future.`)
     const models = f.section==='models'
     const metric = models ? 'likes' : 'stars'
     const unit = models ? 'like' : 'star'
     const week = weekFor(data.trends,metric)
-    const missing = models ? lookFurther : (title:string, message:string)=>none(title,message,
-      `<div class="actions"><button class="primary" data-index="counts" aria-haspopup="dialog">Check index on GitHub</button>${showAll}</div>`)
-    const hint = models && !(week && olderWeek(through)) ? ' See what’s trending on Hugging Face.' : ''
-    if (!through) return missing(`No weekly ${unit} counts yet`,'Gauge has no saved counts to compare.'+hint)
-    if (!week && data.trends.captures===1 && age(through)<8*days) {
-      const next = day(Date.parse(through)+7*days)
-      return missing('One day of counts',
-        `The first counts are from ${day(through)} UTC. The first possible comparison is ${next} UTC.`+hint)
+    // GitHub carries Gauge's shared observations. The Hub's own ranking
+    // can help after a check, but it cannot supply a missing week.
+    const {checkedAt} = data.cache
+    const now = Date.now()
+    const checked = checkedAt!=null && checkedAt<=now && now-checkedAt<days
+    // Missing days make a count of observations unreliable for dating the
+    // first week. A single observation always supplies its own start date.
+    const first = captures===1 ? through : data.trends.first
+    const firstWeek = first && through && first<=through && age(first,now)<7*days
+    const missing = (title:string, message:string) => {
+      if (checked) {
+        if (!models) return none(title,message,button(allLabel,'all','primary'))
+        const hint = week && olderWeek(through) ? '' : ' See what’s trending on Hugging Face now.'
+        return lookFurther(title,message+hint)
+      }
+      const label = !firstWeek && olderWeek(through) ? 'Check GitHub for a newer week' : 'Check counts on GitHub'
+      const more = models ? findModels('link',false)+button(allLabel,'all','link') : showAll
+      return none(title,message,`<div class="actions">
+        <button class="primary" data-index="counts" aria-haspopup="dialog">${label}</button>${more}</div>`)
     }
-    if (!week && !data.trends.since) return missing('Missing the earlier reading',
-      `Gauge needs readings for ${day(through)} UTC and exactly seven days earlier.`+hint)
+    if (!through) return missing(`No weekly ${unit} counts yet`,checked ?
+      'Gauge has no saved counts to compare.' : 'The counts are public. No test needed.')
+    if (!week && !data.trends.since) {
+      if (firstWeek) {
+        const start = captures===1 ? 'One day of counts' : 'First counts'
+        const next = day(Date.parse(first)+7*days)
+        return missing(`${start} · ${day(first)} UTC`,`The first possible comparison is ${next} UTC.`)
+      }
+      return missing(captures===1 ? 'One day of counts' : 'Missing the earlier reading',
+        `Gauge has counts for ${day(through)} UTC but none from a week earlier.`)
+    }
     const ids = models ? data.rows.map(r=>r.setup.model.source) :
       toolList(data,{...f,view:'all'}).map(t=>t.repo)
     if (!week || !ids.some(id=>id && Object.hasOwn(week.changes,id))) {
       const when = week ? 'on both dates' : `on ${day(through)} UTC and seven days earlier`
-      return missing(`No paired ${unit} counts`,`No entry here has ${metric} recorded ${when}.`+hint)
+      return missing(`No paired ${unit} counts`,`No entry here has ${metric} recorded ${when}.`)
     }
-    return missing(`No gain in ${metric}`,'Gauge compared counts seven days apart.'+hint)
+    return missing(`No gain in ${metric}`,'Gauge compared counts seven days apart.')
   }
   if (f.view === 'new') {
     const {from,reviewed} = releaseWindow(data)
