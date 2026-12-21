@@ -2066,6 +2066,29 @@ test('timeouts cannot repeat API calls, stack with vLLM retries or exceed scan l
   }
 })
 
+test('a page gateway error gets one shared retry after a short pause', async () => {
+  const calls = []
+  const waits = []
+  const net = transport({ pause: async ms => { waits.push(ms) }, send: url => {
+    calls.push(url)
+    return calls.length === 1 ? response(504) : response(calls.length === 2 ? 200 : 502)
+  } })
+  assert.ok(await net.page(doc))
+  assert.deepEqual(waits, [2000])
+  // The retry is spent: a second gateway error fails without another request.
+  await assert.rejects(net.page(doc + '/other'), /HTTP 502/)
+  assert.deepEqual(calls, [doc, doc, doc + '/other'])
+})
+
+test('a gateway error with Retry-After or on vLLM is not retried', async () => {
+  for (const [url, headers] of [[doc, { 'retry-after': '30' }], ['https://docs.vllm.ai/en/latest/', {}]]) {
+    const calls = []
+    const net = transport({ pause: async () => {}, send: u => { calls.push(u); return response(503, headers) } })
+    await assert.rejects(net.page(url), /HTTP 503|Rate limited/)
+    assert.equal(calls.length, 1)
+  }
+})
+
 test('a concurrent rate limit blocks a pending timeout retry on the same host', async () => {
   const calls = []
   const net = transport({ timeout: 1, send: (url, { signal }) => {
