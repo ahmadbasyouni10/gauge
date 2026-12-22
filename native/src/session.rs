@@ -31,6 +31,8 @@ mod activity;
 #[cfg(all(test, unix))]
 mod device_tests;
 #[cfg(test)]
+mod force_quit_tests;
+#[cfg(test)]
 mod publisher_tests;
 #[cfg(test)]
 mod trial_tests;
@@ -977,7 +979,6 @@ fn execute(
     }
     let _watch = activity::Watch::start(p)?;
     let prepared = files(&library, &h.setup, p, &p.cancelled, Some(&offer))?;
-    let launch = &prepared.spec;
     p.check()?;
     if h.setup.model.id.starts_with("hub-") {
         // Engine setup can take minutes after verification of a local file.
@@ -990,6 +991,40 @@ fn execute(
     p.observe(&m);
     offer.check_fit(&m, &h.setup)?;
     prepared.model.recheck(&p.cancelled)?;
+    let ready = Ready {
+        began,
+        home: h,
+        prepared,
+        machine: m,
+        sampled_at,
+    };
+    perform(root, offer, p, inbox, ready)
+}
+
+/// Every check has passed. Only the model load and the job itself remain.
+struct Ready {
+    began: Instant,
+    home: Home,
+    prepared: PreparedLaunch,
+    machine: gauge_sensors::Machine,
+    sampled_at: Instant,
+}
+
+fn perform(
+    root: &Path,
+    offer: Offer,
+    p: &Arc<Progress>,
+    inbox: mpsc::Receiver<String>,
+    ready: Ready,
+) -> Result<Outcome> {
+    let Ready {
+        began,
+        home: h,
+        prepared,
+        machine: m,
+        sampled_at,
+    } = ready;
+    let launch = &prepared.spec;
     p.stage(Stage::Load, None);
     if offer.job == Job::Xray {
         let graph = gauge_xray::trace(launch, &p.cancelled)?;
@@ -1030,7 +1065,7 @@ fn execute(
     // End the speed trace before asking the correctness questions. No
     // generated answer or tool argument enters the replay or database.
     if !offer.speed_only {
-        let level = choices.level;
+        let level = offer.choices.level;
         let started = Instant::now();
         run.checks = crate::checks::run(
             &mut server,
