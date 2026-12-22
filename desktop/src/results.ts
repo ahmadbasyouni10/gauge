@@ -1,6 +1,7 @@
 import type { Grade, Run, Task } from './types.js'
 import { duration, esc, rate, size, time, writing } from './format.js'
 import { isChat, question, testName, tests, sampleWarning } from './prediction.js'
+import { prompt } from './questions.js'
 import { icon } from './icons.js'
 import { logo } from './logos.js'
 import { speedStrip } from './strip.js'
@@ -83,7 +84,7 @@ export function checkList(r: Run): string {
   return `<div class="checks">${r.checks.map(c => `
     <details ${c.passed ? '' : 'class="missed" open'}>
       <summary><span>${esc(question(c.name))}</span><b>${icon(c.passed ? 'check' : 'close')}${c.passed ? 'Passed' : 'Failed'}</b>${icon('down')}</summary>
-      <p>${esc(c.detail)}</p>
+      ${prompt(c.name) ? `<p class="asked">“${esc(prompt(c.name))}”</p>` : ''}<p>${esc(c.detail)}</p>
     </details>`).join('')}</div>
     ${remaining && r.verdict?.reason === 'failed' ? `<p class="note">${remaining} more ${remaining === 1 ? 'check was' : 'checks were'} skipped after ${r.checks.length - r.verdict.passed} misses.</p>` : ''}`
 }

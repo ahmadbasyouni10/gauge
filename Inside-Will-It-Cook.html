@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ec2uypVHW7rgP5ZicXuct1JprcCiy89mAG9+dGiJG/E='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-iHIrLkz5MkjWO0Bm3tYgBwJ/888QIbvbMLpHyS0Q6/E='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -974,7 +974,7 @@ const book = {
             "snippet": {
               "file": "desktop/src/explore-smoke.ts",
               "line": 74,
-              "code": "  const rows = body.querySelectorAll\u003cHTMLDetailsElement>('.checks > details')\n  const names = ['Chat follow-up','Follow instructions','Extract JSON']\n  return rows.length === 3 && run.checks.every((check,i)=>{\n    const row = rows.item(i)\n    const name = row.querySelector('summary span')\n    const state = row.querySelector('summary b')\n    if (!reveal(row) || !inView(name) || !inView(state) || check.name !== names[i] ||\n        name.textContent !== check.name || state.textContent?.trim() !== (check.passed ? 'Passed' : 'Failed')) return false\n    const detail = row.querySelector('p')\n    return check.passed || (negative && row.open && inView(detail) && detail.textContent === check.detail &&\n      reason.textContent!.includes(check.name))"
+              "code": "  const rows = body.querySelectorAll\u003cHTMLDetailsElement>('.checks > details')\n  const names = ['Chat follow-up','Follow instructions','Extract JSON']\n  return rows.length === 3 && run.checks.every((check,i)=>{\n    const row = rows.item(i)\n    const name = row.querySelector('summary span')\n    const state = row.querySelector('summary b')\n    if (!reveal(row) || !inView(name) || !inView(state) || check.name !== names[i] ||\n        name.textContent !== check.name || state.textContent?.trim() !== (check.passed ? 'Passed' : 'Failed')) return false\n    const detail = row.querySelector('p:last-child')\n    return check.passed || (negative && row.open && inView(detail) && detail.textContent === check.detail &&\n      reason.textContent!.includes(check.name))"
             }
           }
         ]
@@ -1035,7 +1035,7 @@ const book = {
             "snippet": {
               "file": "native/src/plan.rs",
               "line": 765,
-              "code": "    let file = others\n        .iter()\n        .map(|c| &c.setup)\n        .filter(|s| {\n            s.failed_checks\n                && s.blocked.is_none()\n                && s.installed\n                && s.model_bytes == 0\n                && s.local_copy_bytes == 0\n                && s.runtime_bytes == 0\n                && !s.runtime_id.is_empty()\n        })\n        .max_by_key(|s| proofs.get(&s.model.id).map(|r| (r.at, &r.id)))?;\n    proofs.remove(&file.model.id)"
+              "code": "    let file = others\n        .iter()\n        .map(|c| &c.setup)\n        .filter(|s| {\n            s.failed_checks\n                && s.blocked.is_none()\n                && s.installed\n                && s.model_bytes == 0\n                && s.local_copy_bytes == 0\n                && s.runtime_bytes == 0\n                && !s.runtime_id.is_empty()\n        })\n        // The one that came closest is worth another look. A tie goes to the newer test.\n        .max_by_key(|s| {\n            let run = proofs.get(&s.model.id)?;\n            let right = run.checks.iter().filter(|c| c.passed).count();\n            Some((right, run.at, &run.id))\n        })?;\n    proofs.remove(&file.model.id)"
             }
           },
           {
@@ -1817,7 +1817,7 @@ const book = {
             "text": "A retest can run second and still have an earlier timestamp if the clock went backward. A tie also preserves the failure. The desktop can open the deciding result even when a different process saved it.",
             "snippet": {
               "file": "native/src/plan.rs",
-              "line": 786,
+              "line": 791,
               "code": "pub(crate) fn unresolved_failure(db: &History, h: &Home) -> Result\u003cOption\u003cRun>> {\n    let mut snapshot = evidence::read(\n        db,\n        &h.machine,\n        std::slice::from_ref(&h.setup),\n        h.choices.evidence_level(),\n        None,\n        |_, _, _| {},\n    )?;\n    let id = &h.setup.model.id;\n    Ok(snapshot\n        .selected"
             }
           },
@@ -1833,7 +1833,7 @@ const book = {
             "text": "The planner test tries nine pairs of levels and three timestamp orders. It checks both possible reading orders for every pair.",
             "snippet": {
               "file": "native/src/plan/tests.rs",
-              "line": 1588,
+              "line": 1600,
               "code": "    let levels = [Level::Quick, Level::Standard, Level::Deep];\n    for (required, failed_level) in levels.into_iter().enumerate() {\n        let mut failed = run(&big, 2, 99., None);\n        failed.id = \"failed\".into();\n        set_checks(&mut failed, failed_level, false);\n        for (retested, pass_level) in levels.into_iter().enumerate() {\n            for at in [1, 2, 3] {\n                let mut passed = run(&big, at, 35., None);\n                passed.id = \"passed\".into();\n                set_checks(&mut passed, pass_level, true);\n                let resolved = at > failed.at && retested >= required;\n                for rows in [\n                    vec![passed.clone(), failed.clone()],\n                    vec![failed.clone(), passed.clone()],\n                ] {\n                    let picked = winner(rows);"
             }
           },
@@ -1841,7 +1841,7 @@ const book = {
             "text": "If a Quick pass leaves a Deep failure unresolved, “Deep needs a retest” leads to the earlier miss. A successful test for one job cannot settle an earlier chat failure. The result names both. A tie in time keeps the failure. When a pass is dated earlier or the two times match, the result shows both UTC times to the millisecond. Check the clock before repeating the test.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 111,
+              "line": 112,
               "code": "  const earlier = previousFailure?.checkLevel\n  const chatMiss = task && earlier && isChat(earlier) ? tests[earlier].title : undefined\n  const missedLevel = passed && earlier && !chatMiss ? earlier : undefined\n  const clockConflict = missedLevel && previousFailure && previousFailure.at >= r.at\n  const retest = missedLevel ?? (verdict?.grade === 'ungraded' ? r.checkLevel : undefined)"
             }
           },
@@ -1849,7 +1849,7 @@ const book = {
             "text": "This branch decides which explanation to show. The link opens the failed test and its saved check outcomes.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 135,
+              "line": 136,
               "code": "          ? (clockConflict\n            ? (previousFailure.at === r.at ? 'The pass and failure have the same time.' : 'The failure is dated later than this pass.') + ' Check the computer clock before retesting.'\n            : `This test passed, but the earlier ${tests[missedLevel].title} test failed. Repeat it to check the missed answers.`)\n          : esc(explanation(r))}\u003c/p>\n        ${previousFailure && chatMiss ? chatFailure(previousFailure,true) : previousFailure && missedLevel\n          ? `\u003cbutton class=\"link\" data-action=\"record\" data-id=\"${esc(previousFailure.id)}\">${clockConflict ? 'See the failed test' : 'See the earlier failure'} ${icon('next')}\u003c/button>` : ''}"
             }
           }
@@ -1862,7 +1862,7 @@ const book = {
       "what": "This synthetic Deep result opens the two misses, “Follow instructions” and “Extract JSON”, and offers “Check alternatives”.",
       "snippet": {
         "file": "desktop/src/results.ts",
-        "line": 49,
+        "line": 50,
         "code": "export function summary(r: Run): string {\n  const v = r.verdict\n  if (v?.reason === 'incomplete') return 'The record is incomplete. Run a fresh test for a verdict.'\n  if (!v || !v.expected) return 'Answer quality wasn’t tested.'\n  const count = totals(r)\n  const missed = missedNames(r)\n  if (missed) return `${count}. Missed ${missed}.`"
       },
       "why": "A named failure gives you a reason to choose another setup. A writing rate alone cannot answer this question.",
@@ -2083,7 +2083,7 @@ const book = {
       "snippet": {
         "file": "desktop/src/instrument.ts",
         "line": 81,
-        "code": "      write('degrees',gpu?.temperature == null ? 'No reading' : `${Math.round(gpu.temperature)} °C`)\n      write('power',gpu?.watts == null ? 'No reading' : `${Math.round(gpu.watts)} W`)"
+        "code": "      write('degrees',gpu?.temperature == null ? 'No reading' : `${Math.round(gpu.temperature)} °C`)\n      const heat = panel.querySelector\u003cHTMLElement>('#heat-limit')\n      if (heat) heat.textContent = gpu?.hwThermalSlowdown || gpu?.swThermalSlowdown ? 'Slowed by heat' : gpu?.thermalLimit && gpu.temperature != null && gpu.temperature > gpu.thermalLimit-15 ? `Limit ${gpu.thermalLimit} °C` : ''\n      write('power',gpu?.watts == null ? 'No reading' : `${Math.round(gpu.watts)} W`)"
       },
       "note": "The display is only as fresh as the timestamp on that sample."
     },
@@ -2233,7 +2233,7 @@ const book = {
             "text": "If a shorter test leaves an earlier failure unresolved, the result puts a retest first. You can still try the model in chat.",
             "snippet": {
               "file": "desktop/src/results.ts",
-              "line": 116,
+              "line": 117,
               "code": "  const chatLabel = task && !tools && passed ? tryLabel(task)\n    : passed && !missedLevel ? 'Open chat' : 'Try it in chat'"
             }
           },
@@ -3398,7 +3398,7 @@ const book = {
       "what": "For a dedicated GPU the planner evaluates each possible number of layers. It counts the output as an extra layer. Zero puts the model on the CPU.",
       "snippet": {
         "file": "native/src/plan.rs",
-        "line": 860,
+        "line": 865,
         "code": "    let placed = weight_bytes(layers);\n    let context_memory = cache.split(if machine.unified { 0 } else { layers });\n    let host = context_memory.host();\n    let (gpu_needed, ram_needed) = if layers == 0 {\n        (0, weights + host + PROCESSOR_WORKSPACE)\n    } else if machine.unified {\n        (0, weights + host + gpu_overhead)\n    } else {\n        (\n            placed + context_memory.device() + gpu_overhead,\n            weights - placed + host + 384 * MIB,"
       },
       "note": "For a reviewed file on a dedicated CUDA or Vulkan device, Gauge uses the size of each group of tensors. When that information is missing the planner divides the file evenly. Both methods leave space for cache and working buffers. A shared-memory computer has one pool.",
@@ -3455,7 +3455,7 @@ const book = {
       "what": "A step toward the GPU increases its share of the weights. The slider gives the two vessels opposite pushes. A fast drag produces a larger push.",
       "snippet": {
         "file": "desktop/src/machine.ts",
-        "line": 318,
+        "line": 327,
         "code": "    const impulse = drag && max ? (n-this.current)/max : 0\n    if (this.range) this.current = n\n    const video = gpu && this.gpu?.read({...gpu, sensor:null}, impulse, !!h.setup.graphicsIssue)\n    this.hasReading = this.ram.read({...ram, sensor:null}, -impulse) || !!video"
       },
       "note": "The signed change drives the motion. The planner supplies the amounts. A preview deliberately omits live heat and fan inputs.",

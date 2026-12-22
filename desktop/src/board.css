@@ -14,6 +14,7 @@
 .choice-name b { font-size: 14px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere }
 .choice-name small, .who small, .setup small, .waiting-list li > span:not(.need) small { font: var(--mono); color: var(--muted) }
 .choice-name small { margin-left: 6px }
+.pick-note time { color: var(--muted); white-space: nowrap; margin-left: 4px }
 .pick-value { text-align: right; font-size: 13px; color: var(--muted) }
 .pick-value b { font-size: 16px; font-weight: 640; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums }
 .pick-note { font-size: 13px; color: var(--soft) }
@@ -149,12 +150,13 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
 #repairs .matrix td[data-first] { padding-left: 6px }
 .matrix .sum { text-align: right; font-weight: 600; white-space: nowrap }
 .matrix .sum small { font-weight: 440; color: var(--muted) }
-.who { display: flex; align-items: center; gap: 7px; min-width: 0; padding-right: 8px; font-size: 13px; color: var(--ink); white-space: nowrap }
+.who { display: flex; justify-content: start; text-align: left; font-weight: 440; background: none; border-radius: 4px; min-height: 26px; width: 100%; align-items: center; gap: 7px; min-width: 0; padding: 0 8px 0 0; font-size: 13px; color: var(--ink); white-space: nowrap }
 .who b { font-weight: 560; overflow: hidden; text-overflow: ellipsis }
 .who small { flex: none }
 .who > .logo + small { font: inherit; font-size: 12.5px; color: var(--soft) }
 .who > small + .logo { margin-left: 4px }
-.spot { position: relative; display: grid; place-items: center; height: 26px; border-radius: 5px; overflow: hidden; background: var(--hover); color: var(--muted); font-size: 12px; transition: box-shadow var(--fast) }
+.who:enabled:hover { background: none }
+.spot { position: relative; display: grid; place-items: center; width: 100%; min-height: 0; padding: 0; height: 26px; border-radius: 5px; overflow: hidden; background: var(--hover); color: var(--muted); font-size: 12px; transition: box-shadow var(--fast) }
 .spot:hover { box-shadow: 0 0 0 1.5px var(--soft) }
 .spot[data-state="solved"] { background: var(--good-fill); color: #fff }
 .spot[data-state="partial"] { color: var(--ink) }

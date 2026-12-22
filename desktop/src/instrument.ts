@@ -27,7 +27,7 @@ export function instrument({ machine, setup }: Home): string {
       <div><span>GPU use</span><strong id="use"></strong></div>
       <p class="mute">This computer doesn’t report GPU use, temperature or power.</p>
       <canvas role="img" aria-label="GPU use over the last minute"></canvas>
-      <dl class="trio"><div><dt>Temperature</dt><dd id="degrees"></dd></div><div><dt>Power</dt><dd id="power"></dd></div><div><dt${setup.backend === 'cuda' ? ' data-tip="The speed the driver asked for. The fan itself isn’t measured.">Fan setting' : '>Fan'}</dt><dd id="fan-now"></dd></div></dl>
+      <dl class="trio"><div><dt>Temperature</dt><dd id="degrees"></dd><small id="heat-limit" data-tip="The card slows itself down at its limit."></small></div><div><dt>Power</dt><dd id="power"></dd></div><div><dt${setup.backend === 'cuda' ? ' data-tip="The speed the driver asked for. The fan itself isn’t measured.">Fan setting' : '>Fan'}</dt><dd id="fan-now"></dd></div></dl>
       <time class="stamp" id="sample"></time>
     </div>` : ''}
   </figure>`
@@ -79,6 +79,8 @@ export function instrumentPanel(origin: Machine) {
       panel.toggleAttribute('data-mute',!reported)
       write('use',gpu?.utilization == null ? 'No reading' : gpu.utilization+'%')
       write('degrees',gpu?.temperature == null ? 'No reading' : `${Math.round(gpu.temperature)} °C`)
+      const heat = panel.querySelector<HTMLElement>('#heat-limit')
+      if (heat) heat.textContent = gpu?.hwThermalSlowdown || gpu?.swThermalSlowdown ? 'Slowed by heat' : gpu?.thermalLimit && gpu.temperature != null && gpu.temperature > gpu.thermalLimit-15 ? `Limit ${gpu.thermalLimit} °C` : ''
       write('power',gpu?.watts == null ? 'No reading' : `${Math.round(gpu.watts)} W`)
       write('fan-now',gpu?.fan == null ? 'No reading' : gpu.fan ? gpu.fan+'%' : 'Off')
       meter.update(shared ? {total:m.unavailable ? null : m.ramTotal,used:ram,sensor:gpu} : {total:gpu?.total ?? null,used:gpu?.used ?? null,sensor:gpu})

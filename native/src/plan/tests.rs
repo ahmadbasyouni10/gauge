@@ -1069,7 +1069,7 @@ fn fast_failure_does_not_beat_an_unknown_or_get_cleared_by_speed_tests() {
 }
 
 #[test]
-fn review_uses_the_newest_decisive_local_failure_for_the_job() {
+fn review_uses_the_closest_then_newest_local_failure_for_the_job() {
     let m = desktop();
     let first = local_file(&m, "q35-9");
     let second = local_file(&m, "q35-4");
@@ -1090,11 +1090,12 @@ fn review_uses_the_newest_decisive_local_failure_for_the_job() {
         run(&first, 8, 78., None),
     ];
     for _ in 0..2 {
-        for (job, id) in [
-            (Level::Quick, Some("test-3")),
-            (Level::Deep, Some("test-3")),
-            (Level::Json, Some("test-6")),
-            (Level::Tools, None),
+        for (job, id, file) in [
+            // Five of six right beats a newer two of three.
+            (Level::Quick, Some("test-2"), &first),
+            (Level::Deep, Some("test-2"), &first),
+            (Level::Json, Some("test-6"), &second),
+            (Level::Tools, None, &second),
         ] {
             let h = pick_level(
                 m.clone(),
@@ -1109,13 +1110,24 @@ fn review_uses_the_newest_decisive_local_failure_for_the_job() {
             assert_eq!(h.local_review_id.as_deref(), id);
             assert_eq!((h.fits, h.measured), (3, 3));
             if let Some(id) = id {
-                assert_eq!(h.reviewable[id], second.model.id);
+                assert_eq!(h.reviewable[id], file.model.id);
                 assert_eq!(json!(h)["localReviewId"], id);
             } else {
                 assert!(json!(h).get("localReviewId").is_none());
             }
         }
         rows.reverse();
+    }
+    for (a, b, id) in [(1, 3, "test-3"), (4, 2, "test-4")] {
+        let trials = vec![
+            run(&first, a, 51., Some(false)),
+            run(&second, b, 61., Some(false)),
+            run(&next, 7, 81., None),
+        ];
+        let files = vec![first.clone(), second.clone(), next.clone()];
+        let h = pick(m.clone(), files, trials, Priority::Speed);
+        // A tie goes to the newer test.
+        assert_eq!(h.local_review_id.as_deref(), Some(id));
     }
 }
 

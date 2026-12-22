@@ -223,7 +223,8 @@ test('the page keeps its order, labels and targets from a wide window to 200% zo
     // The chart measures its new space in the next frame.
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))))
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),`Page scrolls sideways at ${width}: `+await page.evaluate(() => [...document.querySelectorAll('.board *')].filter(e => e.getBoundingClientRect().right > innerWidth && !e.closest('.sr,svg') && !(function clipped(p) { return p && p.matches('.board *') && (getComputedStyle(p).overflowX !== 'visible' || clipped(p.parentElement)) })(e.parentElement)).slice(0,8).map(e => e.tagName+'.'+e.className+'#'+e.id+' '+Math.round(e.getBoundingClientRect().right)).join(', ')))
-    const small = await page.locator('.board button').evaluateAll(all => all.filter(b => {
+    // A grid cell opens the same test as the button that names its row.
+    const small = await page.locator('.board button:not(.spot)').evaluateAll(all => all.filter(b => {
       const r = b.getBoundingClientRect()
       return r.height < 24 || r.width < 24 || r.right > innerWidth
     }).map(b => b.textContent))
@@ -292,4 +293,15 @@ test('crowded readings keep a dot at the exact speed and memory',async t => {
   assert.ok(logos.every((a,i) => logos.slice(i+1).every(b => gap(a,b) >= 34)),'logos overlap')
   assert.ok(dots.every(d => logos.every(l => gap(d,l) >= 19)),'a logo covers a reading')
   assert.match(await page.locator('#map').innerText(),/A dot marks the exact spot/)
+})
+
+test('a row in the answers grid opens its test, and so does any mark in it',async t => {
+  const {page} = await results(t,{board:board(row('One',{answers:2,id:fixture().history[0].id}))})
+  const line = page.locator('#answers tbody tr').first()
+  for (const target of [line.locator('.who'),line.locator('.spot').nth(2)]) {
+    await target.click()
+    await page.getByRole('dialog').getByText('All tests').waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({state:'hidden'})
+  }
 })

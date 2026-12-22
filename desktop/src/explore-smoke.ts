@@ -79,7 +79,7 @@ export async function checkResult(root: HTMLElement, h: Home, run: Run) {
     const state = row.querySelector('summary b')
     if (!reveal(row) || !inView(name) || !inView(state) || check.name !== names[i] ||
         name.textContent !== check.name || state.textContent?.trim() !== (check.passed ? 'Passed' : 'Failed')) return false
-    const detail = row.querySelector('p')
+    const detail = row.querySelector('p:last-child')
     return check.passed || (negative && row.open && inView(detail) && detail.textContent === check.detail &&
       reason.textContent!.includes(check.name))
   })

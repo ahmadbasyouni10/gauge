@@ -21,7 +21,7 @@ test('published checks keep misses and skips distinct and require a new local of
   assert.equal(await button('preview').count(),0)
   assert.equal(await button('report').count(),5)
   const line = button('report',1)
-  assert.match(await line.innerText(),/52\.9 tokens\/s[\s\S]*100 ms to start[\s\S]*3 of 5 passed[\s\S]*1 skipped/)
+  assert.match(await line.innerText(),/52\.9 tokens\/s[\s\S]*100 ms to start[\s\S]*3 of 6 passed[\s\S]*1 skipped/)
   await capture('rigs-first-fixture')
   await line.press('Enter')
   assert.equal(await dialog.locator('dd').getByText('Missed',{exact:true}).count(),2)
@@ -178,7 +178,7 @@ test('copy uses the exact preview and an explicit click opens only the blank iss
   for (const width of [1220,980,820,610,480,320]) {
     await page.setViewportSize({width,height:740})
     assert(await page.evaluate(()=>[document.documentElement,document.querySelector('dialog')].every(el=>el.scrollWidth<=innerWidth)))
-    assert.match(await dialog.innerText(),/Qwen3\.5 4B · Q4_K_M[\s\S]*15 Dec 2026 · 01:25 local[\s\S]*Deep · 3 of 5 passed · 83\.7 tokens\/s/)
+    assert.match(await dialog.innerText(),/Qwen3\.5 4B · Q4_K_M[\s\S]*15 Dec 2026 · 01:25 local[\s\S]*Deep · 3 of 6 passed · 83\.7 tokens\/s/)
   }
   await capture('rigs-preview-small-fixture')
   await dialog.getByText('Copy report').press('Enter')

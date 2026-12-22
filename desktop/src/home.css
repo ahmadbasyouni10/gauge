@@ -32,6 +32,8 @@ main[data-settled] .home > * { animation: none }
 .trio { display: grid; grid-template-columns: repeat(3,auto); justify-content: space-between; gap: 8px; margin: 12px 0 0 }
 .trio > div { display: grid; padding: 0; border: 0; gap: 0; justify-content: start }
 .trio dt { font-size: 12px }
+.trio small { color: var(--soft) }
+.trio small:empty { display: none }
 .trio dd { text-align: left; max-width: none; font-weight: 600 }
 .instrument:has([data-warm="true"]) #degrees { color: var(--hot) }
 .instrument[data-bare="true"] { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) }
