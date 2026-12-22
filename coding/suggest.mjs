@@ -48,7 +48,7 @@ if (import.meta.main) {
     const ui = createInterface({ input: process.stdin, output: process.stdout })
     try {
       console.log(
-        'Start 35B with qwen4/Qwen4.cmd option 5, or start 9B from Gauge. Keep the server open.',
+        'Start 35B with qwen4/Qwen4.ps1 -Action Coding, or start 9B from Gauge. Keep the server open.',
       )
       console.log(
         'Only the chosen file and your issue enter the disposable workspace. A local copy and logs stay under runs/suggestions.',

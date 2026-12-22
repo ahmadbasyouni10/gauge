@@ -66,9 +66,9 @@ export function teach(root, run) {
     [
       'Follow the code',
       `<p class="lead">Pick one data point. Follow it from a Windows process to the chart in your browser.</p>
-    ${flow('Windows<br><b>Run.ps1</b>', 'llama.cpp<br><b>llama-bench</b>', 'Run folder<br><b>result.json</b>', 'Browser<br><b>plot.mjs</b>')}
+    ${flow('Windows<br><b>server/Run.ps1</b>', 'llama.cpp<br><b>llama-bench</b>', 'Run folder<br><b>result.json</b>', 'Browser<br><b>plot.mjs</b>')}
     <h3>Read these files in order</h3>
-    <ol><li><code>Run.ps1</code> builds the arguments. Look for <code>-p 512 -n 128 -r 3</code>. A reading test, a generation test and three repeats.</li>
+    <ol><li><code>server/Run.ps1</code> builds the arguments. Look for <code>-p 512 -n 128 -r 3</code>. A reading test, a generation test and three repeats.</li>
     <li><code>Baseline.json</code> holds the original run. Look for <code>n_depth</code>, <code>n_prompt</code>, <code>n_gen</code> and <code>samples_ts</code>. Four depths × two phases = eight rows. Three trials live inside each row.</li>
     <li><code>server/app.mjs</code> exposes those results through <code>/api/history</code>. <code>server/runtime.mjs</code> controls processes and reads live counters.</li>
     <li><code>web/data.mjs</code> checks the paired rows. <code>duration()</code> converts nanoseconds into seconds or milliseconds. <code>web/plot.mjs</code> draws the points.</li></ol>
@@ -86,9 +86,9 @@ node --test</pre>`,
 <p>CUDA drivers let llama.cpp use your GPU. A prebuilt CUDA release already contains compiled kernels. You need the toolkit when you compile CUDA code yourself. In Linux <code>./build/bin/llama-server</code> means the executable under build/bin relative to the current directory. Ollama is a separate way to manage models.</p></details>
     <h3>9B versus 35B</h3><p>The 9B Q4_K_M file uses four bits for many weights and higher precision for some tensors. The 35B-A3B mixture of experts routes each token through about three billion active parameters. Other weights still need storage. Expert offloading moves selected computation and weights to the CPU, so RAM bandwidth and competing apps matter.</p>
     <p>Qwen4 has a separate, memory-mapped n-gram table. Its 15.54 GB IQ3_XXS file and 21.76 GB Q8 table total 37.30 GB on disk. The OS brings table pages into RAM as needed. The weight quantization, lookup table format and attention cache precision are independent choices.</p>
-    <h3>What the RTX 3060 actually did</h3><div class="worksheet"><table><thead><tr><th>Empty context</th><th>Read 512</th><th>Write 128</th></tr></thead><tbody><tr><td>9B · Desktop</td><td>261 ms</td><td>2.34 s</td></tr><tr><td>35B · Busy</td><td>1.04 s</td><td>5.42 s</td></tr></tbody></table></div>
+    <h3>What one RTX 3060 actually did</h3><div class="worksheet"><table><thead><tr><th>Empty context</th><th>Read 512</th><th>Write 128</th></tr></thead><tbody><tr><td>9B · Desktop</td><td>261 ms</td><td>2.34 s</td></tr><tr><td>35B · Busy</td><td>1.04 s</td><td>5.42 s</td></tr></tbody></table></div>
     <p>Three trials per phase. The 35B test used 29 layers of CPU experts and Q8_0 cache. The 9B ran with FP16 cache. Use 9B for quick iteration. Which one fixes more bugs is still open.</p><h3>Repeat fairly</h3><p>Stop chat before benchmarking. Keep apps, depth, repeats and power settings consistent. Test both under Busy and again under Quiet. Reverse the order. A Busy result compared with a Desktop result cannot isolate a model effect.</p>
-    <p>Use <code>qwen4/Qwen4.cmd</code> for the two-file model. Choose 3 to benchmark or 4 for chat on port 8081. Press Ctrl+C in that terminal to release it. The top bar controls 9B on port 8080.</p>
+    <p>Run <code>pwsh -File qwen4/Qwen4.ps1 -Action Menu</code> for the two-file model. Choose 3 to benchmark or 4 for chat on port 8081. Press Ctrl+C in that terminal to release it. The top bar controls 9B on port 8080.</p>
     <p>${link('https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF', 'DASLab model card')}</p>`,
     ],
     [

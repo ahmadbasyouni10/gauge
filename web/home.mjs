@@ -48,7 +48,7 @@ export function home(
           : custom
             ? `<section class="panel budgetline">${icon('memory-stick')}<b>${esc(custom.name || 'Manual settings')}</b> ${custom.memory === 'discrete' ? gib(custom.gpu) + ' available VRAM · ' : ''} ${gib(custom.ram)} available ${custom.memory === 'unified' ? 'unified memory' : 'RAM'} <span>${esc(custom.captured || '')}</span></section>`
             : `<section class="welcome"><div class="device-drawing">${board()}<span>Hardware illustration</span></div>
-        <div><h2>${snapshot ? 'Open the local app to detect this computer' : 'Waiting for hardware readings'}</h2><p>${snapshot ? 'This offline file cannot read GPU counters. Start Gauge.cmd or run node server/app.mjs in the project folder. You can also estimate fit with a memory budget.' : 'Retry the connection or enter the memory available on your system.'}</p>
+        <div><h2>${snapshot ? 'Open the local app to detect this computer' : 'Waiting for hardware readings'}</h2><p>${snapshot ? 'This offline file cannot read GPU counters. Run node server/app.mjs in the project folder. You can also estimate fit with a memory budget.' : 'Retry the connection or enter the memory available on your system.'}</p>
         <div class="wrap">${snapshot ? launch : '<button id="retry">Check again</button>'}<button id="customize">Enter memory or import JSON</button> <a class="btn" href="#examples">Examples</a></div></div></section>`
       }
       <section class="picks">

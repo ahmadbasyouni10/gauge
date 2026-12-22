@@ -213,7 +213,7 @@ async function readState() {
     $('server').dataset.last = ''
     $('server').textContent = 'Disconnected'
     livePage?.(null)
-    $('live').textContent = 'Disconnected · reopen Gauge.cmd'
+    $('live').textContent = 'Disconnected · restart node server/app.mjs'
     if ($('rig')) $('rig').textContent = 'Live readings unavailable'
     return
   }
@@ -418,7 +418,7 @@ function newRun(file) {
   if (snapshot)
     return dialog(
       'Run a benchmark',
-      '<p>Start Gauge.cmd from the Bench folder to connect the local runner.</p>' + launch,
+      '<p>Run <code>node server/app.mjs</code> in the project folder to connect the local runner.</p>' + launch,
     )
   if (!state) return toast('Waiting for the local runtime.')
   if (!state.capabilities?.benchmark) return go('benchmarks')
