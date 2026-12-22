@@ -94,6 +94,131 @@ fn interruption_then_resume_and_verified_offline_reuse() -> Result<()> {
 }
 
 #[test]
+fn a_disk_that_fills_mid_transfer_keeps_a_resumable_part_and_never_a_model() -> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let cancel = AtomicBool::new(false);
+    // Save what still fits, then fail as a full disk does.
+    let fill = |fits: &'static [u8], expected: u64, rest: &'static [u8]| {
+        let error = transfer(
+            &artifact,
+            &dest,
+            &cancel,
+            &|_, _| {},
+            |offset| {
+                assert_eq!(offset, expected);
+                Ok(stream(offset, rest))
+            },
+            |file, _| {
+                file.write_all(fits)?;
+                Err(ErrorKind::StorageFull.into())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), UNSAVED);
+        assert!(!dest.exists());
+    };
+    let check = || check_file_in(root.path(), &artifact, &dest, &cancel, &|_, _| {});
+    fill(b"a", 0, b"abc");
+    fill(b"", 1, b"bc");
+    assert_eq!(fs::read(&part)?, b"a");
+    assert_eq!(
+        planned_file_bytes(root.path(), &dest, 3, &artifact.sha256)?,
+        2
+    );
+    assert!(!check()?);
+    download(&artifact, &dest, &cancel, &|_, _| {}, |offset| {
+        assert_eq!(offset, 1);
+        Ok(stream(offset, b"bc"))
+    })?;
+    assert_eq!(fs::read(&dest)?, b"abc");
+    assert!(!part.exists());
+
+    // A full disk can keep the length but lose the bytes. Even a part of the
+    // right size must fail its hash and start again.
+    fs::remove_file(&dest)?;
+    fill(b"\0\0\0", 0, b"abc");
+    assert!(check().unwrap_err().is::<crate::TransferError>());
+    assert!(!dest.exists());
+    assert_eq!(part.metadata()?.len(), 0);
+    download(&artifact, &dest, &cancel, &|_, _| {}, |offset| {
+        assert_eq!(offset, 0);
+        Ok(stream(offset, b"abc"))
+    })?;
+    assert_eq!(fs::read(&dest)?, b"abc");
+    Ok(())
+}
+
+// Blocks after the first bytes are on disk, until its process is killed.
+struct Stalled(bool);
+
+impl Read for Stalled {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if !self.0 {
+            self.0 = true;
+            buf[..2].copy_from_slice(b"ab");
+            return Ok(2);
+        }
+        fs::write(std::env::var_os("GAUGE_TEST_READY").unwrap(), [])?;
+        std::thread::sleep(Duration::from_secs(30));
+        Ok(0)
+    }
+}
+
+#[test]
+#[ignore = "helper invoked as a subprocess by the force-quit test"]
+fn downloader() {
+    let Some(dest) = std::env::var_os("GAUGE_TEST_DEST") else {
+        return;
+    };
+    let (artifact, ..) = fixture();
+    let _ = download(
+        &artifact,
+        Path::new(&dest),
+        &AtomicBool::new(false),
+        &|_, _| {},
+        |offset| Ok((offset, Box::new(Stalled(false)))),
+    );
+}
+
+#[test]
+fn a_force_quit_mid_transfer_releases_the_part_and_resumes() -> Result<()> {
+    let (artifact, root, dest, part) = fixture();
+    let cancel = AtomicBool::new(false);
+    let ready = root.path().join("ready");
+    let mut owner = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "download::tests::downloader", "--ignored"])
+        .env("GAUGE_TEST_DEST", &dest)
+        .env("GAUGE_TEST_READY", &ready)
+        .stdout(std::process::Stdio::null())
+        .spawn()?;
+    let start = Instant::now();
+    while !ready.exists() && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let blocked = download(&artifact, &dest, &cancel, &|_, _| {}, never);
+    owner.kill()?;
+    owner.wait()?;
+    assert_eq!(
+        blocked.unwrap_err().to_string(),
+        "This download is already in use."
+    );
+    // Windows can release a dead process's file locks a moment later.
+    let start = Instant::now();
+    while partial(&part).is_err() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!dest.exists());
+    assert_eq!(fs::read(&part)?, b"ab");
+    download(&artifact, &dest, &cancel, &|_, _| {}, |offset| {
+        assert_eq!(offset, 2);
+        Ok(stream(offset, b"c"))
+    })?;
+    assert_eq!(fs::read(&dest)?, b"abc");
+    Ok(())
+}
+
+#[test]
 fn only_an_unambiguous_ordinary_file_can_reduce_disk_space() -> Result<()> {
     let (artifact, root, dest, part) = fixture();
     let needed = || file_storage_bytes(root.path(), &dest, artifact.bytes, &artifact.sha256);

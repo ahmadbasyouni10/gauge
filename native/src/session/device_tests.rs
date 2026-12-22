@@ -258,6 +258,68 @@ fn a_cached_chat_requires_the_selected_metal_device_at_launch() -> Result<()> {
 }
 
 #[test]
+fn a_test_that_runs_out_of_memory_while_loading_stores_nothing() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let lock = lease(root)?;
+    let dir = root.join("engine");
+    fs::create_dir(&dir)?;
+    let exe = dir.join("llama-server");
+    fs::write(
+        &exe,
+        "#!/bin/sh\necho $$ > started\n\
+         echo 'alloc_tensor_range: failed to allocate CPU buffer of size 5097422848' >&2\n\
+         echo 'llama_model_load: error loading model: /home/private/model.gguf' >&2\nexit 1\n",
+    )?;
+    fs::set_permissions(exe, fs::Permissions::from_mode(0o700))?;
+    let mut cat = crate::catalog::Catalog::bundled()?;
+    let mut h = plan::simulate("cpu", &Choices::default())?;
+    let mut model = cat.get("q35-2")?.clone();
+    let part = &mut model.files[0];
+    let cache = root.join("cache");
+    fs::create_dir(&cache)?;
+    let file = cache.join(&part.name);
+    fs::write(&file, [7; 64])?;
+    part.bytes = 64;
+    part.sha256 = gauge_acquire::hash_file(&file, &AtomicBool::new(false), &|_, _| {})?;
+    cat.models = vec![model.clone()];
+    let lib = Library::from_dirs(root, vec![cache], &[], &cat);
+    h.setup.model = model;
+    h.setup.installed = true;
+    h.setup.model_bytes = 0;
+    h.setup.runtime_bytes = 0;
+    let p = Arc::new(Progress::begin(Job::Test));
+    let resolve = || Ok(dir.clone());
+    let prepared = prepare(&lib, &h.setup, &p, &p.cancelled, resolve, no_transfer)?;
+    let ready = Ready {
+        began: Instant::now(),
+        machine: h.machine.clone(),
+        sampled_at: Instant::now(),
+        prepared,
+        home: h,
+    };
+    let offer = Offer::from_home(&ready.home, Job::Test);
+    let (_messages, inbox) = mpsc::sync_channel(1);
+    p.finish(perform(root, offer, &p, inbox, ready));
+    drop(lock);
+    let state = serde_json::to_value(&*p.lock())?;
+    assert_eq!(state["stage"], "failed");
+    assert_eq!(
+        state["error"],
+        "The runtime ran out of memory. Try a smaller model or context."
+    );
+    assert_eq!(state["retryDownload"], false);
+    assert!(state["run"].is_null() && state["interruption"].is_null());
+    assert!(History::open(root)?.list()?.is_empty());
+    let pid = fs::read_to_string(dir.join("started"))?;
+    assert!(!pid.trim().is_empty());
+    #[cfg(target_os = "linux")]
+    assert!(!Path::new("/proc").join(pid.trim()).exists());
+    lease(root)?;
+    Ok(())
+}
+
+#[test]
 fn cpu_accepts_an_empty_list_and_closes_an_inherited_output_pipe() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let dir = test_engine(temp.path(), "/bin/sleep 10 &\necho 'Available devices:'")?;

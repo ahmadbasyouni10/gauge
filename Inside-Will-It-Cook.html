@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2/32g1uyWBc3agS6CsA/Dljem1kR7W1nP4wgi4J+yvM='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CjNzjjzgruaEYPv5xFbt37e/DUzQjrhLfUiNnRUFkcM='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -714,7 +714,7 @@ const book = {
       "reject": "Checking only the last chunk could accept an old corrupt prefix. A successful network response alone proves very little.",
       "snippet": {
         "file": "native/acquire/src/download.rs",
-        "line": 482,
+        "line": 496,
         "code": "    let actual = hash(&mut file, cancel, progress)?;\n    still_named(root, &part, &file)?;\n    ensure!(single_link(&file)?, crate::ExistingFileMismatch);\n    if format!(\"{actual:x}\") != digest {\n        file.set_len(0)?;"
       },
       "note": "This reset targets the private partial download. A pre-existing model in another application’s cache is left alone."
@@ -728,7 +728,7 @@ const book = {
       "reject": "Reporting how quickly the model read the question as its writing speed would wildly understate the wait.",
       "snippet": {
         "file": "native/runner/src/stream.rs",
-        "line": 274,
+        "line": 286,
         "code": "    let prompt = count(&t[\"prompt_n\"])?;\n    let output = count(&t[\"predicted_n\"])?;\n    let prefill = rate(&t[\"prompt_per_second\"])?;\n    let decode = rate(&t[\"predicted_per_second\"])?;"
       },
       "note": "The runtime reports both rates. Gauge separately times the first nonempty output, which can include reasoning or a tool call.",
@@ -957,7 +957,7 @@ const book = {
             "text": "The controller starts a worker thread and returns. The desktop can keep checking progress or request cancellation while the worker runs.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 616,
+              "line": 618,
               "code": "        let worker = progress.clone();\n        let (messages, inbox) = mpsc::sync_channel(1);\n        thread::Builder::new()\n            .name(\"gauge-session\".into())\n            .spawn(move || {\n                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {\n                    execute(&root, offer, &worker, inbox)\n                }))\n                .unwrap_or_else(|_| Err(anyhow::anyhow!(\"The local test stopped unexpectedly.\")));\n                worker.finish(result);"
             }
           },
@@ -987,7 +987,7 @@ const book = {
       "why": "Concurrent inference can distort both measurements. A lock in a single browser tab would miss the CLI.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 957,
+        "line": 959,
         "code": "    let lock = lease(root)?;\n    p.check()?;\n    // Pin the chosen file. A preference change must never authorize a different download.\n    let mut choices = offer.choices.clone();\n    choices.selected = Some(offer.model.clone());\n    let (h, library) = plan::build_with_lease(root, &choices, Some(&lock))?;\n    p.check()?;\n    offer.check(&h)?;"
       },
       "note": "The worker reclaims its own interrupted copies under this lock, pins the file and checks a fresh plan against the offer."
@@ -999,7 +999,7 @@ const book = {
       "why": "An app can occupy GPU memory or a model can disappear between the recommendation and the click. A silent settings change would invalidate the comparison.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 309,
+        "line": 311,
         "code": "            s.model.id == self.model\n                && h.choices.context == self.choices.context\n                && h.choices.level == self.choices.level\n                && h.choices.priority == self.choices.priority\n                && h.choices.reserve == self.choices.reserve\n                && h.choices.repair_engine == self.choices.repair_engine\n                && s.model.identity() == self.identity\n                && s.backend == self.backend\n                && s.gpu == self.gpu\n                && s.layers == self.layers\n                && s.threads == self.threads\n                && s.runtime_id == self.runtime\n                && s.alternate_engine == self.alternate_engine\n                && self.same_memory(s)\n                && s.model_bytes \u003c= self.model_bytes\n                && s.disk_needed \u003c= self.disk_needed\n                && s.local_copy_bytes \u003c= self.local_copy_bytes"
       },
       "note": "The following checks also compare download origins, reject a busy machine and enforce free space.",
@@ -1018,7 +1018,7 @@ const book = {
             "text": "Gauge compares the approved sources and engine download size. Even if the same filename exists on a different host, a changed URL needs another review.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 325,
+              "line": 327,
               "code": "                && s.local_copy_bytes \u003c= self.local_copy_bytes\n                && (s.model_bytes == 0\n                    || s.model\n                        .files\n                        .iter()\n                        .map(|f| s.model.url(f))\n                        .eq(self.sources.iter().cloned()))\n                && s.runtime_bytes \u003c= self.runtime_bytes,"
             }
           },
@@ -1107,7 +1107,7 @@ const book = {
             "text": "A late request from an earlier session cannot stop a new one. The controller holds the same lock across the check and the stop.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 639,
+              "line": 641,
               "code": "    fn stop_matching(&self, session_id: Option\u003c&str>) {\n        let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());\n        if let Some(job) = slot.as_ref() {\n            if let Some(expected) = session_id\n                && job.progress.lock().session_id.as_deref() != Some(expected)\n            {\n                return;\n            }\n            job.progress.stop(None);"
             }
           }
@@ -1132,7 +1132,7 @@ const book = {
             "text": "Gauge verifies complete files first. Before moving weights it asks the selected engine which devices it can use and checks memory and free disk space again. A resumed download still needs a full fingerprint.",
             "snippet": {
               "file": "native/acquire/src/download.rs",
-              "line": 482,
+              "line": 496,
               "code": "    let actual = hash(&mut file, cancel, progress)?;\n    still_named(root, &part, &file)?;\n    ensure!(single_link(&file)?, crate::ExistingFileMismatch);\n    if format!(\"{actual:x}\") != digest {\n        file.set_len(0)?;"
             }
           },
@@ -1140,7 +1140,7 @@ const book = {
             "text": "A model can span several files. If the last one already on disk has the wrong contents, finding that before fetching the first can save a large transfer. Gauge checks every complete part first. It checks pending parts again after engine setup in case another process finished one.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 905,
+              "line": 907,
               "code": "        let transfer = check_parts()?;\n        let dir = checked_engine(transfer)?;\n        if transfer {\n            check_parts()?;\n            check_transfer()?;\n        }\n        for (asset, path) in missing {\n            p.check()?;\n            verified.recheck(cancel)?;"
             }
           },
@@ -1173,7 +1173,7 @@ const book = {
             "text": "For a download or a local copy, first launch the verified engine without weights. Ask for its device list. A missing or ambiguous GPU stops this transfer. The device check does not tell us whether the model fits or answers correctly.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 817,
+              "line": 819,
               "code": "    let checked_engine = |transfer: bool| -> Result\u003cPathBuf> {\n        let dir = resolve()?;\n        if transfer {\n            p.stage(Stage::Device, None);\n            gauge_runner::probe_device(\n                &dir,\n                &s.backend,\n                s.gpu.as_deref(),\n                s.gpu_needed + s.reserve_gpu,\n                cancel,\n            )?;\n            p.check()?;\n        }\n        Ok(dir)\n    };\n    let check_transfer = || {\n        before_transfer()?;"
             }
           },
@@ -1181,7 +1181,7 @@ const book = {
             "text": "The engine might have taken minutes to install. Check the exact split, free memory, other apps, disk and remaining parts again. If approval is stale, stop and show the reason.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 281,
+              "line": 283,
               "code": "        self.check_fit(machine, s)?;\n        // The engine is on disk now. Count only outstanding model bytes,\n        // including any partial files that went away during installation.\n        let mut needed = s.local_copy_bytes;\n        if !s.installed {\n            for (part, path) in s.model.files.iter().zip(lib.paths(&s.model)) {\n                needed += planned_file_bytes(&lib.root, &path, part.bytes, &part.sha256)\n                    .map_err(model_error)?;\n            }\n            ensure!(\n                needed \u003c= s.model_bytes.saturating_sub(s.resumable_bytes),\n                \"The model needs more disk space than before. Check the setup again.\""
             }
           },
@@ -1235,7 +1235,7 @@ const book = {
       "why": "A game launched during verification could have claimed the memory reserved for the test.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 988,
+        "line": 989,
         "code": "    let m = gauge_sensors::preflight(root);\n    let sampled_at = Instant::now();\n    p.observe(&m);\n    offer.check_fit(&m, &h.setup)?;"
       },
       "note": "A new memory estimate is still an estimate. The runtime can reject an allocation even after this check passes.",
@@ -1246,7 +1246,7 @@ const book = {
             "text": "Use the approved layer count even when a new Auto choice might be faster. Check the selected driver, file, split and processor thread count.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 261,
+              "line": 263,
               "code": "    fn check_fit(&self, machine: &gauge_sensors::Machine, s: &Setup) -> Result\u003c()> {\n        self.check_machine(machine)?;\n        let check = plan::placement(machine, &s.model, &self.choices, Some(self.layers));\n        ensure!(\n            check.blocked.is_none()\n                && self.same_memory(&check)\n                && check.backend == self.backend\n                && check.gpu == self.gpu\n                && check.threads == self.threads,"
             }
           }
@@ -1309,7 +1309,7 @@ const book = {
       "why": "Asking the operating system for a port avoids hard-coding one that a different local application may already use.",
       "snippet": {
         "file": "native/runner/src/launch.rs",
-        "line": 216,
+        "line": 218,
         "code": "    cmd.env(\"LLAMA_API_KEY\", key)\n        .args([\n            \"--host\",\n            \"127.0.0.1\",\n            \"--port\",\n            \"0\",\n            \"--offline\",\n            \"--no-webui\","
       },
       "note": "127.0.0.1 stays on this computer. The zero port requests a free port. The server runs offline without its own web interface."
@@ -1321,7 +1321,7 @@ const book = {
       "why": "Holding the prompt and generation settings fixed makes a repeat easier to interpret. Different tokenizers may still break the text into different pieces.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 1099,
+        "line": 1134,
         "code": "    let answer = server.stream(\n        json!({\n            \"messages\": [{\"role\":\"user\", \"content\":WRITING_PROMPT}],\n            \"temperature\":0, \"seed\":123, \"max_tokens\":crate::verdict::OUTPUT, \"cache_prompt\":false,\n            \"timings_per_token\": recorder.is_some()\n        }),"
       },
       "note": "The message goes to local llama.cpp. Gauge needs one 128-token reply with no prior tokens for a passing chat test."
@@ -1333,7 +1333,7 @@ const book = {
       "why": "A chunk of output can hold several tokens. Incomplete token counts leave the client with chunk arrival times only.",
       "snippet": {
         "file": "native/runner/src/stream.rs",
-        "line": 178,
+        "line": 190,
         "code": "        if let (Some(tokens), Some(n)) = (&mut self.tokens, predicted) {\n            if tokens.len() \u003c MAX_ARRIVALS && n == tokens.len() as u64 + 1 {\n                tokens.push(at);\n            } else {\n                self.tokens = None;\n            }\n        }"
       },
       "note": "The trace keeps offsets and sensor readings. It discards the words, paths and logs.",
@@ -1344,7 +1344,7 @@ const book = {
             "text": "The end-of-stream count catches a missing suffix even if every earlier counter arrived in order.",
             "snippet": {
               "file": "native/runner/src/stream.rs",
-              "line": 279,
+              "line": 291,
               "code": "        times.tokens = times.tokens.take().filter(|t| t.len() == output as usize);"
             }
           }
@@ -1357,7 +1357,7 @@ const book = {
       "what": "The server reports reading and writing rates. Gauge times the first output from the request. Even reasoning text can end that wait.",
       "snippet": {
         "file": "native/runner/src/stream.rs",
-        "line": 274,
+        "line": 286,
         "code": "    let prompt = count(&t[\"prompt_n\"])?;\n    let output = count(&t[\"predicted_n\"])?;\n    let prefill = rate(&t[\"prompt_per_second\"])?;\n    let decode = rate(&t[\"predicted_per_second\"])?;"
       },
       "why": "The prompt and the reply stress different parts of the machine. A single tokens-per-second number would hide which phase took the time.",
@@ -1369,7 +1369,7 @@ const book = {
             "text": "The HTTP worker stamps the end as soon as it parses the final marker. The window can still be processing a queue of progress updates. That last wait does not extend writing time.",
             "snippet": {
               "file": "native/runner/src/stream.rs",
-              "line": 267,
+              "line": 279,
               "code": "    let mut arrivals = arrivals.map(|times| Arrivals {\n        request: start,\n        finished: Instant::now(),\n        deltas: times.deltas,\n        tokens: times.tokens,"
             }
           },
@@ -1377,7 +1377,7 @@ const book = {
             "text": "The final sample uses whole-machine counters. Finishing the recording consumes the arrival times before the first answer check.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 1120,
+              "line": 1155,
               "code": "    let after = gauge_sensors::sample(root);\n    p.observe(&after);\n    p.check()?;\n    let trace = recorder\n        .zip(answer.arrivals)\n        .and_then(|(r, times)| r.finish(times, &after, &machine.apps));"
             }
           },
@@ -1415,8 +1415,8 @@ const book = {
       "why": "A fluent paragraph about bicycles says little about following an instruction or returning valid JSON.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 1033,
-        "code": "        let level = choices.level;\n        let started = Instant::now();\n        run.checks = crate::checks::run(\n            &mut server,\n            level,\n            h.setup.context,\n            &p.cancelled,\n            &|done, total| {\n                p.stage(Stage::Check, Some(done as f64 / total as f64));\n            },\n        )"
+        "line": 1068,
+        "code": "        let level = offer.choices.level;\n        let started = Instant::now();\n        run.checks = crate::checks::run(\n            &mut server,\n            level,\n            h.setup.context,\n            &p.cancelled,\n            &|done, total| {\n                p.stage(Stage::Check, Some(done as f64 / total as f64));\n            },\n        )"
       },
       "note": "A wrong answer counts as a miss. A broken stream or cancellation ends the job without a partial score.",
       "deeper": {
@@ -1594,7 +1594,7 @@ const book = {
       "what": "The synthetic Deep test earns Cooked because an answer was wrong. A speed test alone earns no grade. Missing evidence can also prevent a verdict.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 1047,
+        "line": 1082,
         "code": "        run.check_ms = Some(started.elapsed().as_millis() as u64);\n        run.check_level = Some(level);\n        run.grade();"
       },
       "why": "A fast model can return invalid JSON. A correct answer can take too long. Each problem calls for a different fix.",
@@ -1656,7 +1656,7 @@ const book = {
       "why": "The model need not occupy memory while you read. Opening chat starts a separate session.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 1051,
+        "line": 1086,
         "code": "    drop(server);\n    p.stage(Stage::Saving, None);\n    p.check()?;\n    if h.setup.runtime_bytes + h.setup.model_bytes + h.setup.local_copy_bytes == 0 {\n        run.elapsed_ms = Some(began.elapsed().as_millis() as u64);\n    }\n    run.id = format!(\"local-{}-{}\", run.at, &run.identity[..12]);\n    let db = History::open(root)?;\n    ensure!(\n        db.store_observed(&run, reported.get())?,"
       },
       "note": "A cancellation before Saving prevents the write. Once saving starts, a late stop cannot erase the result.",
@@ -1667,7 +1667,7 @@ const book = {
             "text": "The controller flags a running job for cancellation. It leaves completed jobs and in-progress writes alone.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 531,
+              "line": 533,
               "code": "    fn stop(&self, reason: Option\u003cInterruption>) {\n        let mut s = self.lock();\n        if s.stage.done() || s.stage == Stage::Saving || self.stopped() {\n            return;\n        }\n        self.cancelled.store(true, Ordering::Relaxed);\n        s.stage = Stage::Stopping;\n        s.idle_warning = false;\n        s.fraction = None;\n        s.output.clear();\n        s.truncated = false;\n        s.interruption = reason;"
             }
           }
@@ -1793,7 +1793,7 @@ const book = {
             "text": "Rust saves this run first. If the grader recognized the test and all answers passed, the desktop and CLI receive any earlier failure that still matters.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 1067,
+              "line": 1102,
               "code": "fn previous_failure(db: &History, h: &Home, run: &Run) -> Result\u003cOption\u003cBox\u003cRun>>> {\n    // Another run or a clock change can make the offer's history stale.\n    // A shorter pass or a different job cannot repair a chat failure.\n    // Correct answers still count when writing was too slow for this job.\n    if run\n        .verdict\n        .is_none_or(|v| v.grade == crate::verdict::Grade::Ungraded || v.passed != v.expected)\n    {\n        return Ok(None);\n    }\n    Ok(plan::unresolved_failure(db, h)\n        .context(\"Saved this test but could not check it against earlier runs. Reopen Home.\")?\n        .map(Box::new))"
             }
           },
@@ -2068,7 +2068,7 @@ const book = {
             "text": "A late change can happen after the screen refresh. Rust independently checks the offer before a transfer and just before the model loads.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 230,
+              "line": 232,
               "code": "            match (&self.gpu, &self.adapter) {\n                (None, None) => self.backend == \"cpu\",\n                (Some(name), Some(expected)) => plan::reading(machine, name, &self.backend)\n                    .is_some_and(|gpu| AdapterDetails::from(gpu) == *expected),\n                _ => false,\n            },\n            \"The graphics device or driver changed. Check the recommendation again.\""
             }
           }
@@ -2221,7 +2221,7 @@ const book = {
       "what": "After a chat test passes and clears any earlier failures, choose “Open chat” on the verdict or on Home.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 1022,
+        "line": 1057,
         "code": "    if offer.job == Job::Chat {\n        converse(&mut server, p, inbox)?;\n        return Ok(Outcome::Closed);\n    }\n    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;"
       },
       "note": "Follow the return inside the braces. Chat exits before the writing test, answer checks and database write.",
@@ -2241,7 +2241,7 @@ const book = {
             "text": "Rust requires the model and engine on disk. A missing copy blocks the launch. Opening chat cannot authorize a download.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 382,
+              "line": 384,
               "code": "        if self.job != Job::Test {\n            ensure!(\n                s.installed && s.runtime_bytes == 0,\n                \"The model or runtime moved. Test it again before continuing.\"\n            );\n        }"
             }
           }
@@ -2274,7 +2274,7 @@ const book = {
             "text": "A delayed message could otherwise reach a later chat after you pressed Stop. Rust checks the current session, then accepts a new reply number only when that worker is ready.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 665,
+              "line": 667,
               "code": "        let mut state = t.progress.lock();\n        ensure!(\n            state.job == Some(Job::Chat) && state.session_id.as_deref() == Some(session_id),\n            \"This chat has ended.\"\n        );\n        ensure!(\n            state.stage == Stage::Ready,\n            \"Wait for the current reply to finish.\"\n        );\n        ensure!(\n            reply_id > state.reply_id.unwrap_or_default(),\n            \"This message has already been handled.\"\n        );\n        t.messages\n            .try_send(text)"
             }
           },
@@ -2282,7 +2282,7 @@ const book = {
             "text": "Rust clears the previous output and updates the number under the same lock. The worker cannot write new tokens until it gets that lock.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 681,
+              "line": 683,
               "code": "        // The worker writes tokens under the same lock. A status read can\n        // never attribute text left over from an earlier turn to this one.\n        state.stage = Stage::Reply;\n        state.idle_warning = false;\n        state.output.clear();\n        state.truncated = false;\n        state.reply_id = Some(reply_id);"
             }
           },
@@ -2311,7 +2311,7 @@ const book = {
       "what": "Ask “Why does a bicycle lean into a turn?” Then ask “What if it stays upright?” The worker sends the conversation so far to the local server with each question.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 1204,
+        "line": 1239,
         "code": "        messages.push(json!({\"role\":\"user\",\"content\":text}));\n        let response = server.stream(\n            json!({\n                \"messages\": messages, \"temperature\":0.3, \"max_tokens\":768,\n                \"cache_prompt\":true,\n            }),\n            &p.cancelled,\n            &|e| {\n                if let Event::Token(t) = e {\n                    p.lock().output.push_str(&t);\n                }\n            },\n        )?;"
       },
       "note": "Chat lets the server reuse earlier prompt calculations. As text arrives, the worker appends it to the reply the window reads.",
@@ -2323,7 +2323,7 @@ const book = {
             "text": "Each chat starts with an empty list. The worker signals that it can accept the first question.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 1181,
+              "line": 1216,
               "code": "    let mut messages: Vec\u003cValue> = vec![];\n    let mut idle = Instant::now();\n    p.stage(Stage::Ready, None);"
             }
           },
@@ -2331,7 +2331,7 @@ const book = {
             "text": "The worker adds the answer to the list before accepting another question. A separate flag tells the window if the answer reached its limit.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 1217,
+              "line": 1252,
               "code": "        p.lock().truncated = response.finish == \"length\";\n        messages.push(json!({\"role\":\"assistant\",\"content\":response.text}));\n        idle = Instant::now();\n        p.stage(Stage::Ready, None);"
             }
           }
@@ -2381,7 +2381,7 @@ const book = {
       "what": "“Stop & free memory” clears the conversation immediately. The worker waits ten minutes after opening or finishing a reply. Typing a draft does not reset its clock. The window can warn you in the last minute when it has contact with the worker.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 512,
+        "line": 514,
         "code": "    fn chat_idle_expired(&self, idle: Duration) -> bool {\n        const LIMIT: Duration = Duration::from_secs(600);\n        if idle \u003c LIMIT - Duration::from_secs(60) {\n            return false;\n        }\n        // Send and expiry contend for the same ready slot. A message accepted\n        // just after recv_timeout must never be discarded by a late timeout.\n        let mut state = self.lock();\n        if state.stage != Stage::Ready {\n            return false;\n        }\n        state.idle_warning = idle \u003c LIMIT;\n        if idle >= LIMIT {\n            state.stage = Stage::Stopping;\n            return true;"
       },
       "note": "If the worker fails or a game interrupts chat, the window keeps the visible reply and unsent draft for ten minutes. Copy what you need before closing.",
@@ -2393,7 +2393,7 @@ const book = {
             "text": "The worker checks the idle clock only while waiting for a message. If Rust accepted a message just as the timer fired, the slot is no longer Ready. The same lock keeps expiry from discarding that turn.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 1186,
+              "line": 1221,
               "code": "        let text = match inbox.recv_timeout(Duration::from_millis(200)) {\n            Ok(text) => text,\n            Err(mpsc::RecvTimeoutError::Timeout) => {\n                ensure!(\n                    server.alive(),\n                    \"The local runtime exited. Memory has been released.\"\n                );\n                if p.chat_idle_expired(idle.elapsed()) {\n                    return Ok(());\n                }\n                continue;\n            }\n            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),"
             }
           },
@@ -2935,7 +2935,7 @@ const book = {
             "text": "Suppose the metadata changes the required memory by 144 MiB while you read the offer. Even if it still fits, the new amount needs your approval. Ordinary changes to free memory only matter when the allocation no longer fits.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 251,
+              "line": 253,
               "code": "    fn same_memory(&self, s: &Setup) -> bool {\n        self.ram_needed == s.ram_needed\n            && self.gpu_needed == s.gpu_needed\n            && self.reserve_ram == s.reserve_ram\n            && self.reserve_gpu == s.reserve_gpu\n            && self.loading_ram == s.loading_ram\n    }"
             }
           },
@@ -2943,7 +2943,7 @@ const book = {
             "text": "The downloaded bytes must match the fingerprint. For an extra precision Gauge then checks the file header, including the declared architecture, layer count, context and expert count.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 838,
+              "line": 840,
               "code": "    let check_layout = |path: &Path| -> Result\u003c()> {\n        if s.model.id.starts_with(\"hub-\") {\n            p.stage(Stage::Verify, None);\n            crate::model::check_layout(path, &s.model, s.context, cancel)?;\n        }\n        Ok(())\n    };\n    let local = || -> Result\u003cPrepared> {\n        p.stage(Stage::Verify, Some(0.0));\n        let model = lib.prepare(&s.model, s.local_copy_bytes, cancel, &|done, total| {\n            p.stage(Stage::Verify, Some(done as f64 / total as f64))\n        })?;\n        check_layout(&model.first)?;\n        Ok(model)"
             }
           },
@@ -3192,7 +3192,7 @@ const book = {
             "text": "Under WSL2 on the same 3060, median server startup for this 9B file took 29.619 s from the Windows mount and 1.481 s from Linux storage. Writing stayed close at 53.13 and 53.26 tokens/s. Windows native performance is a separate question.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 1021,
+              "line": 1056,
               "code": "    let load_ms = start.elapsed().as_millis() as u64;\n    if offer.job == Job::Chat {\n        converse(&mut server, p, inbox)?;\n        return Ok(Outcome::Closed);\n    }\n    let mut run = measure(root, &h.setup, m, &mut server, load_ms, p, recorder)?;\n    run.repeat_of = offer.repeat_of;\n    // Placement is still evidence when an optional recording is missing."
             }
           },
@@ -3200,7 +3200,7 @@ const book = {
             "text": "The whole Quick test took 61.710 s and 11.710 s at the median. The temporary Linux copy cost 5.29 GiB and 27.71 seconds to copy and verify once. If you keep a chat open, you pay the load cost only at the start.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 1055,
+              "line": 1090,
               "code": "        run.elapsed_ms = Some(began.elapsed().as_millis() as u64);\n    }\n    run.id = format!(\"local-{}-{}\", run.at, &run.identity[..12]);\n    let db = History::open(root)?;\n    ensure!(\n        db.store_observed(&run, reported.get())?,\n        \"This result is already saved.\""
             }
           }
@@ -3241,7 +3241,7 @@ const book = {
             "text": "Recheck the saved result under the inference lock. The new run records the ID so that reopening it preserves the comparison.",
             "snippet": {
               "file": "native/src/session.rs",
-              "line": 965,
+              "line": 967,
               "code": "    if let Some(id) = offer.repeat_of.as_deref() {\n        ensure!(\n            offer.job == Job::Test\n                && !offer.speed_only\n                && crate::conditions::can_repeat(\n                    root,\n                    id,\n                    &h,\n                    crate::conditions::RepeatStep::Start\n                )?,\n            \"The earlier test or the open apps changed. Review the comparison again.\"\n        );\n    }"
             }
           }
@@ -3620,7 +3620,7 @@ const book = {
       "what": "The usual lock, file checks and memory checks still apply. The X-ray branch hands a verified launch configuration to its own worker.",
       "snippet": {
         "file": "native/src/session.rs",
-        "line": 994,
+        "line": 1029,
         "code": "    if offer.job == Job::Xray {\n        let graph = gauge_xray::trace(launch, &p.cancelled)?;\n        p.check()?;\n        return Ok(Outcome::Graph(Arc::new(graph)));"
       },
       "note": "The desktop receives the graph in the completed status. It never joins the speed history.",

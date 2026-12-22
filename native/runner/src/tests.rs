@@ -72,6 +72,17 @@ fn chunk(stream: &mut TcpStream, data: &[u8]) {
     stream.write_all(b"\r\n").unwrap();
 }
 
+// The b13171 wording for a failed CPU buffer, then either exit it can take.
+fn out_of_memory() -> ! {
+    eprintln!("ggml_aligned_malloc: insufficient memory (attempted to allocate 4861.28 MB)");
+    eprintln!("alloc_tensor_range: failed to allocate CPU buffer of size 5097422848");
+    eprintln!("llama_model_load: error loading model: unable to allocate CPU buffer");
+    #[cfg(unix)]
+    std::process::abort();
+    #[cfg(not(unix))]
+    std::process::exit(1);
+}
+
 #[test]
 #[ignore = "helper invoked as a subprocess by the other tests"]
 fn child() {
@@ -86,6 +97,17 @@ fn child() {
     if mode == "stalled_port" {
         thread::sleep(LIMIT);
         return;
+    }
+    if mode == "busy_port" {
+        let taken = env::var("GAUGE_TEST_MARKER").unwrap();
+        assert!(TcpListener::bind(&taken).is_err());
+        eprintln!(
+            "srv  server_http_: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: 0"
+        );
+        std::process::exit(1);
+    }
+    if mode == "early_memory" {
+        out_of_memory();
     }
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let addr = listener.local_addr().unwrap();
@@ -115,6 +137,14 @@ fn child() {
     if mode == "stalled_load" {
         thread::sleep(LIMIT);
         return;
+    }
+    if mode == "load_memory" {
+        // Fail while the monitor waits for progress, between two log checks.
+        thread::sleep(PAUSE);
+        out_of_memory();
+    }
+    if mode == "silent_load" {
+        std::process::exit(9);
     }
     chunk(
         &mut sse,
@@ -195,6 +225,48 @@ fn study_guard_stops_and_reaps_a_silent_loader_before_and_after_port_discovery()
         // The fixture holds stdout open for five seconds unless stopped.
         std::io::copy(&mut output, &mut std::io::sink()).unwrap();
         assert!(start.elapsed() < Duration::from_secs(3));
+    }
+}
+
+#[test]
+fn a_loader_that_dies_names_the_cause_and_is_reaped() {
+    const MEMORY: &str = "The runtime ran out of memory. Try a smaller model or context.";
+    let taken = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    for (mode, loads, message) in [
+        ("early_memory", false, MEMORY),
+        ("load_memory", true, MEMORY),
+        // The system can end a process for memory without any output.
+        ("silent_load", true, launch::STARTUP),
+        (
+            "busy_port",
+            false,
+            "Could not open a private local port. Retry the test.",
+        ),
+    ] {
+        let mut cmd = fixture(mode);
+        cmd.env("GAUGE_TEST_MARKER", taken.local_addr().unwrap().to_string());
+        let child = Owned::launch(cmd.stdout(Stdio::piped())).unwrap();
+        #[cfg(target_os = "linux")]
+        let process = std::path::PathBuf::from(format!("/proc/{}", child.child.id()));
+        let loading = Cell::new(false);
+        let error = await_ready(
+            child,
+            "none".into(),
+            "fixture-key".into(),
+            "fixture".into(),
+            &AtomicBool::new(false),
+            &|event| {
+                assert_eq!(event, Event::Load(0.35));
+                loading.set(true);
+            },
+            None,
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error.to_string(), message, "{mode}");
+        assert_eq!(loading.get(), loads, "{mode}");
+        #[cfg(target_os = "linux")]
+        assert!(!process.exists(), "{mode}");
     }
 }
 

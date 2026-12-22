@@ -37,7 +37,7 @@ fn client() -> Agent {
 fn transport(error: ureq::Error) -> anyhow::Error {
     match error {
         ureq::Error::Timeout(_) => anyhow!("The local runtime timed out."),
-        _ => anyhow!("Could not reach the local runtime."),
+        _ => anyhow!(stream::Stopped("Could not reach the local runtime.")),
     }
 }
 

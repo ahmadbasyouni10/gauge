@@ -396,7 +396,7 @@ export function manual(excerpt) {
       id: 'runtime', title: 'Start a separate clock for checks',
       what: 'Rust sends fresh prompts to the same server. The desktop shows “Checking answers” and a count.',
       why: 'A fluent paragraph about bicycles says little about following an instruction or returning valid JSON.',
-      snippet: excerpt(session, 'let level = choices.level;', '        )'),
+      snippet: excerpt(session, 'let level = offer.choices.level;', '        )'),
       note: 'A wrong answer counts as a miss. A broken stream or cancellation ends the job without a partial score.',
       deeper: {label: 'See both sides of the progress update', sections: [
         {text: 'The worker reports attempted checks out of the original total.', snippet: excerpt(checks, 'progress(done, total)', 'break;')},

@@ -11,6 +11,7 @@ use std::{
 
 pub(crate) const BUFFER: usize = 256 * 1024;
 const RESERVE: u64 = 64 * 1024 * 1024;
+const UNSAVED: &str = "Could not save the download. Free space and retry to resume.";
 
 // Keep small socket reads from flooding the desktop event loop. Cancellation is
 // checked separately on every read, even when a progress event is coalesced.
@@ -401,6 +402,19 @@ fn download(
     progress: &dyn Fn(u64, u64),
     fetch: impl FnOnce(u64) -> Result<(u64, Box<dyn Read>)>,
 ) -> Result<()> {
+    transfer(artifact, dest, cancel, progress, fetch, |file, bytes| {
+        file.write_all(bytes)
+    })
+}
+
+fn transfer(
+    artifact: &Artifact,
+    dest: &Path,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64, u64),
+    fetch: impl FnOnce(u64) -> Result<(u64, Box<dyn Read>)>,
+    save: impl Fn(&mut File, &[u8]) -> std::io::Result<()>,
+) -> Result<()> {
     check_cancel(cancel)?;
     let total = artifact.bytes;
     let (parent, digest) = target(dest, total, &artifact.sha256)?;
@@ -446,8 +460,7 @@ fn download(
                 n as u64 <= total - done,
                 "The download exceeded the catalog size."
             );
-            file.write_all(&buf[..n])
-                .context("Could not save the download. Check free space.")?;
+            save(&mut file, &buf[..n]).context(UNSAVED)?;
             done += n as u64;
             progress(done, total);
         }
@@ -478,7 +491,8 @@ fn publish(
     progress: &dyn Fn(u64, u64),
 ) -> Result<()> {
     // Verify the bytes on disk, including any prefix from a previous process.
-    file.sync_all()?;
+    // Some disks only report that they are full here.
+    file.sync_all().context(UNSAVED)?;
     let actual = hash(&mut file, cancel, progress)?;
     still_named(root, &part, &file)?;
     ensure!(single_link(&file)?, crate::ExistingFileMismatch);

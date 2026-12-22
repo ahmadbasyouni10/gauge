@@ -24,6 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 pub use stream::MAX_ARRIVALS;
+use stream::Stopped;
 
 #[derive(Clone)]
 pub struct Launch {
@@ -211,10 +212,13 @@ fn await_ready(
         diagnostics,
     };
     let seconds = if cfg!(test) { 5 } else { 600 };
-    server.exchange(check, progress, seconds, |endpoint, send| {
+    let ready = server.exchange(check, progress, seconds, |endpoint, send| {
         endpoint.ready(send)
-    })?;
-    Ok(server)
+    });
+    match ready {
+        Err(e) if e.is::<Stopped>() => Err(anyhow!(launch::STARTUP)),
+        other => other.map(|()| server),
+    }
 }
 
 impl Server {
@@ -290,10 +294,11 @@ impl Server {
                 check()?;
                 deadline.check()?;
                 diagnostics.poll(progress)?;
-                ensure!(
-                    active.process.alive(),
-                    "The local runtime stopped unexpectedly."
-                );
+                if !active.process.alive() {
+                    return Err(diagnostics.failure().unwrap_or_else(|| {
+                        anyhow!(Stopped("The local runtime stopped unexpectedly."))
+                    }));
+                }
                 match rx.recv_timeout(Duration::from_millis(40)) {
                     Ok(event) => progress(event),
                     Err(mpsc::RecvTimeoutError::Timeout) => (),
@@ -302,7 +307,12 @@ impl Server {
             }
             let response = worker
                 .join()
-                .map_err(|_| anyhow!("Local request interrupted."))??;
+                .map_err(|_| anyhow!("Local request interrupted."))?
+                .map_err(|error| {
+                    // A lost connection can be seen before the exit or its cause.
+                    active.process.stop();
+                    diagnostics.failure().unwrap_or(error)
+                })?;
             check()?;
             deadline.check()?;
             active.completed = true;
