@@ -213,7 +213,7 @@ async function readState() {
     $('server').dataset.last = ''
     $('server').textContent = 'Disconnected'
     livePage?.(null)
-    $('live').textContent = 'Disconnected · restart node server/app.mjs'
+    $('live').textContent = 'Disconnected · restart Gauge'
     if ($('rig')) $('rig').textContent = 'Live readings unavailable'
     return
   }
