@@ -407,7 +407,7 @@ export class Board {
     const versus = this.root.querySelector<HTMLElement>('#versus')!
     const [a,b] = this.pair.map(id => this.find(id))
     if (!a || !b) {
-      versus.innerHTML = '<h2 id="versus-title">A second setup unlocks the comparison</h2><p>Test another file from Home and it lands beside this one.</p>'
+      versus.innerHTML = '<h2 id="versus-title">One more setup and you can compare</h2><p>Test another file from Home and it lands beside this one.</p>'
     } else {
       const name = (r: Row, side: string) => `<span class="side" data-side="${side}"><b>${side.toUpperCase()}</b> ${esc(r.title)} <small>${esc(r.quant)}</small></span>`
       versus.innerHTML = `<h2 id="versus-title">${name(a,'a')} <span class="against">against</span> ${name(b,'b')}</h2>${comparison(a,b,this.need)}`

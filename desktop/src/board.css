@@ -78,6 +78,7 @@ button.setup:hover { color: var(--accent) }
 .key [data-key="held"]::before { width: 12px; height: 12px; background: var(--line) }
 .key [data-key="token"]::before { width: 1px; height: 12px; background: var(--soft) }
 .film-strip { margin-top: 24px }
+.film-strip figcaption b { flex: none }
 .film-strip figcaption { display: flex; align-items: center; gap: 12px; min-height: 44px }
 .film-strip figcaption span { font-weight: 550; overflow-wrap: anywhere }
 .film-strip figcaption small { font: var(--mono); color: var(--muted) }

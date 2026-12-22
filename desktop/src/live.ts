@@ -36,8 +36,9 @@ export class Live {
     const gpu = m.unavailable ? undefined : was && m.gpus.find(g => g.index === was.index && g.name === was.name && g.backend === was.backend)
     this.memory('gpu',m.unavailable ? null : gpu?.used,gpu?.total)
     this.memory('ram',m.unavailable || m.ramAvailable === null ? null : m.ramTotal-m.ramAvailable,m.ramTotal)
-    if (gpu) this.signal?.sample({ms:m.at,utilization:gpu.utilization,watts:gpu.watts,fan:gpu.fan,temperature:gpu.temperature,
-      thermalLimit:gpu.thermalLimit,thermalSlowdown:!!(gpu.hwThermalSlowdown || gpu.swThermalSlowdown)})
+    // A lost card leaves a gap in the line. Its last values never pass for current ones.
+    this.signal?.sample({ms:m.at,utilization:gpu?.utilization ?? null,watts:gpu?.watts ?? null,fan:gpu?.fan ?? null,temperature:gpu?.temperature ?? null,
+      thermalLimit:gpu?.thermalLimit ?? null,thermalSlowdown:!!(gpu?.hwThermalSlowdown || gpu?.swThermalSlowdown)})
     this.note(m.unavailable ? 'The last sensor check failed.' : was && !gpu ? `No reading for ${device(was.name)}.`
       : `Live, measured ${new Date(m.at).toLocaleTimeString('en-GB')}`)
   }

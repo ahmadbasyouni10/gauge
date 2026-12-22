@@ -271,3 +271,13 @@ Keep the Test history cursor and its page together if a report arrives while som
 Keep an online check’s destination, cost and privacy limit above the action. Attach the same short explanation to the controls that can send it, even when a screen reader goes straight to a button. Reuse the 14 px sheet text, 8 px gaps, 44 px text actions and 48 px primary. Keep numbers with their units. A warning stays legible below the sticky title on a short screen. Status follows the action.
 
 Daily checks require an explicit choice. Use the start of the last request to space calls. Date a saved response when it arrives. A denial on this computer before any request left it does not count as a request to the publisher. Wait for the publisher’s deadline, then try only on the next opted-in visit. Closing a sheet, a slow response or a correction to the computer clock must not authorize a second request.
+
+## Results measured here
+
+Results ranks setups tested on this computer. It never holds another person’s number, a published score or an estimate with a rank beside it. One column sorts the table at a time and that column takes the accent. Coding sorts by repairs solved in every round, then the total. Setups with the same result share a place. A setup without the measurement goes below a labeled divider with no place.
+
+Every number carries a word, measured or estimated, and what it came from. A filled square means measured, an open one estimated. Color alone never says it. A single test says “1 test”. Several show the median with a tick for the range. Two ranges that overlap get no winner, and neither do two different timing methods.
+
+The page answers one question first, in a 36 px sentence. The table comes next, then two chosen setups, then their recordings. A is the accent and B is ink, everywhere on the page. Draw both recordings against the same clock so a longer line means a longer wait. Give no panel a border or a background. Hairlines and 64 px gaps separate the regions. The live instrument is the one from the test screen, not a second design.
+
+Read the sensors one at a time. While a reply is being timed, stop reading and say so.

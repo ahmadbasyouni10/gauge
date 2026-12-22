@@ -326,3 +326,13 @@ Next, test an interrupted desktop installation, locked files and a previous inst
 - Removed a repeated search hint, the generic repair message, one unneeded refresh and a focus jump. The [decision log](DECISIONS.md#an-old-recommendation-on-a-new-computer) explains the tradeoffs.
 
 Next, test clock corrections and recovery when a publisher refuses a request. Verify installed packages and the public refresh before publishing the preview.
+
+## The results come back · 21 December 2026
+
+- [PR 33](https://github.com/ahmadbasyouni10/gauge/pull/33) merged after [Windows, Ubuntu and macOS checks](https://github.com/ahmadbasyouni10/gauge/actions/runs/50947537854) passed.
+- The app ran on the RTX 3060 through WSL2, since Smart App Control refuses the unsigned Windows build. A real Quick test of Qwen3 1.7B wrote 141.2 tokens/s with a first token after 32 ms. It missed all three answers. Verdict, Cooked.
+- Results ranks 13 setups from 44 saved tests on that PC, compares any two and draws their recordings on one clock. The running-test screen gained the same GPU graph and memory bars.
+- The 80-attempt coding study had disappeared from its own PC after a 4 KiB change in reported RAM. It is back.
+- Looking at the real window found a missing list that 728 browser checks had passed. Two sensor reads overlapped. They now run in order.
+
+Next, check the machine view by hand, then every screen on simulated computers.

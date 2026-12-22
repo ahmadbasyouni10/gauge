@@ -92,7 +92,10 @@ test('two setups compare on their own numbers and swap instead of matching thems
   assert.match(await page.locator('.film-note').first().innerText(),/Loaded in 4\.0 s\. First token after 200 ms\./)
 })
 
-test('overlapping speeds and mixed methods get no winner',async t => {
+test('other hardware, overlapping speeds and mixed methods get no winner',async t => {
+  const other = await results(t,{board:{tests:0,elsewhere:3,rows:[]}})
+  assert.match(await other.page.locator('#scope').innerText(),/3 saved tests came from other hardware and aren’t ranked\./)
+  await other.capture('results-elsewhere')
   const near = await results(t,{board:board(row('One',{decode:51,samples:3}),row('Two',{decode:49,samples:3}))})
   assert.equal(await near.page.locator('.versus-finding').innerText(),'Both write at about the same speed.')
   const mixed = await results(t,{board:board(row('One',{decode:90}),row('Two',{decode:30,method:'llama-bench'}))})
@@ -113,7 +116,7 @@ test('a new computer sees estimates labeled as estimates and no invented speed',
 })
 
 test('saved tests, replays and a failed read each return to a usable screen',async t => {
-  const {page,action} = await results(t,{board:board(row('One',{trace:recording()}),row('Two'))})
+  const {page,action,capture} = await results(t,{board:board(row('One',{trace:recording()}),row('Two'))})
   await page.locator('.setup').first().click()
   await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
@@ -125,12 +128,14 @@ test('saved tests, replays and a failed read each return to a usable screen',asy
   const reply = await holdNextReply(page,'board')
   await action('board').click()
   await reply.wait()
+  await capture('results-loading')
   await reply.fail('Gauge couldn’t identify this computer’s hardware. Check again in a moment.')
   await page.getByRole('heading',{name:'Couldn’t open Results'}).waitFor()
+  await capture('results-error')
 })
 
 test('live readings follow one card and stop when the sensor does',async t => {
-  const {page} = await results(t,{manualClock:true,board:board(row('One'))})
+  const {page,capture} = await results(t,{manualClock:true,board:board(row('One'))})
   const read = () => page.locator('.live').innerText()
   assert.match(await read(),/GPU memory\s+[\d.]+ of 12\.0\sGiB/)
   await page.evaluate(() => { window.data.machine.at += 2000; window.data.machine.gpus[0].utilization = 77 })
@@ -141,6 +146,8 @@ test('live readings follow one card and stop when the sensor does',async t => {
   await page.clock.runFor(2100)
   assert.match(await read(),/GPU memory\s+Unavailable/)
   assert.match(await read(),/No reading for/)
+  assert.doesNotMatch(await read(),/77%|°C/)
+  await capture('results-stale')
 })
 
 test('a running test draws the recorder’s readings and holds still while the reply is timed',async t => {
@@ -184,7 +191,7 @@ test('the table keeps its order, labels and targets from a wide window to 200% z
 })
 
 test('sensor reads never overlap and a failed fit check says so',async t => {
-  const {page,action,close} = await open(browser,{board:board(row('One')),index:indexFixture()})
+  const {page,action,capture,close} = await open(browser,{board:board(row('One')),index:indexFixture()})
   t.after(close)
   const fit = await holdNextReply(page,'browse')
   await action('board').click()
@@ -197,4 +204,5 @@ test('sensor reads never overlap and a failed fit check says so',async t => {
   await fit.fail('Index unavailable')
   await page.getByText('Gauge couldn’t check which other files fit. Open Results again to retry.').waitFor()
   assert.equal(await page.locator('.ranking tbody tr').count(),1)
+  await capture('results-fit-unknown')
 })
