@@ -20,6 +20,13 @@ const WEEK: u64 = 7 * 24 * 60 * 60 * 1000;
 #[cfg(test)]
 mod tests;
 
+/// The same installed memory, read on two occasions. A kernel keeps a slightly
+/// different amount for itself after each boot, so the totals differ by a few
+/// pages. No memory upgrade is this small.
+pub(crate) fn same_ram(a: u64, b: u64) -> bool {
+    a > 0 && b > 0 && a.abs_diff(b) <= 64 << 20
+}
+
 // These are the only app names a comparison may display.
 fn ordinary(group: &str) -> bool {
     matches!(
@@ -121,6 +128,11 @@ pub struct Environment {
 }
 
 impl Environment {
+    /// Another engine or a swapped device was seen while the clock ran.
+    pub(crate) fn interrupted(&self) -> bool {
+        matches!(self.status, Status::Conflict | Status::Device)
+    }
+
     fn identifiable(&self, cpu: &str, backend: &str) -> bool {
         fn known(value: &str) -> bool {
             !matches!(
@@ -306,7 +318,9 @@ fn same_capacity(t: &Trace, m: &Machine, device: Option<&str>, backend: &str) ->
         .filter(|_| !m.unified)
         .and_then(|name| plan::reading(m, name, backend))
         .and_then(|card| card.total);
-    t.ram_total == Some(m.ram_total) && t.unified == m.unified && t.vram_total == dedicated
+    t.ram_total.is_some_and(|n| same_ram(n, m.ram_total))
+        && t.unified == m.unified
+        && t.vram_total == dedicated
 }
 
 pub enum RepeatStep {
@@ -359,7 +373,10 @@ fn compare(db: &History, id: &str, now: u64) -> Result<Comparison> {
                 return None;
             }
             let b = recording(db, other, now).ok()?;
-            if a.ram_total != b.ram_total
+            if !a
+                .ram_total
+                .zip(b.ram_total)
+                .is_some_and(|(a, b)| same_ram(a, b))
                 || a.vram_total != b.vram_total
                 || a.unified != b.unified
                 || !(separate(anchor, &a, &b) || separate(other, &b, &a))

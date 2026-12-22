@@ -221,9 +221,11 @@ fn repeat_review_rechecks_capacity_and_start_requires_a_new_comparable_app_set()
     h.machine.apps_known = false;
     assert!(!accepted(&h)?);
     h.machine.apps_known = true;
-    h.machine.ram_total -= 1;
+    h.machine.ram_total -= 4096;
+    assert!(review(&h)?);
+    h.machine.ram_total -= 1 << 30;
     assert!(!review(&h)? && !accepted(&h)?);
-    h.machine.ram_total += 1;
+    h.machine.ram_total += (1 << 30) + 4096;
     h.machine.unified = true;
     assert!(!review(&h)?);
     h.machine.unified = false;
@@ -356,7 +358,7 @@ fn every_setup_difference_excludes_a_nearby_result() -> Result<()> {
             r.environment.as_mut().unwrap().driver = None
         }),
         ("RAM capacity", |r| {
-            *r.trace.as_mut().unwrap().ram_total.as_mut().unwrap() += 1
+            *r.trace.as_mut().unwrap().ram_total.as_mut().unwrap() += 1 << 30
         }),
         ("VRAM capacity", |r| {
             *r.trace.as_mut().unwrap().vram_total.as_mut().unwrap() += 1
