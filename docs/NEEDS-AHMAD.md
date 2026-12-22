@@ -40,7 +40,7 @@ The README has a marked place for each answer.
 
 ## 7. Optional
 
-- Post the launch video. The file and a draft post are in `docs/launch`. Nothing has been posted.
+- Post the film. The video, three drafts and a short checklist are in [docs/launch](launch/README.md). Nothing has been posted.
 - Open the starter tasks in CONTRIBUTING as GitHub issues with the existing “good first issue” label. People look there first.
 - Turn on GitHub Pages for the browser demo so people can try the interface from a link. The demo uses saved data and can’t run a model.
 

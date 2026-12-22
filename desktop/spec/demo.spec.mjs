@@ -21,6 +21,11 @@ test('the contributor demo opens every page and plays a saved test back', async 
     await page.locator(`#side [data-place=${place}]`).click()
     await page.waitForFunction(place => document.querySelector(`#side [data-place=${place}]`).getAttribute('aria-current') === 'page',place)
   }
+  // Each model brings its own memory split, not only its own name.
+  await page.locator('#side [data-place=machine]').click()
+  await page.locator('#preview-file').selectOption('q35-9')
+  await page.getByText('33 of 33 layers on the GPU').waitFor()
+  await page.locator('#side [data-place=explore]').click()
   await page.locator('.catalog-row',{hasText:'tokens/s'}).first().click()
   await page.locator('#sheet button',{hasText:/retest/i}).click()
   await page.locator('.offer button',{hasText:'Test again'}).click()

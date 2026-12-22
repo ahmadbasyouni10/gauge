@@ -1,7 +1,8 @@
 // Stands in for the Rust side when the interface runs in an ordinary browser.
 // Everything it returns was saved from one RTX 3060 or computed for a simulated
-// computer by native/examples/simulate.rs. The installed app never loads this.
-const {home, board, index, traces, machines} = await (await fetch('/demo/sample.json')).json()
+// computer by native/examples/simulate.rs. The memory splits come from
+// native/examples/splits.rs. The installed app never loads this.
+const {home, board, index, traces, machines, splits} = await (await fetch('/demo/sample.json')).json()
 const picked = new URLSearchParams(location.search).get('computer')
 const simulated = machines[picked]
 const base = simulated ?? home
@@ -38,7 +39,8 @@ async function replay(run, trace) {
 const quote = choices => {
   const row = !simulated && index.rows.find(row => row.setup.model.id === choices.selected)
   return copy({...base, choices, machine:{...base.machine,at:Date.now()},
-    setup:row ? {...row.setup,context:choices.context} : base.setup})
+    setup:row ? {...row.setup,context:choices.context} : base.setup,
+    projection:row ? {...base.projection,...splits[choices.selected]} : base.projection})
 }
 
 const commands = {

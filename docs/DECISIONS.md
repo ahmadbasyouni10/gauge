@@ -275,7 +275,7 @@ A source review also has an ordering problem on GitHub. An old workflow retry ca
 
 ## Let people see the miss before they trust a recommendation
 
-A demo that ends in a real failed check gives a person something to verify. Keep the [unedited run](launch/README.md) with a local player and a transcript of what happened. On the result, reserve an answer for the job that was checked. A shorter pass names the level still owed. A timestamp conflict shows the two recorded times. Keep the precision in that exceptional state, where one millisecond can change the outcome.
+A demo that ends in a real failed check gives a person something to verify. The [launch film](launch/README.md) shows saved results and says where each one came from. The live steps next to it end in whatever verdict the computer gives. On the result, reserve an answer for the job that was checked. A shorter pass names the level still owed. A timestamp conflict shows the two recorded times. Keep the precision in that exceptional state, where one millisecond can change the outcome.
 
 An app can lose a hardware reading after presenting a choice. Withdraw the action while the underlying review is invalid. A game that starts with Setup details open must also remove the forward pass action in the sheet. Leave the person’s keyboard focus on the same control. In chat, let them select the last reply without copying the prompt or giving Gauge access to the clipboard.
 

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Gauge film</title>
+<link rel="stylesheet" href="/styles.css">
+<style>
+html, body { display: block; margin: 0; padding: 0; background: #0f0f0e; overflow: hidden }
+#stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #0f0f0e; color: #f4f2ec; font-family: Inter; font-variant-numeric: tabular-nums }
+#stage > section { position: absolute; inset: 0 }
+.say { position: absolute; margin: 0; color: #f4f2ec; max-width: none; font-size: 92px; line-height: 1.06; letter-spacing: -.035em; font-weight: 640; white-space: nowrap }
+.say .w { display: inline-block; overflow: hidden; vertical-align: top; padding: .06em .03em .16em 0; margin: -.06em 0 -.16em } .say .w > span { display: inline-block }
+.small { font-size: 30px; letter-spacing: -.01em; font-weight: 480; color: #a5a197 }
+.logo { flex: none }
+#card .assembly { position: absolute; left: 860px; top: 90px; width: 1140px; height: 800px } #card canvas { width: 100%; height: 100% }
+.fact { position: absolute; display: grid; gap: 4px; font-size: 25px; color: #a5a197 } .fact b { font-size: 54px; letter-spacing: -.03em; color: #f4f2ec; font-weight: 620; line-height: 1.1 }
+.lane { position: absolute; left: 130px; width: 1660px; height: 150px }
+.lane .who { display: flex; align-items: center; gap: 18px; font-size: 32px; font-weight: 580; letter-spacing: -.015em }
+.lane .rate { position: absolute; right: 0; top: -14px; font-size: 56px; font-weight: 620; letter-spacing: -.035em } .lane .rate small { font-size: 26px; letter-spacing: 0; color: #a5a197; font-weight: 480; margin-left: 10px }
+.ticks { position: absolute; left: 0; top: 70px; display: grid; grid-template-columns: repeat(128,1fr); gap: 5px; width: 100%; height: 46px } .ticks i { border-radius: 2.5px; background: #262624 }
+.marks3 { position: absolute; left: 520px; top: -6px; display: flex; gap: 12px }
+.mark { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; font-size: 28px; font-weight: 700 }
+.mark svg { width: 26px; height: 26px; stroke-width: 3.4; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round }
+.ok { background: #23805a; color: #fff } .no { background: #3a2622; color: #f58b76 }
+#grid { transform-origin: 0 0; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px }
+.pair { position: absolute; left: 130px; display: flex; align-items: center; gap: 14px; font-size: 25px; font-weight: 560; height: 58px; width: 520px } .pair small { color: #979389; font-weight: 460; font-size: 22px }
+.cell { position: absolute; width: 58px; height: 58px; border-radius: 13px; background: #20201f; display: grid; place-items: center }
+.cell svg { width: 26px; height: 26px; stroke: currentColor; stroke-width: 3.2; fill: none; stroke-linecap: round; stroke-linejoin: round }
+#camera { position: absolute; inset: 0; transform-origin: 0 0; perspective: 2600px }
+#scrim { position: absolute; inset: 0 0 auto; height: 270px; background: linear-gradient(#0f0f0e 58%,transparent) }
+.shell { position: absolute; left: 269px; top: 172px; width: 1382px; height: 864px; border-radius: 20px; overflow: hidden; transform-origin: 50% 50%; box-shadow: 0 60px 160px rgb(0 0 0 / 60%), 0 0 0 1px rgb(255 250 240 / 12%); background: #131312 }
+.shell iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; border: 0; transform: scale(1.08); transform-origin: 0 0 }
+#cursor { position: absolute; left: 0; top: 0; width: 44px; height: 44px; z-index: 5; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 50%)) }
+#end { display: grid; place-content: center; justify-items: center; gap: 26px }
+#end .mark-big { width: 128px; height: 128px } #end .say, #end .small { position: static; text-align: center }
+#fade { background: #0f0f0e; pointer-events: none; z-index: 9 }
+</style>
+</head>
+<body>
+<div id="stage">
+  <section id="ask"><p class="say" id="q1" style="left:0;right:0;text-align:center;top:420px;font-size:112px">Which AI model works best</p><p class="say" id="q2" style="left:0;right:0;text-align:center;top:548px;font-size:112px">on your computer?</p></section>
+  <section id="card"><div class="assembly" data-shape="card" data-level="unknown"><canvas></canvas></div>
+    <p class="say" id="b1" style="left:130px;top:400px;font-size:76px">Gauge reads<br>your hardware.</p><p class="say" id="b2" style="left:130px;top:400px;font-size:76px">It knows what fits<br>before you download.</p>
+    <div class="fact" id="f1" style="left:134px;top:900px"><b>RTX 3060</b>This computer</div><div class="fact" id="f2" style="left:480px;top:900px"><b>12.0 GiB</b>Graphics memory</div><div class="fact" id="f3" style="left:826px;top:900px"><b id="use">1.2 GiB</b><span id="usenote">In use now</span></div></section>
+  <section id="race"><p class="say" id="c1" style="left:130px;top:110px">Then it tests them.</p><p class="say" id="c2" style="left:130px;top:110px">It checks the answers too.</p><p class="say" id="c3" style="left:130px;top:110px">The fastest one got them all wrong.</p><div id="lanes"></div><p class="say small" id="c4" style="left:130px;top:976px">Recorded on one RTX 3060. Played back at real speed.</p></section>
+  <section id="bugs"><div id="grid"></div><p class="say" id="d1" style="left:130px;top:96px">Then it gives them bugs to fix.</p><p class="say" id="d2" style="left:130px;top:96px">80 tries. 6 fixes.</p><p class="say small" id="d3" style="left:130px;top:992px">Eight setups. Five bugs, twice each. Hidden tests decide.</p></section>
+  <section id="window"><div id="camera"><div class="shell"><iframe id="dark" src="/app?theme=dark"></iframe><iframe id="light" src="/app?theme=light"></iframe></div>
+    <svg id="cursor" viewBox="0 0 24 24"><path d="M5 2.5v17l4.6-4.3 2.9 6.6 2.9-1.3-2.9-6.4h6.2z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg></div><div id="scrim"></div><p class="say" id="w1" style="left:0;right:0;text-align:center;top:52px;font-size:68px">Every test you run, ranked.</p><p class="say" id="w2" style="left:0;right:0;text-align:center;top:52px;font-size:68px">See the split before you load it.</p><p class="say" id="w3" style="left:0;right:0;text-align:center;top:52px;font-size:68px">Your results stay on your computer.</p></section>
+  <section id="end"><svg class="mark-big" viewBox="0 0 24 24" fill="none" stroke="#8ba4ff" stroke-width="1.9" stroke-linecap="round" id="logo"></svg><p class="say" id="e1" style="font-size:132px">Gauge</p><p class="say" id="e2" style="font-size:52px;font-weight:520;letter-spacing:-.02em">Find the model your computer can really use.</p><p class="say small" id="e3">Free and open source · github.com/ahmadbasyouni10/gauge</p></section>
+  <section id="fade"></section>
+</div>
+<script type="module" src="/film/film.js"></script>
+</body>
+</html>

@@ -11,6 +11,8 @@ Gauge finds the AI model that works best on your own computer, then proves it wi
 - **Compare.** Your tests become a ranking of speed, memory and correct answers on your machine. Each number says if it was measured or estimated.
 - **Use.** Chat with the model you picked. It runs on your computer and nothing you type leaves it.
 
+[Watch the 49-second film](docs/launch/gauge-film.mp4) or [try the interface in a browser](CONTRIBUTING.md) with saved results.
+
 ## Install
 
 Everything is on the [0.4.0 release page](https://github.com/ahmadbasyouni10/gauge/releases/tag/v0.4.0). You don’t need Git, Node or a GitHub account.

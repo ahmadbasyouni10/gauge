@@ -246,7 +246,7 @@ A successful folder change still needs an updated quote. Keep loading controls u
 
 ## Showing the application in a demo
 
-Keep the demonstration in the real app. Show the decision, a physical change in the estimate and a test with its actual grade. Leave room for a viewer to read the result. Give any cut, simulation, saved measurement or missing sensor its proper meaning. A recording made during capture is a demonstration. It cannot stand in for an instrumented timing study. Use the same graphite, 16 px captions and 24 px gaps for any supporting page. Keep the video free of promotional overlays and system notifications.
+Keep the demonstration in the real app. Show the decision, a physical change in the estimate and a test with its actual grade. Leave room for a viewer to read the result. Give any cut, simulation, saved measurement or missing sensor its proper meaning. A recording made during capture is a demonstration. It cannot stand in for an instrumented timing study. The film uses the app’s own colors, typeface and drawing. Its headlines are large enough to read on a phone. Keep the video free of promotional overlays and system notifications.
 
 ## Keeping a result in reach
 

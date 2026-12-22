@@ -16,21 +16,17 @@ I built Gauge with Codex to put the file, settings, tool and failed checks next 
 
 [The two runs and the calendar example](https://github.com/ahmadbasyouni10/gauge/blob/main/docs/DECISIONS.md#one-failed-setup-is-enough-for-a-page)
 
-## 2 · The word it skipped
+## 2 · The film
 
-Qwen3.5 9B wrote a reply at 52.7 tokens a second on my GPU. It still missed a word.
+The fastest AI model on my PC got every answer wrong.
 
-I recorded this 45-second demo on December 16, 2026. I previewed how a 35B model would split across system memory and a 12 GiB RTX 3060. The larger file went over budget. I went back and ran Qwen3.5 9B.
+It’s a tiny one, Granite 4.0 350M. It wrote 428 tokens a second on my RTX 3060. Then it missed all three short questions. Qwen3.5 2B wrote less than half as fast and got two of them right.
 
-The 9B passed two of three short chat checks. It answered a follow-up, missed the word test and returned valid JSON.
+So I built Gauge. It looks at your computer, suggests a model that should fit, then tests it and shows you every answer. You can also give the models small bugs to fix. In one run, 80 attempts gave me 6 working fixes.
 
-The word test gave it “Bread, Tea, Rice, Water” and asked for the second and fourth words as “tea/water”. It chose Rice instead of Water.
+It’s free and open source. I built it with Codex and Claude Code, and I’m learning the Rust side as I go. If you have a Mac, an AMD card or an Intel card, I’d like to see what it gets wrong on yours.
 
-Gauge gives that run a “Cooked” verdict and shows the exact miss. You can still try the model in chat.
-
-I built it with Codex. The recorder was running, so treat this as a demo. The result is from one Ubuntu session under WSL2.
-
-[Watch the run](https://github.com/ahmadbasyouni10/gauge/blob/main/docs/launch/Gauge-45s.mp4)
+[Attach gauge-film.mp4. Put the link in the first comment.](https://github.com/ahmadbasyouni10/gauge)
 
 ## 3 · How much can a tool change?
 
@@ -47,3 +43,11 @@ For these repairs I’d try the 35B with OpenCode and read the diff. None of the
 I built the comparison into Gauge with Codex. The tasks and method are public.
 
 [What passed, what failed and why](https://github.com/ahmadbasyouni10/gauge/blob/main/docs/research/paired-results.md)
+
+## Before you post
+
+- Pick one. Post the film with draft 2.
+- Upload the MP4 to LinkedIn itself. The film has no sound and its words are on screen, so it works muted.
+- Use the poster image as the thumbnail.
+- Change any sentence you wouldn’t say. Draft 2 says you’re learning Rust. Remove it if you’d rather not.
+- Check that the release page opens in a private window first.
