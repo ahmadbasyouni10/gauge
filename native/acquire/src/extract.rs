@@ -109,7 +109,9 @@ impl Extraction<'_> {
                 break;
             }
             ensure!(n as u64 <= left, "Archive file is too large.");
-            output.write_all(&self.buf[..n])?;
+            output
+                .write_all(&self.buf[..n])
+                .context("Could not unpack the engine. Free space and retry.")?;
             left -= n as u64;
         }
         ensure!(left == 0, "Truncated runtime archive.");
