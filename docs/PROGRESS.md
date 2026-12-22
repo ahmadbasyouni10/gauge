@@ -342,5 +342,5 @@ Next, check the machine view by hand, then every screen on simulated computers.
 - [PR 36](https://github.com/ahmadbasyouni10/gauge/pull/36) added tests for the failures people hit: missing drivers, unreadable sensors, a full disk, an interrupted download, damaged and split files, running out of memory, busy ports, sleep, a crashed engine, a rate-limited source and a forced quit.
 - [PR 37](https://github.com/ahmadbasyouni10/gauge/pull/37) replaced the frame, the colors and every page. Results gained the picks, the speed and memory chart, the token race and the answer grid. Machine draws the card and the memory in 2D, so it no longer uses the GPU it measures.
 - A number audit put a date and a source on every figure. [The gallery](review/) checks that each screen has a picture of every state it can reach.
-- Six reviewers who had never seen Gauge used it as different people or judged its look and wording. [What they got wrong](DECISIONS.md#what-fresh-readers-got-wrong--21-december) lists the changes.
+- Eight reviewers who had never seen Gauge used it as different people or judged its look and wording. [What they got wrong](DECISIONS.md#what-fresh-readers-got-wrong--21-december) lists the changes.
 - The [film](launch/README.md) is rendered from the real interface and saved results.

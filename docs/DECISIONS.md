@@ -365,6 +365,7 @@ Reviewers who had never seen Gauge used it as different people. These are the ch
 - **The verdict gets a plain line.** Cooking is good and Cooked is bad, and a stranger can’t tell. The result page now adds “Works well” or “Got answers wrong” beneath the name.
 - **The chart stopped moving readings.** Logos on the speed and memory chart used to push each other apart, so a 2.9 GiB model could sit at 1.2. A crowded reading now keeps a dot at its exact spot and the logo stands beside it.
 - **Coding admits a better answer exists.** The best model in the study on this PC fixed 2 of 5 bugs. An earlier study here had a larger one pass 6 of 10 tries. The page now says so and links to it.
+- **A miss shows its question.** The reason said “the fourth word” and the list it came from was only in the source. The question now sits above the reason, and a test compares it with the one the engine asks.
 - **Ordinary words.** Harness became coding tool, runtime became engine, budget became memory to use, and first token became reply starts after. The page called Explore is now Models.
 
 ## One test at a time, from the click to the record · 21 December

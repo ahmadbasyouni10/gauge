@@ -58,7 +58,7 @@ function exactFile(data: Index, r: Report) {
 }
 
 function tried(r: Report) {
-  return `${r.checks.filter(Boolean).length} of ${r.checks.length} passed`
+  return `${r.checks.filter(Boolean).length} of ${tests[r.level].count} passed`
 }
 
 function group(data: Index, items: Observation[], source: Observation['source']) {

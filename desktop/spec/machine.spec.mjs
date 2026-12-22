@@ -827,7 +827,7 @@ test('a missing reading names the unknown pool without claiming a shortfall',asy
   assert(await page.locator('#apply').isDisabled())
 })
 
-const refreshMemory = 'Close other apps, then switch to Live and back.'
+const refreshMemory = 'Close other apps, then check again.'
 
 test('reserve labels distinguish a shortfall from a target down to one byte at 320 px', async t => {
   const h = capture(), GiB = 2**30

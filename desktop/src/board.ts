@@ -8,7 +8,8 @@ import { logo } from './logos.js'
 import { fileKey } from './matching.js'
 import { arrivals, elapsed } from './playback.js'
 import { preference, savePreference } from './preferences.js'
-import { tests } from './prediction.js'
+import { question, tests } from './prediction.js'
+import { prompt } from './questions.js'
 import { plane, place, type Mark } from './scatter.js'
 import { describe } from './tip.js'
 import type { ChatLevel, Grade, Machine, Run, Trace } from './types.js'
@@ -146,27 +147,27 @@ const notes: Record<Metric,string> = {
 
 /** Three answers people come for, in one line each. A weak winner says so. */
 export function picks(rows: Row[]) {
-  const all: {label: string, row: Row, value: string, unit: string, note: string, when: string}[] = []
+  const all: {label: string, row: Row, value: string, unit: string, note: string, when: string, on: string}[] = []
   const chat = (r: Row) => r.answers ? `Answers ${day(r.answers.at)}. ` : ''
   const written = (r: Row) => r.speed ? `Speed ${day(r.speed.run.at)}.` : ''
   const coder = rank(rows.filter(r => bestCoding(r)?.reliable),'coding',() => undefined)[0]?.row
   if (coder) {
     const c = bestCoding(coder)!
     all.push({label:'Code', row:coder, value:`${c.reliable} of ${c.tasks}`, unit:'bugs fixed', note:`With ${c.client.title}, both times it tried. About ${duration(c.medianMs)} a try.`,
-      when:`Coding test ${day(c.at)}. Opens Coding.`})
+      when:`Coding test ${day(c.at)}. Opens Coding.`, on:day(c.at)})
   }
   const answered = rank(rows,'answers',() => undefined).filter(r => r.place === 1 && r.row.answers!.passed).map(r => r.row)
   const own = rank(answered.filter(r => r.speed),'speed',() => undefined)[0]?.row
   if (own) {
     const {passed,expected} = own.answers!
     all.push({label:'Chat', row:own, value:`${passed} of ${expected}`, unit:'answers right',
-      note:passed < expected ? `Nothing got every answer right. ${answered.length > 1 ? `${number(answered.length)} tied, and this is the fastest.` : 'This came closest.'}` : answered.length > 1 ? 'The fastest with every answer right.' : 'The only one with every answer right.', when:chat(own)+written(own)})
+      note:passed < expected ? `Nothing got every answer right. ${answered.length > 1 ? `${number(answered.length)} tied, and this is the fastest.` : 'This came closest.'}` : answered.length > 1 ? 'The fastest with every answer right.' : 'The only one with every answer right.', when:chat(own)+written(own), on:day(own.answers!.at)})
   }
   const fast = rank(rows,'speed',() => undefined)[0]
   if (fast?.place && fast.row !== own) {
     const a = fast.row.answers
     all.push({label:'Speed', row:fast.row, value:rate(fast.row.speed!.writing.median), unit:'tokens/s',
-      note:!a ? 'Its answers haven’t been tested.' : a.passed ? `${a.passed} of ${a.expected} answers right.` : `Got all ${a.checks.length} questions wrong.`, when:chat(fast.row)+written(fast.row)})
+      note:!a ? 'Its answers haven’t been tested.' : a.passed ? `${a.passed} of ${a.expected} answers right.` : `Got all ${a.checks.length} questions wrong.`, when:chat(fast.row)+written(fast.row), on:day(fast.row.speed!.run.at)})
   }
   return all
 }
@@ -248,7 +249,7 @@ function repairs(rows: Row[]) {
       <button class="link" data-action="coding">Open Coding ${icon('next')}</button></div>
     <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${tasks.map(t =>
       `<th scope="col" colspan="${rounds}" data-tip="${esc(t.title)}"><span>${esc(t.kind)}</span></th>`).join('')}<th scope="col">Solved</th></tr></thead>
-    <tbody>${all.map(({row,c}) => `<tr data-file="${esc(row.identity)}"><th scope="row"><span class="who">${logo(row.title,'s')}<b>${esc(row.title)}</b><small>${esc(row.quant)}</small>${logo(c.client.title,'s')}<small>${esc(c.client.title)}</small></span></th>
+    <tbody>${all.map(({row,c}) => `<tr data-file="${esc(row.identity)}"><th scope="row"><button class="who" data-action="coding">${logo(row.title,'s')}<b>${esc(row.title)}</b><small>${esc(row.quant)}</small>${logo(c.client.title,'s')}<small>${esc(c.client.title)}</small></button></th>
       ${tasks.map((t,i) => Array.from({length:rounds},(_,n) => {
         const o = c.outcomes.find(o => o.taskId === t.id && o.round === n+1)
         // Studies can use different tasks. Never read one study's column for another's.
@@ -266,12 +267,12 @@ function questions(rows: Row[]) {
   if (!level || !names.length) return ''
   const later = asked.length-all.length
   return `<div class="panel-head"><h2>Which answers were right</h2><p>${tests[level].title} chat test${later ? `. ${plural(later,'setup')} took a shorter one` : ''}. It asks at least three questions, then stops at the second wrong answer.${names.length < tests[level].count ? ` Nothing here reached all ${tests[level].count}.` : ''}</p></div>
-    <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${names.map(n => `<th scope="col"><span>${esc(n)}</span></th>`).join('')}</tr></thead>
-    <tbody>${all.map(r => `<tr data-file="${esc(r.identity)}"><th scope="row"><span class="who">${logo(r.title,'s')}<b>${esc(r.title)}</b><small>${esc(r.quant)}</small></span></th>${
+    <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${names.map(n => `<th scope="col" data-name="${esc(n)}"><span>${esc(question(n))}</span></th>`).join('')}</tr></thead>
+    <tbody>${all.map(r => `<tr data-file="${esc(r.identity)}"><th scope="row"><button class="who" data-action="record" data-id="${esc(r.answers!.run)}">${logo(r.title,'s')}<b>${esc(r.title)}</b><small>${esc(r.quant)}</small></button></th>${
       names.map((name,i) => {
         const c = r.answers!.checks.find(c => c.name === name)
         const state = !c ? 'missing' : c.passed ? 'solved' : 'none'
-        return `<td><span class="spot" data-state="${state}" data-check="${esc(r.identity)}|${i}" style="--at:${i}">${c ? icon(c.passed ? 'check' : 'close') : '–'}<span class="sr">${c ? c.passed ? 'Right' : 'Wrong' : 'Not reached'}</span></span></td>`
+        return `<td><button class="spot" tabindex="-1" data-action="record" data-id="${esc(r.answers!.run)}" data-state="${state}" data-check="${esc(r.identity)}|${i}" style="--at:${i}">${c ? icon(c.passed ? 'check' : 'close') : '–'}<span class="sr">${c ? c.passed ? 'Right' : 'Wrong' : 'Not reached'}</span></button></td>`
       }).join('')}</tr>`).join('')}</tbody></table>`
 }
 
@@ -461,10 +462,10 @@ export class Board {
   private checkCard = (el: HTMLElement) => {
     const [id,at] = el.dataset.check!.split('|')
     const answers = this.find(id)?.answers
-    const name = el.closest('table')!.querySelectorAll('thead th')[Number(at)+1]?.textContent
+    const name = el.closest('table')!.querySelectorAll<HTMLElement>('thead th')[Number(at)+1]?.dataset.name
     const c = answers?.checks.find(c => c.name === name)
     if (!answers) return
-    return (c ? `<h4>${esc(c.name)}</h4><p>${esc(c.detail)}</p>` : '<h4>Not reached</h4><p>After three questions, the test ends at the second miss.</p>')+`<p>Tested ${day(answers.at)}.</p>`
+    return (c ? `<h4>${esc(question(c.name))}</h4>${prompt(c.name) ? `<p>“${esc(prompt(c.name))}”</p>` : ''}<p>${esc(c.detail)}</p>` : '<h4>Not reached</h4><p>After three questions, the test ends at the second miss.</p>')+`<p>Tested ${day(answers.at)}.</p>`
   }
 
   private render() {
@@ -483,7 +484,7 @@ export class Board {
       this.fill('#picks',picks(rows).map(p => `<button class="choice" ${p.label === 'Code' ? 'data-action="coding"' : `data-action="record" data-id="${esc(p.row.speed!.run.id)}"`} data-file="${esc(p.row.identity)}" data-tip="${esc(p.when)}">
           <span class="pick-label">${p.label}</span>${logo(p.row.title)}
           <span class="choice-name"><b>${esc(p.row.title)}</b><small>${esc(p.row.quant)}</small></span>
-          <span class="pick-note">${esc(p.note)}</span><span class="pick-value"><b>${p.value}</b> ${p.unit}</span></button>`).join(''))
+          <span class="pick-note">${esc(p.note)} <time>${p.on}</time></span><span class="pick-value"><b>${p.value}</b> ${p.unit}</span></button>`).join(''))
       this.part('#ranking').innerHTML = `<div class="panel-head"><h2>Ranking</h2>
           <div class="segments" role="group" aria-label="Rank by">${(Object.keys(metrics) as Metric[]).map(m => `<button data-rank="${m}">${metrics[m]}</button>`).join('')}</div></div>
         <ol class="ranks"></ol><p class="rank-note"></p>`

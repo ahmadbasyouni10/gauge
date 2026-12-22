@@ -774,7 +774,12 @@ fn take_local_failure(
                 && s.runtime_bytes == 0
                 && !s.runtime_id.is_empty()
         })
-        .max_by_key(|s| proofs.get(&s.model.id).map(|r| (r.at, &r.id)))?;
+        // The one that came closest is worth another look. A tie goes to the newer test.
+        .max_by_key(|s| {
+            let run = proofs.get(&s.model.id)?;
+            let right = run.checks.iter().filter(|c| c.passed).count();
+            Some((right, run.at, &run.id))
+        })?;
     proofs.remove(&file.model.id)
 }
 

@@ -99,7 +99,7 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
         system.room<=0 ? 'Free memory and try a smaller file.' : 'Try a smaller file.'
       recheck = `With memory kept for other apps, it needs more than ${limit}. ${next}`
     } else if (system.room <= 0 || h.fits === 0 || !smaller) {
-      recheck = simulated ? 'No placement fits this simulation.' : 'Close other apps, then switch to Live and back.'
+      recheck = simulated ? 'No placement fits this simulation.' : 'Close other apps, then check again.'
     }
   }
   if (blocked === h.setup.graphicsIssue || blocked === 'gpuUnknown') {
@@ -122,7 +122,7 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
   const deficit = short.map(({pool,detail}) => `${pool} ${detail.replace('<','under ')}.`).join(' ')
   const pool = short.length > 1 ? 'RAM or GPU memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'GPU memory' : host)
   const issue = `Not enough ${pool}.`
-  return {title:'Doesn’t fit', note, deficit:deficit || issue, alert:`${issue} ${note}`}
+  return {title:'Doesn’t fit', note, deficit:deficit || issue, alert:`${issue} ${note}`, freeable:!simulated && note.startsWith('Close')}
 }
 
 export function machineView(h: Home, live: boolean, profile = '') {
@@ -145,7 +145,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
       ${slider(h)}
       <p class="sr" id="split-alert" role="status"></p>
       <div class="forecast">
-        <div><strong id="speed"></strong><p id="speed-note"></p></div>
+        <div><strong id="speed"></strong><p id="speed-note"></p><button class="link" id="recheck" hidden>${icon('refresh')}Check again</button></div>
         ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Use the processor' : 'Use this setup'}</button>`}
       </div>
     </div>
@@ -157,7 +157,7 @@ export function machineView(h: Home, live: boolean, profile = '') {
         ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
       </div><div>
         <h3>What the colors mean</h3>
-        <p>${profile ? 'Simulated' : time(m.at)} · Grey is memory other apps hold. Blue is what this model adds. “Model needs” includes any spill. Each figure rounds separately.</p>
+        <p>${profile ? 'Simulated' : time(m.at)} · In the bars, grey is memory other apps hold and blue is what this model adds. “Model needs” includes any spill. Each figure rounds separately.</p>
         <p>The dashed line on the drawing marks where usable space ends. Stripes show how much of the reserve fits.</p>
         <p id="reserve-detail" hidden></p>
         ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} layers plus the output. The dot above marks Auto. Below, stripes mark unavailable splits and dots mean a missing reading.</p>` : ''}
@@ -199,6 +199,7 @@ export class Inspector {
     const select = host.querySelector<HTMLSelectElement>('#preview-file')
     const button = host.querySelector<HTMLButtonElement>('#apply')
     const auto = host.querySelector<HTMLButtonElement>('#auto')
+    const recheck = host.querySelector<HTMLButtonElement>('#recheck')
     let manual = h.choices.layers != null
     let pendingLive: boolean | undefined
     let fileChanged = false
@@ -211,6 +212,7 @@ export class Inspector {
       // An unavailable retry cannot confirm a file we already know changed.
       if (fileChanged) return
       if (auto) auto.disabled = false
+      if (recheck) recheck.disabled = false
       if (this.range) this.range.disabled = false
       if (!live) this.draw(false)
     }
@@ -220,6 +222,7 @@ export class Inspector {
       pendingLive = mode
       this.status.dataset.checking = 'true'
       if (auto) auto.disabled = true
+      if (recheck) recheck.disabled = true
       this.updateStatus()
       if (this.range) this.range.disabled = true
       if (button) button.disabled = true
@@ -297,6 +300,12 @@ export class Inspector {
         this.range.value = String(h.projection.auto)
         this.draw(true)
       }, options)
+      recheck?.addEventListener('click', () => {
+        const preview = '[data-mode="preview"]'
+        void load(h.setup.model.id, false, preview).then(() => {
+          if (document.activeElement?.matches(preview)) document.querySelector<HTMLElement>('#recheck:not([hidden])')?.focus()
+        })
+      }, options)
       button?.addEventListener('click', () => {
         if (pendingLive === undefined && !button.disabled) apply(lostPlacement(h) ? 0 : manual ? this.current : null)
       }, options)
@@ -345,6 +354,7 @@ export class Inspector {
       : this.profile ? this.profile === 'offline' ? 'Offline. No files available.' : 'No tests in simulation.'
       : this.range ? 'Test this split on Home.' : 'Test this model on Home.'
     if (note.textContent !== advice) note.textContent = advice
+    this.host.querySelector<HTMLElement>('#recheck')!.hidden = !warning?.freeable
     const apply = this.host.querySelector<HTMLButtonElement>('#apply')
     if (apply) apply.disabled = !!p.blocked
     const measured = p.measurement && h.history.find(r=>r.id === p.measurement)

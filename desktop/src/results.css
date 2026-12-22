@@ -78,6 +78,7 @@
 .checks-label { display: flex; gap: 16px; align-items: baseline; justify-content: space-between }
 .checks-label h2 { font-size: 15px }
 .checks { margin-top: 8px }
+.checks .asked { color: var(--muted); padding-bottom: 4px }
 .checks details { margin: 0; border-top: 1px solid var(--line) }
 .checks summary {
   display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px;
