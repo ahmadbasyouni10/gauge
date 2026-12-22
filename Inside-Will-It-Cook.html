@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NakNkFUBz+dN6n5wk2TUrFXEHAVKmCiwvGDhmZcG49A='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LQqEmwmVhvVgODTx1L2J/01++MkDQGZzQ8HRsgvN3FI='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -3011,7 +3011,7 @@ const book = {
       "what": "A 12 GiB graphics card and a computer with 12 GiB of system memory can place very different files. Match the kind of memory first.",
       "snippet": {
         "file": "native/src/rigs/hardware.rs",
-        "line": 130,
+        "line": 145,
         "code": "pub fn similarity(hw: &Hardware, machine: &Machine) -> Match {\n    let Some(reported) = hw.memory_gib else {\n        return Match::Other;\n    };\n    if machine.unavailable || machine.unified != (hw.pool == \"shared\") || !valid(hw) {\n        return Match::Other;\n    }\n    let near = |local: u32| local.abs_diff(reported) \u003c= local.min(reported) / 8;\n    if hw.family == \"CPU\" {\n        return if rounded(Some(machine.ram_total)).is_some_and(near) {\n            Match::Capacity\n        } else {\n            Match::Other"
       },
       "note": "For example, a 12 GiB card and a 13 GiB card are close in capacity. The difference is within one eighth of the smaller total. A 16 GiB card misses that cutoff.",
@@ -3023,7 +3023,7 @@ const book = {
             "text": "An approved chip family and equal rounded capacity give a closer match. Check the driver and open apps separately.",
             "snippet": {
               "file": "native/src/rigs/hardware.rs",
-              "line": 145,
+              "line": 160,
               "code": "    let mut best = Match::Other;\n    for card in &machine.gpus {\n        if !matches!(\n            (machine.unified, card.backend.as_str()),\n            (true, \"metal\") | (false, \"cuda\" | \"vulkan\")\n        ) || plan::reading(machine, &card.name, &card.backend).is_none()\n        {\n            continue;\n        }\n        let total = if machine.unified {\n            Some(machine.ram_total)\n        } else {\n            card.total\n        };\n        if let Some(local) = rounded(total).filter(|&n| near(n)) {\n            if local == reported && hw.family != \"GPU\" && gpu(&card.name) == hw.family {\n                return Match::Model;\n            }\n            best = Match::Capacity;"
             }
           }
