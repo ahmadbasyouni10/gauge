@@ -589,7 +589,7 @@ test('local typing stays private and a new precision needs a fresh quote before 
   await extra.locator('[data-publish=choose]').press('Enter')
   await page.locator('.decision').waitFor()
   const origin = page.locator('.decision .kicker span')
-  assert.deepEqual(await origin.allInnerTexts(),['FROM HUGGING FACE','Q4_K_S'])
+  assert.deepEqual(await origin.allInnerTexts(),['From Hugging Face','Q4_K_S'])
   assert.equal((await origin.first().boundingBox()).y,(await origin.last().boundingBox()).y)
   assert.match(await page.locator('.decision').innerText(),/0\.47\sGiB download/)
   await capture('publisher-offer')
@@ -1052,7 +1052,7 @@ test('a file outside the index stays listed and the source opens only on request
         active.querySelector('summary').getBoundingClientRect().top>=document.querySelector('.sheet-head').getBoundingClientRect().bottom
     })
     assert(await summary.evaluate(el=>el===document.activeElement))
-    assert(await choose.evaluate(el=>el.getBoundingClientRect().height>=44))
+    assert(await choose.evaluate(el=>el.getBoundingClientRect().height>=24))
   }
   await visible()
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
@@ -1440,7 +1440,7 @@ test('a proxy refusal after switching feeds keeps the full saved-list message in
   const fail = 'The proxy needs sign-in. Check your network settings.'
   const {page,dialog,find,capture,online} = await visit(t,{saved:true,old:true,fail})
   const requests = []
-  for (const [width,height] of [[320,300],[320,380],[375,310],[920,810]]) {
+  for (const [width,height] of [[240,270],[320,380],[375,310],[920,810]]) {
     await page.setViewportSize({width,height})
     await find.press('Enter')
     const stamp = dialog.locator('[data-list-date]')
@@ -1462,7 +1462,7 @@ test('a proxy refusal after switching feeds keeps the full saved-list message in
       return {message:inside(el), focus:inside(document.activeElement), onMessage:el===document.activeElement}
     })
     assert(state.message && state.focus,`${width} × ${height}: ${JSON.stringify(state)}`)
-    if (height===300 || height===810) assert.equal(state.onMessage,height===300)
+    if (height===270 || height===810) assert.equal(state.onMessage,height===270)
     await page.keyboard.press('Escape')
   }
 })

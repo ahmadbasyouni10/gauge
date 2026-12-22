@@ -48,7 +48,9 @@ div.pair-line .client { color: inherit; font-weight: 440 }
   .pair-line { gap: 12px }
   .attempt-marks:has(i:nth-child(3)), .coding:has(.attempt-marks i:nth-child(3)) .mark-key { display: none }
   .pair-line small { display: block; margin: 0 }
+  .pair-line .tally { gap: 10px; white-space: nowrap }
   .attempt-marks { gap: 4px }
+  .attempt-marks i { width: 10px; height: 10px; border-radius: 3px }
 }
 @media (max-width: 800px) {
   .column-wide { display: none }

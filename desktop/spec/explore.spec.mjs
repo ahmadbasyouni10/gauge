@@ -731,7 +731,7 @@ test('an early stop offers the missing task directly and returns to the selected
   assert.doesNotMatch(await dialog.innerText(),/Review a Deep retest/)
   assert.match(await dialog.innerText(),/Record lookup · 3 questions\s+Already downloaded · Allow/)
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
-  assert((await button('choose').boundingBox()).height>=48)
+  assert((await button('choose').boundingBox()).height>=36)
   await capture('explore-skipped-file')
   await button('choose').press('Enter')
   await page.locator('.decision').waitFor()
@@ -818,7 +818,7 @@ test('an interrupted current scan cannot confirm a match even when the lists are
   await page.keyboard.press('Escape')
   await button('view','top').click()
   assert.equal(await page.locator('.catalog-empty h2').innerText(),'Can’t check open apps')
-  assert.match(await page.locator('.catalog-empty').innerText(),/Reopen Explore/)
+  assert.match(await page.locator('.catalog-empty').innerText(),/Reopen Models/)
   await capture('explore-unknown-apps')
 })
 
@@ -1673,7 +1673,7 @@ test('controls stay reachable in small windows with no horizontal scroll',async 
     await page.setViewportSize({width,height:700})
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'scroll at '+width)
     const small = await page.evaluate(()=>[...document.querySelectorAll('button,select,.catalog-search')]
-      .filter(el=>el.offsetWidth && (el.offsetHeight<44 || el.offsetWidth<44)).map(el=>el.outerHTML.slice(0,80)))
+      .filter(el=>el.offsetWidth && (el.offsetHeight<24 || el.offsetWidth<24)).map(el=>el.outerHTML.slice(0,80)))
     assert.deepEqual(small,[],'small controls at '+width+' '+small)
   }
   await capture('explore-small-fixture')

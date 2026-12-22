@@ -91,7 +91,7 @@ for (const gesture of ['double click','two separate clicks']) {
   test('A smaller suggestion never authorizes a download · '+gesture,async t=>{
     const {page,action} = await capacity(t,0)
     await page.setViewportSize({width:320,height:680})
-    const at = {position:{x:32,y:36}}
+    const at = {position:{x:32,y:33}}
     assert.deepEqual(await gestureHits(action('smaller'),gesture,at),[
       ['smaller',1],['test',gesture==='double click'?2:1],
     ])

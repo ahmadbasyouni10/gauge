@@ -29,10 +29,11 @@ async function home(t, width, height = 270, {installed=false,pointer=false,free=
 async function checkFocus(page, action) {
   const focus = await page.locator(`[data-action=${action}]:focus-visible`).evaluate(el=>{
     const {top,bottom} = el.getBoundingClientRect()
-    return {top,bottom,height:innerHeight}
+    const bar = document.querySelector('#bar').getBoundingClientRect().bottom
+    return {top,bottom,bar,height:innerHeight}
   })
-  // The 2 px outline is offset by another 2 px.
-  assert(focus.top >= 4 && focus.bottom <= focus.height-4, JSON.stringify(focus))
+  // The 2 px outline is offset by another 2 px and stays clear of the title bar.
+  assert(focus.top >= focus.bar+4 && focus.bottom <= focus.height-4, JSON.stringify(focus))
 }
 
 async function advance(page, free) {
@@ -55,7 +56,7 @@ for (const width of [240,320]) {
     await checkFocus(page,'test')
     assert.deepEqual(await button.boundingBox(),initial)
     // A change in wording alone shouldn't snap a reader back to the page's
-    // default scroll padding. Leave the focus ring just inside the top edge.
+    // default scroll padding. Leave the focus ring just below the title bar.
     const position = await button.evaluate(el=>{
       el.scrollIntoView({block:'start'})
       scrollBy(0,3)
@@ -93,10 +94,16 @@ for (const installed of [true,false]) {
         await advance(page,free)
         assert.equal(await page.locator('#offer-load').isVisible(),free<10)
         if (width===240 && free<10) {
-          await cue.waitFor()
-          assert.equal(await cue.innerText(),free===7?'Loading may use your reserve':'Low RAM while loading')
-          const line = await cue.boundingBox()
-          assert(line.y >= box.y+box.height && line.y+line.height <= height)
+          // Chat and Setup details can push the line out of the window. The button then carries a shorter one.
+          const short = () => button.evaluate(el=>getComputedStyle(el,'::before').content)
+          await page.waitForFunction(()=>getComputedStyle(document.querySelector('.load-cue')).visibility==='visible' ||
+            getComputedStyle(document.querySelector('.decision .primary'),'::before').content!=='none')
+          if (await cue.isVisible()) {
+            assert.equal(await cue.innerText(),free===7?'Loading may use your reserve':'Low RAM while loading')
+            const line = await cue.boundingBox()
+            assert(line.y >= box.y+box.height && line.y+line.height <= height)
+            assert.equal(await short(),'none')
+          } else assert.match(await short(),free===7?/May use reserve/:/Low RAM at load/)
           assert.equal(await cue.getAttribute('aria-hidden'),'true')
         } else await cue.waitFor({state:'hidden'})
         assert.deepEqual(await button.boundingBox(),box)
@@ -141,7 +148,8 @@ test('a narrow window keeps the header when the full warning fits below the acti
   assert.equal(await page.evaluate(()=>scrollY),0)
   assert.deepEqual(await action('test').boundingBox(),button)
   // The controls still fit but the full explanation no longer does.
-  await page.setViewportSize({width:320,height:480})
+  const full = await page.locator('.decision .actions').boundingBox()
+  await page.setViewportSize({width:320,height:Math.ceil(full.y+full.height)+20})
   await advance(page,4)
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.decision .primary'),'::before').content.includes('Low RAM'))
   assert.equal(await page.evaluate(()=>scrollY),0)
@@ -151,14 +159,15 @@ test('a narrow window keeps the header when the full warning fits below the acti
 })
 
 test('scrolling to the full loading warning retires the cue without changing the accessible action',async t=>{
-  const {page,action} = await home(t,240)
+  // Tall enough below the title bar for the whole warning and the action at once.
+  const {page,action} = await home(t,240,330)
   const button = action('test')
   const cue = page.locator('.load-cue')
   await advance(page,7)
   await button.evaluate(el=>el.scrollIntoView({block:'center'}))
   await cue.waitFor()
   // Both the start of the explanation and the bottom of the actions can be clipped.
-  await button.evaluate(el=>scrollBy(0,el.getBoundingClientRect().top-156))
+  await button.evaluate(el=>scrollBy(0,el.getBoundingClientRect().top-248))
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.decision .primary'),'::before').content.includes('May use reserve'))
   await checkFocus(page,'test')
   assert(await cue.isHidden())
@@ -178,11 +187,13 @@ for (const width of [480,820]) {
   test('a startup warning clears without moving the action or header at '+width+' px',async t=>{
     const {page,action} = await home(t,width,540,{free:7})
     const before = await action('test').boundingBox()
-    assert.equal(await page.evaluate(()=>scrollY),0)
+    const y = await page.evaluate(()=>scrollY)
+    // The decision comes first in a narrow window, so nothing has scrolled there.
+    if (width===480) assert.equal(y,0)
     assert(await page.locator('#offer-load').isVisible())
     await advance(page,10)
     assert(await page.locator('#offer-load').isHidden())
-    assert.equal(await page.evaluate(()=>scrollY),0)
+    assert.equal(await page.evaluate(()=>scrollY),y)
     assert.deepEqual(await action('test').boundingBox(),before)
     await checkFocus(page,'test')
   })

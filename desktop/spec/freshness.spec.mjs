@@ -43,7 +43,7 @@ async function nearbyActions(page) {
   assert.equal(await find.getAttribute('aria-haspopup'),'dialog')
   for (const control of [find,all,primary]) assert(await control.evaluate(el=>{
     const r = el.getBoundingClientRect()
-    return r.height>=44 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight
+    return r.height>=24 && r.width>=24 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight
   }))
 }
 

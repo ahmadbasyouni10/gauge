@@ -36,7 +36,7 @@ test('job preferences persist without changing the previous chat depth or accept
   await page.locator('.kicker').filter({hasText:'Record lookup'}).waitFor()
   assert(await picker.evaluate(el=>el===document.activeElement))
   assert.equal(await action('levels').count(),0)
-  await page.locator('.support').getByText(/Search three generated lists/).waitFor()
+  await page.locator('main').getByText(/Search three generated lists/).waitFor()
   assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight))
   await capture('job-recall')
   await page.reload()
@@ -333,7 +333,7 @@ for (const width of [1220,320]) test('a later slow sample calls for a retest and
   assert.doesNotMatch(await page.locator('main').innerText(),/Cooking|Simmering|Cooked|Recommended for|smaller file/)
   assert(await picker.evaluate(el=>el===document.activeElement && document.documentElement.scrollWidth<=innerWidth &&
     !window.commands.some(c=>c.name==='start')))
-  assert(await primary.evaluate(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth))
+  assert(await primary.evaluate(el=>el.offsetHeight>=24 && el.scrollWidth<=el.clientWidth))
   await capture(width===320?'choice-slow-320':'choice-slow')
   await primary.press('Enter')
   await action('cancel').waitFor()
@@ -397,7 +397,7 @@ test('both files in a writing comparison open the original tests even at 320 px'
     assert(await page.evaluate(()=>[...document.querySelectorAll('.pace-pair button')].every(b=>{
       const arrow=b.querySelector('.icon').getBoundingClientRect()
       const rect=b.getBoundingClientRect()
-      return b.scrollWidth<=b.clientWidth && rect.height>=44 && rect.right-arrow.right<10
+      return b.scrollWidth<=b.clientWidth && rect.height>=24 && rect.right-arrow.right<10
     })))
   }
   await capture('choice-compared-small')

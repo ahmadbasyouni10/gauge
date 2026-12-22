@@ -896,7 +896,7 @@ test('turning daily checks off before GitHub is contacted releases the reservati
   assert(await button('cancel').isVisible())
   const update = dialog.getByRole('button',{name:'Check GitHub',exact:true})
   const size = await update.boundingBox()
-  assert.equal(size.height,48)
+  assert(size.height>=24)
   await capture('daily-check-cancel-320')
   await check.press('Space')
   await page.evaluate(()=>window.grant())

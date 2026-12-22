@@ -251,7 +251,7 @@ progress { display: block; appearance: none; width: 100%; height: 6px; border: n
 progress::-webkit-progress-bar { background: var(--raised) }
 progress::-webkit-progress-value { background: var(--fill); border-radius: 3px; transition: width 300ms var(--ease) }
 progress:indeterminate { visibility: hidden }
-#sheet { scroll-padding-block: 72px 16px; margin: 8px 8px 8px auto; height: calc(100% - 16px); max-height: none; width: min(480px,calc(100% - 16px)); max-width: none; padding: 0; background: var(--canvas); color: var(--ink); border: 0; border-radius: var(--large); box-shadow: var(--shadow); scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+#sheet { scroll-padding-block: 68px 16px; margin: 8px 8px 8px auto; height: calc(100% - 16px); max-height: none; width: min(480px,calc(100% - 16px)); max-width: none; padding: 0; background: var(--canvas); color: var(--ink); border: 0; border-radius: var(--large); box-shadow: var(--shadow); scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
 #sheet[open] { animation: slide var(--move) var(--ease) }
 @keyframes slide { from { opacity: 0; transform: translateX(16px) } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px) } }

@@ -8,7 +8,7 @@
 .options button:hover, .catalog select:hover { color: var(--accent) }
 .catalog-body { background: var(--surface); border: 1px solid var(--line); border-radius: var(--large); padding: 12px 16px 4px; min-width: 0 }
 .index-date { font-size: 13px; color: var(--soft); text-align: left; line-height: 20px }
-.index-date [data-index-date] { color: var(--muted); font-size: 12.5px; font-weight: 440; margin-left: 10px }
+.index-date [data-index-date] { color: var(--muted); font-size: 12.5px; font-weight: 440; margin-left: 6px }
 .index-date [data-index-status]:not(:empty) + span { display: none }
 .check [data-daily] { flex-shrink: 0 }
 .sheet-body [data-preference] { font-weight: 550; color: var(--fault) }
@@ -37,7 +37,8 @@
 .catalog-body:has(.catalog-empty :is([data-index="find"],[data-index="find-terms"])) .find-model { display: none }
 .publisher-title, .publisher h3, .publisher-item { overflow-wrap: anywhere }
 .publisher-title { color: var(--ink); font-size: 16px }
-.sheet-head h2:has(.publisher-owner) { min-width: 0 }
+/* Two lines fit the height of one, so the sheet below doesn’t move. */
+.sheet-head h2:has(.publisher-owner) { min-width: 0; line-height: 17px }
 .sheet-head .publisher-owner { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .publisher-head .primary { margin-top: 16px }
 .publisher-actions { display: flex; align-items: center; gap: 4px 24px; flex-wrap: wrap; margin-top: 8px }
@@ -80,7 +81,8 @@
 .publisher-results .publisher-date + h3 { margin-top: 4px }
 .publisher-results > .primary { margin-top: 16px }
 .publisher-results [data-publish="estimate"][hidden] { display: none }
-.publisher-results .publisher-status { min-height: 48px; margin-top: 16px }
+/* As tall as the button it replaces. */
+.publisher-results .publisher-status { min-height: 36px; margin-top: 16px }
 .publisher-results .publisher-status p:not(:empty) { padding-top: 0; margin: 0 }
 .publisher-results .memory-method { margin-top: 16px }
 .memory-method summary { padding-block: 8px }
@@ -281,5 +283,6 @@
 @media (max-width: 380px) {
   .file-outcome .separator { display: none }
   .file-outcome time { display: block; font-size: 13px; font-weight: 440; color: var(--muted) }
-  .catalog-tabs { width: 100%; justify-content: space-between; column-gap: 4px }
+  .catalog-tabs { width: calc(100% + 8px); justify-content: space-between }
+  .catalog-tabs button { min-width: 32px; padding: 0 6px }
 }

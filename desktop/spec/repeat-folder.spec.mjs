@@ -86,6 +86,7 @@ test('a local copy changes the price of a repeat without losing the chosen recor
   await page.evaluate(r=>{
     window.stage = {stage:'complete',run:{...r,id:'finished',repeatOf:r.id,at:Date.now(),apps:window.data.machine.apps}}
   },r)
+  await page.locator('#side [data-place=home]:enabled').waitFor()
   await tap('home')
   await page.locator('.decision').waitFor()
   assert.equal((await commands()).at(-1).args.repeatOf,undefined)

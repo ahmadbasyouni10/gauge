@@ -104,7 +104,7 @@ test('a replacement result respects a reader who tabs or scrolls away',async t=>
     await picker.release({added:0})
     await status.filter({hasText:'No complete copy'}).waitFor()
     assert.equal(await page.evaluate(()=>scrollY),y)
-    if (tab) assert(await action('home').evaluate(el=>el===document.activeElement))
+    if (tab) assert(await page.locator('main [data-action=home]').evaluate(el=>el===document.activeElement))
   }
 })
 
@@ -703,7 +703,7 @@ test('replacing a rejected copy keeps the chosen processor or layer count for th
     const data = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url)))
     const {page,action,capture,close} = await open(browser,{data})
     t.after(close)
-    await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+    await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
     const slider = page.locator('#layers')
     await slider.press('Home')
     for (let i=0;i<layers;i++) await slider.press('ArrowRight')

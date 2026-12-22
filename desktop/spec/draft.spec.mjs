@@ -38,7 +38,7 @@ test('pasting over the limit preserves the end and explains how much to remove',
   assert.equal(await field.getAttribute('aria-invalid'),'true')
   assert.equal(await field.getAttribute('aria-describedby'),'draft-warning chat-retention')
   assert(await field.evaluate(el=>el===document.activeElement && getComputedStyle(el.form).outlineWidth==='2px'))
-  assert(await warning.evaluate(el=>getComputedStyle(el).fontSize==='14px' && !el.closest('[role=status],[role=alert],[aria-live]')))
+  assert(await warning.evaluate(el=>getComputedStyle(el).fontSize==='13px' && !el.closest('[role=status],[role=alert],[aria-live]')))
   assert.match(await warning.innerText(),new RegExp('Remove '+(long.length-4000)+' characters.*4,000'))
   await capture('draft-long-fixture')
   await page.setViewportSize({width:320,height:640})
@@ -54,7 +54,7 @@ test('pasting over the limit preserves the end and explains how much to remove',
     const send=el.form.querySelector('button').getBoundingClientRect()
     const note=document.querySelector('#draft-warning').getBoundingClientRect()
     return document.documentElement.scrollWidth<=innerWidth && box.width>0 && box.right<=send.left &&
-      send.width===48 && send.height===48 && note.bottom<=box.top && send.bottom<=innerHeight
+      send.width===36 && send.height===36 && note.bottom<=box.top && send.bottom<=innerHeight
   }))
   await capture('draft-narrow-fixture')
   await field.press('Enter')

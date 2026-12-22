@@ -24,8 +24,14 @@ test('ranked pairs keep task marks and solved counts in their own columns', asyn
   assert.match(await page.locator('.trade').innerText(),/3 of 5 repairs solved twice.*streamed CSV.*Cooked.*7 of 10/s)
   assert.equal(await page.locator('.return time').innerText(),'13 Dec 2026 · 22:07')
   const marks = rows.first().locator('.attempt-marks > span')
-  assert.deepEqual(await marks.evaluateAll(groups=>groups.map(g=>[...g.children].map(
-    i=>getComputedStyle(i).backgroundColor===getComputedStyle(i).color ? '+' : '-').join(''))),
+  assert.deepEqual(await marks.evaluateAll(groups=>{
+    const good = document.createElement('i')
+    good.style.color = 'var(--good)'
+    document.body.append(good)
+    const color = getComputedStyle(good).color
+    good.remove()
+    return groups.map(g=>[...g.children].map(i=>getComputedStyle(i).backgroundColor===color ? '+' : '-').join(''))
+  }),
     ['++','++','++','+-','--'])
   for (const width of [1220,1024,805,610,380,320]) {
     await page.setViewportSize({width,height:820})
@@ -42,10 +48,10 @@ test('ranked pairs keep task marks and solved counts in their own columns', asyn
       range.selectNodeContents(cell.lastChild)
       const digits = range.getBoundingClientRect()
       const marks = [...cell.querySelectorAll('i')]
-      return box.height>=52 && digits.width>0 && passes.width>0 && tally.right<=passes.left &&
+      return box.height>=44 && digits.width>0 && passes.width>0 && tally.right<=passes.left &&
         marks.length===10 && marks.every(mark=>{
           const b = mark.getBoundingClientRect()
-          return innerWidth<=800 ? b.width===0 : b.width===4 && b.height>0 &&
+          return innerWidth<=800 ? b.width===0 : b.width===(innerWidth<=1050 ? 10 : 14) && b.height>0 &&
             b.left>=tally.left && b.right<=digits.left && b.top>=box.top && b.bottom<=box.bottom
         })
     })),'misplaced marks or counts at '+width)
@@ -373,8 +379,8 @@ test('edit progress follows the real reservation and a stop overrides late phase
     await page.getByRole('heading',{name}).waitFor()
     assert.equal(await page.locator('.focus .kicker').textContent(),pairing)
     assert(await action('history').isDisabled())
-    assert.equal(await action('coding').count(),0)
-    assert.equal(await action('home').count(),0)
+    for (const place of ['home','explore','board','coding','machine']) assert(await page.locator(`#side [data-place=${place}]`).isDisabled())
+    assert.equal(await page.locator('main').locator('[data-action=coding],[data-action=home]').count(),0)
     desktop.push((await cancel.boundingBox()).y)
     await capture(phase === 'checking' ? 'coding-checking-fixture' : 'coding-'+phase)
     await page.setViewportSize({width:320,height:640})

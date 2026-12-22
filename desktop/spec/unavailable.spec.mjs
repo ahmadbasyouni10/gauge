@@ -35,7 +35,7 @@ for (const failure of ['timeout','disconnected']) {
     const {page,action,close,capture} = await open(browser,{data:fixture(),manualClock:true})
     t.after(close)
     const stamp = page.locator('#sample')
-    const usage = page.locator('#in-use')
+    const usage = page.locator('[data-pool=gpu] strong')
     const latest = await page.evaluate(()=>{
       const m = window.data.machine
       m.at += 2000
@@ -149,14 +149,14 @@ test('a second withdrawal keeps the original graphics identity until recheck',as
     await page.clock.fastForward(2100)
     if (busy) await capture('swapped-device-game')
     assert.equal(await action('test').count(),0)
-    assert.equal(await page.locator('#degrees').innerText(),'Unavailable')
-    assert.equal(await page.locator('#in-use').innerText(),'Reading unavailable')
-    assert.equal(await page.locator('#liquid').getAttribute('visibility'),'hidden')
+    assert.equal(await page.locator('#degrees').innerText(),'No reading')
+    assert.equal(await page.locator('[data-pool=gpu] strong').innerText(),'No reading')
+    assert.equal(await page.locator('.instrument .assembly').getAttribute('data-level'),'unknown')
   }
   await action('refresh').press('Enter')
   await action('test').waitFor()
   assert.equal(await page.locator('#degrees').innerText(),'71 °C')
-  assert.match(await page.locator('#in-use').innerText(),/GiB used/)
+  assert.match(await page.locator('[data-pool=gpu] strong').innerText(),/GiB$/)
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
@@ -182,7 +182,7 @@ test('Home distinguishes the first failed check from a paused reading',async t=>
   const stamp = page.locator('#sample')
   assert.match(await stamp.textContent(),/Check failed/)
   assert.doesNotMatch(await stamp.getAttribute('title') ?? '',/measured/i)
-  assert.equal(await page.locator('#in-use').textContent(),'Reading unavailable')
+  assert.equal(await page.locator('[data-pool=ram] strong').textContent(),'No reading')
   await capture('first-check-home')
   await poll(false)
   assert.doesNotMatch(await stamp.textContent(),/measured|paused/i)
@@ -193,14 +193,14 @@ test('Home distinguishes the first failed check from a paused reading',async t=>
   await poll(false)
   assert.equal(await stamp.textContent(),'Sensor paused')
   assert.equal(await stamp.getAttribute('datetime'),last)
-  assert.match(await page.locator('#in-use').textContent(),/^6\.0 of 16\.0/)
+  assert.match(await page.locator('[data-pool=ram] strong').textContent(),/^6\.0 of 16\.0/)
   assert.equal(await action('test').count(),0)
 })
 
 test('a successful probe with no sensor values cannot supply a last reading',async t=>{
   const {page,poll,capture} = await unavailable(t,false)
   assert.match(await page.locator('#sample').textContent(),/Checked at/)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('.inspector[data-live=true]').waitFor()
   const source=page.locator('#reading-source')
@@ -225,7 +225,7 @@ test('a successful probe with no sensor values cannot supply a last reading',asy
 
 test('Live waits for its first reading before it can pause on a sample',async t=>{
   const {page,poll,capture} = await unavailable(t)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const origin = page.locator('.inspector .origin')
   assert.doesNotMatch(await origin.innerText(),/from readings|measured/i)
   assert.match(await page.locator('#system .explain').innerText(),/Switch to Live/)

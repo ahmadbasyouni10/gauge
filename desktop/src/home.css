@@ -62,8 +62,8 @@ main[data-settled] .home > * { animation: none }
   .specs { gap: 12px; padding-block: 14px }
   .watch { grid-column: 1 / -1; padding-block: 12px; border: 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 0 24px }
   .watch .stamp { grid-area: 1 / 2; align-self: center }
-  .watch canvas { height: 64px }
-  .trio { grid-template-columns: 1fr; align-content: center; margin: 0 }
+  .watch canvas { height: 68px }
+  .trio { grid-template-columns: 1fr; align-content: center; gap: 6px; margin: 0 }
   .trio > div { display: flex; justify-content: space-between; gap: 16px }
   .stage-3d { min-height: 220px }
 }
@@ -79,7 +79,7 @@ main[data-settled] .home > * { animation: none }
   .stage-3d { min-height: 210px; border: 0; border-bottom: 1px solid var(--line) }
   .watch { grid-template-columns: 1fr; gap: 8px }
   .watch .stamp { grid-area: auto }
-  .trio { grid-template-columns: repeat(3,auto) }
+  .trio { grid-template-columns: repeat(3,auto); gap: 8px }
   .trio > div { display: grid; gap: 0 }
   .offer, .settings { padding: 16px }
 }
