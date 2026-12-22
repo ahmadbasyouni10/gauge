@@ -45,7 +45,7 @@ Keep [X-ray](research/xray.md) separate from timing. A callback can stall every 
 
 System memory for processing can be much less than the amount Windows uses to load a file. A [9B recording](research/placement.md) showed 5.45 GiB less system memory available at the lowest point than at the start. Explain the extra file-cache case and show the observed change separately. Charging all those pages permanently would also be misleading. Reject partial outputs and contradictory loader reports from the [slider estimate](research/local-splits.md). Preserve both in history.
 
-The first render path used automatic acceleration for droplets. [Independent pointer sweeps](research/cadence.md) caught stalls longer than 130 ms. Keep the WebGL2 vessel and ask for a CPU-backed spray overlay. Skip WebGPU. It would add another renderer to test without solving that first-spill pause.
+The first render path used automatic acceleration for droplets. [Independent pointer sweeps](research/cadence.md) caught stalls longer than 130 ms. Keep the WebGL2 vessel and ask for a CPU-backed spray overlay. (A 2D drawing [replaced it](#look-like-a-tool-people-keep-open--21-december) on 21 December.) Skip WebGPU. It would add another renderer to test without solving that first-spill pause.
 
 The machine milestone removed a replay clock for X-ray, repeated buffer captions, opaque rate predictions beyond tested splits, GPU percentages across missing readings and hidden motion after seeking. Counts, hashes and configuration remain in details. Trial controls never move into the replay.
 
@@ -354,3 +354,15 @@ The liquid moved from a WebGL shader to a 2D canvas in `solid.ts`. The shader lo
 Results now answers “which one?” with three picks before it shows a ranking. The ranking, the speed and memory plane, the repair grid and the answer grid all read the same saved tests. The token race replays recorded arrival times at their real speed. It is not a simulation.
 
 Pointer targets went from 44 px to at least 24 px, the WCAG 2.2 AA minimum. Gauge is a desktop app used with a mouse and a keyboard, and the larger targets forced a phone layout onto a wide window.
+
+## One test at a time, from the click to the record · 21 December
+
+These rules were spread across the code and the comments. The [code tour](CODE-TOUR.html) follows them in order.
+
+- **Every screen change gets a number.** A reply from an earlier screen is dropped, whichever order the replies arrive in. Without this, a slow answer could replace the page someone had moved on to.
+- **One worker slot and one lock file.** Two models running together share the card, and both measurements are wrong. The slot covers this window. The lock covers a second window and the command line.
+- **llama.cpp stays a separate program.** It can run out of memory or crash without closing the app. Stopping it always returns the memory, and a pinned release can be swapped without rebuilding Gauge. The cost is one local connection and a startup wait.
+- **The request never changes.** The same prompt, seed and length, with temperature at zero and the prompt cache off. A warm cache would make the second test of a model look better than the first.
+- **The speed comes from the engine’s last message.** The window can be busy drawing. It must not affect the number it is showing.
+- **The window asks for the status.** Pushed updates can be missed or arrive twice. Each reply to a question is complete, so one lost reply does no harm. Four times a second is enough for a progress bar.
+- **A result and its recording are saved together or not at all.** Half a record would look like a finished test.
