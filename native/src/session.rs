@@ -437,6 +437,10 @@ pub struct Status {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     pub fraction: Option<f64>,
+    /// The recorder's own latest reading, only while the model loads. A window
+    /// can draw it without asking the sensors again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<Box<gauge_sensors::Machine>>,
     pub output: String,
     pub reply_id: Option<u32>,
     pub idle_warning: bool,
@@ -488,6 +492,9 @@ impl Progress {
     fn stage(&self, next: Stage, fraction: Option<f64>) {
         let mut s = self.lock();
         if !self.stopped() {
+            if next != Stage::Load {
+                s.machine = None;
+            }
             s.stage = next;
             s.fraction = fraction.map(|x| x.clamp(0.0, 1.0));
         }
@@ -539,12 +546,17 @@ impl Progress {
         if machine.has_game() {
             self.stop(Some(Interruption::Game));
         }
+        let mut s = self.lock();
+        if s.stage == Stage::Load {
+            s.machine = Some(Box::new(machine.clone()));
+        }
     }
 
     fn finish(&self, result: Result<Outcome>) {
         let mut s = self.lock();
         s.idle_warning = false;
         s.fraction = None;
+        s.machine = None;
         s.output.clear();
         match result {
             Ok(Outcome::Measured(run, earlier)) => {

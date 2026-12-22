@@ -1,4 +1,5 @@
 //! Hardware, model identity and measurements shared by the CLI and desktop.
+pub mod board;
 pub mod catalog;
 pub mod checks;
 pub mod coding;
