@@ -1,5 +1,6 @@
 //! The only place that handles raw coding report data.
 use super::{Client, Outcome, Policy};
+use crate::rigs::hardware;
 use anyhow::{Context, Result, ensure};
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -269,8 +270,8 @@ impl Report {
     }
 
     pub fn hardware_label(&self) -> &str {
-        // The controller accepts free text. Keep the historical label and
-        // the native runner's numeric readings, never an arbitrary name.
+        // The controller accepts free text. Keep numeric readings and a GPU
+        // name from the public list, never an arbitrary name.
         fn capacity(text: &str, suffix: &str, rounded: bool) -> bool {
             text.strip_suffix(suffix).is_some_and(|n| {
                 n.len() <= 24
@@ -284,17 +285,21 @@ impl Report {
                     })
             })
         }
-        let label = self.hardware.as_str();
-        if label == "RTX 3060 · 12 GiB VRAM · 32 GB RAM" {
-            return label;
+        // The older study settings leave out the "GeForce" prefix.
+        fn public(name: &str) -> bool {
+            [name, &format!("GeForce {name}")]
+                .iter()
+                .any(|name| hardware::gpu(name) != "GPU")
         }
+        let label = self.hardware.as_str();
         let (name, readings) = label.split_once(" · ").unwrap_or(("", label));
         let (vram, ram) = readings.split_once(" · ").unwrap_or(("", readings));
-        if !capacity(ram, " GiB RAM", true) {
+        // Those settings also give installed memory as a whole number of GB.
+        if !capacity(ram, " GiB RAM", true) && !capacity(ram, " GB RAM", false) {
             "Local device"
         } else if !capacity(vram, " GiB VRAM", false) {
             ram
-        } else if matches!(name, "NVIDIA GeForce RTX 3060" | "RTX 3060") {
+        } else if public(name) {
             label
         } else {
             readings

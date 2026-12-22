@@ -206,6 +206,22 @@ fn native_flags_and_requested_counts_are_preserved() {
             "NVIDIA GeForce RTX 3060 · 11.99609375 GiB VRAM · 31.7 GiB RAM",
         ),
         (
+            "NVIDIA GeForce RTX 4070 Laptop GPU · 8 GiB VRAM · 15.7 GiB RAM",
+            "NVIDIA GeForce RTX 4070 Laptop GPU · 8 GiB VRAM · 15.7 GiB RAM",
+        ),
+        (
+            "AMD Radeon RX 7900 XTX · 24 GiB VRAM · 62.7 GiB RAM",
+            "AMD Radeon RX 7900 XTX · 24 GiB VRAM · 62.7 GiB RAM",
+        ),
+        (
+            "RTX 4090 · 24 GiB VRAM · 64 GB RAM",
+            "RTX 4090 · 24 GiB VRAM · 64 GB RAM",
+        ),
+        (
+            "NVIDIA GeForce RTX 4090 (private@example.org) · 24 GiB VRAM · 63.7 GiB RAM",
+            "24 GiB VRAM · 63.7 GiB RAM",
+        ),
+        (
             "/private/device · 12 GiB VRAM · 31.7 GiB RAM",
             "12 GiB VRAM · 31.7 GiB RAM",
         ),
