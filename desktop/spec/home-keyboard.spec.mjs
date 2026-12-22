@@ -103,6 +103,8 @@ test('during a preference check only usable controls take focus, even after a th
   await pending.release()
   assert.equal((await accessible(page,'button','Explore')).focused,true)
   await page.keyboard.press('Tab')
+  assert.equal((await accessible(page,'button','Results')).focused,true)
+  await page.keyboard.press('Tab')
   assert.equal((await accessible(page,'button','Test history')).focused,true)
   await page.keyboard.press('Enter')
   await page.locator('.history').waitFor()

@@ -207,7 +207,7 @@ test('a saved Arithmetic repeat uses its own checks and new cost despite a more 
   await page.evaluate(()=>{window.stage={stage:'load',job:'test',fraction:null}})
   await page.getByRole('heading',{name:'Loading the model',exact:true}).waitFor()
   assert.equal(await page.locator('progress').getAttribute('value'),null)
-  assert.doesNotMatch(await page.locator('main').innerText(),/%|GiB model/)
+  assert.doesNotMatch((await page.locator('.working > :not(.live)').allInnerTexts()).join('\n'),/%|GiB model/)
   assert(await action('cancel').isEnabled())
   await capture('test-loading-model-fixture')
   await page.evaluate(()=>{window.stage={stage:'check',fraction:1/3}})

@@ -371,9 +371,16 @@ summary { padding-block: 12px }
   .legend .link { font-size: 13px; order: 2 }
   .legend strong { font-size: 13px }
 }
+@media (max-width: 380px) {
+  #top:has([data-action="coding"]) .brand { display: none }
+  nav:has([data-action="coding"]) { flex: 1; justify-content: space-between; gap: 4px }
+}
 @media (max-width: 288px) {
-  #top:has([data-action="home"]) .brand span, #top:has([data-action="coding"]) .brand { display: none }
-  nav:has([data-action="coding"]) { flex: 1; justify-content: space-between }
+  #top:has([data-action="home"]) .brand span, #top:has([data-action="board"]) .brand { display: none }
+  nav:has([data-action="board"]) { flex: 1; justify-content: space-between; gap: 4px }
+  /* Five targets don't fit one row here. The second row stays inside the header. */
+  #top:has([data-action="coding"]) { height: auto; padding-block: 4px }
+  nav:has([data-action="coding"]) { flex-wrap: wrap; justify-content: start; gap: 0 12px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::after, *::before { transition: none !important; animation: none !important }

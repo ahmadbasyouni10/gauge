@@ -137,8 +137,7 @@ async fn history_page(
 async fn board(app: State<'_, Desktop>) -> Result<gauge_local::board::Board, String> {
     let dir = app.profile.clone()?;
     tauri::async_runtime::spawn_blocking(move || {
-        gauge_local::board::read(&dir, &gauge_local::sensors::sample(&dir))
-            .map_err(|_| "Couldn’t read your saved tests.".to_string())
+        gauge_local::board::read(&dir, &sensors::preflight(&dir)).map_err(|e| e.to_string())
     })
     .await
     .map_err(|_| "Reading your saved tests was interrupted.".to_string())?

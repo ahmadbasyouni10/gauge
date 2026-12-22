@@ -8,7 +8,7 @@ use crate::{
     history::{History, Run},
     verdict::{self, Grade},
 };
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use gauge_sensors::Machine;
 use serde::Serialize;
 use std::{collections::HashMap, path::Path};
@@ -233,6 +233,11 @@ fn assemble(runs: &[Run], machine: &Machine) -> Board {
 
 /// The catalog and history are local. Nothing here starts a model or a request.
 pub fn read(root: &Path, machine: &Machine) -> Result<Board> {
+    // Without a reading, every saved test would look like another computer's.
+    ensure!(
+        !machine.unavailable,
+        "Gauge couldn’t identify this computer’s hardware. Check again in a moment."
+    );
     let history = History::open(root)?;
     let mut board = assemble(&history.list()?, machine);
     let studies = history.recent_studies()?;

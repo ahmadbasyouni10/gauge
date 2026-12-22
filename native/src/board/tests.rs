@@ -180,3 +180,12 @@ fn an_empty_profile_is_an_empty_board() -> Result<()> {
     assert_eq!((b.tests, b.elsewhere, b.rows.len()), (0, 0, 0));
     Ok(())
 }
+
+#[test]
+fn a_failed_sensor_reading_is_an_error_and_never_an_empty_history() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut m = machine();
+    m.unavailable = true;
+    assert!(read(root.path(), &m).is_err());
+    Ok(())
+}

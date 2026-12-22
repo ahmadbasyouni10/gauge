@@ -2,6 +2,7 @@ import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
 import { allowance, blocked, device, esc, fileSize, findGpu, graphicsBlocked, number, rate, reason, shortfall, size, testDevice, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
+import { liveView } from './live.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
 import { instrument } from './instrument.js'
@@ -11,10 +12,11 @@ import { checkedRun, comparison, condition, localReview, otherSetup, smallerChoi
 export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
   const title = light ? 'Use dark theme' : 'Use light theme'
   return `<div class="brand">${icon('gauge')}<span>Gauge</span></div><nav aria-label="Tools">
-    ${view==='explore' ? `<button class="link" data-action="home">${icon('back')} Home</button>` :
-      view==='home' ? '<button class="link" data-action="explore">Explore</button>' : ''}
+    ${view==='explore' || view==='board' ? `<button class="link" data-action="home">${icon('back')} Home</button>` :
+      view==='home' ? `<button class="link" data-action="explore">Explore</button>
+        <button class="link" data-action="board" ${busy ? 'disabled' : ''}>Results</button>` : ''}
     ${coding ? `<button class="link" data-action="coding" ${busy ? 'disabled' : ''}>Coding</button>` : ''}
-    <button class="link" data-action="history" aria-label="Test history" ${busy ? 'disabled' : ''}>${icon('clock')}<span>Test history</span></button>
+    <button class="icon-only" data-action="history" aria-label="Test history" title="Test history" ${busy ? 'disabled' : ''}>${icon('clock')}</button>
     <button class="icon-only" aria-label="${title}" title="${title}" data-action="theme">${icon(light ? 'moon' : 'sun')}</button>
   </nav>`
 }
@@ -386,7 +388,8 @@ export function working(h: Home, job: Status, kind: Job): string {
     <h1 id="job-stage" class="stage">${title}</h1>
     <progress aria-labelledby="job-stage" aria-describedby="job-detail" max="1" ${job.fraction == null ? '' : `value="${job.fraction}"`}></progress>
     <p id="job-detail" class="reason">${detail}</p>
-    ${cancellable ? '<button class="secondary" data-action="cancel">Cancel</button>' : ''}</section>`
+    ${cancellable ? '<button class="secondary" data-action="cancel">Cancel</button>' : ''}
+    ${kind === 'test' ? liveView(h.machine,findGpu(h.machine,h.setup)) : ''}</section>`
 }
 
 function waitReason(stage: Status['stage'], layers?: number): string {

@@ -1,3 +1,4 @@
+import { Board, boardView } from './board.js'
 import { attempts, coding, method } from './coding.js'
 import { ticket } from './ticket.js'
 import { editor, reconnect } from './edit.js'
@@ -15,6 +16,8 @@ import { instrumentPanel } from './instrument.js'
 import { isChat, loadWarning, revisedBlock, tasks, testName, tests } from './prediction.js'
 import { preference, savedLevel, savedPriority, savePreference } from './preferences.js'
 import { result } from './results.js'
+import { findGpu } from './format.js'
+import { Live } from './live.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview, smallerChoice } from './choice.js'
 import { protectActivation } from './activation.js'
@@ -41,6 +44,8 @@ let playback: Playback | undefined
 let recording: {run: Run, model?: string, restore?: () => void} | undefined
 let inspector: Inspector | undefined
 let explorer: Explorer | undefined
+let board: Board | undefined
+let running: Live | undefined
 let panel: ReturnType<typeof instrumentPanel> | undefined
 let home: Home | undefined
 type Selection = FileKey & {id?: string, localOnly?: boolean, repeat?: Run}
@@ -49,7 +54,7 @@ let detailOffer: Home | undefined
 let last: Run | null = null
 let previousFailure: Run | undefined
 let clearConversation: number | undefined
-let view: 'explore' | 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
+let view: 'board' | 'explore' | 'ended' | 'coding' | 'edit' | 'loading' | 'home' | 'machine' | 'replay' | 'xray' | 'unknown' | 'test' | 'result' | 'chat' | 'message' = 'loading'
 let epoch = 0
 let smokeTrial: 'measure' | 'test' | undefined
 let light = preference('theme') === 'light'
@@ -79,7 +84,7 @@ function tools() {
 
 function syncReviewActions() {
   const waiting = root.hasAttribute('aria-busy')
-  for (const el of top.querySelectorAll<HTMLButtonElement>('[data-action="history"],[data-action="coding"]')) {
+  for (const el of top.querySelectorAll<HTMLButtonElement>('[data-action="history"],[data-action="coding"],[data-action="board"]')) {
     el.disabled = waiting
   }
 }
@@ -91,6 +96,9 @@ function show(page: typeof view, content: string, focus = true, preserveScroll =
   loadVisibility.disconnect()
   explorer?.dispose()
   explorer = undefined
+  board?.dispose()
+  board = undefined
+  running = undefined
   panel?.dispose()
   panel = undefined
   graph?.dispose()
@@ -452,7 +460,8 @@ function inspect(h: Home, live = false, focus = '', profile = '') {
 
 async function replay(run: Run, source: Home) {
   const turn = ++epoch
-  const fromResult = view === 'result'
+  const origins = {result:'result', board:'board'} as const
+  const back = view === 'result' || view === 'board' ? origins[view] : 'home'
   const model = source.reviewable && Object.hasOwn(source.reviewable,run.id) ? source.reviewable[run.id] : undefined
   const origin = {run,model,restore:saved.bookmark()}
   if (sheet.open) sheet.close()
@@ -461,7 +470,7 @@ async function replay(run: Run, source: Home) {
     const trace = run.trace || await api.replay(run.id)
     if (turn !== epoch) return
     if (!trace?.doneMs || !trace.samples.length) return show('message', replayFailure(run))
-    show('replay', replayView(run,trace,fromResult,!!origin.restore))
+    show('replay', replayView(run,trace,back,!!origin.restore))
     playback = new Playback(root,run,trace)
   } catch {
     if (turn === epoch) show('message', replayFailure(run))
@@ -718,6 +727,21 @@ async function sampleCurrentView() {
       if (current === inspector) current.stale()
     }
   }
+  if (board && !document.hidden && !sheet.open) {
+    const current = board
+    try {
+      const machine = await api.sample()
+      if (current === board) current.sample(machine)
+    } catch {
+      if (current === board) current.stale()
+    }
+  }
+  // Nothing is loaded or timed in these steps, so another reading is free.
+  if (running && !document.hidden && ['runtime','file','verify'].includes(displayed.stage)) {
+    const current = running
+    const machine = await api.sample().catch(() => null)
+    if (machine && current === running) current.sample(machine)
+  }
   if (home && homeVisible()) await sampleHome(home)
   // A matching worker reply can arrive before send returns. Whichever sees
   // delivery first owns the reply poll, even if the other call stalls.
@@ -746,9 +770,21 @@ let displayed: Pick<Status, 'stage' | 'fraction'> = initial
 
 function showProgress(h: Home, state: Status, job: Job) {
   const {stage,fraction} = state
+  // The recorder already reads the sensors while a model loads. Draw its
+  // reading here, then leave the page alone until the reply has been timed.
+  if (state.machine) running?.sample(state.machine)
   if (view === 'test' && displayed.stage === stage && displayed.fraction === fraction) return
   displayed = {stage,fraction}
-  if (view !== 'test') return show('test',working(h,state,job))
+  if (view !== 'test') {
+    show('test',working(h,state,job))
+    if (job === 'test') {
+      running = new Live(root,findGpu(h.machine,h.setup))
+      running.sample(h.machine)
+    }
+    return
+  }
+  if (stage === 'prompt') running?.note('Readings are being recorded. The graph waits so it can’t slow the reply.')
+  if (stage === 'check') running?.note('These readings are from before the reply. The full recording comes with the result.')
 
   // A pointer or Space key may still be down on Cancel when the next step arrives.
   const {title,detail,cancellable} = jobStep(h,state,job)
@@ -1323,6 +1359,26 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   }
 }
 
+// Ranking reads saved results and one sensor sample. It never loads a model.
+async function openBoard() {
+  const turn = ++epoch
+  show('loading','<p class="waiting" role="status">Reading your saved tests…</p>')
+  try {
+    // One sensor read at a time. Two at once can leave the second without an
+    // answer. An unreadable catalog only removes the estimates.
+    const data = await api.board()
+    if (turn !== epoch) return
+    const index = await api.browse(choices).catch(() => undefined)
+    if (turn !== epoch) return
+    const machine = await api.sample()
+    if (turn !== epoch) return
+    show('board',boardView(machine))
+    board = new Board(root,machine,data,index)
+  } catch (e) {
+    if (turn === epoch) show('message',notice('Couldn’t open Results',e instanceof Error ? e.message : String(e)))
+  }
+}
+
 async function openCoding() {
   const turn = ++epoch
   show('loading','<p class="waiting" role="status">Checking the measured setup…</p>')
@@ -1360,6 +1416,7 @@ document.addEventListener('click', async event => {
     if (action === 'record' && recording?.run.id === id) recording?.restore?.()
   }
   let context = home && id ? saved.context(home,id) : home
+  if (context && id && board?.runs.some(r => r.id === id) && !sheet.contains(button)) context = {...context, history:board.runs}
   if (context && id && recording?.run.id === id && !context.history.some(r=>r.id===id)) {
     context = {...context, history:[recording.run],reviewable:recording.model ? {[id]:recording.model} : {}}
   }
@@ -1390,6 +1447,17 @@ document.addEventListener('click', async event => {
         section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,
         disk:button.hasAttribute('data-on-disk'),newListings:action==='new-listings'
       })
+      break
+    }
+    case 'board':
+      if (!home || root.hasAttribute('aria-busy') || (view !== 'home' && view !== 'replay')) break
+      await openBoard()
+      break
+    case 'board-pick': {
+      const model = id && board?.entry(id)
+      if (!model) break
+      Object.assign(choices,{selected:model.id,layers:null,repairEngine:false})
+      await refresh(undefined,fileKey(model))
       break
     }
     case 'coding': {
