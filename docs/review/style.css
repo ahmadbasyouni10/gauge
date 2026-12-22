@@ -6,8 +6,8 @@
 }
 :root {
   color-scheme: dark;
-  --paper: #131516; --bar: #101213; --panel: #1b1e20; --raised: #272b2d; --rule: #363b3e;
-  --ink: #f4f4ed; --second: #b7bdbe; --quiet: #969f9f; --accent: #ffad55; --fault: #ff8674;
+  --paper: #1b1b1a; --bar: #131312; --panel: #222221; --raised: #2e2e2c; --rule: #30302d;
+  --ink: #f2f0ea; --second: #b9b6ae; --quiet: #979389; --accent: #8ba4ff; --fault: #f58b76;
   --mono: ui-monospace, Consolas, "Liberation Mono", monospace;
   --side: 32px; --gap: 24px;
 }
@@ -66,7 +66,7 @@ main {
   gap: var(--gap); padding-block: var(--gap); min-height: calc(100dvh - 65px);
 }
 .sidebar { border-right: 1px solid var(--rule); padding-right: var(--gap); min-width: 0 }
-.label,dt { font: 500 .75rem/1.5 var(--mono); text-transform: uppercase; letter-spacing: .075em; color: var(--quiet) }
+.label,dt { font: 500 .8125rem/1.5 Inter, system-ui, sans-serif; color: var(--quiet) }
 .step { margin-right: -8px }
 #screen { margin-top: 8px }
 #screen:has(span) { font-size: 1.625rem }

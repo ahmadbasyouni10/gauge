@@ -82,7 +82,7 @@ th, td { text-align: left; font-weight: inherit; vertical-align: top; padding: 1
 <header class="top">
   <h1>One model test, from click to result</h1>
   <p>This follows a single press of “Test this model” through the real code. If you know Python or Go you can read all of it. Rust, TypeScript and Tauri are explained where they first matter.</p>
-  <small>Every snippet and link points to <a href="https://github.com/ahmadbasyouni10/gauge/tree/2e93af276d7fb7d5c41407bf2c4cb94cac316623">commit 2e93af2</a>. The page works offline. The links need the internet.</small>
+  <small>Every snippet and link points to <a href="https://github.com/ahmadbasyouni10/gauge/tree/7c42a951ebb638a7001dc4a31d6acdb0edc73d82">commit 7c42a95</a>. The page works offline. The links need the internet.</small>
   <div class="map"><div class="box" data-layer="window"><h3>The window</h3><small>TypeScript</small><p>Draws the screens and hears your clicks.</p><nav aria-label="Steps in The window"><a href="#click" data-to="click" aria-label="Step 1, You press Test this model">1</a><a href="#start" data-to="start" aria-label="Step 2, The window refuses to start twice">2</a><a href="#offer" data-to="offer" aria-label="Step 3, It sends exactly what you agreed to">3</a><a href="#poll" data-to="poll" aria-label="Step 14, The window has been asking all along">14</a><a href="#result" data-to="result" aria-label="Step 15, You see the result">15</a></nav></div><div class="wire down"><span>start, stop</span><i aria-hidden="true"></i><span>status, 4 times a second</span></div><div class="box" data-layer="bridge"><h3>The bridge</h3><small>Rust, Tauri</small><p>Turns a call from the page into a checked Rust function.</p><nav aria-label="Steps in The bridge"><a href="#command" data-to="command" aria-label="Step 4, Rust receives the call">4</a></nav></div><div class="wire offer"><span>one offer</span><i aria-hidden="true"></i><span>one status</span></div><div class="box" data-layer="engine"><h3>The engine</h3><small>Rust</small><p>Reads the hardware, checks the files, runs the test, grades the answers and decides the verdict. One thread per test.</p><nav aria-label="Steps in The engine"><a href="#worker" data-to="worker" aria-label="Step 5, One test, one thread">5</a><a href="#check" data-to="check" aria-label="Step 6, Check everything again, then begin">6</a><a href="#write" data-to="write" aria-label="Step 9, Ask for one fixed piece of writing">9</a><a href="#stream" data-to="stream" aria-label="Step 10, Read the reply as it arrives">10</a><a href="#answers" data-to="answers" aria-label="Step 11, Ask questions that have a right answer">11</a><a href="#verdict" data-to="verdict" aria-label="Step 12, Turn the evidence into one word">12</a></nav></div><div class="wire a"><span>a question</span><i aria-hidden="true"></i><span>tokens</span></div><div class="box" data-layer="server"><h3>llama.cpp</h3><small>a separate program</small><p>Loads the model on your graphics card and writes the replies.</p><nav aria-label="Steps in llama.cpp"><a href="#launch" data-to="launch" aria-label="Step 8, Start llama.cpp as a child">8</a></nav></div><div class="wire b"><span>model files</span><i aria-hidden="true"></i><span>the result</span></div><div class="box" data-layer="disk"><h3>Your disk</h3><small>SQLite and model files</small><p>Models by fingerprint. Every result in one database.</p><nav aria-label="Steps in Your disk"><a href="#verify" data-to="verify" aria-label="Step 7, Prove the file is the right one">7</a><a href="#store" data-to="store" aria-label="Step 13, Save it, or save nothing">13</a></nav></div></div>
 </header>
 <div class="tour">
@@ -92,15 +92,15 @@ th, td { text-align: left; font-weight: inherit; vertical-align: top; padding: 1
   <p class="where"><span class="dot"></span>The window<span>1 of 15</span></p>
   <h3>You press Test this model</h3>
   <p>One listener on the page hears every click. It reads the name stored on the button and picks the matching line. Test, chat and X-ray all go to the same function.</p>
-  <figure class="code"><figcaption><span>desktop/src/app.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/app.ts#L1648">Line 1648 on GitHub</a></figcaption><pre tabindex="0"><code><b>case</b> <q>'test'</q>: <b>case</b> <q>'chat'</q>: <b>case</b> <q>'xray'</q>: <b>await</b> start(action); <b>break</b></code></pre></figure>
+  <figure class="code"><figcaption><span>desktop/src/app.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/app.ts#L1666">Line 1666 on GitHub</a></figcaption><pre tabindex="0"><code><b>case</b> <q>'test'</q>: <b>case</b> <q>'chat'</q>: <b>case</b> <q>'xray'</q>: <b>await</b> start(action); <b>break</b></code></pre></figure>
   <div class="notes"><section><h4>TypeScript, coming from Python or Go</h4><p>This is JavaScript with types. <code>switch</code> works like Go’s, except a case falls through unless you write <code>break</code>. The three labels on one line use that on purpose. <code>await</code> means the same as it does in Python’s asyncio.</p></section>
-  <section><h4>Why it works this way</h4><p>The window has no React or Vue. One listener and plain HTML strings are enough for a handful of screens, and there is less to download, learn and break.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#desktop-shared-rust-engine-small-ui">Desktop, shared Rust engine, small UI</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>The window has no React or Vue. One listener and plain HTML strings are enough for a handful of screens, and there is less to download, learn and break.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#desktop-shared-rust-engine-small-ui">Desktop, shared Rust engine, small UI</a></p></section></div>
 </article>
 <article id="start" data-layer="window">
   <p class="where"><span class="dot"></span>The window<span>2 of 15</span></p>
   <h3>The window refuses to start twice</h3>
   <p>Before anything runs, the window checks that no test or chat is active and that nothing blocks this setup. Then it takes a number, called an epoch, shows the progress screen and asks Rust to start.</p>
-  <figure class="code"><figcaption><span>desktop/src/app.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/app.ts#L819-L831">Lines 819–831 on GitHub</a></figcaption><pre tabindex="0"><code><b>async</b> <b>function</b> start(job: Job) {
+  <figure class="code"><figcaption><span>desktop/src/app.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/app.ts#L821-L833">Lines 821–833 on GitHub</a></figcaption><pre tabindex="0"><code><b>async</b> <b>function</b> start(job: Job) {
   <b>if</b> (!home || view === <q>'test'</q> || view === <q>'chat'</q> || root.hasAttribute(<q>'aria-busy'</q>)) <b>return</b>
   <b>if</b> (home.setup.blocked || home.machine.busy) <b>return</b>
   <b>if</b> (job === <q>'xray'</q> &amp;&amp; (!sheet.open || detailOffer !== home)) <b>return</b>
@@ -114,13 +114,13 @@ th, td { text-align: left; font-weight: inherit; vertical-align: top; padding: 1
     <b>try</b> { <b>await</b> launching } finally { launching = <b>undefined</b> }
     <b>if</b> (turn === epoch) <b>await</b> poll(turn, job)</code></pre></figure>
   <div class="notes"><section><h4>TypeScript, coming from Python or Go</h4><p><code>const turn = ++epoch</code> is a ticket number. You press Cancel and start something else while the first call is still waiting. When it finally answers, <code>turn === epoch</code> is false and the old answer is dropped. In Go you would cancel a <code>context.Context</code>. In Python you would cancel the task.</p></section>
-  <section><h4>Why it works this way</h4><p>Slow replies can arrive in any order. Without the number, an old answer could replace the page you had moved on to.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>Slow replies can arrive in any order. Without the number, an old answer could replace the page you had moved on to.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
 </article>
 <article id="offer" data-layer="window">
   <p class="where"><span class="dot"></span>The window<span>3 of 15</span></p>
   <h3>It sends exactly what you agreed to</h3>
   <p>The request carries more than a model name. It holds the file fingerprints, the download addresses, the graphics card, the memory needed and the most bytes it may download. Rust compares all of it with a fresh reading later.</p>
-  <figure class="code"><figcaption><span>desktop/src/bridge.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/bridge.ts#L114-L121">Lines 114–121 on GitHub</a></figcaption><pre tabindex="0"><code>start: (h: Home, job: Job) =&gt; call&lt;<b>void</b>&gt;(<q>'start'</q>, { offer: {
+  <figure class="code"><figcaption><span>desktop/src/bridge.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/bridge.ts#L114-L121">Lines 114–121 on GitHub</a></figcaption><pre tabindex="0"><code>start: (h: Home, job: Job) =&gt; call&lt;<b>void</b>&gt;(<q>'start'</q>, { offer: {
   ...(job===<q>'test'</q> &amp;&amp; h.repeatOf ? { repeatOf:h.repeatOf } : {}),
   choices: h.choices, apps: h.machine.apps, appsKnown: h.machine.appsKnown, model: h.setup.model.id, backend: h.setup.backend,
   identity: h.setup.model.files.map(file =&gt; file.sha256).join(<q>'.'</q>),
@@ -129,28 +129,28 @@ th, td { text-align: left; font-weight: inherit; vertical-align: top; padding: 1
   localCopyBytes: h.setup.localCopyBytes ?? <u>0</u>,
   gpu: h.setup.gpu, layers: h.setup.layers, threads: h.setup.threads, runtime: h.setup.runtimeId,</code></pre></figure>
   <div class="notes"><section><h4>TypeScript, coming from Python or Go</h4><p><code>call&lt;void&gt;('start', …)</code> looks like an HTTP request and behaves like one, but there is no network. Tauri passes JSON between the page and the Rust process inside one app. Think of a Flask route without a port. <code>...(x ? {a: 1} : {})</code> adds a key only when it applies, like <code>**({"a": 1} if x else {})</code>.</p></section>
-  <section><h4>Why it works this way</h4><p>A click agrees to one file at one cost. If anything changed since the screen was drawn, the app asks again. It never downloads something else.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#when-a-result-belongs-on-home">When a result belongs on Home</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>A click agrees to one file at one cost. If anything changed since the screen was drawn, the app asks again. It never downloads something else.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#when-a-result-belongs-on-home">When a result belongs on Home</a></p></section></div>
 </article>
 <article id="command" data-layer="bridge">
   <p class="where"><span class="dot"></span>The bridge<span>4 of 15</span></p>
   <h3>Rust receives the call</h3>
   <p>This function is the door between the page and the rest of the app. It turns the JSON into a checked type, then hands it to the worker. It returns at once, so the window never freezes.</p>
-  <figure class="code"><figcaption><span>desktop/src-tauri/src/main.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src-tauri/src/main.rs#L354-L357">Lines 354–357 on GitHub</a></figcaption><pre tabindex="0"><code>#[tauri::command]
+  <figure class="code"><figcaption><span>desktop/src-tauri/src/main.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src-tauri/src/main.rs#L354-L357">Lines 354–357 on GitHub</a></figcaption><pre tabindex="0"><code>#[tauri::command]
 <b>fn</b> start(app: State&lt;'_, Desktop&gt;, offer: Offer) -&gt; Result&lt;(), String&gt; {
     <b>if</b> matches!(app.smoke, Smoke::Home | Smoke::Explore | Smoke::Display) {
-        <b>return</b> Err(<q>&quot;Offline launch check.&quot;</q>.into());</code></pre></figure><figure class="code"><figcaption><span>desktop/src-tauri/src/main.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src-tauri/src/main.rs#L379-L383">Lines 379–383 on GitHub</a></figcaption><pre tabindex="0"><code>app.access.start(|| {
+        <b>return</b> Err(<q>&quot;Offline launch check.&quot;</q>.into());</code></pre></figure><figure class="code"><figcaption><span>desktop/src-tauri/src/main.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src-tauri/src/main.rs#L379-L383">Lines 379–383 on GitHub</a></figcaption><pre tabindex="0"><code>app.access.start(|| {
     app.worker
         .start(app.profile.clone()?, offer)
         .map_err(|e| e.to_string())
 })</code></pre></figure>
   <div class="notes"><section><h4>Rust and Tauri, coming from Python or Go</h4><p><code>#[tauri::command]</code> does the job of <code>@app.post("/start")</code> in Flask or FastAPI. The types are checked for you and a bad request never reaches the function body. <code>Result&lt;(), String&gt;</code> is Go’s <code>error</code> return: nothing on success, a message on failure. <code>|| { … }</code> is a function literal, like <code>func() { … }</code>.</p></section>
-  <section><h4>Why it works this way</h4><p>Tauri uses the web view already in the system. The test app took 11 MB. The same window in Electron took 375 MB.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#desktop-shared-rust-engine-small-ui">Desktop, shared Rust engine, small UI</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>Tauri uses the web view already in the system. The test app took 11 MB. The same window in Electron took 375 MB.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#desktop-shared-rust-engine-small-ui">Desktop, shared Rust engine, small UI</a></p></section></div>
 </article>
 <article id="worker" data-layer="engine">
   <p class="where"><span class="dot"></span>The engine<span>5 of 15</span></p>
   <h3>One test, one thread</h3>
   <p>The controller has a single slot. If a session is running, it refuses. Otherwise it starts a background thread and remembers it. A crash inside the thread becomes an ordinary error message.</p>
-  <figure class="code"><figcaption><span>native/src/session.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/session.rs#L609-L625">Lines 609–625 on GitHub</a></figcaption><pre tabindex="0"><code><b>pub</b> <b>fn</b> start(&amp;<b>self</b>, root: PathBuf, offer: Offer) -&gt; Result&lt;()&gt; {
+  <figure class="code"><figcaption><span>native/src/session.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/session.rs#L612-L628">Lines 612–628 on GitHub</a></figcaption><pre tabindex="0"><code><b>pub</b> <b>fn</b> start(&amp;<b>self</b>, root: PathBuf, offer: Offer) -&gt; Result&lt;()&gt; {
     <b>let</b> <b>mut</b> slot = <b>self</b>.<u>0</u>.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(
         slot.as_ref().is_none_or(|t| t.progress.lock().stage.done()),
@@ -168,13 +168,13 @@ th, td { text-align: left; font-weight: inherit; vertical-align: top; padding: 1
             .unwrap_or_else(|_| Err(anyhow::anyhow!(<q>&quot;The local test stopped unexpectedly.&quot;</q>)));
             worker.finish(result);</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p><code>thread::Builder…spawn(move || …)</code> is Go’s <code>go func() { … }()</code>. <code>move</code> gives the variables to the new thread, so the old one can’t touch them. The compiler enforces it. <code>Arc</code> is a shared pointer that counts its users, and <code>Mutex</code> is the lock you know, except the data lives inside it. You can’t read it without locking. <code>catch_unwind</code> is Go’s <code>recover()</code>.</p></section>
-  <section><h4>Why it works this way</h4><p>Two models at once would share the same graphics card and both numbers would be wrong. One slot makes that impossible.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>Two models at once would share the same graphics card and both numbers would be wrong. One slot makes that impossible.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
 </article>
 <article id="check" data-layer="engine">
   <p class="where"><span class="dot"></span>The engine<span>6 of 15</span></p>
   <h3>Check everything again, then begin</h3>
   <p>The thread takes a lock file so a second copy of Gauge can’t run a test. It reads the computer again, builds the plan again and compares it with your click. Any difference stops here, before a download.</p>
-  <figure class="code"><figcaption><span>native/src/session.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/session.rs#L957-L964">Lines 957–964 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> lock = lease(root)?;
+  <figure class="code"><figcaption><span>native/src/session.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/session.rs#L974-L981">Lines 974–981 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> lock = lease(root)?;
 p.check()?;
 <i>// Pin the chosen file. A preference change must never authorize a different download.</i>
 <b>let</b> <b>mut</b> choices = offer.choices.clone();
@@ -183,13 +183,13 @@ choices.selected = Some(offer.model.clone());
 p.check()?;
 offer.check(&amp;h)?;</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p>The <code>?</code> at the end of a line is the best thing to learn first. It means: if this failed, return the error now. In Go, each <code>?</code> would be three lines of <code>if err != nil { return err }</code>. In Python it would be an exception you can see in the code. <code>&amp;h</code> lends a value without giving it away.</p></section>
-  <section><h4>Why it works this way</h4><p>Free memory changes when you open a browser tab. The plan on the screen can be a minute old, so the worker trusts only what it reads now.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#when-a-result-belongs-on-home">When a result belongs on Home</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>Free memory changes when you open a browser tab. The plan on the screen can be a minute old, so the worker trusts only what it reads now.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#when-a-result-belongs-on-home">When a result belongs on Home</a></p></section></div>
 </article>
 <article id="verify" data-layer="disk">
   <p class="where"><span class="dot"></span>Your disk<span>7 of 15</span></p>
   <h3>Prove the file is the right one</h3>
   <p>Each part of the model is read in full and its SHA-256 fingerprint compared with the reviewed list. A bad last part is found before a missing first part costs you a download.</p>
-  <figure class="code"><figcaption><span>native/src/session.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/session.rs#L886-L898">Lines 886–898 on GitHub</a></figcaption><pre tabindex="0"><code><i>// A bad final shard must not cost a download of the first. Revisit</i>
+  <figure class="code"><figcaption><span>native/src/session.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/session.rs#L903-L915">Lines 903–915 on GitHub</a></figcaption><pre tabindex="0"><code><i>// A bad final shard must not cost a download of the first. Revisit</i>
 <i>// only pending paths after engine setup, then read free space again.</i>
 <b>let</b> <b>mut</b> check_parts = || -&gt; Result&lt;bool&gt; {
     <b>for</b> (asset, path) <b>in</b> std::mem::take(&amp;<b>mut</b> missing) {
@@ -203,30 +203,30 @@ offer.check(&amp;h)?;</code></pre></figure>
             check_layout(path)?;
             before += asset.bytes;</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p><code>&amp;|_, _| { … }</code> passes a small function that reports progress, like a callback in Python. An underscore ignores an argument, the same as in Go. <code>Result&lt;bool&gt;</code> holds either a yes or no, or the reason the check couldn’t finish.</p></section>
-  <section><h4>Why it works this way</h4><p>Two files with the same name can hold different weights. A speed or a score only means something when you know the exact bytes behind it. A bad file is reported and left where it is.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#keep-the-last-good-copy-and-the-last-real-answer">Keep the last good copy and the last real answer</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>Two files with the same name can hold different weights. A speed or a score only means something when you know the exact bytes behind it. A bad file is reported and left where it is.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#keep-the-last-good-copy-and-the-last-real-answer">Keep the last good copy and the last real answer</a></p></section></div>
 </article>
 <article id="launch" data-layer="server">
   <p class="where"><span class="dot"></span>llama.cpp<span>8 of 15</span></p>
   <h3>Start llama.cpp as a child</h3>
   <p>llama.cpp loads the model and does the maths. Gauge starts it as a separate program with a random password for this session, on an address only this computer can reach, and waits until it says it’s ready.</p>
-  <figure class="code"><figcaption><span>native/runner/src/lib.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/runner/src/lib.rs#L174-L179">Lines 174–179 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> key = nonce()?;
+  <figure class="code"><figcaption><span>native/runner/src/lib.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/runner/src/lib.rs#L175-L180">Lines 175–180 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> key = nonce()?;
 <b>let</b> alias = format!(<q>&quot;gauge-{}&quot;</q>, nonce()?);
 <b>let</b> (<b>mut</b> cmd, device) = launch::command(spec, cancel, &amp;key, &amp;alias, placement)?;
 check_cancel(cancel)?;
 <b>let</b> child = Owned::server(&amp;<b>mut</b> cmd, resident)?;
-await_ready(child, device, key, alias, cancel, progress, watch)</code></pre></figure><figure class="code"><figcaption><span>native/runner/src/process.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/runner/src/process.rs#L65-L69">Lines 65–69 on GitHub</a></figcaption><pre tabindex="0"><code><b>impl</b> Drop <b>for</b> Owned {
+await_ready(child, device, key, alias, cancel, progress, watch)</code></pre></figure><figure class="code"><figcaption><span>native/runner/src/process.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/runner/src/process.rs#L65-L69">Lines 65–69 on GitHub</a></figcaption><pre tabindex="0"><code><b>impl</b> Drop <b>for</b> Owned {
     <b>fn</b> drop(&amp;<b>mut</b> <b>self</b>) {
         <b>self</b>.stop();
     }
 }</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p><code>Drop</code> runs when a value goes out of scope. It is Go’s <code>defer</code>, except you can’t forget to write it. When the <code>Server</code> value disappears, for any reason, the child is stopped and the graphics memory comes back. Python’s closest match is a <code>with</code> block.</p></section>
-  <section><h4>Why it works this way</h4><p>A separate program can crash without taking the window down, and can be replaced without rebuilding the app. Gauge stops it before saving a result, so nothing keeps using your card.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>A separate program can crash without taking the window down, and can be replaced without rebuilding the app. Gauge stops it before saving a result, so nothing keeps using your card.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
 </article>
 <article id="write" data-layer="engine">
   <p class="where"><span class="dot"></span>The engine<span>9 of 15</span></p>
   <h3>Ask for one fixed piece of writing</h3>
   <p>Every model gets the same request with the same settings, so two results can be compared. The recorder notes the time of each token and the card’s readings while this runs.</p>
-  <figure class="code"><figcaption><span>native/src/session.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/session.rs#L1099-L1110">Lines 1099–1110 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> answer = server.stream(
+  <figure class="code"><figcaption><span>native/src/session.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/session.rs#L1149-L1160">Lines 1149–1160 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> answer = server.stream(
     json!({
         <q>&quot;messages&quot;</q>: [{<q>&quot;role&quot;</q>:<q>&quot;user&quot;</q>, <q>&quot;content&quot;</q>:WRITING_PROMPT}],
         <q>&quot;temperature&quot;</q>:<u>0</u>, <q>&quot;seed&quot;</q>:<u>123</u>, <q>&quot;max_tokens&quot;</q>:<b>crate</b>::verdict::OUTPUT, <q>&quot;cache_prompt&quot;</q>:<b>false</b>,
@@ -239,30 +239,30 @@ await_ready(child, device, key, alias, cancel, progress, watch)</code></pre></fi
         }
         <b>if</b> matches!(event, Event::Token(_) | Event::Thinking(_)) {</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p><code>json!({ … })</code> is a macro. It checks the shape while compiling and builds what <code>json.dumps</code> would. A name ending in <code>!</code> is always a macro. <code>if let Some(record) = &amp;recorder</code> means: if there is one, call it <code>record</code>. Rust has no <code>nil</code>, so the compiler makes you ask.</p></section>
-  <section><h4>Why it works this way</h4><p>The random seed and the temperature are fixed and the prompt cache is off. A warm cache would make a second test look faster than the first.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>The random seed and the temperature are fixed and the prompt cache is off. A warm cache would make a second test look faster than the first.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
 </article>
 <article id="stream" data-layer="engine">
   <p class="where"><span class="dot"></span>The engine<span>10 of 15</span></p>
   <h3>Read the reply as it arrives</h3>
   <p>The server sends the reply in small pieces. The first piece with text sets the time to first token. The final piece holds the server’s own count and speed, and only that one becomes the result.</p>
-  <figure class="code"><figcaption><span>native/runner/src/stream.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/runner/src/stream.rs#L220-L224">Lines 220–224 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> generated = !words.is_empty() || !thought.is_empty() || !tools.is_empty();
+  <figure class="code"><figcaption><span>native/runner/src/stream.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/runner/src/stream.rs#L232-L236">Lines 232–236 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> generated = !words.is_empty() || !thought.is_empty() || !tools.is_empty();
 <b>if</b> (generated &amp;&amp; first_ms.is_none()) || arrivals.is_some() {
     <b>let</b> at = Instant::now();
     <b>if</b> generated {
-        first_ms.get_or_insert_with(|| at.duration_since(start).as_millis() <b>as</b> u64);</code></pre></figure><figure class="code"><figcaption><span>native/runner/src/stream.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/runner/src/stream.rs#L258-L263">Lines 258–263 on GitHub</a></figcaption><pre tabindex="0"><code><i>// b13171 puts timings in the final usage-only frame when include_usage</i>
+        first_ms.get_or_insert_with(|| at.duration_since(start).as_millis() <b>as</b> u64);</code></pre></figure><figure class="code"><figcaption><span>native/runner/src/stream.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/runner/src/stream.rs#L270-L275">Lines 270–275 on GitHub</a></figcaption><pre tabindex="0"><code><i>// b13171 puts timings in the final usage-only frame when include_usage</i>
 <i>// is set. Never mistake an intermediate per-token rate for the result.</i>
 <b>if</b> finish.is_some() &amp;&amp; !v[<q>&quot;timings&quot;</q>].is_null() {
     ensure!(timings.is_none(), <q>&quot;{BAD_EVENT}&quot;</q>);
     timings = Some(v[<q>&quot;timings&quot;</q>].take());
 }</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p><code>first_ms.get_or_insert_with(…)</code> fills the value once and leaves it alone afterwards. In Python you would write <code>if first_ms is None: first_ms = …</code>. The loop around it is like ranging over a <code>bufio.Scanner</code> in Go.</p></section>
-  <section><h4>Why it works this way</h4><p>A window that is busy drawing must not make the model look slow. The number comes from the engine, never from when a word appeared on screen.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>A window that is busy drawing must not make the model look slow. The number comes from the engine, never from when a word appeared on screen.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
 </article>
 <article id="answers" data-layer="engine">
   <p class="where"><span class="dot"></span>The engine<span>11 of 15</span></p>
   <h3>Ask questions that have a right answer</h3>
   <p>The speed test is over. Now the model gets short questions a program can grade. Each reply is marked right or wrong with a reason you can read. After enough misses it stops, because more questions wouldn’t change the result.</p>
-  <figure class="code"><figcaption><span>native/src/checks.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/checks.rs#L165-L175">Lines 165–175 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> result = grade::answer(task, &amp;reply, context);
+  <figure class="code"><figcaption><span>native/src/checks.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/checks.rs#L165-L175">Lines 165–175 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> result = grade::answer(task, &amp;reply, context);
 <b>let</b> passed = result.is_ok();
 <b>let</b> <b>mut</b> detail = result.unwrap_or_else(|reason| reason).to_owned();
 <b>if</b> <b>let</b> Some(count) = record_count(task, context) {
@@ -274,13 +274,13 @@ failures += usize::<b>from</b>(!passed);
 <b>if</b> stop {
     detail.push_str(<q>&quot; Stopped early after multiple failures.&quot;</q>);</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p><code>usize::from(!passed)</code> turns true into 1 and false into 0. Python does this silently. Rust wants it written down. <code>result.unwrap_or_else(|reason| reason)</code> takes the text from either side, because a pass and a miss both come with an explanation.</p></section>
-  <section><h4>Why it works this way</h4><p>In one study a 9B model wrote faster than a 35B model and fixed none of ten bugs. Speed alone would have picked the wrong one.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#a-correct-answer-before-a-fast-one">A correct answer before a fast one</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>In one study a 9B model wrote faster than a 35B model and fixed none of ten bugs. Speed alone would have picked the wrong one.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#a-correct-answer-before-a-fast-one">A correct answer before a fast one</a></p></section></div>
 </article>
 <article id="verdict" data-layer="engine">
   <p class="where"><span class="dot"></span>The engine<span>12 of 15</span></p>
   <h3>Turn the evidence into one word</h3>
   <p>The rules run in order. Missing evidence gives no grade. One wrong answer means Cooked. Only a full set of right answers gets to be judged on speed.</p>
-  <figure class="code"><figcaption><span>native/src/verdict.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/verdict.rs#L111-L122">Lines 111–122 on GitHub</a></figcaption><pre tabindex="0"><code>} <b>else</b> <b>if</b> run.checks.iter().any(|check| !check.passed) {
+  <figure class="code"><figcaption><span>native/src/verdict.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/verdict.rs#L111-L122">Lines 111–122 on GitHub</a></figcaption><pre tabindex="0"><code>} <b>else</b> <b>if</b> run.checks.iter().any(|check| !check.passed) {
     <i>// A deliberate early stop after wrong answers is still a failure.</i>
     (Cooked, Failed)
 } <b>else</b> <b>if</b> !complete_sample(run) {
@@ -293,37 +293,37 @@ failures += usize::<b>from</b>(!passed);
         Timing::Usable <b>if</b> run.first_ms.is_none() =&gt; (Simmering, FirstUnknown),
         Timing::Usable =&gt; (Simmering, Late),</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p><code>match</code> is a <code>switch</code> that must cover every case. Add a new <code>Timing</code> and this file won’t compile until you handle it. The <code>if</code> here returns a pair, like a Python tuple, because in Rust almost everything is an expression.</p></section>
-  <section><h4>Why it works this way</h4><p>There is no overall score out of 100. A blended number would hide whether the model was slow or wrong, and those need different fixes.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#what-stays-out">What stays out</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>There is no overall score out of 100. A blended number would hide whether the model was slow or wrong, and those need different fixes.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#what-stays-out">What stays out</a></p></section></div>
 </article>
 <article id="store" data-layer="disk">
   <p class="where"><span class="dot"></span>Your disk<span>13 of 15</span></p>
   <h3>Save it, or save nothing</h3>
   <p>The result goes into a small database file on your computer. The summary and the recording are written together. If either fails, neither is kept.</p>
-  <figure class="code"><figcaption><span>native/src/history.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/history.rs#L449-L452">Lines 449–452 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> added = tx.execute(
+  <figure class="code"><figcaption><span>native/src/history.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/history.rs#L449-L452">Lines 449–452 on GitHub</a></figcaption><pre tabindex="0"><code><b>let</b> added = tx.execute(
     <q>&quot;INSERT INTO measurements VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING&quot;</q>,
     params![run.id, i64::try_from(run.at)?, run.identity, encoded],
-)? == <u>1</u>;</code></pre></figure><figure class="code"><figcaption><span>native/src/history.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/history.rs#L464-L465">Lines 464–465 on GitHub</a></figcaption><pre tabindex="0"><code>tx.commit()?;
+)? == <u>1</u>;</code></pre></figure><figure class="code"><figcaption><span>native/src/history.rs</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/history.rs#L464-L465">Lines 464–465 on GitHub</a></figcaption><pre tabindex="0"><code>tx.commit()?;
 Ok(added)</code></pre></figure>
   <div class="notes"><section><h4>Rust, coming from Python or Go</h4><p>This is the same shape as Python’s <code>sqlite3</code> or Go’s <code>database/sql</code>. The <code>?1</code> marks are filled in by the library, so a strange model name can’t become a command. If the function returns early, <code>tx</code> is dropped and the change is undone.</p></section>
-  <section><h4>Why it works this way</h4><p>Half a record would look like a finished test. Results are kept under the file’s fingerprint, so renaming a model doesn’t lose its history.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>Half a record would look like a finished test. Results are kept under the file’s fingerprint, so renaming a model doesn’t lose its history.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
 </article>
 <article id="poll" data-layer="window">
   <p class="where"><span class="dot"></span>The window<span>14 of 15</span></p>
   <h3>The window has been asking all along</h3>
   <p>While Rust works, the window asks for the status about four times a second and draws the current step. When the status says complete, it adds the run to your history and shows the result.</p>
-  <figure class="code"><figcaption><span>desktop/src/app.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/app.ts#L955">Line 955 on GitHub</a></figcaption><pre tabindex="0"><code>window.setTimeout(() =&gt; <b>void</b> poll(turn, job), state.stage === <q>'reply'</q> ? <u>70</u> : <u>240</u>)</code></pre></figure><figure class="code"><figcaption><span>desktop/src/app.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/app.ts#L903-L907">Lines 903–907 on GitHub</a></figcaption><pre tabindex="0"><code><b>if</b> (!state.run) <b>return</b> fail(<q>'The test finished without a measurement.'</q>)
+  <figure class="code"><figcaption><span>desktop/src/app.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/app.ts#L957">Line 957 on GitHub</a></figcaption><pre tabindex="0"><code>window.setTimeout(() =&gt; <b>void</b> poll(turn, job), state.stage === <q>'reply'</q> ? <u>70</u> : <u>240</u>)</code></pre></figure><figure class="code"><figcaption><span>desktop/src/app.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/app.ts#L905-L909">Lines 905–909 on GitHub</a></figcaption><pre tabindex="0"><code><b>if</b> (!state.run) <b>return</b> fail(<q>'The test finished without a measurement.'</q>)
 <b>if</b> (selectedFile?.repeat) selectedFile = fileKey(home.setup.model)
 last = state.run
 previousFailure = state.previousFailure
 <b>if</b> (previousFailure &amp;&amp; !home.history.some(run =&gt; run.id === previousFailure?.id)) {</code></pre></figure>
   <div class="notes"><section><h4>TypeScript, coming from Python or Go</h4><p><code>setTimeout</code> schedules one call for later. The next one is set only after this one finishes, so slow replies never pile up. A Go version would be a loop with <code>time.Sleep</code>. <code>state.run?.id</code> is safe when <code>run</code> is missing, like <code>run and run.id</code> in Python.</p></section>
-  <section><h4>Why it works this way</h4><p>A pushed update can be lost or arrive twice. Each answer to a question is complete, so missing one does no harm.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>A pushed update can be lost or arrive twice. Each answer to a question is complete, so missing one does no harm.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#one-test-at-a-time-from-the-click-to-the-record--21-december">One test at a time, from the click to the record</a></p></section></div>
 </article>
 <article id="result" data-layer="window">
   <p class="where"><span class="dot"></span>The window<span>15 of 15</span></p>
   <h3>You see the result</h3>
   <p>One function turns the saved run into the page: the verdict, the speed beside your other tests and every answer. The same record feeds the ranking in Results, so the two can’t disagree.</p>
-  <figure class="code"><figcaption><span>desktop/src/results.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/results.ts#L96-L107">Lines 96–107 on GitHub</a></figcaption><pre tabindex="0"><code><b>export</b> <b>function</b> result(r: Run, previousFailure?: Run, localCopyBytes = <u>0</u>, history: Run[] = []): string {
+  <figure class="code"><figcaption><span>desktop/src/results.ts</span><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/results.ts#L106-L117">Lines 106–117 on GitHub</a></figcaption><pre tabindex="0"><code><b>export</b> <b>function</b> result(r: Run, previousFailure?: Run, localCopyBytes = <u>0</u>, history: Run[] = []): string {
   <b>const</b> verdict = r.verdict
   <b>const</b> passed = verdict?.grade === <q>'cooking'</q> || verdict?.grade === <q>'simmering'</q>
   <b>const</b> task = r.checkLevel &amp;&amp; !isChat(r.checkLevel) ? r.checkLevel : <b>undefined</b>
@@ -336,7 +336,7 @@ previousFailure = state.previousFailure
   <b>const</b> retest = missedLevel ?? (verdict?.grade === <q>'ungraded'</q> ? r.checkLevel : <b>undefined</b>)
   <b>const</b> chatLabel = task &amp;&amp; !tools &amp;&amp; passed ? tryLabel(task)</code></pre></figure>
   <div class="notes"><section><h4>TypeScript, coming from Python or Go</h4><p>Text inside backticks is an f-string. <code>${esc(r.title)}</code> inserts a value, and <code>esc</code> makes it safe to show as HTML, like autoescape in Jinja. Forgetting it would let a model’s name change the page.</p></section>
-  <section><h4>Why it works this way</h4><p>The window displays and never decides. The grade was set in Rust, where the command line tool uses the same rules.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/docs/DECISIONS.md#desktop-shared-rust-engine-small-ui">Desktop, shared Rust engine, small UI</a></p></section></div>
+  <section><h4>Why it works this way</h4><p>The window displays and never decides. The grade was set in Rust, where the command line tool uses the same rules.</p><p><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/docs/DECISIONS.md#desktop-shared-rust-engine-small-ui">Desktop, shared Rust engine, small UI</a></p></section></div>
 </article>
   </main>
 </div>
@@ -360,18 +360,18 @@ previousFailure = state.previousFailure
   <section><h2>Read these files in this order</h2>
     <p>Twelve files explain the app. You can skip the tests at the bottom of the Rust files on a first pass.</p>
     <ol class="order">
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/types.ts">desktop/src/types.ts</a><span>252 lines</span><p>The nouns. Read Run, Setup and Home and skip the rest.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/bridge.ts">desktop/src/bridge.ts</a><span>145 lines</span><p>Everything the window can ask Rust to do, in one list.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/app.ts">desktop/src/app.ts</a><span>1685 lines</span><p>Read start and poll only. It is the longest file and mostly click handling.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src-tauri/src/main.rs">desktop/src-tauri/src/main.rs</a><span>798 lines</span><p>The other side of bridge.ts. Each command is a few lines.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/session.rs">native/src/session.rs</a><span>1963 lines</span><p>The heart. Read execute from top to bottom, then measure.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/runner/src/lib.rs">native/runner/src/lib.rs</a><span>315 lines</span><p>How the llama.cpp program is started, asked and stopped.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/checks.rs">native/src/checks.rs</a><span>283 lines</span><p>The questions. The grading rules are next door in checks/grade.rs.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/verdict.rs">native/src/verdict.rs</a><span>297 lines</span><p>One page of rules. The tests underneath read like a specification.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/history.rs">native/src/history.rs</a><span>1591 lines</span><p>Read store and list. The import code can wait.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/native/src/plan.rs">native/src/plan.rs</a><span>923 lines</span><p>How a model is chosen for your computer. Start at recommend.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/board.ts">desktop/src/board.ts</a><span>715 lines</span><p>How saved runs become a ranking.</p></li>
-<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/2e93af276d7fb7d5c41407bf2c4cb94cac316623/desktop/src/meter.ts">desktop/src/meter.ts</a><span>229 lines</span><p>For fun: the liquid. solid.ts draws it and fluid.ts moves it.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/types.ts">desktop/src/types.ts</a><span>252 lines</span><p>The nouns. Read Run, Setup and Home and skip the rest.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/bridge.ts">desktop/src/bridge.ts</a><span>146 lines</span><p>Everything the window can ask Rust to do, in one list.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/app.ts">desktop/src/app.ts</a><span>1703 lines</span><p>Read start and poll only. It is the longest file and mostly click handling.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src-tauri/src/main.rs">desktop/src-tauri/src/main.rs</a><span>804 lines</span><p>The other side of bridge.ts. Each command is a few lines.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/session.rs">native/src/session.rs</a><span>2022 lines</span><p>The heart. Read execute from top to bottom, then measure.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/runner/src/lib.rs">native/runner/src/lib.rs</a><span>325 lines</span><p>How the llama.cpp program is started, asked and stopped.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/checks.rs">native/src/checks.rs</a><span>283 lines</span><p>The questions. The grading rules are next door in checks/grade.rs.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/verdict.rs">native/src/verdict.rs</a><span>297 lines</span><p>One page of rules. The tests underneath read like a specification.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/history.rs">native/src/history.rs</a><span>1591 lines</span><p>Read store and list. The import code can wait.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/native/src/plan.rs">native/src/plan.rs</a><span>928 lines</span><p>How a model is chosen for your computer. Start at recommend.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/board.ts">desktop/src/board.ts</a><span>734 lines</span><p>How saved runs become a ranking.</p></li>
+<li><a href="https://github.com/ahmadbasyouni10/gauge/blob/7c42a951ebb638a7001dc4a31d6acdb0edc73d82/desktop/src/meter.ts">desktop/src/meter.ts</a><span>229 lines</span><p>For fun: the liquid. solid.ts draws it and fluid.ts moves it.</p></li>
     </ol></section>
   <section><h2>Try a change</h2>
     <p>Run <code>pnpm run demo</code> in the <code>desktop</code> folder. It opens the whole window in your browser with saved data, so you can edit a screen and reload without Rust or a graphics card. Good first edits are in CONTRIBUTING.md.</p></section>
