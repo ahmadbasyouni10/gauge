@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/4Xkb23Wq+kw3DoT4QIz+tllE3UtXkEABQsjzQCw8vI='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ki4VN0IJmA8gNjfz3pNyCfIsSrtCg3kzo27S8UKKc5A='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -973,7 +973,7 @@ const book = {
             "text": "The test reads the visible verdict, speed and each pass or miss in the window. It follows the run ID back to the worker. A second check reads the actual SQLite record and the installed command line output. A model can fail a question and still prove the installer worked, provided the app tells the truth about the failure.",
             "snippet": {
               "file": "desktop/src/explore-smoke.ts",
-              "line": 75,
+              "line": 82,
               "code": "  const rows = body.querySelectorAll\u003cHTMLDetailsElement>('.checks > details')\n  const names = ['Chat follow-up','Follow instructions','Extract JSON']\n  return rows.length === 3 && run.checks.every((check,i)=>{\n    const row = rows.item(i)\n    const name = row.querySelector('summary span')\n    const state = row.querySelector('summary b')\n    if (!reveal(row) || !inView(name) || !inView(state) || check.name !== names[i] ||\n        name.textContent !== check.name || state.textContent?.trim() !== (check.passed ? 'Passed' : 'Failed')) return false\n    const detail = row.querySelector('p')\n    return check.passed || (negative && row.open && inView(detail) && detail.textContent === check.detail &&\n      reason.textContent!.includes(check.name))"
             }
           }
