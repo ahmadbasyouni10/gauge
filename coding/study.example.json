@@ -1,6 +1,5 @@
 {
   "server": "../../LocalAI/llama-server.exe",
-  "hardware": "RTX 3060 · 12 GiB VRAM · 32 GB RAM",
   "rounds": 2,
   "context": 16384,
   "cache": "q8_0",

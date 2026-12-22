@@ -66,7 +66,7 @@ Browser selection → local server → benchmark runner → llama-bench
 Comparison chart ← validated measurements ← saved result.json
 ```
 
-The Windows path goes through `runBench` in [server/runtime.mjs](../server/runtime.mjs) and [Run.ps1](../Run.ps1). That script runs llama.cpp, checks the response and saves the model hash, flags, starting memory and trial samples. The [native Rust CLI](../native/README.md) is a separate way to produce compatible results.
+The Windows path goes through `runBench` in [server/runtime.mjs](../server/runtime.mjs) and [Run.ps1](../server/Run.ps1). That script runs llama.cpp, checks the response and saves the model hash, flags, starting memory and trial samples. The [native Rust CLI](../native/README.md) is a separate way to produce compatible results.
 
 For a short run the Windows runner tests an empty history. A full sweep also tests 4,096, 8,192 and 16,384 prior tokens. At each depth it times 512 new input tokens and 128 generated tokens separately, three times each.
 

@@ -22,7 +22,7 @@ cd gauge
 node server/app.mjs
 ```
 
-Open [Gauge on this computer](http://127.0.0.1:4317/). On Windows, `Gauge.cmd` starts the server and opens the browser.
+Open [Gauge on this computer](http://127.0.0.1:4317/).
 
 For a walkthrough without process controls, run `node server/app.mjs --preview` and visit [the preview](http://127.0.0.1:4318/). Hardware readings and discovery work. The server rejects chat and benchmark actions. Saved links belong to that browser and port. Export the list to transfer it between views.
 
@@ -36,7 +36,7 @@ For a tour without model files, open [Examples](http://127.0.0.1:4317/#examples)
 
 ## Run a comparison
 
-Place a trusted native build of [llama.cpp](https://github.com/ggml-org/llama.cpp/releases), its required libraries and compatible GGUF files in `LocalAI` **beside** the repository folder. The queue calls `llama-bench.exe` on Windows and an executable `llama-bench` on Linux or macOS. The older single-run Windows launcher still requires PowerShell 7.
+Place a trusted native build of [llama.cpp](https://github.com/ggml-org/llama.cpp/releases), its required libraries and compatible GGUF files in `LocalAI` **beside** the repository folder. The queue calls `llama-bench.exe` on Windows and an executable `llama-bench` on Linux or macOS. On Windows, **New benchmark** still requires PowerShell 7.
 
 ```text
 workspace/

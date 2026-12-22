@@ -33,6 +33,9 @@ pub(crate) fn gpu(name: &str) -> String {
         3050|3060|3060 Ti|3070|3070 Ti|3080|3080 Ti|3090|3090 Ti|\
         4060|4060 Ti|4070|4070 SUPER|4070 Ti|4070 Ti SUPER|4080|4080 SUPER|4090|\
         5050|5060|5060 Ti|5070|5070 Ti|5080|5090";
+    const GTX: &str = "1050|1050 Ti|1060|1070|1070 Ti|1080|1080 Ti|\
+        1630|1650|1650 SUPER|1650 Ti|1660|1660 SUPER|1660 Ti";
+    const ARC: &str = "A310|A380|A580|A750|A770|B570|B580";
     const LAPTOP: &str = "2050|2060|2070|2070 SUPER|2080|2080 SUPER|3050|3050 Ti|3060|3070|\
         3070 Ti|3080|3080 Ti|4050|4060|4070|4080|4090|5050|5060|5070|5070 Ti|5080|5090";
     const RX: &str = "5700|5700 XT|6600|6600 XT|6600M|6650 XT|6700|6700 XT|6700M|6750 XT|\
@@ -50,6 +53,18 @@ pub(crate) fn gpu(name: &str) -> String {
             Some(mobile) => ("GeForce RTX", LAPTOP, mobile, " Laptop GPU"),
             None => ("GeForce RTX", RTX, label, ""),
         }
+    } else if let Some(label) = name
+        .strip_prefix("NVIDIA ")
+        .unwrap_or(name)
+        .strip_prefix("GeForce GTX ")
+    {
+        ("GeForce GTX", GTX, label, "")
+    } else if let Some(label) = name
+        .strip_prefix("Intel(R) Arc(TM) ")
+        .or_else(|| name.strip_prefix("Intel Arc "))
+        .map(|label| label.strip_suffix(" Graphics").unwrap_or(label))
+    {
+        ("Intel Arc", ARC, label, "")
     } else if let Some(label) = name
         .strip_prefix("AMD ")
         .unwrap_or(name)
@@ -326,6 +341,14 @@ mod tests {
         let mut hw = describe(&run, &trace).unwrap();
         assert_eq!(hw.family, "Radeon RX 7900 XTX");
         assert_eq!(gpu("AMD Radeon RX 7600M XT"), "Radeon RX 7600M XT");
+        assert_eq!(
+            gpu("NVIDIA GeForce GTX 1660 SUPER"),
+            "GeForce GTX 1660 SUPER"
+        );
+        assert_eq!(gpu("Intel(R) Arc(TM) A770 Graphics"), "Intel Arc A770");
+        // A published label has to survive a second reading unchanged.
+        assert_eq!(gpu("Intel Arc A770"), "Intel Arc A770");
+        assert_eq!(gpu("Intel(R) Arc(TM) Graphics"), "GPU");
         assert!(validate(&hw, "cuda").is_err());
         assert!(validate(&hw, "metal").is_err());
         assert!(validate(&hw, "other").is_err());

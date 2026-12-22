@@ -101,7 +101,7 @@ export function benchmarks(root, ctx) {
           : `<p>Time how quickly a model reads 512 tokens and writes 128. A quick run starts with empty context. A full run also tests 4K, 8K and 16K prior tokens.</p>
       ${
         snapshot
-          ? `<p>Run Gauge.cmd on the target computer to use live controls. This offline viewer can import a saved result.</p>${launch}`
+          ? `<p>Run <code>node server/app.mjs</code> on the target computer to use live controls. This offline viewer can import a saved result.</p>${launch}`
           : machine?.preview
             ? '<p>Preview mode disables benchmark controls. Run the standard app to start tests, or import a saved result below.</p>'
             : !support
