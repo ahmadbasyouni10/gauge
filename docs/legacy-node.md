@@ -1,6 +1,6 @@
 # Gauge in a browser
 
-This guide covers the original Node.js dashboard. For the desktop app, see [Install Gauge](../README.md#install-the-desktop-preview).
+This guide covers the original Node.js dashboard. For the desktop app, see [Install Gauge](../README.md#install).
 
 [![Gauge checks](https://github.com/ahmadbasyouni10/gauge/actions/workflows/check.yml/badge.svg)](https://github.com/ahmadbasyouni10/gauge/actions/workflows/check.yml) · [MIT](../LICENSE) · [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md)
 

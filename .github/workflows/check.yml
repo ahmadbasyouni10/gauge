@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v[0-9]*']
   workflow_dispatch:
     inputs:
       windows_cpu_test:
@@ -205,3 +206,24 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+  release:
+    name: publish the checked installers
+    needs: portable
+    if: github.repository == 'ahmadbasyouni10/gauge' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: build/packages
+          pattern: Gauge-*
+      - name: Check the packages and publish them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/release.sh "$GITHUB_REF_NAME" build/packages build/release

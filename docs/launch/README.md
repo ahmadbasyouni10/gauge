@@ -4,7 +4,7 @@
 
 ## Run it on Windows
 
-1. Save your work. If a game is running, use the film. Leave other everyday apps as they are. Check the [installation notes](../../README.md#install-the-desktop-preview). Use **Start → Gauge**. If the OS refuses the unsigned preview, leave the protection on and use the recording.
+1. Save your work. If a game is running, use the film. Leave other everyday apps as they are. Check the [installation notes](../../README.md#install). Use **Start → Gauge**. If the OS refuses the unsigned preview, leave the protection on and use the recording.
 2. Choose **Chat** and **Quick** on Home. To reuse an existing file, open **Setup details → Choose model folder**. Choose the directory that contains `Qwen3.5-9B-Q4_K_M.gguf`. On the demo PC this is the **LocalAI** folder alongside the checkout. The Windows app uses it directly. Nothing needs to run in WSL for this.
 3. If Home chose a different file, go to **Explore → All files**. Search for `Qwen3.5 9B Q4_K_M` and select the row with that exact precision. Use **Check fit on Home** or the offered review action. In **Setup details**, check the filename, engine and maximum transfer. If it needs a download, stop here for the offline demo. The file on this PC has 5,680,522,464 bytes. A matching name alone proves nothing.
 4. Choose **Inspect memory → With model**. Move **Where the model runs** toward Processor and back. Then use the model name to preview **Qwen4 35B A3B · IQ3_XXS**. Move the slider toward GPU. The dashed budget and the numbers explain any spill. If it fits on another machine, show that. If no separate GPU is available, explain the single pool. No weights are transferred by previewing a split.
