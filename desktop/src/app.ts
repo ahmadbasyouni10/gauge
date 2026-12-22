@@ -1,3 +1,4 @@
+import { mark } from './steps.js'
 import { Board, boardView } from './board.js'
 import { attempts, coding, method } from './coding.js'
 import { ticket } from './ticket.js'
@@ -83,11 +84,13 @@ function chatDepth(): ChatLevel {
 
 // Leaving any of these would drop a running job, a private chat or a fixed simulation.
 const held = new Set<string>(['loading','test','chat','ended','unknown','edit'])
-const canLeave = () => !!home && !held.has(view) && !inspector?.profile && !root.hasAttribute('aria-busy')
+const free = () => !!home && !held.has(view) && !inspector?.profile
+const canLeave = () => free() && !root.hasAttribute('aria-busy')
 
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  shell.update({view, light, busy:!canLeave(), coding:!!home?.coding, home})
+  // Explore makes its own request, so it can supersede a check that is still running.
+  shell.update({view, light, busy:!canLeave(), explore:free(), coding:!!home?.coding, home})
 }
 
 function observed(machine: Machine) {
@@ -610,9 +613,11 @@ function withdrawOffer(h: Home, message: string) {
 // At high zoom the whole warning can be above an offer still on screen.
 // Observe both edges so scrolling back to the full explanation retires the
 // short visual cue. The action's accessible description always uses the full text.
+// Anything behind the title bar is out of sight too.
+const barEdge = () => top.querySelector('#bar')!.getBoundingClientRect().bottom
 const loadVisibility = new IntersectionObserver(entries=>{
   for (const entry of entries) entry.target.classList.toggle('clipped',entry.intersectionRatio < 1)
-},{threshold:1})
+},{threshold:1,rootMargin:`-${barEdge()}px 0px 0px`})
 
 function watchLoadWarning(h: Home, machine = h.machine) {
   loadVisibility.disconnect()
@@ -630,7 +635,7 @@ function watchLoadWarning(h: Home, machine = h.machine) {
   // heading has scrolled away and the full note would run off the bottom.
   // Hold that choice across resizes and changes in wording.
   if (!note.dataset.side) {
-    const pastTitle = root.querySelector('#offer-file')!.getBoundingClientRect().bottom <= 0
+    const pastTitle = root.querySelector('#offer-file')!.getBoundingClientRect().bottom <= barEdge()
     note.dataset.side = pastTitle && note.getBoundingClientRect().bottom > innerHeight ? 'above' : 'below'
   }
   const reserve = machine.ramAvailable >= h.setup.loadingRam
@@ -652,7 +657,7 @@ function updateLoadWarning(note: HTMLElement, warning: string, h: Home, machine:
   const decision = note.parentElement!
   const controls = decision.querySelector<HTMLElement>('.test')!
   const above = note.dataset.side === 'above'
-  decision.style.marginBlock = ''
+  decision.style.marginBlock = decision.style.paddingBlockEnd = ''
   if (above || !target) controls.style.paddingBlockStart = ''
   note.hidden = !warning
   note.textContent = warning
@@ -661,24 +666,23 @@ function updateLoadWarning(note: HTMLElement, warning: string, h: Home, machine:
   const shift = () => target.getBoundingClientRect().top - before
   const delta = shift()
   if (!delta) return
-  // At the top, use the column's own spare space so the header stays put.
   // A reader who has scrolled away still owns the current viewport.
   if (active && (window.scrollY || !decision.contains(active))) window.scrollBy(0,delta)
 
-  // A short page can have no scroll range. A centered grid item moves by
-  // half its margin until the spare space runs out. Keep the frame intact.
   const left = shift()
-  if (Math.abs(left) < 1 || !decision.contains(target)) return
-  const frame = decision.parentElement!
-  const start = frame.getBoundingClientRect().top + parseFloat(getComputedStyle(frame).paddingTop)
-  const spare = Math.max(0,decision.getBoundingClientRect().top - start)
-  if (!active && !spare) return
-  const offset = Math.min(Math.abs(left),spare)
-  if (left > 0) decision.style.marginBlockEnd = 2*offset+'px'
+  if (Math.abs(left) < 1 || !active || !decision.contains(target)) return
+  // At the end of the page there is nothing left to scroll. Hold the room
+  // the warning had, so a shorter page can’t pull the action down.
+  if (left > 0) {
+    const offer = decision.parentElement!
+    const spare = offer.parentElement!.getBoundingClientRect().bottom - offer.getBoundingClientRect().bottom
+    decision.style.paddingBlockEnd = Math.max(0,spare)+left+'px'
+    window.scrollBy(0,left)
+  }
   // After a resize the title may be back in view. Keep the vacated space
   // where the warning was instead of pushing the title down with the action.
-  else if (above && !spare && controls.contains(target)) controls.style.paddingBlockStart = -left+'px'
-  else decision.style.marginBlockStart = offset-left+'px'
+  else if (above && controls.contains(target)) controls.style.paddingBlockStart = -left+'px'
+  else decision.style.marginBlockStart = -left+'px'
 }
 
 async function sampleHome(snapshot: Home) {
@@ -707,8 +711,8 @@ async function sampleHome(snapshot: Home) {
     // Reveal its reason as far as the focused action will allow.
     const retry = root.querySelector('.decision .primary:focus')
     if (readingAction && retry) {
-      const top = reason.getBoundingClientRect().top
-      if (top < 0) window.scrollBy(0,Math.min(0,Math.max(top-8,retry.getBoundingClientRect().bottom+8-innerHeight)))
+      const above = reason.getBoundingClientRect().top-barEdge()
+      if (above < 0) window.scrollBy(0,Math.min(0,Math.max(above-8,retry.getBoundingClientRect().bottom+8-innerHeight)))
     }
   } else if (!paused && snapshot.setup.loadingRam) {
     // File caching can cross the reserve while the working buffers still fit.
@@ -809,6 +813,7 @@ function showProgress(h: Home, state: Status, job: Job) {
   const reason = root.querySelector('.reason')!
   if (reason.textContent !== detail) reason.textContent = detail
   if (!cancellable) root.querySelector('[data-action="cancel"]')?.remove()
+  mark(root,stage)
 }
 
 async function start(job: Job) {
@@ -909,7 +914,7 @@ async function poll(turn: number, job: Job, observed?: Status) {
           home.reviewable ??= {}
           home.reviewable[record.id] = home.setup.model.id
         }
-        show('result', result(last,previousFailure,home.setup.localCopyBytes))
+        show('result', result(last,previousFailure,home.setup.localCopyBytes,home.history))
         // Focus can stay on main for the entire test. An earlier failure can change the displayed verdict.
         const label = last.checkLevel ? testName(last.checkLevel) : 'Writing test'
         announce.textContent = `${label} complete. ${root.querySelector('h1')!.textContent}. ${root.querySelector('.reason')!.textContent}`
@@ -1425,7 +1430,7 @@ document.addEventListener('click', async event => {
   const { action, value, id } = button.dataset
   if (search.contains(button)) search.close()
   if (top.contains(button) || search.contains(button)) {
-    if (action !== 'theme' && !canLeave()) return
+    if (action !== 'theme' && !(action === 'explore' ? free() : canLeave())) return
     if (sheet.open && action !== 'theme') sheet.close()
   }
   // History can be reopened over a replay. Its new page must not take
@@ -1450,7 +1455,7 @@ document.addEventListener('click', async event => {
       const files = action === 'files' || action === 'publisher'
       const review = action === 'publisher' ? selectedFile?.publisher : undefined
       if (!home || (root.hasAttribute('aria-busy') && action !== 'explore')) return
-      if (files ? view !== 'message' || !root.contains(button) : action === 'explore' ? !canLeave() : view !== 'home' && !(tools && view === 'result')) return
+      if (files ? view !== 'message' || !root.contains(button) : action === 'explore' ? !free() : view !== 'home' && !(tools && view === 'result')) return
       if (action === 'explore' && view === 'explore') break
       if (files && choices.selected?.startsWith('hub-')) {
         selectedFile = undefined
@@ -1525,7 +1530,7 @@ document.addEventListener('click', async event => {
       break
     }
     case 'result':
-      if (last) show('result',result(last,previousFailure,home?.setup.localCopyBytes))
+      if (last) show('result',result(last,previousFailure,home?.setup.localCopyBytes,home?.history))
       break
     case 'machine':
       if (home && view !== 'machine' && canLeave()) await openInspector(home)

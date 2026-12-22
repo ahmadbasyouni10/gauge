@@ -25,10 +25,12 @@ export function tooltips() {
       const html = el && card(el)
       if (el && html) return {el,html,rich:true}
     }
-    const el = target.closest<HTMLElement>('[data-tip]')
-    if (!el?.dataset.tip) return
+    const el = target.closest<HTMLElement>('[data-tip],[data-tip-narrow]')
+    // The narrow sidebar has icons only.
+    const text = el?.dataset.tip ?? (el && el.offsetWidth < 60 ? el.dataset.tipNarrow : '')
+    if (!el || !text) return
     const p = document.createElement('p')
-    p.textContent = el.dataset.tip
+    p.textContent = text
     return {el,html:p.outerHTML,rich:false}
   }
   const hide = () => {

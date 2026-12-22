@@ -26,7 +26,7 @@ export function assembly(shape: Shape, id = 'liquid'): string {
   return `<div class="assembly" data-shape="${shape}" data-level="unknown" id="${id}" aria-hidden="true"><canvas></canvas></div>`
 }
 
-const rest: Record<Shape,Pose> = {card:{yaw:.56,pitch:.4}, chip:{yaw:.5,pitch:.42}, dimm:{yaw:.5,pitch:.4}}
+export const rest: Record<Shape,Pose> = {card:{yaw:.56,pitch:.4}, chip:{yaw:.5,pitch:.42}, dimm:{yaw:.5,pitch:.4}}
 
 /** A part filled to the measured level. The height is memory in use, bubbles are
  *  GPU use, glowing slots are heat and the fans follow the fan reading. Nothing
@@ -130,11 +130,12 @@ export class Meter {
     const fraction = ratio(used, total)
     this.heat = warmth(sensor)
     this.work = sensor?.utilization == null ? 0 : clamp((sensor.utilization-10)/90)
-    if (this.motion.matches) this.glow = this.heat
+    // Heat eases between live readings. A seek or a lost sensor has nothing to ease from.
+    if (this.motion.matches || this.paused || sensor?.temperature == null) this.glow = this.heat
     this.fan = sensor?.fan == null || this.element.dataset.shape !== 'card' ? 0 : clamp(sensor.fan/100)
     this.element.dataset.warm = String(this.heat > .4)
     this.element.dataset.fan = String(sensor?.fan ?? '')
-    if (this.paused || fraction === null) this.bubbles.length = 0
+    if (this.paused || fraction === null || sensor?.utilization == null) this.bubbles.length = 0
     if (fraction === null || total == null || used == null) {
       this.valid = false
       this.element.dataset.level = 'unknown'

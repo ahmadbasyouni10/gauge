@@ -74,10 +74,15 @@
 #hits em { margin-left: auto; font-style: normal; font-weight: 440; font-size: 12.5px; color: var(--muted); white-space: nowrap }
 #hits > p { padding: 16px 10px; color: var(--muted) }
 @media (max-width: 1000px) {
-  #side nav span, .brand span, .recent, .pulse { display: none }
+  #side nav span, .brand span, .recent-head span, .recent-list, .pulse { display: none }
   #side { padding-inline: 8px; overflow: auto; scrollbar-width: none }
   #side nav { margin-top: 8px }
   #side nav button { justify-content: center; padding: 0; min-height: 36px }
+  /* The list needs the room, but its history stays one press away at any zoom. */
+  .recent { flex: none; margin: 2px 0 0 }
+  .recent-head { padding: 0 }
+  .recent-head button { width: 100%; min-height: 36px }
+  .recent-head .icon { width: 18px; height: 18px }
   .brand { padding: 0; justify-content: center }
   [data-platform="macos"] #side { padding-top: 28px }
   [data-platform="macos"] .brand { display: none }

@@ -82,7 +82,7 @@ export function rank(rows: Row[], metric: Metric, needs: (row: Row) => Memory | 
         // Time only separates setups that solved something.
         return c && [c.reliable/c.tasks,c.solved/c.attempts,c.solved ? -c.medianMs : 0]
       }
-      case 'answers': return row.answers?.level === level ? [row.answers!.passed] : undefined
+      case 'answers': return row.answers && row.answers.level === level ? [row.answers.passed] : undefined
       case 'speed': return row.speed?.run.method === own ? [Math.round(10*row.speed.writing.median)] : undefined
       case 'memory': {
         const m = needs(row)
@@ -245,7 +245,7 @@ function repairs(rows: Row[]) {
   return `<div class="panel-head"><h2>Code repairs, try by try</h2><p>Hidden tests passed. A green cell is a finished repair.</p>
       <button class="link" data-action="coding">Open Coding ${icon('next')}</button></div>
     <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${tasks.map(t =>
-      `<th scope="col" colspan="${rounds}" data-tip="${esc(t.title)}">${esc(t.kind)}</th>`).join('')}<th scope="col">Solved</th></tr></thead>
+      `<th scope="col" colspan="${rounds}" data-tip="${esc(t.title)}"><span>${esc(t.kind)}</span></th>`).join('')}<th scope="col">Solved</th></tr></thead>
     <tbody>${all.map(({row,c}) => `<tr data-file="${esc(row.identity)}"><th scope="row"><span class="who">${logo(row.title,'s')}<b>${esc(row.title)}</b><small>${esc(row.quant)}</small>${logo(c.client.title,'s')}<small>${esc(c.client.title)}</small></span></th>
       ${tasks.map((t,i) => Array.from({length:rounds},(_,n) => {
         const o = c.outcomes.find(o => o.taskId === t.id && o.round === n+1)
@@ -265,8 +265,8 @@ function questions(rows: Row[]) {
   const total = Math.max(...all.map(r => r.answers!.expected))
   const later = asked.length-all.length
   return `<div class="panel-head"><h2>Which answers were right</h2><p>${tests[level].title} chat test${later ? `. ${plural(later,'setup')} took a shorter one` : ''}</p></div>
-    <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${names.map(n => `<th scope="col">${esc(n)}</th>`).join('')}${
-      total > names.length ? '<th scope="col" data-tip="No setup got this far. The test ends at the third miss.">Later</th>' : ''}</tr></thead>
+    <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${names.map(n => `<th scope="col"><span>${esc(n)}</span></th>`).join('')}${
+      total > names.length ? '<th scope="col" data-tip="No setup got this far. The test ends at the third miss."><span>Later</span></th>' : ''}</tr></thead>
     <tbody>${all.map(r => `<tr data-file="${esc(r.identity)}"><th scope="row"><span class="who">${logo(r.title,'s')}<b>${esc(r.title)}</b><small>${esc(r.quant)}</small></span></th>${
       [...names,...(total > names.length ? [''] : [])].map((name,i) => {
         const c = r.answers!.checks.find(c => c.name === name)

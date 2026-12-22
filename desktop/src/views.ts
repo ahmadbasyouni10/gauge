@@ -2,6 +2,7 @@ import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
 import { allowance, blocked, device, esc, fileSize, findGpu, graphicsBlocked, number, rate, reason, shortfall, size, testDevice, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
+import { steps } from './steps.js'
 import { logo } from './logos.js'
 import { liveView } from './live.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
@@ -377,8 +378,9 @@ export function jobStep(h: Home, job: Status, kind: Job) {
 export function working(h: Home, job: Status, kind: Job): string {
   const label = kind === 'xray' ? 'Untimed X-ray' : kind === 'test' ? testName(h.choices.level) : 'Chat'
   const {title,detail,cancellable} = jobStep(h,job,kind)
-  return `<section class="focus working"><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p>
-    <h1 id="job-stage" class="stage">${title}</h1>
+  return `<section class="focus working"><div class="working-head">${logo(h.setup.model.title,'l')}<div><p class="kicker">${esc(h.setup.model.title)} · ${esc(h.setup.model.quant)} · ${label}</p>
+    <h1 id="job-stage" class="stage">${title}</h1></div></div>
+    ${kind === 'test' ? steps(job.stage,!!(h.setup.modelBytes || h.setup.runtimeBytes)) : ''}
     <progress aria-labelledby="job-stage" aria-describedby="job-detail" max="1" ${job.fraction == null ? '' : `value="${job.fraction}"`}></progress>
     <p id="job-detail" class="reason">${detail}</p>
     ${cancellable ? '<button class="secondary" data-action="cancel">Cancel</button>' : ''}
@@ -525,7 +527,7 @@ export function chat(h: Home) {
     tools: 'The test checked requests to use a tool. This chat can only return text. No tools are connected.',
   })[level]
   return `<section class="chat">
-    <div class="chat-bar"><div><h1>${title}</h1><p id="chat-retention">Local chat · ${esc(h.setup.model.quant)} · Stop clears messages and drafts. They also clear 10 minutes after opening or the last reply, even while typing.</p></div>
+    <div class="chat-bar">${logo(h.setup.model.title,'l')}<div><h1>${title}</h1><p id="chat-retention">Local chat · ${esc(h.setup.model.quant)} · Stop clears messages and drafts. They also clear 10 minutes after opening or the last reply, even while typing.</p></div>
     <button class="secondary" data-action="cancel" aria-describedby="chat-retention">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">${hint}</p></div>
     <p class="chat-status note" role="status" id="chat-status" hidden></p>

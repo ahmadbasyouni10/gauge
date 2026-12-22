@@ -279,7 +279,8 @@ export class Inspector {
         if (!this.range?.matches(':focus-visible')) return
         const {top} = this.range.getBoundingClientRect()
         const {bottom} = host.querySelector('.ends')!.getBoundingClientRect()
-        if (top<4 || bottom>innerHeight) this.range.scrollIntoView({block:'nearest'})
+        const bar = document.querySelector('#bar')!.getBoundingClientRect()
+        if (top<bar.bottom+4 || bottom>innerHeight) this.range.scrollIntoView({block:'nearest'})
       }
       window.addEventListener('resize',revealSplit,options)
       this.range?.addEventListener('keydown', event => {

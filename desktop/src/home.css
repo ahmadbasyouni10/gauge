@@ -22,7 +22,8 @@ main[data-settled] .home > * { animation: none }
 .watch { border-left: 1px solid var(--line) }
 .watch strong { color: var(--ink) }
 .watch > div:first-child strong { font-size: 22px; letter-spacing: -.035em }
-.watch canvas { flex: 1; width: 100%; min-height: 104px; margin-top: 4px }
+/* A canvas left to its own height keeps the shape of its last drawing after a resize. */
+.watch canvas { flex: 1 1 104px; width: 100%; height: 104px; margin-top: 4px }
 .trio { display: grid; grid-template-columns: repeat(3,auto); justify-content: space-between; gap: 8px; margin: 12px 0 0 }
 .trio > div { display: grid; padding: 0; border: 0; gap: 0; justify-content: start }
 .trio dt { font-size: 12px }
@@ -51,12 +52,15 @@ main[data-settled] .home > * { animation: none }
 .load-cue { position: absolute }
 @media (max-width: 1180px) {
   .instrument { grid-template-columns: 1.25fr 1fr }
-  .watch { grid-column: 1 / -1; border: 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 0 24px }
-  .watch > div:first-child { grid-column: 1 / -1 }
-  .watch canvas { min-height: 88px }
+  /* Stacked, the readings and the decision still share an 820 px window. */
+  .home { padding-block: 12px }
+  .specs { gap: 12px; padding-block: 14px }
+  .watch { grid-column: 1 / -1; padding-block: 12px; border: 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 0 24px }
+  .watch .stamp { grid-area: 1 / 2; align-self: center }
+  .watch canvas { height: 68px }
   .trio { grid-template-columns: 1fr; align-content: center; margin: 0 }
   .trio > div { display: flex; justify-content: space-between; gap: 16px }
-  .stage-3d { min-height: 252px }
+  .stage-3d { min-height: 220px }
 }
 @media (max-width: 800px) {
   /* The decision comes first when the two can't share the window. */
@@ -69,6 +73,7 @@ main[data-settled] .home > * { animation: none }
   .instrument, .instrument[data-bare="true"] { grid-template-columns: 1fr }
   .stage-3d { min-height: 210px; border: 0; border-bottom: 1px solid var(--line) }
   .watch { grid-template-columns: 1fr; gap: 8px }
+  .watch .stamp { grid-area: auto }
   .trio { grid-template-columns: repeat(3,auto) }
   .trio > div { display: grid; gap: 0 }
   .offer, .settings { padding: 16px }

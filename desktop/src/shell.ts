@@ -16,7 +16,7 @@ const titles: Record<string,[place: Place | '', title: string]> = {
   test:['home','Testing'], result:['home','Test result'], chat:['home','Chat'], ended:['home','Chat'], unknown:['home','Reconnecting'], message:['home','Home'],
 }
 
-export interface Frame { view: string, light: boolean, busy: boolean, coding: boolean, home?: Home }
+export interface Frame { view: string, light: boolean, busy: boolean, explore: boolean, coding: boolean, home?: Home }
 
 /** The newest test of each file. */
 function recent(runs: Run[]) {
@@ -43,7 +43,7 @@ export class Shell {
     el.innerHTML = `<div id="side">
         <div class="brand" data-tauri-drag-region>${icon('gauge')}<span data-tauri-drag-region>Gauge</span></div>
         <nav aria-label="Pages">${places.map(([action,label,mark]) =>
-          `<button data-action="${action}" data-place="${action}" data-tip-narrow="${label}">${icon(mark)}<span>${label}</span></button>`).join('')}</nav>
+          `<button data-action="${action}" data-place="${action}" data-tip-narrow="${label}" aria-label="${label}">${icon(mark)}<span>${label}</span></button>`).join('')}</nav>
         <div class="recent">
           <div class="recent-head"><span>Recent tests</span><button data-action="history" aria-label="Test history" data-tip="All saved tests">${icon('clock')}</button></div>
           <div class="recent-list"></div>
@@ -68,7 +68,7 @@ export class Shell {
     scrollThumb(el.querySelector<HTMLElement>('#thumb')!)
   }
 
-  update({view,light,busy,coding,home}: Frame) {
+  update({view,light,busy,explore,coding,home}: Frame) {
     const [place,title] = titles[view] ?? ['','Gauge']
     this.el.dataset.busy = String(busy)
     this.el.querySelector('.page-title')!.textContent = title
@@ -77,7 +77,7 @@ export class Shell {
       const own = button.dataset.place!
       if (own === place) button.setAttribute('aria-current','page')
       else button.removeAttribute('aria-current')
-      button.disabled = busy
+      button.disabled = own === 'explore' ? !explore : busy
       if (own === 'coding') button.hidden = !coding
     }
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-action="history"],.find,.pulse')) button.disabled = busy

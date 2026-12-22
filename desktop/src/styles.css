@@ -215,6 +215,9 @@ main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 .app-pair small { display: block; margin-top: 4px }
 .app-status:empty { display: none }
 .app-status + .app-space { margin-top: 16px; scroll-margin-block: 16px; justify-content: space-between }
+.record-head { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 14px; align-items: center; margin-block: 14px 16px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--medium); color: var(--soft) }
+.record-head strong { font-size: 24px; line-height: 1.1; letter-spacing: -.035em; color: var(--ink) }
+.sheet-body .record-head p { margin: 2px 0 0 }
 .record-actions.timing { margin-top: 24px }
 .app-pair th:first-child { width: 32% }
 .app-pair thead th { vertical-align: top }
@@ -233,7 +236,13 @@ main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 .focus { margin: 0 auto; max-width: 640px; padding-block: clamp(40px, 16vh, 160px) 48px }
 .focus .reason { max-width: 58ch; margin-bottom: 20px; overflow-wrap: anywhere }
 .focus .actions { margin-top: 24px }
-.working .kicker { overflow-wrap: anywhere }
+.working { animation: rise 280ms var(--ease) }
+.working-head { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 14px; align-items: center }
+.working .kicker { overflow-wrap: anywhere; margin: 0 }
+.steps { display: flex; gap: 6px; margin: 20px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted) }
+.steps li { flex: 1; min-width: 0; padding-top: 8px; border-top: 3px solid var(--raised); transition: border-color 200ms var(--ease), color 200ms var(--ease) }
+.steps [data-state="done"] { border-color: var(--fill); color: var(--soft) }
+.steps [data-state="now"] { border-color: var(--accent); color: var(--ink); font-weight: 600 }
 .working .reason { min-height: 1lh }
 @media (max-height: 480px) {
   .working { padding-block: 32px 8px }
@@ -286,9 +295,10 @@ summary { padding-block: 6px }
 #copy-guidance .folder-status:not(:empty) + .note { visibility: hidden }
 #copy-guidance .folder-status { scroll-margin-bottom: 64px }
 #copy-guidance + .actions { margin-top: 16px }
-.history button { display: grid; grid-template-columns: minmax(0,1fr) auto 20px; width: 100%; row-gap: 0; align-items: center; text-align: left; border-radius: 0; overflow-wrap: anywhere }
-.history button > small { grid-column: 1/3 }
-.history .icon { grid-column: 3; grid-row: 1/3 }
+.history button { display: grid; grid-template-columns: 22px minmax(0,1fr) auto 20px; column-gap: 12px; width: 100%; row-gap: 0; align-items: center; text-align: left; border-radius: 0; overflow-wrap: anywhere }
+.history .logo { grid-row: 1/3 }
+.history button > small { grid-column: 2/4 }
+.history .icon { grid-column: 4; grid-row: 1/3 }
 .history button:hover { color: var(--accent) }
 .history small { display: block; color: var(--muted); font-size: 12px; font-weight: 440 }
 .history strong { margin-left: auto; text-align: right; flex-shrink: 0 }
@@ -298,7 +308,8 @@ summary { padding-block: 6px }
 .chat { height: calc(100dvh - var(--bar)); max-width: 760px; margin: auto; display: flex; flex-direction: column; gap: 24px; padding-top: 24px }
 /* Let short windows scroll past the draft far enough to see its focus ring. */
 .chat::after { content: ""; flex: none; height: 24px; margin-top: -24px }
-.chat-bar { justify-content: space-between; gap: 8px; flex-wrap: wrap }
+.chat-bar { justify-content: space-between; gap: 8px 14px; flex-wrap: wrap }
+.chat-bar > div { flex: 1 1 260px }
 .chat-bar h1 { font-size: 18px; letter-spacing: -.025em }
 .chat-bar p { font-size: 13px; margin-top: 4px }
 #messages { overflow: auto; flex: 1 1 auto; min-height: 96px }
@@ -324,7 +335,7 @@ summary { padding-block: 6px }
 #compose { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; border-radius: var(--large); background: var(--surface); border: 1px solid var(--line); padding: 12px; scroll-margin-block: 8px }
 #compose .note { flex-basis: 100% }
 #draft-warning { color: var(--fault) }
-#compose:has(textarea:focus):not(:has([data-action="chat"])) { outline: 2px solid var(--accent); outline-offset: 2px }
+#compose:has(textarea:focus):not(:has([data-action="chat"])) { outline: 2px solid var(--accent); outline-offset: -1px }
 #compose:not(:has([data-action="chat"])) textarea:focus-visible { outline: none }
 #messages pre, #messages code { font: var(--mono); font-size: 14px; background: var(--frame) }
 #messages pre { border-radius: var(--small); padding: 12px; overflow: auto; white-space: pre-wrap }

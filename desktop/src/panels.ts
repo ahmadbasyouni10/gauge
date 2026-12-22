@@ -1,4 +1,5 @@
-import { checkList, grades, totals } from './results.js'
+import { answerCells, checkList, grades, totals } from './results.js'
+import { logo } from './logos.js'
 import { changes, chatLevels, estimate, importedSettings, isChat, memoryObservation, sampleWarning, tests } from './prediction.js'
 import { icon } from './icons.js'
 import { allowance, blocked, device, duration, esc, expertRequest, fileSize, graphicsDetail, number, placementNote, rate, size, testDevice, time, writing } from './format.js'
@@ -125,6 +126,11 @@ export function importedTest(r: Run, source = '') {
     <p>This test didn’t check answers.</p>`
 }
 
+function headline(r: Run) {
+  return `<div class="record-head">${logo(r.title,'l')}
+    <div><strong>${rate(r.decode)}</strong> tokens/s<p>${r.verdict ? grades[r.verdict.grade]+' · '+totals(r) : 'Speed only'}</p></div>${answerCells(r)}</div>`
+}
+
 export function record(r: Run, comparison?: Home, canReview = false, onHome = false) {
   const compare = comparison?.setup.runtimeId ? changes(comparison.setup, r, comparison.machine) : []
   const observed = memoryObservation(r)
@@ -136,7 +142,8 @@ export function record(r: Run, comparison?: Home, canReview = false, onHome = fa
       <button class="back link" data-action="history" data-id="${esc(r.id)}">${icon('back')}All tests</button>
       ${r.hasTrace ? `<button class="link" data-action="replay" data-id="${esc(r.id)}">${icon('play')}Replay test</button>` : ''}
     </div>
-    ${canReview ? `<button class="link" data-action="review" data-id="${esc(r.id)}">${current ? 'Recheck fit on Home' : 'Choose this file on Home'} ${icon('next')}</button>
+    ${headline(r)}
+    ${canReview ? `<button class="secondary" data-action="review" data-id="${esc(r.id)}">${current ? 'Recheck fit on Home' : 'Choose this file on Home'} ${icon('next')}</button>
       ${current ? '' : '<p>Gauge will check the fit and download size again before you decide.</p>'}` : ''}
     ${imported ? importedTest(r,source) : `<p>Measured <time>${time(r.at)}</time>${source ? (r.backend === 'cpu' ? '<br>' : ' · ')+esc(source) : ''}</p>
     <h3>${r.checkLevel ? tests[r.checkLevel].title+' answer checks' : 'Correctness'}</h3>

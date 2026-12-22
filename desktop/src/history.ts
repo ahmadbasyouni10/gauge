@@ -2,6 +2,7 @@ import { api } from './bridge.js'
 import { esc, number, rate, testDevice } from './format.js'
 import { testTimes } from './local-identities.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
 import { sheet } from './panels.js'
 import { importedSpeed } from './explore-data.js'
 import { testTitle } from './prediction.js'
@@ -19,7 +20,7 @@ function scope(r: Run) {
 function row(r: Run, stamp: string) {
   const hardware = testDevice(r)
   return `<button data-action="record" data-id="${esc(r.id)}">
-    <span><b>${esc(r.title)}</b><small>${esc(r.quant)} · ${scope(r)}</small></span>
+    ${logo(r.title)}<span><b>${esc(r.title)}</b><small>${esc(r.quant)} · ${scope(r)}</small></span>
     <strong>${rate(r.decode)}<small>tokens/s</small></strong>${icon('next')}
     <small><time>${esc(stamp)}</time>${hardware ? ' · ' + esc(hardware) : ''}</small></button>`
 }

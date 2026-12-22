@@ -2,7 +2,8 @@
 .test-cost.retest { margin-top: 16px }
 .test-cost.retest .link { margin-block: 0 }
 .test .engine-cost { margin-bottom: 8px; text-wrap: pretty }
-.load-note { order: 1; margin-top: 8px; max-width: 52ch }
+/* Whole pixels, so a scroll can make up for its height exactly. */
+.load-note { order: 1; margin-top: 8px; max-width: 52ch; line-height: 20px }
 .load-note[data-side=above] { order: 0; margin-top: 12px }
 .load-note[data-side=above] + .test { margin-top: 16px; position: relative }
 .load-cue { display: none }
@@ -13,11 +14,11 @@
 .load-note.clipped[data-side=above] + .test .load-cue:not(.clipped) { visibility: visible }
 /* Both ends can be clipped at once. Keep the button's exact hit area. */
 .load-note.clipped:not([hidden]) + .test:has(.load-cue.clipped) .primary {
-  position: relative; padding-block: 4px 20px;
+  position: relative; align-items: start; padding-block: 1px 13px;
 }
 .load-note.clipped:not([hidden]) + .test:has(.load-cue.clipped) .primary::before {
-  content: attr(data-load) / ""; position: absolute; bottom: 4px; pointer-events: none;
-  font-size: 12px; font-weight: 440;
+  content: attr(data-load) / ""; position: absolute; bottom: 1px; pointer-events: none;
+  font-size: 11px; line-height: 13px; font-weight: 440;
 }
 .missed-record { margin-top: 8px; text-align: left; overflow-wrap: anywhere }
 .support .missed-record { width: 100%; justify-content: space-between }
@@ -39,32 +40,47 @@
 .depth span:last-of-type { grid-column: 1/-1 }
 .depth .icon { width: 16px; height: 16px }
 
-.result { padding: 32px 0 64px }
-.result-body {
-  display: grid; grid-template-columns: minmax(0,.93fr) minmax(0,1.07fr);
-  gap: var(--gap); padding-block: clamp(48px, 12vh, 128px) 32px; align-items: start;
-}
-.result .reason { max-width: 36ch }
-.result .note { margin-top: 16px }
+.result { padding: 14px 0 40px; animation: rise 280ms var(--ease) }
+.result-body { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.result .panel { padding: 20px }
+.verdict { display: flex; flex-direction: column; align-items: flex-start }
+.verdict-head { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 14px; width: 100% }
+.verdict-head .kicker { margin: 0 }
+.answer-cells { display: flex; gap: 4px }
+.answer-cells i { width: 16px; height: 16px; border-radius: 5px; background: var(--raised) }
+.answer-cells [data-on] { background: var(--good) }
+.result .reason { max-width: 52ch; margin-top: 16px }
+.result .note { margin-top: 8px; font-size: 13px }
 .test-times { display: grid; grid-template-columns: auto 1fr; gap: 0 16px }
-.result .actions { margin-top: 32px }
-.pace {
-  display: flex; flex-wrap: wrap; gap: 16px 48px;
-  padding: 0 0 20px; border-bottom: 1px solid var(--line);
-}
-.pace span, .checks-label span { color: var(--soft); font-size: 14px }
-.pace strong { display: block; font-size: 26px; letter-spacing: -.04em; margin-top: 4px }
+.result .actions { margin-top: auto; padding-top: 20px }
+.pace { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: end; gap: 8px 32px }
+.pace > :last-child { flex: 1 }
+.pace span, .checks-label span { color: var(--soft); font-size: 13px }
+.pace strong { display: block; font-size: 18px; letter-spacing: -.02em; line-height: 1.2 }
+.pace > :last-child strong { font-size: 34px; letter-spacing: -.045em }
+.strip { margin-top: 18px }
+.strip p { font-size: 13px; color: var(--soft); max-width: none }
+.strip-line { position: relative; height: 36px; margin-top: 10px; border-bottom: 1px solid var(--edge) }
+.strip-line > * { position: absolute; bottom: 0; transform: translateX(-50%) }
+.strip-line i { width: 9px; height: 16px }
+.strip-line i::before { content: ""; position: absolute; inset: 0 3px; border-radius: 2px 2px 0 0; background: var(--muted); transition: background 150ms var(--ease) }
+.strip-line i:hover::before { background: var(--ink) }
+.strip-line b { width: 4px; height: 32px; border-radius: 2px 2px 0 0; background: var(--fill); transform-origin: bottom; animation: grow 420ms 160ms var(--ease) backwards }
+.strip-need { width: 9px; height: 36px }
+.strip-need::before { content: ""; position: absolute; inset: 0 4px; border-left: 1px dashed var(--good) }
+@keyframes grow { from { transform: translateX(-50%) scaleY(0) } }
+.strip-scale { position: relative; height: 18px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums }
+.strip-scale span { position: absolute; top: 4px; transform: translateX(-50%) }
+.reading .app-space { margin: 14px 0 -6px; display: flex; flex-wrap: wrap; gap: 0 20px }
 .result .link .icon { width: 16px }
-.checks-label {
-  margin-top: 40px; display: flex; gap: 16px; align-items: baseline; justify-content: space-between;
-}
-.checks-label h2 { font-size: 16px }
-.checks { margin-top: 12px }
+.answers { grid-column: 1 / -1 }
+.checks-label { display: flex; gap: 16px; align-items: baseline; justify-content: space-between }
+.checks-label h2 { font-size: 15px }
+.checks { margin-top: 8px }
 .checks details { margin: 0; border-top: 1px solid var(--line) }
-.checks details:last-child { border-bottom: 1px solid var(--line) }
 .checks summary {
   display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px;
-  color: var(--ink); text-align: left; padding-block: 12px; min-height: 52px;
+  color: var(--ink); text-align: left; padding-block: 8px; min-height: 44px;
 }
 .checks summary::-webkit-details-marker { display: none }
 .checks b, .checks summary > .icon { color: var(--soft); font-weight: 440 }
@@ -72,19 +88,19 @@
 .checks .icon { width: 16px; height: 16px }
 .checks summary:hover > .icon { color: var(--accent) }
 .checks .missed b { color: var(--fault) }
+.checks details:not(.missed) b .icon { color: var(--good) }
 .checks details[open] summary > .icon { transform: rotate(180deg) }
-.checks details p { margin: 0; padding-bottom: 16px; font-size: 14px }
-@media (max-width: 1050px) {
-  .pace { column-gap: 24px }
-}
+.checks details p { margin: 0; padding-bottom: 12px; font-size: 13px; max-width: 76ch }
 @media (max-width: 800px) {
-  .result { max-width: 560px; padding-top: 16px; margin: auto }
-  .result-body { grid-template-columns: minmax(0,1fr); padding: 32px 0 0; gap: 48px }
-  .checks-label { margin-top: 24px }
+  .result-body { grid-template-columns: minmax(0,1fr) }
+  .result .panel { padding: 16px }
 }
 @media (max-width: 480px) {
   .depth { grid-template-columns: minmax(0,1fr) auto; gap: 4px }
   .depth span { grid-column: 1/-1 }
   .depth span:last-of-type { margin-top: 4px }
-  .pace strong { font-size: 20px }
+  .pace { flex-wrap: wrap }
+  .pace > :last-child strong { font-size: 26px }
+  .verdict-head { grid-template-columns: auto minmax(0,1fr) }
+  .answer-cells { grid-column: 1 / -1 }
 }

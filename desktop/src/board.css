@@ -18,7 +18,7 @@
 .pick-note { grid-column: 1 / -1; font-size: 13px; color: var(--soft) }
 
 .board-grid { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 12px; align-items: stretch }
-.board-grid:has(#answers) { grid-template-columns: minmax(0,1.6fr) minmax(0,1fr) }
+@media (min-width: 1101px) { .board-grid:has(#answers) { grid-template-columns: minmax(0,1.6fr) minmax(0,1fr) } }
 .board-grid:has(> :only-child) { grid-template-columns: 1fr }
 #map { display: flex; flex-direction: column }
 .plane { position: relative; flex: 1; min-height: 380px; margin: 8px 14px 10px }
@@ -180,7 +180,7 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
 .now .live { padding: 10px 16px 14px }
 .working .live { margin-top: 24px; padding: 16px; border: 1px solid var(--line); border-radius: var(--large); background: var(--surface) }
 
-@media (max-width: 1100px) { .board .board-grid { grid-template-columns: minmax(0,1fr) } .plane { min-height: 340px } }
+@media (max-width: 1100px) { .board-grid { grid-template-columns: minmax(0,1fr) } .plane { min-height: 340px } }
 @media (max-width: 700px) {
   #picks { grid-template-columns: 1fr; gap: 8px }
   .choice { grid-template-columns: 40px minmax(0,1fr) auto; padding: 12px 14px }
@@ -189,7 +189,13 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
   .choice .pick-label { margin-bottom: 4px }
   .choice .pick-note { margin-top: 6px }
   .matrix :is(th,td):first-child { width: 38% }
-  .who > small + .logo + small, .who > small { display: none }
+  /* Two formats of one model still need telling apart. The tool keeps its logo. */
+  .who > small + .logo + small { display: none }
+  .who { gap: 5px }
+  .who > .logo + b + small { font-size: 11px }
+  /* Upright words break in the middle here. Turned ones stay whole. */
+  .matrix thead span:not(.sr) { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; line-height: 1.2 }
+  .against { display: none }
   .duel { grid-template-columns: 1fr 1fr; gap: 4px 12px; padding-block: 8px }
   .duel h3 { grid-column: 1 / -1; text-align: left }
   .duel h3 small { display: inline; margin-left: 6px }
@@ -206,7 +212,9 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
   .rank-row { grid-template-columns: 14px 22px minmax(0,1fr) 92px; padding-inline: 4px }
   .rank-row .rank-track { display: none }
   #repairs .matrix { width: calc(100% - 16px); margin-inline: 8px }
-  .matrix th { font-size: 11px; hyphens: auto }
+  .who { flex-wrap: wrap; row-gap: 0 }
+  .who > .logo + b + small { order: 1; flex: 1 0 100%; padding-left: 23px }
+  .who b { max-width: calc(100% - 50px) }
   #repairs .matrix th:last-child, #repairs .matrix .sum { display: none }
   .waiting-list li { grid-template-columns: 22px minmax(0,1fr) auto; padding-block: 6px }
   .waiting-list .need { grid-area: 2 / 2 }
@@ -222,4 +230,27 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
   .ticks i, .cursor { background: CanvasText; forced-color-adjust: none }
 }
 :is(.who, .setup, .waiting-list) b { text-wrap: nowrap }
+.who { min-width: 0; overflow: hidden }
+.who b { min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .waiting-list li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* 200% zoom in the smallest window leaves about 190 px. */
+@media (max-width: 360px) {
+  .board .panel-head { flex-wrap: wrap }
+  .waiting-list li { grid-template-columns: 22px minmax(0,1fr) }
+  .waiting-list .need { grid-area: auto / 2 }
+  .waiting-list button { grid-area: auto / 2; justify-self: start }
+  .choice { grid-template-columns: 32px minmax(0,1fr) }
+  .choice .pick-value { grid-area: auto / 2; text-align: left }
+  .rank-row { grid-template-columns: 14px 22px minmax(0,1fr) }
+  .rank-row .value { grid-column: 3; text-align: left }
+  .duel { grid-template-columns: minmax(0,1fr) }
+  .lane, .lane[data-side="b"] { grid-row: auto; grid-column: 1 }
+  .tokens { grid-template-columns: repeat(16,1fr) }
+  :is(#repairs,#answers) { overflow-x: auto }
+  .board .matrix { width: 300px }
+  .legend { white-space: normal; display: block }
+  .board .segments { flex-wrap: wrap }
+  .board .bars { grid-template-columns: minmax(0,1fr) }
+  .gauge-bar { flex-wrap: wrap; min-width: 0 }
+  .board :is(.who,.setup) { white-space: normal; overflow-wrap: anywhere }
+}
