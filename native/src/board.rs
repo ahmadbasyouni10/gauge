@@ -3,9 +3,9 @@
 //! device or folds speed and answers into a single score.
 use crate::{
     checks::Level,
-    coding::Client,
+    coding::{Client, Outcome, Task},
     coding_advice,
-    history::{History, Run},
+    history::{Check, History, Run},
     verdict::{self, Grade},
 };
 use anyhow::{Result, ensure};
@@ -72,6 +72,7 @@ pub struct Answers {
     pub grade: Grade,
     pub passed: u32,
     pub expected: u32,
+    pub checks: Vec<Check>,
 }
 
 #[derive(Debug, Serialize)]
@@ -86,6 +87,8 @@ pub struct Coding {
     pub reliable: u32,
     pub tasks: usize,
     pub median_ms: f64,
+    pub repairs: Vec<Task>,
+    pub outcomes: Vec<Outcome>,
 }
 
 fn spread(values: impl Iterator<Item = f64>) -> Option<Spread> {
@@ -196,6 +199,7 @@ fn answers(runs: &[&Run]) -> Option<Answers> {
         grade: verdict.grade,
         passed: verdict.passed,
         expected: verdict.expected,
+        checks: run.checks.clone(),
     })
 }
 
@@ -282,6 +286,8 @@ pub fn read(root: &Path, machine: &Machine) -> Result<Board> {
                     reliable: pair.reliable,
                     tasks: report.study.tasks.len(),
                     median_ms: pair.median_ms,
+                    repairs: report.study.tasks.clone(),
+                    outcomes: pair.outcomes.clone(),
                 });
             }
         }
