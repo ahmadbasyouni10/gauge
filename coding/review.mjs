@@ -57,7 +57,7 @@ async function replay(file, id, execute) {
   assert.deepEqual(['-ngl', String(model.gpuLayers), ...flags], sample.arguments)
   assert.deepEqual(model.cpuExperts ? ['--n-cpu-moe', String(model.cpuExperts)] : [], original.extra)
   const meta = {
-    hardware: settings.hardware,
+    hardware: settings.hardware ?? 'Local device',
     environment: process.platform === 'win32' ? 'Windows + WSL2' : 'Linux',
     engine: 'llama.cpp',
     arguments: flags,
