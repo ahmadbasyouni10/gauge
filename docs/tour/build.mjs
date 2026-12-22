@@ -31,8 +31,8 @@ function cut([path,from,to,offset = 0]) {
   return {path, first:start+1, last:start+length, code:code.map(line => line.slice(indent)).join('\n')}
 }
 
-const keywords = new Set(`as async await break case const continue crate default do else ensure enum export false fn for from function if impl import in interface let loop match mod move mut new null pub return self Self static struct super switch throw true try type undefined use void while`.split(' '))
-const token = /(\/\/.*$|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'(?!\w)|`(?:[^`\\]|\\.)*`)|(\b\d[\d_.]*\b)|([A-Za-z_][\w]*!?)|([\s\S])/gm
+const keywords = new Set(`as async await break case const continue crate default do else ensure enum export false fn for from function if impl import in interface let loop match mod move mut null pub return self Self static struct super switch throw true try type undefined use void while`.split(' '))
+const token = /(\/\/.*$|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'(?!\w)|`(?:[^`\\]|\\.)*`)|(\b\d[\d_]*(?:\.\d+)?\b)|([A-Za-z_][\w]*!?)|([\s\S])/gm
 const colour = code => [...code.matchAll(token)].map(([all,comment,string,number,word]) =>
   comment ? `<i>${esc(comment)}</i>` : string ? `<q>${esc(string)}</q>` : number ? `<u>${esc(number)}</u>` :
   word && keywords.has(word) ? `<b>${esc(word)}</b>` : esc(all)).join('')
@@ -75,7 +75,7 @@ const page = readFileSync(new URL('page.html',import.meta.url),'utf8').replaceAl
 const font = readFileSync(new URL('../../web/inter.woff2',import.meta.url)).toString('base64')
 const parts = {
   font, pin:pin.slice(0,7), commit:`https://github.com/ahmadbasyouni10/gauge/tree/${pin}`,
-  map:`<div class="map">${box('window','Draws the screens and hears your clicks.')}${wire('start, stop','status, 4 times a second')}${box('bridge','Turns a call from the page into a checked Rust function.')}${wire('one offer','one status')}${box('engine','Checks, measures, grades and decides.')}${wire('a question','tokens','down a')}${box('server','Loads the model on your graphics card and writes the replies.')}${wire('read and write','','down b')}${box('disk','Model files by fingerprint. Results in one database.')}</div>`,
+  map:`<div class="map">${box('window','Draws the screens and hears your clicks.')}${wire('start, stop','status, 4 times a second','down')}${box('bridge','Turns a call from the page into a checked Rust function.')}${wire('one offer','one status','offer')}${box('engine','Reads the hardware, checks the files, runs the test, grades the answers and decides the verdict. One thread per test.')}${wire('a question','tokens','a')}${box('server','Loads the model on your graphics card and writes the replies.')}${wire('model files','the result','b')}${box('disk','Models by fingerprint. Every result in one database.')}</div>`,
   rail:steps.map((s,i) => `<li data-layer="${s.layer}"><a href="#${s.id}" data-to="${s.id}"><span>${i+1}</span>${s.title}</a></li>`).join(''),
   steps:steps.map(article).join('\n'), count:String(steps.length),
   words:words.map(([lang,...cells]) => `<tr><td>${lang}</td>${cells.map((c,i) => i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`).join('')}</tr>`).join('\n'),

@@ -97,6 +97,11 @@ jobs:
       - name: Check the offline guide against the source
         if: runner.os == 'Linux'
         run: node docs/guide/build.mjs --check
+      - name: Check the code tour against the commit it links to
+        if: runner.os == 'Linux'
+        run: |
+          git fetch --depth=1 origin "$(node docs/tour/build.mjs --pin)"
+          node docs/tour/build.mjs --check
       - name: Test the desktop UI
         if: runner.os == 'Linux'
         working-directory: desktop
