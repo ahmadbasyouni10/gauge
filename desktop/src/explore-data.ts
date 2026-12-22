@@ -113,6 +113,7 @@ export function memoryBudget(m: Machine, s: Setup) {
 
 export const age = (value: string, reference = Date.now()) => reference - Date.parse(value)
 export const days = 86_400_000
+export const olderIndex = (date: string) => age(date)>30*days
 const utcDay = (time: number) => Math.floor(time/days)*days
 
 // Count today as one of 90 UTC dates. A later download of the same index

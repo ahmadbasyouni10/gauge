@@ -1135,11 +1135,12 @@ dependencies = [
 
 [[package]]
 name = "gauge-desktop"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "gauge-local",
  "open",
  "png",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",
@@ -1150,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "gauge-local"
-version = "0.1.0"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "clap",

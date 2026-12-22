@@ -7,6 +7,7 @@ export const scanBudget = 450
 export const skippedForBudget = 'skipped for the ' + scanBudget + '-request limit'
 export const pageRequests = 3 // Initial HEAD and at most two same-origin redirects.
 export const vllmHost = 'docs.vllm.ai'
+const gatewayWait = 2_000
 const own = github + project + '/'
 const docs = new Set([
   'mistral.ai',
@@ -203,6 +204,13 @@ export function transport({ token, publish = false, send = fetch, pause = delay,
         throw new Problem('Rate limited (HTTP ' + status + retry + ')', status)
       }
       if (page && status >= 300 && status < 400) return response
+      // A gateway error on a page is usually momentary. It shares the scan's single timeout retry.
+      if (page && [502, 503, 504].includes(status) && !stopHost && !retriedTimeout &&
+        host !== vllmHost && budget > 0 && Date.now() + gatewayWait + requestMs < end) {
+        retriedTimeout = true
+        await pause(gatewayWait, undefined, { signal: stop })
+        return request(url, 'HEAD')
+      }
       if (!response.ok) throw new Problem(blocked ? 'Rate limited' : 'HTTP ' + status, status)
       if (page) return response
       // A slice can be valid JSON and still omit the most recent release.

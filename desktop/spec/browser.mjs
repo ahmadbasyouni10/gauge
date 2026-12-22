@@ -192,11 +192,13 @@ export async function open(browser, options = {}) {
   else if (!options.hold && !options.initialError && !options.initial) await page.locator('.decision').waitFor()
   await page.evaluate(() => document.fonts.ready)
   const action = name => page.locator(`[data-action="${name}"]`).first()
-  const capture = async name => {
+  const capture = async (name,{viewport=false}={}) => {
     if (!process.env.GAUGE_SHOTS) return
     const dir = resolve(process.env.GAUGE_SHOTS)
     await mkdir(dir, {recursive: true})
-    await screenshot(page, resolve(dir, name + '.png'))
+    const path = resolve(dir, name + '.png')
+    if (viewport) await page.screenshot({path,animations:'disabled'})
+    else await screenshot(page,path)
   }
   const close = async () => {
     await page.close()

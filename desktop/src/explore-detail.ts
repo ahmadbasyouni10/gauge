@@ -313,22 +313,22 @@ export function indexAdditions(items: (Variant|Tool)[]) {
 
 export function indexSheet(data: Index) {
   const {cache} = data
-  sheet('About this index',`<p>Gauge checks GitHub for the reviewed list of models and tools, activity counts and test reports. Your saved copy works offline.</p>
+  sheet('About this index',`<p>GitHub lists reviewed models, tools, activity and reports.</p>
+    <p id="index-disclosure">Up to <span class="file-measure">4 MiB</span>. No model download. No tests or device details sent.</p>
     <div class="actions index-actions">
-      <button data-index="update" class="primary">${icon('refresh')} Check GitHub</button>
+      <button data-index="update" class="primary" aria-describedby="index-disclosure">${icon('refresh')} Check GitHub</button>
       <button data-index="cancel" class="link" aria-label="Cancel update" hidden>Cancel</button>
     </div>
     <p role="status" tabindex="-1" class="refresh-note"></p>
-    <p>Up to 4 MiB per check. No model download. Gauge sends no test results or machine details.</p>
     ${dailyControl('index')}
     <div data-index-additions></div>
+    <button class="link recent-listings" data-index="recent">New listings on Hugging Face ${icon('next')}</button>
     <div data-index-dates>${indexDates(data)}</div>
     <details data-index-revision ${cache.revision?'':'hidden'}><summary>Reviewed revision</summary><p class="hash">${esc(cache.revision ?? '')}</p></details>
-    <h3>Check a publisher directly</h3>
-    <p>Use Find on Hugging Face under Models or check GitHub in a tool’s details. A new release can appear there before the review.</p>
+    <p>A file or tool can appear before its review. Check GitHub releases in a tool’s details.</p>
     <h3>What counts</h3>
     <p>Each file choice counts once, even if it takes several downloads. The line under a memory estimate shows the share of free memory it would use after leaving room for other apps.</p>
-    <p>A speed test counts as measured. For you also requires evidence on the selected task. A coding study compares a separate set of settings.</p>
+    <p>A speed test or a coding comparison counts once per file, even with several tools. “For you” needs a result for the selected task.</p>
     <h3>Test coverage</h3>
     <p>Chat, structured extraction, tool requests, math and retrieval use short checks. Code repairs use a separate study with hidden tests.</p>
     <p>Planned tests include autocomplete, document Q&amp;A, summaries, translation, writing, image understanding and reading text in images.</p>`)

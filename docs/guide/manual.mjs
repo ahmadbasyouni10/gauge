@@ -185,7 +185,7 @@ export function manual(excerpt) {
             snippet: excerpt('native/src/history/page.rs', 'fn ordered(after:', 'ORDER BY recorded_at DESC, id DESC LIMIT')
           },
           {
-            text: 'Open an older test and press All tests. The app keeps one page in memory and restores its scroll position. Keyboard focus moves back to the exact row. A newly saved test appears when you reopen history.',
+            text: 'Open an older test and press All tests. The app keeps one page in memory and restores focus to your row. If an import finished while you were reading, the page remembers the update. Choose Show updated tests to load the latest records without a surprise jump.',
             snippet: excerpt('desktop/src/history.ts', 'back(id?: string)', 'scrollIntoView')
           },
           {

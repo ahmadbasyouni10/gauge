@@ -24,6 +24,23 @@ $exe = Join-Path $env:GAUGE_BIN 'gauge-desktop.exe'
 $package = & "$PSScriptRoot\package.ps1" -DesktopExe $exe -Toolchain MSVC `
     -OutputDirectory $env:GAUGE_DIST -CacheDirectory $cache -FetchTools -RequireInstalledWebView2:$thin
 
+# Reuse the compiler archive just verified by package.ps1. The test is
+# built in a private directory and cannot enter the distribution.
+$probe = [guid]::NewGuid().ToString('N')
+$dir = Join-Path $env:RUNNER_TEMP "gauge-registration-$probe"
+$key = "HKCU:\Software\Gauge-Registration-Test-$probe"
+if (Test-Path -LiteralPath $key) { throw 'Expected a fresh registration fixture.' }
+New-Item -ItemType Directory -Path $dir | Out-Null
+[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $cache 'nsis-3.13.zip'), $dir)
+Copy-Item -LiteralPath "$PSScriptRoot\registration.nsh", "$PSScriptRoot\test-registration.nsi" -Destination $dir
+& "$dir\nsis-3.13\makensis.exe" /V2 /WX "/DPROBE=$probe" "$dir\test-registration.nsi"
+if ($LASTEXITCODE) { throw 'Could not compile the registration test.' }
+$interrupted = Start-Process -FilePath "$dir\test-registration.exe" -WindowStyle Hidden -Wait -PassThru
+if ($interrupted.ExitCode -ne 93 -or (Test-Path -LiteralPath $key)) {
+    throw "Interrupted Windows registration left an entry or could not stage it (exit $($interrupted.ExitCode))."
+}
+Write-Output 'Interrupted setup left no Windows registration.'
+
 if (-not $hasWebView) {
     # package.ps1 verified both the SHA-256 digest and the Microsoft signature.
     $runtime = Join-Path $cache 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'

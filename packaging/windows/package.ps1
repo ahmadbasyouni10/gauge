@@ -146,6 +146,7 @@ New-Item -Path $stage -ItemType Directory | Out-Null
 try {
     $definitions = @('/V2', '/WX', "/DVERSION=$Version")
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer.nsi') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'registration.nsh') -Destination $stage
     $gui = Join-Path $stage 'gauge-desktop.exe'
     Copy-Item -LiteralPath $DesktopExe -Destination $gui
     Assert-GaugeExecutable $gui -Gui

@@ -108,6 +108,8 @@ nav { gap: 24px }
 .decision .reason { overflow-wrap: anywhere; text-wrap: balance }
 .decision .reason span { display: block; margin-top: 12px }
 .test { margin-top: 36px }
+.review-age { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 12px; font-size: 14px; color: var(--muted) }
+.review-age button { text-align: left }
 .test p { text-wrap: balance }
 .unmeasured p { margin-top: 8px; font-size: 14px }
 .test .on-disk, .focus > .actions + .link { margin-top: 8px; text-align: left; overflow-wrap: anywhere }

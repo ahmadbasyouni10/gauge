@@ -41,7 +41,7 @@ function contents({runs, next, skipped}: HistoryPage, first: boolean) {
     ${runs.length ? `<div class="history">${runs.map((r,i)=>row(r,times[i]!.stamp)).join('')}</div>` : skipped ? '' : '<p>No earlier tests remain.</p>'}`
 }
 
-type Position = {page: HistoryPage, path: (string|null)[], top: number}
+type Position = {page: HistoryPage, path: (string|null)[], top: number, update?: string}
 
 // Only keep one page of summaries. The recommendation carries different
 // evidence, including older checks that can still determine the verdict.
@@ -64,6 +64,33 @@ export class TestHistory {
     return this.read([null],imported)
   }
 
+  // A reader can open a record and come back on either side of the reply.
+  // The update belongs to the page they left, even if it is now offscreen.
+  importing(button: HTMLButtonElement, scroll: number) {
+    const origin = this.position
+    return (feedback:string, current:boolean) => {
+      if (origin) origin.update = feedback
+      if (!current || !this.dialog.open || this.position!==origin) return
+      const reading = this.dialog.scrollTop!==scroll || this.dialog.querySelector('.sheet-body :focus:not([data-action="results"])')
+      if (this.dialog.contains(button) && (!reading || !this.dialog.querySelector('.history'))) return this.open(feedback)
+      this.showUpdate(feedback)
+      return button
+    }
+  }
+
+  private showUpdate(feedback:string) {
+    const list = this.dialog.querySelector('.history')
+    const status = this.dialog.querySelector<HTMLElement>('.folder-status')
+    if (!status || !list) return
+    const anchor = this.dialog.querySelector('.history-pages :focus') ?? list
+    const top = anchor.getBoundingClientRect().top
+    status.textContent = feedback
+    if (!this.dialog.querySelector('[data-action="history"]')) {
+      status.insertAdjacentHTML('afterend',`<button class="link" data-action="history">Show updated tests ${icon('next')}</button>`)
+    }
+    this.dialog.scrollTop += anchor.getBoundingClientRect().top - top
+  }
+
   move(direction: 'older' | 'newer') {
     const current = this.position
     if (!current) return
@@ -72,7 +99,9 @@ export class TestHistory {
   }
 
   private async read(path: (string|null)[], imported = '') {
+    const keepClose = imported && this.dialog.querySelector('[data-action="close"]:focus')
     sheet(title, `<p data-reading-history role="status">${imported ? esc(imported)+' ' : ''}Reading saved tests…</p>`)
+    if (keepClose) this.dialog.querySelector<HTMLElement>('[data-action="close"]')!.focus()
     const pending = this.dialog.querySelector('[data-reading-history]')!
     const page = await api.history(path.at(-1)!).catch(()=>null)
     if (!this.dialog.open || !pending.isConnected) return
@@ -107,6 +136,7 @@ export class TestHistory {
     const current = this.position
     if (!current || (id && !current.page.runs.some(r=>r.id===id))) return this.open()
     sheet(title, contents(current.page,current.path.length === 1))
+    if (current.update) this.showUpdate(current.update)
     this.dialog.scrollTop = current.top
     if (!id) return
     const buttons = this.dialog.querySelectorAll<HTMLButtonElement>('.history button')

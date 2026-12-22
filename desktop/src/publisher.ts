@@ -18,7 +18,7 @@ interface Page {
   local?: Promise<Publication|null>
   localError?: string
   back?: ()=>void
-  parent?: 'latest'|'review'
+  parent?: 'latest'|'review'|'index'
 }
 const reading = 'Looking for a saved copy…'
 interface Request {
@@ -67,7 +67,8 @@ export class Publisher {
       const query = queryFor(this.input,this.feed)
       if (!query) return this.note('Use a public model name up to 80 characters or publisher/repository. Clear the text to browse.')
       if (query.kind==='files') return this.files(current.data,query.repo,this.returnTo(current))
-      const next = sameList(current.query,query) ? current : {data:current.data,query}
+      const next:Page = sameList(current.query,query) ? current :
+        {data:current.data,query,back:current.back,parent:current.parent}
       if (next.updates) {
         const report = next.updates
         next.updates = undefined
@@ -101,10 +102,10 @@ export class Publisher {
     if (req) void this.cancel(req)
   }
 
-  find(data: Index, initial = '', feed:Feed='trending', refresh = false) {
+  find(data: Index, initial = '', feed:Feed='trending', refresh = false, back?:()=>void) {
     this.feed = feed
     this.input = queryFor(initial) ? initial.trim() : ''
-    const page: Page = {query:{kind:feed},data}
+    const page: Page = {query:{kind:feed},data,back,parent:back ? 'index' : undefined}
     this.open(page)
     if (initial) {
       this.dialog.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
@@ -157,7 +158,8 @@ export class Publisher {
     this.leave()
     this.page = page
     const {query} = page
-    const label = page.parent==='latest' ? 'Back to publisher files' : page.parent==='review' ? 'Back to review' : 'Back'
+    const label = page.parent==='latest' ? 'Back to publisher files' : page.parent==='review' ? 'Back to review' :
+      page.parent==='index' ? 'Back to index' : 'Back'
     const back = page.back ? `<button class="link study-back" data-publish="back">${icon('next')} ${label}</button>` : ''
     let head: string
     if (query.kind==='release' || query.kind==='files' || query.kind==='revision') {
@@ -451,10 +453,13 @@ export class Publisher {
           if (memory) {
             const target = note.textContent ? note : this.dialog.querySelector<HTMLElement>('.memory-heading')
             target?.focus()
-          } else if (note.textContent && restore && restore.getBoundingClientRect().top < edge+4) {
+          } else if (note.textContent && restore && (restore.getBoundingClientRect().top < edge+4 ||
+            restore.getBoundingClientRect().bottom > innerHeight-4)) {
             note.focus({preventScroll:true})
           } else {
-            restore?.focus()
+            // The focus scroll margin includes the cost of a new check.
+            // Reapplying it here can hide the outcome we just revealed.
+            restore?.focus({preventScroll:failed && !!note.textContent})
             if (submitted && !note.textContent) this.revealList(true)
           }
         }
@@ -494,7 +499,7 @@ export class Publisher {
       return
     }
     if (publish==='switch' && !this.input.trim()) {
-      return this.find(page.data,'',this.feed==='trending'?'recent':'trending',true)
+      return this.find(page.data,'',this.feed==='trending'?'recent':'trending',true,page.back)
     }
     if (publish==='latest' && page.query.kind==='revision' && !page.parent) {
       return this.files(page.data,page.query.repo,()=>{

@@ -18,6 +18,7 @@
 .check [data-daily] { flex-shrink: 0 }
 .sheet-body [data-preference] { font-weight: 550; color: var(--fault) }
 .actions.index-actions { flex-wrap: nowrap; gap: 16px }
+.index-actions .primary { scroll-margin-top: 96px }
 .index-actions [hidden] { display: none }
 .index-actions .link { min-width: 64px }
 .index-actions .link:enabled { color: var(--accent) }
@@ -38,17 +39,22 @@
 .catalog-search:focus-within, .catalog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .catalog-search .icon { height: 16px; width: 16px }
 .find-model { margin-left: auto }
+.recent-listings { margin-top: 8px; text-align: left }
 .catalog-body:has(.catalog-empty :is([data-index="find"],[data-index="find-terms"])) .find-model { display: none }
 .publisher-title, .publisher h3, .publisher-item { overflow-wrap: anywhere }
 .publisher-title { color: var(--ink); font-size: 16px }
 .sheet-head h2:has(.publisher-owner) { min-width: 0 }
 .sheet-head .publisher-owner { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .publisher-head .primary { margin-top: 16px }
-.publisher-actions { display: flex; align-items: center; gap: 4px 24px; flex-wrap: wrap; margin-top: 16px }
+.publisher-actions { display: flex; align-items: center; gap: 4px 24px; flex-wrap: wrap; margin-top: 8px }
 .publisher-actions [type="submit"] { margin-top: 0; min-width: min(200px,100%) }
 .publisher-actions [hidden] { display: none }
 .publisher-head .check { margin-top: 4px }
 .publisher-search .catalog-search { width: 100% }
+.publisher-search #hub-disclosure { margin-top: 8px }
+.publisher-search input { scroll-margin-bottom: 80px }
+.publisher-actions button { scroll-margin-top: 88px }
+.publisher-actions [data-publish="switch"] { scroll-margin-top: 128px }
 .publisher-status { display: flex; align-items: center; justify-content: space-between; color: var(--accent); gap: 16px }
 .publisher-status p:not(:empty) { padding-top: 12px }
 .publisher-status [hidden] { display: none }

@@ -14,7 +14,8 @@ export const enabled = (source: Source) => preference(sources[source].daily)==='
 
 export function dailyControl(source: Source) {
   const notice = notes.get(source)
-  return `<label class="check"><input type="checkbox" name="daily" data-daily="${source}" ${enabled(source)?'checked':''}>${sources[source].label}</label>
+  const cost = source==='index' ? 'index-disclosure' : 'hub-cost'
+  return `<label class="check"><input type="checkbox" name="daily" data-daily="${source}" aria-describedby="${cost}" ${enabled(source)?'checked':''}>${sources[source].label}</label>
     <p role="status" data-preference ${notice?'':'hidden'}>${esc(notice ?? '')}</p>`
 }
 

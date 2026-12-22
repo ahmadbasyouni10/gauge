@@ -2,6 +2,14 @@
 
 Gauge's own code is covered by the [project license](LICENSE). The following files carry third-party material.
 
+## Desktop and command line
+
+The desktop embeds [Inter](web/inter.woff2) by The Inter Project Authors with its [SIL Open Font License 1.1](web/Inter-LICENSE.txt). Both the desktop and the CLI use [X-ray bindings](native/xray/src/abi.rs) generated from [llama.cpp b13171](https://github.com/ggml-org/llama.cpp/tree/88405c1afe4557e6e90e078650d94d61a3a568aa) under the [ggml authors’ MIT license](native/xray/LICENSE-llama.cpp).
+
+The Debian package collects these notices and the Gauge license in `/usr/share/doc/gauge-desktop/copyright`. The Mac app keeps them in `Gauge.app/Contents/Resources`.
+
+The [Windows build script](packaging/windows/build-cpu.ps1) compiles a statically linked CPU server from the same llama.cpp revision. Packages that include this server install `llama-LICENSE.txt` and `llama-NOTICES.txt` beside the Gauge executables. Keep both files with the server when redistributing it.
+
 ## Dashboard and offline reports
 
 | File | Source | Notice |

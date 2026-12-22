@@ -543,8 +543,27 @@ function homeVisible() {
   return !sheet.open || !!sheet.querySelector('#app-check') || (home === detailOffer && !!sheet.querySelector('#setup-reason'))
 }
 
+// In a short window the sticky heading can cover the reason above the
+// focused action. Keep both in view when possible, then favor the action.
+function revealPass(button: Element) {
+  const note = sheet.querySelector('#xray-note')
+  if (!note) return
+  const top = sheet.querySelector('.sheet-head')!.getBoundingClientRect().bottom + 8
+  const bottom = sheet.getBoundingClientRect().bottom - 8
+  const above = note.getBoundingClientRect().top - top
+  const below = button.getBoundingClientRect().bottom - bottom
+  sheet.scrollTop += Math.max(below,Math.min(above,0))
+}
+
+sheet.addEventListener('focusin',event=>{
+  const el = event.target
+  if (el instanceof HTMLElement && el.matches('[aria-describedby="xray-note"]:focus-visible')) revealPass(el)
+})
+
 function withdrawPass(h: Home, message: string) {
   detailOffer = h
+  const active = sheet.querySelector('[aria-describedby="xray-note"]:focus')
+  const reading = inView(active)
   sheet.querySelector('#setup-reason')!.textContent = message
   // After the first withdrawal this note describes Check again. A game
   // can still supersede the earlier warning while that button has focus.
@@ -553,9 +572,9 @@ function withdrawPass(h: Home, message: string) {
   const button = sheet.querySelector<HTMLButtonElement>('[data-action="xray"]')
   if (button) {
     button.dataset.action = 'refresh'
-    button.setAttribute('aria-describedby','xray-note')
     button.textContent = 'Check again'
   }
+  if (reading) revealPass(active)
 }
 
 // Updating Home replaced the original dialog trigger. Keep the reading
@@ -1223,7 +1242,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   const status = sheet.querySelector<HTMLElement>('.folder-status')!
   // The scan result can add or remove lines above the file identifiers.
   const notify = (message: string) => {
-    const reader = status.parentElement?.querySelector('#setup-files:focus')
+    const reader = status.parentElement?.querySelector('#setup-files:focus, .history:focus-within')
     const top = reader?.getBoundingClientRect().top
     status.textContent = message
     if (reader && top!==undefined) sheet.scrollTop += reader.getBoundingClientRect().top - top
@@ -1238,6 +1257,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
   button.disabled = true
   status.textContent = source === 'models' ? 'Choose a folder with GGUF model files…' : 'Choose a folder with earlier Gauge results…'
   const scroll = sheet.scrollTop
+  const imported = source==='results' ? saved.importing(button,scroll) : undefined
   try {
     const response = await api.folder(source, home)
     if (!response) return notify('')
@@ -1251,6 +1271,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     }
     const feedback = reportSummary(added,duplicates,skipped)
     if (!added && !duplicates) return notify(feedback)
+    const page = imported?.(feedback,!!home && turn===epoch)
     if (!home || turn !== epoch) return
     // The import is committed. Read its page independently of the recommendation,
     // including when another import has already saved these measurements.
@@ -1258,7 +1279,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     const offer = home
     const reading = panel?.latest
     const quote = added ? api.review(choices,home).catch(()=>null) : undefined
-    const trigger = sheet.open && sheet.contains(button) ? await saved.open(feedback) : null
+    const trigger = await page
     if (!quote) return
     const updated = await quote
     if (read !== folderRead || epoch !== turn || root.hasAttribute('aria-busy')) return
@@ -1294,8 +1315,10 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
       root.removeAttribute('aria-busy')
       syncReviewActions()
       for (const el of paused) el.disabled = false
-      if (sheet.open && sheet.contains(button) && sheet.scrollTop===scroll) restorePicker(button,status)
-      else if (!sheet.open && document.activeElement===document.body) restoreOfferFocus('[data-action="setup"]','')
+      if (!sheet.open && document.activeElement===document.body) restoreOfferFocus('[data-action="setup"]','')
+    }
+    if (turn===epoch && sheet.open && sheet.contains(button) && sheet.scrollTop===scroll) {
+      restorePicker(button,status)
     }
   }
 }
@@ -1344,6 +1367,7 @@ document.addEventListener('click', async event => {
   switch (action) {
     case 'publisher':
     case 'files':
+    case 'new-listings':
     case 'explore':
     case 'harnesses': {
       const tools = action === 'harnesses'
@@ -1362,7 +1386,10 @@ document.addEventListener('click', async event => {
         Object.assign(choices,spec)
         rememberLevel(spec.level)
         void refresh(undefined,expected)
-      },()=>void openCoding(),{section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,disk:button.hasAttribute('data-on-disk')})
+      },()=>void openCoding(),{
+        section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,
+        disk:button.hasAttribute('data-on-disk'),newListings:action==='new-listings'
+      })
       break
     }
     case 'coding': {

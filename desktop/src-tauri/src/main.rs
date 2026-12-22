@@ -21,6 +21,7 @@ mod coding;
 mod display;
 mod explore;
 mod print;
+mod startup;
 
 const SMOKE_MODEL: &str = "q25-05";
 
@@ -568,6 +569,9 @@ fn main() {
     }
     let measurement = matches!(smoke, Smoke::Measure | Smoke::Display)
         .then(|| Measurement::request(smoke).unwrap_or_else(|| std::process::exit(6)));
+    #[cfg(windows)]
+    startup::check_webview(smoke);
+    let windows = startup::defer_windows(&mut context.config_mut().app.windows);
     let state = Desktop {
         profile: app_dir().map_err(|e| e.to_string()),
         model_choice: Mutex::default(),
@@ -608,6 +612,13 @@ fn main() {
             simulate
         ])
         .setup(move |app| {
+            for config in &windows {
+                if let Err(error) = tauri::WebviewWindowBuilder::from_config(app.handle(), config)
+                    .and_then(|window| window.build())
+                {
+                    startup::failed(smoke, &error);
+                }
+            }
             if smoke != Smoke::Off {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
@@ -641,7 +652,7 @@ fn main() {
             }
         })
         .run(context)
-        .expect("could not start Gauge")
+        .unwrap_or_else(|error| startup::failed(smoke, &error))
 }
 
 #[cfg(test)]

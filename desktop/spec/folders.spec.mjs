@@ -511,6 +511,130 @@ test('a cancelled folder scan restores the existing test, chat and X-ray without
   assert(!calls.some(c=>c.name==='start'))
 })
 
+test('an import with no new data leaves the keyboard on the same retry',async t=>{
+  const data = {...fixture(),history:[],reviewable:{},measured:0}
+  const {page,action,close,capture} = await open(browser,{data})
+  t.after(close)
+  await page.setViewportSize({width:320,height:370})
+  await action('history').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const status = dialog.getByRole('status')
+  const button = action('results')
+  await button.focus()
+  for (const [reply,text] of [
+    [null,''],
+    [{added:0,duplicates:0,skipped:1},'1 incomplete or unknown report.'],
+    [{added:0,duplicates:0,skipped:0},'No Gauge reports found in this folder.'],
+    [false,'The folder could not be read.']
+  ]) {
+    const gate = await holdNextReply(page,'choose_folder')
+    await page.keyboard.press('Enter')
+    await gate.wait()
+    if (reply===false) await gate.fail(text)
+    else await gate.release(reply)
+    assert(await button.evaluate(el=>document.activeElement===el && !el.disabled))
+    assert.equal(await dialog.locator('.folder-status').textContent(),text)
+    if (text) await folderInView(button,status)
+    else assert(!await status.isVisible())
+  }
+  await capture('import-retry-keyboard')
+  assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='choose_folder').length),4)
+})
+
+for (const where of ['close','record','scroll']) {
+  test(`an import cannot move a reader away from ${where} when a full page arrives`,async t=>{
+    const {page,action,close,capture} = await open(browser)
+    t.after(close)
+    await page.setViewportSize({width:640,height:360})
+    await action('history').press('Enter')
+    const dialog = page.getByRole('dialog')
+    const picker = await chooseFolder(page,action('results'),dialog.getByRole('status'))
+    const rows = dialog.locator('.history button')
+    if (where==='close') await dialog.getByRole('button',{name:'Close'}).focus()
+    if (where==='record') await rows.last().focus()
+    if (where==='scroll') await dialog.evaluate(el=>{el.scrollTop=el.scrollHeight})
+    const active = () => page.evaluate(()=>document.activeElement.dataset.id ?? document.activeElement.dataset.action)
+    const id = await active()
+    const reading = rows.last()
+    const top = (await reading.boundingBox()).y
+    await page.evaluate(()=>{
+      const [newest] = window.data.history
+      const additions = Array.from({length:40},(_,i)=>({...newest,id:'added-'+i,at:newest.at+40000-i*1000}))
+      window.data.history.unshift(...additions)
+    })
+    await picker.release({added:40,duplicates:0,skipped:0})
+    await dialog.getByRole('status').filter({hasText:'40 measurements added.'}).waitFor()
+    if (where==='close') {
+      assert.equal(await active(),'close')
+      await page.keyboard.press('Enter')
+      assert(!await dialog.isVisible())
+    } else {
+      assert(Math.abs((await reading.boundingBox()).y-top)<=1)
+      if (where==='record') {
+        assert.equal(await active(),id)
+        await capture('history-stays-on-record')
+        await page.keyboard.press('Enter')
+        assert.equal(await dialog.locator('.history').count(),0)
+        assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='choose_folder').length),1)
+      } else {
+        await dialog.getByRole('button',{name:'Show updated tests'}).press('Enter')
+        await rows.nth(39).waitFor()
+        assert.equal(await rows.first().getAttribute('data-id'),'added-0')
+      }
+    }
+    assert(!await page.evaluate(()=>window.commands.some(c=>c.name==='start')))
+  })
+}
+
+for (const where of ['Older tests','on the list','in the record','back on the list']) {
+  test(`history keeps the new result reachable when an import finishes ${where}`,async t=>{
+    const {page,action,close,capture} = await open(browser)
+    t.after(close)
+    await page.setViewportSize({width:640,height:360})
+    await page.evaluate(()=>{
+      const [run] = window.data.history
+      window.archive = Array.from({length:48},(_,i)=>({...run,id:'old-'+i,at:run.at-60000*i}))
+    })
+    await action('history').press('Enter')
+    const dialog = page.getByRole('dialog')
+    const picker = await chooseFolder(page,action('results'),dialog.getByRole('status'))
+    const row = dialog.locator('[data-id="old-20"]').first()
+    const older = action('older')
+    const back = dialog.locator('[data-action="history"][data-id]')
+    if (where==='Older tests') await older.focus()
+    else {
+      await row.focus()
+      if (where!=='on the list') await page.keyboard.press('Enter')
+      if (where==='back on the list') await back.press('Enter')
+    }
+    const top = (await (where==='Older tests'?older:where==='in the record'?back:row).boundingBox()).y
+    await page.evaluate(()=>{
+      const [run] = window.archive
+      window.archive.unshift({...run,id:'arrived',at:run.at+60000})
+    })
+    await picker.release({added:1,duplicates:0,skipped:0})
+    await page.waitForFunction(()=>window.commands.filter(c=>c.name==='home').length===2)
+    if (where==='Older tests') {
+      assert(await older.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().top>=
+        document.querySelector('.sheet-head').getBoundingClientRect().bottom+4))
+      assert.equal((await older.boundingBox()).y,top)
+      await capture('import-before-older')
+      await page.keyboard.press('Enter')
+      await action('newer').waitFor()
+      return
+    }
+    if (where==='on the list') await page.keyboard.press('Enter')
+    if (where!=='back on the list') await back.press('Enter')
+    assert(await row.evaluate(el=>el===document.activeElement))
+    const link = dialog.getByRole('button',{name:'Show updated tests'})
+    assert(await link.isVisible())
+    assert.equal(await dialog.getByRole('status').innerText(),'1 measurement added.')
+    await link.press('Enter')
+    assert.equal(await dialog.locator('.history button').first().getAttribute('data-id'),'arrived')
+    assert.equal(await page.evaluate(()=>window.commands.filter(c=>c.name==='choose_folder').length),1)
+  })
+}
+
 test('import keeps existing history visible and lists only the accepted reports', async t => {
   const data = fixture()
   const {page,action,capture,close} = await open(browser,{

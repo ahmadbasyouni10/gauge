@@ -10,8 +10,15 @@ resources="$app/Contents/Resources"
 version=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 mkdir -p "$app/Contents/MacOS" "$resources" "$stage/Gauge.iconset" "$out"
-install -m755 "$bin/gauge-desktop" "$bin/gauge" "$app/Contents/MacOS/"
-install -m644 LICENSE web/Inter-LICENSE.txt "$resources/"
+arch=$(uname -m)
+for exe in gauge-desktop gauge; do
+  install -m755 "$bin/$exe" "$app/Contents/MacOS/$exe"
+  if [[ $(lipo -archs "$app/Contents/MacOS/$exe") != "$arch" ]]; then
+    echo "$exe does not match the $arch package architecture." >&2
+    exit 1
+  fi
+done
+install -m644 LICENSE web/Inter-LICENSE.txt native/xray/LICENSE-llama.cpp "$resources/"
 for size in 16 32 128 256 512; do
   for scale in 1 2; do
     pixels=$((size * scale))
@@ -47,7 +54,7 @@ codesign --force --sign - "$app/Contents/MacOS/gauge"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 cd "$out"
-name="Gauge-$version-macos-$(uname -m).zip"
+name="Gauge-$version-macos-$arch.zip"
 ditto -c -k --keepParent "$app" "$name"
 shasum -a 256 "$name" >"$name.sha256"
 shasum -a 256 -c "$name.sha256"

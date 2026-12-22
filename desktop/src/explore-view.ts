@@ -1,12 +1,13 @@
 import { esc, fileSize, graphicsBlocked, memorySize, number, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { grades, totals } from './results.js'
+import { noPick, noRepairPassed } from './coding.js'
 import { rigView } from './rigs.js'
 import { burntPile, studyLink } from './burnt-pile.js'
 import type { Run } from './types.js'
 import { isChat, question, testName, tests, testTitle } from './prediction.js'
 import { age, answerFor, appStatus, day, days, eligible, hasFocused, importedSpeed, list, localQuery, measurement, memoryBudget, olderWeek, pairs, purpose, purposes, recheckSpeed, releaseWindow,
-  observedPeriod, sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
+  observedPeriod, olderIndex, sections, separateWriting, skipped, status, toolList, trend, trialFor, views, weekFor,
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
@@ -173,7 +174,8 @@ function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   const m = s.model
   const [result, note, date, scope, readingDate] = reason(row,data,filters,gain)
   const repairs = filters.job === 'code' && ['personal','top'].includes(filters.view)
-  const best = repairs && pairs(data,row)[0]
+  const pair = pairs(data,row)[0]
+  const best = repairs && pair
   if (best && data.coding) {
     const {tasks,rounds} = data.coding.report.study
     return `<button class="catalog-row" data-index="repair" data-id="${esc(m.id)}" aria-haspopup="dialog">
@@ -185,7 +187,7 @@ function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   const installed = s.installed && !!(row.focused ?? row.answer ?? s.last)
   const stamp = (at?: string) => at ? `<span class="separator"> · </span><time class="file-measure">${esc(at)}</time>` : ''
   return `<button class="catalog-row" data-index="model" data-id="${esc(m.id)}" aria-haspopup="dialog">
-    <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}</small></span>
+    <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}${pair && filters.view==='all' ? ' · Code tested' : ''}</small></span>
     ${budget(row,data)}
     <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}${stamp(readingDate)}
       <small>${esc(note)}${stamp(date)}</small>
@@ -287,8 +289,18 @@ function empty(data: Index, f: Filters) {
       ? lookFurther('No models reviewed in this period','')
       : lookFurther('No recent releases','No indexed model has a confirmed release date in this period.')
   }
-  if (f.job === 'code') return none('No match for repairs',
-    'Open the coding comparison to check failures, driver changes and memory limits.',button('Compare coding tools','comparison'))
+  if (f.job === 'code' && data.coding) {
+    const c = data.coding
+    const compare = button('Compare coding tools','comparison')
+    if (f.view==='personal' && (!c.advice.sameDriver || c.advice.pick===null)) return none(...noPick(c),compare)
+    if (f.view==='personal' && c.blocked) {
+      const pick = c.advice.pick===null ? undefined : c.report.study.rows[c.advice.pick]
+      return none(pick ? `${pick.client.title} · ${pick.title} ${pick.quant}` : 'Setup unavailable',c.blocked,compare)
+    }
+    if (c.report.study.rows.every(p=>!p.solved)) return none(...noRepairPassed,compare)
+    return none('No match for repairs',
+      'The exact file from the passing comparison isn’t in this list. Check the recorded file and precision.',compare)
+  }
   const {level} = data.choices
   const {check} = purpose(level)
   const checked = data.rows.some(r=>trialFor(r,level)?.verdict)
@@ -341,7 +353,7 @@ export function entries(data: Index, f: Filters) {
 
 export function indexDate(data: Index, f: Filters) {
   const date = f.section==='rigs' ? data.rigs.asOf : f.section==='models' ? data.catalogDate : data.directory.asOf
-  const stamp = age(date)<0 ? 'Future index' : age(date)>30*days ? 'Older index' : 'Index'
+  const stamp = age(date)<0 ? 'Future index' : olderIndex(date) ? 'Older index' : 'Index'
   return `${stamp} · ${day(date)}`
 }
 
@@ -391,7 +403,7 @@ export function catalogList(data: Index, f: Filters, disk?: 'ready'|'checking') 
   const task = models && (f.view==='personal' || f.view==='top')
   const study = task && f.job==='code' ? data.coding?.report.study : null
   const noRepairs = study && !list(data,{...f,search:''}).length
-  const measured = data.rows.map(measurement).filter(Boolean)
+  const measured = data.rows.map(row=>pairs(data,row).length ? 'local' : measurement(row)).filter(Boolean)
   const imported = measured.filter(source=>source==='imported').length
   const samples = `${number(measured.length)} measured` + (imported ? ` (${number(imported)} imported)` : ' here')
   const added = data.rows.filter(r=>r.publisherCheckedAt).length

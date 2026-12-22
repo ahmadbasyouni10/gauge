@@ -91,6 +91,9 @@ assert(Number.isSafeInteger(ready) && ready >= 0 && ready <= 60_000 && ready <= 
 const database = join(profile, 'gauge.sqlite3')
 assert(statSync(database).size >= 512, 'GUI did not initialize SQLite')
 
+const { version } = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'))
+assert.equal(launch(cli, '--version', 30_000).trimEnd(), 'gauge ' + version,
+  'Installed CLI does not match the desktop release')
 const runs = JSON.parse(launch(cli, 'history', 30_000))
 assert.equal(runs.length, trial ? 1 : 0, 'Unexpected number of measurements in the fresh profile')
 const page = JSON.parse(launch(cli, ['history', '--page'], 30_000))
@@ -178,7 +181,8 @@ if (windows && mode === '--smoke' && process.env.GAUGE_CPU_SHA256) {
 
 const step = proof ?? (automatic ? 'default CPU choice and saved result' : trial ? 'CPU test and saved result'
   : explore ? 'offline Explore selection and fresh Home quote' : 'first recommendation')
-const message = 'Installed ' + process.platform + ' ' + process.arch + (shortcut ? ' via Start menu' : '') + ' · ' + step +
+const message = 'Installed Gauge ' + version + ' on ' + process.platform + ' ' + process.arch +
+  (shortcut ? ' via Start menu' : '') + ' · ' + step +
   ', first offer in ' + ready + ' ms, launch through exit in ' + elapsed + ' ms'
 console.log(message)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n')
