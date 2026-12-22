@@ -200,7 +200,7 @@ test('Home distinguishes the first failed check from a paused reading',async t=>
 test('a successful probe with no sensor values cannot supply a last reading',async t=>{
   const {page,poll,capture} = await unavailable(t,false)
   assert.match(await page.locator('#sample').textContent(),/Checked at/)
-  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('.inspector[data-live=true]').waitFor()
   const source=page.locator('#reading-source')
@@ -225,7 +225,7 @@ test('a successful probe with no sensor values cannot supply a last reading',asy
 
 test('Live waits for its first reading before it can pause on a sample',async t=>{
   const {page,poll,capture} = await unavailable(t)
-  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   const origin = page.locator('.inspector .origin')
   assert.doesNotMatch(await origin.innerText(),/from readings|measured/i)
   assert.match(await page.locator('#system .explain').innerText(),/Switch to Live/)

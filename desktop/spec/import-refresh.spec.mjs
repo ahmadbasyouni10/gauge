@@ -78,7 +78,7 @@ test('import refreshes the exact 9B in the current Explore search without a down
   assert(!calls.some(c=>['reserve_refresh','start','open_source'].includes(c.name)))
   await action('home').press('Enter')
   const reason = await page.locator('.decision .reason').innerText()
-  assert.equal(reason.match(/([\d.]+)\sGiB of graphics memory/)[1],estimate)
+  assert.equal(reason.match(/([\d.]+)\sGiB of GPU memory/)[1],estimate)
 })
 
 test('an imported speed never claims a local test on the same hardware',async t=>{
@@ -100,12 +100,12 @@ test('an imported speed never claims a local test on the same hardware',async t=
   await dialog.getByRole('heading',{name:'Imported speed test'}).evaluate(el=>el.scrollIntoView({block:'start'}))
   await capture('import-9b-detail-320')
   await page.keyboard.press('Escape')
-  await page.getByRole('combobox',{name:'Explore section'}).selectOption('runtime')
+  await page.getByRole('combobox',{name:'Section'}).selectOption('runtime')
   const engine = page.locator('[data-index="tool"][data-id="llama-cpp"]')
   assert.match(await engine.innerText(),/Runnable/)
   await capture('import-9b-engines-320')
   await engine.press('Enter')
-  assert.equal(await dialog.locator('.kicker').textContent(),'Runtime · Runnable')
+  assert.equal(await dialog.locator('.kicker').textContent(),'Engine · Runnable')
   await page.keyboard.press('Escape')
   await action('home').press('Enter')
   const evidence = page.locator('main .evidence')
@@ -163,11 +163,11 @@ test('only a local sample or answer check can give llama.cpp a local rating',()=
   assert.equal(measurement(row),'imported')
   assert.equal(status(index,tool),'Runnable')
   for (const r of index.rows) r.setup.runtimeBytes = 1
-  assert.equal(status(index,tool),'Listed')
+  assert.equal(status(index,tool),'')
   Object.assign(row.setup,{runtimeBytes:0,blocked:'runtimeCopy'})
-  assert.equal(status(index,tool),'Listed')
+  assert.equal(status(index,tool),'')
   Object.assign(row.setup,{blocked:null,runtimeId:''})
-  assert.equal(status(index,tool),'Listed')
+  assert.equal(status(index,tool),'')
   for (const key of ['answer','focused','taskRuns']) {
     const mixed = {...row,[key]:key==='taskRuns' ? [checked()] : checked()}
     assert.equal(measurement(mixed),'local')

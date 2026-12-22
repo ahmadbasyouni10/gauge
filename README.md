@@ -85,7 +85,7 @@ pnpm run build
 cargo run --release --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-[How the code works](docs/CODE-TOUR.html) · [Offline guide](Inside-Will-It-Cook.html) · [Command line](native/README.md) · [Browser version](docs/legacy-node.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Notices](NOTICES.md)
+[How the code works](docs/CODE-TOUR.html) and [Offline guide](Inside-Will-It-Cook.html) (download, then open in a browser) · [Command line](native/README.md) · [Browser version](docs/legacy-node.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Notices](NOTICES.md)
 
 Ahmad built Gauge with Codex and Claude Code.
 

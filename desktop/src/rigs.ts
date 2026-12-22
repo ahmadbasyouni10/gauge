@@ -30,7 +30,7 @@ interface Report {
 }
 const warnings = {
   unusualRate:'The writing speed is outside the review range.',
-  unusualDelay:'The first token took over five minutes.',
+  unusualDelay:'The reply took over five minutes to start.',
   outsidePeers:'Writing speed is over four times the median of comparable reports or below a quarter of it.',
 }
 type Flag = keyof typeof warnings | null
@@ -85,7 +85,7 @@ function group(data: Index, items: Observation[], source: Observation['source'])
       return `<button class="catalog-row rig-row" data-index="report" data-id="${data.rigs.reports.indexOf(item)}" aria-haspopup="dialog">
         ${logo(model.title)}<span><strong>${esc(model.title)}</strong><small>${esc(model.quant)}${sharedLimit?'':` · ${number(r.context)}&nbsp;tokens`}</small>
           ${notes.length ? `<small>${esc(notes.join(' · '))}</small>` : ''}</span>
-        <span>${rate(r.decodeMilli/1000)} tokens/s<small>${r.firstMs===null?'Start time unknown':duration(r.firstMs)+' to first token'}</small></span>
+        <span>${rate(r.decodeMilli/1000)} tokens/s<small>${r.firstMs===null?'Start time unknown':duration(r.firstMs)+' to start'}</small></span>
         <span class="reading">${tried(r)}<small>${t.title} · ${missed?missed+' skipped':'All attempted'}</small></span>${icon('next')}</button>`
     }).join('')}</div></section>`
 }
@@ -150,7 +150,7 @@ export function reportSheet(data: Index, index: number) {
   sheet(model.title,`<p>${from} · ${day(r.day)} UTC</p>
     <h3>${esc(hardware(r))}</h3>
     <p>${item.flag?warnings[item.flag]:reason}</p>
-    ${rows([['Writing speed',rate(r.decodeMilli/1000)+' tokens/s'],['First token',duration(r.firstMs)],['Conversation limit',number(r.context)+' tokens']])}
+    ${rows([['Writing speed',rate(r.decodeMilli/1000)+' tokens/s'],['Reply starts after',duration(r.firstMs)],['Conversation limit',number(r.context)+' tokens']])}
     <h3>${t.title} checks · ${tried(r)}</h3>
     ${count?`<p>Testing stopped after ${r.checks.filter(pass=>!pass).length} misses. ${count} skipped.</p>`:''}
     ${item.flag?'':`<p>This report won’t count toward your verdict. ${next}</p>
@@ -175,7 +175,7 @@ function showPreview(area: HTMLElement, preview: Preview, data: Index, run: Run,
   if (!m || r.identity!==run.identity || r.level!==run.checkLevel || r.decodeMilli!==Math.round(run.decode*1000) ||
       r.day!==new Date(run.at).toISOString().slice(0,10) || r.checks.length!==run.checks.length ||
       r.checks.some((pass,i)=>pass!==run.checks[i]?.passed)) {
-    throw new Error('This test changed. Reopen Explore before sharing.')
+    throw new Error('This test changed. Reopen Models before sharing.')
   }
   const warning = duplicate ? 'This exact report is already in the index.' : flag ? warnings[flag]+' Check the measurement before sharing.' : ''
   area.innerHTML = `<h3>${esc(m.title)} · ${esc(m.quant)}</h3>

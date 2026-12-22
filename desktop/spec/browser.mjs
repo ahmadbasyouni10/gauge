@@ -166,6 +166,7 @@ export async function open(browser, options = {}) {
         case 'status':
           if (window.disconnected) throw new Error('Transport stopped')
           return structuredClone({sessionId:activeId(),...window.stage})
+        case 'typing': return
         case 'send':
           if (args.sessionId !== activeId()) throw new Error('This chat has ended.')
           window.stage = {stage: 'ready', sessionId:activeId(), output: args.text, replyId: args.replyId}

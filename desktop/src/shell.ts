@@ -45,7 +45,7 @@ export class Shell {
         <nav aria-label="Pages">${places.map(([action,label,mark]) =>
           `<button data-action="${action}" data-place="${action}" data-tip-narrow="${label}" aria-label="${label}">${icon(mark)}<span>${label}</span></button>`).join('')}</nav>
         <div class="recent">
-          <div class="recent-head"><span>Recent tests</span><button data-action="history" aria-label="Test history" data-tip="All saved tests">${icon('clock')}</button></div>
+          <div class="recent-head"><span>Recent tests · tokens/s</span><button data-action="history" aria-label="Test history" data-tip="All saved tests">${icon('clock')}</button></div>
           <div class="recent-list"></div>
         </div>
         <button class="pulse" data-action="machine" aria-label="Open Machine">
@@ -91,11 +91,20 @@ export class Shell {
     if (home) this.tests(home.history,busy)
   }
 
+  /** Fades the last row only when more tests are hidden below it. */
+  private more = new ResizeObserver(([list]) => list!.target.toggleAttribute('data-more',list!.target.scrollHeight > list!.target.clientHeight+1))
+
   private tests(runs: Run[], busy: boolean) {
     const list = this.el.querySelector<HTMLElement>('.recent-list')!
-    const html = recent(runs).map(r => `<button data-action="record" data-id="${esc(r.id)}" data-tip="${esc(`${r.quant} · ${rate(r.decode)} tokens/s · ${time(r.at,true)}`)}">${logo(r.title,'s')}<span>${esc(r.title)}</span><em>${rate(r.decode)}<span class="sr"> tokens/s</span></em></button>`).join('') ||
+    const rows = recent(runs)
+    const twin = (r: Run) => rows.some(o => o !== r && o.title === r.title)
+    const html = rows.map(r => `<button data-action="record" data-id="${esc(r.id)}" data-tip="${esc(`${r.quant} · ${rate(r.decode)} tokens/s · ${time(r.at,true)}`)}">${logo(r.title,'s')}<span>${esc(r.title)}${twin(r) ? ` <small>${esc(r.quant)}</small>` : ''}</span><em>${rate(r.decode)}<span class="sr"> tokens/s</span></em></button>`).join('') ||
       '<p>Your tests will show up here.</p>'
-    if (html !== this.shown) list.innerHTML = this.shown = html
+    if (html !== this.shown) {
+      list.innerHTML = this.shown = html
+      this.more.disconnect()
+      this.more.observe(list)
+    }
     for (const button of list.querySelectorAll('button')) button.disabled = busy
   }
 
@@ -114,7 +123,7 @@ export class Shell {
   /** Old readings must not pass for current ones while a reply is timed. */
   paused() { this.el.querySelector('.pulse-now')!.textContent = 'Paused' }
 
-  dispose() { this.mini.dispose() }
+  dispose() { this.mini.dispose(); this.more.disconnect() }
 }
 
 /** The page still scrolls natively. Only its thumb is ours, so it can stop

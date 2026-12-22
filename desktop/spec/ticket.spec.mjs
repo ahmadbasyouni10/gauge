@@ -119,7 +119,7 @@ test('a ranked pair saves the original study index, with a task time and no inve
   await preview()
   const label = await image.getAttribute('alt')
   assert.match(label,/Aider.+JavaScript repairs.+3 of 5 repairs passed both rounds.+One miss rules out unattended work.+7 of 10.+36 s.+Not recorded/)
-  assert.doesNotMatch(label,/tokens.s|°C|First token|PRIVATE/)
+  assert.doesNotMatch(label,/tokens.s|°C|Reply starts after|PRIVATE/)
   assert.match(label,/GPU layers requested 42.+CPU expert layers requested 29/)
   assert.deepEqual(await page.evaluate(()=>window.requests),[{source:{kind:'coding',id:studyId,row:3}}])
   await capture('ticket-coding')
@@ -267,8 +267,8 @@ test('a brief failed reply never becomes a full-length speed sample',async t=>{
   assert.match(alt,/Cooked.+Missed.+Wrote 62 of 128 tokens.+excluded from comparisons.+GPU layers requested 1/)
   await capture('ticket-short')
   for (const [ms,grade,reason,words] of [
-    [2000,'cooking','passed',/First token within 2 seconds/],
-    [2001,'simmering','late',/First token took over 2 seconds/],
+    [2000,'cooking','passed',/The reply started within 2 seconds/],
+    [2001,'simmering','late',/The reply took over 2 seconds to start/],
   ]) {
     await back.click()
     await page.evaluate(([ms,grade,reason])=>{

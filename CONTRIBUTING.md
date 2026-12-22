@@ -26,7 +26,7 @@ Bigger ideas that need an owner: temperature and power readings on Mac, AMD and 
 
 ## How it fits together
 
-The [code tour](docs/CODE-TOUR.html) follows one test from the button to the result. In short:
+The [code tour](docs/CODE-TOUR.html) (open your copy in a browser, GitHub only shows its source) follows one test from the button to the result. In short:
 
 - `desktop/src` draws the window in TypeScript, with no framework.
 - `desktop/src-tauri` connects the window to the Rust side.

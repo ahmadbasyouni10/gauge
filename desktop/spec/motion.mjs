@@ -28,7 +28,7 @@ async function source(file) {
   const {machine, projection, setup} = home ?? {}
   check(Number.isSafeInteger(machine?.at) && machine.at > 0 && setup?.model?.id &&
     Array.isArray(projection?.points) && Array.isArray(home.history), 'Expected a dated gauge recommend capture.')
-  check(!machine.unified && projection.points.length > 1, 'Use a model with a separate graphics memory pool.')
+  check(!machine.unified && projection.points.length > 1, 'Use a model with a separate GPU memory pool.')
   check(!machine.busy, 'The captured reading reports a busy machine. Capture again after the workload ends.')
   return {home, digest: createHash('sha256').update(raw).digest('hex')}
 }

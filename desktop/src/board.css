@@ -7,15 +7,16 @@
 #scope { color: var(--soft); max-width: none }
 .board .panel h2 { font-size: 14px; line-height: 1.5; letter-spacing: -.01em }
 
-#picks { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 12px }
-.choice { display: grid; grid-template-columns: 40px minmax(0,1fr); gap: 0 12px; padding: 14px 16px; text-align: left; align-items: center; align-content: start; justify-content: stretch; font-weight: 440; white-space: normal; transition: border-color var(--fast), background-color var(--fast) }
-.choice:enabled:hover { background: var(--surface); border-color: var(--edge) }
-.pick-label { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); margin-bottom: 8px }
-.choice-name b { display: block; font-size: 15px; font-weight: 620; letter-spacing: -.015em; overflow-wrap: anywhere }
+#picks { padding: 4px 0 }
+.choice { width: 100%; min-height: 48px; display: grid; grid-template-columns: 52px 22px minmax(0,1fr) minmax(0,1.3fr) 150px; gap: 12px; padding: 8px 16px; text-align: left; align-items: center; justify-content: stretch; border-radius: 0; font-weight: 440; white-space: normal; transition: background-color var(--fast) }
+.choice + .choice { border-top: 1px solid var(--line) }
+.pick-label { font-size: 13px; color: var(--muted) }
+.choice-name b { font-size: 14px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere }
 .choice-name small, .who small, .setup small, .waiting-list li > span:not(.need) small { font: var(--mono); color: var(--muted) }
-.pick-value { grid-column: 1 / -1; margin-top: 12px; color: var(--muted) }
-.pick-value b { font-size: 26px; line-height: 1.2; font-weight: 640; letter-spacing: -.04em; color: var(--ink); margin-right: 2px }
-.pick-note { grid-column: 1 / -1; font-size: 13px; color: var(--soft) }
+.choice-name small { margin-left: 6px }
+.pick-value { text-align: right; font-size: 13px; color: var(--muted) }
+.pick-value b { font-size: 16px; font-weight: 640; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums }
+.pick-note { font-size: 13px; color: var(--soft) }
 
 .board-grid { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 12px; align-items: stretch }
 @media (min-width: 1101px) { .board-grid:has(#answers) { grid-template-columns: minmax(0,1.6fr) minmax(0,1fr) } }
@@ -57,6 +58,9 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
 .value { text-align: right; white-space: nowrap; color: var(--muted); font-size: 12.5px }
 .value b { font-size: 14px; font-weight: 600; color: var(--ink) }
 .rank-gap { padding: 12px 8px 4px 34px; font-size: 12.5px; color: var(--muted) }
+.rank-more { padding: 6px 0 2px 34px }
+.rank-more button { font-size: 12.5px }
+.rank-more [aria-expanded="true"] .icon { rotate: 180deg }
 .rank-note { padding: 8px 16px 14px; font-size: 12.5px; color: var(--muted); max-width: none }
 .legend { white-space: nowrap }
 .untested { font-size: 12.5px; color: var(--muted) }
@@ -159,6 +163,8 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
 .spot[data-state="none"] .icon { width: 11px; height: 11px; opacity: .7 }
 .board tr:hover .who b { color: var(--accent) }
 
+#untested .panel-note { padding: 14px 16px }
+.waiting-list small { display: block }
 .waiting-list { list-style: none; margin: 6px 0 10px; padding: 0 16px }
 .waiting-list li { display: grid; grid-template-columns: 22px minmax(0,1fr) auto auto; align-items: center; gap: 10px; min-height: 44px; font-size: 13px }
 .waiting-list li + li { border-top: 1px solid var(--line) }
@@ -182,12 +188,9 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
 
 @media (max-width: 1100px) { .board-grid { grid-template-columns: minmax(0,1fr) } .plane { min-height: 340px } }
 @media (max-width: 700px) {
-  #picks { grid-template-columns: 1fr; gap: 8px }
-  .choice { grid-template-columns: 40px minmax(0,1fr) auto; padding: 12px 14px }
-  .choice .pick-value { grid-area: 2 / 3; margin: 0; text-align: right }
-  .choice .pick-value b { display: block; font-size: 20px; margin: 0 }
-  .choice .pick-label { margin-bottom: 4px }
-  .choice .pick-note { margin-top: 6px }
+  .choice { grid-template-columns: 44px 22px minmax(0,1fr) auto; gap: 2px 10px; padding: 10px 14px }
+  .choice .pick-note { grid-area: 2 / 3 / auto / span 2 }
+  .choice .pick-value { grid-area: 1 / 4 }
   .matrix :is(th,td):first-child { width: 38% }
   /* Two formats of one model still need telling apart. The tool keeps its logo. */
   .who > small + .logo + small { display: none }
@@ -239,8 +242,9 @@ button.setup:focus-visible::after { outline: 2px solid var(--accent); outline-of
   .waiting-list li { grid-template-columns: 22px minmax(0,1fr) }
   .waiting-list .need { grid-area: auto / 2 }
   .waiting-list button { grid-area: auto / 2; justify-self: start }
-  .choice { grid-template-columns: 32px minmax(0,1fr) }
-  .choice .pick-value { grid-area: auto / 2; text-align: left }
+  .choice { grid-template-columns: 22px minmax(0,1fr) }
+  .choice .pick-label { grid-column: 1 / -1 }
+  .choice :is(.pick-value,.pick-note) { grid-area: auto / 2; text-align: left }
   .rank-row { grid-template-columns: 14px 22px minmax(0,1fr) }
   .rank-row .value { grid-column: 3; text-align: left }
   .duel { grid-template-columns: minmax(0,1fr) }

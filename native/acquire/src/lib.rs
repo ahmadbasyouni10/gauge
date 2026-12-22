@@ -41,7 +41,9 @@ impl std::fmt::Display for TransferError {
         f.write_str(match self {
             Self::Interrupted => "Download interrupted. Retry to resume.",
             Self::TimedOut => "The download timed out. Retry to resume.",
-            Self::Corrupt => "SHA-256 mismatch. Retry to download a fresh copy.",
+            Self::Corrupt => {
+                "The download was damaged (SHA-256 mismatch). Try again to get a fresh copy."
+            }
         })
     }
 }

@@ -141,5 +141,6 @@ export const api = {
   },
   status: () => call<Status>('status'),
   stop: (sessionId: string) => call<void>('stop', { sessionId }),
+  typing: (sessionId: string) => call<void>('typing', { sessionId }),
   send: (sessionId: string, text: string, replyId: number) => call<void>('send', { sessionId, text, replyId }),
 }

@@ -19,7 +19,9 @@
 .recent-head button { width: 28px; min-height: 28px; color: var(--muted) }
 .recent-head button:enabled:hover { color: var(--ink); background: var(--hover) }
 .recent-head .icon { width: 15px; height: 15px }
-.recent-list { overflow: auto; min-height: 0; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - 20px),transparent) }
+.recent-list { overflow: auto; min-height: 0; scrollbar-width: none }
+.recent-list[data-more] { mask-image: linear-gradient(#000 calc(100% - 20px),transparent) }
+.recent-list small { font: var(--mono); font-size: 10.5px; color: var(--muted) }
 .recent-list button { min-height: 30px; gap: 9px; font-size: 12.5px }
 .recent-list span:not(.logo,.sr) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
 .recent-list em { font-style: normal; font-size: 12px; font-weight: 440; color: var(--muted) }

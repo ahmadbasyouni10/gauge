@@ -22,14 +22,14 @@ function preferences(h: Home, offerAlternatives: boolean): string {
     </div>
     <p id="priority-note">${({
       balanced: 'Prefers models on disk, a quick start and fast replies.',
-      speed: 'Prefers faster replies. Without a speed test, Gauge tries a small file.',
-      quality: isChat(c.level) ? 'Favors files that passed more chat checks. Ties favor larger files.' :
-        'Tries a larger file if checks tie. Size alone can’t prove quality.',
+      speed: 'Picks fast models. If none is tested yet, it tries a small one.',
+      quality: isChat(c.level) ? 'Picks models that got more answers right. If two tie, the larger one.' :
+        'If two models tie, it tries the larger one.',
       quiet: `Uses up to ${h.setup.threads} processor ${h.setup.threads === 1 ? 'thread' : 'threads'}. Fan noise can still vary.`,
     })[c.priority]}</p>
     <div class="app-space">
       <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Reserve more memory for apps</span></label>
-      <button class="link" data-action="open-apps" aria-haspopup="dialog">Compare open apps ${icon('next')}</button>
+      <button class="link" data-action="open-apps" aria-haspopup="dialog">How open apps affect speed ${icon('next')}</button>
     </div>
     ${c.selected && !offerAlternatives ? '<button class="link" data-action="reset">Let Gauge choose</button>' : ''}
   </div>`
@@ -63,7 +63,9 @@ export function evidence(h: Home, next: boolean, describedRun?: string): string 
   if (!r && next) return `${detail}<div class="unmeasured">
     <button class="link" data-action="history">Review past tests ${icon('next')}</button></div>`
   if (!r) {
-    return detail || `<div class="unmeasured"><p>Gauge times a short reply and checks ${tests[level].count} answers. It unloads the model afterward.</p></div>`
+    // A first visit is the only time these basics are news.
+    const basics = h.history.length ? '' : '<p>A model is the AI itself, saved as a file on this computer. What you type to it stays here.</p>'
+    return detail || `<div class="unmeasured"><p>Gauge times a short reply and checks ${tests[level].count} answers. Then it frees the memory. If you start a game, the test stops.</p>${basics}</div>`
   }
   const differences = changes(h.setup,r,h.machine)
   const changed = differences.length
@@ -108,7 +110,7 @@ export function evidence(h: Home, next: boolean, describedRun?: string): string 
     <span>
       <span>${stamp}</span>
       <strong>${verdict}<span>${pace}</span></strong>
-      ${imported || (moved && !warning) ? '' : `<span>${warning ?? `About ${writing(r)} to write 500 tokens after startup.`}</span>`}
+      ${imported || (moved && !warning) ? '' : `<span>${warning ?? `A long answer (500 tokens) takes about ${writing(r)} to write.`}</span>`}
       ${described ? '' : `<span>${esc(finding)}</span>`}
     </span>
     ${icon('next')}</button>`
@@ -162,12 +164,12 @@ function unavailable(h: Home): string {
     case 'diskUnknown': return 'Free disk space was unknown'
     case 'gpu': {
       const total = findGpu(h.machine,h.setup)?.total
-      return total && h.setup.gpuNeeded + h.setup.reserveGpu > total ? 'Exceeds graphics memory' : 'Graphics memory was low'
+      return total && h.setup.gpuNeeded + h.setup.reserveGpu > total ? 'Exceeds GPU memory' : 'GPU memory was low'
     }
     case 'memory':
       if (h.machine.ramTotal>0 && h.setup.ramNeeded + h.setup.reserveRam>h.machine.ramTotal)
-        return h.machine.unified ? 'Exceeds shared memory' : 'Exceeds system memory'
-      return h.machine.unified ? 'Shared memory was low' : 'System memory was low'
+        return h.machine.unified ? 'Exceeds shared memory' : 'Exceeds RAM'
+      return h.machine.unified ? 'Shared memory was low' : 'RAM was low'
     case 'memoryUnknown': return 'Free memory was unknown'
     case 'apps': return 'Open apps changed'
     case 'appsUnknown': return 'App check unavailable'
@@ -296,12 +298,12 @@ export function recommendation(h: Home, repeat?:string): string {
     engineConflict ? ['repair-engine','Review repair'] :
     canSwitch ? ['processor','Check processor instead'] :
     smaller ? ['smaller',`Check ${esc(smaller.title===s.model.title ? smaller.quant : smaller.title)}`] :
-    error ? ['refresh','Check again'] : exhausted ? ['history','Review tests'] :
+    error ? ['refresh','Check again'] : exhausted ? ['history','See tests'] :
     offerAlternatives ? ['reset','Check alternatives'] :
-    tested ? level === 'tools' ? ['harnesses','Browse harnesses'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
+    tested ? level === 'tools' ? ['harnesses','Browse coding tools'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
     ['test',testAction]
   const retest = deeper && !repeat
-    ? `<button class="link" data-action="retest" data-value="${deeper}" aria-describedby="offer-file offer-precision">Review ${tests[deeper].title} retest</button>`
+    ? `<button class="link" data-action="retest" data-value="${deeper}" aria-describedby="offer-file offer-precision">Set up ${tests[deeper].title} again</button>`
     : ''
   const chatLink = !tested && canChat && level !== 'tools'
     ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''
@@ -357,7 +359,7 @@ export function recommendation(h: Home, repeat?:string): string {
 }
 
 function stageName(job: Status, xray: boolean, copy: boolean) {
-  return xray && job.stage === 'load' ? 'Recording a forward pass' : ({
+  return xray && job.stage === 'load' ? 'Recording each step' : ({
     idle: 'Preparing the test', preflight: 'Checking available memory', runtime: 'Preparing the local engine',
     device: 'Checking the engine',
     file: 'Downloading the model', verify: copy && job.fraction != null ? 'Copying and checking files' : 'Checking the model file', load: 'Loading the model',
@@ -527,7 +529,7 @@ export function chat(h: Home) {
     tools: 'The test checked requests to use a tool. This chat can only return text. No tools are connected.',
   })[level]
   return `<section class="chat">
-    <div class="chat-bar">${logo(h.setup.model.title,'l')}<div><h1>${title}</h1><p id="chat-retention">Local chat · ${esc(h.setup.model.quant)} · Stop clears messages and drafts. They also clear 10 minutes after opening or the last reply, even while typing.</p></div>
+    <div class="chat-bar">${logo(h.setup.model.title,'l')}<div><h1>${title}</h1><p id="chat-retention">Local chat · ${esc(h.setup.model.quant)} · Messages are deleted when you press Stop, or after 10 minutes without typing or a reply.</p></div>
     <button class="secondary" data-action="cancel" aria-describedby="chat-retention">Stop &amp; free memory</button></div>
     <div id="messages" role="log" tabindex="0" aria-relevant="additions" aria-label="Conversation"><p class="waiting">${hint}</p></div>
     <p class="chat-status note" role="status" id="chat-status" hidden></p>

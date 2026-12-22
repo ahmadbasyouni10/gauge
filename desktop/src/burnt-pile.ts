@@ -21,7 +21,7 @@ function byClient(client: 'OpenCode' | 'Aider') {
     ${i===0 ? `<th scope="rowgroup" class="tool-name" rowspan="${rows.length}">${client}</th>` : ''}
     <th scope="row">${esc(row.model)} <span>${esc(row.quant)}</span></th>
     <td>${rate(1000 * row.tokens / row.writingMs)}<span class="reading-unit"> tokens/s</span></td>
-    <td>${row.solved} of ${row.attempts}</td>
+    <td><span class="tries" aria-hidden="true">${Array.from({length:row.attempts},(_,i) => `<i ${i < row.solved ? 'data-on' : ''}></i>`).join('')}</span>${row.solved} of ${row.attempts}</td>
   </tr>`).join('')}</tbody>`
 }
 
@@ -56,11 +56,11 @@ export function burntPile() {
     </table>
     <p class="study-note">Writing speed counts tokens per second while the model replies. It leaves out time spent reading files and running tools.</p>
     <section>
-      <h3>One calendar, two approaches</h3>
+      <h3>Example: merging meetings</h3>
       <p>The task was to merge overlapping meetings without changing the original list.
         With OpenCode, both models passed all three examples they could see.</p>
       <details>
-        <summary>See the check that caught the 9B</summary>
+        <summary>See the test Qwen3.5 9B failed</summary>
         <p>The hidden check gave both models a read-only list, out of order.</p>
         <dl>
           <dt>Meetings</dt><dd><code>[[11, 13], [3, 5], [4, 7]]</code></dd>

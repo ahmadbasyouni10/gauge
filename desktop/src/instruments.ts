@@ -24,16 +24,16 @@ export function parts(gpu: string | undefined, cpu: string, unified: boolean) {
       <dl class="breakdown">
         <div><dt>In use</dt><dd></dd></div>
         <div><dt>Model needs</dt><dd></dd></div>
-        <div><dt>Reserve</dt><dd></dd></div>
-        <div title="The driver reports some memory as neither free nor in use"><dt>Unreported</dt><dd></dd></div>
+        <div><dt>Kept for apps</dt><dd></dd></div>
+        <div title="The driver reports some memory as neither free nor in use"><dt>Unknown</dt><dd></dd></div>
       </dl>
       <p class="explain" hidden></p>
     </figure>`
   }
   const twin = gpu && !unified
   return `<div class="parts ${twin ? 'twin' : 'single'}">
-    ${part('system',unified && gpu ? gpu : cpu,unified ? 'Shared memory' : 'System memory',twin ? 'dimm' : 'chip')}
-    ${twin ? part('video',gpu,'Graphics memory','card') : ''}
+    ${part('system',unified && gpu ? gpu : cpu,unified ? 'Shared memory' : 'RAM',twin ? 'dimm' : 'chip')}
+    ${twin ? part('video',gpu,'GPU memory','card') : ''}
   </div>`
 }
 
@@ -41,7 +41,7 @@ function reserveReading(el: HTMLElement, target: number, short: number | null | 
   const goal = memorySize(target)
   const bytes = target.toLocaleString('en-US') + ' bytes'
   if (!short) {
-    el.textContent = goal + ' target'
+    el.textContent = goal
     el.title = bytes
     el.removeAttribute('aria-label')
     return
@@ -92,7 +92,7 @@ export class Part {
         preview && c.usable != null ? memorySize(c.usable)+' usable' : ''
       const used = document.createElement('span')
       used.textContent = c.amount
-      const label = data.add === 0 ? ' GiB in use' : c.deficit ? ' GiB needed' : ' GiB combined'
+      const label = data.add === 0 ? ' GiB in use' : c.deficit ? ' GiB needed' : ' GiB once loaded'
       this.amount.replaceChildren(used, preview ? label : ' / ' + c.total)
     }
     this.available.textContent = unavailable && free ? free+' at check'
@@ -140,7 +140,7 @@ export function telemetry(target = false, simulated = false) {
       </svg>
     </div>
     <div><span>Temperature</span><strong id="heat"></strong><small id="threshold"></small></div>
-    <div><span>${target ? 'Fan target' : 'Fan speed'}</span><strong id="fan"></strong><small>${target && !simulated ? 'Driver request' : reading}</small></div>
+    <div><span>${target ? 'Fan setting' : 'Fan speed'}</span><strong id="fan"></strong><small>${target && !simulated ? 'Not measured' : reading}</small></div>
     <div><span>GPU power</span><strong id="watts"></strong><small>${reading}</small></div>
   </div>`
 }

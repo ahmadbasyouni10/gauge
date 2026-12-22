@@ -120,7 +120,7 @@ fn device_id<'a>(
     if backend != "metal" && total > 0 && free <= total {
         ensure!(
             free >= required_bytes / (1024 * 1024),
-            "The engine reported too little free graphics memory. Check the recommendation again."
+            "The engine reported too little free GPU memory. Check the recommendation again."
         );
     }
     Ok(id)

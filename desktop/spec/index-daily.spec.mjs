@@ -380,7 +380,7 @@ test('a search updates the file count, dates and results together, then lists to
   assert(await dialog.evaluate(el=>el.scrollWidth===el.clientWidth))
   await capture('daily-file-and-tool-fixture')
   await item.press('Enter')
-  assert.equal(await dialog.locator('.kicker').textContent(),'Harness · Listed')
+  assert.equal(await dialog.locator('.kicker').textContent(),'Coding tool')
   await button('release').press('Enter')
   await dialog.locator('[data-publish="back"]').press('Enter')
   await button('listing').press('Enter')

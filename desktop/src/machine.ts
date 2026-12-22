@@ -61,7 +61,7 @@ function slider(h: Home) {
     <p>${h.machine.unified ? 'The processor and graphics chip share this memory. Moving work between them won’t add space.'
       : h.setup.graphicsIssue ? 'The graphics card reports its memory, but the engine can’t use it. See Setup details on Home.'
       : h.machine.gpus.length ? 'Gauge couldn’t confirm a usable graphics card and its free memory.'
-      : 'The whole model runs in system memory.'}</p>
+      : 'The whole model runs in RAM.'}</p>
   </div>`
   return `<div class="split">
     <div><h2><label for="layers">Where the model runs</label></h2>
@@ -82,8 +82,8 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
   const {points,files} = h.projection
   const fit = points.some(point => !point.blocked)
   const system = memoryBudget(ram)
-  const host = h.machine.unified ? 'Shared memory' : 'System memory'
-  // Every placement needs system memory. A positive remainder alone doesn't
+  const host = h.machine.unified ? 'shared memory' : 'RAM'
+  // Every placement needs RAM. A positive remainder alone doesn't
   // mean the planner found any usable file on this computer.
   let recheck = ''
   if (!fit && system && ram.total) {
@@ -94,10 +94,10 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
     const exceedsCapacity = overRam || points.every(p=>p.ramNeeded+p.reserveRam>total ||
       (gpu?.total && p.gpuNeeded+p.reserveGpu>gpu.total))
     if (exceedsCapacity && !simulated) {
-      const limit = overRam ? `${memorySize(total)} of ${host.toLowerCase()}` : 'the installed memory at every split'
-      const next = !smaller ? 'Check other models in Explore.' :
+      const limit = overRam ? `${memorySize(total)} of ${host}` : 'the installed memory at every split'
+      const next = !smaller ? 'Try another model.' :
         system.room<=0 ? 'Free memory and try a smaller file.' : 'Try a smaller file.'
-      recheck = `With the reserve, the estimate exceeds ${limit}. ${next}`
+      recheck = `With memory kept for other apps, it needs more than ${limit}. ${next}`
     } else if (system.room <= 0 || h.fits === 0 || !smaller) {
       recheck = simulated ? 'No placement fits this simulation.' : 'Close other apps, then switch to Live and back.'
     }
@@ -111,18 +111,18 @@ function splitWarning(h: Home, blocked: string | null, {ram,gpu}: ReturnType<typ
   }
   const graphics = gpu && memoryBudget(gpu)
   if (blocked === 'memoryUnknown' || (blocked === 'gpu' ? !graphics : !system)) {
-    return {title:'Memory unknown', note:`Free ${!system ? host.toLowerCase() : 'graphics memory'} is unknown.`}
+    return {title:'Memory unknown', note:`Free ${!system ? host : 'GPU memory'} is unknown.`}
   }
   // The planner returns one reason even when both pools are short.
   const short = []
   if (system?.deficit) short.push({pool:host, detail:system.detail})
-  if (graphics?.deficit) short.push({pool:'Graphics memory', detail:graphics.detail})
+  if (graphics?.deficit) short.push({pool:'GPU memory', detail:graphics.detail})
   const note = recheck || (points.length === 1 || h.machine.unified ? 'Close apps or choose a smaller file.'
-    : !fit || short.length > 1 ? 'Choose a smaller file.' : blocked === 'gpu' ? 'Move toward the processor.' : 'Move toward the GPU.')
+    : !fit || short.length > 1 ? 'Choose a smaller file.' : blocked === 'gpu' ? 'Drag the slider left.' : 'Drag the slider right.')
   const deficit = short.map(({pool,detail}) => `${pool} ${detail.replace('<','under ')}.`).join(' ')
-  const pool = short.length > 1 ? 'System and graphics memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'Graphics memory' : host)
-  const issue = `${pool} over budget.`
-  return {title:'Over budget', note, deficit:deficit || issue, alert:`${issue} ${note}`}
+  const pool = short.length > 1 ? 'RAM or GPU memory' : short[0]?.pool ?? (blocked === 'gpu' ? 'GPU memory' : host)
+  const issue = `Not enough ${pool}.`
+  return {title:'Doesn’t fit', note, deficit:deficit || issue, alert:`${issue} ${note}`}
 }
 
 export function machineView(h: Home, live: boolean, profile = '') {
@@ -146,13 +146,13 @@ export function machineView(h: Home, live: boolean, profile = '') {
       <p class="sr" id="split-alert" role="status"></p>
       <div class="forecast">
         <div><strong id="speed"></strong><p id="speed-note"></p></div>
-        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Review processor' : 'Review on Home'}</button>`}
+        ${profile ? '' : `<button class="primary" id="apply">${lostPlacement(h) ? 'Use the processor' : 'Use this setup'}</button>`}
       </div>
     </div>
     <details class="method"><summary>How this estimate works</summary>
       <div class="method-columns"><div>
         ${estimateTable(h)}
-        <p>Model needs include weights, memory for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can leave file pages in system memory.</p>
+        <p>Model needs include weights, memory for ${context.toLocaleString('en-US')} tokens and runtime buffers. Loading can leave file pages in RAM.</p>
         ${h.projection.points.length > 1 && !m.unified ? `<p>${esc(placementNote(h.setup))}</p>` : ''}
         ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
       </div><div>
@@ -354,8 +354,8 @@ export class Inspector {
     observed.textContent = actual || ''
     const detail = this.host.querySelector<HTMLElement>('#reserve-detail')!
     const held = [
-      this.ram.reserveDetail && `${h.machine.unified ? 'Shared' : 'System'} memory reserve · ${this.ram.reserveDetail}`,
-      this.gpu?.reserveDetail && `Graphics memory reserve · ${this.gpu.reserveDetail}`,
+      this.ram.reserveDetail && `${h.machine.unified ? 'Shared memory' : 'RAM'} kept for apps · ${this.ram.reserveDetail}`,
+      this.gpu?.reserveDetail && `GPU memory kept for apps · ${this.gpu.reserveDetail}`,
     ].filter(Boolean).join(' ')
     detail.hidden = !held
     detail.textContent = held

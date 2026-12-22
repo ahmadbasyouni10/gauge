@@ -264,7 +264,7 @@ fn model_folder_matches(
                 .is_ok_and(|model| model.identity() == file.identity)
             || replacing.is_some_and(|wanted| wanted != file.identity))
     {
-        return Err("The selected file changed. Choose it again in Explore.".into());
+        return Err("The selected file changed. Choose it again in Models.".into());
     }
     Ok(Library::matching_sets(profile, path, catalog, replacing))
 }
@@ -391,6 +391,11 @@ fn status(app: State<'_, Desktop>) -> Status {
 #[tauri::command]
 fn stop(app: State<'_, Desktop>, session_id: String) {
     app.worker.stop_session(&session_id)
+}
+
+#[tauri::command]
+fn typing(app: State<'_, Desktop>, session_id: String) {
+    app.worker.typing(&session_id)
 }
 
 #[tauri::command]
@@ -607,6 +612,7 @@ fn main() {
             start,
             status,
             stop,
+            typing,
             send,
             rendered,
             choose_folder,

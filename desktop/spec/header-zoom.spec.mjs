@@ -53,7 +53,7 @@ test('long model and benchmark titles wrap beside a full-size keyboard Close but
   const dialog = page.getByRole('dialog')
   for (const [section,id] of [['models','ministral3-3'],['benchmark','bfcl']]) {
     await page.setViewportSize({width:240,height:270})
-    await page.getByRole('combobox',{name:'Explore section'}).selectOption(section)
+    await page.getByRole('combobox',{name:'Section'}).selectOption(section)
     const row = page.locator(`.catalog-row[data-id="${id}"]`)
     for (const [width,height] of windows) {
       await page.setViewportSize({width,height})

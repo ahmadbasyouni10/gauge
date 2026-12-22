@@ -597,7 +597,7 @@ test('local typing stays private and a new precision needs a fresh quote before 
   await dialog.getByText('Publisher checked').waitFor()
   assert.equal(await dialog.getByText('File index dated').count(),0)
   assert.match(await dialog.innerText(),/Q4_K_S · 0\.47\sGiB/)
-  assert.match(await dialog.innerText(),/Graphics memory\s*1\.3\sGiB/)
+  assert.match(await dialog.innerText(),/GPU memory\s*1\.3\sGiB/)
   assert.match(await dialog.innerText(),/Additional disk space\s*549\sMiB/)
   assert.doesNotMatch(await dialog.innerText(),/files in the reviewed index/)
   await page.keyboard.press('Escape')
@@ -1002,7 +1002,7 @@ test('a tool release has its own date and no path to installation',async t=>{
 test('a repository with many products identifies the command-line version and the search limit',async t=>{
   const {page,capture,dialog,online}=await visit(t)
   await page.setViewportSize({width:320,height:690})
-  await page.getByRole('combobox',{name:'Explore section'}).selectOption('harness')
+  await page.getByRole('combobox',{name:'Section'}).selectOption('harness')
   await page.locator('[data-index=tool][data-id=qwen-code]').press('Enter')
   await dialog.locator('[data-index=release]').press('Enter')
   assert.deepEqual(await online(),[])

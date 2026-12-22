@@ -98,7 +98,7 @@ test('Live recognizes a real zero from a GPU even when both memory readings are 
   Object.assign(data.machine.gpus[0],{used:null,free:null,utilization:0,fan:null,temperature:null,watts:null})
   const {page,close}=await open(browser,{data,manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
+  await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('.inspector[data-live=true]').waitFor()
   const source=page.locator('#reading-source')
@@ -142,7 +142,7 @@ test('a failed Live refresh holds the last reading and breaks the graph on recov
   assert.match(await path(),/L/)
 })
 
-test('the live graph breaks at a changed card while system memory keeps updating', async t => {
+test('the live graph breaks at a changed card while RAM keeps updating', async t => {
   const {page,poll,capture} = await monitor(t)
   await page.locator('#side [data-place=machine]').click()
   await page.locator('[data-mode=live]').click()

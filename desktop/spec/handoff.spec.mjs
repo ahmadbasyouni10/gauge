@@ -65,7 +65,7 @@ test('a processor alternative names the missed trial before estimating the next 
   const {page,close} = await open(browser,{data})
   t.after(close)
   assert.match(await page.locator('.reason').innerText(),
-    /^Qwen3.5 9B missed 2 checks\. Another model should run on your processor using about [\d.]+\sGiB of system memory\.$/)
+    /^Qwen3.5 9B missed 2 checks\. Another model should run on your processor using about [\d.]+\sGiB of RAM\.$/)
   assert.match(await page.locator('.kicker').innerText(),/Next to test for chat/i)
 })
 

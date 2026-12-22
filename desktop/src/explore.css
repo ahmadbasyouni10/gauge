@@ -213,6 +213,9 @@
 .study tbody { border-block: 1px solid var(--line) }
 .study time, .study-result span { white-space: nowrap }
 .study .column-unit, .study .compact-tool { display: none }
+.tries { display: inline-flex; gap: 2px; margin-right: 10px; vertical-align: -1px }
+.tries i { width: 9px; height: 12px; border-radius: 2px; background: var(--raised) }
+.tries i[data-on] { background: var(--good) }
 .study .study-note { font-size: 14px }
 .study h3 { margin: 24px 0 8px }
 .study details { border-top: 1px solid var(--line); margin-block: 16px }
@@ -228,6 +231,7 @@
   .rig-group .rig-day { order: 0; margin-left: 0 }
 }
 @media (max-width: 800px) {
+  .tries { display: none }
   .catalog-sections button { padding-inline: 8px; font-size: 13px }
   .catalog-empty:where(:has([data-index="find"])) { padding-block: 24px }
 }
@@ -283,6 +287,6 @@
 @media (max-width: 380px) {
   .file-outcome .separator { display: none }
   .file-outcome time { display: block; font-size: 13px; font-weight: 440; color: var(--muted) }
-  .catalog-tabs { width: calc(100% + 8px); justify-content: space-between }
-  .catalog-tabs button { min-width: 32px; padding: 0 6px }
+  .catalog-tabs { width: calc(100% + 8px); justify-content: space-between; gap: 0 }
+  .catalog-tabs button { min-width: 32px; padding: 0 3px; font-size: 12.5px }
 }

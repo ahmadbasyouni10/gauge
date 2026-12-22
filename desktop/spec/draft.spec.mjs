@@ -244,7 +244,7 @@ for (const [width,height,game] of [[610,410,true],[320,380,false]]) {
     await page.locator('textarea:focus').waitFor()
     await page.keyboard.insertText('What can I cook in 20 minutes?')
     await page.keyboard.press('Enter')
-    await page.getByRole('button',{name:'Select latest reply'}).waitFor()
+    await page.getByRole('button',{name:'Select the reply'}).waitFor()
     const text='What can I make ahead tonight?'
     await page.keyboard.insertText(text)
     const error=game ? 'Gauge detected a game and stopped local chat. Try again when the game is closed.' : 'The local model stopped.'
@@ -273,7 +273,7 @@ test('an interrupted chat leaves a reader at their place in the conversation',as
   await page.locator('textarea:focus').waitFor()
   await page.keyboard.insertText(roster.slice(0,1500))
   await page.keyboard.press('Enter')
-  await page.getByRole('button',{name:'Select latest reply'}).waitFor()
+  await page.getByRole('button',{name:'Select the reply'}).waitFor()
   await page.keyboard.insertText(question)
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Shift+Tab')
@@ -291,7 +291,7 @@ test('an interrupted chat leaves a reader at their place in the conversation',as
 test('only the worker can warn of expiry and a new reply removes the warning',async t=>{
   const {page,capture,field,send,sent}=await chat(t)
   const status = page.locator('.chat-status')
-  assert.match(await page.locator('.chat-bar').innerText(),/last reply, even while typing/)
+  assert.match(await page.locator('.chat-bar').innerText(),/10 minutes without typing or a reply/)
   assert.ok(await status.isHidden())
   await field.fill(long)
   await page.setViewportSize({width:320,height:640})
@@ -342,3 +342,17 @@ for (const exit of ['failure','stop']) {
     } else assert.equal(await page.locator('#messages,#compose').count(),0)
   })
 }
+
+test('writing tells the worker to keep the chat, without a message for every key',async t=>{
+  const {page,action,close}=await open(browser,{manualClock:true})
+  t.after(close)
+  await action('chat').click()
+  const field = page.getByRole('textbox',{name:'Message'})
+  await field.waitFor()
+  const told = ()=>page.evaluate(()=>window.commands.filter(c=>c.name==='typing').length)
+  await field.pressSequentially('hold on')
+  assert.equal(await told(),1)
+  await page.clock.runFor(21_000)
+  await field.pressSequentially('!')
+  assert.equal(await told(),2)
+})

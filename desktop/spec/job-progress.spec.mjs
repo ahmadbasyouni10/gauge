@@ -117,7 +117,7 @@ for (const job of ['chat','xray']) {
     await step('verify',0.6)
     await step('runtime')
     await step('load')
-    assert.equal(await page.locator('h1').innerText(),job==='chat' ? 'Loading the model' : 'Recording a forward pass')
+    assert.equal(await page.locator('h1').innerText(),job==='chat' ? 'Loading the model' : 'Recording each step')
     await page.keyboard.down('Space')
     await advance('stopping')
     await page.keyboard.up('Space')

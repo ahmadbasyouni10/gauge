@@ -53,16 +53,16 @@ export function loadWarning(h: Home, machine = h.machine): string | null {
   const {ramAvailable} = machine
   if (!loadingRam || ramAvailable == null || ramAvailable >= loadingRam+reserveRam) return null
   if (ramAvailable >= loadingRam) {
-    return `Loading may use ${memorySize(loadingRam)} of system memory, leaving less than the ${memorySize(reserveRam)} reserve.`
+    return `Loading may use ${memorySize(loadingRam)} of RAM, leaving less than the ${memorySize(reserveRam)} kept for other apps.`
   }
-  return `Loading may use ${memorySize(loadingRam)} of system memory, more than is free. Closing apps can help.`
+  return `Loading may use ${memorySize(loadingRam)} of RAM, more than is free. Closing apps can help.`
 }
 
 export function memoryObservation(r: Run): string | null {
   const {ramBytes, vramBytes} = r.memoryChange ?? {}
   const points = []
-  if (ramBytes != null) points.push(memorySize(ramBytes)+' of system memory')
-  if (vramBytes != null) points.push(memorySize(vramBytes)+' of graphics memory')
+  if (ramBytes != null) points.push(memorySize(ramBytes)+' of RAM')
+  if (vramBytes != null) points.push(memorySize(vramBytes)+' of GPU memory')
   return points.length ? `Largest increases from the start of the test on ${time(r.at,true)} · ${points.join(' and ')}. This includes other apps.` : null
 }
 
@@ -146,6 +146,6 @@ export function estimate(s: Setup, level: Level, machine: Machine, proof?: Run |
   const prompt = documents * Math.min(20_480, s.context)
   const copySeconds = (s.localCopyBytes ?? 0) / gib / 0.125
   const seconds = Math.ceil(bytes / gib / 0.25 + tokens / rate + setup + prompt / (rate * 5) + copySeconds)
-  return {short: `Allow ${Math.ceil(seconds / 60)} min`,
+  return {short: `About ${Math.ceil(seconds / 60)} min`,
     basis: `Rough estimate assuming 0.25 GiB/s to read the file, ${setup} seconds for startup and up to ${tokens} output tokens at ${displayRate(rate)} tokens/s.${rate < assumed && s.last ? ' Uses the slower writing sample from '+time(s.last.at,true)+'.' : ''}${copySeconds ? ' Includes the temporary copy at an assumed 0.125 GiB/s.' : ''}${prompt ? ' Includes time to read up to '+number(prompt)+' extra tokens at '+displayRate(rate*5)+' tokens/s.' : ''} It can take longer.`}
 }

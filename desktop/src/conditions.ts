@@ -47,12 +47,12 @@ export function openApps(h: Home) {
     !changes(h.setup,r,m).length)
   const action = run ? `<button class="link" data-action="conditions" data-id="${esc(run.id)}">See the last ${tests[h.choices.level].title} test ${icon('next')}</button>` :
     issue ? '' : '<button class="link" data-action="close">Back to the recommendation</button>'
-  sheet('Compare open apps', `<p class="app-caption" id="app-check">Last app check · ${stamp(m.at)}</p>
+  sheet('How open apps affect speed', `<p class="app-caption" id="app-check">Last app check · ${stamp(m.at)}</p>
     <h3 id="app-groups">${esc(appGroups(h))}</h3>
-    <p class="app-status" role="status">${issue || 'Test with your usual apps open. Then open or close one kind of app. Save your work before closing anything. In the result, choose “Compare open apps”.'}</p>
+    <p class="app-status" role="status">${issue || 'Test with your usual apps open. Then open or close one kind of app. Save your work before closing anything. In the result, choose “How open apps affect speed”.'}</p>
     <div class="app-space record-actions">${issue ? '<button class="primary" data-action="refresh">Refresh Home</button>' : ''}${action}</div>
     <details><summary>What Gauge can see</summary><p>${scope}</p>
-    <p>The estimate uses memory free at the time of the check. Your current setting reserves ${memorySize(h.setup.reserveRam)} of ${m.unified?'shared':'system'} memory${h.setup.reserveGpu ? ` and ${memorySize(h.setup.reserveGpu)} on the graphics card` : ''}.</p></details>`)
+    <p>The estimate uses memory free at the time of the check. Your current setting keeps ${memorySize(h.setup.reserveRam)} of ${m.unified?'shared memory':'RAM'}${h.setup.reserveGpu ? ` and ${memorySize(h.setup.reserveGpu)} on the graphics card` : ''} for other apps.</p></details>`)
 }
 
 function appGroups(h: Home) {
@@ -83,7 +83,7 @@ function finding(a: Reading, b: Reading) {
   const seconds = (r:Reading) => 500 / r.decode
   const extra = Math.abs(seconds(a)-seconds(b))
   if (duration(seconds(a)*1000)===duration(seconds(b)*1000)) {
-    return `Estimated writing time for 500 tokens was ${duration(seconds(a)*1000)} in both tests.`
+    return `Same speed both times: about ${duration(seconds(a)*1000).replace(' ','\u00a0')} to write 500 tokens.`
   }
   if (extra < .1) return 'The estimates for 500 tokens differ by less than 0.1 s.'
   const difference = seconds(b) > seconds(a) ? 'longer' : 'less'
@@ -109,7 +109,7 @@ function pair(p: Extract<Comparison,{kind:'pair'}>, run: Run) {
     <table class="app-pair" aria-label="Two recorded writing tests">
       <thead><tr><th scope="col">App groups detected</th>${values.map(heading).join('')}</tr></thead>
       <tbody>${line('Writing',r=>rate(r.decode)+' tokens/s')}
-        ${line('First token',r=>duration(r.firstMs))}
+        ${line('Reply starts after',r=>duration(r.firstMs))}
         ${line('500 tokens, est.',r=>duration(500_000/r.decode))}
         ${line(p.shared ? 'Shared memory free' : 'Free RAM',r=>free(r.ramFree))}
         ${run.layers && !p.shared ? line('Free GPU memory',r=>free(r.graphicsFree)) : ''}
@@ -147,7 +147,7 @@ function modelId(h:Home,r:Run) {
 }
 
 export async function compareApps(h: Home, r: Run, dialog:HTMLDialogElement) {
-  const title = 'Compare open apps'
+  const title = 'How open apps affect speed'
   const back = `<button class="link" data-action="record" data-id="${esc(r.id)}">${icon('back')}Test details</button>`
   sheet(title, '<p data-comparing role="status">Checking saved recordings…</p>')
   const pending = dialog.querySelector('[data-comparing]')!

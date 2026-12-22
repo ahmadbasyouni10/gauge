@@ -136,7 +136,7 @@ test('driver changes, games and unverified activity block the repeat offer',asyn
   assert.equal(await page.evaluate(()=>window.commands.some(c=>c.name==='start')),false)
 })
 
-test('a game opening during Compare open apps withdraws the offer behind it',async t=>{
+test('a game opening during How open apps affect speed withdraws the offer behind it',async t=>{
   const data=fixture()
   Object.assign(data.machine,{appsKnown:true,apps:['browser']})
   const {action,capture,page,close}=await open(browser,{data,manualClock:true})
@@ -235,7 +235,7 @@ test('a busy computer with too little free memory explains both limits',async t=
   t.after(close)
   const reason=await page.locator('#offer-reason').textContent()
   assert.match(reason,/game or heavy/)
-  assert.match(reason,/system memory.*free/)
+  assert.match(reason,/RAM.*free/)
   assert.equal(await action('test').count(),0)
   await page.setViewportSize({width:320,height:640})
   await capture('app-game-and-memory')

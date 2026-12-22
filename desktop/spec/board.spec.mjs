@@ -55,8 +55,8 @@ test('coding ranks repeats first, ties share a place and unmeasured files stay o
     row('Untested',{decode:200}))})
   assert.deepEqual(await ranks(),[['1','Steady'],['2','Lucky'],['3','Fast miss'],['3','Slow miss'],['','Untested']])
   assert.equal(await page.locator('#finding').innerText(),'5 setups measured on this RTX 3060')
-  assert.match(await page.locator('.choice').first().innerText(),/Best at code\s+S\s+Steady\s+Q4_K_M\s+4 of 10 repairs/)
-  assert.match(await page.locator('.choice').last().innerText(),/Fastest writer\s+U\s+Untested[\s\S]*answers haven’t been tested/)
+  assert.match(await page.locator('.choice').first().innerText(),/Code\s+S\s+Steady\s*Q4_K_M[\s\S]*2 of 5 bugs fixed/)
+  assert.match(await page.locator('.choice').last().innerText(),/Speed\s+U\s+Untested[\s\S]*answers haven’t been tested/)
   assert.equal(await page.locator('.rank-gap').innerText(),'No coding measurement')
   await page.locator('[data-rank=speed]').click()
   assert.deepEqual((await ranks())[0],['1','Untested'])
@@ -93,16 +93,16 @@ test('two setups compare on their own numbers and swap instead of matching thems
   const {page} = await results(t,{board:board(
     row('One',{decode:60,samples:3,coding:[['Aider',4,2,900]],trace:recording()}),
     row('Two',{decode:40,samples:2,coding:[['Aider',2,1,900]],trace:recording(4000)}))})
-  assert.equal(await page.locator('.versus-finding').innerText(),'One writes 50% faster and solved 4 repairs to 2.')
+  assert.equal(await page.locator('.versus-finding').innerText(),'One writes 50% faster and fixed 2 bugs to 1.')
   await page.locator('[data-pick=a]').selectOption('Two')
-  assert.equal(await page.locator('.versus-finding').innerText(),'One writes 50% faster and solved 4 repairs to 2.')
+  assert.equal(await page.locator('.versus-finding').innerText(),'One writes 50% faster and fixed 2 bugs to 1.')
   assert.equal(await page.locator('[data-pick=b]').inputValue(),'One')
   assert.equal(await page.locator('[data-pick=a]').evaluate(el => el === document.activeElement),true)
   await page.locator('.film-strip').nth(1).waitFor()
   assert.equal(await page.locator('.ticks i').count(),8)
   await page.locator('[data-span=whole]').click()
   assert.equal(await page.locator('.axis span').last().innerText(),'5.0 s')
-  assert.match(await page.locator('.film-note').first().innerText(),/Loaded in 4\.0 s\. First token after 200 ms\./)
+  assert.match(await page.locator('.film-note').first().innerText(),/Loaded in 4\.0 s\. The reply started 200 ms later\./)
 })
 
 test('other hardware, overlapping speeds and mixed methods get no winner',async t => {
@@ -248,7 +248,26 @@ test('sensor reads never overlap and a failed fit check says so',async t => {
   })
   assert.deepEqual(since,['board','browse'])
   await fit.fail('Index unavailable')
-  await page.getByText('Gauge couldn’t check which other files fit. Open Results again to retry.').waitFor()
+  await page.getByText('Gauge couldn’t check which other models fit. Open Results again to retry.').waitFor()
   assert.equal(await page.locator('.rank-row').count(),1)
   await capture('results-fit-unknown')
+})
+
+test('a long tail without a test folds away and opens in place',async t => {
+  const {page,ranks} = await results(t,{board:board(row('Tested',{coding:[['Aider',4,2,900]]}),...['A','B','C'].map(n => row(n)))})
+  assert.deepEqual(await ranks(),[['1','Tested']])
+  const more = page.locator('[data-fold]')
+  assert.equal((await more.innerText()).trim(),'3 not tested for coding')
+  await more.press('Enter')
+  assert.equal((await ranks()).length,4)
+  assert.equal(await more.getAttribute('aria-expanded'),'true')
+  assert.ok(await more.evaluate(el => el === document.activeElement))
+  await page.locator('[data-rank=speed]').click()
+  assert.equal((await ranks()).length,4)
+  assert.equal(await more.count(),0)
+})
+
+test('a winner that missed answers is called the closest, never the best',async t => {
+  const {page} = await results(t,{board:board(row('Near',{answers:3}),row('Far',{answers:1,decode:20}))})
+  assert.match(await page.locator('.choice').first().innerText(),/Chat[\s\S]*Near[\s\S]*Nothing got every answer right\. This came closest\.[\s\S]*3 of 6 answers right/)
 })

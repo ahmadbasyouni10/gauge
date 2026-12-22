@@ -46,6 +46,7 @@
 .verdict { display: flex; flex-direction: column; align-items: flex-start }
 .verdict-head { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 14px; width: 100% }
 .verdict-head .kicker { margin: 0 }
+.verdict-head .plainly { margin: 2px 0 0; font-size: 14px; color: var(--soft) }
 .answer-cells { display: flex; gap: 4px }
 .answer-cells i { width: 16px; height: 16px; border-radius: 5px; background: var(--raised) }
 .answer-cells [data-on] { background: var(--good) }

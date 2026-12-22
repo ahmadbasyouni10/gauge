@@ -74,7 +74,7 @@ export async function checkResult(root: HTMLElement, h: Home, run: Run) {
   const negative = v.grade === 'cooked'
   if (!reads(negative ? '.primary[data-action="reset"]' : '.primary[data-action="chat"]',
       negative ? 'Check alternatives' : 'Open chat')) return false
-  if (!reveal(body.querySelector('.pace')) || !reads('.pace div:first-child span','First token') ||
+  if (!reveal(body.querySelector('.pace')) || !reads('.pace div:first-child span','Reply starts after') ||
       !reads('.pace div:first-child strong',duration(run.firstMs)) || !reads('.pace div:last-child span','Writing') ||
       !reads('.pace div:last-child strong',rate(run.decode)+' tokens/s')) return false
   if (!reveal(body.querySelector('.checks-label')) || !reads('.checks-label h2','Answer checks') ||

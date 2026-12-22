@@ -82,7 +82,7 @@ fn verify_expert_memory(machine: &Machine, s: &Setup, blocks: &[Block]) -> Resul
     let free = device
         .and_then(|g| g.free.zip(g.total))
         .filter(|(free, total)| free <= total)
-        .context("Could not read the graphics memory available for this edit.")?
+        .context("Could not read the GPU memory available for this edit.")?
         .0;
     let cache = s.context_memory.device();
     let mut required = 0;
@@ -93,7 +93,7 @@ fn verify_expert_memory(machine: &Machine, s: &Setup, blocks: &[Block]) -> Resul
     }
     ensure!(
         required > 0 && free >= required,
-        "This setup needs about {:.1} GiB of free graphics memory including headroom.",
+        "This setup needs about {:.1} GiB of free GPU memory including headroom.",
         required as f64 / (1024 * MIB) as f64
     );
     // Admission already checks the process working set. Its pages can be
@@ -102,7 +102,7 @@ fn verify_expert_memory(machine: &Machine, s: &Setup, blocks: &[Block]) -> Resul
         machine
             .ram_available
             .is_some_and(|n| n >= host.saturating_add(s.reserve_ram)),
-        "Free more system memory. The previous run used about {:.1} GiB above its starting level.",
+        "Free more RAM. The previous run used about {:.1} GiB above its starting level.",
         host as f64 / (1024 * MIB) as f64
     );
     Ok(())
@@ -222,13 +222,13 @@ mod tests {
         for free in [3 * GIB, ram - 1] {
             m.ram_available = Some(free);
             let err = verify_expert_memory(&m, &s, &blocks).unwrap_err();
-            assert!(err.to_string().contains("system memory"));
+            assert!(err.to_string().contains("RAM"));
         }
         m.ram_available = Some(ram);
         m.gpus[0].free = Some(vram - 1);
         assert!(s.gpu_needed + s.reserve_gpu < vram);
         let err = verify_expert_memory(&m, &s, &blocks).unwrap_err();
-        assert!(err.to_string().contains("graphics memory"));
+        assert!(err.to_string().contains("GPU memory"));
         m.gpus[0].free = Some(vram);
         verify_expert_memory(&m, &s, &blocks).unwrap();
     }

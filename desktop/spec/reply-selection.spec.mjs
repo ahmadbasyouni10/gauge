@@ -10,7 +10,7 @@ async function chat(t) {
   const draft = page.getByRole('textbox',{name:'Message'})
   await draft.waitFor()
   const log = page.getByRole('log')
-  const select = page.getByRole('button',{name:'Select latest reply',exact:true})
+  const select = page.getByRole('button',{name:'Select the reply',exact:true})
   const selected = () => page.evaluate(()=>getSelection().toString())
   await page.evaluate(()=>{
     // Observe and cancel the real gesture before it reaches the clipboard.

@@ -121,7 +121,7 @@ impl Query {
                         .models
                         .iter()
                         .any(|m| m.repo == repo && &m.revision == revision),
-                    "This revision is no longer in the reviewed index. Reopen Explore to see the current file."
+                    "This revision is no longer in the reviewed list. Reopen Models to see the current file."
                 );
                 repo
             }
@@ -135,7 +135,7 @@ impl Query {
                     .context("This tool has no listed GitHub project.")?;
                 ensure!(
                     repo.as_deref().is_none_or(|shown| shown == current),
-                    "The GitHub project changed. Reopen Explore to check the new source."
+                    "The GitHub project changed. Reopen Models to check the new source."
                 );
                 current
             }

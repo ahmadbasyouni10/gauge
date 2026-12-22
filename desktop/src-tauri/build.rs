@@ -11,6 +11,7 @@ fn main() {
         "start",
         "status",
         "stop",
+        "typing",
         "send",
         "rendered",
         "choose_folder",

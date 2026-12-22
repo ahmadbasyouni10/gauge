@@ -151,7 +151,7 @@ for (const start of ['home','result']) {
       await action('cancel').waitFor()
       await page.evaluate(run=>{window.stage={stage:'complete',run}},run)
     }
-    const main=page.getByRole('button',{name:'Browse harnesses'})
+    const main=page.getByRole('button',{name:'Browse coding tools'})
     await main.waitFor()
     assert.equal(await action('chat').count(),0)
     assert(await main.evaluate(b=>b.getBoundingClientRect().bottom<=innerHeight && b.scrollWidth<=b.clientWidth))
@@ -316,9 +316,9 @@ for (const width of [1220,320]) test('a later slow sample calls for a retest and
   const primary=page.locator('.decision .primary[data-action="test"]')
   await primary.filter({hasText:'Test again'}).waitFor()
   const reason='It wrote under 3 tokens/s. A 500-token reply would take about 2.8 minutes after startup.'
-  const cost='JSON extraction test, 3 checks. Already downloaded. Allow 3 min.'
+  const cost='JSON extraction test, 3 checks. Already downloaded. About 3 min.'
   assert.equal(await page.locator('#offer-reason').innerText(),reason)
-  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded\s+3 checks\s+Allow 3 min/)
+  assert.match(await page.locator('.test-cost').innerText(),/Already downloaded\s+3 checks\s+About 3 min/)
   assert.equal(await page.locator('#announce').textContent(),'Recommendation updated. Qwen3.5 9B, Q4_K_M. Test again. '+cost+' '+reason)
   const session=await page.context().newCDPSession(page)
   const {nodes}=await session.send('Accessibility.getFullAXTree')

@@ -112,7 +112,7 @@ export function coding(c: Comparison, now: Machine): string {
       <div class="trade">
         ${best ? `<strong>${best.reliable} of ${size} repairs solved ${times}</strong>` : ''}
         <p>${esc(why)}</p>
-        ${best && index !== null ? `<p class="note unattended">${grades[verdicts[index]!]} for unattended work. ${best.solved} of ${best.attempts} attempts passed.</p>` : ''}
+        ${best && index !== null ? `<p class="note unattended">On its own: ${grades[verdicts[index]!]}. ${best.solved} of ${best.attempts} tries passed.</p>` : ''}
         ${message ? `<p class="note">${esc(message)}</p>` : ''}
       </div>
       <div class="actions">${next(c)}</div>
@@ -163,7 +163,7 @@ export function attempts(c: Comparison, index: number) {
     </div>
     ${rows([
       ['Measured', time(study.at)], ['File', row.quant], [row.client.title, row.client.version],
-      ['Mode', row.client.mode], ['Runtime', study.engine], ['GPU layers requested', String(row.layers)],
+      ['Mode', row.client.mode], ['Engine', study.engine], ['GPU layers requested', String(row.layers)],
       ...(row.cpuExperts ? [['CPU expert request', expertRequest(row.cpuExperts)] as [string,string]] : []),
       ['All attempts', duration(row.wallMs)], ['Time spent on misses', duration(row.outcomes.reduce((ms,o) => ms + (o.solved ? 0 : o.wallMs), 0))],
     ])}
@@ -181,7 +181,7 @@ export function method(c: Comparison) {
     <h3>Test conditions</h3>
     <p>${esc(study.hardware)}</p>
     ${rows([
-      ['Measured here', time(study.at)], ['System', study.environment], ['Runtime', local.build],
+      ['Measured here', time(study.at)], ['System', study.environment], ['Engine', local.build],
       ['Open apps', local.machine.apps.join(', ') || (local.machine.appsKnown ? 'None recognized' : 'Not confirmed')],
       ['CPU threads', String(local.threads)], ['Context', number(study.context) + ' tokens'], ['Cache', study.cache],
       ...(local.workingSetMiB == null ? [] : [['Server memory limit', number(local.workingSetMiB / 1024) + ' GiB'] as [string,string]]),

@@ -128,7 +128,7 @@ function score(metric: Metric, row: Row, need: Memory | undefined, scale: Record
   switch (metric) {
     case 'coding': {
       const c = bestCoding(row)
-      return c && {value:`${c.solved}`, unit:`of ${c.attempts}`, share:c.solved/c.attempts, tag:tag(true,`with ${c.client.title}, ${day(c.at)}`)}
+      return c && {value:`${c.reliable}`, unit:`of ${c.tasks}`, share:c.reliable/c.tasks, tag:tag(true,`with ${c.client.title}, ${day(c.at)}`)}
     }
     case 'answers': return answers ? {value:`${answers.passed}`, unit:`of ${answers.expected}`, share:answers.passed/answers.expected,
       tag:tag(true,`${tests[answers.level].title.toLowerCase()} test, ${day(answers.at)}`)} : undefined
@@ -138,35 +138,35 @@ function score(metric: Metric, row: Row, need: Memory | undefined, scale: Record
 }
 
 const notes: Record<Metric,string> = {
-  coding: 'Solved in both rounds first, then total solved. Hidden tests decide.',
+  coding: 'Bugs fixed on every try count first, then single fixes, then time. Hidden tests check each fix.',
   answers: 'Right answers on the longest chat test.',
-  speed: 'Median writing speed in tokens a second.',
-  memory: 'Memory added at the peak, counting every app. Less is better.',
+  speed: 'Tokens written per second, the middle result of all tests. A token is a short piece of text.',
+  memory: 'Most extra memory used during the test, including other apps. Less is better.',
 }
 
-/** Three answers people come for. Each says what it gives up. */
+/** Three answers people come for, in one line each. A weak winner says so. */
 export function picks(rows: Row[]) {
   const all: {label: string, row: Row, value: string, unit: string, note: string, when: string}[] = []
   const chat = (r: Row) => r.answers ? `Answers ${day(r.answers.at)}. ` : ''
   const written = (r: Row) => r.speed ? `Speed ${day(r.speed.run.at)}.` : ''
-  const coder = rank(rows.filter(r => bestCoding(r)?.solved),'coding',() => undefined)[0]?.row
+  const coder = rank(rows.filter(r => bestCoding(r)?.reliable),'coding',() => undefined)[0]?.row
   if (coder) {
     const c = bestCoding(coder)!
-    all.push({label:'Best at code', row:coder, value:`${c.solved} of ${c.attempts}`, unit:'repairs', note:`Using ${c.client.title}. Median ${duration(c.medianMs)} a try.`,
+    all.push({label:'Code', row:coder, value:`${c.reliable} of ${c.tasks}`, unit:'bugs fixed', note:`With ${c.client.title}, both times it tried. About ${duration(c.medianMs)} a try.`,
       when:`Coding test ${day(c.at)}. Opens Coding.`})
   }
   const answered = rank(rows,'answers',() => undefined).filter(r => r.place === 1 && r.row.answers!.passed).map(r => r.row)
   const own = rank(answered.filter(r => r.speed),'speed',() => undefined)[0]?.row
   if (own) {
     const {passed,expected} = own.answers!
-    all.push({label:'Best for chat', row:own, value:rate(own.speed!.writing.median), unit:'tokens/s',
-      note:`${passed} of ${expected} answers right. ${answered.length > 1 ? 'The quickest at that score.' : 'The best score here.'}`, when:chat(own)+written(own)})
+    all.push({label:'Chat', row:own, value:`${passed} of ${expected}`, unit:'answers right',
+      note:passed < expected ? 'Nothing got every answer right. This came closest.' : answered.length > 1 ? 'The fastest with every answer right.' : 'The only one with every answer right.', when:chat(own)+written(own)})
   }
   const fast = rank(rows,'speed',() => undefined)[0]
   if (fast?.place && fast.row !== own) {
     const a = fast.row.answers
-    all.push({label:'Fastest writer', row:fast.row, value:rate(fast.row.speed!.writing.median), unit:'tokens/s',
-      note:!a ? 'Its answers haven’t been tested.' : a.passed ? `${a.passed} of ${a.expected} answers right.` : `Got 0 of ${a.expected} answers right, very quickly.`, when:chat(fast.row)+written(fast.row)})
+    all.push({label:'Speed', row:fast.row, value:rate(fast.row.speed!.writing.median), unit:'tokens/s',
+      note:!a ? 'Its answers haven’t been tested.' : `${a.passed} of ${a.expected} answers right.`, when:chat(fast.row)+written(fast.row)})
   }
   return all
 }
@@ -191,9 +191,9 @@ export function verdict(a: Row, b: Row) {
     else add(side,`writes ${gap >= 100 ? number(fast.writing.median/slow.writing.median)+' times as fast' : gap+'% faster'}`)
   } else if (x && y) add('The speeds','came from different test methods, so they don’t compare')
   const [c,d] = [bestCoding(a),bestCoding(b)]
-  if (c && d && c.attempts === d.attempts) {
-    if (c.solved === d.solved) add('Both',`solved ${c.solved} of ${c.attempts} repairs`)
-    else add(c.solved > d.solved ? nameA : nameB,`solved ${Math.max(c.solved,d.solved)} repairs to ${Math.min(c.solved,d.solved)}`)
+  if (c && d && c.study === d.study) {
+    if (c.reliable === d.reliable) add('Both',`fixed ${c.reliable} of ${c.tasks} bugs`)
+    else add(c.reliable > d.reliable ? nameA : nameB,`fixed ${plural(Math.max(c.reliable,d.reliable),'bug')} to ${Math.min(c.reliable,d.reliable)}`)
   } else if (a.answers && b.answers && a.answers.level === b.answers.level) {
     const [p,q] = [a.answers.passed,b.answers.passed]
     if (p === q) add('Both',`got ${p} of ${a.answers.expected} answers right`)
@@ -225,10 +225,10 @@ function comparison(a: Row, b: Row, need: (row: Row) => Memory | undefined) {
   const samePool = !ma || !mb || ma.pool === mb.pool
   const levels = !a.answers || !b.answers || a.answers.level === b.answers.level
   return `${duel('Writing speed','tokens/s, more is better',spread(s => s.writing,rate))}
-      ${duel('First token','less is better',spread(s => s.firstMs,duration))}
-      ${duel('Code repairs','more is better',both(r => {
+      ${duel('Reply starts after','less is better',spread(s => s.firstMs,duration))}
+      ${duel('Bugs fixed','on every try, more is better',both(r => {
         const c = bestCoding(r)
-        return c && {value:c.solved/c.attempts, text:`${c.solved} of ${c.attempts}`, tag:tag(true,`with ${c.client.title}, ${day(c.at)}`)}
+        return c && {value:c.reliable/c.tasks, text:`${c.reliable} of ${c.tasks}`, tag:tag(true,`with ${c.client.title}, ${day(c.at)}`)}
       }),1)}
       ${duel('Answers right',levels ? 'more is better' : 'different tests',both(({answers:x}) =>
         x ? {value:x.passed/x.expected, text:`${x.passed} of ${x.expected}`, tag:tag(true,`${tests[x.level].title.toLowerCase()} test, ${day(x.at)}`)} : undefined),1)}
@@ -244,7 +244,7 @@ function repairs(rows: Row[]) {
   const tasks = all[0]?.c.repairs ?? []
   if (!tasks.length) return ''
   const rounds = Math.max(...all.flatMap(({c}) => c.outcomes.map(o => o.round)))
-  return `<div class="panel-head"><h2>Code repairs, try by try</h2><p>Hidden tests passed. A green cell is a finished repair.</p>
+  return `<div class="panel-head"><h2>Code repairs, try by try</h2><p>Two tries per bug with the same settings. Numbers show hidden tests passed. Green means fixed.</p>
       <button class="link" data-action="coding">Open Coding ${icon('next')}</button></div>
     <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${tasks.map(t =>
       `<th scope="col" colspan="${rounds}" data-tip="${esc(t.title)}"><span>${esc(t.kind)}</span></th>`).join('')}<th scope="col">Solved</th></tr></thead>
@@ -264,13 +264,11 @@ function questions(rows: Row[]) {
   const all = asked.filter(r => r.answers!.level === level).sort((a,b) => b.answers!.passed-a.answers!.passed || (b.speed?.writing.median ?? 0)-(a.speed?.writing.median ?? 0))
   const names = [...all].sort((a,b) => b.answers!.checks.length-a.answers!.checks.length)[0]?.answers!.checks.map(c => c.name) ?? []
   if (!level || !names.length) return ''
-  const total = Math.max(...all.map(r => r.answers!.expected))
   const later = asked.length-all.length
-  return `<div class="panel-head"><h2>Which answers were right</h2><p>${tests[level].title} chat test${later ? `. ${plural(later,'setup')} took a shorter one` : ''}</p></div>
-    <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${names.map(n => `<th scope="col"><span>${esc(n)}</span></th>`).join('')}${
-      total > names.length ? '<th scope="col" data-tip="No setup got this far. After three questions, the test ends at the second miss."><span>Later</span></th>' : ''}</tr></thead>
+  return `<div class="panel-head"><h2>Which answers were right</h2><p>${tests[level].title} chat test${later ? `. ${plural(later,'setup')} took a shorter one` : ''}. It stops early after two wrong answers.</p></div>
+    <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${names.map(n => `<th scope="col"><span>${esc(n)}</span></th>`).join('')}</tr></thead>
     <tbody>${all.map(r => `<tr data-file="${esc(r.identity)}"><th scope="row"><span class="who">${logo(r.title,'s')}<b>${esc(r.title)}</b><small>${esc(r.quant)}</small></span></th>${
-      [...names,...(total > names.length ? [''] : [])].map((name,i) => {
+      names.map((name,i) => {
         const c = r.answers!.checks.find(c => c.name === name)
         const state = !c ? 'missing' : c.passed ? 'solved' : 'none'
         return `<td><span class="spot" data-state="${state}" data-check="${esc(r.identity)}|${i}" style="--at:${i}">${c ? icon(c.passed ? 'check' : 'close') : '–'}<span class="sr">${c ? c.passed ? 'Right' : 'Wrong' : 'Not reached'}</span></span></td>`
@@ -318,14 +316,14 @@ export function film(t: Trace, side: 'a' | 'b', whole: number, run: Run, from = 
       <div class="ticks" aria-hidden="true">${arrivals(t).map(ms => `<i style="left:${at(ms)}"></i>`).join('')}</div>
       <span class="cursor" hidden></span>
     </div>
-    <p class="film-note">Loaded in ${seconds(t.promptMs)}. First token after ${duration(first-t.promptMs)}. Wrote ${written}.${peak >= 0 ? ` GPU use peaked at ${number(peak)}%.` : ''}</p>
+    <p class="film-note">Loaded in ${seconds(t.promptMs)}. The reply started ${duration(first-t.promptMs)} later. Wrote ${written}.${peak >= 0 ? ` GPU use peaked at ${number(peak)}%.` : ''}</p>
   </figure>`
 }
 
 export function boardView(machine: Machine) {
   return `<section class="board">
     <header class="board-head"><h1 id="finding"></h1><p id="scope"></p></header>
-    <div id="picks"></div>
+    <section id="picks" class="panel" aria-label="Best results so far"></section>
     <div class="board-grid"><section id="map" class="panel"></section><section id="ranking" class="panel"></section></div>
     <section id="versus" class="panel" aria-labelledby="versus-title"></section>
     <section id="repairs" class="panel"></section>
@@ -342,6 +340,7 @@ export class Board {
   private readonly forget: (() => void)[]
   private readonly resized = new ResizeObserver(() => this.map())
   private metric: Metric
+  private folded = true
   private pair: (string | undefined)[] = []
   private turn = 0
   private frame = 0
@@ -393,9 +392,14 @@ export class Board {
   private part<T extends HTMLElement>(s: string) { return this.root.querySelector<T>(s)! }
 
   private click = (event: Event) => {
-    const el = (event.target as Element).closest<HTMLElement>('[data-rank],[data-span],[data-race]')
+    const el = (event.target as Element).closest<HTMLElement>('[data-rank],[data-span],[data-race],[data-fold]')
     if (!el) return
     if (el.dataset.race) return this.race()
+    if ('fold' in el.dataset) {
+      this.folded = !this.folded
+      this.order()
+      return this.part('[data-fold]').focus({preventScroll:true})
+    }
     if (el.dataset.span) {
       this.reply = el.dataset.span === 'reply'
       this.draw()
@@ -436,10 +440,10 @@ export class Board {
     return `<h4>${logo(row.title,'s')}${esc(row.title)} <small>${esc(row.quant)}</small></h4><dl>
       ${line('Writing speed',speed && rate(speed.writing.median)+' tokens/s')}
       ${line('Slowest to fastest',speed && speed.samples > 1 && `${rate(speed.writing.min)} to ${rate(speed.writing.max)}`)}
-      ${line('First token',speed?.firstMs && duration(speed.firstMs.median))}
+      ${line('Reply starts after',speed?.firstMs && duration(speed.firstMs.median))}
       ${line(need?.pool ?? '',need && size(need.bytes)+(need.measured ? ' added' : ' estimated'))}
       ${line('Answers right',answers && `${answers.passed} of ${answers.expected}<small>${day(answers.at)}</small>`)}
-      ${line('Repairs solved',code && `${code.solved} of ${code.attempts}<small>${day(code.at)}</small>`)}</dl>
+      ${line('Bugs fixed',code && `${code.reliable} of ${code.tasks}<small>${day(code.at)}</small>`)}</dl>
       ${speed ? `<p>Speed: ${esc(how(speed))}<br>${esc(placement(speed.run))}${speed.otherSplits ? ` · ${plural(speed.otherSplits,'slower split')} saved` : ''}</p>` : ''}`
   }
 
@@ -470,16 +474,16 @@ export class Board {
     const other = elsewhere ? ` ${plural(elsewhere,'saved test')} came from other hardware and ${elsewhere === 1 ? 'isn’t' : 'aren’t'} shown.` : ''
     if (!rows.length) {
       this.part('#finding').textContent = 'This kitchen hasn’t cooked anything.'
-      this.part('#scope').textContent = `Run a test from Home and its speed, answers and memory land here.${other}`
-      for (const id of ['#map','#ranking','#versus','#repairs','#answers']) this.part(id).remove()
+      this.part('#scope').textContent = `Run a test from Home and its speed, answers and memory will show here.${other}`
+      for (const id of ['#picks','#map','#ranking','#versus','#repairs','#answers']) this.part(id).remove()
       this.part('.board-grid').remove()
     } else {
       this.part('#finding').textContent = `${plural(rows.length,'setup')} measured on this ${name}`
       this.part('#scope').textContent = `${count === 500 ? 'The latest 500 saved tests' : plural(count,'saved test')} from this hardware.${other}`
-      this.part('#picks').innerHTML = picks(rows).map(p => `<button class="panel choice" ${p.unit === 'repairs' ? 'data-action="coding"' : `data-action="record" data-id="${esc(p.row.speed!.run.id)}"`} data-file="${esc(p.row.identity)}" data-tip="${esc(p.when)}">
-          <span class="pick-label">${p.label}</span>${logo(p.row.title,'l')}
+      this.fill('#picks',picks(rows).map(p => `<button class="choice" ${p.label === 'Code' ? 'data-action="coding"' : `data-action="record" data-id="${esc(p.row.speed!.run.id)}"`} data-file="${esc(p.row.identity)}" data-tip="${esc(p.when)}">
+          <span class="pick-label">${p.label}</span>${logo(p.row.title)}
           <span class="choice-name"><b>${esc(p.row.title)}</b><small>${esc(p.row.quant)}</small></span>
-          <span class="pick-value"><b>${p.value}</b> ${p.unit}</span><span class="pick-note">${esc(p.note)}</span></button>`).join('')
+          <span class="pick-note">${esc(p.note)}</span><span class="pick-value"><b>${p.value}</b> ${p.unit}</span></button>`).join(''))
       this.part('#ranking').innerHTML = `<div class="panel-head"><h2>Ranking</h2>
           <div class="segments" role="group" aria-label="Rank by">${(Object.keys(metrics) as Metric[]).map(m => `<button data-rank="${m}">${metrics[m]}</button>`).join('')}</div></div>
         <ol class="ranks"></ol><p class="rank-note"></p>`
@@ -506,7 +510,10 @@ export class Board {
     const items: HTMLElement[] = []
     let split = false
     const ranked = this.ranked()
+    const blank = ranked.filter(({row}) => !score(this.metric,row,this.need(row),scale)).length
+    const fold = blank > 2 && blank < ranked.length && this.folded
     for (const {row,place:n} of ranked) {
+      if (fold && !score(this.metric,row,this.need(row),scale)) continue
       if (n === null && !split && ranked[0]!.place !== null) {
         split = true
         const gap = document.createElement('li')
@@ -534,6 +541,12 @@ export class Board {
       else requestAnimationFrame(() => { bar.style.width = width })
       items.push(el)
     }
+    if (blank > 2 && blank < ranked.length) {
+      const more = document.createElement('li')
+      more.className = 'rank-more'
+      more.innerHTML = `<button class="link" data-fold aria-expanded="${!fold}">${fold ? `${blank} not tested for ${metrics[this.metric].toLowerCase()}` : 'Hide the ones without a test'} ${icon('down')}</button>`
+      items.push(more)
+    }
     list.replaceChildren(...items)
     if (!this.still.matches) for (const {el,top} of old.values()) {
       const moved = top-el.offsetTop
@@ -555,7 +568,7 @@ export class Board {
         measured:need.measured, right:a?.passed ?? 0, asked:a?.expected ?? 0}]
     })
     const gpu = mainGpu(this.machine)
-    if (!host.firstChild) host.innerHTML = `<div class="panel-head"><h2>Speed against memory</h2><p>The ring counts right answers</p></div>${plane()}`
+    if (!host.firstChild) host.innerHTML = `<div class="panel-head"><h2>Speed and memory</h2><p>Green parts of the ring are right answers</p></div>${plane()}`
     if (marks.length) place(host.querySelector<HTMLElement>('.plane')!,marks,pool === 'GPU memory' ? gpu?.total ?? null : this.machine.ramTotal,pool)
     else host.querySelector('.plane')!.innerHTML = `<p class="untested">No speed test ran in ${pool} yet.</p>`
   }
@@ -564,7 +577,7 @@ export class Board {
     const versus = this.part('#versus')
     const [a,b] = this.pair.map(id => this.find(id))
     if (!a || !b) {
-      versus.innerHTML = '<div class="panel-head"><h2 id="versus-title">One more setup and you can compare</h2><p>Test another file from Home and it lands beside this one.</p></div>'
+      versus.innerHTML = '<div class="panel-head"><h2 id="versus-title">One more setup and you can compare</h2><p>Test another model on Home to compare it with this one.</p></div>'
       versus.dataset.empty = 'true'
       return
     }
@@ -698,9 +711,9 @@ export class Board {
     const known = new Set(this.data.rows.map(r => r.identity))
     const rows = [...this.estimates].filter(([id,e]) => !known.has(id) && !e.setup.blocked && !e.ruledOut).map(([,e]) => e)
       .sort((a,b) => Number(b.setup.installed)-Number(a.setup.installed)).slice(0,6)
-    if (!this.index || this.index.machine.unavailable) return '<p>Gauge couldn’t check which other files fit. Open Results again to retry.</p>'
+    if (!this.index || this.index.machine.unavailable) return '<p class="panel-note">Gauge couldn’t check which other models fit. Open Results again to retry.</p>'
     if (!rows.length) return ''
-    return `<div class="panel-head"><h2>Fits here, not tested yet</h2><p>Memory is estimated. Speed waits for a test.</p></div>
+    return `<div class="panel-head"><h2>Fits here, not tested yet</h2><p>Memory is estimated. Test a model to see its speed.</p></div>
       <ul class="waiting-list">${rows.map(({setup:s}) => {
         const cpu = !s.gpu || !s.layers
         const need = cpu || this.machine.unified ? s.ramNeeded : s.gpuNeeded

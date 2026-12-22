@@ -174,7 +174,7 @@ test('a saved Arithmetic repeat uses its own checks and new cost despite a more 
   })
   await action('history').press('Enter')
   await dialog.getByRole('button',{name:/Arithmetic/}).press('Enter')
-  await dialog.getByRole('button',{name:'Compare open apps'}).press('Enter')
+  await dialog.getByRole('button',{name:'How open apps affect speed'}).press('Enter')
   await dialog.locator('.app-caption').filter({hasText:'Arithmetic'}).waitFor()
   assert.deepEqual(await calls('compare_apps'),[{id:selected.id}])
   await page.evaluate(id=>{

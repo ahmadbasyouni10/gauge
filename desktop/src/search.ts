@@ -10,9 +10,9 @@ function hits(home: Home, light: boolean): Hit[] {
     ({label,detail,mark:icon(mark),words,attributes:`data-action="${action}"`})
   const tested = new Set<string>()
   return [
-    page('Home','home','home'), page('Models','explore','models','files catalog explore'), page('Results','board','results','ranking benchmark compare race'),
-    ...(home.coding ? [page('Coding','coding','coding','repair harness tools')] : []),
-    page('Machine','machine','machine','gpu memory layers'), page('Test history','history','clock','runs saved import'),
+    page('Home','home','home','chat test start recommendation'), page('Models','explore','models','files catalog explore'), page('Results','board','results','ranking benchmark compare race fastest best'),
+    ...(home.coding ? [page('Coding','coding','coding','code repair fix bugs tools aider opencode')] : []),
+    page('Machine','machine','machine','gpu memory ram vram temperature layers fit'), page('Test history','history','clock','runs saved import'),
     page(light ? 'Use dark theme' : 'Use light theme','theme',light ? 'moon' : 'sun','appearance color','Setting'),
     ...home.history.filter(r => !tested.has(r.identity) && tested.add(r.identity)).map(r => ({
       label:r.title,detail:`${r.quant} · tested, ${rate(r.decode)} tokens/s`,mark:logo(r.title,'s'),words:r.quant+' test result',

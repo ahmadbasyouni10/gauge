@@ -102,7 +102,7 @@ test('the chosen repeat stays identifiable by keyboard from History to the priva
   assert(await rows.last().evaluate(el=>el===document.activeElement))
   await page.keyboard.press('Escape')
   await action('explore').press('Enter')
-  await page.getByRole('combobox',{name:'Explore section'}).selectOption('rigs')
+  await page.getByRole('combobox',{name:'Section'}).selectOption('rigs')
   await page.getByRole('button',{name:'Preview my result'}).press('Enter')
   const picker = dialog.getByRole('combobox',{name:'Completed test'})
   const options = await picker.locator('option').allTextContents()

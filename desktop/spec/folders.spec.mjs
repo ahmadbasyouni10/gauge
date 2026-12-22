@@ -703,7 +703,7 @@ test('replacing a rejected copy keeps the chosen processor or layer count for th
     const data = JSON.parse(readFileSync(new URL('recorded-splits.json',import.meta.url)))
     const {page,action,capture,close} = await open(browser,{data})
     t.after(close)
-    await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
+    await page.getByRole('button',{name:'See if a model fits'}).press('Enter')
     const slider = page.locator('#layers')
     await slider.press('Home')
     for (let i=0;i<layers;i++) await slider.press('ArrowRight')

@@ -20,14 +20,14 @@ export function instrument({ machine, setup }: Home): string {
       <figcaption><strong>${esc(device(gpu ?? machine.cpu) || 'This computer')}</strong>
         <span>${gpu && machine.cpu && device(gpu) !== device(machine.cpu) ? esc(device(machine.cpu)) : 'This computer'}</span></figcaption>
       ${shared ? '' : pool('gpu','GPU memory')}${pool('ram',machine.unified ? 'Shared memory' : 'RAM')}
-      <button class="link" data-action="machine">Try a model in this memory ${icon('next')}</button>
+      <button class="link" data-action="machine">See if a model fits ${icon('next')}</button>
       ${reports ? '' : '<time class="stamp" id="sample"></time>'}
     </div>
     ${reports ? `<div class="watch">
       <div><span>GPU use</span><strong id="use"></strong></div>
       <p class="mute">This computer doesn’t report GPU use, temperature or power.</p>
       <canvas role="img" aria-label="GPU use over the last minute"></canvas>
-      <dl class="trio"><div><dt>Temperature</dt><dd id="degrees"></dd></div><div><dt>Power</dt><dd id="power"></dd></div><div><dt${setup.backend === 'cuda' ? ' data-tip="The speed the driver asked for">Fan target' : '>Fan'}</dt><dd id="fan-now"></dd></div></dl>
+      <dl class="trio"><div><dt>Temperature</dt><dd id="degrees"></dd></div><div><dt>Power</dt><dd id="power"></dd></div><div><dt${setup.backend === 'cuda' ? ' data-tip="The speed the driver asked for. The fan itself isn’t measured.">Fan setting' : '>Fan'}</dt><dd id="fan-now"></dd></div></dl>
       <time class="stamp" id="sample"></time>
     </div>` : ''}
   </figure>`

@@ -1065,7 +1065,7 @@ function offerSelection(log: HTMLElement, line: Element) {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'link select-reply'
-  button.textContent = 'Select latest reply'
+  button.textContent = 'Select the reply'
   button.addEventListener('click', () => window.getSelection()?.selectAllChildren(line))
   log.after(button)
 }
@@ -1153,12 +1153,22 @@ function checkDraft(field: HTMLTextAreaElement) {
   return send.disabled ? '' : message
 }
 
+// Tell the worker someone is writing, at most every 20 seconds.
+let typedAt = -Infinity
+function typing() {
+  const now = performance.now()
+  if (!sessionId || now-typedAt < 20_000) return
+  typedAt = now
+  void api.typing(sessionId).catch(() => {})
+}
+
 for (const type of ['input','compositionstart','compositionend']) {
   root.addEventListener(type,event=>{
     const field = event.target
     if (view !== 'chat' || !(field instanceof HTMLTextAreaElement)) return
     if (type !== 'input') field.toggleAttribute('data-composing',type === 'compositionstart')
     checkDraft(field)
+    typing()
   })
 }
 

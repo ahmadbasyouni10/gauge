@@ -12,8 +12,8 @@ import { age, answerFor, appStatus, day, days, eligible, hasFocused, importedSpe
   type Entry, type Filters, type Index, type Tool } from './explore-data.js'
 
 const about = {
-  harness: 'A harness lets the model use tools, read files and make changes. Some run on your computer but send prompts to a server.',
-  runtime: 'A runtime loads the model and writes the reply. Gauge uses llama.cpp for its tests.',
+  harness: 'These tools let a model read and change files. Some run on your computer but send prompts to a server.',
+  runtime: 'An engine loads the model and writes the reply. Gauge uses llama.cpp for its tests.',
   benchmark: 'See which questions each benchmark asks. Published scores don’t grade your file.',
 }
 const findModels = (className: string, arrow = true) =>
@@ -31,7 +31,7 @@ function why(data: Index, f: Filters): string | [string,string] {
     const week = weekFor(data.trends,models?'likes':'stars')
     const what = models ? 'Hugging Face likes' : 'GitHub stars'
     if (!week || !sources(data,f).some(id=>id && Object.hasOwn(week.changes,id)))
-      return `Hot compares ${what} seven days apart.`
+      return `This list compares ${what} seven days apart.`
     const {through,since} = week
     const latest = data.trends.through
     if (latest && through!==latest) return [
@@ -138,7 +138,7 @@ function budgetNote(data: Index) {
     if (row.setup.blocked) continue
     const {pool,room} = memoryBudget(data.machine,row.setup).mark
     if (!room) return ''
-    notes.add(`${memorySize(room)} ${pool} budget`)
+    notes.add(`${memorySize(room)} ${pool === 'RAM' ? pool : pool+' memory'} to use`)
   }
   return notes.size === 1 ? `<span title="After reserving space for other apps · ${time(data.machine.at)}">${esc([...notes][0])}</span>` : ''
 }
@@ -161,7 +161,7 @@ function budget(row: Entry, data: Index) {
   const split = pool==='GPU' && s.layers <= s.model.layers
   const title = !room ? 'No usable memory reading' :
     `Estimated ${memorySize(need)} of ${memorySize(room)} available for the model in ${pool}` +
-    (split ? `, plus ${memorySize(s.ramNeeded)} of system memory` : '')
+    (split ? `, plus ${memorySize(s.ramNeeded)} of RAM` : '')
   return `<span class="capacity" title="${esc(title)}">
     ${esc(memorySize(need))} ${pool}${split?' + RAM':''}
     ${room ? `<svg aria-hidden="true" viewBox="0 0 96 4"><rect width="96" height="4" rx="2"/>
@@ -221,7 +221,7 @@ function empty(data: Index, f: Filters) {
       if (count) {
         const kind = files ? 'files' : sections[f.section].toLowerCase()
         const heading = `${number(count)} ${count===1?'match':'matches'} in All ${kind}`
-        const note = files ? 'Keep this search and compare memory and download sizes.' : `Keep this search and see ${kind} outside Hot.`
+        const note = files ? 'Keep this search and compare memory and download sizes.' : `Keep this search and see ${kind} from every date.`
         return none(heading,note,button('Show matching '+kind,'all'))
       }
     }
@@ -318,17 +318,17 @@ function empty(data: Index, f: Filters) {
       'Gauge leaves out files that wrote under 3 tokens/s in their latest matching test. Open a file to compare its speed and answers.')
   }
   if (f.view === 'top') {
-    if (!checked) return none(title,`Run the ${testName(level)} on Home. Top compares writing speeds for files that passed with matching settings and apps.`)
+    if (!checked) return none(title,`Run the ${testName(level)} on Home. This list compares writing speeds for files that passed with matching settings and apps.`)
     if (data.machine.unavailable || !data.machine.appsKnown) return none('Can’t check open apps',
-      'Top compares tests with matching apps and settings. Reopen Models to try again.')
+      'This list compares tests with matching apps and settings. Reopen Models to try again.')
     const candidates = data.rows.filter(r=>(!focused || trialFor(r,level)?.checkLevel===level) && eligible(data,r,f.job,false))
     if (candidates.length && candidates.every(r=>{
       const trial = trialFor(r,level)
       return trial && appStatus(data,trial)==='driverChanged'
     })) return none('Graphics driver changed since testing','Test again on Home to compare writing speeds.')
     return none(title,focused ?
-      'Top needs all three answers to pass with matching settings and apps. A single chat answer can’t qualify.' :
-      'Top needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
+      'This list needs all three answers to pass with matching settings and apps. A single chat answer can’t qualify.' :
+      'This list needs a passing test with matching settings and app readings. Open a file to see its test conditions.')
   }
   if (checked) return none(title,focused ?
     'A file needs to fit and pass all three checks. Open a file to see its results and test conditions.' : check ?
@@ -408,12 +408,12 @@ export function catalogList(data: Index, f: Filters, disk?: 'ready'|'checking') 
   const imported = measured.filter(source=>source==='imported').length
   const samples = `${number(measured.length)} measured` + (imported ? ` (${number(imported)} imported)` : ' here')
   const added = data.rows.filter(r=>r.publisherCheckedAt).length
-  const count = `${number(data.rows.length-added)} indexed` + (added ? ` + ${number(added)} added here` : '')
+  const count = `${number(data.rows.length-added)} files` + (added ? ` + ${number(added)} added here` : '')
   const fits = data.rows.filter(r=>!r.setup.blocked).length
   const select = `<span class="select-control"><select aria-label="Task" data-filter="job">
     ${Object.entries(purposes).filter(([k])=>k!=='code' || (task && data.coding)).map(([key,v])=>
       `<option value="${key}" ${f.job===key?'selected':''}>${v.label}</option>`).join('')}</select>${icon('down')}</span>`
-  const modes = models ? views : { all:'All '+sections[f.section].toLowerCase(), hot:'Hot' }
+  const modes = models ? views : { all:'All '+sections[f.section].toLowerCase(), hot:'Popular' }
   const local = disk && models && f.view==='all'
   const scope = local ? diskResult(data,disk==='checking') : explanation(data,f)
   return `<div class="catalog-controls">
@@ -438,7 +438,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const heading = `<section class="catalog">
     <div class="catalog-menu">
       <h1 class="sr">Models and tools</h1>
-      <div role="group" aria-label="Explore section" class="catalog-sections">
+      <div role="group" aria-label="Section" class="catalog-sections">
         ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
       </div>
       <button data-index="about" class="index-date link" aria-haspopup="dialog">
@@ -451,7 +451,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
       <button class="link study-back" data-index="benchmarks">${icon('next')} Back to benchmarks</button>
     </div>${burntPile()}</div></section>`
   const filters = `${heading}<h2 class="sr">${sections[f.section]}</h2>
-        <span class="select-control"><select aria-label="Explore section" data-filter="section">
+        <span class="select-control"><select aria-label="Section" data-filter="section">
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>${icon('down')}</span>`
   if (f.section === 'rigs') return `${filters}${rigView(data,history)}</div></section>`

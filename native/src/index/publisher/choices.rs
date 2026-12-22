@@ -205,7 +205,7 @@ pub(super) fn list(files: &HubFiles, catalog: &Catalog) -> Vec<Choice> {
 pub(super) fn check_additional(bindings: &Bindings, model: &Variant) -> Result<()> {
     ensure!(
         !bindings.has_reviewed_part(&model.files),
-        "The review for this file changed. Choose a file in Explore again."
+        "The review for this file changed. Choose a file in Models again."
     );
     Ok(())
 }

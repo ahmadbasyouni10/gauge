@@ -2,7 +2,7 @@ import type { Status } from './bridge.js'
 
 type Stage = Status['stage']
 const order: [string, string, Stage[]][] = [
-  ['get','Download',['preflight','runtime','device','file','verify']], ['load','Load',['load']],
+  ['get','Get the file',['preflight','runtime','device','file','verify']], ['load','Load',['load']],
   ['write','Write',['prompt','generate']], ['check','Check answers',['check','saving','complete']],
 ]
 
