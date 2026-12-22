@@ -44,3 +44,18 @@ In a later review on the same PC, the new dashed limit mark and the disabled act
 | 17:00:02 | dark | 165.005 | 165.001 | 165.000 | 6.1 / 6.2 | 6.2 | 0 / 0 |
 
 The first three slow frames ended 673 to 679 ms into the drag, when the selected split had crossed into the over-budget range. In shorter diagnostic sweeps, turning off the canvas drawing entirely left a 30.3 ms stall. Removing the shadow alone gave a maximum of 18.2 ms. Changing only the disabled button to a solid fill gave 18.3 ms. Together they gave 6.2 ms. The final runs above repeated the full protocol with the diagnostic overrides removed. This is evidence for the CSS change in Edge on this machine. It does not isolate a driver implementation detail.
+
+## The redesigned window, 22 December
+
+[All intervals](cadence-0.4.json) · [Build source](https://github.com/ahmadbasyouni10/gauge/tree/7c42a951ebb638a7001dc4a31d6acdb0edc73d82)
+
+Machine now draws both vessels in 2D. It no longer needs WebGL.
+
+| What | Where | Callbacks/s | p95 / p99 ms | Worst ms | >25 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Live view, idle | Installed Ubuntu app, software rendering | 61.7 | 17 / 18 | 24 | 0 |
+| Preview, idle | Edge 159 on Windows, two runs | 165.0 | 6.2 / 6.2 | 6.3 | 0 |
+| Slider drag | Edge 159 on Windows, two runs | 164.8 | 6.2 / 6.2 | 12.1 | 0 |
+| Settling | Edge 159 on Windows, two runs | 165.0 | 6.2 / 6.2 | 6.3 | 0 |
+
+WebKitGTK runs its animation clock near 60 a second and rounds to whole milliseconds, so 61.7 is its ceiling on that display. Edge ran headless with GPU rendering on. The unsigned Windows app itself could not open on this PC, so its own frame rate is still unmeasured for this design.

@@ -49,7 +49,7 @@ const walkthroughs = {
   machine: ['Memory slider', 'See how moving a layer changes the liquid.', '#concepts/offload', 'Try a split'],
   xray: ['X-ray', 'Follow a forward pass through the untimed worker.', '#concepts/xray', 'Shapes'],
   cli: ['Command line', 'Start from a terminal and follow the shared Rust code.', '#system', 'Finish'],
-  explore: ['Explore', 'Follow one file from the catalog to a fresh decision.', '#rigs/0', 'Compare rigs'],
+  explore: ['Models', 'Follow one file from the catalog to a fresh decision.', '#rigs/0', 'Compare rigs'],
   rigs: ['Rigs like yours', 'What a result from another computer can tell you.', '#test/0', 'Trace a test'],
   activity: ['Open apps', 'How to compare two tests under different desktop loads.', '#test/0', 'Trace a test'],
   ticket: ['Kitchen ticket', 'Follow one result from local history to an image.', '#system/7', 'History'],
@@ -86,7 +86,7 @@ function map(group, index) {
         <div class="map-head"><span class="label">System map</span><span class="muted">${walking ? '← → Step through' : '<a href="#cli/0" aria-label="Command line">CLI</a><a href="#coding/0">Coding study</a><a href="#edit/0">Snippet</a>'}</span></div>
         <div class="net" role="group" aria-label="System map">${parts}</div>
         <div class="legend">
-          <a href="#explore/0">Explore ${svg('next')}</a>
+          <a href="#explore/0">Models ${svg('next')}</a>
           <a href="#concepts/offload">Split layers ${svg('next')}</a>
           <a href="#concepts/replay">Replay ${svg('next')}</a>
           <a href="#concepts/xray">X-ray ${svg('next')}</a>

@@ -339,6 +339,10 @@ export function manual(excerpt) {
           {
             text: 'The later Ubuntu build also recorded GPU energy. In WSL the same card wrote 53.201 tokens/s for A and 53.197 for B. This window used software rendering on a virtual display. It measures the cost of that recording path. It cannot tell us the cost of sharing the GPU with a hardware-rendered window.',
             snippet: excerpt('docs/research/overhead-wsl.json','"geometricTokensPerSecond":', '"verdict":')
+          },
+          {
+            text: 'Version 0.4.0 replaced every page, so the study ran again on 22 December. The CLI wrote 56.466 tokens/s and the desktop 56.435, a cost of 0.056%. It used the same virtual display.',
+            snippet: excerpt('docs/research/overhead-0.4.json','"geometricTokensPerSecond":', '"verdict":')
           }
         ]
       }

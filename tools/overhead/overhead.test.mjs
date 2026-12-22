@@ -50,7 +50,7 @@ test('a close average cannot hide wide uncertainty or a missing run', () => {
   assert.throws(() => compare(rates(() => Number.MAX_VALUE)))
 })
 
-for (const file of ['overhead-3060','overhead-wsl']) {
+for (const file of ['overhead-3060','overhead-wsl','overhead-0.4']) {
   test(`${file} reproduces the public comparison in launch order`, () => {
     const saved = JSON.parse(readFileSync(new URL(`../../docs/research/${file}.json`,import.meta.url)))
     assert.deepEqual(saved.orders,orders)

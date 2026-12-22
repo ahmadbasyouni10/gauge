@@ -34,3 +34,13 @@ The first attempt stopped before the first warmup produced a token. The sensor c
 From 16:33 to 16:47 UTC on 15 December 2026, the two warmups and 80 scheduled measurements all completed. Same model digest, 33 layers, eight threads, F16 cache, 4,096 context, 45 input and 128 output tokens. Neither arm ran the answer checks. Both included the game check. The desktop recorded every output token and a pair of GPU energy readings around each reply. All 41 desktop launches confirmed 33 of 33 layers. The untraced CLI did not save loader counts. A second pass over the receipts reproduced the saved summary byte for byte.
 
 The 20 blocks ranged from −0.450% to +0.818%. By order, ABBA averaged −0.073% and BAAB +0.058%. The first ten blocks averaged −0.009% and the last ten −0.006%. These are descriptive splits of the same data. End temperatures in the timed trials ranged from 55 to 64 °C. No desktop sample reported a thermal slowdown. The isolated app list cannot describe the host desktop, where source review continued.
+
+## The redesigned window, 22 December
+
+Version 0.4.0 wrote **56.435 tokens/s** with its window open and recording. The CLI wrote **56.466**. The change was **−0.056%**, with a paired 95% interval from **−0.107% to −0.002%**. That is a real cost, and it is far inside the 1% limit.
+
+[All launches](overhead-0.4.json) · [Build source](https://github.com/ahmadbasyouni10/gauge/tree/7c42a951ebb638a7001dc4a31d6acdb0edc73d82) · [Protocol](overhead-protocol.md)
+
+Same RTX 3060, same Qwen3.5 9B Q4_K_M file, 33 GPU layers, F16 cache, 4,096 context, 45 input and 128 output tokens. Two warmups and 80 timed launches ran from 06:43 to 06:57 UTC in WSL2 Ubuntu. None failed or was dropped. The 20 blocks ranged from −0.251% to +0.257%. End temperatures ranged from 55 to 65 °C.
+
+The window drew on a virtual display with software rendering. A second Gauge window sat idle on the PC. A few GitHub status checks ran during the study. None of this measures a hardware-drawn window on Windows. [The 15 December study](#what-can-change-the-answer) did that with the previous design.
