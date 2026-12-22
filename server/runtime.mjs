@@ -230,7 +230,7 @@ export async function runBench({ scenario, suite, model = modelFile, layers = 99
       shell,
       [
         ...psArgs,
-        join(bench, 'Run.ps1'),
+        join(bench, 'server', 'Run.ps1'),
         '-Model',
         join(local, model),
         '-Scenario',
@@ -239,7 +239,6 @@ export async function runBench({ scenario, suite, model = modelFile, layers = 99
         suite,
         '-Layers',
         String(layers),
-        '-NoOpen',
         '-ShowProgress',
       ],
       { cwd: bench, windowsHide: true },
