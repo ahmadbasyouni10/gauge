@@ -6,7 +6,6 @@
 .test-cost.retest { margin-top: 16px }
 .test-cost.retest .link { margin-block: 0 }
 .test .engine-cost { margin-bottom: 8px; text-wrap: pretty }
-.decision:has(.load-note) { display: flex; flex-direction: column }
 .load-note { order: 1; margin-top: 8px; max-width: 52ch }
 .load-note[data-side=above] { order: 0; margin-top: 12px }
 .load-note[data-side=above] + .test { margin-top: 16px; position: relative }

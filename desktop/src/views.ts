@@ -2,6 +2,7 @@ import type { Home, Run } from './types.js'
 import type { Job, Status } from './bridge.js'
 import { allowance, blocked, device, esc, fileSize, findGpu, graphicsBlocked, number, rate, reason, shortfall, size, testDevice, time, transfer, writing } from './format.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
 import { liveView } from './live.js'
 import { chatFailure, grades, summary, tryLabel } from './results.js'
 import { changes, estimate, isChat, loadWarning, sampleWarning, tasks, testName, tests } from './prediction.js'
@@ -9,22 +10,10 @@ import { instrument } from './instrument.js'
 import { day, importedSpeed, olderIndex } from './explore-data.js'
 import { checkedRun, comparison, condition, localReview, otherSetup, smallerChoice } from './choice.js'
 
-export function header(light: boolean, busy: boolean, coding = false, view = 'home'): string {
-  const title = light ? 'Use dark theme' : 'Use light theme'
-  return `<div class="brand">${icon('gauge')}<span>Gauge</span></div><nav aria-label="Tools">
-    ${view==='explore' || view==='board' ? `<button class="link" data-action="home">${icon('back')} Home</button>` :
-      view==='home' ? `<button class="link" data-action="explore">Explore</button>
-        <button class="link" data-action="board" ${busy ? 'disabled' : ''}>Results</button>` : ''}
-    ${coding ? `<button class="link" data-action="coding" ${busy ? 'disabled' : ''}>Coding</button>` : ''}
-    <button class="icon-only" data-action="history" aria-label="Test history" title="Test history" ${busy ? 'disabled' : ''}>${icon('clock')}</button>
-    <button class="icon-only" aria-label="${title}" title="${title}" data-action="theme">${icon(light ? 'moon' : 'sun')}</button>
-  </nav>`
-}
-
 function preferences(h: Home, offerAlternatives: boolean): string {
   const c = h.choices
   return `<div class="preferences">
-    <h2 id="priority-label">How should Gauge choose?</h2>
+    <h2 id="priority-label">What matters most?</h2>
     <div class="segments" role="group" aria-labelledby="priority-label" aria-describedby="priority-note">
       ${Object.entries({balanced:'Balanced', speed:'Speed', quality:'Quality', quiet:'Quiet'}).map(([value,label]) =>
         `<button data-action="priority" data-value="${value}" aria-pressed="${c.priority === value}">${label}</button>`
@@ -317,8 +306,12 @@ export function recommendation(h: Home, repeat?:string): string {
     ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''
   const secondary = !error && retest ? retest : exhausted || offerAlternatives ?
     `<button class="link" data-action="test" ${describe('test')}>${testAction}</button>` : chatLink
-  return `<section class="hero">
+  return `<div class="home">
+  ${instrument(h)}
+  <div class="desk">
+  <section class="panel offer">
     <article class="decision">
+      ${logo(s.model.title,'l')}
       <p class="kicker">${labels}</p>
       ${exhausted ? `<h1>Don’t bother</h1><span hidden id="offer-file">${esc(s.model.title)}</span>` :
         `<h1 id="offer-file" aria-describedby="offer-precision">${esc(s.model.title)}</h1>`}
@@ -346,11 +339,7 @@ export function recommendation(h: Home, repeat?:string): string {
         <button class="link" data-action="new-listings" aria-describedby="file-list-date" aria-haspopup="dialog">New listings on Hugging Face ${icon('next')}</button>
       </div>` : ''}
     </article>
-    ${instrument(h)}
-  </section>
-  <section class="support">
-    <div>
-      ${purpose(h)}
+    <div class="proof">
       ${different ? priorAnswers(different,split) : ''}
       <div id="file-sample">${!showSample || (local && !s.last) ? '' : evidence(h,next && download && !local && Object.keys(h.reviewable ?? {}).length > 0,
         failedHere?.id ?? (measuredChat && explanation === measuredChat && proof?.id === s.last?.id ? proof?.id : undefined))}</div>
@@ -358,8 +347,12 @@ export function recommendation(h: Home, repeat?:string): string {
       ${offerAlternatives ? chatLink : ''}
       ${otherFailure && (proof ?? s.last)?.id !== otherFailure.id ? chatFailure(otherFailure) : ''}
     </div>
+  </section>
+  <section class="panel settings" aria-label="What Gauge should look for">
+    ${purpose(h)}
     ${preferences(h,offerAlternatives)}
-  </section>`
+  </section>
+  </div></div>`
 }
 
 function stageName(job: Status, xray: boolean, copy: boolean) {

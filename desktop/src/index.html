@@ -7,6 +7,8 @@
   <title>Gauge</title>
   <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="home.css">
   <link rel="stylesheet" href="machine.css">
   <link rel="stylesheet" href="playback.css">
   <link rel="stylesheet" href="xray.css">
@@ -19,10 +21,11 @@
 </head>
 <body>
   <a href="#workspace" class="skip">Skip to content</a>
-  <header><div class="frame" id="top"></div></header>
+  <header id="top"></header>
   <main id="workspace" tabindex="-1" class="frame"><p role="status" class="waiting">Checking available memory…</p></main>
   <aside id="tuning" aria-label="Motion controls" hidden></aside>
   <div id="announce" class="sr" role="status"></div>
   <dialog aria-labelledby="heading" id="sheet"></dialog>
+  <dialog aria-label="Search" id="search"></dialog>
 </body>
 </html>

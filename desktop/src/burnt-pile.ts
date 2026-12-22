@@ -9,7 +9,7 @@ export function studyLink(search: string) {
   const pairs = repairStudy.rows.flatMap(row=>[row.client, row.model, row.quant])
   if (!contains([title,finding,'Coding JavaScript RTX 3060',...pairs],search)) return ''
   return `<button class="catalog-row tool-row study-link" data-index="study">
-    <span><strong>${title}</strong><small>Project study · ${day(repairStudy.firstDate)}</small></span>
+    <span class="logo" aria-hidden="true">${icon('coding')}</span><span><strong>${title}</strong><small>Project study · ${day(repairStudy.firstDate)}</small></span>
     <span>${finding}</span>${icon('next')}</button>`
 }
 

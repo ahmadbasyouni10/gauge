@@ -2,6 +2,7 @@ import type { Attempt, Comparison, Pairing, Repair } from './coding-types.js'
 import type { Machine } from './types.js'
 import { duration, esc, expertRequest, number, time } from './format.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
 import { rows, sheet } from './panels.js'
 import { grades } from './results.js'
 
@@ -13,7 +14,7 @@ const phrases: Record<string, string> = {
   pool: 'queue cancellation', csv: 'streamed CSV',
 }
 
-function outcome(o: Attempt): string {
+export function outcome(o: Pick<Attempt,'status' | 'edited' | 'solved'>): string {
   switch (o.status) {
     case 'timeout': return 'Time limit'
     case 'budget': return 'Output or call limit'
@@ -63,8 +64,8 @@ function linkToRuns(row: Pairing, index: number, tasks: Repair[], selected: bool
       .map(o => `<i class="${o.solved ? 'solved' : 'miss'}"></i>`).join('')}</span>`
   ).join('')
   return `<button class="pair-line" data-action="attempts" data-value="${index}" ${selected ? 'aria-current="true"' : ''}>
-    <strong>${esc(row.title)} <small>${esc(row.quant)}</small></strong>
-    <span class="client">${esc(row.client.title)}</span>
+    <strong>${logo(row.title)}<span>${esc(row.title)} <small>${esc(row.quant)}</small></span></strong>
+    <span class="client">${logo(row.client.title,'s')}${esc(row.client.title)}</span>
     <span class="tally">${row.attempts / tasks.length <= 4 ? `<span class="attempt-marks" aria-hidden="true">${trace}</span>` : ''}
       <span class="sr">Solved every round </span>${row.reliable}/${tasks.length}</span>
     <span class="solves"><span class="sr">Attempts solved </span>${row.solved}/${row.attempts}</span>
@@ -101,13 +102,12 @@ export function coding(c: Comparison, now: Machine): string {
   const message = conditions(c,now)
   return `<section class="coding">
     <div class="return">
-      <button class="link" data-action="home">${icon('back')}Home</button>
       <span>Measured here<span class="stamp-dot"> · </span><time>${time(study.at)}</time></span>
     </div>
-    <div class="pick">
-      <div>
+    <div class="pick panel">
+      <div class="pick-name">${best ? `<span class="pair-logos">${logo(best.title,'l')}${logo(best.client.title,'l')}</span>` : ''}
         <p id="repair-scope" class="kicker">Small JavaScript repairs${best ? ` · ${esc(best.quant)}` : ''}</p>
-        <h1 aria-describedby="repair-scope">${esc(title)}${best ? `<br><span>with ${esc(best.client.title)}</span>` : ''}</h1>
+        <h1 aria-describedby="repair-scope">${esc(title)}${best ? ` <span>with ${esc(best.client.title)}</span>` : ''}</h1>
       </div>
       <div class="trade">
         ${best ? `<strong>${best.reliable} of ${size} repairs solved ${times}</strong>` : ''}
@@ -117,7 +117,7 @@ export function coding(c: Comparison, now: Machine): string {
       </div>
       <div class="actions">${next(c)}</div>
     </div>
-    <section class="ranking" aria-label="Results by model and coding tool">
+    <section class="ranking panel" aria-label="Results by model and coding tool">
       <div class="pair-line" aria-hidden="true">
         <span>Model<span class="column-wide"> file</span><span class="column-small"> &amp; tool</span></span><span class="client">Coding tool</span>
         <span class="tally">${repeats}</span><span class="solves">Passes</span><span class="typical">Median time</span>

@@ -4,7 +4,10 @@ import { icon } from './icons.js'
 const profiles = {
   'apple-8': 'Apple silicon · 8 GiB',
   'apple-128': 'Apple silicon · 128 GiB',
+  'nvidia-8': 'NVIDIA · 8 GiB',
+  'nvidia-24': 'NVIDIA · 24 GiB',
   amd: 'AMD graphics · Linux',
+  intel: 'Intel Arc · Linux',
   cpu: 'Processor only',
   missing: 'Missing sensors',
   low: 'Low memory',

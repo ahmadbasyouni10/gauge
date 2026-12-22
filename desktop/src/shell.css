@@ -1,0 +1,101 @@
+#side, #bar { position: fixed; top: 0; z-index: 10; background: var(--frame) }
+#side { left: 0; bottom: 0; width: var(--side); display: flex; flex-direction: column; padding: 0 8px 8px; user-select: none; border-right: 1px solid var(--line) }
+#bar { left: var(--side); right: 0; height: var(--bar); display: grid; grid-template-columns: 1fr minmax(0,320px) 1fr; align-items: center; gap: 12px; padding-left: 16px; border-bottom: 1px solid var(--line); user-select: none }
+/* One curved corner joins the two bars around the page. */
+#bar::before {
+  content: ""; position: absolute; left: -1px; top: 100%; width: 11px; height: 11px; pointer-events: none;
+  background: radial-gradient(circle at 100% 100%, transparent 9.5px, var(--line) 10px 10.5px, var(--frame) 11px);
+}
+.brand { display: flex; align-items: center; gap: 9px; height: var(--bar); padding-left: 8px; flex: none; font-size: 14px; font-weight: 620; letter-spacing: -.015em }
+.brand .icon { width: 20px; height: 20px; color: var(--accent); pointer-events: none }
+#side nav { display: grid; gap: 2px; margin-top: 4px }
+#side nav button, .recent-list button { justify-content: start; width: 100%; padding: 0 8px; color: var(--soft); font-weight: 500 }
+#side nav button { gap: 10px }
+#side nav button:enabled:hover, .recent-list button:enabled:hover { background: var(--hover); color: var(--ink) }
+#side nav button[aria-current] { background: var(--raised); color: var(--ink) }
+#side nav button[aria-current] .icon { color: var(--accent) }
+.recent { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 20px 0 8px }
+.recent-head { display: flex; align-items: center; justify-content: space-between; padding-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted) }
+.recent-head button { width: 28px; min-height: 28px; color: var(--muted) }
+.recent-head button:enabled:hover { color: var(--ink); background: var(--hover) }
+.recent-head .icon { width: 15px; height: 15px }
+.recent-list { overflow: auto; min-height: 0; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - 20px),transparent) }
+.recent-list button { min-height: 30px; gap: 9px; font-size: 12.5px }
+.recent-list span:not(.logo,.sr) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
+.recent-list em { font-style: normal; font-size: 12px; font-weight: 440; color: var(--muted) }
+.recent-list p { padding: 4px 8px; font-size: 12.5px; color: var(--muted) }
+.pulse { flex: none; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 10px; text-align: left; border: 1px solid var(--line); border-radius: var(--medium); font-size: 12px; font-weight: 440; color: var(--soft) }
+.pulse:enabled:hover { background: var(--hover); border-color: var(--edge) }
+.pulse b { font-weight: 560; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pulse canvas { grid-column: 1 / -1; width: 100%; height: 22px }
+.pulse:not([data-graph="true"]) canvas { display: none }
+.page-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.find { min-height: 28px; width: 100%; justify-content: start; padding: 0 6px 0 9px; gap: 8px; border: 1px solid var(--line); background: var(--hover); font-weight: 440; font-size: 12.5px; color: var(--muted) }
+.find:enabled:hover { border-color: var(--edge); color: var(--soft) }
+.find .icon { width: 15px; height: 15px }
+.find span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.find kbd { margin-left: auto; font: 11px/16px Inter, sans-serif; padding: 0 5px; border: 1px solid var(--edge); border-radius: 4px; white-space: nowrap }
+.bar-end { display: flex; align-items: center; justify-content: end; gap: 6px; height: 100% }
+.captions { display: flex; height: 100% }
+.caption { width: 44px; min-height: 0; border-radius: 0; color: var(--soft) }
+.caption svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1 }
+.caption:hover { background: var(--hover); color: var(--ink) }
+.caption[data-window="close"]:hover { background: #d6402f; color: #fff }
+/* macOS draws its own three buttons over the sidebar. */
+[data-platform="macos"] .captions { display: none }
+[data-platform="macos"] .bar-end { padding-right: 10px }
+[data-platform="macos"] .brand { padding-left: 74px }
+[data-platform="macos"] .brand .icon { display: none }
+#thumb { position: fixed; z-index: 9; right: 3px; top: calc(var(--bar) + 4px); width: 6px; border-radius: 3px; background: var(--edge); opacity: 0; transition: opacity 200ms }
+#thumb[data-on], #thumb:hover, #thumb:active { opacity: 1 }
+#tip { position: fixed; z-index: 60; pointer-events: none; max-width: 300px; padding: 6px 9px; border-radius: var(--small); background: var(--raised); color: var(--ink); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.45; opacity: 0; transform: translateY(3px); transition: opacity var(--fast), transform 160ms var(--ease) }
+:root[data-theme="light"] #tip { background: var(--surface) }
+#tip[data-on] { opacity: 1; transform: none }
+#tip p { color: inherit; margin: 0 }
+#tip:has(h4) { padding: 11px 13px }
+#tip h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; font-weight: 600 }
+#tip h4 small { font-weight: 440; color: var(--muted) }
+#tip dl { display: grid; grid-template-columns: auto auto; gap: 2px 18px; margin: 0 }
+#tip dl > * { border: 0; padding: 0; margin: 0; max-width: none }
+#tip dt { color: var(--soft) }
+#tip dd { font-weight: 560 }
+#tip h4 ~ p { margin-top: 6px; color: var(--soft) }
+#search { width: min(560px,calc(100vw - 32px)); margin: 14vh auto auto; padding: 0; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); overflow: hidden }
+#search[open] { animation: rise 160ms var(--ease) }
+#search::backdrop { background: var(--veil) }
+.search-box { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--muted) }
+.search-box input { flex: 1; min-width: 0; height: 100%; font-size: 15px; color: var(--ink); outline: 0 }
+.search-box input::placeholder { color: var(--muted); opacity: 1 }
+#hits { max-height: min(372px,52vh); overflow: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+#hits [role="option"] { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: var(--small); font-weight: 500; cursor: pointer }
+#hits [role="option"] > .icon { color: var(--soft) }
+#hits [aria-selected="true"] { background: var(--wash) }
+#hits span:not(.logo) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#hits em { margin-left: auto; font-style: normal; font-weight: 440; font-size: 12.5px; color: var(--muted); white-space: nowrap }
+#hits > p { padding: 16px 10px; color: var(--muted) }
+@media (max-width: 1000px) {
+  #side nav span, .brand span, .recent, .pulse { display: none }
+  #side { padding-inline: 8px; overflow: auto; scrollbar-width: none }
+  #side nav { margin-top: 8px }
+  #side nav button { justify-content: center; padding: 0; min-height: 36px }
+  .brand { padding: 0; justify-content: center }
+  [data-platform="macos"] #side { padding-top: 28px }
+  [data-platform="macos"] .brand { display: none }
+}
+@media (max-width: 640px) {
+  #bar { grid-template-columns: minmax(0,1fr) auto auto; gap: 4px; padding-left: 12px }
+  .find { width: 32px; min-height: 32px; justify-content: center; padding: 0; border: 0; background: none }
+  .find span, .find kbd { display: none }
+  .find .icon { width: 18px; height: 18px }
+  .caption { width: 38px }
+}
+@media (max-width: 400px) {
+  #side { padding-inline: 4px }
+  /* Only page zoom gets here. The keyboard and the system menu still reach the window. */
+  .captions { display: none }
+  .bar-end { padding-right: 4px }
+}
+@media (forced-colors: active) {
+  #side nav button[aria-current] { outline: 1px solid Highlight; outline-offset: -1px }
+  #hits [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px }
+}

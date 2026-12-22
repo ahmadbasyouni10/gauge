@@ -1,5 +1,6 @@
 import { esc, fileSize, graphicsBlocked, memorySize, number, rate, time } from './format.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
 import { grades, totals } from './results.js'
 import { noPick, noRepairPassed } from './coding.js'
 import { rigView } from './rigs.js'
@@ -179,7 +180,7 @@ function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   if (best && data.coding) {
     const {tasks,rounds} = data.coding.report.study
     return `<button class="catalog-row" data-index="repair" data-id="${esc(m.id)}" aria-haspopup="dialog">
-      <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}</small></span>
+      ${logo(m.title)}<span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}</small></span>
       <span>${esc(best.client.title)}<small>${esc(best.client.version)}</small></span>
       <span class="reading">${best.reliable}/${tasks.length} repairs solved ${rounds===2?'twice':'every round'}
         <small>${best.solved}/${best.attempts} attempts passed</small></span>${icon('next')}</button>`
@@ -187,7 +188,7 @@ function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
   const installed = s.installed && !!(row.focused ?? row.answer ?? s.last)
   const stamp = (at?: string) => at ? `<span class="separator"> · </span><time class="file-measure">${esc(at)}</time>` : ''
   return `<button class="catalog-row" data-index="model" data-id="${esc(m.id)}" aria-haspopup="dialog">
-    <span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}${pair && filters.view==='all' ? ' · Code tested' : ''}</small></span>
+    ${logo(m.title)}<span><strong>${esc(m.title)}</strong><small>${esc(m.quant)}${installed?' · On disk':''}${pair && filters.view==='all' ? ' · Code tested' : ''}</small></span>
     ${budget(row,data)}
     <span class="reading">${scope ? `<span class="scope">${esc(scope)}</span><span class="separator"> · </span>` : ''}${esc(result)}${stamp(readingDate)}
       <small>${esc(note)}${stamp(date)}</small>
@@ -197,7 +198,7 @@ function fileRow(row: Entry, data: Index, filters: Filters, gain: number) {
 function toolRow(tool: Tool, data: Index, f: Filters, gain: number) {
   const label = f.view === 'hot' ? `+${number(gain)} ${gain===1?'star':'stars'}` : status(data,tool)
   return `<button class="catalog-row tool-row" data-index="tool" data-id="${esc(tool.id)}" aria-haspopup="dialog">
-    <span><strong>${esc(tool.name)}</strong>${tool.kind==='bundle' ? '<small>Bundle</small>' : ''}</span>
+    ${logo(tool.name)}<span><strong>${esc(tool.name)}</strong>${tool.kind==='bundle' ? '<small>Bundle</small>' : ''}</span>
     <span class="tool-purpose">${esc(tool.summary)}</span>
     <span class="reading">${label}</span>${icon('next')}</button>`
 }
@@ -319,7 +320,7 @@ function empty(data: Index, f: Filters) {
   if (f.view === 'top') {
     if (!checked) return none(title,`Run the ${testName(level)} on Home. Top compares writing speeds for files that passed with matching settings and apps.`)
     if (data.machine.unavailable || !data.machine.appsKnown) return none('Can’t check open apps',
-      'Top compares tests with matching apps and settings. Reopen Explore to try again.')
+      'Top compares tests with matching apps and settings. Reopen Models to try again.')
     const candidates = data.rows.filter(r=>(!focused || trialFor(r,level)?.checkLevel===level) && eligible(data,r,f.job,false))
     if (candidates.length && candidates.every(r=>{
       const trial = trialFor(r,level)
@@ -436,7 +437,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   const label = models ? 'Search files' : 'Search '+sections[f.section].toLowerCase()
   const heading = `<section class="catalog">
     <div class="catalog-menu">
-      <h1>Explore</h1>
+      <h1 class="sr">Models and tools</h1>
       <div role="group" aria-label="Explore section" class="catalog-sections">
         ${Object.entries(sections).map(([k,v])=>`<button data-index="section" data-id="${k}" aria-pressed="${k===f.section}">${v}</button>`).join('')}
       </div>
@@ -449,7 +450,7 @@ export function catalogView(data: Index, f: Filters, history: Run[], readingStud
   if (readingStudy) return `${heading}
       <button class="link study-back" data-index="benchmarks">${icon('next')} Back to benchmarks</button>
     </div>${burntPile()}</div></section>`
-  const filters = `${heading}<h2>${sections[f.section]}</h2>
+  const filters = `${heading}<h2 class="sr">${sections[f.section]}</h2>
         <span class="select-control"><select aria-label="Explore section" data-filter="section">
           ${Object.entries(sections).map(([k,v])=>`<option value="${k}" ${k===f.section?'selected':''}>${v}</option>`).join('')}
         </select>${icon('down')}</span>`

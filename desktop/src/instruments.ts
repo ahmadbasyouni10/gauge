@@ -1,7 +1,7 @@
-import { assembly, type Shape } from './chassis.js'
+import type { Shape } from './solid.js'
 import type { Tuning } from './fluid.js'
 import { esc, gib, memorySize, number, time } from './format.js'
-import { Meter, type Reading, warmth } from './meter.js'
+import { assembly, Meter, type Reading, warmth } from './meter.js'
 import { capacity, memoryBudget } from './split.js'
 
 export interface Telemetry {

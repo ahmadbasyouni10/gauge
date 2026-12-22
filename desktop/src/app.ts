@@ -25,11 +25,17 @@ import { firstAction, inView } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
-import type { ChatLevel, Choices, Home, Level, Priority, Run } from './types.js'
-import { chat, disconnected, evidence, graphicsFailure, header, installedLabel, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
+import { remember } from './pulse.js'
+import { openSearch } from './search.js'
+import { Shell } from './shell.js'
+import { tooltips } from './tip.js'
+import type { ChatLevel, Choices, Home, Level, Machine, Priority, Run } from './types.js'
+import { chat, disconnected, evidence, graphicsFailure, installedLabel, interrupted, jobStep, notice, recommendation, sessionCopy, working, wrongCopy, wrongEngine } from './views.js'
 
 const root = document.querySelector<HTMLElement>('#workspace')!
 const top = document.querySelector<HTMLElement>('#top')!
+const shell = new Shell(top)
+const search = document.querySelector<HTMLDialogElement>('#search')!
 const announce = document.querySelector<HTMLElement>('#announce')!
 const tuning = document.querySelector<HTMLElement>('#tuning')!
 let tuner: Tuner | undefined
@@ -75,18 +81,19 @@ function chatDepth(): ChatLevel {
   return saved && isChat(saved) ? saved : 'quick'
 }
 
+// Leaving any of these would drop a running job, a private chat or a fixed simulation.
+const held = new Set<string>(['loading','test','chat','ended','unknown','edit'])
+const canLeave = () => !!home && !held.has(view) && !inspector?.profile && !root.hasAttribute('aria-busy')
+
 function tools() {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  top.innerHTML = header(light, !home || view === 'loading' || view === 'test' || view === 'chat' || view === 'ended' || view === 'unknown' || view === 'edit' || !!inspector?.profile,
-    view === 'home' && !!home?.coding, view)
-  if (view === 'home') syncReviewActions()
+  shell.update({view, light, busy:!canLeave(), coding:!!home?.coding, home})
 }
 
-function syncReviewActions() {
-  const waiting = root.hasAttribute('aria-busy')
-  for (const el of top.querySelectorAll<HTMLButtonElement>('[data-action="history"],[data-action="coding"],[data-action="board"]')) {
-    el.disabled = waiting
-  }
+function observed(machine: Machine) {
+  remember(machine)
+  shell.sample(machine)
+  return machine
 }
 
 function show(page: typeof view, content: string, focus = true, preserveScroll = false) {
@@ -152,6 +159,7 @@ function showOffer(h:Home, focus:boolean, preserveScroll:boolean, repeat?:Run) {
   selectedFile = h.choices.selected ? {...fileKey(h.setup.model),repeat} : undefined
   show('home', recommendation(h,repeat && repeatNote(h,repeat)),focus,preserveScroll)
   watchLoadWarning(h)
+  observed(h.machine)
   panel = instrumentPanel(h.machine)
   panel.readings(h.machine, h.setup)
 }
@@ -254,8 +262,7 @@ function rememberSetup(pickerScroll: number) {
 
 function pauseOffer() {
   root.setAttribute('aria-busy', 'true')
-  // Explore makes its own request. Preferences can supersede this one.
-  if (view === 'home') syncReviewActions()
+  tools()
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('button:enabled:not([data-action="priority"])')]
   for (const button of buttons) button.disabled = true
   return buttons
@@ -712,6 +719,7 @@ async function sampleHome(snapshot: Home) {
       announce.textContent = warning || 'The estimated loading memory fits again, including the reserve.'
     }
   }
+  observed(machine)
   if (!paused || changed) panel.readings(machine,snapshot.setup)
   panel.pause(!!paused)
 }
@@ -721,7 +729,7 @@ async function sampleCurrentView() {
   if (inspector?.live && !inspector.profile && !document.hidden && !sheet.open) {
     const current = inspector
     try {
-      const machine = await api.sample()
+      const machine = observed(await api.sample())
       if (current === inspector) current.sample(machine)
     } catch {
       if (current === inspector) current.stale()
@@ -730,7 +738,7 @@ async function sampleCurrentView() {
   if (board && !document.hidden && !sheet.open) {
     const current = board
     try {
-      const machine = await api.sample()
+      const machine = observed(await api.sample())
       if (current === board) current.sample(machine)
     } catch {
       if (current === board) current.stale()
@@ -740,7 +748,12 @@ async function sampleCurrentView() {
   if (running && !document.hidden && ['runtime','file','verify'].includes(displayed.stage)) {
     const current = running
     const machine = await api.sample().catch(() => null)
-    if (machine && current === running) current.sample(machine)
+    if (machine && current === running) current.sample(observed(machine))
+  }
+  // These pages load nothing, so the sidebar can stay live beside them.
+  if (!document.hidden && ['explore','coding','replay','result','message','xray'].includes(view)) {
+    const machine = await api.sample().catch(() => null)
+    if (machine) observed(machine)
   }
   if (home && homeVisible()) await sampleHome(home)
   // A matching worker reply can arrive before send returns. Whichever sees
@@ -1349,7 +1362,7 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
     button.disabled = false
     if (paused && turn === epoch) {
       root.removeAttribute('aria-busy')
-      syncReviewActions()
+      tools()
       for (const el of paused) el.disabled = false
       if (!sheet.open && document.activeElement===document.body) restoreOfferFocus('[data-action="setup"]','')
     }
@@ -1372,6 +1385,7 @@ async function openBoard() {
     if (turn !== epoch) return
     const machine = await api.sample()
     if (turn !== epoch) return
+    observed(machine)
     show('board',boardView(machine))
     board = new Board(root,machine,data,index)
   } catch (e) {
@@ -1409,6 +1423,11 @@ document.addEventListener('click', async event => {
   const button = (event.target as Element).closest<HTMLElement>('[data-action]')
   if (!button) return
   const { action, value, id } = button.dataset
+  if (search.contains(button)) search.close()
+  if (top.contains(button) || search.contains(button)) {
+    if (action !== 'theme' && !canLeave()) return
+    if (sheet.open && action !== 'theme') sheet.close()
+  }
   // History can be reopened over a replay. Its new page must not take
   // ownership of the original recording’s details or return position.
   if (!sheet.contains(button)) {
@@ -1431,7 +1450,8 @@ document.addEventListener('click', async event => {
       const files = action === 'files' || action === 'publisher'
       const review = action === 'publisher' ? selectedFile?.publisher : undefined
       if (!home || (root.hasAttribute('aria-busy') && action !== 'explore')) return
-      if (files ? view !== 'message' || !root.contains(button) : view !== 'home' && !(tools && view === 'result')) return
+      if (files ? view !== 'message' || !root.contains(button) : action === 'explore' ? !canLeave() : view !== 'home' && !(tools && view === 'result')) return
+      if (action === 'explore' && view === 'explore') break
       if (files && choices.selected?.startsWith('hub-')) {
         selectedFile = undefined
         choices.selected = choices.layers = null
@@ -1450,9 +1470,19 @@ document.addEventListener('click', async event => {
       break
     }
     case 'board':
-      if (!home || root.hasAttribute('aria-busy') || (view !== 'home' && view !== 'replay')) break
+      if (view === 'board' || !canLeave()) break
       await openBoard()
       break
+    case 'search':
+      if (home && canLeave() && !search.open) openSearch(search,home,light)
+      break
+    case 'pick-file': {
+      const file = home?.projection.files.find(f => f.id === id)
+      if (!file) break
+      Object.assign(choices,{selected:file.id,layers:null,repairEngine:false})
+      await refresh(undefined,file)
+      break
+    }
     case 'board-pick': {
       const model = id && board?.entry(id)
       if (!model) break
@@ -1461,7 +1491,7 @@ document.addEventListener('click', async event => {
       break
     }
     case 'coding': {
-      if (!home?.coding || (view !== 'home' && view !== 'edit')) break
+      if (!home?.coding || view === 'coding' || (view !== 'edit' && !canLeave())) break
       await openCoding()
       break
     }
@@ -1498,7 +1528,7 @@ document.addEventListener('click', async event => {
       if (last) show('result',result(last,previousFailure,home?.setup.localCopyBytes))
       break
     case 'machine':
-      if (home && view === 'home' && !root.hasAttribute('aria-busy')) await openInspector(home)
+      if (home && view !== 'machine' && canLeave()) await openInspector(home)
       break
     case 'reset':
       choices.repairEngine = false
@@ -1509,7 +1539,6 @@ document.addEventListener('click', async event => {
       light = !light
       savePreference('theme', light ? 'light' : 'dark')
       tools()
-      top.querySelector<HTMLButtonElement>('[data-action="theme"]')?.focus()
       break
     case 'close': sheet.close(); break
     case 'history':
@@ -1607,7 +1636,10 @@ document.addEventListener('click', async event => {
       savePreference('reserve', String(choices.reserve))
       await refresh('[data-action="reserve"]')
       break
-    case 'home': case 'refresh': await refresh(); break
+    case 'home': case 'refresh':
+      if (action === 'home' && view === 'home' && top.contains(button)) break
+      await refresh()
+      break
     case 'test': case 'chat': case 'xray': await start(action); break
     case 'end-session':
       if (view !== 'unknown') break
@@ -1634,7 +1666,15 @@ document.addEventListener('click', async event => {
   }
 })
 
+document.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'k') return
+  event.preventDefault()
+  if (search.open) search.close()
+  else top.querySelector<HTMLButtonElement>('.find')!.click()
+})
+
 protectActivation()
+tooltips()
 tools()
 void boot()
 void monitor()

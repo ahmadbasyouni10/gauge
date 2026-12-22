@@ -3,6 +3,7 @@ import { estimateTable, showSplit } from './buffers.js'
 import { fileKey, matchesFile } from './matching.js'
 import { device, esc, fileSize, memorySize, placementNote, rate, time } from './format.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
 import { Part, parts, Signal, stamp, telemetry } from './instruments.js'
 import { memoryObservation } from './prediction.js'
 import { displayGpu, layerNames, memory, memoryBudget, rateAt } from './split.js'
@@ -12,7 +13,7 @@ import type { Tuning } from './fluid.js'
 function picker(h: Home) {
   const id = h.setup.model.id
   return `<label class="picker">
-    <span>${esc(h.setup.model.title)}</span><small>${esc(h.setup.model.quant)}</small>${icon('down')}
+    ${logo(h.setup.model.title,'m')}<span>${esc(h.setup.model.title)}</span><small>${esc(h.setup.model.quant)}</small>${icon('down')}
     <select aria-label="Preview a model" id="preview-file">
       ${h.projection.files.map(f => `<option value="${esc(f.id)}" ${f.id === id ? 'selected' : ''}>
         ${esc(f.title)} · ${esc(f.quant)} · ${fileSize(f.bytes)}</option>`).join('')}
@@ -128,13 +129,11 @@ export function machineView(h: Home, live: boolean, profile = '') {
   const {machine: m} = h
   const {model:f,context} = h.setup
   const gpu = displayGpu(h)
-  const source = profile ? 'Simulation only' : live || m.unavailable ? 'Memory check' : 'Estimated placement'
+  const source = profile ? 'Simulation only' : live || m.unavailable ? 'Memory check' : 'Estimated from the file, not measured'
   const basis = profile ? 'No tests or downloads' : live ? '' : (m.unavailable ? 'Failed at ' : 'Checked at ')+stamp(m.at)
   return `<section class="inspector" data-live="${live}" data-simulated="${!!profile}">
     <div class="toolbar">
-      <div><button class="link" data-action="home">${icon('back')}Home</button>
-        <h1>${live ? (profile ? 'Simulated computer' : 'This computer') : picker(h)}</h1>
-      </div>
+      <h1>${live ? (profile ? 'Simulated computer' : 'This computer') : picker(h)}</h1>
       <div class="segments" role="group" aria-label="Memory view">
         <button data-mode="live" aria-pressed="${live}">${profile ? 'Baseline' : 'Live'}</button>
         <button data-mode="preview" aria-pressed="${!live}">With model</button>
@@ -157,9 +156,9 @@ export function machineView(h: Home, live: boolean, profile = '') {
         ${h.projection.points.length > 1 && !m.unified ? `<p>${esc(placementNote(h.setup))}</p>` : ''}
         ${f.experts ? '<p>All experts are included. The actual working set can be smaller.</p>' : ''}
       </div><div>
-        <h3>Reading the bands</h3>
-        <p>${profile ? 'Simulated' : time(m.at)} · Dark shows current use. Bright shows what fits. “Model needs” includes any spill. Each figure rounds separately.</p>
-        <p>The dashed line marks usable space after the reserve and any unreported bytes. Stripes show how much of the reserve fits.</p>
+        <h3>What the colors mean</h3>
+        <p>${profile ? 'Simulated' : time(m.at)} · Grey is memory other apps hold. Blue is what this model adds. “Model needs” includes any spill. Each figure rounds separately.</p>
+        <p>The dashed line on the drawing marks where usable space ends. Stripes show how much of the reserve fits.</p>
         <p id="reserve-detail" hidden></p>
         ${h.projection.points.length > 1 && !m.unified ? `<p>The slider counts ${f.layers} layers plus the output. The dot above marks Auto. Below, stripes mark unavailable splits and dots mean a missing reading.</p>` : ''}
         <p id="memory-observed" hidden></p>
@@ -241,7 +240,7 @@ export class Inspector {
         const active = document.activeElement
         const history = active?.closest('dialog[open]')
         const moved = active && active !== origin && [
-          '.skip', 'header [data-action=history]', 'header [data-action=theme]', '.toolbar [data-action=home]',
+          '.skip', 'header [data-action=history]', 'header [data-action=theme]',
           '[data-mode=live]', '[data-mode=preview]', '#preview-file', '.method summary',
         ].find(selector => active.matches(selector))
         const reading = active?.closest('.method[open]')

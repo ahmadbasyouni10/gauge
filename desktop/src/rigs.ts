@@ -4,6 +4,7 @@ import { sources } from './explore-detail.js'
 import { duration, esc, expertRequest, number, rate } from './format.js'
 import { testTimes } from './local-identities.js'
 import { icon } from './icons.js'
+import { logo } from './logos.js'
 import { rows, sheet } from './panels.js'
 import { matchesFile } from './matching.js'
 import { isChat, question, tests } from './prediction.js'
@@ -82,7 +83,7 @@ function group(data: Index, items: Observation[], source: Observation['source'])
       const match = item.similarity==='capacity' ? 'Similar capacity' : ''
       const notes = [same?'':hardware(r),when?'':day(r.day)+' UTC',match,item.flag?warnings[item.flag]:''].filter(Boolean)
       return `<button class="catalog-row rig-row" data-index="report" data-id="${data.rigs.reports.indexOf(item)}" aria-haspopup="dialog">
-        <span><strong>${esc(model.title)}</strong><small>${esc(model.quant)}${sharedLimit?'':` · ${number(r.context)}&nbsp;tokens`}</small>
+        ${logo(model.title)}<span><strong>${esc(model.title)}</strong><small>${esc(model.quant)}${sharedLimit?'':` · ${number(r.context)}&nbsp;tokens`}</small>
           ${notes.length ? `<small>${esc(notes.join(' · '))}</small>` : ''}</span>
         <span>${rate(r.decodeMilli/1000)} tokens/s<small>${r.firstMs===null?'Start time unknown':duration(r.firstMs)+' to first token'}</small></span>
         <span class="reading">${tried(r)}<small>${t.title} · ${missed?missed+' skipped':'All attempted'}</small></span>${icon('next')}</button>`
