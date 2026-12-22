@@ -789,7 +789,7 @@ function showProgress(h: Home, state: Status, job: Job) {
   const {stage,fraction} = state
   // The recorder already reads the sensors while a model loads. Draw its
   // reading here, then leave the page alone until the reply has been timed.
-  if (state.machine) running?.sample(state.machine)
+  if (state.machine) running?.sample(observed(state.machine))
   if (view === 'test' && displayed.stage === stage && displayed.fraction === fraction) return
   displayed = {stage,fraction}
   if (view !== 'test') {
@@ -800,7 +800,8 @@ function showProgress(h: Home, state: Status, job: Job) {
     }
     return
   }
-  if (stage === 'prompt') running?.note('Readings are being recorded. The graph waits so it can’t slow the reply.')
+  if (stage === 'prompt' || stage === 'generate' || stage === 'check') shell.paused()
+  if (stage === 'prompt' || stage === 'generate') running?.note('Readings are being recorded. The graph waits so it can’t slow the reply.')
   if (stage === 'check') running?.note('These readings are from before the reply. The full recording comes with the result.')
 
   // A pointer or Space key may still be down on Cancel when the next step arrives.
@@ -1356,11 +1357,16 @@ async function selectFolder(source: 'models' | 'results', button: HTMLButtonElem
         return
       }
       importedSample(home,updated)
+      // The offer still points at its own tests. The sidebar needs the new ones too.
+      const kept = home.history.filter(run => !updated.history.some(other => other.id===run.id))
+      home.history = [...updated.history,...kept].sort((a,b) => b.at-a.at)
+      home.reviewable = {...home.reviewable,...updated.reviewable}
     } else {
       home.history = updated.history
       home.reviewable = updated.reviewable
       explorer?.historyChanged(home.history,trigger ?? button)
     }
+    tools()
   } catch (e) {
     notify(String(e))
   } finally {

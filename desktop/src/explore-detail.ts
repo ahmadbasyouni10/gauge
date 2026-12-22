@@ -172,7 +172,7 @@ function fit(data: Index, row: Entry, budget: Budget) {
   return `<h3>Will it fit?</h3>
     <p>${esc(answer)}</p>
     <table class="file-memory" aria-label="Estimated memory use">
-      <thead><tr><th scope="col">Memory</th><th scope="col">To run</th><th scope="col">Available</th></tr></thead>
+      <thead><tr><th scope="col">Memory</th><th scope="col">Estimated need</th><th scope="col">Available</th></tr></thead>
       <tbody>${pools.map(({pool,need,room,short})=>{
         const available = room===null ? 'Unknown' : memorySize(room)
         const tight = room!==null && room-need<gib/10
@@ -237,7 +237,7 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
     ${problem ? `<p class="obstacle">${esc(s.blocked==='modelCopy' ? 'Gauge can’t use these files. Choose another copy on Home.' : problem)}</p>
     ${!machine.busy && (processor||s.blocked==='modelCopy'||s.blocked==='runtimeCopy') ? `<div class="actions"><button class="primary" data-index="choose" data-id="${esc(m.id)}">${processor ? 'Check processor instead' : 'Review on Home'} ${icon('next')}</button></div>` : ''}` :
     `<div class="actions"><button class="${caution?'secondary':'primary'}" data-index="choose" data-id="${esc(m.id)}">${action} ${icon('next')}</button></div>
-      <p>${offer} · <span class="file-measure">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
+      <p>${offer} · <span class="file-measure" data-tip="${esc(cost.basis)}">${cost.short}</span>${s.modelBytes+s.runtimeBytes ? ' after download' : ''}.${check ? '' : ' You’ll see a fresh estimate before testing.'}</p>`}
     ${warnFirst ? '' : memory}
     ${s.layout?.mappedBytes ? `<p>${esc(placementNote(s))}</p>` : ''}
     ${focused ? observed(data,row,focused,stale,test.title)+single : ''}

@@ -1,4 +1,4 @@
-import { device, esc, rate } from './format.js'
+import { device, esc, rate, time } from './format.js'
 import { icon } from './icons.js'
 import { mainGpu } from './live.js'
 import { logo } from './logos.js'
@@ -93,7 +93,7 @@ export class Shell {
 
   private tests(runs: Run[], busy: boolean) {
     const list = this.el.querySelector<HTMLElement>('.recent-list')!
-    const html = recent(runs).map(r => `<button data-action="record" data-id="${esc(r.id)}">${logo(r.title,'s')}<span>${esc(r.title)}</span><em>${rate(r.decode)}<span class="sr"> tokens/s</span></em></button>`).join('') ||
+    const html = recent(runs).map(r => `<button data-action="record" data-id="${esc(r.id)}" data-tip="${esc(`${r.quant} · ${rate(r.decode)} tokens/s · ${time(r.at,true)}`)}">${logo(r.title,'s')}<span>${esc(r.title)}</span><em>${rate(r.decode)}<span class="sr"> tokens/s</span></em></button>`).join('') ||
       '<p>Your tests will show up here.</p>'
     if (html !== this.shown) list.innerHTML = this.shown = html
     for (const button of list.querySelectorAll('button')) button.disabled = busy
@@ -110,6 +110,9 @@ export class Shell {
     this.el.querySelector('.pulse-now')!.textContent = now
     this.el.querySelector<HTMLElement>('.pulse')!.dataset.graph = String(gpu?.utilization != null)
   }
+
+  /** Old readings must not pass for current ones while a reply is timed. */
+  paused() { this.el.querySelector('.pulse-now')!.textContent = 'Paused' }
 
   dispose() { this.mini.dispose() }
 }

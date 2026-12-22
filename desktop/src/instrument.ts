@@ -27,7 +27,7 @@ export function instrument({ machine, setup }: Home): string {
       <div><span>GPU use</span><strong id="use"></strong></div>
       <p class="mute">This computer doesn’t report GPU use, temperature or power.</p>
       <canvas role="img" aria-label="GPU use over the last minute"></canvas>
-      <dl class="trio"><div><dt>Temperature</dt><dd id="degrees"></dd></div><div><dt>Power</dt><dd id="power"></dd></div><div><dt>Fan</dt><dd id="fan-now"></dd></div></dl>
+      <dl class="trio"><div><dt>Temperature</dt><dd id="degrees"></dd></div><div><dt>Power</dt><dd id="power"></dd></div><div><dt${setup.backend === 'cuda' ? ' data-tip="The speed the driver asked for">Fan target' : '>Fan'}</dt><dd id="fan-now"></dd></div></dl>
       <time class="stamp" id="sample"></time>
     </div>` : ''}
   </figure>`

@@ -59,7 +59,7 @@ export function inventory(source = screens, more = supplemental) {
       for (const [file, title] of profiles) if (!files.has(file)) add(id, file, title)
     }
   }
-  assert(files.size <= 512, 'Too many images')
+  assert(files.size <= 600, 'Too many images')
   assert([...profiles.keys()].every(file => files.has(file)), 'Missing profile mapping')
   const names = new Set()
   for (const file of files) {

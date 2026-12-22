@@ -27,11 +27,11 @@ $env:GAUGE_HARDWARE_RENDER = ''
 $env:GAUGE_SHOTS = [IO.Path]::GetFullPath((Join-Path $PWD '../edge-shots'))
 pnpm --dir desktop build
 node --test --test-concurrency=2 'desktop/spec/*.spec.mjs'
-cargo run --locked --manifest-path native/Cargo.toml --example simulate -- hot amd cpu apple-8 apple-128 low missing offline > ../profiles.json
+cargo run --locked --manifest-path native/Cargo.toml --example simulate -- hot nvidia-8 nvidia-24 amd intel cpu apple-8 apple-128 low missing offline > ../profiles.json
 node desktop/spec/profiles.mjs ../profiles.json ../profiles
 ```
 
-Review the inputs before distributing a gallery. Only declared direct-child PNGs are read. Keep input folders still during the build. Paths with links, hard-linked images, metadata-bearing PNGs and partial or corrupt files fail validation. Limits are 512 images, 4 MiB each, 128 MiB total, 8 million pixels per image and 8,192 pixels per side. The check compares image bytes, timestamps, descriptions and routes, then tests keyboard use, a 320 px viewport, forced colors, a broken link and a missing image.
+Review the inputs before distributing a gallery. Only declared direct-child PNGs are read. Keep input folders still during the build. Paths with links, hard-linked images, metadata-bearing PNGs and partial or corrupt files fail validation. Limits are 600 images, 4 MiB each, 128 MiB total, 8 million pixels per image and 8,192 pixels per side. The check compares image bytes, timestamps, descriptions and routes, then tests keyboard use, a 320 px viewport, forced colors, a broken link and a missing image.
 
 ## A reader tried the guide
 

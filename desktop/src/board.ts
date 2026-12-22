@@ -1,7 +1,7 @@
 import { api } from './bridge.js'
 import { outcome } from './coding.js'
 import type { Entry, Index } from './explore-data.js'
-import { device, duration, esc, inGiB, number, rate, size } from './format.js'
+import { device, duration, esc, inGiB, number, rate, size, time } from './format.js'
 import { icon } from './icons.js'
 import { Live, liveView, mainGpu } from './live.js'
 import { logo } from './logos.js'
@@ -120,7 +120,8 @@ function placement(run: Run) {
 }
 
 interface Score { value: string, unit: string, share: number, tag: string }
-const how = (speed: Speed) => speed.run.method === own ? `median of ${plural(speed.samples,'test')}` : 'timed by llama-bench'
+const day = (at: number) => time(at,true)
+const how = (speed: Speed) => (speed.run.method === own ? `median of ${plural(speed.samples,'test')}` : 'imported from llama-bench')+', '+day(speed.run.at)
 
 function score(metric: Metric, row: Row, need: Memory | undefined, scale: Record<'speed' | 'memory',number>): Score | undefined {
   const {speed,answers} = row
@@ -136,35 +137,36 @@ function score(metric: Metric, row: Row, need: Memory | undefined, scale: Record
   }
 }
 
-const day = (at: number) => new Date(at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})
-
 const notes: Record<Metric,string> = {
   coding: 'Solved in both rounds first, then total solved. Hidden tests decide.',
   answers: 'Right answers on the longest chat test.',
   speed: 'Median writing speed in tokens a second.',
-  memory: 'Extra memory in use at the peak. Less is better.',
+  memory: 'Memory added at the peak, counting every app. Less is better.',
 }
 
 /** Three answers people come for. Each says what it gives up. */
 export function picks(rows: Row[]) {
-  const all: {label: string, row: Row, value: string, unit: string, note: string}[] = []
+  const all: {label: string, row: Row, value: string, unit: string, note: string, when: string}[] = []
+  const chat = (r: Row) => r.answers ? `Answers ${day(r.answers.at)}. ` : ''
+  const written = (r: Row) => r.speed ? `Speed ${day(r.speed.run.at)}.` : ''
   const coder = rank(rows.filter(r => bestCoding(r)?.solved),'coding',() => undefined)[0]?.row
   if (coder) {
     const c = bestCoding(coder)!
-    all.push({label:'Best at code', row:coder, value:`${c.solved} of ${c.attempts}`, unit:'repairs', note:`Using ${c.client.title}. Median ${duration(c.medianMs)} a repair.`})
+    all.push({label:'Best at code', row:coder, value:`${c.solved} of ${c.attempts}`, unit:'repairs', note:`Using ${c.client.title}. Median ${duration(c.medianMs)} a try.`,
+      when:`Coding test ${day(c.at)}. Opens Coding.`})
   }
   const answered = rank(rows,'answers',() => undefined).filter(r => r.place === 1 && r.row.answers!.passed).map(r => r.row)
   const own = rank(answered.filter(r => r.speed),'speed',() => undefined)[0]?.row
   if (own) {
     const {passed,expected} = own.answers!
     all.push({label:'Best for chat', row:own, value:rate(own.speed!.writing.median), unit:'tokens/s',
-      note:`${passed} of ${expected} answers right. ${answered.length > 1 ? 'The quickest at that score.' : 'The best score here.'}`})
+      note:`${passed} of ${expected} answers right. ${answered.length > 1 ? 'The quickest at that score.' : 'The best score here.'}`, when:chat(own)+written(own)})
   }
   const fast = rank(rows,'speed',() => undefined)[0]
   if (fast?.place && fast.row !== own) {
     const a = fast.row.answers
     all.push({label:'Fastest writer', row:fast.row, value:rate(fast.row.speed!.writing.median), unit:'tokens/s',
-      note:!a ? 'Its answers haven’t been tested.' : a.passed ? `${a.passed} of ${a.expected} answers right.` : `Got 0 of ${a.expected} answers right, very quickly.`})
+      note:!a ? 'Its answers haven’t been tested.' : a.passed ? `${a.passed} of ${a.expected} answers right.` : `Got 0 of ${a.expected} answers right, very quickly.`, when:chat(fast.row)+written(fast.row)})
   }
   return all
 }
@@ -226,10 +228,10 @@ function comparison(a: Row, b: Row, need: (row: Row) => Memory | undefined) {
       ${duel('First token','less is better',spread(s => s.firstMs,duration))}
       ${duel('Code repairs','more is better',both(r => {
         const c = bestCoding(r)
-        return c && {value:c.solved/c.attempts, text:`${c.solved} of ${c.attempts}`, tag:tag(true,`with ${c.client.title}`)}
+        return c && {value:c.solved/c.attempts, text:`${c.solved} of ${c.attempts}`, tag:tag(true,`with ${c.client.title}, ${day(c.at)}`)}
       }),1)}
       ${duel('Answers right',levels ? 'more is better' : 'different tests',both(({answers:x}) =>
-        x ? {value:x.passed/x.expected, text:`${x.passed} of ${x.expected}`, tag:tag(true,tests[x.level].title.toLowerCase()+' test')} : undefined),1)}
+        x ? {value:x.passed/x.expected, text:`${x.passed} of ${x.expected}`, tag:tag(true,`${tests[x.level].title.toLowerCase()} test, ${day(x.at)}`)} : undefined),1)}
       ${duel(samePool ? (ma ?? mb)?.pool ?? 'Memory' : 'Memory','less is better',both(r => {
         const m = need(r)
         return m && {value:m.bytes, text:size(m.bytes), tag:tag(m.measured,m.pool)}
@@ -266,7 +268,7 @@ function questions(rows: Row[]) {
   const later = asked.length-all.length
   return `<div class="panel-head"><h2>Which answers were right</h2><p>${tests[level].title} chat test${later ? `. ${plural(later,'setup')} took a shorter one` : ''}</p></div>
     <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${names.map(n => `<th scope="col"><span>${esc(n)}</span></th>`).join('')}${
-      total > names.length ? '<th scope="col" data-tip="No setup got this far. The test ends at the third miss."><span>Later</span></th>' : ''}</tr></thead>
+      total > names.length ? '<th scope="col" data-tip="No setup got this far. After three questions, the test ends at the second miss."><span>Later</span></th>' : ''}</tr></thead>
     <tbody>${all.map(r => `<tr data-file="${esc(r.identity)}"><th scope="row"><span class="who">${logo(r.title,'s')}<b>${esc(r.title)}</b><small>${esc(r.quant)}</small></span></th>${
       [...names,...(total > names.length ? [''] : [])].map((name,i) => {
         const c = r.answers!.checks.find(c => c.name === name)
@@ -435,10 +437,10 @@ export class Board {
       ${line('Writing speed',speed && rate(speed.writing.median)+' tokens/s')}
       ${line('Slowest to fastest',speed && speed.samples > 1 && `${rate(speed.writing.min)} to ${rate(speed.writing.max)}`)}
       ${line('First token',speed?.firstMs && duration(speed.firstMs.median))}
-      ${line(need?.pool ?? '',need && size(need.bytes)+(need.measured ? '' : ' estimated'))}
-      ${line('Answers right',answers && `${answers.passed} of ${answers.expected}`)}
-      ${line('Repairs solved',code && `${code.solved} of ${code.attempts}`)}</dl>
-      ${speed ? `<p>${esc(how(speed).replace(/^./,x => x.toUpperCase()))} · ${day(speed.run.at)}<br>${esc(placement(speed.run))}${speed.otherSplits ? ` · ${plural(speed.otherSplits,'slower split')} saved` : ''}</p>` : ''}`
+      ${line(need?.pool ?? '',need && size(need.bytes)+(need.measured ? ' added' : ' estimated'))}
+      ${line('Answers right',answers && `${answers.passed} of ${answers.expected}<small>${day(answers.at)}</small>`)}
+      ${line('Repairs solved',code && `${code.solved} of ${code.attempts}<small>${day(code.at)}</small>`)}</dl>
+      ${speed ? `<p>Speed: ${esc(how(speed))}<br>${esc(placement(speed.run))}${speed.otherSplits ? ` · ${plural(speed.otherSplits,'slower split')} saved` : ''}</p>` : ''}`
   }
 
   private repairCard = (el: HTMLElement) => {
@@ -449,7 +451,7 @@ export class Board {
     if (!o) return `<h4>${esc(t.title)}</h4><p>${esc(row.title)} didn’t try this one.</p>`
     return `<h4>${esc(t.title)}</h4><dl><dt>Try</dt><dd>${o.round}</dd><dt>Hidden tests</dt><dd>${o.hiddenPassed} of ${t.hiddenTotal}</dd>
       <dt>Visible tests</dt><dd>${o.publicPassed} of ${t.publicTotal}</dd><dt>Time</dt><dd>${duration(o.wallMs)}</dd></dl>
-      <p>${outcome(o)}.</p>`
+      <p>${outcome(o)}. Tested ${day(c.at)}.</p>`
   }
 
   private checkCard = (el: HTMLElement) => {
@@ -458,7 +460,7 @@ export class Board {
     const name = el.closest('table')!.querySelectorAll('thead th')[Number(at)+1]?.textContent
     const c = answers?.checks.find(c => c.name === name)
     if (!answers) return
-    return c ? `<h4>${esc(c.name)}</h4><p>${esc(c.detail)}</p>` : '<h4>Not reached</h4><p>This test ends at the third miss.</p>'
+    return (c ? `<h4>${esc(c.name)}</h4><p>${esc(c.detail)}</p>` : '<h4>Not reached</h4><p>After three questions, the test ends at the second miss.</p>')+`<p>Tested ${day(answers.at)}.</p>`
   }
 
   private render() {
@@ -473,8 +475,8 @@ export class Board {
       this.part('.board-grid').remove()
     } else {
       this.part('#finding').textContent = `${plural(rows.length,'setup')} measured on this ${name}`
-      this.part('#scope').textContent = `${plural(count,'saved test')}. Nothing here comes from another computer.${other}`
-      this.part('#picks').innerHTML = picks(rows).map(p => `<button class="panel choice" data-action="record" data-id="${esc(p.row.speed?.run.id ?? '')}" data-file="${esc(p.row.identity)}" ${p.row.speed ? '' : 'disabled'}>
+      this.part('#scope').textContent = `${count === 500 ? 'The latest 500 saved tests' : plural(count,'saved test')} from this hardware.${other}`
+      this.part('#picks').innerHTML = picks(rows).map(p => `<button class="panel choice" ${p.unit === 'repairs' ? 'data-action="coding"' : `data-action="record" data-id="${esc(p.row.speed!.run.id)}"`} data-file="${esc(p.row.identity)}" data-tip="${esc(p.when)}">
           <span class="pick-label">${p.label}</span>${logo(p.row.title,'l')}
           <span class="choice-name"><b>${esc(p.row.title)}</b><small>${esc(p.row.quant)}</small></span>
           <span class="pick-value"><b>${p.value}</b> ${p.unit}</span><span class="pick-note">${esc(p.note)}</span></button>`).join('')
@@ -538,7 +540,7 @@ export class Board {
       if (moved) el.animate([{transform:`translateY(${moved}px)`},{transform:'none'}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'})
     }
     for (const button of this.root.querySelectorAll<HTMLElement>('[data-rank]')) button.setAttribute('aria-pressed',String(button.dataset.rank === this.metric))
-    this.part('.rank-note').innerHTML = `${notes[this.metric]} <span class="legend">${tag(true)}measured here ${tag(false)}estimated</span>`
+    this.part('.rank-note').innerHTML = `${notes[this.metric]} <span class="legend">${tag(true)}measured ${tag(false)}estimated</span>`
   }
 
   private map() {
@@ -703,7 +705,7 @@ export class Board {
         const cpu = !s.gpu || !s.layers
         const need = cpu || this.machine.unified ? s.ramNeeded : s.gpuNeeded
         return `<li>${logo(s.model.title)}<span><b>${esc(s.model.title)}</b><small>${esc(s.model.quant)}${s.installed ? ' · on disk' : ''}</small></span>
-          <span class="need">${size(need)} ${tag(false,this.machine.unified ? 'shared memory' : cpu ? 'RAM' : 'GPU memory')}</span>
+          <span class="need">${size(need)} ${tag(false,`${this.machine.unified ? 'shared memory' : cpu ? 'RAM' : 'GPU memory'} for ${number(s.context)} tokens of chat, ${time(this.index!.machine.at)}`)}</span>
           <button data-action="board-pick" data-id="${esc(s.model.id)}" aria-label="Set up a test for ${esc(s.model.title)} ${esc(s.model.quant)}">Test</button></li>`
       }).join('')}</ul>`
   }

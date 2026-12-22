@@ -12,7 +12,7 @@ import type { Tuning } from './fluid.js'
 
 function picker(h: Home) {
   const id = h.setup.model.id
-  return `<label class="picker">
+  return `<label class="picker" data-tip="File sizes come from Hugging Face. List dated ${time(h.catalogDate,true)}.">
     ${logo(h.setup.model.title,'m')}<span>${esc(h.setup.model.title)}</span><small>${esc(h.setup.model.quant)}</small>${icon('down')}
     <select aria-label="Preview a model" id="preview-file">
       ${h.projection.files.map(f => `<option value="${esc(f.id)}" ${f.id === id ? 'selected' : ''}>

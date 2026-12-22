@@ -1,5 +1,5 @@
 import { importedSpeed } from './explore-data.js'
-import { esc, rate, testDevice } from './format.js'
+import { esc, rate, testDevice, time } from './format.js'
 import type { Run } from './types.js'
 
 const steps = [1,2,5,10,20,50,100,200,500,1000,2000]
@@ -22,7 +22,7 @@ export function speedStrip(run: Run, history: Run[]): string {
     <p>${slower === others.length ? `The fastest of ${others.length+1} files` : slower ? `Faster than ${slower} of ${others.length} other files` : `The slowest of ${others.length+1} files`} tested on this ${esc(testDevice(run))}</p>
     <div class="strip-line" aria-hidden="true">
       <span class="strip-need" style="left:${at(needed)}" data-tip="Cooking needs at least 15 tokens/s"></span>
-      ${others.map(r => `<i style="left:${at(r.decode)}" data-tip="${esc(r.title)} ${esc(r.quant)} · ${rate(r.decode)} tokens/s"></i>`).join('')}
+      ${others.map(r => `<i style="left:${at(r.decode)}" data-tip="${esc(r.title)} ${esc(r.quant)} · ${rate(r.decode)} tokens/s · ${time(r.at,true)}"></i>`).join('')}
       <b style="left:${at(run.decode)}"></b>
     </div>
     <div class="strip-scale" aria-hidden="true">${steps.filter(s => Math.log(s) > low && Math.log(s) < high).map(s => `<span style="left:${at(s)}">${s}</span>`).join('')}</div>

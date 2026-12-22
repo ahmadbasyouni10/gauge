@@ -2,7 +2,8 @@
 // these images also appear in the state map. Keep their origin in either view.
 export const profiles = new Map(
   Object.entries({
-    hot: 'Near the heat limit', amd: 'AMD graphics on Linux', cpu: 'CPU only', 'apple-8': 'Apple silicon, 8 GiB',
+    hot: 'Near the heat limit', 'nvidia-8': 'NVIDIA, 8 GB', 'nvidia-24': 'NVIDIA, 24 GB',
+    amd: 'AMD graphics on Linux', intel: 'Intel Arc', cpu: 'CPU only', 'apple-8': 'Apple silicon, 8 GiB',
     'apple-128': 'Apple silicon, 128 GiB', low: 'Low memory',
     missing: 'Missing sensors', offline: 'Offline',
   }).flatMap(([id, name]) => [
@@ -30,7 +31,7 @@ export const supplemental = {
     'corrected-deep': 'A newer Deep retest',
     'next-chat-test': 'Another file to test after a miss',
     'review-return': 'Return from a saved test',
-    'model-copy-home': 'A conflicting file selected in Explore',
+    'model-copy-home': 'A conflicting file selected in Models',
     disk: 'Too little disk space',
     memory: 'Too little memory',
     'smaller-file-fixture': 'A smaller file fits within installed memory',
@@ -144,7 +145,7 @@ export const supplemental = {
     'app-unknown': 'Unable to verify open apps',
   },
   'repeat-test': { 'app-capacity': 'Capacity changed before the repeat' },
-  'inspect-memory-with-model': {
+  'machine-with-model': {
     'split-first-crossing': 'The first placement above the graphics budget',
     'partial-over-320': 'Shortfall with missing live usage at 320 px',
     'first-check-preview': 'Inspect without a memory reading',
@@ -161,7 +162,7 @@ export const supplemental = {
     'reserve-short-320': 'Reserve shortfall at 320 px',
     'reserve-total-shared-320-fixture': 'A shared-memory model that exceeds the computer’s entire capacity',
   },
-  'inspect-memory-live': {
+  'machine-live': {
     'live-without-sensors': 'A successful probe returned no readings',
     'first-check-live-320': 'Waiting for the first reading in a narrow window',
     'first-check-live-1220': 'Waiting for the first reading',
@@ -195,7 +196,7 @@ export const supplemental = {
     'coding-files-small-fixture': 'Two files with the same model name',
     'coding-fixture-320': 'Comparison at 320 px',
   },
-  'repair-attempts-and-method': { 'ticket-explore-back': 'Back from a ticket opened in Explore' },
+  'repair-attempts-and-method': { 'ticket-explore-back': 'Back from a ticket opened in Models' },
   'try-one-repair': {
     'coding-checking-fixture': 'Checking a coding request',
     'coding-verifying': 'Verifying files',
@@ -207,32 +208,32 @@ export const supplemental = {
     'coding-reconnected-stopping': 'Reconnected during shutdown',
     'coding-stop-unconfirmed-fixture': 'Waiting for a confirmed stop',
   },
-  'explore-all-files': {
+  'models-all-files': {
     'explore-exact-file': 'An installed file found by name at 320 px',
     'no-matches-320-fixture': 'Choose another folder when the usual locations have no matches',
     'import-9b-explore': 'The same search after importing a speed sample',
     'local-miss-narrow-fixture': 'Review a search after a local miss',
     'explore-recheck-driver-narrow': 'Speed needs another check after a driver change at 320 px',
   },
-  'explore-for-you': {
+  'models-for-you': {
     'explore-recheck-driver': 'A changed driver keeps the answers and requires a fresh writing sample',
     'explore-recheck-task': 'Task answers and a single chat answer before a retest',
   },
-  'explore-hot': {
+  'models-hot': {
     'hot-two-days-2026-12-16-fixture': 'Two observed dates before the first full week',
     'hot-partial-stars-320-fixture': 'A missing day for one provider',
     'missing-hot-narrow-fixture': 'No week of activity in a narrow window',
     'earlier-week-narrow-fixture': 'An earlier pair of readings when the latest week is missing likes',
     'missing-tool-week-fixture': 'Other projects have counts but these runtimes do not',
   },
-  'explore-new': { 'dormant-new-narrow-fixture': 'No recent reviews in a narrow window' },
-  'explore-top': {
+  'models-new': { 'dormant-new-narrow-fixture': 'No recent reviews in a narrow window' },
+  'models-top': {
     'explore-matches-elsewhere': 'Open matching files without retyping the search',
     'explore-skipped-narrow': 'Skipped question in a narrow window',
     'explore-task-top': 'Compare individual checks',
     'explore-focused-top': 'Compare full JSON tests',
   },
-  'explore-file-details': {
+  'models-file-details': {
     'import-9b-detail-320': 'The imported rate and the settings that differ',
     'explore-budget-file': 'Estimated fit with a reserve for other apps',
     'explore-budget-split-320': 'On Windows a model can fit while running but be tight while loading',

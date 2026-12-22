@@ -442,3 +442,13 @@ for (const next of ['X-ray','a game']) {
     assert.deepEqual(jobs,next==='X-ray' ? ['xray'] : [])
   })
 }
+
+test('the sidebar lists an imported test without leaving Home',async t=>{
+  const {page,action,add,dialog} = await visit(t)
+  await page.locator('#side [data-place=home]').click()
+  const recent = page.locator('.recent-list')
+  assert.equal(await recent.locator('button').count(),0)
+  await add()
+  await dialog.locator('.history').getByText('52.4').waitFor()
+  await recent.locator('button',{hasText:'52.4'}).waitFor({state:'attached'})
+})
