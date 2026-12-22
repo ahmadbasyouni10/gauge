@@ -71,7 +71,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
     assert.match(await video.innerText(),/12\.0\sGiB total[\s\S]*6\.0\sGiB free[\s\S]*0\.4\sGiB short/)
     assert.match(await page.locator('#split-deficit').textContent(),/^GPU memory 0\.4\sGiB short\.$/)
     assert.deepEqual(await video.locator('.breakdown dd:visible').allTextContents(),
-      ['Unknown','5.7\u00a0GiB','0.8\u00a0GiB target'])
+      ['Unknown','5.7\u00a0GiB','0.8\u00a0GiB'])
     assert.equal(await need.getAttribute('title'),'6,089,639,936 bytes')
     assert(await video.evaluate(el=>{
       const {left,right} = el.getBoundingClientRect()

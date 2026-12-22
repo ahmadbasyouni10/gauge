@@ -65,7 +65,7 @@ for (const [route,job,label] of [
       const before = await launches(page)
       // The center of Check alternatives becomes Download & test, or Open
       // chat when the result has been scrolled. The review link becomes Test again.
-      if (job==='chat') await page.evaluate(()=>window.scrollBy(0,126))
+      if (fromResult) await page.evaluate(y=>window.scrollBy(0,y),job==='chat' ? 126 : 24)
       const at = {position:{x:28,y:job==='chat' ? 18 : fromResult ? 6 : 10}}
       assert.deepEqual(await gestureHits(trigger,gesture,at),[
         [route,1],[job,gesture==='double click' ? 2 : 1],

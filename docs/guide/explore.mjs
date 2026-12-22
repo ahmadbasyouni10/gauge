@@ -10,7 +10,7 @@ export function comparisonPath(excerpt) {
       what:'For new files, choose New → Find on Hugging Face. For coding tools, open a harness and check GitHub releases. Both work without a single community report.',
       snippet:excerpt('native/src/plan/explore.rs','choices.layers = None;','let machine = gauge_sensors::preflight(root)'),
       note:'The desktop browse command and gauge explore start with a reviewed list that works offline. Sources & updates can check GitHub daily. Each publisher list has its own refresh setting.',
-      why:'Explore takes one new reading and clears any manual layer count. Each file gets its own automatic fit check under the same conditions. Starting a test requires permission on Home.',
+      why:'Models takes one new reading and clears any manual layer count. Each file gets its own automatic fit check under the same conditions. Starting a test requires permission on Home.',
       deeper:{label:'Where new releases come from',sections:[
         {text:'Imagine installing Gauge three months from now. Home can still price a file from this build. When that list is more than 30 days old, a date appears with a shortcut to new listings. Checking GitHub today and finding the same list leaves its original date alone.',snippet:excerpt('desktop/src/views.ts','!h.publisherCheckedAt && olderIndex(h.catalogDate)',4)},
         {text:'The app can ask publishers directly, even if nobody submits a test or updates the project. With New selected, open Find on Hugging Face to see newly created repositories. Use Trending models for the site’s own trends. Each list has its own optional daily check when opened. Only submitting the search sends your words.',snippet:excerpt(finder,'if (optedIn && !this.input && current()',3)},
@@ -39,8 +39,8 @@ export function comparisonPath(excerpt) {
       note:'As soon as a focused test exists for this job, Top drops the single-question clues. It compares writing speed for passing trials with the same app categories open. Coding uses separate evidence.',
       why:'A valid tool request proves neither that the tool was executed nor that the model can edit a repository.',
       deeper:{label:'Why a question and a chat grade can have different dates',sections:[
-        {text:'Suppose a Deep test misses the document question. A later Quick test can pass JSON but it never asks the document question. Explore can show the new JSON pass. The Deep miss still counts against chat.', snippet:excerpt('native/src/plan/explore.rs','fn record(&mut self, r: &Run','let trial = saved.get_or_insert_with')},
-        {text:'On 16 December the 0.5B processor run wrote at 102.7 tokens/s. It missed all three questions. Explore puts 0 of 3 passed first. When a separate trial supplies the writing speed, look for a date on each line.',snippet:excerpt('desktop/src/explore-view.ts',"if (missed && !single && answer.verdict.reason==='failed')",6)},
+        {text:'Suppose a Deep test misses the document question. A later Quick test can pass JSON but it never asks the document question. Models can show the new JSON pass. The Deep miss still counts against chat.', snippet:excerpt('native/src/plan/explore.rs','fn record(&mut self, r: &Run','let trial = saved.get_or_insert_with')},
+        {text:'On 16 December the 0.5B processor run wrote at 102.7 tokens/s. It missed all three questions. Models puts 0 of 3 passed first. When a separate trial supplies the writing speed, look for a date on each line.',snippet:excerpt('desktop/src/explore-view.ts',"if (missed && !single && answer.verdict.reason==='failed')",6)},
         {text:'For that earlier clue the desktop follows the recorded run ID for the question. If both readings come from the same test there is no extra copy. A question skipped because a test stopped early has no new answer.',snippet:excerpt(ranking,'export function answerFor(',8)},
         {text:'This branch selects the full test for a job whenever the file has one. An unrelated or later chat result cannot replace it.', snippet:excerpt(ranking,'export function trialFor(',4)}
       ]},
@@ -88,7 +88,7 @@ export function comparisonPath(excerpt) {
     },
     {
       id:'screen', title:'Ask the publisher directly',
-      what:'Open Explore → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.',
+      what:'Open Models → Find on Hugging Face. Type unsloth/Qwen3.5-0.8B-GGUF and choose Check files. Until you submit, those words stay here.',
       snippet:excerpt(finder,'const report = await api.discover(',9),
       note:'This fetch reads at most 1 MiB of public metadata. From a tool’s page you can also check its latest GitHub release. If a listing offers Estimate memory, checking the original model takes up to 128 KiB more. None of these steps installs anything.',
       why:'A reviewed index can fall behind. Live lookup lets you see what exists without waiting for other people to run Gauge.',

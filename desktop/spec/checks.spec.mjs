@@ -746,7 +746,7 @@ test('a fitting list with only failed options leads to evidence and cannot sugge
   assert.equal(await page.locator('.test-cost').count(),0)
   assert.equal(await action('levels').count(),0)
   await capture('no-good-chat')
-  await page.getByRole('button',{name:'Review tests'}).click()
+  await page.getByRole('button',{name:'See tests'}).click()
   await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
   await page.getByRole('button',{name:'Set up Deep again'}).click()

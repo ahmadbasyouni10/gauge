@@ -52,7 +52,7 @@ for (const width of [240,320]) {
     const button = action('test')
     const initial = await button.boundingBox()
     await advance(page,7)
-    assert.match(await warning.innerText(),/less than the .*reserve/)
+    assert.match(await warning.innerText(),/less than the .*kept for other apps/)
     await checkFocus(page,'test')
     assert.deepEqual(await button.boundingBox(),initial)
     // A change in wording alone shouldn't snap a reader back to the page's

@@ -662,12 +662,12 @@ impl Controller {
     pub fn typing(&self, session_id: &str) {
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let Some(t) = slot.as_ref() else { return };
-        let mut state = t.progress.lock();
-        if state.job == Some(Job::Chat)
-            && state.stage == Stage::Ready
-            && state.session_id.as_deref() == Some(session_id)
+        let mut now = t.progress.lock();
+        if now.job == Some(Job::Chat)
+            && now.stage == Stage::Ready
+            && now.session_id.as_deref() == Some(session_id)
         {
-            state.idle_warning = false;
+            now.idle_warning = false;
             t.progress.typed.store(true, Ordering::Relaxed);
         }
     }

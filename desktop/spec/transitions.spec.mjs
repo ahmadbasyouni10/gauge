@@ -93,7 +93,7 @@ test('a Windows loading warning follows the sensor without replacing the quote o
   await button.focus()
   await button.evaluate(el=>window.testAction=el)
   await advance(page,{ramAvailable:7*GiB})
-  assert.match(await warning.innerText(),/less than the .*reserve/)
+  assert.match(await warning.innerText(),/less than the .*kept for other apps/)
   assert.match(await button.getAttribute('aria-describedby'),/offer-load/)
   await advance(page,{ramAvailable:5*GiB})
   assert.match(await warning.innerText(),/Closing apps can help/)

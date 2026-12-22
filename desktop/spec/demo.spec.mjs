@@ -27,7 +27,7 @@ test('the contributor demo opens every page and plays a saved test back', async 
   await page.getByText('33 of 33 layers on the GPU').waitFor()
   await page.locator('#side [data-place=explore]').click()
   await page.locator('.catalog-row',{hasText:'tokens/s'}).first().click()
-  await page.locator('#sheet button',{hasText:/retest/i}).click()
+  await page.locator('#sheet button',{hasText:/Set up .* again/}).click()
   await page.locator('.offer button',{hasText:'Test again'}).click()
   await page.locator('.verdict').waitFor({timeout:15000})
   await page.goto(`http://localhost:${port}/?computer=apple-8`)

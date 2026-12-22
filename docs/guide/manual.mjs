@@ -40,7 +40,7 @@ export function manual(excerpt) {
       reject: 'Trusting a model name would mix different quantizations. Searching the entire drive would touch unrelated folders.',
       snippet: excerpt('native/src/library.rs', 'find(|part| part.name.clone(), false)', 'format!("sha256-{}", part.sha256), split))'),
       note: 'For models stored elsewhere, open Setup details and choose a model folder. All pieces of a split model need to be present.',
-      link: ['#explore/0','How Explore checks alternatives']
+      link: ['#explore/0','How Models checks alternatives']
     },
     {
       id: 'plan', label: 'Planner', title: 'Which setup goes first?',
@@ -233,7 +233,7 @@ export function manual(excerpt) {
           text: 'The controller starts a worker thread and returns. The desktop can keep checking progress or request cancellation while the worker runs.',
           snippet: excerpt(session, 'let worker = progress.clone()', 'worker.finish(result)')
         },{
-          text: 'How do we know the installed app reaches a decision? In a fresh profile, the small trial sees the normal recommendation, opens Explore and selects one fixed file. The harness requests CPU placement on the second quote. Only one trial may start. The optional Windows default trial accepts the original CPU choice within a separate download limit.',
+          text: 'How do we know the installed app reaches a decision? In a fresh profile, the small trial sees the normal recommendation, opens Models and selects one fixed file. The harness requests CPU placement on the second quote. Only one trial may start. The optional Windows default trial accepts the original CPU choice within a separate download limit.',
           snippet: excerpt(shell, 'let permitted = if app.smoke == Smoke::Trial', 'if !permitted')
         },{
           text: 'The test reads the visible verdict, speed and each pass or miss in the window. It follows the run ID back to the worker. A second check reads the actual SQLite record and the installed command line output. A model can fail a question and still prove the installer worked, provided the app tells the truth about the failure.',

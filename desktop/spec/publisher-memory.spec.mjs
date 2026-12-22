@@ -191,7 +191,7 @@ test('An adapter tag explains the empty list without claiming that every file is
 
 test('A large file and a custom license show the limits of an unfamiliar listing',async t=>{
   const {dialog,estimate,capture}=await visit(t,{report:evidence.parts})
-  assert.equal(await dialog.locator('.publisher-results h3').first().innerText(),'Smallest copy exceeds RAM')
+  assert.equal(await dialog.locator('.publisher-results h3').first().innerText(),'Smallest copy is larger than your RAM')
   assert.match(await dialog.innerText(),/61\.8\sGiB.*RAM.*in memory/s)
   assert.equal(await estimate.count(),0)
   await dialog.getByText('Publisher details').press('Enter')

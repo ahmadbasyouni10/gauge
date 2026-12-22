@@ -88,6 +88,8 @@ When preparing a code change, reuse the test stage headline and one stable, two-
 
 ## Choosing another setup
 
+The app calls this page Models. These rules and the code keep its first name, Explore.
+
 Explore answers “What else could I try here, and why?” Start with a fresh reading and keep it still while the person compares. Use the same Home header and the existing 36 px page title. One flat list, 64 px or taller rows, 16 px names, 14 px reasons, a 12 px source and date. Use a 48 px action in the details sheet to return one exact file to Home for a fresh quote. Opening a row or checking the index never starts inference or downloads weights. No leading-zero ranks, color-coded scores or decorative trend lines.
 
 For you requires both a fit and comparable evidence for the selected job. Top compares like trials and names the scope. New uses a sourced release date. Hot compares our observations exactly seven UTC days apart and says what rose. An empty list says what evidence is missing. Keep a direct route to all indexed files when there are no results yet. A stale or failed refresh preserves the last checked local copy and its real timestamp.

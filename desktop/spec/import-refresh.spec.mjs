@@ -61,7 +61,7 @@ test('import refreshes the exact 9B in the current Explore search without a down
   await page.keyboard.press('Escape')
   await summary.filter({hasText:'1 measured'}).waitFor()
   await capture('import-9b-explore')
-  assert.match(await summary.innerText(),/\d+ indexed .*1 measured \(1 imported\)/)
+  assert.match(await summary.innerText(),/\d+ files .*1 measured \(1 imported\)/)
   assert(await action('history').evaluate(el=>el===document.activeElement))
   assert.equal(await search.inputValue(),'9B Q4_K_M')
   const row = page.locator('main [data-index="model"][data-id="q35-9"]')

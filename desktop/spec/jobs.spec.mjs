@@ -88,7 +88,7 @@ test('a narrow pass keeps the failed chat question visible and never offers to f
     stage:'complete',run:measured('json'),previousFailure:checked('cooked','deep'),
   })
   await page.getByRole('heading',{name:'JSON extraction passed'}).waitFor()
-  assert.match(await page.locator('.reason').innerText(),/All 3 checks passed\. The first token arrived in .*Deep chat test failed/)
+  assert.match(await page.locator('.reason').innerText(),/All 3 checks passed\. The reply started after .*Deep chat test failed/)
   assert.equal(await action('retest').count(),0)
   assert.equal(await page.locator('main .primary').count(),1)
   await capture('job-different-result')
@@ -256,7 +256,7 @@ test('a passing result cannot hide the memory needed while loading, or vice vers
   },measured('math'))
   await picker.selectOption('math')
   await main.getByText(/passed all 3 checks for this task/).waitFor()
-  assert.match(await main.innerText(),/Loading may use.*less than the .*reserve/)
+  assert.match(await main.innerText(),/Loading may use.*less than the .*kept for other apps/)
   await capture('choice-memory-task-fixture')
 })
 
