@@ -237,8 +237,18 @@ test('review remains available without local clients, admission or a current win
   c.clients = true
   c.blocked = 'Keep at least 128 MiB free on the drive where Gauge saves tests.'
   await check('blocked','attempts',/128 MiB/)
+  assert.equal(await action('pick-code').count(),0)
+  await action('home').click()
+  c.blocked = 'Test this model on Home first. That installs what Coding needs.'
+  c.missing = true
+  await check('missing-model','attempts',/Test this model on Home first/)
+  await action('pick-code').click()
+  const {modelId} = c.report.study.rows[c.advice.pick]
+  await page.waitForFunction(id => window.commands.findLast(x => x.name === 'home').args.choices.selected === id,modelId)
+  await page.locator('main [data-action=home], main [data-action=retry], main .primary').first().waitFor()
   await action('home').click()
   c.blocked = null
+  c.missing = false
   c.advice.pick = null
   c.advice.sameDriver = false
   await check('driver','method',/Repeat the comparison with the current graphics driver/,'Driver changed or unknown')

@@ -71,6 +71,7 @@ export interface Comparison {
     grades: Grade[]
   }
   blocked: string | null
+  missing: boolean
   mapped: boolean
   clients: boolean
 }

@@ -1,6 +1,6 @@
 import { mark } from './steps.js'
 import { Board, boardView } from './board.js'
-import { attempts, coding, method } from './coding.js'
+import { attempts, coding, method, pick } from './coding.js'
 import { ticket } from './ticket.js'
 import { editor, reconnect } from './edit.js'
 import { Explorer } from './explore.js'
@@ -1516,6 +1516,13 @@ document.addEventListener('click', async event => {
     case 'coding': {
       if (!home?.coding || view === 'coding' || (view !== 'edit' && !canLeave())) break
       await openCoding()
+      break
+    }
+    case 'pick-code': {
+      const row = view === 'coding' && home?.coding ? pick(home.coding) : undefined
+      if (!row) break
+      Object.assign(choices,{selected:row.modelId,layers:null,repairEngine:false})
+      await refresh(undefined,{identity:row.identity,quant:row.quant})
       break
     }
     case 'method':

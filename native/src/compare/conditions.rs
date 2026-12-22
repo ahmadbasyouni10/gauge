@@ -13,6 +13,11 @@ pub(super) fn mapped(h: &Home) -> bool {
         && matches!(s.blocked.as_deref(), Some("gpu" | "memory"))
 }
 
+/// The model and its engine are both on disk.
+pub(super) fn ready(s: &Setup) -> bool {
+    s.installed && !s.runtime_id.is_empty() && s.model_bytes + s.runtime_bytes == 0
+}
+
 pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) -> Result<()> {
     let s = &h.setup;
     let m = &h.machine;
@@ -31,7 +36,7 @@ pub(super) fn admit(h: &Home, allow_mapped: bool, working_set_mib: Option<u32>) 
         "The requested thread count exceeds this host."
     );
     ensure!(
-        s.installed && !s.runtime_id.is_empty() && s.model_bytes + s.runtime_bytes == 0,
+        ready(s),
         "Test this model on Home first. That installs what Coding needs."
     );
     // Studies and edit requests have no separate local-copy consent.

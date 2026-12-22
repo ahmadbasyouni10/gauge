@@ -122,6 +122,7 @@ export function coding(c: Comparison, now: Machine): string {
         <p>${esc(why)}</p>
         ${best && index !== null ? `<p class="note unattended">Left unattended: ${grades[verdicts[index]!]}. ${best.solved} of ${best.attempts} tries passed.</p>` : ''}
         ${message ? `<p class="note">${esc(message)}</p>` : ''}
+        ${best && c.blocked && c.missing ? `<button class="link" data-action="pick-code">Choose ${esc(best.title)} on Home ${icon('next')}</button>` : ''}
       </div>
       <div class="actions">${next(c)}</div>
     </div>

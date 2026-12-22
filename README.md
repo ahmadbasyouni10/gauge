@@ -15,13 +15,13 @@ Gauge finds the AI model that works best on your own computer. It tests each one
 
 ## Install
 
-Everything is on the [0.4.0 release page](https://github.com/ahmadbasyouni10/gauge/releases/tag/v0.4.0). You don’t need Git, Node or a GitHub account.
+Everything is on the [0.4.1 release page](https://github.com/ahmadbasyouni10/gauge/releases/tag/v0.4.1). You don’t need Git, Node or a GitHub account.
 
 | Your computer | Download |
 | --- | --- |
-| Windows 11, 64-bit | [Gauge-0.4.0-windows-x64-offline-setup.exe](https://github.com/ahmadbasyouni10/gauge/releases/download/v0.4.0/Gauge-0.4.0-windows-x64-offline-setup.exe) |
-| Mac with Apple silicon, macOS 13.3 or later | [Gauge-0.4.0-macos-arm64.zip](https://github.com/ahmadbasyouni10/gauge/releases/download/v0.4.0/Gauge-0.4.0-macos-arm64.zip) |
-| Ubuntu 24.04 or later, 64-bit | [gauge-desktop_0.4.0_amd64.deb](https://github.com/ahmadbasyouni10/gauge/releases/download/v0.4.0/gauge-desktop_0.4.0_amd64.deb) |
+| Windows 11, 64-bit | [Gauge-0.4.1-windows-x64-offline-setup.exe](https://github.com/ahmadbasyouni10/gauge/releases/download/v0.4.1/Gauge-0.4.1-windows-x64-offline-setup.exe) |
+| Mac with Apple silicon, macOS 13.3 or later | [Gauge-0.4.1-macos-arm64.zip](https://github.com/ahmadbasyouni10/gauge/releases/download/v0.4.1/Gauge-0.4.1-macos-arm64.zip) |
+| Ubuntu 24.04 or later, 64-bit | [gauge-desktop_0.4.1_amd64.deb](https://github.com/ahmadbasyouni10/gauge/releases/download/v0.4.1/gauge-desktop_0.4.1_amd64.deb) |
 
 Gauge isn’t signed yet, so Windows and macOS will warn you the first time. Here is what each one shows.
 
@@ -42,7 +42,7 @@ If the message says **Smart App Control** blocked it, Windows has [no exception 
 **Ubuntu**
 
 ```sh
-sudo apt install ./gauge-desktop_0.4.0_amd64.deb
+sudo apt install ./gauge-desktop_0.4.1_amd64.deb
 ```
 
 Then open **Gauge** from your apps, or run `gauge-desktop`.

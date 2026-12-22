@@ -73,10 +73,13 @@ export function details(h: Home) {
   const observed = s.last && !changes(s,s.last).length && memoryObservation(s.last)
   const duration = estimate(s,h.choices.level,h.machine,checkedRun(h))
   const destination = !s.layers ? 'Processor' : s.gpu ? device(s.gpu) + (h.machine.unified ? ' · GPU' : '') : 'GPU unavailable'
+  // Only NVIDIA cards have run a real model in Gauge. Say so until someone reports another.
+  const maker = !s.layers || s.backend === 'cuda' ? '' : h.machine.unified ? 'Apple' : /AMD|Radeon/i.test(s.gpu ?? '') ? 'AMD' : /Intel|Arc/i.test(s.gpu ?? '') ? 'Intel' : ''
   sheet('Setup details', `<h3>${esc(model.title)}</h3>
     ${model.id.startsWith('hub-') ? `<p>This file comes from ${esc(model.repo)}. Gauge uses its size and the model settings from a reviewed copy at the same revision. It checks the bytes and layout before loading.</p>` : ''}
     <p id="setup-reason" aria-live="polite">${esc(blocked(h) ?? placementPlan(h) + ' Gauge checks free memory again before loading.')}</p>
     ${driver ? `<p>${driver}</p>` : ''}
+    ${maker ? `<p>This version hasn’t run a model on a real ${maker} GPU, so treat this plan as a best guess. Your report would help.</p>` : ''}
     ${writingComparison(h)}
     ${rows([
       ['Planned device', destination], ['Model file', model.quant + ' · ' + fileSize(model.files.reduce((n, f) => n + f.bytes, 0))],

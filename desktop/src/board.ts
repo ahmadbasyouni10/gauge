@@ -227,6 +227,8 @@ function comparison(a: Row, b: Row, need: (row: Row) => Memory | undefined) {
   const levels = !a.answers || !b.answers || a.answers.level === b.answers.level
   return `${duel('Writing speed','tokens/s, more is better',spread(s => s.writing,rate))}
       ${duel('Reply starts after','less is better',spread(s => s.firstMs,duration))}
+      ${duel('Model load','once, before the first reply',both(({speed:s}) =>
+        s?.run.loadMs ? {value:s.run.loadMs, text:duration(s.run.loadMs), tag:tag(true,`latest test, ${day(s.run.at)}`)} : undefined))}
       ${duel('Bugs fixed','on every try, more is better',both(r => {
         const c = bestCoding(r)
         return c && {value:c.reliable/c.tasks, text:`${c.reliable} of ${c.tasks}`, tag:tag(true,`with ${c.client.title}, ${day(c.at)}`)}
