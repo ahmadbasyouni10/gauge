@@ -4,7 +4,7 @@ use crate::{
     CacheBuffers, Event, Launch, check_cancel, port,
     process::{Deadline, Owned},
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Error, Result, anyhow, bail, ensure};
 use std::{
     env,
     io::{BufRead, BufReader, Read},
@@ -12,9 +12,11 @@ use std::{
     process::{Command, Stdio},
     sync::{atomic::AtomicBool, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
+pub(super) const STARTUP: &str =
+    "The local runtime stopped during startup. Check memory and runtime compatibility.";
 const TICK: Duration = Duration::from_millis(35);
 
 fn executable(dir: &Path) -> Result<Command> {
@@ -326,6 +328,8 @@ fn notice(line: &str) -> Option<Notice> {
         "failed to allocate",
         "cannot allocate memory",
         "std::bad_alloc",
+        "insufficient memory",
+        "outofdevicememory",
     ]
     .iter()
     .any(|pattern| lower.contains(pattern))
@@ -455,6 +459,18 @@ impl Diagnostics {
         Ok(port)
     }
 
+    /// The cause can still be in the pipe when the process or its connection
+    /// closes. Call this after the exit so that the reader can finish.
+    pub fn failure(&self) -> Option<Error> {
+        let end = Instant::now() + Duration::from_secs(1);
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            if let Notice::Failure(msg) = self.0.recv_timeout(left).ok()? {
+                return Some(anyhow!(msg));
+            }
+        }
+    }
+
     pub fn wait_for_port(
         &self,
         child: &mut Owned,
@@ -466,10 +482,9 @@ impl Diagnostics {
             check()?;
             deadline.check()?;
             let reported = self.poll(progress)?;
-            ensure!(
-                child.alive(),
-                "The local runtime stopped during startup. Check memory and runtime compatibility."
-            );
+            if !child.alive() {
+                return Err(self.failure().unwrap_or_else(|| anyhow!(STARTUP)));
+            }
             if let Some(port) = port::listener(child.child.id()).or(reported) {
                 return Ok(port);
             }
@@ -716,6 +731,20 @@ mod tests {
             notice("srv  server_on_li: listening on http://127.0.0.1:1234/url"),
             None
         );
+        for line in [
+            "ggml_backend_cuda_buffer_type_alloc_buffer: allocating 4861.28 MiB on device 0: out of memory",
+            "ggml_vulkan: vk::Device::allocateMemory: ErrorOutOfDeviceMemory",
+            "ggml_aligned_malloc: insufficient memory (attempted to allocate 4861.28 MB)",
+            "error: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)",
+            "alloc_tensor_range: failed to allocate CPU buffer of size 5097422848",
+            "llama_mmap: mmap failed: Cannot allocate memory",
+            "  what():  std::bad_alloc",
+        ] {
+            assert!(
+                matches!(notice(line), Some(Notice::Failure(msg)) if msg.contains("memory")),
+                "{line}"
+            );
+        }
         let Some(Notice::Failure(msg)) = notice("out of memory secret /home/you/name") else {
             panic!()
         };

@@ -17,6 +17,18 @@ pub const MAX_ARRIVALS: usize = 512;
 const BAD_EVENT: &str = "The local runtime sent an invalid event.";
 const ENDED: &str = "The local runtime stopped before finishing its reply.";
 
+/// The process or its connection went away, whatever it was doing.
+#[derive(Debug)]
+pub(super) struct Stopped(pub &'static str);
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Stopped {}
+
 // SSE events may span lines, HTTP chunk boundaries and multibyte characters.
 // Bound the entire body and each individual event, including comment lines.
 struct Events<R>(BufReader<std::io::Take<R>>);
@@ -35,8 +47,8 @@ impl<R: Read> Events<R> {
             let n = (&mut self.0)
                 .take(left)
                 .read_line(&mut line)
-                .map_err(|_| anyhow!(ENDED))?;
-            ensure!(n > 0, "{ENDED}");
+                .map_err(|_| Stopped(ENDED))?;
+            ensure!(n > 0, Stopped(ENDED));
             left -= n as u64;
             ensure!(left > 0, "A runtime event exceeded the size limit.");
             let field = line.trim_end_matches(['\r', '\n']);
