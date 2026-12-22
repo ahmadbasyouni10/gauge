@@ -352,6 +352,9 @@ export class Inspector {
     const observed = this.host.querySelector<HTMLElement>('#memory-observed')!
     observed.hidden = !actual
     observed.textContent = actual || ''
+    const added = measured && (measured.memoryChange?.vramBytes ?? measured.memoryChange?.ramBytes)
+    if (!this.profile && !this.h.machine.unavailable) this.host.querySelector('#reading-source')!.textContent = added
+      ? `Estimated from the file. Its test added ${memorySize(added)}.` : 'Estimated from the file, not measured'
     const detail = this.host.querySelector<HTMLElement>('#reserve-detail')!
     const held = [
       this.ram.reserveDetail && `${h.machine.unified ? 'Shared memory' : 'RAM'} kept for apps · ${this.ram.reserveDetail}`,

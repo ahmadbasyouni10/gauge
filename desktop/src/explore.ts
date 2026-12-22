@@ -38,10 +38,11 @@ export class Explorer {
 
   constructor(private root: HTMLElement, private sheet: HTMLDialogElement, defaults: Choices,
     private history: Run[], private choose: Pick, private compare: () => void,
-    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean, review?:string, disk?: boolean, newListings?: boolean} = {}) {
+    initial: {section?: Section, chat?: ChatLevel, allFiles?: boolean, review?:string, disk?: boolean, newListings?: boolean, study?: boolean} = {}) {
     this.chatLevel = isChat(defaults.level) ? defaults.level : initial.chat ?? 'quick'
     this.filters.section = initial.section ?? 'models'
     this.allFiles = !!initial.allFiles
+    this.readingStudy = !!initial.study
     if (initial.newListings) this.filters.view = 'new'
     if (initial.disk) this.disk = 'ready'
     const signal = this.lifetime.signal

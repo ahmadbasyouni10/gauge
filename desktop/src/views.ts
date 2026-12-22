@@ -269,7 +269,7 @@ export function recommendation(h: Home, repeat?:string): string {
   const labels = [title,scope,precision].filter(Boolean).map(label=>`<span>${esc(label)}</span>`).join(' ')
   const earlier = ruledOut === 1 ? 'One other setup' : `${number(ruledOut)} other setups`
   const nextReason = local && ruledOut === 1 ? earlierChoice(local,s.model.title)
-    : `${earlier} missed a check or wrote too slowly.`
+    : `${earlier} missed a check${h.history.some(r => r.verdict?.reason === 'verySlow') ? ' or wrote too slowly' : ''}.`
   const measuredChat = chat && tested && proof?.checkLevel && proof.verdict &&
     `It passed all ${proof.verdict.expected} ${tests[proof.checkLevel].title} chat checks.` +
     (s.timing && s.last && proof.id !== s.last.id ? ` A separate writing test measured ${rate(s.last.decode)} tokens/s.` : '')
@@ -303,7 +303,7 @@ export function recommendation(h: Home, repeat?:string): string {
     tested ? level === 'tools' ? ['harnesses','Browse coding tools'] : ['chat',chat ? 'Open chat' : tryLabel(level)] :
     ['test',testAction]
   const retest = deeper && !repeat
-    ? `<button class="link" data-action="retest" data-value="${deeper}" aria-describedby="offer-file offer-precision">Set up ${tests[deeper].title} again</button>`
+    ? `<button class="link" data-action="retest" data-value="${deeper}" aria-describedby="offer-file offer-precision">Set up the ${tests[deeper].title} test again</button>`
     : ''
   const chatLink = !tested && canChat && level !== 'tools'
     ? `<button class="link" data-action="chat" ${describe('answers')}>${s.failedChecks ? 'Try it in chat' : 'Open chat'}</button>` : ''
@@ -427,7 +427,7 @@ export function progress(h: Home, job: Status, kind: Job = 'test'): string {
   if (job.stage === 'verify') return h.setup.localCopyBytes
     ? `${percent} through the temporary copy and file check`
     : `${percent} checked against the published fingerprint`
-  return `${percent} complete`
+  return `${percent} ${job.stage === 'load' ? 'loaded' : 'complete'}`
 }
 
 export function sessionCopy(status?: Status): [title: string, reason: string, action: string] {

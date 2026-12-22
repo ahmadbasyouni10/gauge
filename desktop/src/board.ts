@@ -160,13 +160,13 @@ export function picks(rows: Row[]) {
   if (own) {
     const {passed,expected} = own.answers!
     all.push({label:'Chat', row:own, value:`${passed} of ${expected}`, unit:'answers right',
-      note:passed < expected ? 'Nothing got every answer right. This came closest.' : answered.length > 1 ? 'The fastest with every answer right.' : 'The only one with every answer right.', when:chat(own)+written(own)})
+      note:passed < expected ? `Nothing got every answer right. ${answered.length > 1 ? `${number(answered.length)} tied, and this is the fastest.` : 'This came closest.'}` : answered.length > 1 ? 'The fastest with every answer right.' : 'The only one with every answer right.', when:chat(own)+written(own)})
   }
   const fast = rank(rows,'speed',() => undefined)[0]
   if (fast?.place && fast.row !== own) {
     const a = fast.row.answers
     all.push({label:'Speed', row:fast.row, value:rate(fast.row.speed!.writing.median), unit:'tokens/s',
-      note:!a ? 'Its answers haven’t been tested.' : `${a.passed} of ${a.expected} answers right.`, when:chat(fast.row)+written(fast.row)})
+      note:!a ? 'Its answers haven’t been tested.' : a.passed ? `${a.passed} of ${a.expected} answers right.` : `Got all ${a.checks.length} questions wrong.`, when:chat(fast.row)+written(fast.row)})
   }
   return all
 }
@@ -265,7 +265,7 @@ function questions(rows: Row[]) {
   const names = [...all].sort((a,b) => b.answers!.checks.length-a.answers!.checks.length)[0]?.answers!.checks.map(c => c.name) ?? []
   if (!level || !names.length) return ''
   const later = asked.length-all.length
-  return `<div class="panel-head"><h2>Which answers were right</h2><p>${tests[level].title} chat test${later ? `. ${plural(later,'setup')} took a shorter one` : ''}. It stops early after two wrong answers.</p></div>
+  return `<div class="panel-head"><h2>Which answers were right</h2><p>${tests[level].title} chat test${later ? `. ${plural(later,'setup')} took a shorter one` : ''}. It stops early after two wrong answers.${names.length < tests[level].count ? ` Nothing here reached all ${tests[level].count}.` : ''}</p></div>
     <table class="matrix"><thead><tr><th scope="col"><span class="sr">Setup</span></th>${names.map(n => `<th scope="col"><span>${esc(n)}</span></th>`).join('')}</tr></thead>
     <tbody>${all.map(r => `<tr data-file="${esc(r.identity)}"><th scope="row"><span class="who">${logo(r.title,'s')}<b>${esc(r.title)}</b><small>${esc(r.quant)}</small></span></th>${
       names.map((name,i) => {
@@ -569,7 +569,10 @@ export class Board {
     })
     const gpu = mainGpu(this.machine)
     if (!host.firstChild) host.innerHTML = `<div class="panel-head"><h2>Speed and memory</h2><p>Green parts of the ring are right answers</p></div>${plane()}`
-    if (marks.length) place(host.querySelector<HTMLElement>('.plane')!,marks,pool === 'GPU memory' ? gpu?.total ?? null : this.machine.ramTotal,pool)
+    if (marks.length) {
+      const crowded = place(host.querySelector<HTMLElement>('.plane')!,marks,pool === 'GPU memory' ? gpu?.total ?? null : this.machine.ramTotal,pool)
+      host.querySelector('.panel-head p')!.textContent = `Green parts of the ring are right answers.${crowded ? ' A dot marks the exact spot.' : ''}`
+    }
     else host.querySelector('.plane')!.innerHTML = `<p class="untested">No speed test ran in ${pool} yet.</p>`
   }
 

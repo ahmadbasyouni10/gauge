@@ -26,7 +26,7 @@ async function replay(run, trace) {
   const samples = trace.samples ?? []
   while (id === session) {
     const ms = performance.now()-started
-    if (ms > trace.finishedMs) break
+    if (ms > (trace.finishedMs ?? samples.at(-1)?.ms ?? 0)) break
     const sample = samples.findLast?.(s => s.ms <= ms)
     move({stage:ms < trace.promptMs ? 'load' : 'generate', fraction:ms < trace.promptMs ? ms/trace.promptMs : null,
       machine:sample && ms < trace.promptMs ? reading(sample) : undefined},id)

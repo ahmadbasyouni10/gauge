@@ -5,7 +5,7 @@ import { repairStudy } from './repair-study.js'
 
 export function studyLink(search: string) {
   const title = 'The Burnt Pile'
-  const finding = 'Qwen3.5 9B wrote faster and missed all 10 attempts with each tool.'
+  const finding = 'Qwen3.5 9B wrote faster than Qwen4 35B and fixed nothing in 10 tries with each tool.'
   const pairs = repairStudy.rows.flatMap(row=>[row.client, row.model, row.quant])
   if (!contains([title,finding,'Coding JavaScript RTX 3060',...pairs],search)) return ''
   return `<button class="catalog-row tool-row study-link" data-index="study">

@@ -10,7 +10,7 @@ That was five JavaScript bugs, twice each, on December 13, 2026. Qwen3.5 9B wrot
 
 One bug was in a calendar. With OpenCode, both models passed the examples they could see. A hidden check gave them a read-only array. The 9B tried to sort it in place. The 35B sorted a copy.
 
-Two days later, with different settings, the 9B fixed the calendar twice with OpenCode. A small test on one PC can tell you where to look next. It can’t rank every coding model.
+Two days later, with different settings, the 9B fixed the calendar twice with OpenCode. This is one small test on one PC.
 
 I built Gauge with Codex to put the file, settings, tool and failed checks next to each other.
 

@@ -223,7 +223,7 @@ export function fileSheet(data: Index, row: Entry, origin?: 'files'|'index') {
     : check ? '' : writing && chat ? `<p>${esc(summary(chat))} <time>${time(chat.at)}</time></p>`
     : `<p>${esc(family.purpose)}</p>`
   const caution = tooSlow(row,trial) || (check ? focused : chat)?.verdict?.reason === 'failed'
-  const action = check ? 'Review test on Home' : caution ? `Set up ${test.title} again` : 'Check fit on Home'
+  const action = check ? 'Review test on Home' : caution ? `Set up the ${test.title} test again` : 'Check fit on Home'
   const processor = graphicsBlocked(s.blocked)
   const memory = fit(data,row,budget)
   const warnFirst = !problem && s.loadingRam!=null && machine.ramAvailable!=null && s.loadingRam>machine.ramAvailable

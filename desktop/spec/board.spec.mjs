@@ -271,3 +271,25 @@ test('a winner that missed answers is called the closest, never the best',async 
   const {page} = await results(t,{board:board(row('Near',{answers:3}),row('Far',{answers:1,decode:20}))})
   assert.match(await page.locator('.choice').first().innerText(),/Chat[\s\S]*Near[\s\S]*Nothing got every answer right\. This came closest\.[\s\S]*3 of 6 answers right/)
 })
+
+test('setups that tie on answers say so',async t => {
+  const {page} = await results(t,{board:board(row('Slow',{answers:3,decode:20}),row('Quick',{answers:3,decode:90}))})
+  assert.match(await page.locator('.choice').first().innerText(),/Chat[\s\S]*Quick[\s\S]*2 tied, and this is the fastest\./)
+})
+
+test('crowded readings keep a dot at the exact speed and memory',async t => {
+  const {page} = await results(t,{board:board(...[60,61,62,64,66].map((decode,i) => row('Near '+i,{decode,vram:3+i*.05})),row('Alone',{decode:300,vram:1}))})
+  await page.locator('.node').nth(5).waitFor()
+  const {dots,logos,moved} = await page.locator('.plane').evaluate(plane => {
+    const middle = el => { const b = el.getBoundingClientRect(); return [b.left+b.width/2,b.top+b.height/2] }
+    return {dots:[...plane.querySelectorAll('.grid circle')].map(middle), logos:[...plane.querySelectorAll('.node')].map(middle),
+      moved:[...plane.querySelectorAll('.grid g[data-file]')].length}
+  })
+  const gap = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1])
+  assert.equal(moved,5)
+  assert.equal(dots.length,5)
+  assert.ok(dots.every((d,i) => !i || d[0] > dots[i-1][0]),'dots keep the order of speed')
+  assert.ok(logos.every((a,i) => logos.slice(i+1).every(b => gap(a,b) >= 34)),'logos overlap')
+  assert.ok(dots.every(d => logos.every(l => gap(d,l) >= 19)),'a logo covers a reading')
+  assert.match(await page.locator('#map').innerText(),/A dot marks the exact spot/)
+})

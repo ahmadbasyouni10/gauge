@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TQf6ye7eHIjjsOyI4BrkqEe4rWId0PWs89wwQbs+M2Q='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oo9PucWc2lCNQxsD2Ts9HBiHP4TCsEArcLC6C0prxng='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -664,7 +664,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1664,
+              "line": 1665,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -815,7 +815,7 @@ const book = {
             "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 92,
+              "line": 93,
               "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
@@ -902,7 +902,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1664,
+              "line": 1665,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -1058,7 +1058,7 @@ const book = {
             "text": "The button names the smaller model, or its precision if the model name stays the same. It asks for a new price and memory reading. It keeps your job and a processor-only choice. A hand-picked split goes back to Auto because two models can have different numbers of layers. This branch never calls start.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1604,
+              "line": 1605,
               "code": "    case 'smaller': {\n      if (!home || view !== 'home' || sheet.open || root.hasAttribute('aria-busy') || !root.contains(button)) break\n      const file = smallerChoice(home)\n      if (!file) break\n      const layers = home.choices.layers === 0 ? 0 : null\n      Object.assign(choices,home.choices,{selected:file.id,layers,repairEngine:false})\n      await refresh(undefined,file)\n      break\n    }"
             }
           }
@@ -1091,7 +1091,7 @@ const book = {
             "text": "When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1672,
+              "line": 1673,
               "code": "    case 'cancel': {\n      const job = active || 'test'\n      const turn = ++epoch\n      button.setAttribute('disabled', '')\n      // An explicit stop clears private text before the worker acknowledges it,\n      // even if automatic shutdown won the race on the other side of the bridge.\n      if ((view === 'chat' || launching) && home) {\n        showProgress(home,{...initial, stage:'stopping'},job)\n      }\n      try {\n        await stopWorker(turn)\n        await poll(turn, job)"
             }
           },
@@ -1752,7 +1752,7 @@ const book = {
             "text": "Importing a test refreshes the local list and preserves your search and filters. If you already opened another file or a GitHub check, the new list waits until you close that panel. The import never contacts GitHub.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 92,
+              "line": 93,
               "code": "  historyChanged(history: Run[], source: HTMLButtonElement) {\n    this.history = history\n    const choices = this.pending ?? this.data?.choices\n    if (!choices) return\n    // Import can finish after the user opens a different sheet. That sheet\n    // still owns its update controls and the exact rows its actions refer to.\n    if (this.sheet.open && !this.sheet.contains(source)) this.afterSheet = choices\n    else void this.load(choices)"
             }
           },
@@ -2619,7 +2619,7 @@ const book = {
             "text": "A completed GitHub review waits while you read. The next search uses it. Gauge replaces the counts, choices and dates together, keeping the cursor in your search field. Opening another list or closing the index details also accepts the review.",
             "snippet": {
               "file": "desktop/src/explore.ts",
-              "line": 281,
+              "line": 282,
               "code": "    const next = this.index.take()\n    if (next) {\n      // Keep the native search field, its selection and any IME composition.\n      this.selectIndex(next)\n      this.root.querySelector\u003cHTMLElement>('[data-index-date]')!.textContent = indexDate(next,this.filters)\n      this.root.querySelector('.catalog-list')!.innerHTML = catalogList(next,this.filters,this.disk)\n      return\n    }"
             }
           },
@@ -3963,7 +3963,7 @@ const book = {
       "what": "Home → Coding shows a matching local study. “Try one repair” requires a measured pick, available files and trusted client tools.",
       "snippet": {
         "file": "desktop/src/coding.ts",
-        "line": 76,
+        "line": 77,
         "code": "function next(c: Comparison) {\n  if (!pick(c)) return '\u003cbutton class=\"primary\" data-action=\"method\">How it was tested\u003c/button>'\n  return `${c.clients && !c.blocked\n      ? '\u003cbutton class=\"primary\" data-action=\"edit\">Try one repair\u003c/button>'\n      : `\u003cbutton class=\"primary\" data-action=\"attempts\" data-value=\"${c.advice.pick}\">Review the repairs\u003c/button>`}"
       },
       "note": "Linux or Windows with WSL2 only. A normal launch can review the comparison. The reader itself cannot start an edit.",

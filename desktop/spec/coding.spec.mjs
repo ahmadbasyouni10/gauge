@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { browser } from './suite.mjs'
+import { indexFixture } from './catalog-fixture.mjs'
 import { open } from './browser.mjs'
 import { data, opencode, pair, row, studyId } from './coding-fixture.mjs'
 
 async function comparison(t, home = data()) {
-  const view = await open(browser,{data:home})
+  const view = await open(browser,{data:home,index:indexFixture()})
   t.after(view.close)
   await view.action('coding').press('Enter')
   await view.page.locator('.ranking').waitFor()
@@ -21,7 +22,7 @@ test('ranked pairs keep task marks and solved counts in their own columns', asyn
   assert.deepEqual(await counts('.tally'),['3/5','2/5','1/5','0/5'])
   assert.deepEqual(await counts('.solves'),['7/10','5/10','2/10','0/10'])
   assert.match(await page.locator('h1').innerText(),/Fixture 35B A3B\s+with Aider/)
-  assert.match(await page.locator('.trade').innerText(),/3 of 5 repairs solved twice.*streamed CSV.*Cooked.*7 of 10/s)
+  assert.match(await page.locator('.trade').innerText(),/3 of 5 bugs fixed both times.*streamed CSV.*Cooked.*7 of 10/s)
   assert.equal(await page.locator('.return time').innerText(),'13 Dec 2026 · 22:07')
   const marks = rows.first().locator('.attempt-marks > span')
   assert.deepEqual(await marks.evaluateAll(groups=>{
@@ -64,8 +65,21 @@ test('mixed repairs keep the observed counts beside advice for a new case', asyn
   rows[3] = row('large',rows[3].client,'++++-+++++',36)
   const {page,capture} = await comparison(t,home)
   assert.match(await page.locator('.trade').innerText(),
-    /4 of 5 repairs solved twice.*Try a case the coding tool hasn’t seen before you keep a fix.*On its own: Cooked.*9 of 10 tries passed/s)
+    /4 of 5 bugs fixed both times.*Try a case the coding tool hasn’t seen before you keep a fix.*Cooked on its own.*9 of 10 tries passed/s)
   await capture('coding-fixture-mixed')
+})
+
+test('a weak local study points to the larger model that fixed more',async t => {
+  const home = data()
+  const {study} = home.coding.report
+  study.rows = study.rows.map((r,i) => ({...row('small',r.client,i ? '----------' : '++--------',12),title:'Small model'}))
+  home.coding.advice.pick = 0
+  const {page} = await comparison(t,home)
+  const link = page.locator('[data-action=burnt-pile]')
+  assert.match(await link.innerText(),/Qwen4 35B.*6 of 10 tries/)
+  await link.click()
+  await page.locator('#study-title').waitFor()
+  assert.equal(await page.locator('[data-index=section][aria-pressed=true],[data-index=section][aria-current]').innerText(),'Benchmarks')
 })
 
 test('a perfect study still asks the reader to check the proposed change', async t => {
@@ -75,7 +89,7 @@ test('a perfect study still asks the reader to check the proposed change', async
   home.coding.advice.grades[3] = 'cooking'
   const {page,capture} = await comparison(t,home)
   const finding = await page.locator('.trade').innerText()
-  assert.match(finding,/5 of 5 repairs solved twice.*These were small JavaScript repairs\. Run your project’s tests before keeping a change.*On its own: Cooking.*10 of 10 tries passed/s)
+  assert.match(finding,/5 of 5 bugs fixed both times.*These were small JavaScript repairs\. Run your project’s tests before keeping a change.*Cooking on its own.*10 of 10 tries passed/s)
   assert.doesNotMatch(finding,/Every repair passed every time/)
   await capture('coding-fixture-perfect')
 })

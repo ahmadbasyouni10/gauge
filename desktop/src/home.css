@@ -47,7 +47,7 @@ main[data-settled] .home > * { animation: none }
 .test-cost { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; font-size: 13px; color: var(--soft); min-height: 32px; margin-left: -20px; clip-path: inset(-8px -8px -8px 14px) }
 /* Each dot sits in the gap before its item, so the one that starts a line is clipped. */
 .test-cost > * { position: relative; margin-left: 20px }
-.test-cost > *::before { content: '·'; position: absolute; left: -12px; color: var(--muted); font-weight: 440 }
+.test-cost > *::before { content: '·'; content: '·' / ''; position: absolute; left: -12px; color: var(--muted); font-weight: 440 }
 .engine-cost { margin-bottom: 4px }
 .engine-cost + .test-cost > :empty { display: none }
 .proof { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line) }

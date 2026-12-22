@@ -4,6 +4,7 @@ import { duration, esc, expertRequest, number, time } from './format.js'
 import { icon } from './icons.js'
 import { logo } from './logos.js'
 import { rows, sheet } from './panels.js'
+import { repairStudy } from './repair-study.js'
 import { grades } from './results.js'
 
 export const pick = (c: Comparison): Pairing | undefined =>
@@ -90,14 +91,21 @@ function conditions(c: Comparison, now: Machine): string {
   return 'Open apps changed since this study. Times may differ.'
 }
 
+/** The project's first study tried a larger model. Point to it when this one didn't. */
+function elsewhere(rows: Pairing[]) {
+  const best = repairStudy.rows.reduce((a,b) => b.solved > a.solved ? b : a)
+  if (rows.some(r => best.model.startsWith(r.title) || r.solved/r.attempts >= best.solved/best.attempts)) return ''
+  return `<p class="note comparison-foot"><button class="link" data-action="burnt-pile">${esc(best.model)} passed ${best.solved} of ${best.attempts} tries in an earlier study ${icon('next')}</button> It’s a larger model and needs more RAM.</p>`
+}
+
 export function coding(c: Comparison, now: Machine): string {
   const {study} = c.report
   const {pick: index, order, grades: verdicts} = c.advice
   const best = pick(c)
   const attempts = study.rows.reduce((n, row) => n + row.attempts, 0)
   const size = study.tasks.length
-  const times = study.rounds === 2 ? 'twice' : `all ${study.rounds} times`
-  const repeats = study.rounds === 2 ? 'Solved twice' : 'Every round'
+  const times = study.rounds === 2 ? 'both times' : `all ${study.rounds} times`
+  const repeats = study.rounds === 2 ? 'Fixed twice' : 'Every time'
   const [title, why] = best ? [best.title, reason(best,study.tasks)] : noPick(c)
   const message = conditions(c,now)
   return `<section class="coding">
@@ -110,9 +118,9 @@ export function coding(c: Comparison, now: Machine): string {
         <h1 aria-describedby="repair-scope">${esc(title)}${best ? ` <span>with ${esc(best.client.title)}</span>` : ''}</h1>
       </div>
       <div class="trade">
-        ${best ? `<strong>${best.reliable} of ${size} repairs solved ${times}</strong>` : ''}
+        ${best ? `<strong>${best.reliable} of ${size} bugs fixed ${times}</strong>` : ''}
         <p>${esc(why)}</p>
-        ${best && index !== null ? `<p class="note unattended">On its own: ${grades[verdicts[index]!]}. ${best.solved} of ${best.attempts} tries passed.</p>` : ''}
+        ${best && index !== null ? `<p class="note unattended">${grades[verdicts[index]!]} on its own. ${best.solved} of ${best.attempts} tries passed.</p>` : ''}
         ${message ? `<p class="note">${esc(message)}</p>` : ''}
       </div>
       <div class="actions">${next(c)}</div>
@@ -124,7 +132,8 @@ export function coding(c: Comparison, now: Machine): string {
       </div>
       ${order.map(i => linkToRuns(study.rows[i]!, i, study.tasks, i === index)).join('')}
     </section>
-    <p class="note comparison-foot">${attempts} attempts. <span class="column-wide">${study.rounds <= 4 ? '<span class="mark-key">Filled marks are solved attempts. </span>' : ''}Times include misses. </span>Select a pair for the checks.</p>
+    <p class="note comparison-foot">${attempts} tries. <span class="column-wide">${study.rounds <= 4 ? '<span class="mark-key">Filled marks are fixes. </span>' : ''}Times include misses. </span>Select a pair for the checks.</p>
+    ${elsewhere(study.rows)}
   </section>`
 }
 

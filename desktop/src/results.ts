@@ -145,7 +145,7 @@ export function result(r: Run, previousFailure?: Run, localCopyBytes = 0, histor
         ${localCopyBytes && !tools ? `<p class="note">Opening chat uses a new ${size(localCopyBytes)} temporary local copy.</p>` : ''}
         <div class="actions">
           ${negative ? '<button class="primary" data-action="reset">Check alternatives</button>' : ''}
-          ${retest ? `<button class="primary" data-action="retest" data-value="${retest}">Set up ${tests[retest].title} again</button>` : ''}
+          ${retest ? `<button class="primary" data-action="retest" data-value="${retest}">Set up the ${tests[retest].title} test again</button>` : ''}
           ${tools
             ? (passed && !retest ? '<button class="primary" data-action="harnesses">Browse coding tools</button>' : '')
             : `<button class="${negative || retest ? 'link' : 'primary'}" data-action="chat">${chatLabel}</button>`}

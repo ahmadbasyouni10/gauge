@@ -351,9 +351,21 @@ We replaced the header with a permanent sidebar, so moving between places never 
 
 The liquid moved from a WebGL shader to a 2D canvas in `solid.ts`. The shader looked richer in a still image. It also used the graphics card we were measuring, needed a second drawing path when WebGL was missing and once showed an old frame on Ubuntu. The new drawing has one path and stops when nothing moves.
 
-Results now answers “which one?” with three picks before it shows a ranking. The ranking, the speed and memory plane, the repair grid and the answer grid all read the same saved tests. The token race replays recorded arrival times at their real speed. It is not a simulation.
+Results answers “which one?” in three lines before it shows a ranking. The ranking, the speed and memory plane, the repair grid and the answer grid all read the same saved tests. The token race replays recorded arrival times at their real speed. It is not a simulation.
 
 Pointer targets went from 44 px to at least 24 px, the WCAG 2.2 AA minimum. Gauge is a desktop app used with a mouse and a keyboard, and the larger targets forced a phone layout onto a wide window.
+
+## What fresh readers got wrong · 21 December
+
+Reviewers who had never seen Gauge used it as different people. These are the changes that came out of it.
+
+- **“4 of 10” became “2 of 5 bugs”.** Each bug gets two tries with the same settings and seed. In 39 of 40 pairs the second try passed the same number of hidden tests as the first. Ten tries sounded like more evidence than there was. Coding still lists every try.
+- **No “Best for chat”.** The label sat above a model that got three of six answers right, while Home said nothing had passed. Results now says that nothing got every answer right and names the one that came closest.
+- **Typing keeps a chat open.** Gauge frees the model after ten quiet minutes. It used to count someone writing a long message as quiet and delete the draft.
+- **The verdict gets a plain line.** Cooking is good and Cooked is bad, and a stranger can’t tell. The result page now adds “Works well” or “Got answers wrong” beneath the name.
+- **The chart stopped moving readings.** Logos on the speed and memory chart used to push each other apart, so a 2.9 GiB model could sit at 1.2. A crowded reading now keeps a dot at its exact spot and the logo stands beside it.
+- **Coding admits a better answer exists.** The best model in the study on this PC fixed 2 of 5 bugs. An earlier study here had a larger one pass 6 of 10 tries. The page now says so and links to it.
+- **Ordinary words.** Harness became coding tool, runtime became engine, budget became memory to use, and first token became reply starts after. The page called Explore is now Models.
 
 ## One test at a time, from the click to the record · 21 December
 

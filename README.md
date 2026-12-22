@@ -1,6 +1,6 @@
 # Gauge
 
-Gauge finds the AI model that works best on your own computer, then proves it with a test you can check.
+Gauge finds the AI model that works best on your own computer. It tests each one and shows you every answer.
 
 <!-- Ahmad’s README introduction goes here. -->
 

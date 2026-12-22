@@ -1466,12 +1466,13 @@ document.addEventListener('click', async event => {
     case 'files':
     case 'new-listings':
     case 'explore':
+    case 'burnt-pile':
     case 'harnesses': {
-      const tools = action === 'harnesses'
+      const tools = action === 'harnesses', study = action === 'burnt-pile'
       const files = action === 'files' || action === 'publisher'
       const review = action === 'publisher' ? selectedFile?.publisher : undefined
       if (!home || (root.hasAttribute('aria-busy') && action !== 'explore')) return
-      if (files ? view !== 'message' || !root.contains(button) : action === 'explore' ? !free() : view !== 'home' && !(tools && view === 'result')) return
+      if (files ? view !== 'message' || !root.contains(button) : action === 'explore' || study ? !free() : view !== 'home' && !(tools && view === 'result')) return
       if (action === 'explore' && view === 'explore') break
       if (files && choices.selected?.startsWith('hub-')) {
         selectedFile = undefined
@@ -1485,7 +1486,7 @@ document.addEventListener('click', async event => {
         rememberLevel(spec.level)
         void refresh(undefined,expected)
       },()=>void openCoding(),{
-        section:tools ? 'harness' : 'models',chat:chatDepth(),allFiles:files,review,
+        section:tools ? 'harness' : study ? 'benchmark' : 'models',study,chat:chatDepth(),allFiles:files,review,
         disk:button.hasAttribute('data-on-disk'),newListings:action==='new-listings'
       })
       break

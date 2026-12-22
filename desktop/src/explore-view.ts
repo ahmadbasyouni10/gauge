@@ -75,7 +75,7 @@ function why(data: Index, f: Filters): string | [string,string] {
       return reviewed < today ? [period,`Reviewed only through ${day(reviewed)}.`] : period
     }
     case 'all': return data.rows.some(r=>r.setup.installed) ?
-      'Files on this computer come first. Compare memory estimates and test results.' :
+      'Files on this computer come first.' :
       'Compare memory estimates and downloads at this conversation length.'
   }
 }
@@ -138,7 +138,7 @@ function budgetNote(data: Index) {
     if (row.setup.blocked) continue
     const {pool,room} = memoryBudget(data.machine,row.setup).mark
     if (!room) return ''
-    notes.add(`${memorySize(room)} ${pool === 'RAM' ? pool : pool+' memory'} to use`)
+    notes.add(`${memorySize(room)} ${pool === 'RAM' ? pool : pool+' memory'} to use. Each file’s need is estimated.`)
   }
   return notes.size === 1 ? `<span title="After reserving space for other apps · ${time(data.machine.at)}">${esc([...notes][0])}</span>` : ''
 }

@@ -311,7 +311,7 @@ test('a Deep failure leads to the quoted Deep retest, through a new Home quote o
   assert.match(await button('model','q35-9').innerText(),/Deep chat · 5 of 6 passed\s+21 tokens\/s/)
   await button('model','q35-9').click()
   const text = await dialog.innerText()
-  assert(text.includes('Find two records') && text.indexOf('Find two records')<text.indexOf('Set up Deep again'))
+  assert(text.includes('Find two records') && text.indexOf('Find two records')<text.indexOf('Set up the Deep test again'))
   assert.match(text,/Deep · About 12 s/)
   await capture('explore-review-fixture')
   await button('choose').click()
@@ -386,7 +386,7 @@ test('a new missed question leaves both lists and stays visible beside the older
   assert.match(text,/Extract JSON failed\.\s+Quick · 22 Aug 2025 · 13:30 · 59 tokens\/s\s+The reply was not valid JSON\./)
   assert.match(text,/Cooked · Deep chat · 5 Aug 2025/)
   for (const name of ['Extract JSON failed','Find two records']) {
-    assert(text.indexOf(name)>=0 && text.indexOf(name)<text.indexOf('Set up Deep again'))
+    assert(text.indexOf(name)>=0 && text.indexOf(name)<text.indexOf('Set up the Deep test again'))
   }
   await capture('explore-task-missed')
 })
@@ -482,11 +482,11 @@ test('a different driver keeps the answers but calls for a new writing sample at
   await capture('explore-recheck-driver-narrow')
   await row.press('Enter')
   assert.match(await dialog.innerText(),/Cooked · Deep chat[\s\S]*2 tokens\/s[\s\S]*graphics driver has changed/)
-  const beforeAction = (await dialog.innerText()).split('Set up Quick again')[0]
+  const beforeAction = (await dialog.innerText()).split('Set up the Quick test again')[0]
   assert.match(beforeAction,/graphics driver has changed since this test\. Recheck writing speed\./)
   assert.equal((await dialog.innerText()).match(/graphics driver has changed/g).length,1)
   await capture('explore-recheck-sheet-narrow')
-  assert.equal(await button('choose').innerText(),'Set up Quick again')
+  assert.equal(await button('choose').innerText(),'Set up the Quick test again')
   await button('choose').press('Enter')
   await page.locator('.decision').waitFor()
   assert.equal((await calls('home')).at(-1).choices.level,'quick')
@@ -728,7 +728,7 @@ test('an early stop offers the missing task directly and returns to the selected
   assert.match(await file.innerText(),/Deep chat/)
   await file.press('Enter')
   assert.match(await dialog.innerText(),/Deep chat stopped early.*“Find two records” was never asked/)
-  assert.doesNotMatch(await dialog.innerText(),/Set up Deep again/)
+  assert.doesNotMatch(await dialog.innerText(),/Set up the Deep test again/)
   assert.match(await dialog.innerText(),/Record lookup · 3 questions\s+Already downloaded · About/)
   assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
   assert((await button('choose').boundingBox()).height>=36)
@@ -1288,7 +1288,7 @@ test('a speed recheck keeps missing driver evidence distinct from a known change
     const row = button('model',id)
     assert.match(await row.innerText(),/Recheck speed/)
     await row.press('Enter')
-    const message = (await dialog.innerText()).split('Set up Quick again')[0]
+    const message = (await dialog.innerText()).split('Set up the Quick test again')[0]
     assert(message.includes(reason),message)
     assert.doesNotMatch(message,/driver has changed/)
     await page.keyboard.press('Escape')

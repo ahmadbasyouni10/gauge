@@ -140,7 +140,7 @@ export function telemetry(target = false, simulated = false) {
       </svg>
     </div>
     <div><span>Temperature</span><strong id="heat"></strong><small id="threshold"></small></div>
-    <div><span>${target ? 'Fan setting' : 'Fan speed'}</span><strong id="fan"></strong><small>${target && !simulated ? 'Not measured' : reading}</small></div>
+    <div><span>${target ? 'Fan setting' : 'Fan speed'}</span><strong id="fan"></strong><small>${target && !simulated ? 'Set by the driver' : reading}</small></div>
     <div><span>GPU power</span><strong id="watts"></strong><small>${reading}</small></div>
   </div>`
 }
@@ -176,6 +176,7 @@ export class Signal {
     write('load', last.utilization, '%')
     write('heat', last.temperature, ' °C')
     write('fan', last.fan, '%')
+    if (last.fan === 0) this.element.querySelector('#fan')!.textContent = 'Off'
     write('watts', last.watts, ' W')
     this.element.dataset.history = String(rows.some(r => r.utilization !== null && r.ms < last.ms))
     this.element.querySelector('.collecting')!.textContent = last.utilization === null ? 'No usage reading'

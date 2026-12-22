@@ -174,7 +174,7 @@
 .rig-group .catalog-summary { justify-content: start; gap: 4px 16px; margin-bottom: 12px }
 .rig-group h3 { color: var(--ink) }
 .rig-group .rig-day { order: 1; margin-left: auto }
-.rig-note { margin-top: 24px; color: var(--muted); font-size: 14px; max-width: 72ch }
+.rig-note { margin: 24px 0 16px; color: var(--muted); font-size: 14px; max-width: 72ch }
 .rig-more { margin-top: 24px }
 .rig-more .rig-group:first-of-type { margin-top: 8px }
 .rig-pick { display: grid; gap: 8px; color: var(--soft); grid-template-columns: minmax(0,1fr) }
