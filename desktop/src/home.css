@@ -20,6 +20,11 @@ main[data-settled] .home > * { animation: none }
 .specs .link { align-self: start }
 .stamp { font-size: 12px; color: var(--muted) }
 .watch { border-left: 1px solid var(--line) }
+.mute { display: none; font-size: 13px; color: var(--soft) }
+[data-mute] .watch { justify-content: center; gap: 8px }
+[data-mute] .mute { display: block }
+[data-mute] .watch > :is(div,canvas,dl) { display: none }
+.trio [data-none] { font-size: 12.5px; font-weight: 440; color: var(--soft); white-space: nowrap }
 .watch strong { color: var(--ink) }
 .watch > div:first-child strong { font-size: 22px; letter-spacing: -.035em }
 /* A canvas left to its own height keeps the shape of its last drawing after a resize. */
@@ -57,7 +62,7 @@ main[data-settled] .home > * { animation: none }
   .specs { gap: 12px; padding-block: 14px }
   .watch { grid-column: 1 / -1; padding-block: 12px; border: 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 0 24px }
   .watch .stamp { grid-area: 1 / 2; align-self: center }
-  .watch canvas { height: 68px }
+  .watch canvas { height: 64px }
   .trio { grid-template-columns: 1fr; align-content: center; margin: 0 }
   .trio > div { display: flex; justify-content: space-between; gap: 16px }
   .stage-3d { min-height: 220px }

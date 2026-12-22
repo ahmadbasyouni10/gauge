@@ -291,7 +291,8 @@ summary { padding-block: 6px }
 .folder-status:empty { display: none }
 /* Swap the instructions for the scan result without lifting the retry button. */
 #copy-guidance { display: grid; align-items: end }
-#copy-guidance p { grid-area: 1 / 1; overflow-wrap: anywhere }
+/* The messages share one bottom edge. Anchoring to their changing top would move the button. */
+#copy-guidance p { grid-area: 1 / 1; overflow-wrap: anywhere; overflow-anchor: none }
 #copy-guidance .folder-status:not(:empty) + .note { visibility: hidden }
 #copy-guidance .folder-status { scroll-margin-bottom: 64px }
 #copy-guidance + .actions { margin-top: 16px }

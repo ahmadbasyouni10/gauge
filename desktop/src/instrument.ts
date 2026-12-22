@@ -25,6 +25,7 @@ export function instrument({ machine, setup }: Home): string {
     </div>
     ${reports ? `<div class="watch">
       <div><span>GPU use</span><strong id="use"></strong></div>
+      <p class="mute">This computer doesn’t report GPU use, temperature or power.</p>
       <canvas role="img" aria-label="GPU use over the last minute"></canvas>
       <dl class="trio"><div><dt>Temperature</dt><dd id="degrees"></dd></div><div><dt>Power</dt><dd id="power"></dd></div><div><dt>Fan</dt><dd id="fan-now"></dd></div></dl>
       <time class="stamp" id="sample"></time>
@@ -39,10 +40,13 @@ export function instrumentPanel(origin: Machine) {
   const graph = panel.querySelector<HTMLCanvasElement>('.watch canvas')
   const trend = graph && new Trend(graph)
   let hasReading = false
+  let reported = false
   let latest = origin
   const write = (id: string, text: string) => {
     const el = panel.querySelector<HTMLElement>('#'+id)
-    if (el && el.textContent !== text) el.textContent = text
+    if (!el) return
+    if (el.textContent !== text) el.textContent = text
+    el.toggleAttribute('data-none',text === 'No reading')
   }
   const fill = (name: string, used: number | null, total: number | null) => {
     const el = panel.querySelector<HTMLElement>(`[data-pool="${name}"]`)
@@ -70,6 +74,9 @@ export function instrumentPanel(origin: Machine) {
       stamp.textContent = source + ' at ' + new Date(m.at).toLocaleTimeString('en-GB')
       stamp.dateTime = new Date(m.at).toISOString()
       stamp.dataset.tip = source + ' on this computer · ' + time(m.at)
+      // Some drivers never report these. One that stops reporting keeps its empty places.
+      reported ||= [gpu?.utilization,gpu?.temperature,gpu?.watts,gpu?.fan].some(x => x != null)
+      panel.toggleAttribute('data-mute',!reported)
       write('use',gpu?.utilization == null ? 'No reading' : gpu.utilization+'%')
       write('degrees',gpu?.temperature == null ? 'No reading' : `${Math.round(gpu.temperature)} °C`)
       write('power',gpu?.watts == null ? 'No reading' : `${Math.round(gpu.watts)} W`)
