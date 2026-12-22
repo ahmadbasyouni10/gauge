@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3nbdXGGc07Um5Yn1mvER6ILXg41m4f7cY2gXoBG6sSg='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4/p/NymP37R3NTgS9zXHY6iuix3ZlN9s5lPCj2s869Q='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -664,7 +664,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1666,
+              "line": 1673,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -902,7 +902,7 @@ const book = {
             "text": "The click handler reads data-action. This branch passes the action to start as a job.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1666,
+              "line": 1673,
               "code": "    case 'test': case 'chat': case 'xray': await start(action); break"
             }
           },
@@ -1058,7 +1058,7 @@ const book = {
             "text": "The button names the smaller model, or its precision if the model name stays the same. It asks for a new price and memory reading. It keeps your job and a processor-only choice. A hand-picked split goes back to Auto because two models can have different numbers of layers. This branch never calls start.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1606,
+              "line": 1613,
               "code": "    case 'smaller': {\n      if (!home || view !== 'home' || sheet.open || root.hasAttribute('aria-busy') || !root.contains(button)) break\n      const file = smallerChoice(home)\n      if (!file) break\n      const layers = home.choices.layers === 0 ? 0 : null\n      Object.assign(choices,home.choices,{selected:file.id,layers,repairEngine:false})\n      await refresh(undefined,file)\n      break\n    }"
             }
           }
@@ -1091,7 +1091,7 @@ const book = {
             "text": "When you click Stop, the window clears before waiting for the engine to finish shutting down. A new turn number prevents an old status response from putting it back.",
             "snippet": {
               "file": "desktop/src/app.ts",
-              "line": 1674,
+              "line": 1681,
               "code": "    case 'cancel': {\n      const job = active || 'test'\n      const turn = ++epoch\n      button.setAttribute('disabled', '')\n      // An explicit stop clears private text before the worker acknowledges it,\n      // even if automatic shutdown won the race on the other side of the bridge.\n      if ((view === 'chat' || launching) && home) {\n        showProgress(home,{...initial, stage:'stopping'},job)\n      }\n      try {\n        await stopWorker(turn)\n        await poll(turn, job)"
             }
           },
@@ -3616,7 +3616,7 @@ const book = {
       "what": "Run X-ray appears in Setup details for an installed model and a compatible runtime when the computer is available. The standalone Windows CPU server has no library for inspecting operations.",
       "snippet": {
         "file": "desktop/src/panels.ts",
-        "line": 102,
+        "line": 105,
         "code": "    ${s.installed && !s.bundledCpu && !s.runtimeBytes && !s.blocked && !h.machine.busy ? `\u003ch3>See the model work, step by step\u003c/h3>\n      \u003cp id=\"xray-note\">Reload the model to trace a short prompt and one token. X-ray doesn’t time or save the run.\u003c/p>\n      \u003cbutton class=\"link\" data-action=\"xray\" aria-describedby=\"xray-note\">Run X-ray ${icon('next')}\u003c/button>` : ''}"
       },
       "note": "Replay reads saved measurements. X-ray runs a separate calculation that needs memory again.",
@@ -3907,7 +3907,7 @@ const book = {
             "text": "Gauge skips unrelated studies and different machines. A driver change can leave the comparison readable while withdrawing the pick.",
             "snippet": {
               "file": "native/src/compare.rs",
-              "line": 361,
+              "line": 363,
               "code": "        let advice = crate::coding_advice::advise(&report, machine, &catalog);\n        if !advice.comparable || !advice.same_machine {\n            continue;\n        }\n        let mut mapped = false;"
             }
           },

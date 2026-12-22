@@ -338,6 +338,8 @@ pub struct Comparison {
     pub clients: bool,
     pub mapped: bool,
     pub blocked: Option<String>,
+    /// The picked model or its engine still has to be downloaded.
+    pub missing: bool,
 }
 
 /// Keep unrelated task suites, imports, different machines and incomplete
@@ -364,6 +366,7 @@ pub(crate) fn latest(
         }
         let mut mapped = false;
         let mut blocked = None;
+        let mut missing = false;
         if let (Some(index), Some(receipt)) = (advice.pick, report.local.as_ref()) {
             let measured = Measured {
                 report: &report,
@@ -375,6 +378,7 @@ pub(crate) fn latest(
             blocked = quote
                 .and_then(|h| {
                     mapped = conditions::mapped(&h);
+                    missing = !conditions::ready(&h.setup);
                     admit(&h, true, receipt.working_set_mib)?;
                     measured.verify(&h, &catalog)
                 })
@@ -387,6 +391,7 @@ pub(crate) fn latest(
             clients,
             mapped,
             blocked,
+            missing,
         }));
     }
     Ok(None)

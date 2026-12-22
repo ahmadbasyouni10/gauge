@@ -194,6 +194,13 @@ export class Playback {
       if (!this.playing) this.announce()
     }, options)
     this.range.addEventListener('input', () => this.seek(this.range.valueAsNumber,false), options)
+    // One native step is a millisecond, for the pointer. The arrows move a hundredth of the test.
+    this.range.addEventListener('keydown', event => {
+      const way = {ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[event.key]
+      if (!way || event.altKey || event.ctrlKey || event.metaKey) return
+      event.preventDefault()
+      this.seek(Math.min(t.doneMs,Math.max(0,this.current+way*Math.max(1,t.doneMs/100))),false)
+    }, options)
     for (const button of host.querySelectorAll<HTMLButtonElement>('[data-phase]')) {
       button.addEventListener('click', () => this.seek(Number(button.dataset.ms)), options)
     }

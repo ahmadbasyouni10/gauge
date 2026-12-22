@@ -52,7 +52,7 @@ export function data() {
   const local = {machine:{...home.machine,at:Date.UTC(2026,11,14,0,30)},
     threads:8,build:'b13171-win-cuda',
     workingSetMiB:8192,sha256:'d'.repeat(64),protocol:'e'.repeat(64)}
-  home.coding = {report:{study,local},clients:true,mapped:false,blocked:null,
+  home.coding = {report:{study,local},clients:true,mapped:false,blocked:null,missing:false,
     advice:{pick:3,order:[3,2,0,1],sameDriver:true,sameApps:true,grades:rows.map(()=>'cooked')}}
   return home
 }
