@@ -22,7 +22,7 @@ The fastest AI model on my PC got every answer wrong.
 
 It’s a tiny one, Granite 4.0 350M. It wrote 428 tokens a second on my RTX 3060. Then it missed all three short questions. Qwen3.5 2B wrote less than half as fast and got two of them right.
 
-So I built Gauge. It looks at your computer, suggests a model that should fit, then tests it and shows you every answer. You can also give the models small bugs to fix. In one run, 80 attempts gave me 6 working fixes.
+So I built Gauge. It looks at your computer, suggests a model that should fit, then tests it and shows you what it got wrong. You can also give the models small bugs to fix. In one run, 80 attempts gave me 6 working fixes.
 
 It’s free and open source. I built it with Codex and Claude Code, and I’m learning the Rust side as I go. If you have a Mac, an AMD card or an Intel card, I’d like to see what it gets wrong on yours.
 

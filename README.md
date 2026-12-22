@@ -1,13 +1,13 @@
 # Gauge
 
-Gauge finds the AI model that works best on your own computer. It tests each one and shows you every answer.
+Gauge finds the AI model that works best on your own computer. It tests each one and shows you which answers it got wrong.
 
 <!-- Ahmad’s README introduction goes here. -->
 
 ![The Results screen ranks the models tested on one RTX 3060 by correct answers and by speed.](docs/screens/results.png)
 
 - **Pick.** It reads your graphics card and free memory and suggests one model that should fit.
-- **Test.** It times a reply and checks three answers. You see every answer, right or wrong.
+- **Test.** It times a reply and checks three answers. You see which ones it got wrong and why.
 - **Compare.** Your tests become a ranking of speed, memory and correct answers on your machine. Each number says if it was measured or estimated.
 - **Use.** Chat with the model you picked. It runs on your computer and nothing you type leaves it.
 

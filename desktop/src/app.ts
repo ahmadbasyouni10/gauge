@@ -22,7 +22,7 @@ import { Live } from './live.js'
 import { fileKey, matchesFile, type FileKey } from './matching.js'
 import { localReview, smallerChoice } from './choice.js'
 import { protectActivation } from './activation.js'
-import { firstAction, inView } from './visibility.js'
+import { firstAction, inView, settled } from './visibility.js'
 import { details, levels, record } from './panels.js'
 import { TestHistory } from './history.js'
 import { compareApps, openApps, repeatApps, repeatNote, repeatQuote, withdrawAppCheck } from './conditions.js'
@@ -326,8 +326,9 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
     showOffer(h,!restoreFocus && turn !== 1,!!restoreFocus,repeat)
     if (turn === 1) {
       await document.fonts.ready
-      requestAnimationFrame(() => requestAnimationFrame(() => {
+      requestAnimationFrame(async () => {
         document.documentElement.dataset.ready = ''
+        await settled()
         const test = turn === epoch && home === h && !sheet.open && firstAction(root,h)
         void api.rendered(!!test,false,h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : undefined).then(mode => {
           if (!mode || turn !== epoch) return
@@ -345,7 +346,7 @@ async function refresh(restoreFocus?: string, reviewed?: Selection, folder?: Fol
           if (test && home === h && test === firstAction(root,h) && h.setup.installed && !h.setup.runtimeBytes) test.click()
           else void api.rendered(false, true, h.machine.busy ? 'busy' : h.setup.blocked ? 'blocked' : 'click')
         })
-      }))
+      })
     }
     if (focus && restoreFocus) {
       restoreOfferFocus(focus,restoreFocus)

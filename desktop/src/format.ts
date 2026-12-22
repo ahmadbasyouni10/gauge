@@ -187,6 +187,7 @@ function setupIssue(home: Pick<Home,'setup'|'machine'>): string | null {
     case 'gpuUnknown': return gpu
       ? 'The last check couldn’t confirm the graphics card was ready for this test. Replies may be slower on your processor.'
       : 'The selected graphics card was unavailable at the last check. Your processor may be slower.'
+    case 'simulation': return 'This is a simulated computer. Tests need the installed app.'
     case 'busy':
     case null: return null
     default: return 'Gauge couldn’t confirm this setup will run. Check the memory and engine in Setup details.'

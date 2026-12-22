@@ -38,9 +38,12 @@ async function replay(run, trace) {
 
 const quote = choices => {
   const row = !simulated && index.rows.find(row => row.setup.model.id === choices.selected)
-  return copy({...base, choices, machine:{...base.machine,at:Date.now()},
+  // One model per simulated computer. The saved chat tests say nothing about other jobs.
+  const only = simulated ? base.projection.files.filter(f => f.id === base.setup.model.id) : base.projection.files
+  const chat = ['quick','standard','deep'].includes(choices.level)
+  return copy({...base, choices, ruledOutChat:chat ? base.ruledOutChat : 0, machine:{...base.machine,at:Date.now()},
     setup:row ? {...row.setup,context:choices.context} : base.setup,
-    projection:row ? {...base.projection,...splits[choices.selected]} : base.projection})
+    projection:row ? {...base.projection,...splits[choices.selected]} : {...base.projection,files:only}})
 }
 
 const commands = {

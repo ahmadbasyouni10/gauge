@@ -1,19 +1,11 @@
 import { duration, rate, transfer } from './format.js'
 import { matchesFile } from './matching.js'
 import { grades } from './results.js'
-import { firstAction, inView } from './visibility.js'
+import { firstAction, inView, settled } from './visibility.js'
 import type { Home, Run } from './types.js'
 
 const title = 'Qwen2.5 0.5B'
 const quant = 'Q4_K_M'
-const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-
-// Pages and sheets fade in. Nothing counts as visible until that has finished.
-async function settled() {
-  await frame()
-  await Promise.allSettled(document.getAnimations()
-    .filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished))
-}
 
 function reveal(el: Element | null) {
   if (el) el.scrollIntoView({block:'center',behavior:'instant'})

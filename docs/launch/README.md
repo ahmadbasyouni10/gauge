@@ -34,7 +34,7 @@ Use `--still 18.5` for one picture or `--fps 10` for a quick look. The words and
 1. Open Gauge before anyone is watching. Close games and other AI apps.
 2. On **Home**, point at the model it picked and the memory it needs. Choose **Test this model**. It takes under a minute for a file already on the computer.
 3. While it runs, point at the graphics memory and the reply being timed. The drawing is simpler during a test so it doesn’t take time from the graphics card.
-4. Read the verdict out loud, even if it’s bad. Open a wrong answer and show what the model said.
+4. Read the verdict out loud, even if it’s bad. Open a wrong answer and read out what the check found.
 5. Open **Results** and switch the ranking from **Speed** to **Answers**. The order changes. That is the point of the app.
 6. Open **Machine** and drag **Where the model runs**. Nothing is loaded while you drag.
 

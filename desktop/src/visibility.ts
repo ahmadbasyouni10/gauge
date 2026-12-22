@@ -1,5 +1,14 @@
 import type { Home } from './types.js'
 
+const frame = () => new Promise(done => requestAnimationFrame(done))
+
+// Pages and sheets fade in. Nothing counts as visible until that has finished.
+export async function settled() {
+  await frame()
+  await Promise.allSettled(document.getAnimations()
+    .filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished))
+}
+
 // A laid-out button can still be behind a dialog or outside the window.
 export function inView<T extends Element>(el: T | null): el is T {
   if (!el?.isConnected || el.closest('[inert]')) return false
