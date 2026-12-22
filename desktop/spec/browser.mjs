@@ -143,6 +143,7 @@ export async function open(browser, options = {}) {
           return page
         }
         case 'rendered': return args.completed ? null : options.smoke ?? null
+        case 'board': return structuredClone(options.board ?? {tests:0,elsewhere:0,rows:[]})
         case 'edit_status': return window.pendingEdit ?? null
         case 'sample': return structuredClone(home.machine)
         case 'simulate': {

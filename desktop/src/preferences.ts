@@ -1,7 +1,7 @@
 import { tests } from './prediction.js'
 import type { Level, Priority } from './types.js'
 
-type Key = 'theme' | 'level' | 'chatDepth' | 'priority' | 'reserve' | 'hubDaily' | 'hubAttempt'
+type Key = 'rank' | 'theme' | 'level' | 'chatDepth' | 'priority' | 'reserve' | 'hubDaily' | 'hubAttempt'
   | 'hubRecentDaily' | 'hubRecentAttempt' | 'indexDaily' | 'indexAttempt'
 
 // The webview can deny access to localStorage itself or allow reads but reject writes.

@@ -328,3 +328,17 @@ A network request on first launch would disclose the installation and fail for s
 An import can finish behind a test someone is reading. Remember its outcome with that page. Updating results stays a deliberate action. In Explore, count the exact file once whether it has a writing sample, several client measurements or both. A tie, driver change or storage limit has its own explanation.
 
 **Removed** the generic repair dead end, a redundant search prompt, a duplicate refresh after a late reply and the assumption that a visible retry makes the warning above it visible. The installer keeps one checked shortcut number across a recovery backup. It never guesses ownership from a link name.
+
+## Rank the tests you ran · 21 December
+
+Earlier entries cut a speed ranking, a hardware leaderboard and any new top-level destination. Those cuts removed other people’s numbers and scores with no clear unit. They also removed the one view that shows what all this testing found. Ahmad asked for it back, in the style of SWE-bench and Artificial Analysis, for his own machine. Results takes the place of the written Test history link in the header. History keeps its clock icon.
+
+The ranking comes from [one Rust module](../native/src/board.rs). A repeat joins a row only when the file, layer split, settings, engine and conditions match. The fastest split stands for a file and the row counts the others. The app’s own tests come before llama-bench imports, which time a different thing. Tests from other hardware are counted in a sentence and left out of the table.
+
+There is no combined score. Gemma 4 E4B leads on coding and comes nowhere near first on speed. Averaging the two would hide the choice a person has to make.
+
+A driver reports total RAM a few pages lower after some restarts. An exact match on that number hid an 80-attempt study from the PC that ran it. [Conditions](../native/src/conditions.rs) now accept a 64 MiB difference. A changed memory stick is still a different computer.
+
+The first build read the sensors twice at once. On the real PC the second read came back empty and the list of untested files vanished without a word. The browser fixture never showed it. The page now reads in order, and a failed reading is an error with a retry.
+
+**Cuts.** No radar chart, score badge, medal, logo column, filter bar or export button. No trend arrows for a single test. No bar under a number that has nothing to compare with.

@@ -94,7 +94,7 @@ for (const [width,height,input,scheme] of [
     await step('runtime')
     await step('load')
     assert.equal(await page.getByRole('progressbar').count(),0)
-    assert.doesNotMatch(await page.locator('main').innerText(),/%|GiB model/)
+    assert.doesNotMatch((await page.locator('.working > :not(.live)').allInnerTexts()).join('\n'),/%|GiB model/)
     await viewport(page,prefix+'-loading')
     if (input==='pointer') await page.mouse.up()
     else {

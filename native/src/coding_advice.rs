@@ -4,6 +4,7 @@ use crate::{
     catalog::Catalog,
     coding::{Client, Outcome, Policy, Row, Study, Task},
     compare::Block,
+    conditions::same_ram,
     history::studies::{Receipt, Report},
     plan::{self, MIB},
     verdict::Grade,
@@ -109,8 +110,7 @@ fn matches_host(r: &Receipt, now: &Machine) -> (bool, bool) {
         && then.threads > 0
         && then.threads == now.threads
         && then.unified == now.unified
-        && then.ram_total > 0
-        && then.ram_total == now.ram_total;
+        && same_ram(then.ram_total, now.ram_total);
     let Some(name) = &r.gpu else {
         let cpu = r.backend == "cpu" && r.device == "none";
         return (host && cpu, cpu);
@@ -817,7 +817,7 @@ mod tests {
             |m| m.arch = "aarch64".into(),
             |m| m.cpu.clear(),
             |m| m.threads += 1,
-            |m| m.ram_total -= 1,
+            |m| m.ram_total -= 1 << 30,
             |m| m.unified = true,
             |m| m.gpus[0].total = None,
             |m| m.gpus[0].backend = "cuda".into(),
@@ -832,6 +832,10 @@ mod tests {
             let a = advise(&r, &m, &c);
             assert!(a.comparable && a.pick.is_none(), "change {i}");
         }
+        // The total moves by a few pages between boots of the same computer.
+        let mut m = now.clone();
+        m.ram_total -= 4096;
+        assert!(advise(&r, &m, &c).same_machine);
         let mut r = r;
         let mut m = now;
         m.gpus[0].driver = None;

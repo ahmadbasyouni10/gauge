@@ -359,6 +359,23 @@ export const screens = [
     },
   },
   {
+    name: 'Results',
+    job: 'Rank the setups tested on this computer and compare two of them.',
+    source: 'Local test history, the retained coding study, saved recordings and live sensors.',
+    freshness: 'Opening Results reads history again. Live readings refresh about every two seconds and pause during a timed reply.',
+    states: {
+      first: { shot: 'results-empty', note: 'Before the first test, every number is an estimate and no speed appears.' },
+      loading: { shot: 'results-loading', note: 'Gauge reads the saved tests before drawing a table.' },
+      empty: { shot: 'results-elsewhere', note: 'Three saved tests came from other hardware, so nothing is ranked.' },
+      partial: { shot: 'results-fit-unknown', note: 'The ranking works when the fit check for other files fails.' },
+      offline: { shared: 'results-1280', note: 'The whole page reads local files. It makes no request.' },
+      stale: { shot: 'results-stale', note: 'The chosen card stopped answering. The saved results stay.' },
+      error: { shot: 'results-error', note: 'Without a hardware reading, Gauge will not guess which tests belong here.' },
+      cancelled: { na: 'Results reads saved tests and starts no job.' },
+      finished: { shot: 'results-1280', note: 'A ranked table, one comparison and two recordings on a shared time scale.' },
+    },
+  },
+  {
     name: 'Coding comparison',
     job: 'Choose a measured file and coding client for this computer.',
     source: 'A local coding study, its repair attempts, the current driver and available clients.',

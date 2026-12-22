@@ -4,6 +4,7 @@ import type { Index } from './explore-data.js'
 import type { Lookup, MemoryRequest, Publication } from './publisher-view.js'
 import type { Preview } from './rigs.js'
 import type { Comparison } from './conditions.js'
+import type { Measured } from './board.js'
 import type { Source, Ticket } from './ticket.js'
 import type { measureDisplay } from './display.js'
 import type { Choices, HistoryPage, Home, Machine, Run, Trace } from './types.js'
@@ -26,6 +27,8 @@ export interface Status {
   stage: 'idle' | 'preflight' | 'runtime' | 'device' | 'file' | 'verify' | 'load' | 'prompt' | 'generate' |
          'check' | 'saving' | 'complete' | 'ready' | 'reply' | 'cancelled' | 'failed' | 'stopping'
   fraction: number | null
+  /** The recorder's latest reading, only while a model loads. */
+  machine?: Machine
   output: string
   replyId?: number | null
   idleWarning?: boolean
@@ -96,6 +99,7 @@ export const api = {
     call<'trial' | 'smallTrial' | 'defaultTrial' | 'display' | 'explore' | null>(
       'rendered', { ready, completed, reason, display, ...(runId ? {runId} : {}) }),
   simulate: (profile: string, choices: Choices) => call<Home>('simulate', { profile, choices }),
+  board: () => call<Measured>('board'),
   history: (after: string | null) => call<HistoryPage>('history_page', {after}),
   replay: (id: string) => call<Trace | null>('replay', { id }),
   compareApps: (id: string) => call<Comparison>('compare_apps', { id }),

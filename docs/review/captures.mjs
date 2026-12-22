@@ -51,6 +51,12 @@ export const supplemental = {
     'home-480': 'Home at 480 px',
     'home-320': 'Home at 320 px',
   },
+  results: {
+    'results-640': 'Results at 640 px',
+    'results-480': 'Results at 480 px, the smallest desktop window',
+    'results-320': 'Results at 320 px',
+    'results-240': 'Results at 200% zoom in the smallest window',
+  },
   'task-and-preferences': {
     'preference-pending-fixture': 'Checking a change to quiet mode',
     'choice-later-writing': 'Passing answers and a separate writing sample',

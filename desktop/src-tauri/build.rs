@@ -15,6 +15,7 @@ fn main() {
         "rendered",
         "choose_folder",
         "history_page",
+        "board",
         "replay",
         "compare_apps",
         "preview_ticket",
