@@ -11,8 +11,8 @@
 .choice { display: grid; grid-template-columns: 40px minmax(0,1fr); gap: 0 12px; padding: 14px 16px; text-align: left; align-items: center; align-content: start; justify-content: stretch; font-weight: 440; white-space: normal; transition: border-color var(--fast), background-color var(--fast) }
 .choice:enabled:hover { background: var(--surface); border-color: var(--edge) }
 .pick-label { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); margin-bottom: 8px }
-.pick-name b { display: block; font-size: 15px; font-weight: 620; letter-spacing: -.015em; overflow-wrap: anywhere }
-.pick-name small, .who small, .setup small, .waiting-list li > span:not(.need) small { font: var(--mono); color: var(--muted) }
+.choice-name b { display: block; font-size: 15px; font-weight: 620; letter-spacing: -.015em; overflow-wrap: anywhere }
+.choice-name small, .who small, .setup small, .waiting-list li > span:not(.need) small { font: var(--mono); color: var(--muted) }
 .pick-value { grid-column: 1 / -1; margin-top: 12px; color: var(--muted) }
 .pick-value b { font-size: 26px; line-height: 1.2; font-weight: 640; letter-spacing: -.04em; color: var(--ink); margin-right: 2px }
 .pick-note { grid-column: 1 / -1; font-size: 13px; color: var(--soft) }

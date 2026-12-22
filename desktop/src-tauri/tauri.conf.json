@@ -9,7 +9,7 @@
     "windows": [{
       "label": "main", "title": "Gauge", "width": 1220, "height": 820,
       "minWidth": 480, "minHeight": 540, "center": true, "resizable": true,
-      "backgroundColor": "#131516"
+      "backgroundColor": "#1b1b1a"
     }],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"

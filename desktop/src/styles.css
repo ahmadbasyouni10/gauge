@@ -226,7 +226,9 @@ main[aria-busy] .decision :is(h1, .reason) { color: var(--muted) }
 :root[data-theme="light"] .segments button[aria-pressed="true"] { background: var(--surface) }
 .segments button:hover { color: var(--ink) }
 .check { color: var(--soft); gap: 8px; font-weight: 440 }
-.check input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent) }
+.check input { appearance: none; margin: 0; width: 16px; height: 16px; flex: none; border-radius: 4px; border: 1px solid var(--muted); background: var(--canvas) center/12px no-repeat }
+.check input:checked { background-color: var(--fill); border-color: var(--fill); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.500 4.500 4.500L19 7.500'/%3E%3C/svg%3E") }
+.check input:disabled { opacity: .5 }
 .waiting { text-align: center; margin: 30vh auto 0; color: var(--muted) }
 .focus { margin: 0 auto; max-width: 640px; padding-block: clamp(40px, 16vh, 160px) 48px }
 .focus .reason { max-width: 58ch; margin-bottom: 20px; overflow-wrap: anywhere }

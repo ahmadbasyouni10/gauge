@@ -5,18 +5,8 @@ function surface(canvas: HTMLCanvasElement) {
   if (!canvas.isConnected || getComputedStyle(canvas).visibility !== 'visible' ||
       !width || !height || left < 0 || top < 0 || right > innerWidth || bottom > innerHeight)
     throw new Error('The vessel is not fully visible.')
-  const renderer = canvas.dataset.renderer
-  let device: string | null = null
-  if (renderer === 'webgl2') {
-    const gl = canvas.getContext('webgl2')
-    if (!gl || gl.isContextLost() || canvas.dataset.plate !== 'ready') throw new Error('WebGL is not ready.')
-    const info = gl.getExtension('WEBGL_debug_renderer_info')
-    const name = info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)
-    if (typeof name === 'string' && name.length <= 256 && !/[\\/@\r\n]/.test(name)) device = name
-  } else if (renderer !== '2d' || !canvas.getContext('2d')) {
-    throw new Error('Missing renderer.')
-  }
-  return {id: canvas.closest('figure')!.id, renderer, device, widthPx: canvas.width, heightPx: canvas.height}
+  if (!canvas.getContext('2d')) throw new Error('Missing renderer.')
+  return {id: canvas.closest('figure')!.id, renderer: '2d', device: null, widthPx: canvas.width, heightPx: canvas.height}
 }
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -38,7 +28,7 @@ export async function measureDisplay(root: HTMLElement) {
   const view = live()!
   const settle = performance.now()
   await wait(3000)
-  const canvases = [...view.querySelectorAll<HTMLCanvasElement>('canvas.medium')]
+  const canvases = [...view.querySelectorAll<HTMLCanvasElement>('canvas')]
   const surfaces = canvases.map(surface)
   const basis = view.querySelector('#basis')!
   const status = view.querySelector('#monitor-status')!
@@ -59,7 +49,6 @@ export async function measureDisplay(root: HTMLElement) {
       for (const event of ['blur', 'resize', 'scroll', 'keydown', 'pointerdown'])
         window.addEventListener(event, invalidate, options)
       motion.addEventListener('change', invalidate, options)
-      for (const canvas of canvases) canvas.addEventListener('webglcontextlost', invalidate, options)
       observer = new MutationObserver(() => {
         const at = reading()
         const gap = at - readingsUnixMs.at(-1)!

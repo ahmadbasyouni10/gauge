@@ -476,7 +476,7 @@ export class Board {
       this.part('#scope').textContent = `${plural(count,'saved test')}. Nothing here comes from another computer.${other}`
       this.part('#picks').innerHTML = picks(rows).map(p => `<button class="panel choice" data-action="record" data-id="${esc(p.row.speed?.run.id ?? '')}" data-file="${esc(p.row.identity)}" ${p.row.speed ? '' : 'disabled'}>
           <span class="pick-label">${p.label}</span>${logo(p.row.title,'l')}
-          <span class="pick-name"><b>${esc(p.row.title)}</b><small>${esc(p.row.quant)}</small></span>
+          <span class="choice-name"><b>${esc(p.row.title)}</b><small>${esc(p.row.quant)}</small></span>
           <span class="pick-value"><b>${p.value}</b> ${p.unit}</span><span class="pick-note">${esc(p.note)}</span></button>`).join('')
       this.part('#ranking').innerHTML = `<div class="panel-head"><h2>Ranking</h2>
           <div class="segments" role="group" aria-label="Rank by">${(Object.keys(metrics) as Metric[]).map(m => `<button data-rank="${m}">${metrics[m]}</button>`).join('')}</div></div>

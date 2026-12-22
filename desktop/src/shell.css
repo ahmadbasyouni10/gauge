@@ -99,3 +99,5 @@
   #side nav button[aria-current] { outline: 1px solid Highlight; outline-offset: -1px }
   #hits [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px }
 }
+/* An undecorated Linux window has no edge of its own. */
+[data-platform="linux"] body::after { content: ""; position: fixed; inset: 0; z-index: 50; border: 1px solid var(--edge); pointer-events: none }

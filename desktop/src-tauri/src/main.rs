@@ -625,7 +625,7 @@ fn main() {
         .setup(move |app| {
             for config in &windows {
                 if let Err(error) = tauri::WebviewWindowBuilder::from_config(app.handle(), config)
-                    .and_then(|window| window.build())
+                    .and_then(|window| framed(window).build())
                 {
                     startup::failed(smoke, &error);
                 }
@@ -664,6 +664,18 @@ fn main() {
         })
         .run(context)
         .unwrap_or_else(|error| startup::failed(smoke, &error))
+}
+
+/// The page draws its own title bar. macOS keeps its three buttons over it.
+fn framed<R: tauri::Runtime, M: Manager<R>>(
+    window: tauri::WebviewWindowBuilder<'_, R, M>,
+) -> tauri::WebviewWindowBuilder<'_, R, M> {
+    #[cfg(target_os = "macos")]
+    return window
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    #[cfg(not(target_os = "macos"))]
+    window.decorations(false)
 }
 
 #[cfg(test)]
