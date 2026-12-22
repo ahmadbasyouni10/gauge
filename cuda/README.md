@@ -46,7 +46,7 @@ Use `--mib 64` on a small device. For an optional local record, redirect success
 
 ## Read the JSON
 
-[Example result](rtx3060.json) from an RTX 3060 under WSL 2 with NVRTC 12.9. The median pass took 0.854 ms for 256 MiB of requested reads, or 314.4 GB/s. The CPU verified the output checksums. This diagnostic runs separately from the model workloads.
+[Example result](rtx3060.json) from one computer, an RTX 3060 under WSL 2 with NVRTC 12.9. The app doesn’t read this file. Expect different numbers on another GPU. The median pass took 0.854 ms for 256 MiB of requested reads, or 314.4 GB/s. The CPU verified the output checksums. This diagnostic runs separately from the model workloads.
 
 | Field | Meaning |
 | --- | --- |
