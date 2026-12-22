@@ -120,7 +120,7 @@ export function coding(c: Comparison, now: Machine): string {
       <div class="trade">
         ${best ? `<strong>${best.reliable} of ${size} bugs fixed ${times}</strong>` : ''}
         <p>${esc(why)}</p>
-        ${best && index !== null ? `<p class="note unattended">${grades[verdicts[index]!]} on its own. ${best.solved} of ${best.attempts} tries passed.</p>` : ''}
+        ${best && index !== null ? `<p class="note unattended">Left unattended: ${grades[verdicts[index]!]}. ${best.solved} of ${best.attempts} tries passed.</p>` : ''}
         ${message ? `<p class="note">${esc(message)}</p>` : ''}
       </div>
       <div class="actions">${next(c)}</div>

@@ -89,4 +89,6 @@ bar.innerHTML = `<label for="computer">Demo data</label><select id="computer" na
   Object.entries(labels).map(([id,label]) => `<option value="${id}"${id === (picked ?? '') ? ' selected' : ''}>${label}</option>`).join('')}</select>`
 bar.onchange = () => bar.submit()
 document.body.append(bar)
+// Tickets are drawn by the installed app.
+document.head.insertAdjacentHTML('beforeend','<style>[data-action=ticket] { display: none }</style>')
 await import('/app.js')

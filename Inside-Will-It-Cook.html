@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-c1kVhXcZYr4R1tx1dea29nAI8AUegs1QmgVScXflc5M='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ec2uypVHW7rgP5ZicXuct1JprcCiy89mAG9+dGiJG/E='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <title>Inside Gauge · How a local model is chosen and tested</title>
   <style>
@@ -714,7 +714,7 @@ const book = {
       "reject": "Checking only the last chunk could accept an old corrupt prefix. A successful network response alone proves very little.",
       "snippet": {
         "file": "native/acquire/src/download.rs",
-        "line": 496,
+        "line": 497,
         "code": "    let actual = hash(&mut file, cancel, progress)?;\n    still_named(root, &part, &file)?;\n    ensure!(single_link(&file)?, crate::ExistingFileMismatch);\n    if format!(\"{actual:x}\") != digest {\n        file.set_len(0)?;"
       },
       "note": "This reset targets the private partial download. A pre-existing model in another application’s cache is left alone."
@@ -1132,7 +1132,7 @@ const book = {
             "text": "Gauge verifies complete files first. Before moving weights it asks the selected engine which devices it can use and checks memory and free disk space again. A resumed download still needs a full fingerprint.",
             "snippet": {
               "file": "native/acquire/src/download.rs",
-              "line": 496,
+              "line": 497,
               "code": "    let actual = hash(&mut file, cancel, progress)?;\n    still_named(root, &part, &file)?;\n    ensure!(single_link(&file)?, crate::ExistingFileMismatch);\n    if format!(\"{actual:x}\") != digest {\n        file.set_len(0)?;"
             }
           },

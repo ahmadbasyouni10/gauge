@@ -8,15 +8,15 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use gauge_acquire::{
-    Artifact, RuntimeConflict, check_file_in, ensure_engine, ensure_file_in, planned_file_bytes,
-    validate_runtime_cancellable,
+    Artifact, Held, RuntimeConflict, check_file_in, ensure_engine, ensure_file_in,
+    planned_file_bytes, validate_runtime_cancellable,
 };
 use gauge_runner::{Event, GraphicsUnavailable, Launch, Server};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
@@ -712,7 +712,7 @@ impl Drop for Controller {
     }
 }
 
-pub fn lease(root: &Path) -> Result<File> {
+pub fn lease(root: &Path) -> Result<Held> {
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -722,7 +722,7 @@ pub fn lease(root: &Path) -> Result<File> {
         .context("Cannot open the local test lock.")?;
     lock.try_lock()
         .context("Another Gauge session is using this computer. Stop it first.")?;
-    Ok(lock)
+    Ok(Held::new(lock))
 }
 
 /// Keep the loader's private split names until the last server handle closes.

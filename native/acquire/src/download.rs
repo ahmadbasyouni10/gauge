@@ -1,4 +1,4 @@
-use crate::{Artifact, check_cancel, http};
+use crate::{Artifact, Held, check_cancel, http};
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -210,7 +210,7 @@ enum PartAccess {
     Create,
 }
 
-fn private_file(path: &Path, access: PartAccess) -> Result<File> {
+fn private_file(path: &Path, access: PartAccess) -> Result<Held> {
     if let Some(meta) = info(path)? {
         ensure!(meta.is_file() && !linked(&meta), "Unsafe partial download.");
     }
@@ -226,6 +226,7 @@ fn private_file(path: &Path, access: PartAccess) -> Result<File> {
         file.try_lock_shared()
     }
     .context("This download is already in use.")?;
+    let file = Held::new(file);
     let meta = file.metadata()?;
     ensure!(
         meta.is_file() && !linked(&meta) && !meta.permissions().readonly() && single_link(&file)?,
@@ -234,7 +235,7 @@ fn private_file(path: &Path, access: PartAccess) -> Result<File> {
     Ok(file)
 }
 
-pub(crate) fn partial(path: &Path) -> Result<File> {
+pub(crate) fn partial(path: &Path) -> Result<Held> {
     private_file(path, PartAccess::Create)
 }
 
@@ -270,7 +271,7 @@ enum LocalFile {
     Published(File),
     Partial {
         path: PathBuf,
-        file: File,
+        file: Held,
         remaining: u64,
     },
 }
@@ -483,7 +484,7 @@ fn verify_existing(
 
 fn publish(
     root: &Path,
-    mut file: File,
+    mut file: Held,
     part: PathBuf,
     dest: &Path,
     digest: &str,

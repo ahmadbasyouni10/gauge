@@ -53,7 +53,7 @@ To check a download, compare its SHA-256 with `SHA256SUMS.txt` on the release pa
 
 1. Home names one model with its download size. Choose **Download & test**. If the model is already on disk, the button says **Test this model**.
 2. Wait for the [Quick test](docs/research/checks.md) to finish. It writes a reply and answers three questions.
-3. Read the [verdict](docs/research/verdict.md). Open a chat, or look at **Results** to compare it with your other tests.
+3. Read the [verdict](docs/research/verdict.md). **Cooking** means every answer was right and the replies were quick. **Simmering** means right but slower. **Cooked** means it got one wrong or was too slow to use. Open a chat, or look at **Results** to compare it with your other tests.
 
 [Using Gauge](docs/using-gauge.md) covers replays, comparing two setups, finding more models and sharing a result.
 

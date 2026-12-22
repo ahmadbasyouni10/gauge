@@ -28,7 +28,7 @@ function preferences(h: Home, offerAlternatives: boolean): string {
       quiet: `Uses up to ${h.setup.threads} processor ${h.setup.threads === 1 ? 'thread' : 'threads'}. Fan noise can still vary.`,
     })[c.priority]}</p>
     <div class="app-space">
-      <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>Reserve more memory for apps</span></label>
+      <label class="check"><input type="checkbox" data-action="reserve" ${c.reserve ? 'checked' : ''}><span>${h.machine.unified || !h.machine.gpus.length ? 'Leave 3 GiB of memory for apps' : 'Leave 2 GiB of GPU memory for apps'}</span></label>
       <button class="link" data-action="open-apps" aria-haspopup="dialog">How open apps affect speed ${icon('next')}</button>
     </div>
     ${c.selected && !offerAlternatives ? '<button class="link" data-action="reset">Let Gauge choose</button>' : ''}

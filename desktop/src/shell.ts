@@ -53,7 +53,7 @@ export class Shell {
       </div>
       <div id="bar" data-tauri-drag-region>
         <span class="page-title" data-tauri-drag-region></span>
-        <button class="find" data-action="search" aria-haspopup="dialog">${icon('search')}<span>Search models and tests</span><kbd>${platform() === 'macos' ? '⌘K' : 'Ctrl K'}</kbd></button>
+        <button class="find" data-action="search" aria-haspopup="dialog" aria-label="Search models and tests" data-tip-narrow="Search">${icon('search')}<span>Search models and tests</span><kbd>${platform() === 'macos' ? '⌘K' : 'Ctrl K'}</kbd></button>
         <div class="bar-end">
           <button class="icon-only" data-action="theme"></button>
           <div class="captions">${caption('minimize','Minimize window','M0 5h10')}${caption('toggle_maximize','Maximize window','M.5 2a1.5 1.5 0 0 1 1.5-1.5h6a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-6a1.5 1.5 0 0 1-1.5-1.5z')}${caption('close','Close window','m0 0 10 10M10 0 0 10')}</div>
