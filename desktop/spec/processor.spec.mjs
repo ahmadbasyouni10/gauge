@@ -110,7 +110,7 @@ test('Auto can quote the processor and show sensor readings without offering GPU
   assert.match(await page.getByRole('dialog').innerText(),/checks free memory again/)
   await capture('processor-details-fixture')
   await page.keyboard.press('Escape')
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   await page.locator('.inspector').waitFor()
   assert.equal(await page.locator('#layers').count(),0)
   assert.match(await page.locator('.no-split').innerText(),/engine can’t use it/)

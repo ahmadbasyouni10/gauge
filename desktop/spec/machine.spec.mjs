@@ -23,6 +23,9 @@ const capture = () => {
   return h
 }
 
+// The title bar stays over the page, so a control under it is out of view.
+const underBar = page => page.locator('#bar').evaluate(el=>el.getBoundingClientRect().bottom)
+
 // The native range can report a plain number even with aria-valuetext set.
 async function sliderDescription(page) {
   const session = await page.context().newCDPSession(page)
@@ -173,7 +176,7 @@ test('reported host change stays separate from the planned working buffers',asyn
   await page.locator('#sheet').evaluate(sheet=>sheet.scrollTop-=100)
   await shot('system-load')
   await action('close').click()
-  await page.locator('button[data-action=machine]').click()
+  await page.locator('#side [data-place=machine]').click()
   await page.locator('.method summary').click()
   assert.match(await page.locator('#memory-observed').innerText(),/includes other apps/)
   await page.locator('#layers').press('Home')
@@ -256,7 +259,7 @@ for (const phase of ['open','switch','apply']) {
     const {page,action,capture:shot,close} = await open(browser,{data:capture()})
     t.after(close)
     if (phase!=='open') {
-      await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+      await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
       await page.locator('#layers').waitFor()
     }
     await page.evaluate(()=>{
@@ -273,7 +276,7 @@ for (const phase of ['open','switch','apply']) {
       assert(await page.locator('#apply').isDisabled())
       assert(await page.locator('#layers').isDisabled())
     } else {
-      if(phase==='open') await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+      if(phase==='open') await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
       else {
         await page.locator('#layers').press('End')
         await page.locator('#apply').press('Enter')
@@ -291,7 +294,7 @@ for (const live of [true,false]) test(`a changed file can be checked again from 
   const {page,capture:shot,close} = await open(browser,{data,manualClock:true})
   t.after(close)
   await page.setViewportSize({width:320,height:506})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const current = page.locator(live ? '[data-mode=live]' : '[data-mode=preview]')
   const target = page.locator(live ? '[data-mode=preview]' : '[data-mode=live]')
   if (live) await current.press('Enter')
@@ -357,7 +360,7 @@ for (const live of [true,false]) test(`a changed file can be checked again from 
 test('a failed preview check survives live samples until a successful retry',async t=>{
   const {page,capture:shot,close} = await open(browser,{data:capture(),manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('[data-live=true]').waitFor()
   const pending = await holdNextReply(page,'home')
@@ -415,7 +418,7 @@ test('a failed file change restores the preview and its manual split', async t =
 
 test('the slider maps left to RAM, right to graphics and applying never starts a job', async () => {
   const {page,action,capture:shot,close} = await open(browser,{data:capture()})
-  await page.getByRole('button',{name:'Inspect memory'}).click()
+  await page.getByRole('button',{name:'Try a model in this memory'}).click()
   assert.ok((await page.locator('#system').boundingBox()).x < (await page.locator('#video').boundingBox()).x)
   const slider = page.locator('#layers')
   await shot('preview')
@@ -426,7 +429,7 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
     // Measure from the first settled frame, then require the rail to stay put.
     await (await slider.elementHandle()).waitForElementState('stable')
     const first = await slider.boundingBox()
-    assert(first.y>=4 && first.y+first.height+4<=height,`Hidden split at ${width} px`)
+    assert(first.y>=await underBar(page)+4 && first.y+first.height+4<=height,`Hidden split at ${width} px`)
     const columns = () => page.locator('.breakdown dt:visible').evaluateAll(items =>
       items.map(e => [e.getBoundingClientRect().left,e.getBoundingClientRect().top+scrollY]))
     const atRight = await columns()
@@ -460,8 +463,9 @@ test('the slider maps left to RAM, right to graphics and applying never starts a
 test('zooming with the keyboard on the split keeps the placement in reach',async t=>{
   const {page,close,capture:shot} = await open(browser,{data:capture()})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const slider = page.locator('#layers')
+  const roof = await underBar(page)
   await slider.press('ArrowLeft')
   for (const [width,height] of [[610,410],[320,350],[240,270],[800,421],[801,270],[1200,480]]) {
     await page.setViewportSize({width,height})
@@ -474,7 +478,7 @@ test('zooming with the keyboard on the split keeps the placement in reach',async
         const output = document.querySelector('.ends').getBoundingClientRect()
         return {focused:el===document.activeElement,top,bottom,output:output.bottom}
       })
-      assert(state.focused && state.top>=4 && state.bottom+4<=height && state.output<=height,
+      assert(state.focused && state.top>=roof+4 && state.bottom+4<=height && state.output<=height,
         width+' px '+JSON.stringify(state))
     }
     if (width===610 || width===240) await shot('keyboard-split-resized-'+width,{viewport:true})
@@ -486,7 +490,7 @@ test('zooming with the keyboard on the split keeps the placement in reach',async
 test('at 200% zoom each memory reading stays under its own vessel while moving layers',async t=>{
   const {page,close} = await open(browser,{data:capture(),manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const slider = page.locator('#layers')
   // The minimum 480 × 540 window has 240 × 270 CSS pixels at double zoom.
   const readings = page.locator('.breakdown dt:visible, .breakdown dd:visible')
@@ -498,10 +502,11 @@ test('at 200% zoom each memory reading stays under its own vessel while moving l
     const view = await slider.evaluate(el=>{
       const style = getComputedStyle(el)
       const edge = el.getBoundingClientRect().top - parseFloat(style.outlineOffset) - parseFloat(style.outlineWidth)
+      const roof = document.querySelector('#bar').getBoundingClientRect().bottom
       const gap = edge - document.querySelector('.split h2').getBoundingClientRect().bottom
-      const visible = [...document.querySelectorAll('.part figcaption span,.chamber,.ends')].every(item=>{
+      const visible = [...document.querySelectorAll('.part figcaption span,.part .assembly,.ends')].every(item=>{
         const {top,bottom,height} = item.getBoundingClientRect()
-        return height > 0 && top >= 0 && bottom <= innerHeight
+        return height > 0 && top >= roof && bottom <= innerHeight
       })
       return {focused:el===document.activeElement,visible,gap}
     })
@@ -539,7 +544,7 @@ test('an unknown speed, a measurement and a warning keep the same reading and re
   next.measurement = null
   const {page,close} = await open(browser,{data,manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const slider = page.locator('#layers')
   const readings = page.locator('.memory-scale > span,.breakdown dd:visible,#layers,.ends output,#speed,#speed-note,#apply')
   const layout = () => readings.evaluateAll(items=>items.map(el=>{
@@ -563,7 +568,7 @@ test('an unknown speed, a measurement and a warning keep the same reading and re
 
 test('manual placement stays explicit even when it happens to equal Auto',async()=>{
   const {page,close} = await open(browser,{data:capture()})
-  const inspect = () => page.locator('button[data-action="machine"]').click()
+  const inspect = () => page.locator('#side [data-place=machine]').click()
   const slider = page.locator('#layers')
   const apply = async () => {
     await page.locator('#apply').click()
@@ -585,7 +590,7 @@ test('switching previews rejects an equal-size replacement of the second part be
   const data = capture()
   const {page,close} = await open(browser,{data,manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const picker = page.getByLabel('Preview a model')
   await picker.waitFor()
   const changed = structuredClone(data)
@@ -618,7 +623,7 @@ test('only an explicit processor choice survives a new file, including a trip th
   Object.assign(data.setup,adapter,placement(data.setup.model.id),{last:null,runtimeId:'fixture-vulkan'})
   const {page,capture:shot,close} = await open(browser,{data,manualClock:true})
   t.after(close)
-  const inspect = () => page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  const inspect = () => page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const slider = page.locator('#layers')
   const picker = page.getByLabel('Preview a model')
   const check = async layers=>{
@@ -692,7 +697,7 @@ for (const failure of ['driver','device']) test(`a lost ${failure} preserves the
   t.after(close)
   const layers = page.locator('#layers')
   const applied = () => page.evaluate(()=>window.commands.filter(c=>c.name==='home').at(-1).args.choices.layers)
-  await page.getByRole('button',{name:'Inspect memory'}).click()
+  await page.getByRole('button',{name:'Try a model in this memory'}).click()
   await layers.press('Home')
   await layers.press('ArrowRight')
   await layers.press('ArrowRight')
@@ -753,7 +758,7 @@ test('an oversized split spills without becoming an offer or a launch',async()=>
   const p = h.projection.points.at(-1)
   p.blocked = 'gpu'
   const {page,capture:shot,close} = await open(browser,{data:h})
-  await page.locator('button[data-action="machine"]').click()
+  await page.locator('#side [data-place=machine]').click()
   assert.equal(await page.locator('#video').getAttribute('data-over'),'true')
   assert.match(await page.locator('#video .available').innerText(),/over budget/)
   assert.equal(await page.locator('#apply').isDisabled(),true)
@@ -783,7 +788,7 @@ test('keyboard placement reads the current deficit and only announces advice whe
   h.history = []
   const {page,capture:shot,close} = await open(browser,{data:h})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const slider = page.getByRole('slider',{name:'Where the model runs'})
   await page.locator('#split-alert[role=status]').evaluate(el=>{
     window.spoken = []
@@ -885,7 +890,7 @@ test('at the exact reserve a single short pool needs a new reading of the same f
   for (const p of points) p.blocked = 'memory'
   const {page,close,capture:shot} = await open(browser,{data,manualClock:true})
   t.after(close)
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const slider = page.locator('#layers')
   await slider.press('End')
   assert.equal((await sliderDescription(page)).replaceAll('\u00a0',' '),'System memory 0.4 GiB over budget. '+refreshMemory)
@@ -952,7 +957,7 @@ test('an eight GiB shared pool distinguishes a temporary shortage from an imposs
   const {page,close,capture:shot} = await open(browser,{data,manualClock:true})
   t.after(close)
   await page.setViewportSize({width:320,height:640})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const note = page.locator('#speed-note')
   assert.equal(await note.innerText(),refreshMemory)
   const quote = structuredClone(data)
@@ -993,7 +998,7 @@ test('a shared pool at the reserve keeps its sole shortfall and recovery visible
   const {page,close,capture:shot} = await open(browser,{data,simulated:data,manualClock:true})
   t.after(close)
   await page.setViewportSize({width:320,height:640})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   await page.locator('.no-split').waitFor()
   assert.equal(await page.locator('#layers,#video').count(),0)
   assert.match(await page.locator('#system .available').innerText(),/5\.9\sGiB over budget/)
@@ -1019,16 +1024,17 @@ async function tune(t) {
   t.after(ui.close)
   const {page} = ui
   await page.setViewportSize({width:320,height:506})
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   await page.locator('[data-mode=live]').press('Enter')
   await page.locator('[data-live=true]').waitFor()
   await page.keyboard.press('Control+Shift+d')
   const inView = async selector => {
     const bounds = await page.locator(selector).evaluate(el=>{
       const {top,bottom} = el.getBoundingClientRect()
-      return {focus:el===document.activeElement,top,bottom,height:innerHeight}
+      const roof = document.querySelector('#bar').getBoundingClientRect().bottom
+      return {focus:el===document.activeElement,top,bottom,roof,height:innerHeight}
     })
-    assert(bounds.focus && bounds.top>=4 && bounds.bottom+4<=bounds.height,selector+' '+JSON.stringify(bounds))
+    assert(bounds.focus && bounds.top>=bounds.roof+4 && bounds.bottom+4<=bounds.height,selector+' '+JSON.stringify(bounds))
   }
   return {...ui,inView,picker:page.locator('#tuning select')}
 }
@@ -1088,7 +1094,7 @@ test('developer profiles never call sample, start or the regular planner',async(
   simulated.history = []
   simulated.setup.last = null
   const {page,capture:shot,close} = await open(browser,{data:h,simulated,manualClock:true})
-  await page.locator('button[data-action="machine"]').click()
+  await page.locator('#side [data-place=machine]').click()
   await page.keyboard.press('Control+Shift+d')
   const panel = page.locator('#tuning')
   await panel.locator('select').selectOption('hot')

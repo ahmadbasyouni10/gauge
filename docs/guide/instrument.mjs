@@ -4,19 +4,20 @@ export function instrumentPaths(excerpt) {
   const inspector = 'desktop/src/machine.ts'
   const meter = 'desktop/src/meter.ts'
   const solver = 'desktop/src/fluid.ts'
+  const solid = 'desktop/src/solid.ts'
   const runtime = 'native/xray/src/runtime.rs'
   const observer = 'native/xray/src/record.rs'
   const worker = 'native/xray/src/lib.rs'
   const machine = [
     {
       id: 'screen', title: 'Which number moves the liquid?',
-      what: 'Open “Inspect memory”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.',
+      what: 'Open “Machine”. The “With model” view estimates the cost of a setup against a dated snapshot. Switch to Live for new readings from the computer.',
       snippet: excerpt(app, 'if (inspector?.live &&', 'if (current === inspector) current.sample(machine)'),
       note: 'Only the Live view asks for periodic updates. A simulated profile never reads your PC through this branch.',
       why: 'Holding the baseline still makes it possible to see what your slider movement changed. Otherwise a browser tab could move the level at the same time.',
       deeper: {label: 'Try the motion controls in the desktop app', sections: [
         {
-          text: 'Inside Inspect memory, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.',
+          text: 'On Machine, press Ctrl + Shift + D. Select a simulated computer to examine low memory, heat or missing readings. Simulations disable testing and downloads. Close the panel to return to this computer.',
           snippet: excerpt(app, "if (view !== 'machine' || sheet.open", 'else motionPanel()')
         },
         {
@@ -107,17 +108,17 @@ export function instrumentPaths(excerpt) {
       }]}
     },
     {
-      id: 'screen', title: 'Draw the same surface two ways',
-      what: 'The TypeScript solver computes the heights. WebGL2 receives two heights for each column, plus heat and fan angle. A shader draws the copper and refracts the chassis behind it.',
-      snippet: excerpt('desktop/src/copper.ts', 'for (let i = 0; i < surface.length; i++)', 'gl.drawArrays('),
-      note: 'If WebGL2 is unavailable or the context is lost, a 2D canvas draws the same heights. Reduced motion shows the resting level without slosh or spinning fans.',
-      why: 'One source of heights keeps the memory reading independent of graphics support. A shader needs no access to the runtime or its model weights.',
-      deeper: {label:'Check the two drawing paths', sections: [
+      id: 'screen', title: 'Draw the surface inside the part',
+      what: 'The solver returns a height for each column. solid.ts projects those heights into the glass, then draws the case, fans and slots over them.',
+      snippet: excerpt(meter, 'this.solid.draw({', 'mark:this.mark}'),
+      note: 'Reduced motion shows the resting level without slosh or spinning fans. A still part requests no frames.',
+      why: 'The app shares the graphics card it is measuring. Drawing flat shapes on the processor leaves that card to the model.',
+      deeper: {label:'Follow the drawing', sections: [
+        {text:'The canvas asks for processor drawing. An earlier WebGL version used the graphics card and needed a second path when WebGL was missing.', snippet:excerpt(solid,'constructor(private canvas: HTMLCanvasElement', 'this.theme()')},
+        {text:'Every corner is a point in width, height and depth. Two turns and a scale put it on the screen.', snippet:excerpt(solid,'private project([x,y,z]: P3)', 'return [this.canvas.width/this.scale/2')},
         {text:'The darker liquid represents the original allocation. When the surface tips, the boundary moves too. Without this correction a sudden reversal could show over 5 GiB for a model allocation of 0.375 GiB.', snippet:excerpt(solver,'baseline(fraction: number)', 'return seam')},
-        {text:'Both renderers receive the same solved levels.', snippet:excerpt(meter, 'if (this.renderer) this.renderer.draw', 2)},
-        {text:'In an Ubuntu test the shader had drawn the new level, yet the window still showed the previous frame. On Linux we ask WebGL to retain its buffer while the replay is paused.', snippet:excerpt('desktop/src/copper.ts',"const gl = canvas.getContext('webgl2'", 'powerPreference:')},
-        {text:'The regression check reads a strip from the visible window and compares the copper portion with the recording. It allows for the bright edge and the cut corners.', snippet:excerpt('packaging/linux/replay.py','pixels = Gdk.pixbuf_get_from_window','if abs(fraction-expected)')},
-        {text:'A lost WebGL context leaves a canvas that cannot switch to 2D. Replace only the canvas and keep the simulation.', snippet:excerpt(meter, 'const next = this.canvas.cloneNode', "this.plain = this.canvas.getContext('2d')")}
+        {text:'Frames are requested only while something moves: the surface, a fan, a bubble, the heat or your pointer.', snippet:excerpt(meter,'private animate() {', 'this.frame = this.last = 0')},
+        {text:'The regression check reads a strip from the visible window on Ubuntu and compares the filled part with the recording.', snippet:excerpt('packaging/linux/replay.py','pixels = Gdk.pixbuf_get_from_window','if abs(fraction-expected)')}
       ]},
       link: ['#sensor/0','Follow a temperature from the driver']
     }

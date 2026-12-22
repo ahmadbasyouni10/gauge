@@ -13,14 +13,14 @@ const viewport = {width: 1440, height: 1024}
 await mkdir(out)
 const browser = await launch()
 try {
-  for (const name of ['hot','amd','cpu','apple-8','apple-128','low','missing','offline']) {
+  for (const name of ['hot','nvidia-8','nvidia-24','amd','intel','cpu','apple-8','apple-128','low','missing','offline']) {
     const simulated = profiles[name]
     assert.equal(simulated.setup.runtimeId, 'simulation')
     assert.ok(simulated.setup.blocked)
     assert.deepEqual(simulated.history, [])
     const {page,close} = await open(browser, {data, simulated, motion:'no-preference'})
     await page.setViewportSize(viewport)
-    await page.locator('button[data-action=machine]').click()
+    await page.locator('#side [data-place=machine]').click()
     await page.keyboard.press('Control+Shift+d')
     const hot = record && name === 'hot'
     if (hot) await page.screencast.start({path:join(out,'motion.webm'),size:viewport,fps:60,quality:95})

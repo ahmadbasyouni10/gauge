@@ -342,3 +342,15 @@ A driver reports total RAM a few pages lower after some restarts. An exact match
 The first build read the sensors twice at once. On the real PC the second read came back empty and the list of untested files vanished without a word. The browser fixture never showed it. The page now reads in order, and a failed reading is an error with a retry.
 
 **Cuts.** No radar chart, score badge, medal, logo column, filter bar or export button. No trend arrows for a single test. No bar under a number that has nothing to compare with.
+
+## Look like a tool people keep open · 21 December
+
+The first person to use the finished window said it looked basic, that the orange bar seemed stuck and that the frame looked like a default. They were right. Every page had its own header, the numbers were in tables and the only drawing was on a page you had to find.
+
+We replaced the header with a permanent sidebar, so moving between places never redraws the frame or loses focus. We draw our own title bar on Windows and Linux because the system one took a strip of the window to repeat the app's name. macOS keeps its own buttons because people reach for them without looking.
+
+The liquid moved from a WebGL shader to a 2D canvas in `solid.ts`. The shader looked richer in a still image. It also used the graphics card we were measuring, needed a second drawing path when WebGL was missing and once showed an old frame on Ubuntu. The new drawing has one path and stops when nothing moves.
+
+Results now answers “which one?” with three picks before it shows a ranking. The ranking, the speed and memory plane, the repair grid and the answer grid all read the same saved tests. The token race replays recorded arrival times at their real speed. It is not a simulation.
+
+Pointer targets went from 44 px to at least 24 px, the WCAG 2.2 AA minimum. Gauge is a desktop app used with a mouse and a keyboard, and the larger targets forced a phone layout onto a wide window.

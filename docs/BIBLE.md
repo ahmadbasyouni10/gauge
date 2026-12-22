@@ -14,9 +14,19 @@ Record where every value came from, its measurement time and its scope. Keep fil
 
 ## Visual contract
 
-First pass, to be checked against the reference study and five sketches before the first screen. One reading edge, a flat frame, open space, a single accent. A machine instrument owns the illustration. No decorative animation, fake traces, tile grids, gradients behind copy, promotional slogans, tiny low-contrast metadata or emoji headings.
+Gauge is a tool people keep open beside their editor. The window has a quiet frame, one inset work surface and a sidebar that never moves. The sidebar holds the five places, recent tests and a live reading. It becomes icons below 1000 px. Search opens from the title bar or with Ctrl+K. Windows and Linux use our own title bar. macOS keeps its three buttons.
 
-Use a local sans with tabular figures and a local monospace for measurements. Type ramp 12, 13, 14, 16, 20, 26, 36, 48 and 64 px. Body line height 1.5, display 1.08. Spacing in 4 px steps, 8 px for related items, 16 for controls, 24 to 32 between groups, 48 to 64 between regions. Compact corners 6, 10 and 16 px. Hairlines 1 px. Touch targets at least 44 px. Motion 120 ms for feedback, 200 ms for a state transition. Real physics runs on elapsed time, stops at rest, and yields to reduced motion. Use explicit theme tokens. Literal paint colors belong in the palette.
+Each screen gives its answer first, then the evidence as a picture, then the detail. Pick the picture for the question. Use a plane for a trade-off, a grid for tries and answers, facing bars for two setups, a strip for one speed among many and a timeline for what happened during a test. A table is the last choice. No row of identical cards, no gradient behind words, no sparkle, no slogan and no number without a source.
+
+A maker's logo sits beside the model's name and never replaces it. Logos ship with the app. A model with no logo gets its first letter.
+
+This section sets the sizes. Where a later section names a 44, 48 or 52 px control, a 36, 48 or 64 px title or the old Home header, follow this one.
+
+- Type: Inter at 12, 12.5, 13, 14, 15 and 22 px. One 34 px figure per screen at most. Weight 440 to read, 560 for controls, 650 for titles. Tabular figures everywhere. Monospace only for file formats, hashes and code.
+- Controls: 32 px, 36 px for the main action. No target below 24 × 24 px, which is the WCAG 2.2 AA minimum.
+- Corners: 7, 9 and 12 px. Rules are 1 px. Panels sit 12 px apart with 16 to 20 px inside.
+- Motion: 120 ms for feedback, 150 to 300 ms for a change of place. A row slides to its new rank, a bar grows to its value and a page rises once. Nothing loops without a live reading behind it. Reduced motion shows the final state.
+- Tooltips: repeat or expand what is already named. Never hide the only copy of a fact in one.
 
 ## Voice and safety
 
@@ -30,23 +40,23 @@ Use the assigned worktree. Do not push, install system-wide tools, run workloads
 
 ## Palette and rhythm for the desktop
 
-The dark canvas is dry graphite #131516 with a #101213 header and #1b1e20 work surface. The raised control is #272b2d, etched rules #363b3e. Text is #f4f4ed, secondary #b7bdbe, captions #969f9f. The one active ink is cadmium #ffad55, down state #f39a42 and ink on it #211407. A fault uses #ff8674 plus a written reason. Light surfaces are #f5f4ef, #fdfcf8, #edece6, #e6e5de with #cfcec6 rules, #1b1e20, #484e50 and #606765 text. Light active ink #924000, fill #ffad55, fault #a83626. Changes in measured heat may shift the instrument's amber toward copper. Never use green or red alone for a verdict. Chassis shading is material illustration and must not encode a measurement.
+The dark theme is warm charcoal: frame #131312, surface #1b1b1a, panel #222221. The light theme is warm white. The one accent is blue, #8ba4ff for ink and #4468ee for fills on dark. Orange means setup B in a comparison or measured heat, and nothing else. Green means a passed check. A failure uses the fault color and a word. Never use color alone for a verdict. Tokens live in styles.css, and a literal color belongs nowhere else.
 
-Use the bundled Inter font, weight 440 for prose, 550 for controls, 620 for headlines. Measurements use Inter tabular numerals. Machine legends can use the platform monospace at 12 px. Keep the reading column near 52 characters. Window frame 64 px, 32 px gutters at desktop widths, 16 px on narrow screens. Content bounded at 1280 px. On a small viewport prioritize the answer and primary action before the figure. Use 2 px offset focus rings. Every control must work by keyboard. Updating measurements reserve space. Use native range semantics and arrow keys. Reflow at 200% zoom.
+The page scrolls, the frame stays. Updating numbers keep their space. Every control works from the keyboard with a visible focus ring. Content reflows at 200% zoom in the smallest window, which leaves about 190 px.
 
-Motion changes the reading, the physical response, or the focus. No decorative sweep. No interpolation of sensor labels. Freeze complex drawing while timing, capture the source samples and offer replay. Never infer fan speed from load or a wall-clock timer. Missing sensors produce a still drawing with a clear text alternative. The developer panel labels every simulation.
+Motion changes the reading, the physical response, or the focus. No interpolation of sensor labels. Freeze complex drawing while timing, capture the source samples and offer replay. Never infer fan speed from load or a wall-clock timer. Missing sensors produce a still drawing and a sentence. A computer that never reports GPU use gets one line saying so, not four empty readings. The developer panel labels every simulation.
 
 ## Instrument contract
 
 Keep the front view calm. A single switch on the machine takes it from the current reading into an enlarged placement view. A live measurement and a prediction must never share a label. When the slider is active, hold a dated baseline and display the exact requested layer count and the projected bytes beside it. Returning to Live reads fresh sensors. Use one memory vessel on a machine with shared memory. Show no invented fans, RPM, temperatures, bus transfer rate or GPU utilization.
 
-A figure may show the physical metaphor of vapor or spilling. The meniscus is narrow amber #ffce87 and the medium ranges from copper #a64d14 through #ff9f45 to hot #ff683c only with thermal evidence. Hot ink #ff9678 on dark, #a33714 on light. Machine bodies, screws, grills and plates use the graphite range #0b0d0d to #adb2ae. Material shading, refraction and highlights are part of the instrument. Use 1 px marks, 2 px major marks, 4 px major interaction strokes and a 24 px mechanical handle with at least a 44 px hit area. Curved motion is allowed only as an effect of a change or reading. No made-up timeline values.
+The part is drawn in 3D line work on a 2D canvas, so the processor draws it and the graphics card stays free for the model. Liquid height is memory. Bubbles are GPU use. Glowing slots are heat, only with a temperature behind them. Fans turn at the reported fan percentage. The part tilts toward the pointer and the liquid keeps its mass when it does. A still machine costs nothing. No made-up timeline values.
 
 The projected liquid height integrates to the predicted amount, except for excess shown as spilled. The real-time monitor reports exactly what the driver returned. A frozen trace must use measured offsets and separate read, write and load phases. Pulse timing must name the unit actually available from the runtime, even if it can only report chunks. A trace contains no files, credentials, text or logs. Simulation is a hidden development tool and never starts jobs or enters the test database.
 
 ## Keeping a decision current
 
-One displayed file authorizes one launch with exactly the displayed costs and settings. When memory or load changes, withdraw the offer and ask for a fresh check. Never silently switch to another download. Inspect memory takes a new reading for the same file, then holds the baseline steady during a drag. Preserve explicit placement across Live and preview. A new selection disables old actions until the quote resolves. Navigation away wins over a delayed reply. Test both orders of a race.
+One displayed file authorizes one launch with exactly the displayed costs and settings. When memory or load changes, withdraw the offer and ask for a fresh check. Never silently switch to another download. Machine takes a new reading for the same file, then holds the baseline steady during a drag. Preserve explicit placement across Live and preview. A new selection disables old actions until the quote resolves. Navigation away wins over a delayed reply. Test both orders of a race.
 
 A discontinuity in data is also a discontinuity in the drawing. Clear a missing sensor, break graphs across failed readings, reset heat effects on seek, label the temperature at finish separately from replay samples. Test actual pixels after a reversal. Compare the slowest frames alongside the typical frame interval.
 

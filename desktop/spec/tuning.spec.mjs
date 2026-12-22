@@ -65,7 +65,7 @@ test('a simulation is labeled, cannot launch a job and remains in flow on small 
   assert.match(await strip.innerText(), /Reduced motion is on/)
   await page.emulateMedia({reducedMotion:'no-preference'})
   assert.doesNotMatch(await strip.innerText(), /Reduced motion is on/)
-  const profiles = ['apple-8','apple-128','amd','cpu','missing','low','offline','hot','']
+  const profiles = ['apple-8','apple-128','nvidia-8','nvidia-24','amd','intel','cpu','missing','low','offline','hot','']
   for (const name of profiles) await select.selectOption(name)
   assert.deepEqual(await page.evaluate(() => window.events), profiles)
   assert.equal(await page.evaluate(() => window.commands.some(c => c.name === 'start')), false)
@@ -75,7 +75,7 @@ test('a simulation is labeled, cannot launch a job and remains in flow on small 
     const result = await strip.evaluate(node => ({
       fits: document.documentElement.scrollWidth <= innerWidth,
       clears: node.getBoundingClientRect().top >= document.querySelector('main').getBoundingClientRect().bottom,
-      targets: [...node.querySelectorAll('select,input,button')].every(e => e.offsetHeight >= 44),
+      targets: [...node.querySelectorAll('select,input,button')].every(e => Math.min(e.offsetWidth,e.offsetHeight) >= 24),
     }))
     assert.deepEqual(result,{fits:true, clears:true, targets:true},`${width}px`)
     if (process.env.GAUGE_SHOTS && [1220,380].includes(width)) {

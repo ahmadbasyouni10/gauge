@@ -32,7 +32,7 @@ To test one job, change **What should the model do?** under the first recommenda
 
 Gauge [verifies downloads](native/acquire/README.md) from Hugging Face and GitHub. Tests and chat run locally. Stop clears the conversation and draft. They also clear ten minutes after opening chat or receiving the last reply, even if you’re typing.
 
-Open **Inspect memory** to see how a different split would fit before starting anything. In a result, **Replay writing test** shows the recorded readings. In Test history, choose **Replay test**. On supported NVIDIA GPUs the recording also shows [energy during one reply](docs/research/energy.md).
+Open **Machine** to see how a different split would fit before starting anything. In a result, **Replay writing test** shows the recorded readings. In Test history, choose **Replay test**. On supported NVIDIA GPUs the recording also shows [energy during one reply](docs/research/energy.md).
 
 Want to keep a browser or editor open? Choose **Compare open apps** in a result to repeat the test under different conditions. The [Windows and Linux measurements](docs/research/apps.md) show how much a background video encode changed writing time.
 
@@ -48,7 +48,7 @@ In Explore, [Rigs like yours](docs/rigs.md) compares reviewed reports by hardwar
 
 ## What it gets wrong
 
-- Gauge can overlook a better model outside its [catalog](native/data/models.json). **Inspect memory → With model** estimates the fit. Move the slider and open **How this estimate works** to see which [conversation buffers](docs/research/cache-sources.md) would move. Other apps can claim memory before loading.
+- Gauge can overlook a better model outside its [catalog](native/data/models.json). **Machine → With model** estimates the fit. Move the slider and open **How this estimate works** to see which [conversation buffers](docs/research/cache-sources.md) would move. Other apps can claim memory before loading.
 - A chat verdict can’t predict [coding performance](coding/README.md). In [one RTX 3060 study](docs/research/paired-results.md), Qwen4 35B with OpenCode passed the visible CSV tests twice. Both attempts failed hidden tests.
 - A bigger file can still miss the same question. See the [three 4B files](docs/research/precision.md), [Windows chat checks](docs/research/windows-checks.md), [Linux chat checks](docs/research/chat-results.md) and [two 9B files on repairs](docs/research/linux-repairs.md).
 - The [install checks](docs/research/ci.md) use build machines. A model can still fail to load with your graphics driver. [See what happened](docs/research/driver.md) when a real GPU reported its temperature but the engine couldn’t use it.

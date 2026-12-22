@@ -58,7 +58,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
       return reply
     }
   })
-  await page.getByRole('button',{name:'Inspect memory'}).press('Enter')
+  await page.getByRole('button',{name:'Try a model in this memory'}).press('Enter')
   const slider = page.locator('#layers')
   const video = page.locator('#video')
   const need = video.locator('.breakdown dd').nth(1)
@@ -66,7 +66,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
     await page.setViewportSize({width,height:820})
     await slider.press('End')
     assert(await page.locator('#apply').isDisabled())
-    assert.equal(await video.locator('.chamber').getAttribute('visibility'),'hidden')
+    assert.equal(await video.locator('.assembly').getAttribute('data-level'),'unknown')
     assert(await video.locator('.allocation i').evaluateAll(bars=>bars.every(bar=>bar.style.width==='0%')))
     assert.match(await video.innerText(),/12\.0\sGiB total[\s\S]*6\.0\sGiB free[\s\S]*0\.4\sGiB over budget/)
     assert.match(await page.locator('#split-deficit').textContent(),/^Graphics memory 0\.4\sGiB over budget\.$/)
@@ -101,7 +101,7 @@ test('a missing usage counter leaves the drawing blank but the split still has a
       m.gpus[0].used = used
     },used)
     await page.clock.fastForward(2001)
-    assert.equal(await video.locator('.chamber').getAttribute('visibility'),used==null?'hidden':'visible')
+    assert.equal(await video.locator('.assembly').getAttribute('data-level'),used==null?'unknown':(used/(12*GiB)).toFixed(4))
     assert.equal(await video.locator('.amount').textContent(),used==null?'Usage unknown':(used/GiB).toFixed(1)+' / 12.0\u00a0GiB')
   }
   const {gpuNeeded,reserveGpu} = data.projection.points.at(-1)

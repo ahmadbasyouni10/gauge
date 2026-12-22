@@ -182,12 +182,12 @@ test('the mark and the colored band respect the usable budget on both sides of a
   assert.equal(c.usable,card.used + card.free - point.reserveGpu)
   assert.equal(await part.locator('.usable').textContent(),memorySize(c.usable)+' usable')
   assert.match(await part.locator('.amount').textContent(), /needed/)
-  const mark = () => part.locator('.chamber').evaluate(el=>el.style.getPropertyValue('--budget-mark'))
+  const mark = () => part.locator('.assembly').getAttribute('data-limit')
   const slider = page.locator('#layers')
   for (const width of [1220,1144,1110,940,610,380,320]) {
     await page.setViewportSize({width,height:820})
     await slider.press('End')
-    assert.match(await mark(),/%$/)
+    assert.equal(await mark(),(c.usable/card.total).toFixed(4))
     assert(await page.locator('#apply').isDisabled())
     assert.equal(await page.locator('#apply').evaluate(el=>getComputedStyle(el).opacity),'1')
     if ([1220,940,320].includes(width)) await capture('limit-'+width)
@@ -200,7 +200,7 @@ test('the mark and the colored band respect the usable budget on both sides of a
     assert(Math.abs(top[0]-top[1]) < 1, 'Memory rows shifted at '+width+' px')
     const position = await slider.boundingBox()
     await slider.press('Home')
-    assert.equal(await mark(),'')
+    assert.equal(await mark(),null)
     assert.equal(position.y,(await slider.boundingBox()).y)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   }
